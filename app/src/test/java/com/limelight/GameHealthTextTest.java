@@ -40,7 +40,7 @@ public class GameHealthTextTest {
         StreamHealth health = new StreamHealth();
         for (int n = 1; n <= 3; n++) {
             health.add(new StreamHealth.Sample(n * 1000, true, 60, 0, 1, 4, 5, 2, 60, 60, 60, 0, true, 0, -1,
-                    new ChannelScan.Beat(5_013, 225, 28)));
+                    StreamHealth.Pictures.NONE, new ChannelScan.Beat(5_013, 225, 28)));
         }
         String text = Game.healthText(RuntimeEnvironment.getApplication(), health.report(3000), "connection").toString();
         assertTrue(text, text.contains("About every 5 s the Wi-Fi pauses several times, for about 28 ms each time."));

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_tip_sooner">在此裝置上，%1$s 畫面比 %3$s 早 %2$s 毫秒顯示。</string>
+    <string name="stream_tip_sooner_pacing">在此裝置上，「%1$s」比「%3$s」早 %2$s 毫秒顯示畫面，而且同樣平穩。</string>
+    <string name="stream_tip_steadier">在此裝置上，使用 %1$s 時畫面比使用 %2$s 時更穩定。</string>
+    <string name="stream_tip_loss">在最近 %2$s 次 %3$s 的串流中，有 %1$s 次遺失了畫面。</string>
+    <string name="stream_tip_decoder">此裝置處理一張 %2$s 畫面需要 %1$s 毫秒，但每 %3$s 毫秒就有新畫面到達。</string>
+    <string name="stream_tip_heat">此裝置以 %2$s 執行 %1$s 分鐘後會發熱。</string>
+    <string name="stream_tip_heat_steady">此裝置以 %2$s 執行 %1$s 分鐘後會發熱。%3$s 則保持穩定。</string>
+    <string name="stream_tip_room_wifi">你的 Wi-Fi 可無遺失地傳輸 %1$s。你目前使用 %2$s。</string>
+    <string name="stream_tip_room">你的網路可無遺失地傳輸 %1$s。你目前使用 %2$s。</string>
+    <string name="stream_tip_missed">%1$s 在此處未達到預期效果。要恢復為 %2$s 嗎？</string>
+    <string name="stream_tip_heading">串流提示</string>
+    <string name="stream_tip_switch">切換到 %1$s</string>
+    <string name="stream_tip_try">試用 %1$s</string>
+    <string name="stream_tip_back">恢復為 %1$s</string>
+    <string name="stream_tip_keep">保留 %1$s</string>
+    <string name="stream_tip_no">不用了</string>
+    <string name="stream_tip_why">為什麼？</string>
+    <string name="stream_tip_why_title">為什麼有此提示？</string>
+    <string name="stream_tip_side">%1$s · 串流：%2$s 次 · %3$s 分鐘</string>
+    <string name="stream_tip_shown">%1$s 毫秒後顯示</string>
+    <string name="stream_tip_decoded">%1$s 毫秒內解碼</string>
+    <string name="stream_tip_uneven">%1$s %% 的秒數內缺少畫面</string>
+    <string name="stream_tip_lossy">%1$s %% 的秒數內遺失畫面</string>
+    <string name="stream_tip_hot">%1$s 分鐘後發熱</string>
+    <string name="stream_tip_large">大畫面以 %1$s 到達</string>
+    <string name="stream_tip_source">由此裝置在你來自 %1$s 的串流中測得。未向任何地方傳送資料。</string>
+    <string name="stream_tip_promise">變更將從下次串流起對 %1$s 生效。之後 Nightjar 會檢查是否有幫助。</string>
+    <string name="stream_tip_done">已為 %2$s 設定 %1$s。</string>
+    <string name="stream_tip_undo">復原</string>
+    <string name="stream_tip_mbps">%1$s Mbps</string>
+    <string name="title_stream_tips">串流提示</string>
+    <string name="summary_stream_tips">串流幾次後，Nightjar 會建議在此裝置上效果更好的設定，並附上數據。只在此裝置上測量，不會自行變更任何內容。關閉後會刪除測量資料。</string>
+    <string name="stream_tip_router">你的 Wi-Fi 路由器每 %1$s 秒就會離開自己的頻道去查看其他頻道，畫面每次都會停頓。</string>
+    <string name="stream_tip_router_hint">在路由器設定中固定 Wi-Fi 頻道可能會解決此問題。</string>
+    <string name="stream_tip_seen">出現在串流中：%2$s 次中的 %1$s 次</string>
+</resources>

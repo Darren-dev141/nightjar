@@ -1,10 +1,8 @@
-//! Studio-grade Obsidian Ruby On-Screen PC Virtual Keyboard overlay (Esc, F1–F12, Tab,
-//! sticky & double-tap-locked Shift/Ctrl/Win/Alt modifiers, Arrows, Del/Home/End/PgUp/PgDn,
-//! Full & Compact layouts, and full gamepad + mouse/touch navigation).
+//! The PC keyboard on the screen: Esc, F1–F12, Tab, the arrows and the editing keys, modifiers that
+//! hold for one key or lock on a double tap, a full and a compact layout, by touch, mouse or controller.
 //!
-//! Draws on an opaque/high-contrast Smoked Obsidian / Alabaster Mineral surface with zero
-//! backdrop blur so stream frames never incur compositor overhead. Gamepad button legends
-//! appear strictly when a controller is the active input source (never for mouse or touch).
+//! Opaque, flat and never blurred: it stands over a stream. Button names show only while a controller
+//! drives it.
 
 use egui::{
     Align2, Color32, Context, CornerRadius, Id, Order, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
@@ -14,6 +12,7 @@ use egui::{
 use crate::glyphs::{Face, Style};
 use crate::strings::{en, tr};
 use crate::theme::{Look, obsidian_ruby as ob, regular, semibold, text};
+use crate::ui::design_tokens as tokens;
 
 mod touch;
 
@@ -367,8 +366,6 @@ pub struct PcKeyboardState {
     last_text_field_focused: bool,
     /// The fingers on the keys.
     fingers: touch::Fingers,
-    /// What the controller hints took below the keys when last drawn.
-    hints_height: f32,
 }
 
 impl Default for PcKeyboardState {
@@ -394,7 +391,6 @@ impl Default for PcKeyboardState {
             closed_by_user: false,
             last_text_field_focused: false,
             fingers: touch::Fingers::default(),
-            hints_height: 0.0,
         }
     }
 }
@@ -1076,139 +1072,128 @@ const COMPACT_BOT: &[KeyDef] = &[
     kspace(2.2),
 ];
 
+/// A key's corner, and its focus ring: thinner than a page's, because keys stand close together.
+const KEY_CORNER: u8 = 8;
+const KEY_FOCUS_GAP: f32 = 2.0;
+const KEY_FOCUS_RING: f32 = 2.5;
+
+/// The keyboard's colours: neutral keys, a soft ruby Enter and ruby for a modifier that is held.
 struct Palette {
     panel_fill: Color32,
-    panel_rim: Color32,
-    panel_rim_top: Color32,
-    panel_stroke_w: f32,
+    /// High contrast draws an edge where the others step in tone.
+    panel_rim: Stroke,
     divider: Color32,
-    key_alpha: Color32,
+    key: Color32,
+    /// Keys that type nothing themselves (Esc, Tab, the arrows): one step quieter.
     key_special: Color32,
-    key_hover: Color32,
-    key_pressed: Color32,
-    key_rim: Color32,
-    key_top_sheen: Color32,
-    key_bottom_lip: Color32,
-    key_enter_fill: Color32,
-    key_enter_rim: Color32,
-    key_enter_text: Color32,
+    key_rim: Stroke,
     key_text: Color32,
     secondary_text: Color32,
-    mod_sticky_fill: Color32,
-    mod_locked_fill: Color32,
-    mod_rim: Color32,
-    mod_text: Color32,
-    mod_led: Color32,
+    enter_fill: Color32,
+    enter_rim: Stroke,
+    enter_text: Color32,
+    /// A modifier that is on.
+    held_fill: Color32,
+    held_text: Color32,
     focus_ring: Color32,
     focus_gap: Color32,
-    focus_width: f32,
-    pill_fill: Color32,
-    pill_hover: Color32,
-    pill_rim: Color32,
-    badge_fill: Color32,
 }
 
 impl Palette {
     fn of(look: Look) -> Self {
         match look {
             Look::Day => Self {
-                panel_fill: Color32::from_rgba_unmultiplied(243, 244, 247, 250),
-                panel_rim: ob::DAY_OUTLINE_VARIANT,
-                panel_rim_top: Color32::WHITE,
-                panel_stroke_w: 1.0,
+                panel_fill: ob::DAY_SURFACE,
+                panel_rim: Stroke::new(1.0, ob::DAY_SEPARATOR),
                 divider: ob::DAY_SEPARATOR,
-                key_alpha: ob::DAY_SURFACE_LOWEST,
-                key_special: ob::DAY_SURFACE,
-                key_hover: ob::DAY_SURFACE_HIGHEST,
-                key_pressed: ob::DAY_SURFACE_BRIGHT,
-                key_rim: ob::DAY_OUTLINE_VARIANT,
-                key_top_sheen: Color32::WHITE,
-                key_bottom_lip: Color32::from_rgb(0xC6, 0xCC, 0xDA),
-                key_enter_fill: ob::DAY_RUBY_SOFT,
-                key_enter_rim: ob::DAY_RUBY_HAIRLINE,
-                key_enter_text: ob::DAY_RUBY_TEXT,
+                key: ob::DAY_SURFACE_HIGHEST,
+                key_special: ob::DAY_SURFACE_HIGH,
+                key_rim: Stroke::NONE,
                 key_text: ob::DAY_ON_SURFACE,
                 secondary_text: ob::DAY_ON_SURFACE_VARIANT,
-                mod_sticky_fill: ob::DAY_RUBY_FILL,
-                mod_locked_fill: ob::DAY_RUBY_FILL_STRONG,
-                mod_rim: ob::DAY_RUBY_FILL_STRONG,
-                mod_text: ob::DAY_RUBY_ON_FILL,
-                mod_led: Color32::WHITE,
-                focus_ring: ob::DAY_FOCUS_RING,
-                focus_gap: Color32::WHITE,
-                focus_width: 2.5,
-                pill_fill: ob::DAY_SURFACE,
-                pill_hover: ob::DAY_SURFACE_HIGHEST,
-                pill_rim: ob::DAY_OUTLINE_VARIANT,
-                badge_fill: ob::DAY_SURFACE_HIGH,
+                enter_fill: ob::DAY_RUBY_SOFT,
+                enter_rim: Stroke::NONE,
+                enter_text: ob::DAY_RUBY_TEXT,
+                held_fill: ob::RUBY_FILL,
+                held_text: ob::RUBY_ON_FILL,
+                focus_ring: tokens::DAY_FOCUS_RING_COLOR,
+                focus_gap: tokens::DAY_FOCUS_GAP_COLOR,
             },
             Look::HighContrast => Self {
                 panel_fill: ob::HC_CANVAS,
-                panel_rim: ob::HC_RIM,
-                panel_rim_top: ob::HC_RIM,
-                panel_stroke_w: 2.0,
+                panel_rim: Stroke::new(2.0, ob::HC_RIM),
                 divider: ob::HC_RIM,
-                key_alpha: ob::HC_SURFACE_HIGH,
-                key_special: ob::HC_SURFACE_LOW,
-                key_hover: ob::HC_SURFACE_BRIGHT,
-                key_pressed: ob::HC_RUBY_FILL,
-                key_rim: ob::HC_RIM,
-                key_top_sheen: Color32::TRANSPARENT,
-                key_bottom_lip: Color32::TRANSPARENT,
-                key_enter_fill: ob::HC_RUBY_SOFT,
-                key_enter_rim: ob::HC_RUBY_TEXT,
-                key_enter_text: ob::HC_ON_SURFACE,
+                key: ob::HC_CANVAS,
+                key_special: ob::HC_CANVAS,
+                key_rim: Stroke::new(1.0, ob::HC_RIM),
                 key_text: ob::HC_ON_SURFACE,
                 secondary_text: ob::HC_ON_SURFACE,
-                mod_sticky_fill: ob::HC_RUBY_FILL,
-                mod_locked_fill: ob::HC_RUBY_FILL,
-                mod_rim: Color32::WHITE,
-                mod_text: Color32::WHITE,
-                mod_led: Color32::WHITE,
+                enter_fill: ob::HC_CANVAS,
+                enter_rim: Stroke::new(2.0, ob::HC_RUBY_TEXT),
+                enter_text: ob::HC_RUBY_TEXT,
+                held_fill: ob::HC_RUBY_FILL,
+                held_text: ob::HC_RUBY_ON_FILL,
                 focus_ring: ob::HC_FOCUS_RING_COLOR,
-                focus_gap: Color32::BLACK,
-                focus_width: 3.5,
-                pill_fill: ob::HC_SURFACE_HIGH,
-                pill_hover: ob::HC_SURFACE_BRIGHT,
-                pill_rim: ob::HC_RIM,
-                badge_fill: ob::HC_SURFACE_HIGH,
+                focus_gap: ob::HC_CANVAS,
             },
             Look::Night | Look::Oled => Self {
-                panel_fill: Color32::from_rgba_unmultiplied(15, 17, 24, 246),
-                panel_rim: ob::DRAWER_PANEL_RIM,
-                panel_rim_top: ob::DRAWER_PANEL_RIM_TOP,
-                panel_stroke_w: 1.0,
+                panel_fill: ob::DRAWER_PANEL_FILL,
+                panel_rim: Stroke::new(1.0, ob::DRAWER_PANEL_RIM),
                 divider: ob::NIGHT_SEPARATOR,
-                key_alpha: ob::NIGHT_SURFACE_HIGH,
-                key_special: ob::NIGHT_SURFACE_LOW,
-                key_hover: ob::NIGHT_SURFACE_BRIGHT,
-                key_pressed: ob::RUBY_FILL_STRONG,
-                key_rim: ob::NIGHT_OUTLINE_VARIANT,
-                key_top_sheen: Color32::from_rgba_unmultiplied(255, 255, 255, 28),
-                key_bottom_lip: Color32::from_rgba_unmultiplied(4, 5, 8, 175),
-                key_enter_fill: ob::RUBY_SOFT,
-                key_enter_rim: ob::RUBY_HAIRLINE,
-                key_enter_text: ob::NIGHT_ON_SURFACE,
+                key: ob::NIGHT_SURFACE_HIGHEST,
+                key_special: ob::NIGHT_SURFACE_HIGH,
+                key_rim: Stroke::NONE,
                 key_text: ob::NIGHT_ON_SURFACE,
                 secondary_text: ob::NIGHT_ON_SURFACE_VARIANT,
-                mod_sticky_fill: ob::RUBY_FILL,
-                mod_locked_fill: ob::RUBY_FILL_STRONG,
-                mod_rim: ob::RUBY_TEXT,
-                mod_text: ob::RUBY_ON_FILL,
-                mod_led: Color32::WHITE,
-                focus_ring: ob::NIGHT_FOCUS_RING,
-                focus_gap: ob::NIGHT_SURFACE_LOWEST,
-                focus_width: 2.5,
-                pill_fill: ob::NIGHT_SURFACE_HIGH,
-                pill_hover: ob::NIGHT_SURFACE_HIGHEST,
-                pill_rim: ob::NIGHT_OUTLINE_VARIANT,
-                badge_fill: ob::NIGHT_SURFACE_HIGHEST,
+                enter_fill: ob::RUBY_SOFT,
+                enter_rim: Stroke::NONE,
+                enter_text: ob::RUBY_TEXT,
+                held_fill: ob::RUBY_FILL,
+                held_text: ob::RUBY_ON_FILL,
+                focus_ring: tokens::FOCUS_RING_COLOR,
+                focus_gap: tokens::FOCUS_GAP_COLOR,
             },
         }
     }
 }
 
-/// Draws the Obsidian Ruby On-Screen PC Virtual Keyboard anchored above the bottom safe area.
+/// What the pointer lays over a key or a small button: one step under it, two while it is held.
+fn lift(resp: &egui::Response) -> Option<Color32> {
+    use crate::theme::shade;
+    if resp.is_pointer_button_down_on() {
+        Some(shade::PRESS_FILL_LIFT.get())
+    } else if resp.hovered() {
+        Some(shade::HOVER_FILL_LIFT.get())
+    } else {
+        None
+    }
+}
+
+/// A flat rounded fill with an edge where the look has one, and the pointer's lift over it.
+fn plate(ui: &Ui, rect: Rect, r: u8, fill: Color32, rim: Stroke, resp: Option<&egui::Response>) {
+    let cr = CornerRadius::same(r);
+    ui.painter().rect(rect, cr, fill, rim, StrokeKind::Inside);
+    if let Some(lift) = resp.and_then(lift) {
+        ui.painter().rect_filled(rect, cr, lift);
+    }
+}
+
+/// The ring around what a controller has selected.
+fn focus_ring(ui: &Ui, rect: Rect, pal: &Palette) {
+    for (width, color) in [
+        (KEY_FOCUS_GAP + KEY_FOCUS_RING, pal.focus_ring),
+        (KEY_FOCUS_GAP, pal.focus_gap),
+    ] {
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(KEY_CORNER),
+            Stroke::new(width, color),
+            StrokeKind::Outside,
+        );
+    }
+}
+
+/// Draws the PC keyboard anchored above the bottom safe area.
 /// Returns any host key events produced on this frame.
 pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
     let mut events = Vec::new();
@@ -1254,13 +1239,17 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                     let row_h = state.key_height(row_h, screen.height());
                     let now = ui.input(|i| i.time);
                     let spacing = ui.spacing().item_spacing.y;
+                    let hints = state.pad_style.map(|style| {
+                        let short = screen.height() < 480.0;
+                        Hints::new(ui, style, state.swap_face_buttons, &pal, avail_w, short)
+                    });
                     let taken = safe.top
                         + safe.bottom
                         + BELOW
                         + ABOVE
                         + 2.0 * f32::from(MARGIN_Y)
                         + (ui.cursor().top() - ui.min_rect().top())
-                        + state.hints_height;
+                        + hints.as_ref().map_or(0.0, Hints::height);
                     let fit = RowFit {
                         key: row_h,
                         line: ui.spacing().interact_size.y,
@@ -1275,6 +1264,7 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                         let gaps = gap * (row.len().saturating_sub(1) as f32);
                         let unit = ((avail_w - gaps) / total_w).max(16.0);
                         ui.horizontal(|ui| {
+                            fill_line(ui);
                             ui.spacing_mut().item_spacing = Vec2::splat(gap);
                             let mut used = 0.0_f32;
                             for (c_idx, key) in row.iter().enumerate() {
@@ -1328,62 +1318,31 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                             ui.add_space(fit.between);
                         }
                     }
-                    let keys_bottom = ui.min_rect().bottom();
-                    // Paint gamepad focus ring above all keycaps so adjacent keys never clip it.
+                    // Above every key, so a neighbour never covers it.
                     if let Some(rect) = focused_rect {
-                        let cr = CornerRadius::same(8);
-                        ui.painter().rect_stroke(
-                            rect.expand(0.5),
-                            cr,
-                            Stroke::new(2.0, pal.focus_gap),
-                            StrokeKind::Outside,
-                        );
-                        ui.painter().rect_stroke(
-                            rect.expand(2.0),
-                            CornerRadius::same(9),
-                            Stroke::new(pal.focus_width, pal.focus_ring),
-                            StrokeKind::Outside,
-                        );
+                        focus_ring(ui, rect, &pal);
                     }
-                    if let Some(style) = state.pad_style {
-                        ui.add_space(spacing + 7.0);
-                        draw_gamepad_hints(ui, style, state.swap_face_buttons, &pal);
-                    }
-                    // Known only now, they shorten the keys from the next pass on.
-                    let hints = ui.min_rect().bottom() - keys_bottom;
-                    if (hints - state.hints_height).abs() > 0.5 {
-                        state.hints_height = hints;
-                        ctx.request_repaint();
+                    if let Some(hints) = hints {
+                        hints.draw(ui, &pal);
                     }
                 });
-            let panel = frame.response.rect;
-            let cr = CornerRadius::same(14);
-            let rect_shape = egui::Shape::Rect(egui::epaint::RectShape::new(
-                panel,
-                cr,
+            let bg = egui::epaint::RectShape::new(
+                frame.response.rect,
+                CornerRadius::same(crate::theme::radius::PANEL),
                 pal.panel_fill,
-                Stroke::new(pal.panel_stroke_w, pal.panel_rim),
+                pal.panel_rim,
                 StrokeKind::Inside,
-            ));
-            let bg = if pal.panel_stroke_w <= 1.0 {
-                let top_inset = 12.0;
-                egui::Shape::Vec(vec![
-                    rect_shape,
-                    egui::Shape::line_segment(
-                        [
-                            pos2(panel.left() + top_inset, panel.top() + 0.5),
-                            pos2(panel.right() - top_inset, panel.top() + 0.5),
-                        ],
-                        Stroke::new(1.0, pal.panel_rim_top),
-                    ),
-                ])
-            } else {
-                rect_shape
-            };
+            );
             ui.painter().set(bg_idx, bg);
         });
     state.last_rect = state.visible.then_some(area_resp.response.rect);
     events
+}
+
+/// Gives a row its height in egui's first pass too. That one measures a new area unseen and makes
+/// rows as low as what is in them, so the keyboard first showed too far down.
+fn fill_line(ui: &mut Ui) {
+    ui.set_min_height(ui.spacing().interact_size.y);
 }
 
 fn draw_header(
@@ -1394,6 +1353,7 @@ fn draw_header(
     events: &mut Vec<PcKeyEvent>,
 ) {
     ui.horizontal(|ui| {
+        fill_line(ui);
         ui.spacing_mut().item_spacing.x = 8.0;
         // On a narrow phone the held modifiers need the title's room beside the buttons.
         if width >= 480.0 || state.modifiers() == 0 {
@@ -1417,7 +1377,7 @@ fn draw_header(
                 } else {
                     name.to_owned()
                 };
-                draw_mod_pill(ui, &badge, st.is_locked(), pal);
+                draw_mod_pill(ui, &badge, pal);
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1427,29 +1387,17 @@ fn draw_header(
             let (close_rect, close_resp) = ui.allocate_exact_size(vec2(32.0, 26.0), Sense::click());
             close_resp
                 .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, close_label));
-            let close_fill = if close_resp.is_pointer_button_down_on() {
-                pal.key_pressed
-            } else if close_resp.hovered() {
-                pal.pill_hover
-            } else {
-                pal.pill_fill
-            };
-            let cr = CornerRadius::same(7);
-            ui.painter().rect(
+            plate(
+                ui,
                 close_rect,
-                cr,
-                close_fill,
-                Stroke::new(1.0, pal.pill_rim),
-                StrokeKind::Inside,
+                KEY_CORNER,
+                pal.key,
+                pal.key_rim,
+                Some(&close_resp),
             );
             let c = close_rect.center();
             let d = 4.5;
-            let cross_color = if close_resp.is_pointer_button_down_on() {
-                pal.mod_text
-            } else {
-                pal.key_text
-            };
-            let stroke = Stroke::new(1.75, cross_color);
+            let stroke = Stroke::new(1.75, pal.key_text);
             ui.painter()
                 .line_segment([pos2(c.x - d, c.y - d), pos2(c.x + d, c.y + d)], stroke);
             ui.painter()
@@ -1470,7 +1418,7 @@ fn draw_header(
     });
 }
 
-/// A text button in the header, filled while what it opens (`open`, for one that opens something) is
+/// A text button in the header, tinted while what it opens (`open`, for one that opens something) is
 /// open.
 fn header_pill(
     ui: &mut Ui,
@@ -1479,44 +1427,27 @@ fn header_pill(
     open: Option<bool>,
     pal: &Palette,
 ) -> egui::Response {
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label.to_owned(), semibold(text::CAPTION), pal.key_text);
+    let (fill, rim, ink) = if open == Some(true) {
+        (pal.enter_fill, pal.enter_rim, pal.enter_text)
+    } else {
+        (pal.key, pal.key_rim, pal.key_text)
+    };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), semibold(text::CAPTION), ink);
     let width = (galley.size().x + 18.0).max(min_width);
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
     resp.widget_info(|| match open {
         Some(open) => egui::WidgetInfo::selected(egui::Role::Button, true, open, label),
         None => egui::WidgetInfo::labeled(egui::Role::Button, true, label),
     });
-    let open = open == Some(true);
-    let pressed = resp.is_pointer_button_down_on();
-    let fill = if pressed {
-        pal.key_pressed
-    } else if open {
-        pal.mod_sticky_fill
-    } else if resp.hovered() {
-        pal.pill_hover
-    } else {
-        pal.pill_fill
-    };
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(7),
-        fill,
-        Stroke::new(1.0, pal.pill_rim),
-        StrokeKind::Inside,
-    );
-    let ink = if pressed || open {
-        pal.mod_text
-    } else {
-        pal.key_text
-    };
+    plate(ui, rect, KEY_CORNER, fill, rim, Some(&resp));
     ui.painter()
-        .galley_with_override_text_color(rect.center() - galley.size() * 0.5, galley, ink);
+        .galley(rect.center() - galley.size() * 0.5, galley, ink);
     resp
 }
 
-/// The switches for the groups of keys, sharing the keyboard's width: filled while the group shows,
+/// The switches for the groups of keys, sharing the keyboard's width: tinted while the group shows,
 /// struck through while it is hidden.
 fn draw_group_switches(
     ui: &mut Ui,
@@ -1537,21 +1468,12 @@ fn draw_group_switches(
             resp.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, group.name())
             });
-            let (fill, ink) = if on || resp.is_pointer_button_down_on() {
-                (pal.mod_sticky_fill, pal.mod_text)
-            } else if resp.hovered() {
-                (pal.pill_hover, pal.secondary_text)
+            let (fill, rim, ink) = if on {
+                (pal.enter_fill, pal.enter_rim, pal.enter_text)
             } else {
-                (pal.pill_fill, pal.secondary_text)
+                (pal.key_special, pal.key_rim, pal.secondary_text)
             };
-            let cr = CornerRadius::same(8);
-            ui.painter().rect(
-                rect,
-                cr,
-                fill,
-                Stroke::new(1.0, pal.pill_rim),
-                StrokeKind::Inside,
-            );
+            plate(ui, rect, KEY_CORNER, fill, rim, Some(&resp));
             let legend = ui.painter().text(
                 rect.center(),
                 Align2::CENTER_CENTER,
@@ -1566,12 +1488,7 @@ fn draw_group_switches(
                 );
             }
             if state.pad_style.is_some() && state.choosing == Some(group) {
-                ui.painter().rect_stroke(
-                    rect,
-                    cr,
-                    Stroke::new(pal.focus_width, pal.focus_ring),
-                    StrokeKind::Inside,
-                );
+                focus_ring(ui, rect, pal);
             }
             if resp.clicked() {
                 clicked = Some(group);
@@ -1584,27 +1501,15 @@ fn draw_group_switches(
     }
 }
 
-fn draw_mod_pill(ui: &mut Ui, label: &str, locked: bool, pal: &Palette) {
+fn draw_mod_pill(ui: &mut Ui, label: &str, pal: &Palette) {
     let galley =
         ui.painter()
-            .layout_no_wrap(label.to_owned(), semibold(text::CAPTION), pal.mod_text);
+            .layout_no_wrap(label.to_owned(), semibold(text::CAPTION), pal.held_text);
     let size = vec2(galley.size().x + 14.0, 20.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let fill = if locked {
-        pal.mod_locked_fill
-    } else {
-        pal.mod_sticky_fill
-    };
-    let cr = CornerRadius::same(6);
-    let stroke = if locked {
-        Stroke::new(1.0, pal.mod_rim)
-    } else {
-        Stroke::NONE
-    };
+    plate(ui, rect, 6, pal.held_fill, Stroke::NONE, None);
     ui.painter()
-        .rect(rect, cr, fill, stroke, StrokeKind::Inside);
-    ui.painter()
-        .galley(rect.center() - galley.size() * 0.5, galley, pal.mod_text);
+        .galley(rect.center() - galley.size() * 0.5, galley, pal.held_text);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1619,63 +1524,27 @@ fn draw_keycap(
     row_h: f32,
     pal: &Palette,
 ) {
-    let pressed = held || resp.is_pointer_button_down_on();
-    let is_enter = key.vk == VK_ENTER;
-    let (fill, rim, rim_w, ink) = match mod_state {
-        ModifierState::Locked => (pal.mod_locked_fill, pal.mod_rim, 1.5, pal.mod_text),
-        ModifierState::Sticky => (pal.mod_sticky_fill, pal.mod_rim, 1.25, pal.mod_text),
-        ModifierState::Off if pressed => (pal.key_pressed, pal.mod_rim, 1.0, pal.mod_text),
-        ModifierState::Off if is_enter && resp.hovered() => {
-            (pal.mod_sticky_fill, pal.mod_rim, 1.25, pal.mod_text)
-        }
-        ModifierState::Off if is_enter => (
-            pal.key_enter_fill,
-            pal.key_enter_rim,
-            if pal.panel_stroke_w > 1.0 { 1.5 } else { 1.0 },
-            pal.key_enter_text,
-        ),
-        ModifierState::Off if resp.hovered() => (pal.key_hover, pal.key_rim, 1.0, pal.key_text),
-        ModifierState::Off if key.special => (pal.key_special, pal.key_rim, 1.0, pal.key_text),
-        ModifierState::Off => (pal.key_alpha, pal.key_rim, 1.0, pal.key_text),
+    let (fill, rim, ink) = if mod_state.is_active() {
+        (pal.held_fill, Stroke::NONE, pal.held_text)
+    } else if key.vk == VK_ENTER {
+        (pal.enter_fill, pal.enter_rim, pal.enter_text)
+    } else if key.special {
+        (pal.key_special, pal.key_rim, pal.key_text)
+    } else {
+        (pal.key, pal.key_rim, pal.key_text)
     };
-    let cr = CornerRadius::same(7);
     let painter = ui.painter();
-    painter.rect(rect, cr, fill, Stroke::new(rim_w, rim), StrokeKind::Inside);
-    // Tactile sculpted hardware keycap bevel: subtle bottom lip + top specular catchlight
-    // when unpressed (zero blur, omitted in High-Contrast).
-    if !pressed && pal.key_bottom_lip.a() > 0 {
-        let inset = 6.0;
-        let lip_y = rect.bottom() - 1.75;
-        let lip = if mod_state.is_active() {
-            Color32::from_black_alpha(64)
-        } else if is_enter {
-            pal.key_enter_rim
-        } else {
-            pal.key_bottom_lip
-        };
-        painter.line_segment(
-            [
-                pos2(rect.left() + inset, lip_y),
-                pos2(rect.right() - inset, lip_y),
-            ],
-            Stroke::new(1.5, lip),
-        );
-    }
-    if !pressed && pal.key_top_sheen.a() > 0 && !mod_state.is_active() {
-        let inset = 7.0;
-        let sheen_y = rect.top() + 1.25;
-        painter.line_segment(
-            [
-                pos2(rect.left() + inset, sheen_y),
-                pos2(rect.right() - inset, sheen_y),
-            ],
-            Stroke::new(1.0, pal.key_top_sheen),
-        );
-    }
+    plate(ui, rect, KEY_CORNER, fill, rim, Some(resp));
 
+    let pressed = held || resp.is_pointer_button_down_on();
+    if held && lift(resp).is_none() {
+        // A finger holds it, which egui's pointer says nothing of.
+        let lift = crate::theme::shade::PRESS_FILL_LIFT.get();
+        painter.rect_filled(rect, CornerRadius::same(KEY_CORNER), lift);
+    }
     let press_dy = if pressed { 1.0 } else { 0.0 };
 
-    // Hardware-style LED indicator on active modifiers: dot for Sticky, bar for Locked.
+    // A mark on a held modifier: a dot until the next key, a bar while it is locked.
     if mod_state.is_active() {
         let led_w = if mod_state.is_locked() {
             (rect.width() * 0.38).clamp(14.0, 26.0)
@@ -1687,7 +1556,7 @@ fn draw_keycap(
             pos2(rect.center().x, rect.top() + 5.5 + press_dy),
             vec2(led_w, led_h),
         );
-        painter.rect_filled(led, CornerRadius::same(2), pal.mod_led);
+        painter.rect_filled(led, CornerRadius::same(2), pal.held_text);
     }
 
     let primary = match key.shifted {
@@ -1748,65 +1617,156 @@ fn draw_keycap(
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, primary));
 }
 
-fn draw_gamepad_hints(ui: &mut Ui, style: Style, swap_face: bool, pal: &Palette) {
-    let sep_y = ui.cursor().top();
-    let full = ui.available_rect_before_wrap();
-    ui.painter().line_segment(
-        [pos2(full.left(), sep_y), pos2(full.right(), sep_y)],
-        Stroke::new(1.0, pal.divider),
-    );
-    ui.add_space(5.0);
-    let confirm = style.face(if swap_face { Face::East } else { Face::South });
-    let cancel = style.face(if swap_face { Face::South } else { Face::East });
-    let items: [(&str, Option<&str>); 8] = [
-        (confirm, Some(tr("OK"))),
-        (cancel, Some(tr("Close"))),
-        (style.face(Face::West), None),
-        (style.face(Face::North), Some(tr("Space"))),
-        (style.left_shoulder(), Some(tr("Shift"))),
-        (style.right_shoulder(), Some(tr("Layout"))),
-        (style.start(), Some(tr("Enter"))),
-        (style.select(), Some(tr("Keys"))),
-    ];
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(12.0, 4.0);
-        for (btn, desc) in items {
+/// What the controller's buttons do, below the keys. Measured before the keys are laid out, which
+/// get lower where the hints leave them little room.
+struct Hints {
+    items: Vec<Hint>,
+    /// How many of them each line has.
+    lines: Vec<usize>,
+    /// A line's height, and the space above the divider.
+    line: f32,
+    above: f32,
+}
+
+impl Hints {
+    /// egui does not wrap a row of rows, and one line of all the hints is wider than a phone or a
+    /// narrow window, so they are measured and split to fit `width`.
+    fn new(ui: &Ui, style: Style, swap_face: bool, pal: &Palette, width: f32, short: bool) -> Self {
+        let confirm = style.face(if swap_face { Face::East } else { Face::South });
+        let cancel = style.face(if swap_face { Face::South } else { Face::East });
+        let items: Vec<Hint> = [
+            (confirm, Some(tr("OK"))),
+            (cancel, Some(tr("Close"))),
+            (style.face(Face::West), None),
+            (style.face(Face::North), Some(tr("Space"))),
+            (style.left_shoulder(), Some(tr("Shift"))),
+            (style.right_shoulder(), Some(tr("Layout"))),
+            (style.start(), Some(tr("Enter"))),
+            (style.select(), Some(tr("Keys"))),
+        ]
+        .into_iter()
+        .map(|(button, desc)| Hint::new(ui, button, desc, pal))
+        .collect();
+        let widths: Vec<f32> = items.iter().map(Hint::width).collect();
+        let lines = hint_lines(&widths, width);
+        let spacing = ui.spacing();
+        let lowest = items.iter().map(Hint::height).fold(HINT_HEIGHT, f32::max);
+        Self {
+            line: if short || lines.len() > 1 {
+                lowest
+            } else {
+                lowest.max(spacing.interact_size.y)
+            },
+            above: 7.0 + if short { 0.0 } else { spacing.item_spacing.y },
+            items,
+            lines,
+        }
+    }
+
+    fn height(&self) -> f32 {
+        let lines = self.lines.len() as f32;
+        self.above + HINT_BELOW_DIVIDER + lines * self.line + (lines - 1.0) * HINT_LINE_GAP
+    }
+
+    fn draw(self, ui: &mut Ui, pal: &Palette) {
+        ui.add_space(self.above);
+        let full = ui.available_rect_before_wrap();
+        ui.painter().line_segment(
+            [full.left_top(), full.right_top()],
+            Stroke::new(1.0, pal.divider),
+        );
+        ui.add_space(HINT_BELOW_DIVIDER);
+        ui.spacing_mut().interact_size.y = self.line;
+        let mut items = self.items.into_iter();
+        for (index, count) in self.lines.into_iter().enumerate() {
+            if index > 0 {
+                ui.add_space(HINT_LINE_GAP);
+            }
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let g = ui.painter().layout_no_wrap(
-                    btn.to_owned(),
-                    semibold(text::CAPTION),
-                    pal.key_text,
-                );
-                let bw = (g.size().x + 10.0).max(20.0);
-                let (brect, _) = ui.allocate_exact_size(vec2(bw, 19.0), Sense::hover());
-                let cr = CornerRadius::same(5);
-                ui.painter().rect(
-                    brect,
-                    cr,
-                    pal.badge_fill,
-                    Stroke::new(1.0, pal.key_rim),
-                    StrokeKind::Inside,
-                );
-                ui.painter()
-                    .galley(brect.center() - g.size() * 0.5, g, pal.key_text);
-                match desc {
-                    Some(text) => {
-                        ui.label(
-                            egui::RichText::new(text)
-                                .font(regular(text::CAPTION))
-                                .color(pal.secondary_text),
-                        );
-                    }
-                    None => {
-                        let (icon_rect, _) =
-                            ui.allocate_exact_size(vec2(18.0, 19.0), Sense::hover());
-                        draw_backspace_icon(ui, icon_rect.center(), 13.0, pal.secondary_text);
-                    }
+                fill_line(ui);
+                ui.spacing_mut().item_spacing.x = HINT_GAP;
+                for hint in items.by_ref().take(count) {
+                    ui.horizontal(|ui| hint.draw(ui, pal));
                 }
             });
         }
-    });
+    }
+}
+
+const HINT_BELOW_DIVIDER: f32 = 5.0;
+const HINT_LINE_GAP: f32 = 4.0;
+const HINT_HEIGHT: f32 = 19.0;
+/// The space between two hints, and between a button and what it does.
+const HINT_GAP: f32 = 12.0;
+const HINT_INNER_GAP: f32 = 4.0;
+const BACKSPACE_ICON_WIDTH: f32 = 18.0;
+
+/// A controller button and what it does; without a text it is the backspace icon.
+struct Hint {
+    badge: f32,
+    button: std::sync::Arc<egui::Galley>,
+    desc: Option<std::sync::Arc<egui::Galley>>,
+}
+
+impl Hint {
+    fn new(ui: &Ui, button: &str, desc: Option<&str>, pal: &Palette) -> Self {
+        let line =
+            |text: &str, font, color| ui.painter().layout_no_wrap(text.to_owned(), font, color);
+        let button = line(button, semibold(text::CAPTION), pal.key_text);
+        Self {
+            badge: (button.size().x + 10.0).max(20.0),
+            button,
+            desc: desc.map(|desc| line(desc, regular(text::CAPTION), pal.secondary_text)),
+        }
+    }
+
+    fn height(&self) -> f32 {
+        self.desc.as_ref().map_or(0.0, |text| text.size().y)
+    }
+
+    fn width(&self) -> f32 {
+        let desc = self
+            .desc
+            .as_ref()
+            .map_or(BACKSPACE_ICON_WIDTH, |text| text.size().x);
+        self.badge + HINT_INNER_GAP + desc
+    }
+
+    fn draw(self, ui: &mut Ui, pal: &Palette) {
+        ui.spacing_mut().item_spacing.x = HINT_INNER_GAP;
+        let (badge, _) = ui.allocate_exact_size(vec2(self.badge, HINT_HEIGHT), Sense::hover());
+        plate(ui, badge, 6, pal.key, pal.key_rim, None);
+        ui.painter().galley(
+            badge.center() - self.button.size() * 0.5,
+            self.button,
+            pal.key_text,
+        );
+        if let Some(text) = self.desc {
+            ui.label(text);
+        } else {
+            let (icon, _) =
+                ui.allocate_exact_size(vec2(BACKSPACE_ICON_WIDTH, HINT_HEIGHT), Sense::hover());
+            draw_backspace_icon(ui, icon.center(), 13.0, pal.secondary_text);
+        }
+    }
+}
+
+/// How many hints of these `widths` go on each line of `room`.
+fn hint_lines(widths: &[f32], room: f32) -> Vec<usize> {
+    let mut lines: Vec<usize> = Vec::new();
+    let mut used = f32::INFINITY;
+    for width in widths {
+        // egui rounds what it lays out to whole pixels.
+        let width = width.ceil() + 1.0;
+        if used + HINT_GAP + width > room {
+            lines.push(0);
+            used = width;
+        } else {
+            used += HINT_GAP + width;
+        }
+        *lines.last_mut().expect("the first hint starts a line") += 1;
+    }
+    lines
 }
 
 /// Crisp vector backspace glyph (`⌫`) independent of bundled font coverage.
@@ -2347,7 +2307,8 @@ mod tests {
                 st.pad_style = pad;
                 st.set_shown(shown, &mut Vec::new());
                 st.toggle_choosing();
-                for _ in 0..3 {
+                // egui shows a new area from its second pass on, and it is in its place then.
+                for _ in 0..2 {
                     let input = egui::RawInput {
                         screen_rect: Some(screen),
                         ..Default::default()
@@ -2381,6 +2342,15 @@ mod tests {
         let lower = fit.into_room(6, 180.0);
         assert_eq!((lower.key, lower.between), (27.0, RowFit::MIN_BETWEEN));
         assert_eq!(fit.into_room(6, 0.0).key, RowFit::MIN_KEY);
+    }
+
+    /// One line of hints was wider than a phone and pushed the keyboard off both its sides.
+    #[test]
+    fn controller_hints_take_another_line_where_one_is_too_wide() {
+        let widths = [50.0; 8];
+        assert_eq!(hint_lines(&widths, 900.0), [8]);
+        assert_eq!(hint_lines(&widths, 327.0), [5, 3]);
+        assert_eq!(hint_lines(&widths, 10.0), [1; 8], "never an empty line");
     }
 
     #[test]

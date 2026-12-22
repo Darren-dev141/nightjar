@@ -51,8 +51,8 @@
         android:padding="24dp"
         android:gravity="center"
         android:text="@string/stream_input_only_help"
-        android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
-        android:textColor="@android:color/white"
+        android:textAppearance="@style/TextAppearance.Nightjar.Body"
+        android:textColor="@color/nj_surface_hud_label"
         android:visibility="gone" />
 
     <!-- Shown once, on the first stream: how to open the stream menu with this device's inputs. -->
@@ -63,12 +63,11 @@
         android:layout_gravity="top|center_horizontal"
         android:layout_margin="16dp"
         android:maxWidth="560dp"
-        android:background="@drawable/bg_stream_overlay"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="10dp"
+        android:paddingHorizontal="@dimen/space_m"
+        android:paddingVertical="@dimen/space_s"
         android:gravity="center"
         android:textAppearance="@style/TextAppearance.Nightjar.Supporting"
-        android:textColor="@android:color/white"
+        android:textColor="@color/nj_surface_hud_label"
         android:focusable="false"
         android:importantForAccessibility="yes"
         android:accessibilityLiveRegion="polite"
@@ -82,11 +81,10 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
         android:layout_margin="16dp"
-        android:background="@drawable/bg_stream_overlay"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="4dp"
+        android:paddingHorizontal="@dimen/space_m"
+        android:paddingVertical="@dimen/space_xs"
         android:visibility="gone">
 
         <TextView
@@ -95,9 +93,9 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:maxWidth="440dp"
-            android:paddingVertical="6dp"
+            android:paddingVertical="@dimen/space_xs"
             android:textAppearance="@style/TextAppearance.Nightjar.Supporting"
-            android:textColor="@android:color/white"
+            android:textColor="@color/nj_surface_hud_label"
             android:focusable="false"
             android:importantForAccessibility="yes"
             android:accessibilityLiveRegion="polite" />
@@ -107,7 +105,7 @@
             style="?attr/nightjarButtonTonalStyle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="@dimen/space_m"
             android:focusable="false"
             android:text="@string/during_calls_keep" />
     </LinearLayout>
@@ -120,14 +118,13 @@
         android:layout_margin="@dimen/space_s"
         android:layout_gravity="top|end"
         android:maxWidth="440dp"
-        android:background="@drawable/bg_stream_overlay"
         android:paddingHorizontal="@dimen/space_m"
         android:paddingVertical="@dimen/space_s"
         android:drawableStart="@drawable/ic_stream_warning"
         android:drawablePadding="@dimen/space_s"
         android:gravity="center_vertical|start"
-        android:textAppearance="@style/TextAppearance.Nightjar.Body"
-        android:textColor="@android:color/white"
+        android:textAppearance="@style/TextAppearance.Nightjar.Supporting"
+        android:textColor="@color/nj_surface_hud_label"
         android:focusable="false"
         android:accessibilityLiveRegion="polite"
         android:preferKeepClear="true"

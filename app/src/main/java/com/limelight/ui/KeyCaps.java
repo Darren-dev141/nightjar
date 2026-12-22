@@ -1,110 +1,147 @@
 package com.limelight.ui;
 
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.text.SpannableString;
+import android.graphics.Typeface;
+import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ReplacementSpan;
 
+import com.google.android.material.color.MaterialColors;
+import com.limelight.R;
+
 /**
- * Key names in a hint ("X or ⋮ for options", "A Open") drawn as keycaps: each key in a rounded outline, so it reads as
- * a button and not as a stray letter. The hint stays one translated string; only its keys are marked.
+ * The line that names keys ("OK Open    Hold OK Options"): each key in a filled cap with the word for what it does beside it. The
+ * text stays plain words, for a screen reader and for a test.
  */
 public final class KeyCaps {
+    private static final int TO_WORD_DP = 8, BETWEEN_DP = 24;
+
     private KeyCaps() { }
 
-    /**
-     * {@code text} with each of {@code keys} drawn as a keycap: the first whole-word match of each key, searched in
-     * order after the previous one. A key that is not in the text is skipped.
-     */
-    public static CharSequence mark(Context context, CharSequence text, String... keys) {
-        SpannableString marked = new SpannableString(text);
+    /** {@code pairs} are a key and its word in turn. A pair without a key or a word is left out; null when none is left. */
+    public static CharSequence line(Context context, CharSequence... pairs) {
+        SpannableStringBuilder line = new SpannableStringBuilder();
         float density = context.getResources().getDisplayMetrics().density;
-        String plain = text.toString();
-        int from = 0;
-        for (String key : keys) {
-            int at = find(plain, key, from);
-            if (at < 0) continue;
-            marked.setSpan(new KeyCapSpan(density), at, at + key.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            from = at + key.length();
+        for (int i = 0; i + 1 < pairs.length; i += 2) {
+            if (pairs[i] == null || pairs[i + 1] == null) continue;
+            if (line.length() > 0) add(line, "    ", new GapSpan(Math.round(BETWEEN_DP * density)));
+            add(line, pairs[i], new KeyCapSpan(context));
+            // A line may end between two keys, never between a key and its word.
+            add(line, "\u00a0", new GapSpan(Math.round(TO_WORD_DP * density)));
+            line.append(pairs[i + 1]);
         }
-        return marked;
+        return line.length() == 0 ? null : line;
     }
 
-    /** Where {@code key} starts as a whole word at or after {@code from}, or -1. */
-    static int find(String text, String key, int from) {
-        if (key == null || key.isEmpty()) return -1;
-        for (int at = text.indexOf(key, from); at >= 0; at = text.indexOf(key, at + 1)) {
-            int end = at + key.length();
-            boolean startsWord = at == 0 || !Character.isLetterOrDigit(text.charAt(at - 1));
-            boolean endsWord = end == text.length() || !Character.isLetterOrDigit(text.charAt(end));
-            if (startsWord && endsWord) return at;
-        }
-        return -1;
+    /** How high a line with keys in it stands in this type. */
+    public static int lineHeight(Paint paint) {
+        Paint.FontMetricsInt line = new Paint.FontMetricsInt();
+        KeyCapSpan.makeRoom(paint, line);
+        return line.bottom - line.top;
     }
 
-    /** A key's text inside a rounded outline in the text's own colour, as tall as the line's glyphs. */
-    static final class KeyCapSpan extends ReplacementSpan {
-        private static float capHeight(Paint paint) {
-            return paint.getTextSize() * 1.72f;
-        }
+    private static void add(SpannableStringBuilder line, CharSequence text, ReplacementSpan span) {
+        int from = line.length();
+        line.append(text);
+        line.setSpan(span, from, line.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
 
-        private final float padding;
-        private final float stroke;
-        private final float radius;
-        private final RectF rect = new RectF();
+    /** Free space of one width, whatever a space measures in the face at hand. */
+    private static final class GapSpan extends ReplacementSpan {
+        private final int width;
 
-        KeyCapSpan(float density) {
-            padding = 8 * density;
-            stroke = Math.max(1f, density);
-            radius = 999 * density;
+        GapSpan(int width) {
+            this.width = width;
         }
 
         @Override
         public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
-            if (fm != null) {
-                paint.getFontMetricsInt(fm);
-                // Derive the line's vertical room directly from capHeight so the rounded pill and its
-                // stroke never clip at the top or bottom on any density or text size (nightjar#247).
-                float half = capHeight(paint) / 2f;
-                float middle = (fm.ascent + fm.descent) / 2f;
-                int capTop = (int) Math.floor(middle - half);
-                int capBottom = (int) Math.ceil(middle + half);
-                fm.ascent = Math.min(fm.ascent, capTop);
-                fm.top = Math.min(fm.top, capTop);
-                fm.descent = Math.max(fm.descent, capBottom);
-                fm.bottom = Math.max(fm.bottom, capBottom);
-            }
-            return Math.max(Math.round(capHeight(paint)), Math.round(paint.measureText(text, start, end) + padding * 2));
+            return width;
         }
 
         @Override
-        public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom,
-                         Paint paint) {
-            Paint.FontMetrics metrics = paint.getFontMetrics();
-            float textWidth = paint.measureText(text, start, end);
-            float height = capHeight(paint);
-            float width = Math.max(height, textWidth + padding * 2);
-            float middle = y + (metrics.ascent + metrics.descent) / 2;
-            float inset = stroke / 2;
-            rect.set(x + inset, middle - height / 2 + inset, x + width - inset, middle + height / 2 - inset);
-            Paint.Style style = paint.getStyle();
-            float strokeWidth = paint.getStrokeWidth();
-            int alpha = paint.getAlpha();
-            // The control fill and rim in the text's own colour, so it holds on every look.
-            paint.setStyle(Paint.Style.FILL);
-            paint.setAlpha(alpha * 31 / 255);
-            canvas.drawRoundRect(rect, radius, radius, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(stroke);
-            paint.setAlpha(alpha * 64 / 255);
-            canvas.drawRoundRect(rect, radius, radius, paint);
-            paint.setStyle(style);
-            paint.setStrokeWidth(strokeWidth);
-            paint.setAlpha(alpha);
-            canvas.drawText(text, start, end, x + (width - textWidth) / 2, y, paint);
+        public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint paint) {
+        }
+    }
+
+    /** A key's name in full ink on the fill of a control, a little smaller than the words beside it. */
+    static final class KeyCapSpan extends ReplacementSpan {
+        /** The name against the line's text, and the cap's height against that. */
+        private static final float NAME = 13f / 14f, HEIGHT = 20f / 14f;
+        private static final int PADDING_DP = 7;
+        private final Paint name = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cap = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final Typeface face;
+        private final int ink, fill, rim;
+        private final float padding, radius, rimWidth;
+
+        KeyCapSpan(Context context) {
+            Resources res = context.getResources();
+            face = AppTheme.strongFace(context);
+            ink = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0);
+            fill = MaterialColors.getColor(context, R.attr.glassControlFill, 0);
+            boolean highContrast = AppTheme.isHighContrast(context);
+            rim = highContrast ? MaterialColors.getColor(context, R.attr.glassControlRim, 0) : 0;
+            rimWidth = highContrast ? res.getDimension(R.dimen.nj_glass_chrome_solid_rim_width) : 0f;
+            padding = PADDING_DP * res.getDisplayMetrics().density;
+            radius = res.getDimension(R.dimen.nj_radius_tab_inset);
+        }
+
+        /** How high a cap stands in a line of this text size. */
+        static float height(float textSize) {
+            return textSize * HEIGHT;
+        }
+
+        private float width(Paint paint, CharSequence text, int start, int end) {
+            name.set(paint);
+            name.setTypeface(face);
+            name.setTextSize(paint.getTextSize() * NAME);
+            return Math.max(height(paint.getTextSize()), name.measureText(text, start, end) + 2 * padding);
+        }
+
+        @Override
+        public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
+            if (fm != null) makeRoom(paint, fm);
+            return (int) Math.ceil(width(paint, text, start, end));
+        }
+
+        /** The line makes room for the whole cap, so none is cut at its top or bottom at any density or text size (nightjar#247). */
+        static void makeRoom(Paint paint, Paint.FontMetricsInt fm) {
+            paint.getFontMetricsInt(fm);
+            float half = height(paint.getTextSize()) / 2f;
+            float middle = (fm.ascent + fm.descent) / 2f;
+            int top = (int) Math.floor(middle - half);
+            int bottom = (int) Math.ceil(middle + half);
+            fm.ascent = Math.min(fm.ascent, top);
+            fm.top = Math.min(fm.top, top);
+            fm.descent = Math.max(fm.descent, bottom);
+            fm.bottom = Math.max(fm.bottom, bottom);
+        }
+
+        @Override
+        public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint paint) {
+            float width = width(paint, text, start, end);
+            float height = height(paint.getTextSize());
+            Paint.FontMetrics line = paint.getFontMetrics();
+            float middle = y + (line.ascent + line.descent) / 2f;
+            float inset = rimWidth / 2f, corner = Math.min(radius, height / 2f) - inset;
+            rect.set(x + inset, middle - height / 2f + inset, x + width - inset, middle + height / 2f - inset);
+            cap.setStyle(Paint.Style.FILL);
+            cap.setColor(fill);
+            canvas.drawRoundRect(rect, corner, corner, cap);
+            if (rimWidth > 0f) {
+                cap.setStyle(Paint.Style.STROKE);
+                cap.setStrokeWidth(rimWidth);
+                cap.setColor(rim);
+                canvas.drawRoundRect(rect, corner, corner, cap);
+            }
+            name.setColor(ink);
+            canvas.drawText(text, start, end, x + (width - name.measureText(text, start, end)) / 2f, y, name);
         }
     }
 }

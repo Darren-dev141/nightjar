@@ -49,8 +49,8 @@ pub enum Notice {
     /// The next attempt waits for this first.
     WaitingFor(WaitingFor),
     Stage(Stage),
-    /// The PC waits for the person playing to let this device in.
-    JoinWaits,
+    /// The PC holds the start back until this is done.
+    StartWaits(nightjar_core::connect::join_wait::StartWait),
     Started,
     Terminated(i32),
     Control(ControlEvent),

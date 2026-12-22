@@ -13,7 +13,6 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 
-import com.google.android.material.appbar.MaterialToolbar;
 import com.limelight.R;
 import com.limelight.binding.video.PyroWaveDecoderRenderer;
 
@@ -168,12 +167,12 @@ public class AdvancedOptionsTest {
             StreamSettings screen = controller.get();
             assertNotNull(open(screen, "developer").findPreference("checkbox_vulkan_render"));
             assertEquals(screen.getString(R.string.settings_section_advanced),
-                    ((MaterialToolbar) screen.findViewById(R.id.settings_toolbar)).getTitle().toString());
+                    screen.getTitle().toString());
             controller.recreate();
             screen = controller.get();
             settle(screen);
             assertEquals(screen.getString(R.string.settings_section_advanced),
-                    ((MaterialToolbar) screen.findViewById(R.id.settings_toolbar)).getTitle().toString());
+                    screen.getTitle().toString());
             assertNotNull(((StreamSettings.SettingsFragment) shown(screen)).findPreference("checkbox_phone_performance_hints"));
         }
     }
@@ -194,7 +193,7 @@ public class AdvancedOptionsTest {
             StreamSettings screen = controller.get();
             settle(screen);
             assertEquals(screen.getString(R.string.settings_section_advanced),
-                    ((MaterialToolbar) screen.findViewById(R.id.settings_toolbar)).getTitle().toString());
+                    screen.getTitle().toString());
             StreamSettings.SettingsFragment restored = (StreamSettings.SettingsFragment) shown(screen);
             PreferenceScreen advanced = restored.getPreferenceScreen();
             Preference more = advanced.findPreference("more_advanced");

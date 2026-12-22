@@ -98,7 +98,8 @@ pub(super) fn value_row(ui: &mut Ui, label: &str, value: &str) {
         } else {
             label_size.y + UNDER_GAP + value_size.y
         };
-        let height = words.max(GROUP_ROW_H - 2.0 * 6.0);
+        // As high as the row leaves it, whatever its margins.
+        let height = words.max(ui.min_rect().height());
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         response.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{label}: {value}"))

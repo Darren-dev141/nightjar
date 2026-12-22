@@ -16,8 +16,9 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.text.format.DateFormat;
-import android.view.ViewGroup;
+import android.view.View;
 import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -26,17 +27,22 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.materialswitch.MaterialSwitch;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.pad.PadNamedPresets;
 import com.limelight.files.FileTransferEngine;
 import com.limelight.nativeapi.JniNativeApiTransport;
 import com.limelight.pin.PinGate;
+import com.limelight.preferences.RowPage;
+import com.limelight.preferences.SubPage;
+import com.limelight.ui.AppTheme;
+import com.limelight.ui.FieldLook;
+import com.limelight.ui.GlassButton;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.ui.NightjarActivity;
-import com.limelight.ui.StageView;
+import com.limelight.ui.SubPageFocus;
 import com.limelight.ui.TopAppBar;
+import com.limelight.ui.WrapRow;
 import com.limelight.utils.UiHelper;
 
 import java.util.Arrays;
@@ -71,11 +77,11 @@ public class BackupSyncActivity extends NightjarActivity {
     private ClientBackupManager.PreparedRestore pendingRestore;
     private boolean applyingPendingRestore;
     private TextView folderStatusText;
-    private MaterialSwitch autoSyncSwitch;
+    private View autoSyncRow;
+    private CompoundButton autoSyncSwitch;
     private MaterialButton syncNowButton;
     private MaterialButton restoreFolderButton;
     private MaterialButton clearFolderButton;
-    private boolean updatingFolderUi;
     private boolean started;
     /** What needs the screen in front: the next one to open, or a short message nobody would see. */
     private Runnable onReturn;
@@ -94,114 +100,48 @@ public class BackupSyncActivity extends NightjarActivity {
         }
         ioExecutor.execute(() -> PresetDocument.prune(this));
 
-        FrameLayout content = TopAppBar.setUpPage(this, R.string.backup_sync_title, this::finish);
-        StageView.behind(this);
-
-        float d = getResources().getDisplayMetrics().density;
-        int pad = Math.round(20 * d);
-        int gap = Math.round(12 * d);
-
-        ScrollView scroll = new ScrollView(this);
+        FrameLayout content = SubPage.inFrame(this, R.string.backup_sync_title, this::finish);
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(pad, pad, pad, pad);
+        TopAppBar.addScrollingBody(content, column);
+        RowPage page = new RowPage(column);
+        page.text(getString(R.string.backup_sync_intro));
 
-        TextView intro = new TextView(this);
-        intro.setText(R.string.backup_sync_intro);
-        intro.setTextColor(getColor(R.color.on_surface_variant));
-        intro.setPadding(0, 0, 0, gap);
-        column.addView(intro);
+        WrapRow backup = page.buttons();
+        GlassButton export = page.button(backup, R.string.backup_export_button, true, () -> { });
+        export.setOnClickListener(v -> promptExportPassword(export));
+        page.button(backup, R.string.backup_restore_button, false, () -> launchRestorePicker(REQ_RESTORE_FILE));
 
-        MaterialButton exportBtn = new MaterialButton(this);
-        exportBtn.setText(R.string.backup_export_button);
-        exportBtn.setOnClickListener(v -> promptExportPassword(exportBtn));
-        column.addView(exportBtn, matchWrap(gap));
-
-        MaterialButton restoreBtn = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        restoreBtn.setText(R.string.backup_restore_button);
-        restoreBtn.setOnClickListener(v -> launchRestorePicker(REQ_RESTORE_FILE));
-        column.addView(restoreBtn, matchWrap(gap * 2));
-
-        MaterialButton exportPresets = new MaterialButton(this, null,
-                com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        exportPresets.setText(R.string.touch_presets_export);
+        WrapRow presets = page.buttons();
+        GlassButton exportPresets = page.button(presets, R.string.touch_presets_export, false, () -> { });
         exportPresets.setOnClickListener(v -> promptPresetExport(exportPresets, false));
-        column.addView(exportPresets, matchWrap(gap));
-
-        MaterialButton importPresets = new MaterialButton(this, null,
-                com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        importPresets.setText(R.string.touch_presets_import);
-        importPresets.setOnClickListener(v -> launchRestorePicker(REQ_IMPORT_PRESETS));
-        column.addView(importPresets, matchWrap(gap));
-
-        MaterialButton send = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        send.setText(R.string.touch_presets_send_pc);
+        page.button(presets, R.string.touch_presets_import, false, () -> launchRestorePicker(REQ_IMPORT_PRESETS));
+        GlassButton send = page.button(presets, R.string.touch_presets_send_pc, false, () -> { });
         send.setOnClickListener(v -> promptPresetExport(send, true));
-        column.addView(send, matchWrap(gap));
+        page.button(presets, R.string.touch_presets_from_pc, false, () -> startTransfer(PresetDocument.create(this), 0));
 
-        MaterialButton receive = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        receive.setText(R.string.touch_presets_from_pc);
-        receive.setOnClickListener(v -> startTransfer(PresetDocument.create(this), 0));
-        column.addView(receive, matchWrap(gap * 2));
-
-        TextView folderHeader = new TextView(this);
-        folderHeader.setText(R.string.backup_folder_section_title);
-        folderHeader.setTextColor(getColor(R.color.on_surface));
-        folderHeader.setTextSize(16f);
-        column.addView(folderHeader);
-
-        folderStatusText = new TextView(this);
-        folderStatusText.setTextColor(getColor(R.color.on_surface_variant));
-        folderStatusText.setPadding(0, Math.round(6 * d), 0, gap);
-        column.addView(folderStatusText);
-
-        MaterialButton pickFolderBtn = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        pickFolderBtn.setText(R.string.backup_choose_folder_button);
-        pickFolderBtn.setOnClickListener(v -> launchFolderPicker());
-        column.addView(pickFolderBtn, matchWrap(gap));
-
-        autoSyncSwitch = new MaterialSwitch(this);
-        autoSyncSwitch.setText(R.string.backup_auto_sync_toggle);
-        autoSyncSwitch.setTextColor(getColor(R.color.on_surface));
-        autoSyncSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (updatingFolderUi) {
-                return;
-            }
-            if (isChecked) {
-                // Keep toggle OFF until the user confirms an encryption passphrase sealed in Keystore.
-                updatingFolderUi = true;
+        page.heading(getString(R.string.backup_folder_section_title));
+        folderStatusText = page.text("");
+        autoSyncRow = page.toggle(page.group(null), getString(R.string.backup_auto_sync_toggle), null, false, on -> {
+            if (on) {
+                // It stays off until an encryption passphrase is confirmed and sealed in Keystore.
                 autoSyncSwitch.setChecked(false);
-                updatingFolderUi = false;
                 promptPasswordToEnableAutoSync();
             } else {
                 manager.setAutoSyncEnabled(false);
                 refreshFolderUi();
             }
         });
-        column.addView(autoSyncSwitch, matchWrap(gap));
-
-        syncNowButton = new MaterialButton(this);
-        syncNowButton.setText(R.string.backup_sync_now_button);
-        syncNowButton.setOnClickListener(v -> promptPasswordForFolderSync());
-        column.addView(syncNowButton, matchWrap(gap));
-
-        restoreFolderButton = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        restoreFolderButton.setText(R.string.backup_restore_folder_button);
-        restoreFolderButton.setOnClickListener(v -> promptPasswordForFolderRestore());
-        column.addView(restoreFolderButton, matchWrap(gap));
-
-        clearFolderButton = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        clearFolderButton.setText(R.string.backup_clear_folder_button);
-        clearFolderButton.setOnClickListener(v -> {
+        autoSyncSwitch = autoSyncRow.findViewById(R.id.preference_switch);
+        WrapRow folder = page.buttons();
+        page.button(folder, R.string.backup_choose_folder_button, false, this::launchFolderPicker);
+        syncNowButton = page.button(folder, R.string.backup_sync_now_button, false, this::promptPasswordForFolderSync);
+        restoreFolderButton = page.button(folder, R.string.backup_restore_folder_button, false, this::promptPasswordForFolderRestore);
+        clearFolderButton = page.button(folder, R.string.backup_clear_folder_button, false, () -> {
             manager.clearBackupFolder();
             refreshFolderUi();
         });
-        column.addView(clearFolderButton, matchWrap(0));
-
-        scroll.addView(column, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        content.addView(scroll, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        SubPageFocus.apply(this, column);
 
         refreshFolderUi();
         UiHelper.notifyNewRootView(this);
@@ -268,13 +208,6 @@ public class BackupSyncActivity extends NightjarActivity {
         }
     }
 
-    private static LinearLayout.LayoutParams matchWrap(int bottomMargin) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = bottomMargin;
-        return lp;
-    }
-
     private void refreshFolderUi() {
         ClientBackupManager.FolderSyncState state = manager.getFolderSyncState();
         if (!state.isConfigured()) {
@@ -290,12 +223,8 @@ public class BackupSyncActivity extends NightjarActivity {
         }
 
         boolean usable = state.isConfigured() && !state.isPermissionRevoked();
-        updatingFolderUi = true;
-        autoSyncSwitch.setEnabled(usable);
-        if (autoSyncSwitch.isChecked() != state.autoSyncEnabled) {
-            autoSyncSwitch.setChecked(state.autoSyncEnabled);
-        }
-        updatingFolderUi = false;
+        RowPage.enable(autoSyncRow, usable);
+        autoSyncSwitch.setChecked(state.autoSyncEnabled);
         syncNowButton.setEnabled(usable);
         restoreFolderButton.setEnabled(usable);
         clearFolderButton.setEnabled(state.isConfigured());
@@ -688,6 +617,7 @@ public class BackupSyncActivity extends NightjarActivity {
         container.addView(summary);
         if (applyKeysCheckbox != null) {
             applyKeysCheckbox.setText(R.string.backup_restore_include_keys_opt_in);
+            applyKeysCheckbox.setTypeface(AppTheme.face(this));
             applyKeysCheckbox.setChecked(false);
             container.addView(applyKeysCheckbox);
         }
@@ -797,25 +727,26 @@ public class BackupSyncActivity extends NightjarActivity {
         EditText pass1 = new EditText(this);
         pass1.setHint(R.string.backup_password_hint);
         pass1.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(pass1);
+        FieldLook.add(box, pass1);
 
         EditText pass2 = new EditText(this);
         pass2.setHint(R.string.backup_password_confirm_hint);
         pass2.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(pass2);
+        FieldLook.add(box, pass2);
 
         final CheckBox includeKeys;
         if (allowIncludeKeys) {
             includeKeys = new CheckBox(this);
             includeKeys.setText(R.string.backup_include_keys_checkbox);
             includeKeys.setChecked(false);
-            box.addView(includeKeys);
+            includeKeys.setTypeface(AppTheme.face(this));
+            box.addView(includeKeys, FieldLook.row(this));
 
             TextView keyWarning = new TextView(this);
             keyWarning.setText(R.string.backup_include_keys_warning);
             keyWarning.setTextColor(getColor(R.color.on_surface_variant));
             keyWarning.setTextSize(12f);
-            box.addView(keyWarning);
+            box.addView(keyWarning, FieldLook.row(this));
         } else {
             includeKeys = null;
         }
@@ -845,7 +776,7 @@ public class BackupSyncActivity extends NightjarActivity {
         EditText pass = new EditText(this);
         pass.setHint(R.string.backup_password_hint);
         pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(pass);
+        FieldLook.add(box, pass);
 
         return showPasswordDialog(R.string.backup_unlock_title, box, dialog -> {
             String value = pass.getText().toString();

@@ -34,7 +34,7 @@
     <string name="host_feature_reason_pairing_approve_permission">Braucht „Neue Geräte zulassen“ unter „Geräte“ auf dem PC</string>
     <string name="host_feature_reason_file_permission">Kein Dateizugriff: Erlaube ihn in der Web-UI des PCs</string>
     <string name="host_feature_reason_usb_permission">Kein USB-Zugriff: Erlaube ihn in der Web-UI des PCs</string>
-    <string name="host_feature_reason_folder_permission">Kein Zugriff auf freigegebene Ordner: Erlaube ihn in der Web-UI</string>
+    <string name="host_feature_reason_folder_permission">Kein Zugriff auf freigegebene Ordner: In der Web-UI erlauben</string>
     <string name="host_feature_unknown">Gilt, wenn der PC es unterstützt</string>
 
     <string name="host_details_software_apollo">Apollo-kompatible Streaming-App</string>

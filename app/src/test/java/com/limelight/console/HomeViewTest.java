@@ -138,21 +138,20 @@ public class HomeViewTest {
 
     @Test
     public void smallerCardsFitMoreColumns() {
-        // A 411 dp phone: three columns as before at the medium size.
-        assertEquals(ConsoleHomeActivity.columnsFor(411), ConsoleHomeActivity.columnsFor(411, HomeView.Size.MEDIUM));
-        assertEquals(3, ConsoleHomeActivity.columnsFor(411, HomeView.Size.MEDIUM));
-        assertEquals(4, ConsoleHomeActivity.columnsFor(411, HomeView.Size.SMALL));
-        assertEquals(2, ConsoleHomeActivity.columnsFor(411, HomeView.Size.LARGE));
-        // A tablet keeps an even count from four on, so wide cards still pair up.
-        assertEquals(6, ConsoleHomeActivity.columnsFor(900, HomeView.Size.MEDIUM));
-        assertEquals(8, ConsoleHomeActivity.columnsFor(900, HomeView.Size.SMALL));
-        assertEquals(4, ConsoleHomeActivity.columnsFor(900, HomeView.Size.LARGE));
+        // A shelf's cover with its gap at the medium size, in a 411 dp phone's grid and a tablet's.
+        int cover = 144;
+        for (int width : new int[] {395, 836}) {
+            int medium = HomeFocusManager.columnsFor(width, Math.round(cover * HomeView.Size.MEDIUM.scale));
+            assertTrue(HomeFocusManager.columnsFor(width, Math.round(cover * HomeView.Size.SMALL.scale)) > medium);
+            assertTrue(HomeFocusManager.columnsFor(width, Math.round(cover * HomeView.Size.LARGE.scale)) < medium);
+        }
+        assertEquals(3, HomeFocusManager.columnsFor(395, cover));
     }
 
     @Test
     public void aTvGridFitsAsManyPostersAsTheSizeAllowsAndAtLeastTwo() {
-        assertEquals(8, ConsoleHomeActivity.tvColumnsFor(1800, 220));
-        assertEquals(6, ConsoleHomeActivity.tvColumnsFor(1800, 286));
-        assertEquals(2, ConsoleHomeActivity.tvColumnsFor(300, 286));
+        assertEquals(8, HomeFocusManager.columnsFor(1800, 220));
+        assertEquals(6, HomeFocusManager.columnsFor(1800, 286));
+        assertEquals(2, HomeFocusManager.columnsFor(300, 286));
     }
 }

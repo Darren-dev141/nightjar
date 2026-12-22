@@ -1,115 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home on a phone and a handheld: the shelves over the ambient, and the glass chrome floating above them. The tab bar sits
-     at the foot on a phone; ConsoleHomeActivity moves it to the top row on a handheld. -->
-<com.limelight.ui.GlassHost xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Home on a phone and a handheld: the stage of the game to continue and the shelves in one list that starts behind the frame's bar,
+     Work in the same place, and Search over the list. ShellFrame brings the bar, HomeChrome places everything under it. -->
+<com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/glass_host"
-    android:layout_width="match_parent" android:layout_height="match_parent">
+    android:layout_width="match_parent" android:layout_height="match_parent" app:shellOverStage="true" app:shellPhoneTop="picker">
     <FrameLayout android:id="@+id/home_content" android:layout_width="match_parent" android:layout_height="match_parent"
         android:clipChildren="false" android:clipToPadding="false">
-        <com.limelight.ui.BackdropView android:id="@+id/home_backdrop" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:importantForAccessibility="no" />
-        <com.limelight.console.HomeList android:id="@+id/console_list"
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/console_list"
             android:layout_width="match_parent" android:layout_height="match_parent"
-            android:clipToPadding="false" android:clipChildren="false" android:scrollbars="none"
+            android:clipToPadding="false" android:clipChildren="false" android:scrollbars="none" android:overScrollMode="never"
             android:focusable="false" android:descendantFocusability="afterDescendants" />
-        <View android:id="@+id/home_search_sky" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:background="@drawable/bg_search_sky" android:visibility="gone" android:importantForAccessibility="no" />
-        <com.limelight.console.SearchResultsView android:id="@+id/home_search_results"
-            android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone"
-            android:clipToPadding="false" android:clipChildren="false" android:scrollbars="none"
-            android:requiresFadingEdge="vertical" android:fadingEdgeLength="@dimen/space_xl"
-            android:focusable="false" android:descendantFocusability="afterDescendants" />
-        <TextView android:id="@+id/home_search_none" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_gravity="center" android:gravity="center" android:padding="@dimen/space_xl" android:visibility="gone"
-            android:accessibilityLiveRegion="polite"
-            android:text="@string/library_no_matches" android:textAppearance="@style/TextAppearance.Nightjar.Body"
-            android:textColor="?attr/colorOnSurfaceVariant" />
-        <View android:id="@+id/home_foot_fade" android:layout_width="match_parent" android:layout_height="@dimen/home_foot_fade"
-            android:layout_gravity="bottom" android:importantForAccessibility="no" />
-        <LinearLayout android:id="@+id/console_empty" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false" android:visibility="gone">
+        <include layout="@layout/view_home_results" />
+        <FrameLayout android:id="@+id/console_empty" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:clipChildren="false" android:clipToPadding="false" android:visibility="gone">
             <include layout="@layout/view_library_recovery" />
-        </LinearLayout>
+        </FrameLayout>
     </FrameLayout>
-    <!-- The screen's title is the selected tab; the toolbar stays for the code that configures it. -->
-    <include layout="@layout/view_home_work" />
-    <include layout="@layout/view_home_destinations" />
-    <include android:id="@+id/console_toolbar" layout="@layout/view_top_app_bar" android:visibility="gone" />
-    <ProgressBar android:id="@+id/console_loading" style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent" android:layout_height="3dp" android:indeterminate="true" />
-    <LinearLayout android:id="@+id/home_top_row" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical" android:clipChildren="false" android:clipToPadding="false">
-        <Space android:id="@+id/home_top_tabs_at" android:layout_width="0dp" android:layout_height="0dp" />
-        <Space android:id="@+id/home_top_spacer_start" android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="0" />
-        <com.limelight.ui.GlassSurface android:id="@+id/home_pc" android:layout_width="0dp" android:layout_weight="1" android:layout_height="@dimen/glass_capsule"
-            android:focusable="true" android:clickable="true" android:defaultFocusHighlightEnabled="false" android:visibility="gone">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal"
-                android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="14dp">
-                <View android:id="@+id/home_pc_dot" android:layout_width="9dp" android:layout_height="9dp" />
-                <TextView android:id="@+id/home_pc_name" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-                    android:layout_marginStart="9dp" android:layout_marginEnd="6dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="220dp"
-                    android:textAppearance="@style/TextAppearance.Nightjar.Glass.Capsule" android:textColor="?attr/colorOnSurface" />
-                <ImageView android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/ic_glass_down"
-                    android:importantForAccessibility="no" />
-            </LinearLayout>
-        </com.limelight.ui.GlassSurface>
-        <Space android:id="@+id/home_top_spacer_end" android:layout_width="0dp" android:layout_height="0dp" />
-        <com.limelight.ui.GlassSurface android:id="@+id/console_view" android:layout_width="@dimen/glass_capsule" android:layout_height="@dimen/glass_capsule"
-            android:layout_marginStart="8dp" android:focusable="true" android:clickable="true" android:defaultFocusHighlightEnabled="false"
-            android:contentDescription="@string/home_view">
-            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center"
-                android:src="@drawable/ic_glass_grid" android:importantForAccessibility="no" />
-        </com.limelight.ui.GlassSurface>
-        <com.limelight.ui.GlassSurface android:id="@+id/home_search" android:layout_width="@dimen/glass_capsule" android:layout_height="@dimen/glass_capsule"
-            android:layout_marginStart="8dp" android:focusable="true" android:clickable="true" android:defaultFocusHighlightEnabled="false"
-            android:contentDescription="@string/library_search">
-            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center"
-                android:src="@drawable/ic_glass_search" android:importantForAccessibility="no" />
-        </com.limelight.ui.GlassSurface>
-    </LinearLayout>
-    <!-- Search on the page: midnight-indigo stage with floating close + bold Search heading above the magnified liquid-glass pill. -->
-    <LinearLayout android:id="@+id/home_search_header" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone"
-        android:clipChildren="false" android:clipToPadding="false">
-        <com.limelight.ui.GlassSurface android:id="@+id/home_search_close"
-            android:layout_width="@dimen/touch_target" android:layout_height="@dimen/touch_target"
-            android:focusable="true" android:clickable="true" android:defaultFocusHighlightEnabled="false"
-            android:contentDescription="@string/sheet_back">
-            <ImageView android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center"
-                android:src="@drawable/ic_close" app:tint="?attr/colorOnSurface" android:importantForAccessibility="no" />
-        </com.limelight.ui.GlassSurface>
-        <TextView android:id="@+id/home_search_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginStart="14dp" android:text="@string/search_title"
-            android:textAppearance="@style/TextAppearance.Nightjar.Glass.LargeTitle" android:textColor="?attr/colorOnSurface"
-            android:accessibilityHeading="true" />
-    </LinearLayout>
-    <include layout="@layout/view_home_search_bar" />
-    <HorizontalScrollView android:id="@+id/home_search_filters_scroll" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:visibility="gone" android:scrollbars="none"
-        android:overScrollMode="never" android:clipToPadding="false" android:paddingStart="@dimen/glass_edge"
-        android:paddingEnd="@dimen/glass_edge">
-        <LinearLayout android:id="@+id/home_search_quick_filters" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" />
-    </HorizontalScrollView>
-    <!-- The keys of what has focus, for the device in the hand; gone for touch and a mouse. -->
-    <TextView android:id="@+id/home_hints" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:gravity="center" android:paddingStart="8dp" android:paddingEnd="12dp" android:paddingTop="4dp" android:paddingBottom="4dp"
-        android:maxLines="1" android:visibility="gone" android:importantForAccessibility="no"
-        android:textAppearance="@style/TextAppearance.Nightjar.Glass.Hint" android:textColor="?attr/colorOnSurface" />
-    <com.limelight.ui.GlassButton android:id="@+id/home_pairing_banner"
-        style="@style/Widget.Nightjar.Glass.Control" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal" android:maxLines="1" android:ellipsize="end"
-        android:visibility="gone" app:icon="@drawable/ic_add" />
-    <!-- What the automatic settings will use, after the first pairing: Home's first content, under the top row, where
-         HomeChrome places it and starts the list beneath it. It yields to the pairing banner. -->
+    <!-- What the automatic settings will use, after the first pairing: between the stage and the first shelf, and it scrolls with them. It
+         yields to the pairing banner. -->
     <include layout="@layout/view_home_setup_card" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_gravity="top|start" />
-    <LinearLayout android:id="@+id/home_bottom_row" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_gravity="bottom" android:orientation="horizontal" android:gravity="center_vertical"
-        android:clipChildren="false" android:clipToPadding="false">
-        <com.limelight.ui.GlassSurface android:id="@+id/home_tabs" android:layout_width="0dp" android:layout_height="@dimen/nj_size_tab_bar_height"
-            android:layout_weight="1">
-            <include layout="@layout/view_shell_bar" android:layout_width="match_parent" android:layout_height="match_parent" />
-        </com.limelight.ui.GlassSurface>
-    </LinearLayout>
-</com.limelight.ui.GlassHost>
+    <!-- A stream tip, in the set-up card's place while that is not there. -->
+    <include layout="@layout/view_stream_tip" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="top|start" />
+    <include layout="@layout/view_home_work" />
+    <include android:id="@+id/console_toolbar" layout="@layout/view_top_app_bar" android:visibility="gone" />
+    <ProgressBar android:id="@+id/console_loading" style="@style/Widget.Nightjar.LoadingLine"
+        android:layout_width="match_parent" android:layout_height="2dp" android:visibility="visible" />
+    <include layout="@layout/view_home_search_bar" />
+    <!-- The keys of what has focus, for the pad in the hand; gone for everything else. -->
+    <TextView android:id="@+id/home_hints" style="@style/Widget.Nightjar.Hints" />
+    <com.limelight.ui.GlassButton android:id="@+id/home_pairing_banner"
+        style="@style/Widget.Nightjar.Glass.Control" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:maxLines="1" android:ellipsize="end" android:visibility="gone" app:icon="@drawable/ic_add" />
+</com.limelight.ui.ShellFrame>

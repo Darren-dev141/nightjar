@@ -53,6 +53,19 @@ impl Overrides {
         }
     }
 
+    /// The value this layer sets for `key`, as the file spells it.
+    pub fn value(&self, key: &str) -> Option<&serde_json::Value> {
+        self.0.get(key)
+    }
+
+    /// Sets `key`, or leaves it to the layer below again.
+    pub fn set(&mut self, key: &str, value: Option<serde_json::Value>) {
+        match value {
+            Some(value) => self.0.insert(key.to_owned(), value),
+            None => self.0.remove(key),
+        };
+    }
+
     pub fn apply(&self, base: &Settings) -> Settings {
         if self.0.is_empty() {
             return base.clone();
@@ -221,7 +234,7 @@ impl Profiles {
         if self.entries.len() >= 50 {
             return Err(labels::PROFILE_LIMIT);
         }
-        let id = self
+        let next = self
             .entries
             .iter()
             .map(|p| p.id)
@@ -229,6 +242,12 @@ impl Profiles {
             .unwrap_or(0)
             .checked_add(1)
             .ok_or(labels::PROFILE_NO_IDS)?;
+        // The time where that is higher: another window may give the next number to a profile of its
+        // own before either sees the other's, and the two would be one in the file.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as u64);
+        let id = next.max(now);
         self.entries.push(Profile::new(id, name.trim(), settings));
         Ok(id)
     }

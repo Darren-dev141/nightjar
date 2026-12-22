@@ -794,7 +794,9 @@ fn settings(
     let mut settings = store.settings();
     if changes {
         change.apply(&mut settings);
-        if let Err(e) = store.save_settings(&settings) {
+        // Saved is what is in the file: a save that waits for a window can still fail.
+        let saved = store.save_settings(&settings);
+        if let Err(e) = saved.and_then(|()| store.finish_saves()) {
             return refuse("failed", format!("the settings could not be saved: {e}"));
         }
     }

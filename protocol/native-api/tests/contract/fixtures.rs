@@ -9,7 +9,9 @@ use rubylight_native_api::library::{Library, UpdateReply, UpdateRequest, UpdateS
 use rubylight_native_api::pairing::{PairingApprove, PairingDeny, PairingRequests};
 use rubylight_native_api::power::{Power, PowerRequest, Update};
 use rubylight_native_api::radeon::{Change, ControlState, Kind, Radeon, SettingsWrite, Value};
-use rubylight_native_api::session::{ActionId, LauncherKind, Owner, ProfileState, Session, State};
+use rubylight_native_api::session::{
+    ActionId, LaunchStep, LauncherKind, Owner, ProfileState, Session, State,
+};
 use rubylight_native_api::{API_VERSION, PREFIX, SERVERINFO_FIELD, feature, folders, usb};
 use serde_json::{Value as Json, json};
 
@@ -213,16 +215,28 @@ fn session_with_a_launcher_notice_and_a_radeon_profile_round_trips() {
 }
 
 #[test]
+fn a_session_says_what_its_launch_waits_for() {
+    let session: Session = round_trip("session_launch_step");
+    assert_eq!(session.launch_step, Some(LaunchStep::SteamAccount));
+    let plain: Session = round_trip("session");
+    assert_eq!(plain.launch_step, None);
+    let text = serde_json::to_string(&plain).unwrap();
+    assert!(!text.contains("launch_step"));
+}
+
+#[test]
 fn a_kind_or_state_from_a_newer_host_decodes_as_unknown() {
     let session: Session = serde_json::from_value(json!({
         "revision": 1, "state": "streaming", "owner": "you", "app": null,
         "game_running": true, "actions": [],
         "launcher": { "launcher": "gog", "kind": "region_lock", "window_title": "x", "since_unix_ms": 1 },
+        "launch_step": "shader_cache",
         "radeon_profile": { "profile": "quality", "state": "queued" }
     }))
     .unwrap();
     assert_eq!(session.launcher.unwrap().kind, LauncherKind::Unknown);
     assert_eq!(session.radeon_profile.unwrap().state, ProfileState::Unknown);
+    assert_eq!(session.launch_step, Some(LaunchStep::Unknown));
 }
 
 #[test]
@@ -236,6 +250,7 @@ fn session_without_details_serialises_null_app_and_no_times() {
         since_unix_ms: None,
         suspended_until_unix_ms: None,
         launcher: None,
+        launch_step: None,
         radeon_profile: None,
         microphone_busy: false,
         playing_on: None,

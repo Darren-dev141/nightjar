@@ -1,89 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home on TV: the ambient of the focused game, its title and key hints, the shelves, and the glass capsules on top. -->
-<com.limelight.ui.GlassHost xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools" android:id="@+id/glass_host"
-    android:layout_width="match_parent" android:layout_height="match_parent">
+<!-- Home on a TV: the stage of the game the keys are on stands still, one shelf at a time under it, and the keys' names in the page's
+     bottom margin. -->
+<com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/glass_host"
+    android:layout_width="match_parent" android:layout_height="match_parent" app:shellOverStage="true">
     <FrameLayout android:id="@+id/home_content" android:layout_width="match_parent" android:layout_height="match_parent"
         android:clipChildren="false" android:clipToPadding="false">
-        <com.limelight.ui.BackdropView android:id="@+id/home_backdrop" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:importantForAccessibility="no" />
-        <LinearLayout android:id="@+id/home_hero" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:layout_marginTop="88dp" android:paddingStart="48dp" android:paddingEnd="48dp"
-            android:clipChildren="false" android:clipToPadding="false">
-            <TextView android:id="@+id/home_hero_meta" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:visibility="gone" />
-            <TextView android:id="@+id/home_hero_title" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:maxLines="1" android:ellipsize="end" android:textSize="45sp" android:lineHeight="50sp"
-                android:fontFamily="?attr/nightjarFaceBold" android:fontWeight="700" tools:targetApi="p" android:letterSpacing="-0.025" android:textColor="@color/nj_color_label"
-                android:shadowColor="#80000000" android:shadowRadius="14" android:shadowDy="2" />
-            <TextView android:id="@+id/home_hero_hints" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginTop="8dp" android:maxLines="1" android:ellipsize="end" android:textSize="14sp" android:fontFamily="?attr/nightjarFaceStrong"
-                android:textColor="@color/nj_color_label" />
-        </LinearLayout>
-        <com.limelight.console.HomeList android:id="@+id/console_list"
-            android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginTop="176dp"
-            android:clipToPadding="false" android:clipChildren="false" android:scrollbars="none"
-            android:requiresFadingEdge="vertical" android:fadingEdgeLength="@dimen/space_xl"
-            android:focusable="false" android:descendantFocusability="afterDescendants" android:paddingBottom="260dp" />
-        <com.limelight.console.SearchResultsView android:id="@+id/home_search_results"
-            android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone"
-            android:clipToPadding="false" android:clipChildren="false" android:scrollbars="none"
-            android:requiresFadingEdge="vertical" android:fadingEdgeLength="@dimen/space_xl"
+        <com.limelight.console.GameStage android:id="@+id/home_stage" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:visibility="invisible" />
+        <com.limelight.console.TopFadeRecyclerView android:id="@+id/console_list"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:clipToPadding="false" android:clipChildren="false" android:scrollbars="none" android:overScrollMode="never"
             android:focusable="false" android:descendantFocusability="afterDescendants" />
-        <TextView android:id="@+id/home_search_none" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_gravity="center" android:gravity="center" android:padding="@dimen/space_xl" android:visibility="gone"
-            android:text="@string/library_no_matches" android:textAppearance="@style/TextAppearance.Nightjar.Body"
-            android:textColor="?attr/colorOnSurfaceVariant" />
-        <LinearLayout android:id="@+id/console_empty" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false" android:visibility="gone">
+        <include layout="@layout/view_home_results" />
+        <FrameLayout android:id="@+id/console_empty" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:clipChildren="false" android:clipToPadding="false" android:visibility="gone">
             <include layout="@layout/view_library_recovery" />
-        </LinearLayout>
+        </FrameLayout>
     </FrameLayout>
+    <include layout="@layout/view_home_setup_card" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="top|end" />
+    <!-- A stream tip, in the set-up card's place while that is not there. -->
+    <include layout="@layout/view_stream_tip" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="top|end" />
     <include layout="@layout/view_home_work" />
-    <include layout="@layout/view_home_destinations" />
     <include android:id="@+id/console_toolbar" layout="@layout/view_top_app_bar" android:visibility="gone" />
-    <ProgressBar android:id="@+id/console_loading" style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent" android:layout_height="3dp" android:indeterminate="true" />
-    <LinearLayout android:id="@+id/home_top_row" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical" android:clipChildren="false" android:clipToPadding="false"
-        android:layout_marginTop="27dp" android:layout_marginStart="48dp" android:layout_marginEnd="48dp">
-        <com.limelight.ui.GlassSurface android:id="@+id/home_tabs" android:layout_width="wrap_content" android:layout_height="@dimen/glass_capsule">
-            <include layout="@layout/view_shell_bar" android:layout_width="wrap_content" android:layout_height="match_parent" />
-        </com.limelight.ui.GlassSurface>
-        <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
-        <com.limelight.ui.GlassSurface android:id="@+id/home_pc" android:layout_width="wrap_content" android:layout_height="@dimen/glass_capsule"
-            android:focusable="true" android:clickable="true" android:defaultFocusHighlightEnabled="false" android:visibility="gone">
-            <LinearLayout android:layout_width="wrap_content" android:layout_height="match_parent" android:orientation="horizontal"
-                android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="14dp">
-                <View android:id="@+id/home_pc_dot" android:layout_width="9dp" android:layout_height="9dp" />
-                <TextView android:id="@+id/home_pc_name" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginStart="9dp" android:layout_marginEnd="6dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="220dp"
-                    android:textAppearance="@style/TextAppearance.Nightjar.Glass.Capsule" android:textColor="?attr/colorOnSurface" />
-                <ImageView android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/ic_glass_down"
-                    android:importantForAccessibility="no" />
-            </LinearLayout>
-        </com.limelight.ui.GlassSurface>
-        <com.limelight.ui.GlassSurface android:id="@+id/console_view" android:layout_width="@dimen/glass_capsule" android:layout_height="@dimen/glass_capsule"
-            android:layout_marginStart="8dp" android:focusable="true" android:clickable="true" android:defaultFocusHighlightEnabled="false"
-            android:contentDescription="@string/home_view">
-            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center"
-                android:src="@drawable/ic_glass_grid" android:importantForAccessibility="no" />
-        </com.limelight.ui.GlassSurface>
-        <com.limelight.ui.GlassSurface android:id="@+id/home_search" android:layout_width="@dimen/glass_capsule" android:layout_height="@dimen/glass_capsule"
-            android:layout_marginStart="8dp" android:focusable="true" android:clickable="true" android:defaultFocusHighlightEnabled="false"
-            android:contentDescription="@string/library_search">
-            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center"
-                android:src="@drawable/ic_glass_search" android:importantForAccessibility="no" />
-        </com.limelight.ui.GlassSurface>
-    </LinearLayout>
+    <ProgressBar android:id="@+id/console_loading" style="@style/Widget.Nightjar.LoadingLine"
+        android:layout_width="match_parent" android:layout_height="2dp" android:visibility="visible" />
     <include layout="@layout/view_home_search_bar" />
+    <TextView android:id="@+id/home_hints" style="@style/Widget.Nightjar.Hints" />
     <com.limelight.ui.GlassButton android:id="@+id/home_pairing_banner"
         style="@style/Widget.Nightjar.Glass.Control" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_gravity="end" android:layout_marginTop="72dp" android:layout_marginEnd="48dp" android:maxLines="1" android:ellipsize="end"
-        android:visibility="gone" app:icon="@drawable/ic_add" />
-    <!-- What the automatic settings will use, after the first pairing; it stands where the banner does and yields to it.
-         HomeChrome ends the hero's words before it. -->
-    <include layout="@layout/view_home_setup_card" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_gravity="end" android:layout_marginTop="72dp" android:layout_marginEnd="48dp" />
-</com.limelight.ui.GlassHost>
+        android:maxLines="1" android:ellipsize="end" android:visibility="gone" app:icon="@drawable/ic_add" />
+</com.limelight.ui.ShellFrame>

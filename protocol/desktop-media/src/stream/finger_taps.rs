@@ -175,6 +175,8 @@ mod tests {
             feature_flags: 1,
             ..Default::default()
         });
+        // A new queue starts with the message that turns the controllers' rumble on.
+        q.drain(std::time::Instant::now(), false, &mut Vec::new());
         let (mut packets, mut found) = (Vec::new(), Vec::new());
         for event in events {
             let to_pc = match taps {

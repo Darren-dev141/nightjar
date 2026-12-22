@@ -3,11 +3,17 @@
  */
 package com.limelight.ui;
 
+import android.content.Context;
 import android.graphics.Paint;
+
+import androidx.appcompat.view.ContextThemeWrapper;
+
+import com.limelight.R;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 import static org.junit.Assert.assertTrue;
@@ -18,7 +24,9 @@ public class KeyCapsTest {
     @Test
     public void getSizeReservesFullCapHeightWithoutVerticalClipping() {
         for (float density : new float[] {1f, 2f, 3f}) {
-            KeyCaps.KeyCapSpan span = new KeyCaps.KeyCapSpan(density);
+            RuntimeEnvironment.setQualifiers(density == 1f ? "mdpi" : density == 2f ? "xhdpi" : "xxhdpi");
+            Context themed = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme);
+            KeyCaps.KeyCapSpan span = new KeyCaps.KeyCapSpan(themed);
             for (float textSize : new float[] {14f * density, 16f * density, 20f * density}) {
                 Paint paint = new Paint();
                 paint.setTextSize(textSize);
@@ -26,7 +34,8 @@ public class KeyCapsTest {
                 Paint.FontMetricsInt fm = new Paint.FontMetricsInt();
                 span.getSize(paint, "X", 0, 1, fm);
 
-                float capHeight = textSize * 1.72f;
+                float capHeight = KeyCaps.KeyCapSpan.height(textSize);
+                assertTrue("a cap stands clear of its letters", capHeight >= textSize * 1.4f);
                 float middle = (base.ascent + base.descent) / 2f;
                 float capTop = middle - capHeight / 2f;
                 float capBottom = middle + capHeight / 2f;

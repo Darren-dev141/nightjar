@@ -1,0 +1,84 @@
+package com.limelight.ui;
+
+import android.content.Context;
+import android.text.TextPaint;
+import android.util.AttributeSet;
+import android.util.TypedValue;
+import android.view.Gravity;
+
+import androidx.core.widget.TextViewCompat;
+
+import com.google.android.material.button.MaterialButton;
+import com.limelight.R;
+
+/**
+ * One destination of the shell bar: its icon beside its word on a wide window, over it on a phone. The current one has full ink and
+ * the neutral pill {@link GlassTabs} draws. On a phone's fixed share of the width a long word or a large font sets it smaller
+ * instead of cutting it.
+ */
+public final class ShellItem extends MaterialButton {
+    /** On a phone: the icon stands in the middle of a pill this high, the word this far under the pill. */
+    static final int PILL_HEIGHT_DP = 32, PILL_WIDTH_DP = 58, UNDER_PILL_DP = 3;
+    private static final int STACKED_ICON_DP = 23;
+    /** Over the pill and under the word. */
+    private static final int STACKED_ROOM_DP = 6;
+    private boolean stacked;
+    private float wordSize;
+
+    public ShellItem(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) setDefaultFocusHighlightEnabled(false);
+        setStateListAnimator(Motion.press(context));
+        // The word's own inks: the style's come from a cache that can still hold the other look's after a change of theme.
+        setIconTint(getTextColors());
+    }
+
+    /** A phone's bar: the word under the icon. */
+    void setStacked() {
+        stacked = true;
+        float density = getResources().getDisplayMetrics().density;
+        TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Nightjar_Tab);
+        wordSize = getTextSize();
+        setGravity(Gravity.CENTER);
+        setIconGravity(ICON_GRAVITY_TEXT_TOP);
+        setIconSize(Math.round(STACKED_ICON_DP * density));
+        // The icon's middle is the pill's: half the pill goes on under it, then the gap, then the word.
+        setIconPadding(Math.round((PILL_HEIGHT_DP - STACKED_ICON_DP) / 2f * density + UNDER_PILL_DP * density));
+        setPadding(0, Math.round((PILL_HEIGHT_DP - STACKED_ICON_DP) / 2f * density), 0, 0);
+        setMaxLines(1);
+        setIncludeFontPadding(false);
+    }
+
+    /** The least height of a bar that holds a stacked item in this font size. */
+    static int stackedHeight(Context context) {
+        android.content.res.Resources res = context.getResources();
+        return Math.round((PILL_HEIGHT_DP + UNDER_PILL_DP + 2 * STACKED_ROOM_DP) * res.getDisplayMetrics().density)
+                + res.getDimensionPixelSize(R.dimen.nj_type_tab_line);
+    }
+
+    boolean stacked() {
+        return stacked;
+    }
+
+    /** Where the icon's middle lies from the item's top, once laid out. */
+    float iconMiddle() {
+        float density = getResources().getDisplayMetrics().density;
+        float word = getLineHeight();
+        float block = getIconSize() + getIconPadding() + word;
+        float top = getPaddingTop() + (getHeight() - getPaddingTop() - getPaddingBottom() - block) / 2f;
+        return Math.max(PILL_HEIGHT_DP / 2f * density, top + getIconSize() / 2f);
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        if (stacked && MeasureSpec.getMode(widthSpec) == MeasureSpec.EXACTLY) {
+            TextPaint paint = new TextPaint(getPaint());
+            paint.setTextSize(wordSize);
+            float wide = paint.measureText(getText().toString());
+            float room = MeasureSpec.getSize(widthSpec) - 4 * getResources().getDisplayMetrics().density;
+            float size = wide <= room || room <= 0 ? wordSize : wordSize * room / wide;
+            if (Math.abs(size - getTextSize()) > .5f) setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
+        }
+        super.onMeasure(widthSpec, heightSpec);
+    }
+}

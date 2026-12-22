@@ -351,7 +351,7 @@ final class MediaCodecOverlayReport {
             }
         }
         decode.append('\n').append(t.latencyOverlay);
-        double[][] timings = t.latencySummary;
+        double[][] timings = t.recentLatencySummary;
         float panelHz = PerformanceOverlay.panelHz(vsyncNs, r.outputDisplay == null ? -1 :
                 r.outputDisplay.getMode().getRefreshRate());
         CharSequence statsText = PerformanceOverlay.statisticsText(r.context, stream, PerformanceOverlay.renderedFps(frameRates),

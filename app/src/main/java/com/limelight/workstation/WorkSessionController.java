@@ -1505,7 +1505,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (!state.grants().terminal) {
             NativeApiException denied = new NativeApiException(
                     NativeApiException.Kind.INVALID_ARGUMENT,
-                    "The terminal grant is required for the integrated terminal.");
+                    "“Integrated terminal” must be on for this device to use the terminal.");
             host.onWorkError("terminal", denied);
             return;
         }
@@ -2063,23 +2063,23 @@ public final class WorkSessionController implements WorkHostState.Listener {
             if (upload) {
                 if (!state.grants().canClipboardWrite()) {
                     return str("ws_err_clipboard_write_denied",
-                            "Clipboard write is not granted on the host.");
+                            "“Write clipboard” is off for this device on the PC.");
                 }
                 return str("ws_err_files_write_denied",
-                        "Files write access is not granted on the host.");
+                        "“Write files” is off for this device on the PC.");
             }
             if (!state.grants().canClipboardRead()) {
                 return str("ws_err_clipboard_read_denied",
-                        "Clipboard read is not granted on the host.");
+                        "“Read clipboard” is off for this device on the PC.");
             }
             return str("ws_err_files_read_denied",
-                    "Files read access is not granted on the host.");
+                    "“Read files” is off for this device on the PC.");
         }
         return upload
                 ? str("ws_err_files_write_denied",
-                        "Files write access is not granted on the host.")
+                        "“Write files” is off for this device on the PC.")
                 : str("ws_err_files_read_denied",
-                        "Files read access is not granted on the host.");
+                        "“Read files” is off for this device on the PC.");
     }
 
     private boolean downloadAllowed(boolean clipboard) {

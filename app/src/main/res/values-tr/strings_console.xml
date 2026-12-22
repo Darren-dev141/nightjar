@@ -9,7 +9,6 @@
     <string name="console_hint_open">Aç</string>
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">OK basılı tut</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">Favorilere ekle</string>
     <string name="console_favourite_remove">Favorilerden kaldır</string>
     <string name="console_favourite_description">Favori</string>
@@ -25,9 +24,8 @@
     <string name="console_empty_body">Oyunlarını burada görmek için Nightjar’ı bir bilgisayarla eşleştirin.</string>
     <string name="console_empty_open_hosts">Bilgisayarlar’a git</string>
     <string name="console_detail_profile">Yayın ayarları</string>
-    <string name="console_detail_replaces">%1$s çalışıyor. Bu oyunu başlatmak onu kapatır.</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
-    <string name="console_profile_main">Ana ayarlar</string>
+    <string name="console_detail_replaces">%1$s çalışıyor. Bu oyunu başlatmak onu sonlandırır.</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Son oynananlar</string>
     <string name="console_row_other">Diğer uygulamalar</string>
@@ -43,10 +41,6 @@
     <string name="console_filter_installed">Yüklü</string>
     <string name="console_all_games_title">Tüm oyunlar</string>
     <string name="console_all_games_empty">Bu filtrede oyun yok.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="one">%1$d oyun</item>
-        <item quantity="other">Tüm %1$d oyun</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="one">%1$s: %2$d oyun</item>
         <item quantity="other">%1$s: tüm %2$d oyun</item>
@@ -56,7 +50,6 @@
         <item quantity="other">%1$s, %2$d oyun</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Yüklü</string>
     <string name="console_wake_and_play">Bilgisayarı uyandır ve oyna</string>
     <string name="console_wake_waiting">%1$s uyanana kadar bekleniyor…</string>
     <string name="console_wake_timeout">%1$s zamanında uyanmadı. Wake-on-LAN’ın ayarlandığını kontrol edip tekrar deneyin.</string>
@@ -70,6 +63,9 @@
     <string name="console_pc_off_body">Bilgisayarın uyku modunda olmadığını, ağa bağlı olduğunu ve yayın uygulamasının çalıştığını kontrol edin.</string>
     <string name="console_pc_off_title">Bilgisayara ulaşılamıyor</string>
     <string name="console_host_cached_games">Kayıtlı oyunlar: %1$d</string>
+    <string name="console_running_on">%1$s üzerinde çalışıyor</string>
+    <string name="console_suspended_on">%1$s üzerinde duraklatıldı</string>
+    <string name="console_played_time">%1$s oynandı</string>
     <string name="game_update_waiting">Güncelleme bekliyor</string>
     <string name="game_update_waiting_size">Güncelleme bekliyor, %1$s</string>
     <string name="game_update_running_percent">Güncelleniyor, %%%1$d</string>

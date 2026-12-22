@@ -7,6 +7,7 @@ mod color_lut;
 pub mod control_center;
 pub mod control_center_cards;
 mod controller_studio;
+mod covers;
 #[cfg(any(feature = "demo-library", test))]
 pub mod demo;
 #[allow(
@@ -20,13 +21,12 @@ pub mod doctor_card;
 pub mod feedback_hook;
 pub mod files;
 mod first_run;
+mod frame;
 mod from_moonlight;
 mod game;
-mod game_detail_cards;
 pub mod glass;
 mod hdr_calibration;
 mod help;
-mod hero_stage;
 mod home;
 mod host_details_limiter;
 pub mod hub_conflict;
@@ -52,6 +52,7 @@ mod settings;
 pub use settings::ios::touch_mode_name;
 mod settings_previews;
 mod spring;
+mod stage;
 mod store_badges;
 pub mod stream_hud;
 mod types;
@@ -79,10 +80,14 @@ use crate::theme::*;
 pub use about::SOURCE as ABOUT_SOURCE;
 pub use cards::focus_has_options;
 use cards::*;
-pub(crate) use chrome::{BACK_SIZE, BOTTOM_TAB_BAR_ROOM, PAGE_TITLE};
+pub(crate) use chrome::BACK_SIZE;
+use covers::*;
 use dialogs::*;
+pub(crate) use frame::foot as page_foot;
 pub use from_moonlight::FromMoonlight;
 pub use hdr_calibration::{HdrCalibrationNotice, calibration_notice};
+pub use home::tip::{TipAction, TipSays, TipView};
+pub use home::tip_flow::{TipPc, TipStream};
 pub use launch_scene::{Failure, settings_line};
 use library::*;
 pub use library::{
@@ -93,9 +98,9 @@ pub use settings::{DISPLAY_CHOICES, pick_display_choice};
 use widgets::*;
 pub use widgets::{Combo, Tone};
 pub(crate) use widgets::{
-    DIALOG_MARGIN, ToTop, column, focus_ring, focus_ring_around, glass_behind, group_row,
-    lift_shapes, name_for_readers, page_scroll_from, pin_key, pin_slots, primary_button,
-    quiet_button, round_button, row, section, spinner_turn, toggle,
+    DIALOG_MARGIN, Face, Size, ToTop, button_in, column, focus_ring, focus_ring_around,
+    glass_behind, group_row, lift_shapes, name_for_readers, page_scroll_from, pin_key, pin_slots,
+    primary_button, quiet_button, round_button, row, section, switch_shapes, toggle,
 };
 /// The TV's warning for a stream above what its decoder is known to keep up with.
 pub mod tv_stream {
@@ -104,10 +109,11 @@ pub mod tv_stream {
     };
 }
 pub(crate) use icons::Icon;
-use navigation::{destination_icon, page_area};
+use navigation::page_area;
 pub use types::{
-    Command, ConnectingView, DESTINATIONS, Dialog, GUIDES, HubConflictChoice, McpBridgeStatus,
-    Screen, UpdateCheckStatus, View, WakeAvailability, WakeRelayView, WakingView,
+    AssistClick, AssistView, Command, ConnectingView, Dialog, GUIDES, HubConflictChoice,
+    McpBridgeStatus, Screen, UpdateCheckStatus, View, WakeAvailability, WakeRelayView, WakingView,
+    assist_refusal,
 };
 
 pub struct Launcher {
@@ -199,6 +205,9 @@ pub struct Launcher {
     length_filter: Option<nightjar_policy::game_info::library::Length>,
     /// Currently open inverted filter/sort popover on All games, if any.
     pub(crate) library_popover: Option<LibraryPopover>,
+    /// What a library page's head has beside its title stands on a line of its own: All games' drop-downs, a
+    /// PC's running game.
+    tools_below: bool,
     /// The SteamGridDB and IGDB keys as Settings → Advanced edits them; taken in when a field is left.
     pub game_info_keys: nightjar_policy::game_info::job::Keys,
     /// The item to focus when the screen is drawn again after Back.
@@ -217,15 +226,19 @@ pub struct Launcher {
     home_root: bool,
     /// The width the header's actions took last frame, to keep them at the right edge.
     header_width: f32,
-    /// The game Home is about; the chrome's PC capsule speaks of its PC.
+    /// The game Home is about; the bar's PC picker speaks of its PC.
     hero: Option<home::Hero>,
+    /// The game a TV's stage follows the focus to.
+    follow: home::Follow,
     /// Current, eligible Work page only. The local preference lives on the PC record.
     work_host: Option<u64>,
     /// Only a check requested here should keep the Work action busy during a native read.
     work_check: Option<u64>,
-    /// Origin for a controller step between paints. Only the live host can
-    /// accept the choice, and every frame resolves eligibility afresh.
-    home_tabs: Option<(Screen, u64)>,
+    /// The selected PC while it offers Work: the bar then has that destination. Resolved on every
+    /// frame, so a controller's step between two never goes by a remembered offer.
+    work_offer: Option<u64>,
+    /// Games (false) or Work (true) was chosen from another page: which side Home opens on.
+    side_asked: Option<bool>,
     workspace_panel: crate::workspaces::WorkspacePanel,
     /// Nightjar 8.0 Work destination state (sub-tabs, search, drafts, confirmation dialogs).
     pub work_ui: work::WorkUiState,
@@ -233,13 +246,15 @@ pub struct Launcher {
     work_intents: Vec<work::HostWorkIntent>,
     /// The top bar's search field is open on All games, with these words.
     search_open: bool,
+    /// The bar has a field for it, which is the one to type in.
+    search_in_bar: bool,
     search_focus: bool,
     /// All games was opened for the search, so leaving the search leaves it too.
     search_pushed: bool,
     library_query: String,
-    /// How far under the chrome this page's content scrolls: an item revealed rests below it.
+    /// How far under the bar this page's content scrolls: an item revealed rests below it.
     scroll_inset: f32,
-    /// How far Home has scrolled, for the scrim under the chrome.
+    /// How far the page has scrolled, for the ground under the bar.
     page_scrolled: f32,
     /// The stream menu's demo page, over its still.
     #[cfg(any(test, feature = "demo-library"))]
@@ -259,8 +274,6 @@ pub struct Launcher {
     found_shown: bool,
     /// Play pressed before the PC's app list arrived: it starts when the list lands.
     pending_play: Option<library::PendingPlay>,
-    /// Where the page's Back has its slot this frame: None on a page without one.
-    back_slot: Option<f32>,
     /// The display's tearing support, for the VRR setting's note.
     pub tearing_supported: bool,
     /// A stream since the start was paced by Lowest latency, so its display runs at a fixed refresh
@@ -276,6 +289,11 @@ pub struct Launcher {
     /// Where focus was when Up or Down was last pressed with the setup card on Home: a move from
     /// there across the card stops on its close button.
     setup_card_from: Option<Rect>,
+    /// The focus is on a card between Home's stage and its shelves, with nothing of the card below it:
+    /// Down goes to the first game.
+    leaves_card: bool,
+    /// The stream tip on Home, put here by the app.
+    pub tip: Option<TipView>,
     /// The renderer's Direct3D 11 device, which the PyroWave GPU decoder's settings probe runs on.
     pub gpu_device: Option<usize>,
     pub display: Display,
@@ -351,13 +369,14 @@ pub struct Launcher {
     pub wake_relay: WakeRelayView,
     /// Live status of the local MCP IPC bridge, fed by `App`.
     pub mcp_bridge_status: McpBridgeStatus,
+    /// AI troubleshooting's access and proposals, fed by `App`.
+    pub assist: AssistView,
     /// Per-pad hardware rumble capability (`pad.key -> supported`), fed by `App` for Controller Studio.
     pub pad_rumble_support: std::collections::BTreeMap<String, bool>,
     /// Live status of manual/automatic update checks, fed by `App`.
     pub update_status: UpdateCheckStatus,
 }
 
-const CONTENT_MAX: f32 = 1760.0;
 /// Seconds a pairing link's question shows before Pair can be chosen.
 const PAIR_LINK_DELAY: f64 = 1.0;
 /// The column of settings rows takes what the page gives it up to this, so that on a very wide
@@ -456,6 +475,7 @@ impl Launcher {
             genre_filter: None,
             length_filter: None,
             library_popover: None,
+            tools_below: false,
             game_info_keys: Default::default(),
             restore_key: None,
             cards: Vec::new(),
@@ -465,13 +485,16 @@ impl Launcher {
             home_root: false,
             header_width: 0.0,
             hero: None,
+            follow: Default::default(),
             work_host: None,
             work_check: None,
-            home_tabs: None,
+            work_offer: None,
+            side_asked: None,
             workspace_panel: Default::default(),
             work_ui: Default::default(),
             work_intents: Vec::new(),
             search_open: false,
+            search_in_bar: false,
             search_focus: false,
             search_pushed: false,
             library_query: String::new(),
@@ -487,13 +510,14 @@ impl Launcher {
             from_moonlight: None,
             found_shown: false,
             pending_play: None,
-            back_slot: None,
             tearing_supported: false,
             lowest_latency_paced: false,
             hdr_display: false,
             hdr_display_probe: None,
             setup_card_probed: false,
             setup_card_from: None,
+            leaves_card: false,
+            tip: None,
             gpu_device: None,
             display,
             fullscreen_modes: Vec::new(),
@@ -530,6 +554,7 @@ impl Launcher {
             pin: None,
             wake_relay: WakeRelayView::default(),
             mcp_bridge_status: McpBridgeStatus::Stopped,
+            assist: AssistView::default(),
             pad_rumble_support: std::collections::BTreeMap::new(),
             update_status: UpdateCheckStatus::Idle,
         }
@@ -538,6 +563,7 @@ impl Launcher {
     pub fn ui(&mut self, ui: &mut Ui, view: View<'_>) -> Vec<Command> {
         let mut commands = Vec::new();
         let ctx = ui.ctx().clone();
+        safe_area::set_tv(&ctx, self.tv);
         feedback_hook::set_sounds_enabled(&ctx, self.settings.ui_sounds);
         numpad::set_pad_active(
             &ctx,
@@ -687,7 +713,6 @@ impl Launcher {
         // covers the launcher whole.
         if self.scene_up(&view) {
             self.launch_scene(ui, &view, escape, &mut commands);
-            self.button_hints(&ctx, &view);
             self.draw_toast(&ctx);
             return commands;
         }
@@ -713,7 +738,7 @@ impl Launcher {
         }
         let logo = self.logo(&ctx);
         let full = ui.max_rect();
-        // Home's hero is known before anything is drawn: the backdrop and the chrome speak of it.
+        // Home's game is known before anything is drawn: the bar speaks of its PC.
         let mut home_data =
             (self.screen == Screen::Home).then(|| home::HomeData::gather(self, &sources));
         if let Some(data) = &home_data {
@@ -723,15 +748,15 @@ impl Launcher {
         if self.screen == Screen::Home && view.hosts.list.is_empty() {
             self.go(Screen::Hosts);
         }
-        self.sync_destination(ui, &view);
-        self.layout_destination_bar(&ctx, &view);
-        ui.painter().rect_filled(full, 0.0, *NIGHT);
-        let (left, right) = chrome::page_margins(&ctx, full.width());
+        self.sync_destination(ui, &view, &mut commands);
+        frame::keep_hints(&ctx, self.wants_hints());
+        ui.painter().rect_filled(full, 0.0, frame::canvas(&ctx));
+        let (left, right) = frame::margins(&ctx);
         let content = Rect::from_min_max(
-            Pos2::new(full.left() + left, full.top() + chrome::page_top(&ctx)),
+            Pos2::new(full.left() + left, full.top() + frame::page_top(&ctx)),
             Pos2::new(
                 full.right() - right,
-                full.bottom() - 16.0 - chrome::home_footer_height(&ctx),
+                (frame::page_rect(&ctx).bottom() - 16.0).max(full.top() + 1.0),
             ),
         );
         let mut child = ui.new_child(
@@ -750,19 +775,35 @@ impl Launcher {
         if blocked {
             self.focus_screen = false;
         }
-        let brand = self.top_bar(ui, &view, blocked, &mut commands);
+        // What stands over the page dims all of it once: it does not fade as switched off besides.
+        cover_page(&ctx, blocked);
+        self.top_bar(ui, &view, logo, blocked, &mut commands);
         self.settle_play(&ctx, &view, &sources, &mut commands);
-        self.back_slot = None;
-        // Every page scrolls whole beneath the chrome, so whatever is revealed rests below it.
-        self.scroll_inset = chrome::page_top(&ctx);
+        // Every page scrolls whole beneath the bar, so whatever is revealed rests below it.
+        self.scroll_inset = frame::bar_end(&ctx) + space::S;
         let drawn_screen = self.screen;
+        if drawn_screen != Screen::Home
+            && let Some(tip) = &mut self.tip
+        {
+            tip.late = false;
+        }
+        let wanted = self.restore_key.clone();
+        let faded = std::mem::replace(&mut ui.visuals_mut().disabled_alpha, 1.0);
         ui.add_enabled_ui(!blocked, |ui| {
+            ui.visuals_mut().disabled_alpha = faded;
             if let Some(pc) = self
                 .destination_pc(&view)
                 .filter(|pc| self.work_host == Some(pc.id))
             {
                 let to_top = self.chrome_to_top();
                 self.page_scrolled = page_scroll(ui, ("work", self.screen, pc.id), to_top, |ui| {
+                    if self.screen == Screen::Home
+                        && frame::Form::of(ui.ctx()) == frame::Form::Phone
+                    {
+                        let top = ui.cursor().top() - frame::page_top(ui.ctx());
+                        self.phone_row(ui, &view, top);
+                        ui.add_space(design_tokens::SIZE_TOUCH_MIN + space::L);
+                    }
                     self.header(ui, &view, &mut commands);
                     self.work_page(ui, pc, &mut commands);
                 });
@@ -778,15 +819,34 @@ impl Launcher {
                     | Screen::HostSettings(_)
                     | Screen::AppSettings(_)
                     | Screen::ProfileSettings(_) => self.settings_page(ui, &view, &mut commands),
+                    // Its stage goes up behind the bar.
+                    Screen::Game { host, app } => {
+                        let to_top = self.chrome_to_top();
+                        let area = page_area(self.screen);
+                        self.page_scrolled = stage_scroll(ui, area, to_top, |ui| {
+                            self.game(ui, &view, host, app, &mut commands);
+                        });
+                    }
+                    Screen::AllGames if self.all_games_empty(&view) => {
+                        let to_top = self.chrome_to_top();
+                        let area = page_area(self.screen);
+                        self.page_scrolled = stage_scroll(ui, area, to_top, |ui| {
+                            self.no_games(ui, &view, Some(tr("All games")), &mut commands);
+                        });
+                    }
+                    Screen::Apps(id) if self.library_staged(&view, id) => {
+                        let to_top = self.chrome_to_top();
+                        let area = page_area(self.screen);
+                        self.page_scrolled = stage_scroll(ui, area, to_top, |ui| {
+                            self.apps(ui, &view, id, &mut commands);
+                        });
+                    }
                     screen => {
                         let to_top = self.chrome_to_top();
                         self.page_scrolled = page_scroll(ui, page_area(screen), to_top, |ui| {
                             self.header(ui, &view, &mut commands);
                             match screen {
                                 Screen::AllGames => self.all_games(ui, &view, &mut commands),
-                                Screen::Game { host, app } => {
-                                    self.game(ui, &view, host, app, &mut commands)
-                                }
                                 Screen::Hosts => self.hosts(ui, &view, &mut commands),
                                 Screen::Apps(id) => self.apps(ui, &view, id, &mut commands),
                                 Screen::HostDetails(id) => {
@@ -808,6 +868,7 @@ impl Launcher {
                                     self.latency_benchmark_page(ui, &view, &mut commands)
                                 }
                                 Screen::Home
+                                | Screen::Game { .. }
                                 | Screen::Settings
                                 | Screen::HostSettings(_)
                                 | Screen::AppSettings(_)
@@ -821,18 +882,23 @@ impl Launcher {
             // Back, once the page it leaves is drawn: the next one starts in its own scroll area.
             if std::mem::take(&mut self.back_pressed) {
                 feedback_hook::report(&ctx, nightjar_policy::ui_feedback_contract::Event::Back);
-                self.back(&mut commands, false);
+                if !self.escape_library_search() {
+                    self.back(&mut commands, false);
+                }
             }
-            self.paint_brand(&ctx, brand, logo);
-            // What rose over its neighbours, under the chrome and whatever covers the page.
+            // What rose over its neighbours, under the bar and whatever covers the page.
             glass::flush_deferred(ui);
         });
+        cover_page(&ctx, false);
+        self.paint_ground(ui);
+        self.paint_hints(ui, &view);
         if blocked {
             self.focus_screen = held_focus;
         } else if self.restore_key.is_some() {
-            // Header Back runs after the old page draws. Only discard a missing focus target
-            // after its own page has had a pass to draw it, then fall back to the first item.
-            if self.screen == drawn_screen {
+            // Header Back runs after the old page draws, and a page may name the next target while it
+            // draws. Only discard a missing one after its own page has had a pass to draw it, then
+            // fall back to the first item.
+            if self.screen == drawn_screen && self.restore_key == wanted {
                 self.restore_key = None;
             }
             ctx.request_repaint();
@@ -871,11 +937,8 @@ impl Launcher {
         if let Some(waking_view) = &view.waking {
             waking(&ctx, waking_view, &mut commands);
         }
-        self.button_hints(&ctx, &view);
-        if chrome::home_footer_height(&ctx) > 0.0 {
-            self.home_footer(ui, &view, blocked, &mut commands);
-        } else if safe_area::uses_bottom_tab_bar(&ctx, full) {
-            self.bottom_tab_bar(ui, blocked, &mut commands);
+        if frame::has_bottom_bar(&ctx) {
+            self.bottom_bar(ui, blocked, &mut commands);
         } else if let Some(duo) = safe_area::duo(&ctx) {
             self.side_rail(ui, duo, blocked, &mut commands);
         }
@@ -969,124 +1032,6 @@ impl Launcher {
             ToTop::No
         }
     }
-
-    /// Under the chrome, below the top level: a row that leads back and names the page, with that
-    /// page's actions at its right.
-    fn header(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>) {
-        let title = match self.screen {
-            Screen::Home | Screen::Hosts | Screen::Settings | Screen::Help => return,
-            // Search stage renders its own circular close pill, bold heading, and magnified glass capsule.
-            Screen::AllGames if self.search_open => return,
-            // The page itself is headed by the game's title, beside its cover.
-            Screen::Game { .. } => String::new(),
-            Screen::Apps(id) if self.work_host == Some(id) => String::new(),
-            Screen::AllGames => tr("All games").to_owned(),
-            Screen::Apps(id) => {
-                let name = view.hosts.get(id).map_or("", |h| h.display_name());
-                // A compact or truncated PC selector still needs the name on the page.
-                let named = ui.available_width() >= 760.0
-                    && ui
-                        .ctx()
-                        .read_response(Id::unique("top-pc"))
-                        .is_some_and(|pc| {
-                            pc.rect.width() >= 96.0
-                                && chrome::measure(ui, name, semibold(15.0))
-                                    <= pc.rect.width() - 74.0 + 0.5
-                        });
-                if named {
-                    tr("Library").to_owned()
-                } else {
-                    name.to_owned()
-                }
-            }
-            Screen::HostDetails(id) | Screen::Files(id) => view
-                .hosts
-                .get(id)
-                .map_or("", |h| h.display_name())
-                .to_owned(),
-            Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_) => {
-                self.edit_name.clone()
-            }
-            Screen::Profiles => tr("Profiles").to_owned(),
-            Screen::Controllers => tr("Button remapping").to_owned(),
-            Screen::Shortcuts => tr("Keyboard shortcuts").to_owned(),
-            Screen::StreamHotkeys => tr("Stream hotkeys").to_owned(),
-            Screen::WheelPlaces => tr("Places on the wheel").to_owned(),
-            Screen::About => tr("About").to_owned(),
-            Screen::LatencyBenchmark => tr("Latency benchmark").to_owned(),
-            Screen::HdrCalibration => tr("HDR display calibration").to_owned(),
-        };
-        // Back names where it leads when that is a destination's page, so a screen reader tells
-        // it from the destination of the same name in the row above.
-        let said = match self.screen {
-            Screen::Apps(_) if self.trail.last().is_none_or(|(s, _)| *s == Screen::Hosts) => {
-                en("Back to PCs")
-            }
-            Screen::Profiles if matches!(self.trail.last(), Some((Screen::Game { .. }, _))) => {
-                en("Back")
-            }
-            Screen::Profiles
-            | Screen::Controllers
-            | Screen::Shortcuts
-            | Screen::StreamHotkeys
-            | Screen::WheelPlaces
-            | Screen::About
-            | Screen::LatencyBenchmark
-            | Screen::HdrCalibration => en("Back to Settings"),
-            _ => en("Back"),
-        };
-        // iPhone Duo's Back stands on the side rail: the row keeps no room for it, and a page with
-        // nothing else in its row has no row.
-        let on_rail = safe_area::duo(ui.ctx()).is_some();
-        // Work keeps Back alongside its PC heading instead of an otherwise empty title row.
-        if on_rail || matches!(self.screen, Screen::Apps(id) if self.work_host == Some(id)) {
-            let slot = Rect::from_min_size(ui.cursor().min, Vec2::splat(chrome::BACK_SIZE));
-            if self.sticky_back(ui, slot, tr(said)).clicked() {
-                self.back_pressed = true;
-            }
-            if title.is_empty() {
-                return;
-            }
-        }
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 14.0;
-            let library = matches!(self.screen, Screen::Apps(_));
-            let height = if library {
-                library::tools_height(self.tv)
-            } else {
-                chrome::BACK_SIZE
-            };
-            ui.set_min_height(height);
-            if !on_rail {
-                let (row, _) =
-                    ui.allocate_exact_size(vec2(chrome::BACK_SIZE, height), Sense::hover());
-                let slot = Rect::from_center_size(row.center(), Vec2::splat(chrome::BACK_SIZE));
-                if self.sticky_back(ui, slot, tr(said)).clicked() {
-                    self.back_pressed = true;
-                }
-            }
-            // A long name ends in an ellipsis before the page's actions.
-            let gap = if library { space::M } else { 2.0 * space::M };
-            let room = ui.available_width() - self.header_width - gap;
-            // A folded Duo held upright has room for the actions alone: no title rather than three dots.
-            if !title.is_empty() && (!on_rail || room >= 2.0 * chrome::BACK_SIZE) {
-                // Keep a short PC name legible beside View and Refresh on a narrow screen.
-                let mut font = bold(chrome::PAGE_TITLE);
-                if library {
-                    let width = chrome::measure(ui, &title, font.clone());
-                    font.size =
-                        (font.size * (room - 2.0) / width.max(1.0)).clamp(text::SECTION, font.size);
-                }
-                ui.allocate_ui(vec2(room.max(0.0), chrome::BACK_SIZE), |ui| {
-                    ui.add(
-                        egui::Label::new(RichText::new(title).font(font).color(PAPER)).truncate(),
-                    );
-                });
-            }
-            self.actions(ui, view, commands);
-        });
-        ui.add_space(space::L);
-    }
 }
 
 /// [`Launcher::inherited_from`] for a game (`pc` is its PC's own settings) or a PC (`pc` None).
@@ -1099,9 +1044,6 @@ pub fn inherited_from(
     pc.into_iter().chain(profile).collect()
 }
 
-// The standalone raster fixtures still exercise the legacy backdrop renderer.
-#[cfg(test)]
-mod backdrop;
 #[cfg(test)]
 mod glass_shots;
 #[cfg(test)]

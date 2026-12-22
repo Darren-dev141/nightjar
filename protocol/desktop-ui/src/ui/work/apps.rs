@@ -1,288 +1,211 @@
-//! Work Applications sub-view: search, pin, launch approved apps, create client shortcuts,
-//! explicit app transfer/handoff confirmation, workstation-scoped Task Manager (PID + start-time
-//! verified), and grant-gated Integrated Terminal launcher.
+//! Work's Applications: search, launch, pin and close approved apps, the choice between the whole
+//! desktop and application windows, the workstation's own Task Manager (PID and start time verified),
+//! and the Integrated Terminal behind its separate grant.
 
-use egui::{Id, Label, Margin, RichText, Ui, vec2};
+use egui::{Id, Ui};
 
 use crate::strings::{tr, trf};
-use crate::theme::{
-    ERROR, MOON, OK, ON_MOON, ON_SURFACE, ON_SURFACE_VARIANT, SURFACE_HIGH, WARN, regular,
-    semibold, space, text,
-};
+use crate::theme::{OK, OUTLINE, WARN, space};
 use crate::ui::Icon;
-use crate::ui::design_tokens as t;
 use crate::ui::widgets::Tone;
 
+use super::WorkUiState;
 use super::dialogs::WorkDialog;
 use super::model::{
-    AppHandoffPolicy, AppLaunchState, PresentationMode, WorkAppEntry, WorkHostState, WorkIntent,
+    AppHandoffPolicy, AppLaunchState, WorkAppEntry, WorkHostState, WorkIntent, WorkProcessEntry,
     WorkProcessKind,
 };
-use super::{WorkUiState, badge, grant_locked_banner, section_heading, work_button, work_card};
+use super::overview::{present, presentation};
+use super::rows::{self, Act, Item, Line};
 
 pub const APP_SEARCH_ID: &str = "work-apps-search";
 pub const OPEN_TERMINAL_ID: &str = "work-apps-open-terminal";
-pub const APPS_MODE_DESKTOP_ID: &str = "work-apps-mode-desktop";
-pub const APPS_MODE_APPS_ID: &str = "work-apps-mode-apps";
+/// The choice between the whole desktop (0) and application windows (1): `rows::choice_id`.
+pub const APPS_MODE_ID: &str = "work-apps-mode";
 
 pub fn show(
     state: &mut WorkUiState,
     ui: &mut Ui,
     work: &WorkHostState,
-    tv: bool,
     intents: &mut Vec<WorkIntent>,
 ) {
-    show_apps_card(state, ui, work, tv, intents);
-    ui.add_space(space::M);
-    show_task_manager_card(ui, work, tv, intents);
-    ui.add_space(space::M);
-    show_terminal_card(ui, work, tv, intents);
+    rows::columns(ui, |ui, side| {
+        if side == 0 {
+            show_apps(state, ui, work, intents);
+        } else {
+            show_processes(ui, work, intents);
+            rows::section_gap(ui);
+            show_terminal(ui, work, intents);
+        }
+    });
 }
 
-fn show_apps_card(
+/// The menu of an app's row.
+pub(crate) fn app_menu_id(app_id: u64) -> Id {
+    Id::unique(("work-app-more", app_id))
+}
+
+fn show_apps(
     state: &mut WorkUiState,
     ui: &mut Ui,
     work: &WorkHostState,
-    tv: bool,
     intents: &mut Vec<WorkIntent>,
 ) {
-    work_card(ui, |ui| {
-        section_heading(
-            ui,
-            tr("Approved applications"),
-            Some(tr(
-                "Launch multiple approved apps into separate native windows, or switch to Full Desktop.",
-            )),
-        );
-        ui.add_space(space::S);
-
-        let running_windows = work
-            .apps
-            .iter()
-            .filter(|a| a.state == AppLaunchState::Running)
-            .count();
-        let can_control = work.grants.can_control();
-        let can_multi_app = can_control && work.capabilities.multi_app;
-        let can_desktop = can_control && work.capabilities.desktop_presentation;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-            let apps_selected = matches!(work.presentation, PresentationMode::AppWindows);
-            let desktop_selected = matches!(work.presentation, PresentationMode::Desktop);
-            let apps_btn = work_button(
-                ui,
-                Id::unique(APPS_MODE_APPS_ID),
-                Some(Icon::App),
-                tr("App windows"),
-                if apps_selected {
-                    Tone::Selected
-                } else {
-                    Tone::Quiet
-                },
-                can_multi_app || apps_selected,
-                tv,
-            );
-            if apps_btn.clicked() && can_multi_app && !apps_selected {
-                intents.push(WorkIntent::SwitchPresentation(PresentationMode::AppWindows));
-            }
-            let desktop_btn = work_button(
-                ui,
-                Id::unique(APPS_MODE_DESKTOP_ID),
-                Some(Icon::Monitor),
-                tr("Full Desktop"),
-                if desktop_selected {
-                    Tone::Selected
-                } else {
-                    Tone::Quiet
-                },
-                can_desktop || desktop_selected,
-                tv,
-            );
-            if desktop_btn.clicked() && can_desktop && !desktop_selected {
-                let non_self: Vec<_> = work.viewers.iter().filter(|v| !v.is_self).collect();
-                if !non_self.is_empty() {
-                    state.open_dialog(WorkDialog::ConfirmDesktopSharing {
-                        expected_generation: work.generation,
-                        expected_revision: work.revision,
-                        target: PresentationMode::Desktop,
-                        viewer_visit_ids: non_self.iter().map(|v| v.visit_id).collect(),
-                        viewer_count: non_self.len(),
-                        viewer_names: non_self.iter().map(|v| v.device.clone()).collect(),
-                    });
-                } else {
-                    intents.push(WorkIntent::SwitchPresentation(PresentationMode::Desktop));
-                }
-            }
-            if running_windows > 0 {
-                let win_badge = if running_windows == 1 {
-                    tr("1 active window").to_owned()
-                } else {
-                    trf("{} active windows", &[&running_windows.to_string()])
-                };
-                badge(ui, &win_badge, *OK, *ON_MOON);
-            }
-            if !work.capabilities.multi_app {
-                badge(
-                    ui,
-                    tr("Multi-app windows unavailable on host"),
-                    *SURFACE_HIGH,
-                    *ON_SURFACE_VARIANT,
-                );
-            }
-            if !work.capabilities.desktop_presentation {
-                badge(
-                    ui,
-                    tr("Desktop presentation unavailable on host"),
-                    *SURFACE_HIGH,
-                    *ON_SURFACE_VARIANT,
-                );
-            }
-        });
-        ui.add_space(space::S);
-
-        let search_edit = egui::TextEdit::singleline(&mut state.app_search)
-            .id(Id::unique(APP_SEARCH_ID))
-            .hint_text(tr("Search approved applications"))
-            .desired_width(f32::INFINITY)
-            .min_size(vec2(180.0, t::SIZE_TOUCH_MIN))
-            .margin(Margin::symmetric(12, 8));
-        ui.add(search_edit);
-
-        let query = state.app_search.trim().to_ascii_lowercase();
-        let mut filtered: Vec<&WorkAppEntry> = work
-            .apps
-            .iter()
-            .filter(|app| {
-                query.is_empty()
-                    || app.name.to_ascii_lowercase().contains(&query)
-                    || app.category.to_ascii_lowercase().contains(&query)
-            })
-            .collect();
-        // Pinned apps appear first while preserving relative order.
-        filtered.sort_by_key(|app| !app.pinned);
-
+    rows::heading(ui, tr("Approved applications"), &[]);
+    let can_control = work.grants.can_control();
+    let both = work.capabilities.multi_app && work.capabilities.desktop_presentation;
+    if can_control && both {
+        let (labels, current) = presentation(work);
+        let picked = rows::choices(ui, Id::unique(APPS_MODE_ID), &labels, current);
+        present(state, work, picked, intents);
         ui.add_space(space::M);
-        if filtered.is_empty() {
-            ui.label(
-                RichText::new(tr("No matching approved applications."))
-                    .font(regular(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            );
-            return;
-        }
+    }
+    let hint = tr("Search approved applications");
+    let field = rows::field(
+        ui,
+        Id::unique(APP_SEARCH_ID),
+        &mut state.app_search,
+        hint,
+        128,
+    );
+    crate::ui::widgets::name_for_readers(ui, &field, hint, "");
+    ui.add_space(space::M);
 
-        let can_control = work.grants.can_control();
-        let shortcuts_supported = work.capabilities.app_shortcuts;
-        for (idx, app) in filtered.iter().enumerate() {
-            if idx > 0 {
-                ui.add_space(space::S);
-                ui.separator();
-                ui.add_space(space::S);
-            }
-            show_app_row(
-                state,
-                ui,
-                app,
-                can_control,
-                shortcuts_supported,
-                tv,
-                intents,
-            );
-        }
-    });
+    let query = state.app_search.trim().to_ascii_lowercase();
+    let mut found: Vec<&WorkAppEntry> = work
+        .apps
+        .iter()
+        .filter(|app| {
+            query.is_empty()
+                || app.name.to_ascii_lowercase().contains(&query)
+                || app.category.to_ascii_lowercase().contains(&query)
+        })
+        .collect();
+    // Pinned apps appear first while preserving relative order.
+    found.sort_by_key(|app| !app.pinned);
+    if found.is_empty() {
+        rows::note_row(ui, tr("No matching approved applications."));
+        return;
+    }
+    for app in found {
+        show_app(state, ui, app, work, intents);
+    }
 }
 
-fn show_app_row(
+/// What an app's menu can do.
+#[derive(Clone, Copy)]
+enum More {
+    Transfer,
+    Close,
+    Pin,
+    Shortcut,
+}
+
+fn show_app(
     state: &mut WorkUiState,
     ui: &mut Ui,
     app: &WorkAppEntry,
-    can_control: bool,
-    shortcuts_supported: bool,
-    tv: bool,
+    work: &WorkHostState,
     intents: &mut Vec<WorkIntent>,
 ) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-        let display_name = if app.name.is_empty() {
-            trf("App #{}", &[&app.app_id.to_string()])
-        } else {
-            app.name.clone()
-        };
-        ui.label(
-            RichText::new(&display_name)
-                .font(semibold(text::CARD_TITLE))
-                .color(*ON_SURFACE),
-        );
-        if !app.category.is_empty() {
-            badge(ui, tr(&app.category), *SURFACE_HIGH, *ON_SURFACE_VARIANT);
-        }
-        let (state_text, bg, fg) = match app.state {
-            AppLaunchState::Running => (tr("Running"), *OK, *ON_MOON),
-            AppLaunchState::Preparing => (tr("Starting"), *MOON, *ON_MOON),
-            AppLaunchState::Closed => (tr("Closed"), *SURFACE_HIGH, *ON_SURFACE_VARIANT),
-            AppLaunchState::Uncertain => (tr("Uncertain"), *WARN, *ON_MOON),
-        };
-        badge(ui, state_text, bg, fg);
-        if app.pinned {
-            badge(ui, tr("Pinned"), *MOON, *ON_MOON);
-        }
-    });
-
-    if let AppHandoffPolicy::RefusedSingleInstance { reason } = &app.handoff {
-        ui.add_space(space::XS);
-        ui.add(
-            Label::new(
-                RichText::new(trf("Single-instance launch refused: {}", &[reason]))
-                    .font(regular(text::LABEL))
-                    .color(*ERROR),
-            )
-            .wrap(),
-        );
+    let can_control = work.grants.can_control();
+    let name = if app.name.is_empty() {
+        trf("App #{}", &[&app.app_id.to_string()])
+    } else {
+        app.name.clone()
+    };
+    let (dot, state_words) = match app.state {
+        AppLaunchState::Running => (*OK, tr("Running")),
+        AppLaunchState::Preparing => (*WARN, tr("Starting")),
+        AppLaunchState::Closed => (*OUTLINE, tr("Closed")),
+        AppLaunchState::Uncertain => (*WARN, tr("Uncertain")),
+    };
+    let mut facts = vec![state_words];
+    if !app.category.is_empty() {
+        facts.push(tr(&app.category));
     }
-
-    ui.add_space(space::XS);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-        let refused = matches!(app.handoff, AppHandoffPolicy::RefusedSingleInstance { .. });
-
-        let launch_label = if matches!(app.handoff, AppHandoffPolicy::DocumentHandoff { .. }) {
-            tr("New instance")
-        } else {
-            tr("Launch")
-        };
-        let launch = work_button(
-            ui,
-            Id::unique(("work-app-launch", app.app_id)),
-            Some(Icon::Play),
-            launch_label,
-            Tone::Primary,
-            can_control && !refused,
-            tv,
-        );
-        if launch.clicked() && can_control && !refused {
-            intents.push(WorkIntent::LaunchApp { app_id: app.app_id });
+    if app.pinned {
+        facts.push(tr("Pinned"));
+    }
+    let mut lines = vec![Line::facts(facts.join(" · ")).dot(dot)];
+    let refused = match &app.handoff {
+        AppHandoffPolicy::RefusedSingleInstance { reason } => {
+            lines.push(Line::bad(trf(
+                "Single-instance launch refused: {}",
+                &[reason],
+            )));
+            true
         }
+        _ => false,
+    };
 
-        if let AppHandoffPolicy::DocumentHandoff {
-            open_on_pc,
-            document_hint,
-            affects_original,
-        } = &app.handoff
-        {
-            let transfer_label = if *open_on_pc {
+    let mut more = Vec::new();
+    let mut items = Vec::new();
+    if let (true, AppHandoffPolicy::DocumentHandoff { open_on_pc, .. }) =
+        (can_control, &app.handoff)
+    {
+        more.push(More::Transfer);
+        items.push(Item {
+            key: "transfer",
+            icon: Icon::Link,
+            words: if *open_on_pc {
                 tr("Transfer from PC…")
             } else {
                 tr("Transfer…")
-            };
-            let transfer = work_button(
-                ui,
-                Id::unique(("work-app-transfer", app.app_id)),
-                Some(Icon::Link),
-                transfer_label,
-                Tone::Quiet,
-                can_control,
-                tv,
-            );
-            if transfer.clicked() && can_control {
+            },
+        });
+    }
+    if app.state == AppLaunchState::Running && can_control {
+        more.push(More::Close);
+        items.push(Item {
+            key: "close",
+            icon: Icon::Close,
+            words: tr("Close window"),
+        });
+    }
+    more.push(More::Pin);
+    items.push(Item {
+        key: "pin",
+        icon: if app.pinned {
+            Icon::StarOff
+        } else {
+            Icon::Star
+        },
+        words: if app.pinned { tr("Unpin") } else { tr("Pin") },
+    });
+    if app.can_create_shortcut && work.capabilities.app_shortcuts && !refused {
+        more.push(More::Shortcut);
+        items.push(Item {
+            key: "shortcut",
+            icon: Icon::Plus,
+            words: tr("Create shortcut"),
+        });
+    }
+
+    let launch = if matches!(app.handoff, AppHandoffPolicy::DocumentHandoff { .. }) {
+        tr("New instance")
+    } else {
+        tr("Launch")
+    };
+    let menu = app_menu_id(app.app_id);
+    let acts = [
+        Act::new(Id::unique(("work-app-launch", app.app_id)), launch)
+            .enabled(can_control && !refused),
+        Act::lone(menu, Icon::Dots, tr("More")),
+    ];
+    let used = rows::row(ui, &name, &lines, &acts);
+    if used == Some(0) {
+        intents.push(WorkIntent::LaunchApp { app_id: app.app_id });
+    }
+    let picked = rows::menu(ui.ctx(), menu, used == Some(1), &items);
+    match picked.map(|n| more[n]) {
+        Some(More::Transfer) => {
+            if let AppHandoffPolicy::DocumentHandoff {
+                document_hint,
+                affects_original,
+                ..
+            } = &app.handoff
+            {
                 state.open_dialog(WorkDialog::AppTransfer {
                     app_id: app.app_id,
                     app_name: app.name.clone(),
@@ -292,228 +215,92 @@ fn show_app_row(
                 });
             }
         }
-
-        if app.state == AppLaunchState::Running && can_control {
-            let close = work_button(
-                ui,
-                Id::unique(("work-app-close", app.app_id)),
-                Some(Icon::Close),
-                tr("Close window"),
-                Tone::Quiet,
-                true,
-                tv,
-            );
-            if close.clicked() {
-                intents.push(WorkIntent::CloseAppWindow { app_id: app.app_id });
-            }
-        }
-
-        let pin = work_button(
-            ui,
-            Id::unique(("work-app-pin", app.app_id)),
-            Some(if app.pinned { Icon::StarOn } else { Icon::Star }),
-            if app.pinned { tr("Unpin") } else { tr("Pin") },
-            Tone::Quiet,
-            true,
-            tv,
-        );
-        if pin.clicked() {
-            intents.push(WorkIntent::TogglePinApp {
-                app_id: app.app_id,
-                pinned: !app.pinned,
-            });
-        }
-
-        if app.can_create_shortcut && shortcuts_supported {
-            let shortcut = work_button(
-                ui,
-                Id::unique(("work-app-shortcut", app.app_id)),
-                Some(Icon::Plus),
-                tr("Create shortcut"),
-                Tone::Quiet,
-                !refused,
-                tv,
-            );
-            if shortcut.clicked() && !refused {
-                intents.push(WorkIntent::CreateAppShortcut { app_id: app.app_id });
-            }
-        }
-    });
+        Some(More::Close) => intents.push(WorkIntent::CloseAppWindow { app_id: app.app_id }),
+        Some(More::Pin) => intents.push(WorkIntent::TogglePinApp {
+            app_id: app.app_id,
+            pinned: !app.pinned,
+        }),
+        Some(More::Shortcut) => intents.push(WorkIntent::CreateAppShortcut { app_id: app.app_id }),
+        None => {}
+    }
 }
 
-fn show_task_manager_card(
+fn show_processes(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent>) {
+    rows::heading(ui, tr("Task Manager"), &[]);
+    if work.processes.is_empty() {
+        rows::note_row(ui, tr("No workstation processes reported."));
+        return;
+    }
+    for process in &work.processes {
+        show_process(ui, process, work.grants.can_control(), intents);
+    }
+}
+
+fn show_process(
     ui: &mut Ui,
-    work: &WorkHostState,
-    tv: bool,
+    process: &WorkProcessEntry,
+    can_control: bool,
     intents: &mut Vec<WorkIntent>,
 ) {
-    work_card(ui, |ui| {
-        section_heading(
-            ui,
-            tr("Workstation Task Manager"),
-            Some(tr(
-                "Scoped strictly to this workstation session. Every action verifies PID and start time.",
-            )),
-        );
-        ui.add_space(space::S);
-
-        if work.processes.is_empty() {
-            ui.label(
-                RichText::new(tr("No workstation processes reported."))
-                    .font(regular(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            );
-            return;
-        }
-
-        let can_control = work.grants.can_control();
-        for (idx, proc_entry) in work.processes.iter().enumerate() {
-            if idx > 0 {
-                ui.add_space(space::XS);
-                ui.separator();
-                ui.add_space(space::XS);
-            }
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                let proc_label = if proc_entry.label.is_empty() {
-                    match proc_entry.kind {
-                        WorkProcessKind::App => {
-                            trf("Work app (PID {})", &[&proc_entry.pid.to_string()])
-                        }
-                        WorkProcessKind::Worker => trf(
-                            "Workstation worker (PID {})",
-                            &[&proc_entry.pid.to_string()],
-                        ),
-                    }
-                } else {
-                    proc_entry.label.clone()
-                };
-                ui.label(
-                    RichText::new(&proc_label)
-                        .font(semibold(text::LABEL))
-                        .color(*ON_SURFACE),
-                );
-                let kind_label = match proc_entry.kind {
-                    WorkProcessKind::App => tr("App"),
-                    WorkProcessKind::Worker => tr("Worker"),
-                };
-                badge(ui, kind_label, *SURFACE_HIGH, *ON_SURFACE_VARIANT);
-                let cpu_str = proc_entry
-                    .cpu_pct
-                    .map_or_else(|| "—".to_owned(), |v| format!("{v:.1}%"));
-                let mem_str = proc_entry
-                    .memory_mib
-                    .map_or_else(|| "—".to_owned(), |m| format!("{m} MiB"));
-                let proc_meta = format!(
-                    "PID {} · {} {} · {}",
-                    proc_entry.pid,
-                    cpu_str,
-                    tr("CPU"),
-                    mem_str
-                );
-                ui.label(
-                    RichText::new(proc_meta)
-                        .font(regular(text::CAPTION))
-                        .color(*ON_SURFACE_VARIANT),
-                );
-
-                // Never allow terminating the pinned worker or unverified/zero PIDs.
-                let terminable = can_control
-                    && proc_entry.can_terminate
-                    && proc_entry.kind == WorkProcessKind::App
-                    && proc_entry.pid != 0
-                    && proc_entry.created_unix_ms != 0;
-                if proc_entry.kind == WorkProcessKind::App {
-                    let end_btn = work_button(
-                        ui,
-                        Id::unique((
-                            "work-proc-terminate",
-                            proc_entry.pid,
-                            proc_entry.created_unix_ms,
-                        )),
-                        Some(Icon::Stop),
-                        tr("End process"),
-                        Tone::Danger,
-                        terminable,
-                        tv,
-                    );
-                    if end_btn.clicked() && terminable {
-                        intents.push(WorkIntent::TerminateProcess {
-                            pid: proc_entry.pid,
-                            created_unix_ms: proc_entry.created_unix_ms,
-                        });
-                    }
-                }
-            });
-        }
-    });
+    let pid = process.pid.to_string();
+    let is_app = process.kind == WorkProcessKind::App;
+    let name = if !process.label.is_empty() {
+        process.label.clone()
+    } else if is_app {
+        trf("Work app (PID {})", &[&pid])
+    } else {
+        trf("Workstation worker (PID {})", &[&pid])
+    };
+    let kind = if is_app { tr("App") } else { tr("Worker") };
+    let mut facts = vec![kind.to_owned(), format!("PID {pid}")];
+    facts.extend(
+        process
+            .cpu_pct
+            .map(|cpu| format!("{cpu:.1}% {}", tr("CPU"))),
+    );
+    facts.extend(process.memory_mib.map(|memory| format!("{memory} MiB")));
+    // Never allow terminating the pinned worker or unverified/zero PIDs.
+    let terminable =
+        can_control && process.can_terminate && process.pid != 0 && process.created_unix_ms != 0;
+    let id = Id::unique(("work-proc-terminate", process.pid, process.created_unix_ms));
+    let end = [Act::new(id, tr("End process"))
+        .tone(Tone::Danger)
+        .enabled(terminable)];
+    let acts = if is_app { &end[..] } else { &[] };
+    if rows::row(ui, &name, &[Line::facts(facts.join(" · "))], acts).is_some() {
+        intents.push(WorkIntent::TerminateProcess {
+            pid: process.pid,
+            created_unix_ms: process.created_unix_ms,
+        });
+    }
 }
 
-fn show_terminal_card(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut Vec<WorkIntent>) {
-    work_card(ui, |ui| {
-        section_heading(
-            ui,
-            tr("Integrated Terminal"),
-            Some(tr(
-                "Runs as the workstation user inside the isolated session, never as the host service.",
-            )),
+fn show_terminal(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent>) {
+    rows::heading(ui, tr("Integrated Terminal"), &[]);
+    // Strictly hidden unless both control and separate terminal grant are active.
+    if !work.grants.can_open_terminal() {
+        let reason = tr(
+            "Integrated Terminal is hidden until the PC owner turns on “Integrated terminal” for this device.",
         );
-        ui.add_space(space::S);
-
-        // Strictly hidden/disabled unless both control and separate terminal grant are active.
-        if !work.grants.can_open_terminal() {
-            grant_locked_banner(
-                ui,
-                tr(
-                    "Integrated Terminal is hidden until the PC owner turns on “Integrated terminal” for this device.",
-                ),
-            );
-            return;
-        }
-
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-            if work.terminal.running {
-                badge(ui, tr("Terminal running"), *OK, *ON_MOON);
-            }
-            let open = work_button(
-                ui,
-                Id::unique(OPEN_TERMINAL_ID),
-                Some(Icon::Terminal),
-                if work.terminal.running {
-                    tr("Focus workstation terminal")
-                } else {
-                    tr("Open workstation terminal")
-                },
-                Tone::Primary,
-                true,
-                tv,
-            );
-            if open.clicked() {
-                intents.push(WorkIntent::OpenTerminal);
-            }
-        });
-        let term_note = work
-            .terminal
-            .note
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .map(|n| tr(n).to_owned())
-            .or_else(|| {
-                work.terminal.running.then(|| {
-                    work.terminal
-                        .app_id
-                        .map(|id| trf("Running (app #{})", &[&id.to_string()]))
-                        .unwrap_or_else(|| tr("Running").to_owned())
-                })
-            });
-        if let Some(note) = term_note {
-            ui.add_space(space::XS);
-            ui.label(
-                RichText::new(note)
-                    .font(regular(text::CAPTION))
-                    .color(*ON_SURFACE_VARIANT),
-            );
-        }
-    });
+        rows::row(ui, tr("Permission needed"), &[Line::facts(reason)], &[]);
+        return;
+    }
+    let mut lines = Vec::new();
+    if work.terminal.running {
+        lines.push(Line::state(true, tr("Terminal running")));
+    }
+    let note = work.terminal.note.as_deref().filter(|s| !s.is_empty());
+    lines.push(Line::facts(note.map_or_else(
+        || tr("Runs as the workstation user inside the isolated session, never as the host service."),
+        tr,
+    )));
+    let words = if work.terminal.running {
+        tr("Focus workstation terminal")
+    } else {
+        tr("Open workstation terminal")
+    };
+    let open = [Act::new(Id::unique(OPEN_TERMINAL_ID), words).icon(Icon::Terminal)];
+    if rows::row(ui, "", &lines, &open).is_some() {
+        intents.push(WorkIntent::OpenTerminal);
+    }
 }

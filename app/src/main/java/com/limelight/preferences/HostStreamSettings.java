@@ -63,12 +63,6 @@ import java.util.Objects;
  * a value not set there comes from the layers below it ({@link StreamLayers}).
  */
 public class HostStreamSettings extends NightjarActivity {
-    /** A TV lays out Settings' screens at {@link com.limelight.ui.AppTheme#TV_COMPACT_PERCENT} of the interface size. */
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
     static final String EXTRA_MODE = "mode";
     static final String EXTRA_PROFILE_ID = "profile_id";
     static final String EXTRA_APP_UUID = "app_uuid";
@@ -246,13 +240,13 @@ public class HostStreamSettings extends NightjarActivity {
             moreVideo = state.getBoolean(STATE_MORE_VIDEO);
         }
         setContentView(R.layout.activity_host_stream_settings);
-        StreamSettingsChrome.installPlainBackground(this);
         String title = mode == Mode.PROFILE ? profiles.name(profileId) : mode == Mode.GAME ? appName : computer.displayName();
         setTitle(title);
         MaterialToolbar toolbar = TopAppBar.configure(this, R.id.host_profile_toolbar, title, R.menu.host_profile);
         toolbar.setSubtitle(mode == Mode.PROFILE ? getString(R.string.profiles_subtitle) :
                 mode == Mode.GAME ? getString(R.string.game_settings_subtitle, computer.displayName()) : caps.familyLabel(this));
         TopAppBar.setUpNavigation(toolbar, R.id.host_profile_back, v -> leaveSettings());
+        SubPage.place(this, toolbar, this::leaveSettings);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -567,17 +561,22 @@ public class HostStreamSettings extends NightjarActivity {
     }
 
     private void leaveSettings() {
+        leaveSettings(this::finish);
+    }
+
+    /** Goes on with {@code then} at once, or after the question about changes that are not saved. */
+    private void leaveSettings(Runnable then) {
         if (savedProfile.equals(overrides.serialize())) {
-            finish();
+            then.run();
             return;
         }
         UiHelper.showDialog(this, new NavigationDialogBuilder(this).setTitle(R.string.host_profile_unsaved_title)
                 .setMessage(mode == Mode.PC ? R.string.host_profile_unsaved_message : R.string.layers_unsaved_message)
                 .setPositiveButton(R.string.host_profile_save, (dialog, which) -> {
                     saveOwn();
-                    finish();
+                    then.run();
                 })
-                .setNegativeButton(R.string.host_profile_discard, (dialog, which) -> finish())
+                .setNegativeButton(R.string.host_profile_discard, (dialog, which) -> then.run())
                 .setNeutralButton(android.R.string.cancel, null).create());
     }
 
@@ -946,8 +945,9 @@ public class HostStreamSettings extends NightjarActivity {
         @Override
         public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle state) {
             View view = super.onCreateView(inflater, container, state);
-            ListView list = GroupedListView.adopt(view);
-            com.limelight.ui.UiNavigation.bindPreferencesWhenReady(list);
+            ListView list = GroupedListView.adoptPage(view);
+            // The first group has no heading that would keep it from the page's.
+            list.setPadding(0, getResources().getDimensionPixelSize(R.dimen.settings_first_gap), 0, list.getPaddingBottom());
             list.setNextFocusUpId(R.id.host_profile_back);
             list.setNextFocusDownId(R.id.host_profile_save);
             // A remote need not cross every row to save one change. The opposite direction returns to the list.
@@ -959,10 +959,6 @@ public class HostStreamSettings extends NightjarActivity {
                 list.setNextFocusRightId(R.id.host_profile_save);
                 save.setNextFocusLeftId(android.R.id.list);
             }
-            list.setDivider(null);
-            list.setFadingEdgeLength(getResources().getDimensionPixelSize(R.dimen.space_s));
-            list.setSelector(R.drawable.settings_row_focus);
-            list.setPadding(0, 0, 0, getResources().getDimensionPixelSize(R.dimen.space_s));
             return view;
         }
     }

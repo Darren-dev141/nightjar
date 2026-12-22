@@ -730,7 +730,9 @@ impl Streaming {
         }
         let buffer = self.doctor.receive_buffer_hint();
         let wifi_hint = self.wifi_hint(&report);
-        doctor::summary(&report, false).map(|summary| {
+        let summary = doctor::summary(&report, false);
+        self.tips.router_told = summary.is_some() && report.channel_scan.is_some();
+        summary.map(|summary| {
             [packed, buffer, wifi_hint]
                 .into_iter()
                 .flatten()

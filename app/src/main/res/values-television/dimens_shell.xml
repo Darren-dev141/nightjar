@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="shell_overscan_horizontal">@dimen/space_3xl</dimen>
+    <dimen name="shell_overscan_horizontal">48dp</dimen>
     <dimen name="shell_overscan_vertical">27dp</dimen>
     <!-- What the horizontal overscan needs beyond AdaptiveLayout's 24dp TV margin. -->
     <dimen name="shell_overscan_past_margin">24dp</dimen>
+    <dimen name="shelf_head_side">0dp</dimen>
+    <dimen name="shelf_view_end">0dp</dimen>
+    <dimen name="shelf_head_look_side">-6dp</dimen>
     <!-- The shell bar's first tab, the top app bar's title and the page content share one edge, 80dp from the screen. -->
     <dimen name="shell_inset">@dimen/space_s</dimen>
 </resources>

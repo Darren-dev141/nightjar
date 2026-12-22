@@ -1,18 +1,18 @@
 //! Couch Party Audio panel inside the Desktop Control Center (Item 10).
 //!
-//! Renders as crisp solid/tinted cards with zero backdrop blur during active video decode/present.
-//! Supports mouse drag and keyboard / gamepad D-pad 5% stepping on all sliders.
+//! Plain rows on the panel, no backdrop blur while video decodes and presents. Every slider takes a
+//! drag and steps of 5 % from the arrow keys or the D-pad.
 
-use egui::{CornerRadius, Key, RichText, Sense, Ui, vec2};
+use egui::{Sense, Ui, vec2};
 use nightjar_policy::party_audio::{enablement, pan_short_label, slot_controls_editable};
 use rubylight_native_api::party_audio::{DuckingLevel, HostOutputMode, PartyAudioState, SlotMix};
 
+use super::Combo;
+use super::control_center_cards as cards;
 use crate::glyphs::Icon;
 use crate::menu_style;
 use crate::strings::tr;
-use crate::theme::{
-    ACCENT_TEXT, ERROR, ON_SURFACE, ON_SURFACE_VARIANT, regular, semibold, space, text,
-};
+use crate::theme::{self, ACCENT_TEXT, OK, ON_SURFACE_VARIANT, regular, semibold, text};
 
 /// Action emitted by one frame of [`show`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,18 +47,18 @@ pub fn show(
     let mut actions = Vec::new();
     let Some(state) = state else {
         if let Some(err) = error {
-            menu_style::note(ui, err);
+            menu_style::problem(ui, err);
         } else if loading {
-            ui.weak(tr("Loading party audio…"));
+            menu_style::note(ui, tr("Loading party audio…"));
         } else {
-            ui.weak(tr("Waiting for the PC…"));
+            menu_style::note(ui, tr("Waiting for the PC…"));
         }
         return actions;
     };
 
     let perms = enablement(state);
 
-    // 1. Own mix card: game volume, voice volume, ducking preset, and mute voices toggle.
+    // 1. Own mix: game volume, voice volume, ducking preset, and mute voices toggle.
     menu_style::group(ui, |ui| {
         let mut game_pct = state.own_mix.game_volume_pct;
         let mut voice_pct = state.own_mix.voice_volume_pct;
@@ -91,28 +91,33 @@ pub fn show(
         changed_slider |= voice_res.0;
         changed_discrete |= voice_res.1;
 
-        ui.add_space(space::XS);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(
-                RichText::new(tr("Voice ducking"))
-                    .font(regular(text::LABEL))
-                    .color(ON_SURFACE_VARIANT),
-            );
-            ui.add_enabled_ui(perms.own_mix_editable, |ui| {
-                for (level, label) in [
+        ui.add_enabled_ui(perms.own_mix_editable, |ui| {
+            cards::choice(ui, tr("Voice ducking"), |ui, width| {
+                let levels = [
                     (DuckingLevel::Off, tr("Off")),
                     (DuckingLevel::Subtle, tr("Subtle (-6 dB)")),
                     (DuckingLevel::Clear, tr("Clear (-12 dB)")),
-                ] {
-                    if ui.selectable_label(ducking == level, label).clicked() && ducking != level {
-                        ducking = level;
-                        changed_discrete = true;
-                    }
-                }
+                ];
+                let shown = levels
+                    .iter()
+                    .find(|(level, _)| *level == ducking)
+                    .map_or("", |(_, label)| *label);
+                Combo::from_id_salt("party-ducking")
+                    .width(width)
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        for (level, label) in levels {
+                            if ui.selectable_label(ducking == level, label).clicked()
+                                && ducking != level
+                            {
+                                ducking = level;
+                                changed_discrete = true;
+                            }
+                        }
+                    });
             });
         });
 
-        ui.add_space(space::XS);
         if ui
             .add_enabled_ui(perms.own_mix_editable, |ui| {
                 menu_style::switch(ui, Icon::Speaker, tr("Mute party voices"), &mut muted)
@@ -134,33 +139,16 @@ pub fn show(
         }
     });
 
-    // 2. Participants list: speaking LED, mic status, and per-guest mute / volume / stereo pan.
+    // 2. Participants: who speaks or listens, and per guest mute, volume and stereo pan.
     if !state.slots.is_empty() {
-        ui.add_space(space::S);
-        ui.label(
-            RichText::new(tr("Participants"))
-                .font(semibold(text::LABEL))
-                .color(ON_SURFACE_VARIANT),
-        );
-        ui.add_space(space::XS);
-        menu_style::group(ui, |ui| {
-            for (idx, slot) in state.slots.iter().enumerate() {
-                if idx > 0 {
-                    ui.separator();
-                }
-                show_slot(ui, slot, perms.own_mix_editable, &mut actions);
-            }
-        });
+        menu_style::caption(ui, tr("Participants"));
+        for slot in &state.slots {
+            show_slot(ui, slot, perms.own_mix_editable, &mut actions);
+        }
     }
 
     // 3. Host PC speaker output toggle (owner-only).
-    ui.add_space(space::S);
-    ui.label(
-        RichText::new(tr("PC speaker output"))
-            .font(semibold(text::LABEL))
-            .color(ON_SURFACE_VARIANT),
-    );
-    ui.add_space(space::XS);
+    menu_style::caption(ui, tr("PC speaker output"));
     menu_style::group(ui, |ui| {
         let mut mirror = state.host_output.mode == HostOutputMode::CouchMirror;
         let toggle = ui
@@ -196,51 +184,56 @@ pub fn show(
     });
 
     if let Some(err) = error {
-        ui.add_space(space::XS);
-        ui.label(RichText::new(err).font(regular(text::LABEL)).color(ERROR));
+        menu_style::problem(ui, err);
     }
     actions
 }
 
+/// A participant's name with a dot for its microphone, and one quiet line of what is so about it.
+fn participant(ui: &mut Ui, slot: &SlotMix) {
+    const DOT: f32 = 4.5;
+    let (ink, quiet) = cards::inks();
+    let mut facts = Vec::new();
+    if slot.is_owner {
+        facts.push(tr("Host"));
+    }
+    if slot.is_self {
+        facts.push(tr("You"));
+    }
+    if slot.speaking {
+        facts.push(tr("Speaking"));
+    } else if !slot.mic_active {
+        facts.push(tr("No microphone active"));
+    }
+    let left = menu_style::PAD + 2.0 * DOT + 10.0;
+    let width = ui.available_width();
+    let room = width - left - menu_style::PAD;
+    let name = cards::line(ui, &slot.device_name, semibold(text::BODY), ink, room);
+    let facts = cards::line(ui, &facts.join(" · "), regular(text::LABEL), quiet, room);
+    let height = name.size().y + facts.size().y + 2.0 * theme::space::S;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let dot = if slot.speaking {
+        *OK
+    } else if slot.mic_active {
+        *ACCENT_TEXT
+    } else {
+        ON_SURFACE_VARIANT.gamma_multiply(0.45)
+    };
+    let at = rect.min + vec2(left, theme::space::S);
+    let middle = egui::pos2(
+        rect.left() + menu_style::PAD + DOT,
+        at.y + name.size().y / 2.0,
+    );
+    ui.painter().circle_filled(middle, DOT, dot);
+    let said = format!("{}, {}", slot.device_name, facts.text());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+    let under = at + vec2(0.0, name.size().y);
+    ui.painter().galley(at, name, ink);
+    ui.painter().galley(under, facts, quiet);
+}
+
 fn show_slot(ui: &mut Ui, slot: &SlotMix, can_edit: bool, actions: &mut Vec<Action>) {
-    ui.horizontal_wrapped(|ui| {
-        // Speaking LED indicator (solid circle, zero blur).
-        let (rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-        let led_color = if slot.speaking {
-            *crate::theme::OK
-        } else if slot.mic_active {
-            *ACCENT_TEXT
-        } else {
-            ON_SURFACE_VARIANT.gamma_multiply(0.45)
-        };
-        ui.painter().circle_filled(rect.center(), 4.5, led_color);
-
-        ui.label(
-            RichText::new(&slot.device_name)
-                .font(semibold(text::BODY))
-                .color(ON_SURFACE),
-        );
-        if slot.is_owner {
-            pill(ui, tr("Host"));
-        }
-        if slot.is_self {
-            pill(ui, tr("You"));
-        }
-        if slot.speaking {
-            ui.label(
-                RichText::new(tr("Speaking"))
-                    .font(regular(text::LABEL))
-                    .color(*crate::theme::OK),
-            );
-        } else if !slot.mic_active {
-            ui.label(
-                RichText::new(tr("No microphone active"))
-                    .font(regular(text::LABEL))
-                    .color(ON_SURFACE_VARIANT),
-            );
-        }
-    });
-
+    participant(ui, slot);
     if !slot_controls_editable(can_edit, slot) {
         return;
     }
@@ -288,23 +281,6 @@ fn show_slot(ui: &mut Ui, slot: &SlotMix, can_edit: bool, actions: &mut Vec<Acti
     }
 }
 
-fn pill(ui: &mut Ui, text_label: &str) {
-    let galley = ui.painter().layout_no_wrap(
-        text_label.to_owned(),
-        regular(text::LABEL),
-        *ON_SURFACE_VARIANT,
-    );
-    let size = galley.size() + vec2(10.0, 4.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(
-        rect,
-        CornerRadius::same(6),
-        ON_SURFACE_VARIANT.gamma_multiply(0.16),
-    );
-    ui.painter()
-        .galley(rect.min + vec2(5.0, 2.0), galley, *ON_SURFACE_VARIANT);
-}
-
 /// Returns `(changed_continuous, changed_discrete)`.
 fn percent_slider(
     ui: &mut Ui,
@@ -315,34 +291,17 @@ fn percent_slider(
     enabled: bool,
     focus: bool,
 ) -> (bool, bool) {
-    let mut continuous = false;
-    let mut discrete = false;
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(format!("{label}: {value}%"))
-                .font(regular(text::LABEL))
-                .color(ON_SURFACE),
-        );
-    });
-    ui.add_enabled_ui(enabled, |ui| {
-        ui.spacing_mut().slider_width = ui.available_width().max(100.0);
-        let slider = egui::Slider::new(value, range)
-            .show_value(false)
-            .step_by(5.0);
-        let response = ui.push_id(id, |ui| ui.add(slider)).inner;
-        if focus {
-            response.request_focus();
-        }
-        let stepped_by_key = response.changed()
-            && response.has_focus()
-            && ui.input(|i| i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowRight));
-        if response.drag_stopped() || stepped_by_key {
-            discrete = true;
-        } else if response.changed() {
-            continuous = true;
-        }
-    });
-    (continuous, discrete)
+    row_slider(ui, id, label, None, enabled, focus, |ui| {
+        theme::column_slider(
+            ui,
+            value,
+            range,
+            5.0,
+            theme::percent,
+            |rail| rail.step_by(5.0),
+            |field| field.suffix("%"),
+        )
+    })
 }
 
 /// Returns `(changed_continuous, changed_discrete)`.
@@ -353,37 +312,52 @@ fn pan_slider(
     pan: &mut i16,
     enabled: bool,
 ) -> (bool, bool) {
-    let mut continuous = false;
-    let mut discrete = false;
     let badge = pan_short_label(*pan);
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(format!("{label}: {badge}"))
-                .font(regular(text::LABEL))
-                .color(ON_SURFACE),
-        );
-    });
+    row_slider(ui, id, label, Some(&badge), enabled, false, |ui| {
+        theme::column_slider(
+            ui,
+            pan,
+            -100..=100,
+            5.0,
+            |pan| pan_short_label(pan as i16),
+            |rail| rail.step_by(5.0),
+            |field| field,
+        )
+    })
+}
+
+/// A slider under its name. A drag is one change that goes on until the pointer lets go; a step or a
+/// typed value stands at once.
+fn row_slider(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    label: &str,
+    value: Option<&str>,
+    enabled: bool,
+    focus: bool,
+    add: impl FnOnce(&mut Ui) -> egui::Response,
+) -> (bool, bool) {
     ui.add_enabled_ui(enabled, |ui| {
-        ui.spacing_mut().slider_width = ui.available_width().max(100.0);
-        let slider = egui::Slider::new(pan, -100..=100)
-            .show_value(false)
-            .step_by(5.0);
-        let response = ui.push_id(id, |ui| ui.add(slider)).inner;
-        let stepped_by_key = response.changed()
-            && response.has_focus()
-            && ui.input(|i| i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowRight));
-        if response.drag_stopped() || stepped_by_key {
-            discrete = true;
-        } else if response.changed() {
-            continuous = true;
+        let response = cards::wide(ui, Icon::Speaker, label, value, |ui| {
+            ui.push_id(id, add).inner
+        });
+        if focus {
+            response.request_focus();
         }
-    });
-    (continuous, discrete)
+        let dragging = response.dragged() && !response.drag_stopped();
+        let changed = response.changed();
+        (
+            changed && dragging,
+            response.drag_stopped() || (changed && !dragging),
+        )
+    })
+    .inner
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::Key;
     use rubylight_native_api::party_audio::{HostOutputState, OwnMix};
 
     #[test]

@@ -241,26 +241,40 @@ pub fn choose_json_file(window: *mut SDL_Window, save: bool) -> FileChoice {
 
 /// Where a backup goes (`save`), or which one to restore. Android names its file the same.
 pub fn choose_backup_file(window: *mut SDL_Window, save: bool) -> FileChoice {
+    if cfg!(target_os = "ios") {
+        return if save {
+            save_on_ios(Some("nightjar-backup.njbackup"))
+        } else {
+            choose_on_ios(Some(c"njbackup"))
+        };
+    }
     struct Request {
         sender: std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>,
-        filter: SDL_DialogFileFilter,
+        filters: [SDL_DialogFileFilter; 2],
     }
     unsafe extern "C" fn chosen(
         userdata: *mut std::ffi::c_void,
         files: *const *const c_char,
         _: i32,
     ) {
-        // SDL calls once; the request keeps the filter alive until this callback.
+        // SDL calls once; the request keeps the filters alive until this callback.
         let request = unsafe { Box::from_raw(userdata.cast::<Request>()) };
         let _ = request.sender.send(unsafe { chosen_path(files) });
     }
     let (sender, receiver) = std::sync::mpsc::channel();
     let request = Box::into_raw(Box::new(Request {
         sender,
-        filter: SDL_DialogFileFilter {
-            name: c"Nightjar backup".as_ptr(),
-            pattern: c"njbackup".as_ptr(),
-        },
+        filters: [
+            SDL_DialogFileFilter {
+                name: c"Nightjar backup".as_ptr(),
+                pattern: c"njbackup".as_ptr(),
+            },
+            // For opening only: a Flatpak's backup has the ending its player gave it, or none.
+            SDL_DialogFileFilter {
+                name: c"All files".as_ptr(),
+                pattern: c"*".as_ptr(),
+            },
+        ],
     }));
     // SAFETY: invoked on the UI thread; SDL owns the callback's lifetime.
     unsafe {
@@ -269,7 +283,7 @@ pub fn choose_backup_file(window: *mut SDL_Window, save: bool) -> FileChoice {
                 Some(chosen),
                 request.cast(),
                 window,
-                &(*request).filter,
+                (&raw const (*request).filters).cast(),
                 1,
                 c"nightjar-backup.njbackup".as_ptr(),
             );
@@ -278,8 +292,8 @@ pub fn choose_backup_file(window: *mut SDL_Window, save: bool) -> FileChoice {
                 Some(chosen),
                 request.cast(),
                 window,
-                &(*request).filter,
-                1,
+                (&raw const (*request).filters).cast(),
+                2,
                 std::ptr::null(),
                 false,
             );
@@ -374,6 +388,9 @@ pub fn choose_cube_file(window: *mut SDL_Window) -> FileChoice {
 /// Moonlight's settings file, `Moonlight.conf` or a portable copy's `Moonlight.ini`. The dialog
 /// starts in `folder` where the system supports that, even one this process can't see.
 pub fn choose_moonlight_file(window: *mut SDL_Window, folder: Option<&str>) -> FileChoice {
+    if cfg!(target_os = "ios") {
+        return choose_on_ios(None);
+    }
     struct Request {
         sender: std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>,
         filter: SDL_DialogFileFilter,

@@ -1129,7 +1129,7 @@ public final class WorkHostState {
     public void setClipboardReadEnabled(boolean on) {
         if (!grants.clipboardRead && on) {
             failLocal("clipboard read", text("ws_err_clipboard_read_denied",
-                    "Clipboard read is not granted on the host."));
+                    "“Read clipboard” is off for this device on the PC."));
             return;
         }
         useClipboardRead = on;
@@ -1139,7 +1139,7 @@ public final class WorkHostState {
     public void setClipboardWriteEnabled(boolean on) {
         if (!grants.clipboardWrite && on) {
             failLocal("clipboard write", text("ws_err_clipboard_write_denied",
-                    "Clipboard write is not granted on the host."));
+                    "“Write clipboard” is off for this device on the PC."));
             return;
         }
         useClipboardWrite = on;
@@ -1149,7 +1149,7 @@ public final class WorkHostState {
     public void setNotificationsEnabled(boolean on) {
         if (!grants.notifications && on) {
             failLocal("notifications", text("ws_err_notifications_denied",
-                    "Notifications are not granted on the host."));
+                    "“Forward notifications” is off for this device on the PC."));
             return;
         }
         useNotifications = on;
@@ -2150,12 +2150,12 @@ public final class WorkHostState {
         if (accepted.isWireBacked()) {
             if (!grants.canClipboardRead()) {
                 failLocal("file offer", text("ws_err_clipboard_read_denied",
-                        "Clipboard read is not granted on the host."));
+                        "“Read clipboard” is off for this device on the PC."));
                 return false;
             }
             if (!grants.canFilesRead()) {
                 failLocal("file offer", text("ws_err_files_read_denied",
-                        "Files read access is not granted on the host."));
+                        "“Read files” is off for this device on the PC."));
                 return false;
             }
             if (fileTransferHandler == null) {
@@ -2178,8 +2178,8 @@ public final class WorkHostState {
             failLocal("file offer", text(isUploadDirection(accepted.direction)
                             ? "ws_err_files_write_denied" : "ws_err_files_read_denied",
                     isUploadDirection(accepted.direction)
-                            ? "Files write access is not granted on the host."
-                            : "Files read access is not granted on the host."));
+                            ? "“Write files” is off for this device on the PC."
+                            : "“Read files” is off for this device on the PC."));
             return false;
         }
         fileOffers = Collections.unmodifiableList(next);
@@ -2214,13 +2214,13 @@ public final class WorkHostState {
         if (!grants.canClipboardWrite()) {
             deleteQuietly(stagingPath);
             failLocal("upload", text("ws_err_clipboard_write_denied",
-                    "Clipboard write is not granted on the host."));
+                    "“Write clipboard” is off for this device on the PC."));
             return false;
         }
         if (!grants.canFilesWrite()) {
             deleteQuietly(stagingPath);
             failLocal("upload", text("ws_err_files_write_denied",
-                    "Files write access is not granted on the host."));
+                    "“Write files” is off for this device on the PC."));
             return false;
         }
         if (hasActiveFileTransfer()) {
@@ -2278,15 +2278,15 @@ public final class WorkHostState {
             boolean upload = isUploadDirection(matched.direction);
             if (matched.clipboard && upload && !grants.canClipboardWrite()) {
                 failLocal("file transfer", text("ws_err_clipboard_write_denied",
-                        "Clipboard write is not granted on the host."));
+                        "“Write clipboard” is off for this device on the PC."));
             } else if (matched.clipboard && !upload && !grants.canClipboardRead()) {
                 failLocal("file transfer", text("ws_err_clipboard_read_denied",
-                        "Clipboard read is not granted on the host."));
+                        "“Read clipboard” is off for this device on the PC."));
             } else {
                 failLocal("file transfer", text(upload
                                 ? "ws_err_files_write_denied" : "ws_err_files_read_denied",
-                        upload ? "Files write access is not granted on the host."
-                                : "Files read access is not granted on the host."));
+                        upload ? "“Write files” is off for this device on the PC."
+                                : "“Read files” is off for this device on the PC."));
             }
             return false;
         }
@@ -2496,23 +2496,23 @@ public final class WorkHostState {
                 if (!grants.canClipboardWrite()) {
                     throw new NativeApiException(NativeApiException.Kind.UNAVAILABLE,
                             text("ws_err_clipboard_write_denied",
-                                    "Clipboard write is not granted on the host."));
+                                    "“Write clipboard” is off for this device on the PC."));
                 }
                 if (!grants.canFilesWrite()) {
                     throw new NativeApiException(NativeApiException.Kind.UNAVAILABLE,
                             text("ws_err_files_write_denied",
-                                    "Files write access is not granted on the host."));
+                                    "“Write files” is off for this device on the PC."));
                 }
             } else {
                 if (!grants.canClipboardRead()) {
                     throw new NativeApiException(NativeApiException.Kind.UNAVAILABLE,
                             text("ws_err_clipboard_read_denied",
-                                    "Clipboard read is not granted on the host."));
+                                    "“Read clipboard” is off for this device on the PC."));
                 }
                 if (!grants.canFilesRead()) {
                     throw new NativeApiException(NativeApiException.Kind.UNAVAILABLE,
                             text("ws_err_files_read_denied",
-                                    "Files read access is not granted on the host."));
+                                    "“Read files” is off for this device on the PC."));
                 }
             }
             return;
@@ -2520,8 +2520,8 @@ public final class WorkHostState {
         if (upload ? !grants.canFilesWrite() : !grants.canFilesRead()) {
             throw new NativeApiException(NativeApiException.Kind.UNAVAILABLE,
                     text(upload ? "ws_err_files_write_denied" : "ws_err_files_read_denied",
-                            upload ? "Files write access is not granted on the host."
-                                    : "Files read access is not granted on the host."));
+                            upload ? "“Write files” is off for this device on the PC."
+                                    : "“Read files” is off for this device on the PC."));
         }
     }
 
@@ -2540,7 +2540,7 @@ public final class WorkHostState {
         }
         if (!grants.canFilesRead() && !grants.canFilesWrite()) {
             failLocal("files", text("ws_err_files_grant_required",
-                    "The files grant is required to browse shared folders."));
+                    "“Read files” must be on for this device to browse shared folders."));
             return;
         }
         final long request = nextRequestId();
@@ -2554,7 +2554,7 @@ public final class WorkHostState {
             if (!grants.canFilesRead() && !grants.canFilesWrite()) {
                 throw new NativeApiException(NativeApiException.Kind.UNAVAILABLE,
                         text("ws_err_files_grant_required",
-                                "The files grant is required to browse shared folders."));
+                                "“Read files” must be on for this device to browse shared folders."));
             }
             return NativeWorkstation.FilesRequest.listShares(attachment, gen, request)
                     .post(client);
@@ -2578,7 +2578,7 @@ public final class WorkHostState {
         }
         if (!grants.canFilesRead()) {
             failLocal("files", text("ws_err_files_read_denied",
-                    "Files read access is not granted on the host."));
+                    "“Read files” is off for this device on the PC."));
             return;
         }
         if (!shares.contains(share)) return;
@@ -2658,7 +2658,7 @@ public final class WorkHostState {
         }
         if (!grants.canFilesRead()) {
             failLocal("files", text("ws_err_files_read_denied",
-                    "Files read access is not granted on the host."));
+                    "“Read files” is off for this device on the PC."));
             return;
         }
         final long expectedBrowseEpoch = browseEpoch;
@@ -2738,7 +2738,7 @@ public final class WorkHostState {
         final Long share = shareId;
         if (!grants.canFilesRead()) {
             failLocal("download", text("ws_err_files_read_denied",
-                    "Files read access is not granted on the host."));
+                    "“Read files” is off for this device on the PC."));
             return;
         }
         if (!capabilities.filesDownload) {
@@ -2779,7 +2779,7 @@ public final class WorkHostState {
             }
             if (!capabilities.filesDownload || !grants.canFilesRead()) {
                 failLocal("download", text("ws_err_files_read_denied",
-                        "Files read access is not granted on the host."));
+                        "“Read files” is off for this device on the PC."));
                 return;
             }
             if (fileTransferHandler != null) {
@@ -2826,7 +2826,7 @@ public final class WorkHostState {
         if (!grants.canFilesWrite()) {
             deleteQuietly(stagingPath);
             failLocal("upload", text("ws_err_files_write_denied",
-                    "Files write access is not granted on the host."));
+                    "“Write files” is off for this device on the PC."));
             return;
         }
         if (fileTransferHandler == null) {
@@ -2867,7 +2867,7 @@ public final class WorkHostState {
                     if (!grants.canFilesWrite()) {
                         deleteQuietly(stagingPath);
                         failLocal("upload", text("ws_err_files_write_denied",
-                                "Files write access is not granted on the host."));
+                                "“Write files” is off for this device on the PC."));
                         return;
                     }
                     if (fileTransferHandler != null) {
@@ -3626,7 +3626,7 @@ public final class WorkHostState {
     public void openTerminal() {
         if (!grants.terminal) {
             failLocal("terminal", text("ws_err_terminal_grant_required",
-                    "The terminal grant is required for the integrated terminal."));
+                    "“Integrated terminal” must be on for this device to use the terminal."));
             return;
         }
         final String attachment = attachmentToken;
@@ -3695,7 +3695,7 @@ public final class WorkHostState {
     public void setPeripheralClassEnabled(@NonNull String peripheralClass, boolean enabled) {
         if (!grants.hasPeripheral(peripheralClass)) {
             failLocal("peripheral", text("ws_err_peripheral_not_granted",
-                    "The %1$s peripheral class is not granted.", peripheralClass));
+                    "“%1$s” is off for this device on the PC.", peripheralClass));
             return;
         }
         peripheralClassEnabled.put(peripheralClass, enabled);

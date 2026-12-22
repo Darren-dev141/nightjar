@@ -133,8 +133,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:minWidth="64dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
+                android:paddingStart="12dp" android:paddingLeft="12dp"
+                android:paddingEnd="12dp" android:paddingRight="12dp"
                 android:layout_marginStart="@dimen/space_xs"
                 android:text="@string/pad_edit_done" />
         </LinearLayout>
@@ -312,8 +312,8 @@
                         style="@style/Widget.Nightjar.Button.Tonal"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
+                        android:paddingStart="12dp" android:paddingLeft="12dp"
+                        android:paddingEnd="12dp" android:paddingRight="12dp"
                         android:text="@string/pad_edit_split"
                         android:visibility="gone" />
 
@@ -322,8 +322,8 @@
                         style="@style/Widget.Nightjar.Button.Tonal"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
+                        android:paddingStart="12dp" android:paddingLeft="12dp"
+                        android:paddingEnd="12dp" android:paddingRight="12dp"
                         android:text="@string/pad_edit_join"
                         android:visibility="gone" />
 
@@ -332,8 +332,8 @@
                         style="@style/Widget.Nightjar.Button.Tonal"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
+                        android:paddingStart="12dp" android:paddingLeft="12dp"
+                        android:paddingEnd="12dp" android:paddingRight="12dp"
                         android:text="@string/pad_edit_hide"
                         app:icon="@drawable/ic_visibility_off" />
 
@@ -342,8 +342,8 @@
                         style="@style/Widget.Nightjar.Button.Tonal"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
+                        android:paddingStart="12dp" android:paddingLeft="12dp"
+                        android:paddingEnd="12dp" android:paddingRight="12dp"
                         android:text="@string/pad_haptic_title" />
                 </view>
 

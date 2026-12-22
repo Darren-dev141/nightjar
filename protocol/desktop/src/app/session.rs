@@ -231,19 +231,10 @@ impl App {
         self.overlay.pending_radial_action = None;
         self.overlay.pending_radial_start_tap = None;
         self.pads.stop_rumble();
-        // Load custom mobile virtual pad layouts if saved in the config folder.
-        let osc_land_path = self.store.dir().join("osc_layout_landscape.json");
-        if let Ok(bytes) = std::fs::read(&osc_land_path)
-            && let Ok(layout) = serde_json::from_slice(&bytes)
-        {
-            streaming.mobile.pad_layout_landscape = layout;
-        }
-        let osc_port_path = self.store.dir().join("osc_layout_portrait.json");
-        if let Ok(bytes) = std::fs::read(&osc_port_path)
-            && let Ok(layout) = serde_json::from_slice(&bytes)
-        {
-            streaming.mobile.pad_layout_portrait = layout;
-        }
+        (
+            streaming.mobile.pad_layout_landscape,
+            streaming.mobile.pad_layout_portrait,
+        ) = self.store.osc_layouts();
         self.overlay
             .magnifier
             .begin(streaming.plan.reconnecting, || self.store.magnifier());
@@ -749,6 +740,9 @@ impl App {
         }
         // The stream doctor's report when it found something, unless the stream goes on.
         let health = streaming.health_summary().filter(|_| reconnect.is_none());
+        self.keep_tip_stream(&mut streaming);
+        // Whatever Home said was about the streams before this one.
+        self.launcher.tip = None;
         let http_port = streaming.http_port();
         let jumbo_untested = streaming.facts.jumbo_untested;
         let again = StreamAgain::of(&streaming).filter(|_| reconnect.is_none());
@@ -916,6 +910,9 @@ impl App {
                 }
                 Exit::RenderDeviceLost(message) | Exit::Ended(Some(message)) => Some(message),
             };
+            if self.running && reason_poll.is_none() && ended.is_none() {
+                self.refresh_tip();
+            }
             match reason_poll {
                 Some(seq) if self.running => {
                     self.pending_end = Some(PendingEnd {
@@ -1830,7 +1827,18 @@ impl App {
             if queued.is_expired_or_cancelled() {
                 continue;
             }
-            dispatch_idle_mcp_command(bridge, queued.cmd);
+            match queued.cmd {
+                mcp_bridge::BridgeCommand::Assist { call, reply } => {
+                    let _ = reply.send(assist::need(
+                        call,
+                        &self.launcher,
+                        &self.hosts.list,
+                        None,
+                        self.window,
+                    ));
+                }
+                cmd => dispatch_idle_mcp_command(bridge, cmd),
+            }
         }
         self.overlay.agent_hud = None;
         self.overlay.agent_banner_rect = None;
@@ -1889,7 +1897,9 @@ impl App {
                     let status = bridge.build_session_status(
                         true,
                         "stream",
-                        Some(streaming.facts.app_name.clone()),
+                        bridge
+                            .control_enabled()
+                            .then(|| streaming.facts.app_name.clone()),
                         geom,
                         streaming.mcp_held_counts(),
                     );
@@ -2021,6 +2031,15 @@ impl App {
                     let snap = streaming.mcp_telemetry(bridge.idle_overhead_us());
                     let _ = reply.send(OutgoingResponse::plain(
                         mcp_bridge::McpBridge::ok_telemetry(id, snap),
+                    ));
+                }
+                BridgeCommand::Assist { call, reply } => {
+                    let _ = reply.send(assist::need(
+                        call,
+                        &self.launcher,
+                        &self.hosts.list,
+                        Some(&mut *streaming),
+                        window,
                     ));
                 }
                 BridgeCommand::DevWatchdogs { id, reply } => {
@@ -4444,11 +4463,12 @@ fn pc_keyboard_repeat_key(action: ui::pc_keyboard::PcGamepadAction) -> Option<eg
     }
 }
 
+/// Every command but an assistant's, which [`App::poll_mcp_bridge_idle`] answers itself.
 fn dispatch_idle_mcp_command(bridge: &mcp_bridge::McpBridge, cmd: mcp_bridge::BridgeCommand) {
     use mcp_bridge::{BridgeCommand, OutgoingResponse};
     use nightjar_core::http::native_api::mcp_ipc::{McpErrorCode, McpIpcResponse, McpResult};
     match cmd {
-        BridgeCommand::ReleaseHeld(_) => {}
+        BridgeCommand::ReleaseHeld(_) | BridgeCommand::Assist { .. } => {}
         BridgeCommand::SessionStatus { id, reply } => {
             let status = bridge.build_session_status(
                 false,

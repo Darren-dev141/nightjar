@@ -23,6 +23,7 @@ import com.limelight.binding.video.UpscalingPolicy;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.wol.WakeTargets;
 import com.limelight.ui.NavigationDialogBuilder;
+import com.limelight.ui.GlassSlider;
 import com.limelight.ui.StepSlider;
 import com.limelight.utils.UiHelper;
 
@@ -251,7 +252,7 @@ final class HostStreamSettingDialogs {
         PreferenceConfiguration config = activity.effective();
         LinearLayout form = form(activity);
         TextView value = new TextView(activity);
-        Slider slider = new Slider(activity);
+        Slider slider = new GlassSlider(activity);
         slider.setId(R.id.host_profile_sharpness);
         MaterialCheckBox allPcs = sameAsAll(activity, form, HostStreamProfile.Field.SHARPNESS,
                 activity.getString(R.string.upscaling_sharpness_value,

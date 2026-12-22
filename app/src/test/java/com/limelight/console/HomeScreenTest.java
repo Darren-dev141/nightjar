@@ -81,26 +81,17 @@ public class HomeScreenTest {
     }
 
     @Test
-    public void headersTakeTheRowAndCardsKeepTheirPlaceAtEveryWidth() {
-        for (int columns : new int[]{2, 3, 4, 6, 8}) {
-            assertEquals(columns, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.HEADER, columns));
-            assertEquals(1, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.COVER_GAME, columns));
-            int wide = ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.WIDE_GAME, columns);
-            assertEquals(wide, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.HOST, columns));
-            assertEquals("wide cards fill rows evenly", 0, columns % wide);
+    public void headingsLinesAndTheStageTakeTheRowAndACoverOneColumn() {
+        for (int columns : new int[]{2, 3, 4, 5, 6, 8}) {
+            for (int whole : new int[]{ConsoleHomeListAdapter.HEADER, ConsoleHomeListAdapter.STAGE, ConsoleHomeListAdapter.LIST_GAME}) {
+                assertEquals(columns, HomeFocusManager.spanOf(whole, columns));
+            }
+            assertEquals(1, HomeFocusManager.spanOf(ConsoleHomeListAdapter.COVER_GAME, columns));
+            int pc = HomeFocusManager.spanOf(ConsoleHomeListAdapter.HOST, columns);
+            assertTrue("a PC fits the row", pc <= columns);
+            assertTrue("at most two PCs across", columns / pc <= 2);
         }
     }
-
-    @Test
-    public void aHeaderScrolledUnderTheTopOfTheListFadesOutBeforeItsLettersPeekOut() {
-        assertEquals("in view", 1f, ConsoleHomeListAdapter.headerAlpha(0, 60), 0f);
-        assertEquals("just a little above", 1f, ConsoleHomeListAdapter.headerAlpha(-6, 54), 0.25f);
-        assertEquals("half in view", 0f, ConsoleHomeListAdapter.headerAlpha(-30, 30), 0f);
-        assertEquals("only the foot of its letters left", 0f, ConsoleHomeListAdapter.headerAlpha(-52, 8), 0f);
-        assertEquals("gone", 0f, ConsoleHomeListAdapter.headerAlpha(-80, -20), 0f);
-        assertTrue("fading", ConsoleHomeListAdapter.headerAlpha(-15, 45) > 0f && ConsoleHomeListAdapter.headerAlpha(-15, 45) < 1f);
-    }
-
 
     @Test
     public void anEmptyHomeHasNoSectionToShow() {
@@ -113,13 +104,15 @@ public class HomeScreenTest {
     }
 
     @Test
-    public void columnsFollowTheWidthAndStayEvenFromFour() {
-        assertEquals(2, ConsoleHomeActivity.columnsFor(320));
-        assertEquals(2, ConsoleHomeActivity.columnsFor(389));
-        assertEquals(3, ConsoleHomeActivity.columnsFor(411));
-        assertEquals(4, ConsoleHomeActivity.columnsFor(700));
-        assertEquals(6, ConsoleHomeActivity.columnsFor(900));
-        assertEquals(8, ConsoleHomeActivity.columnsFor(1100));
+    public void theGridHasTheColumnsThatComeClosestToAShelfsCovers() {
+        assertEquals("never fewer than two", 2, HomeFocusManager.columnsFor(150, 144));
+        assertEquals("a phone has three", 3, HomeFocusManager.columnsFor(377, 144));
+        assertEquals("six fit a TV", 6, HomeFocusManager.columnsFor(864, 144));
+        assertEquals("not measured yet", 2, HomeFocusManager.columnsFor(0, 144));
+        for (int width = 300; width < 1800; width += 7) {
+            int columns = HomeFocusManager.columnsFor(width, 144);
+            assertTrue(width + " px", Math.abs(width - columns * 144) <= 72);
+        }
     }
 
     @Test

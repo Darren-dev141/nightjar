@@ -126,7 +126,7 @@ public class SettingsNavigationTest {
                     screen.getFragmentManager().findFragmentById(R.id.stream_settings);
             assertEquals("audio", fragment.getArguments().getString("section"));
             assertEquals(screen.getString(R.string.settings_section_audio),
-                    ((com.google.android.material.appbar.MaterialToolbar) screen.findViewById(R.id.settings_toolbar)).getTitle().toString());
+                    screen.getTitle().toString());
             android.widget.ListView list = (android.widget.ListView) fragment.getView().findViewById(android.R.id.list);
             assertEquals("list_audio_config", ((Preference) list.getSelectedItem()).getKey());
         } finally { controller.pause().stop().destroy(); }
@@ -193,7 +193,7 @@ public class SettingsNavigationTest {
             settle(screen);
             assertEquals("", search.getQuery().toString());
             assertEquals(screen.getString(R.string.settings_section_video),
-                    ((com.google.android.material.appbar.MaterialToolbar) screen.findViewById(R.id.settings_toolbar)).getTitle().toString());
+                    screen.getTitle().toString());
             screen.getOnBackPressedDispatcher().onBackPressed();
             settle(screen);
             assertEquals("bitrate", search.getQuery().toString());
@@ -201,7 +201,7 @@ public class SettingsNavigationTest {
             settle(screen);
             assertEquals("", search.getQuery().toString());
             assertEquals(screen.getString(R.string.settings_section_input),
-                    ((com.google.android.material.appbar.MaterialToolbar) screen.findViewById(R.id.settings_toolbar)).getTitle().toString());
+                    screen.getTitle().toString());
             assertFalse(screen.isFinishing());
         } finally {
             controller.pause().stop().destroy();

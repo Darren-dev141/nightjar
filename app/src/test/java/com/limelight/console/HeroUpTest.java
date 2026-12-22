@@ -61,6 +61,7 @@ public class HeroUpTest {
 
     /** The top row's control straight above: the selected tab on the left, the PC capsule's side on the right. */
     @Test
+    @Config(qualifiers = "w960dp-h540dp-land")
     public void upGoesToWhatIsStraightAbove() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         android.widget.LinearLayout tabs = new android.widget.LinearLayout(activity);

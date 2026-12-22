@@ -37,6 +37,8 @@ public class GridCover extends CoverCard {
         boolean now = isSelected() && parent instanceof View && ((View) parent).hasFocus();
         if (now == shown) return;
         shown = now;
-        onFocusShown(now);
+        // Its ring lies over the covers on either side.
+        setTranslationZ(now ? getResources().getDisplayMetrics().density : 0f);
+        invalidate();
     }
 }

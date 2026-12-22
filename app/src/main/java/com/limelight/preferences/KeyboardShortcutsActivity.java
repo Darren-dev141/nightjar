@@ -3,6 +3,7 @@ package com.limelight.preferences;
 import android.app.Application;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
@@ -14,6 +15,7 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.view.ViewCompat;
+import com.google.android.material.color.MaterialColors;
 import com.limelight.ui.NightjarActivity;
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.MutableLiveData;
@@ -28,7 +30,9 @@ import com.limelight.binding.input.KeyboardShortcuts;
 import com.limelight.binding.input.KeyboardShortcuts.Shortcut;
 import com.limelight.binding.input.PadShortcuts;
 import com.limelight.binding.input.WheelSlots;
+import com.limelight.ui.RowGroup;
 import com.limelight.ui.TopAppBar;
+import com.limelight.ui.WrapRow;
 import com.limelight.utils.UiHelper;
 
 import java.io.IOException;
@@ -42,12 +46,6 @@ import java.util.concurrent.Executors;
 
 /** Edits chords without sending any input; imports are bounded and reviewed before replacement. */
 public final class KeyboardShortcutsActivity extends NightjarActivity {
-    /** A TV lays out Settings' screens at {@link com.limelight.ui.AppTheme#TV_COMPACT_PERCENT} of the interface size. */
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
     private static final int IMPORT = 1;
     private static final int EXPORT = 2;
     private static final String STATE_DRAFT = "shortcutDraft";
@@ -65,7 +63,7 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         UiHelper.setLocale(this);
-        android.widget.FrameLayout page = TopAppBar.setUpPage(this, R.string.keyboard_shortcuts_title, this::finish);
+        android.widget.FrameLayout page = SubPage.inFrame(this, R.string.keyboard_shortcuts_title, this::finish);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         TopAppBar.addScrollingBody(page, content);
@@ -111,30 +109,33 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
 
     private void refresh() {
         content.removeAllViews();
-        TextView intro = new TextView(this);
-        intro.setTextAppearance(this, R.style.TextAppearance_Nightjar_Body);
-        intro.setText(R.string.keyboard_shortcuts_help);
-        content.addView(intro);
+        RowPage page = new RowPage(content);
+        page.text(getText(R.string.keyboard_shortcuts_help));
         boolean busy = Boolean.TRUE.equals(work.busy.getValue());
         List<Shortcut> entries = KeyboardShortcuts.load(this);
-        button(com.google.android.material.R.attr.materialButtonStyle, getString(R.string.keyboard_shortcuts_add), !busy && entries.size() < KeyboardShortcuts.MAX_SHORTCUTS,
-                () -> edit(null));
-        button(R.attr.nightjarButtonTonalStyle, getString(R.string.keyboard_shortcuts_import), !busy, () -> chooseFile(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
-                .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/json", "text/plain", "application/octet-stream"}), IMPORT));
-        button(R.attr.nightjarButtonTonalStyle, getString(R.string.keyboard_shortcuts_export), !busy, () -> chooseFile(new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
-                .putExtra(Intent.EXTRA_TITLE, "nightjar-keyboard-shortcuts.json"), EXPORT));
-        if (work.message.getValue() != null) {
-            TextView message = new TextView(this);
-            message.setTextAppearance(this, R.style.TextAppearance_Nightjar_Supporting);
-            message.setText(work.message.getValue());
-            content.addView(message);
+        LinearLayout last = null;
+        if (!entries.isEmpty()) {
+            RowGroup rows = page.group(null);
+            // The lines start at the names, behind the handles.
+            rows.setSeparatorStart(getResources().getDimensionPixelSize(R.dimen.touch_target) + 2 * getResources().getDimensionPixelSize(R.dimen.space_s));
+            for (int i = 0; i < entries.size(); i++) {
+                last = shortcutRow(page, rows, entries.get(i), !busy, i, entries.size());
+                rows.addView(last);
+            }
         }
-        LinearLayout rows = new LinearLayout(this);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        content.addView(rows);
-        for (int i = 0; i < entries.size(); i++) rows.addView(shortcutRow(entries.get(i), !busy, i, entries.size()));
+        WrapRow buttons = page.buttons();
+        View add = page.button(buttons, R.string.keyboard_shortcuts_add, true, () -> edit(null));
+        add.setEnabled(!busy && entries.size() < KeyboardShortcuts.MAX_SHORTCUTS);
+        if (last != null) for (int i = 0; i < last.getChildCount(); i++) RowPage.downTo(last.getChildAt(i), add);
+        page.button(buttons, R.string.keyboard_shortcuts_import, false, () -> chooseFile(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/json", "text/plain", "application/octet-stream"}), IMPORT)).setEnabled(!busy);
+        page.button(buttons, R.string.keyboard_shortcuts_export, false, () -> chooseFile(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+                .putExtra(Intent.EXTRA_TITLE, "nightjar-keyboard-shortcuts.json"), EXPORT)).setEnabled(!busy);
+        if (work.message.getValue() != null) {
+            page.text(work.message.getValue()).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        }
         com.limelight.ui.SubPageFocus.apply(this, findViewById(R.id.page_content));
     }
 
@@ -143,11 +144,12 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
      * down and puts it down on select or back, and the button that edits it.
      */
     @android.annotation.SuppressLint("ClickableViewAccessibility") // TalkBack has Move up and Move down instead of the drag.
-    private LinearLayout shortcutRow(Shortcut entry, boolean enabled, int index, int count) {
+    private LinearLayout shortcutRow(RowPage page, RowGroup rows, Shortcut entry, boolean enabled, int index, int count) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        MaterialButton handle = new MaterialButton(this, null, R.attr.nightjarButtonTextStyle);
+        row.setClipChildren(false);
+        MaterialButton handle = (MaterialButton) getLayoutInflater().inflate(R.layout.settings_button_quiet, row, false);
         handle.setIconResource(R.drawable.ic_drag_handle);
         handle.setIconPadding(0);
         handle.setContentDescription(getString(R.string.keyboard_shortcuts_reorder));
@@ -194,14 +196,17 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
                     (view, arguments) -> moveBy(entry.id, 1));
         }
         if (entry.id.equals(heldId)) showHeld(row, true);
-        row.addView(handle, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        MaterialButton edit = new MaterialButton(this, null, R.attr.nightjarButtonTextStyle);
-        edit.setText(entry.name + "\n" + KeyboardShortcuts.format(entry.keys()));
-        edit.setAllCaps(false);
-        edit.setEnabled(enabled);
-        edit.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
-        edit.setOnClickListener(view -> edit(entry));
-        row.addView(edit, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        handle.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+        LinearLayout.LayoutParams grip = new LinearLayout.LayoutParams(getResources().getDimensionPixelSize(R.dimen.touch_target), LinearLayout.LayoutParams.WRAP_CONTENT);
+        // The handle's focus ring has room on both sides.
+        grip.setMarginStart(getResources().getDimensionPixelSize(R.dimen.space_s));
+        grip.setMarginEnd(getResources().getDimensionPixelSize(R.dimen.space_s));
+        handle.setPaddingRelative(0, handle.getPaddingTop(), 0, handle.getPaddingBottom());
+        row.addView(handle, grip);
+        View edit = page.action(row, entry.name, KeyboardShortcuts.format(entry.keys()), page.open(row), () -> edit(entry));
+        edit.setPaddingRelative(0, edit.getPaddingTop(), edit.getPaddingEnd(), edit.getPaddingBottom());
+        RowPage.enable(edit, enabled);
+        edit.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         return row;
     }
 
@@ -229,7 +234,7 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
                     lastY = event.getRawY();
                     top = slotTop(rows, rows.indexOfChild(row)) + row.getTranslationY();
                     rows.requestDisallowInterceptTouchEvent(true);
-                    row.setElevation(8 * getResources().getDisplayMetrics().density);
+                    showHeld(row, true);
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     top += event.getRawY() - lastY;
@@ -237,7 +242,7 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
                     swapPassed(rows);
                     return true;
                 case MotionEvent.ACTION_UP:
-                    row.setElevation(0);
+                    showHeld(row, false);
                     row.setTranslationY(0);
                     KeyboardShortcuts.move(KeyboardShortcutsActivity.this, id, rows.indexOfChild(row));
                     // The rebuild waits for the touch's dispatch to end: inside it the tree the page walks had a null child.
@@ -294,6 +299,10 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
 
     /** A row picked up with the keys stands out as one being dragged does. */
     private void showHeld(View row, boolean held) {
+        GradientDrawable lifted = new GradientDrawable();
+        lifted.setColor(MaterialColors.getColor(row, R.attr.glassSelectedFill));
+        lifted.setCornerRadius(getResources().getDimension(R.dimen.nj_radius_control));
+        row.setBackground(held ? lifted : null);
         row.setElevation(held ? 8 * getResources().getDisplayMetrics().density : 0);
     }
 
@@ -319,16 +328,6 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
         return true;
     }
 
-    private MaterialButton button(int styleAttr, String text, boolean enabled, Runnable action) {
-        MaterialButton button = new MaterialButton(this, null, styleAttr);
-        button.setText(text);
-        button.setAllCaps(false);
-        button.setEnabled(enabled);
-        button.setOnClickListener(view -> action.run());
-        content.addView(button);
-        return button;
-    }
-
     private void chooseFile(Intent intent, int request) {
         try {
             startActivityForResult(intent, request);
@@ -347,13 +346,13 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
         name.setHint(R.string.keyboard_shortcuts_name);
         name.setSingleLine(true);
         name.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(80)});
-        fields.addView(name);
+        com.limelight.ui.FieldLook.add(fields, name);
         EditText chord = new EditText(this);
         chord.setHint(R.string.keyboard_shortcuts_chord);
         chord.setSingleLine(true);
         chord.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         chord.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(256)});
-        fields.addView(chord);
+        com.limelight.ui.FieldLook.add(fields, chord);
         if (existing != null) {
             name.setText(existing.name);
             chord.setText(KeyboardShortcuts.format(existing.keys()));
@@ -362,11 +361,11 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
         comboRow.setAllCaps(false);
         comboRow.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
         comboRow.setOnClickListener(view -> chooseCombo(existing == null ? null : existing.id));
-        fields.addView(comboRow);
+        fields.addView(comboRow, com.limelight.ui.FieldLook.row(this));
         TextView comboHelp = new TextView(this);
         comboHelp.setTextAppearance(this, R.style.TextAppearance_Nightjar_Supporting);
         comboHelp.setText(R.string.keyboard_shortcuts_combo_help);
-        fields.addView(comboHelp);
+        fields.addView(comboHelp, com.limelight.ui.FieldLook.row(this));
         editComboRow = comboRow;
         showCombo(existing == null ? PadShortcuts.NONE
                 : PadShortcuts.comboOf(PadShortcuts.owners(this, KeyboardShortcuts.load(this)), existing.id));

@@ -38,8 +38,8 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | Launch, resume, quit, and quit and start another | Yes | Yes | Yes | |
 | Confirmation before a running game closes | Yes | Yes | Yes | |
 | Launch curtain: the game's cover over the stream while it starts | Yes | Yes | Yes | With a PC that offers it. Android keeps its connecting screen up; the desktop draws the cover over the stream. |
-| Quick Suspend: Suspend game and Resume game | Yes | Yes | Yes | On the Control Center's **Controls & PC** tab, with a PC that has Quick Suspend on. |
-| Instant Replay: save a clip, record | Yes | Yes | Yes | On the Control Center's **Quick** tab, with a Rubylight PC that has **Instant replay & clips** on. |
+| Quick Suspend: Suspend game and Resume game | Yes | Yes | Yes | In the Control Center's **Power** section, with a PC that has Quick Suspend on. |
+| Instant Replay: save a clip, record | Yes | Yes | Yes | In the Control Center's **Clips** section, with a Rubylight PC that has **Instant replay & clips** on. |
 | Wake a sleeping PC from away through a wake relay | Yes | Yes | Yes | Both Android and desktop (Windows, Linux, macOS) can wake an offline PC from away through an enrolled relay with live status, Cancel and Retry. Desktop can also act as the LAN wake relay through **Settings → Streaming → Remote wake relay** (pausing automatically while streaming) or `nightjar wake-relay`. |
 | Continue here: move the running game's stream between devices | Yes | Yes | Yes | Hosts with `session.continue_here`, for a device with View and Launch |
 | Join co-op | Yes | Yes | Yes | |
@@ -73,7 +73,7 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | --- | --- | --- | --- | --- |
 | H.264, HEVC and AV1 hardware decoding | Yes | Yes | Yes | Before a stream, the desktop decodes a test picture of each format and offers the PC only what the hardware decodes. Windows: D3D11VA, without CPU copies. Linux: VA-API, then Vulkan video, then V4L2 M2M (ARM handhelds and boards), then NVDEC; NVIDIA with nvidia-vaapi-driver decodes with Vulkan video, then NVDEC. VA-API and Vulkan video pictures stay on the GPU on both renderers, and NVDEC's are copied into the GPU renderer by CUDA; where a mapping cannot be made, the log says why and the pictures go through memory. A decoder that gives up mid-stream hands over to the next one, with a notice. |
 | HDR10 | Yes | Yes | Yes | Linux presents HDR10 PQ (BT.2020) where the compositor offers it, with the host's mastering metadata, else scRGB; under gamescope it asks the swapchain. |
-| Client-side 3D LUT color calibration (`.cube`) | Yes | Yes | Yes | Separate per-display SDR and HDR10 `.cube` slots (up to 65³, `RGBA16F` trilinear lookup) under **Settings → Video → More**, plus an instant session A/B toggle in the Control Center **Picture** tab. Applied once to the video image after upscaling, tone mapping and Frame Warp; overlays stay untouched; Dolby Vision and HLG bypass explicitly. Also supported on macOS (Metal via `SDL_GPU`). |
+| Client-side 3D LUT color calibration (`.cube`) | Yes | Yes | Yes | Separate per-display SDR and HDR10 `.cube` slots (up to 65³, `RGBA16F` trilinear lookup) under **Settings → Video → More**, plus an instant session A/B toggle in the Control Center's **Picture** section. Applied once to the video image after upscaling, tone mapping and Frame Warp; overlays stay untouched; Dolby Vision and HLG bypass explicitly. Also supported on macOS (Metal via `SDL_GPU`). |
 | HDR brightness follows the desktop (setting) | N/A | N/A | Yes | Off by default: the stream keeps the PC's absolute HDR brightness. Android hands HDR to the system and Windows maps it itself, so only a Wayland desktop has the choice. |
 | HDR10+ | Yes | No | No | |
 | HLG | Yes | Yes | Yes | The desktop draws HLG through the BT.2100 inverse OETF and OOTF for the display's peak; on Linux for hardware-decoded pictures. |
@@ -129,6 +129,7 @@ Android needs no scan-line check: SurfaceFlinger never flips mid-scan.
 | Network dropout timeout | Yes | Yes | Yes | |
 | Wi-Fi and link speed reported to the PC | Yes | Yes | Yes | |
 | Stream Doctor: the cause, one-tap fixes with undo, upscaler advice, OEM 60 Hz hints | Yes | Yes | Yes | The PC's stage report needs a PC that offers it (Rubylight); Android 15/16 OEM 60 Hz unlock steps show on Android when a phone clamps high-refresh streams. |
+| Stream tips on Home from this device's own streams, with numbers, undo and a check afterwards | Yes | Yes | Yes | LG TVs measure lost pictures only, so their tips are about the bitrate. A tip about heat needs a system that says when it slows down. |
 | Speed test and PyroWave frame pace | Yes | Yes | Yes | **Settings → Streaming → Connection test** and **Settings → Advanced → PyroWave frame pace**, and both in each PC's settings; with several paired PCs you choose the PC. |
 | Connection test | Yes | Partial | Partial | The desktop's **Connection test** reports ping, jitter and loss and measures the download speed, on PCs that offer the test; it has no network path or delay test. Its **Remote access** check verifies the paired PC over HTTPS. |
 | Test the network after a failed start | Yes | Yes | Yes | Moonlight's port-test server checks whether a firewall blocks the streaming ports. Android also runs the check by itself after some failed connections; the desktop runs it only when you choose it. |
@@ -142,7 +143,7 @@ Android needs no scan-line check: SurfaceFlinger never flips mid-scan.
 | Stereo, 5.1, 7.1 and loss concealment | Yes | Yes | Yes | |
 | 7.1.4 (12 channels) | Yes | Yes | No | Offered when the output has 12 channels and the PC reports 7.1.4. Windows plays it through WASAPI; SDL, used on Linux, opens at most 8 channels. |
 | Audio passthrough | Yes | Partial | Partial | Android offers Automatic, Dolby Digital only or Dolby Digital Plus only. Automatic also supports PCM. Desktop supports PCM. |
-| Couch Party Audio (`0x554C`) | Yes | Yes | Yes | Game/voice balance, voice ducking (Off, Subtle -6 dB, Clear -12 dB), per-guest volume/mute/stereo pan, and PC speaker mirroring for the session owner on the Control Center's **Audio** tab (Rubylight 7.0+). |
+| Couch Party Audio (`0x554C`) | Yes | Yes | Yes | Game/voice balance, voice ducking (Off, Subtle -6 dB, Clear -12 dB), per-guest volume/mute/stereo pan, and PC speaker mirroring for the session owner in the Control Center's **Audio** section (Rubylight 7.0+). |
 | Per-game "Play audio on the PC too" | Yes | Yes | Yes | Per-PC, per-profile and per-game audio routing override without changing the global setting. |
 | Microphone | Yes | Yes | Yes | |
 | Echo cancellation | Yes | Yes | Yes | **Automatic**, **On** or **Off**. Automatic turns it off with headphones. Windows uses its Voice Capture DSP, but a chosen microphone device bypasses it (with a notice); Linux needs the PipeWire or PulseAudio echo-cancel module; macOS records the default microphone without echo cancellation (with a notice). |
@@ -150,13 +151,13 @@ Android needs no scan-line check: SurfaceFlinger never flips mid-scan.
 | Microphone gain | Yes | Yes | Yes | |
 | Noise suppression, automatic gain, microphone button | Yes | No | No | |
 | Spatial sound | Yes | Yes | Yes | Off by default. Rendered by Android's spatial audio (12L or newer), Windows' spatial sound (up to 7.1.4) or Apple's spatial mixer (7.1, headphones); otherwise by the PC's headphone surround, always on Linux. Head tracking on Android only. |
-| The PC's night mode and headphone surround | Yes | Yes | Yes | On the Control Center's **Audio** tab, on hosts that offer them. |
+| The PC's night mode and headphone surround | Yes | Yes | Yes | In the Control Center's **Audio** section, on hosts that offer them. |
 
 ## Controls
 
 | Feature | Android | Windows | Linux | Notes |
 | --- | --- | --- | --- | --- |
-| The Control Center (4-tab drawer) | Yes | Yes | Yes | Focused 4-tab drawer (**Quick**, **Picture**, **Audio**, **Controls & PC**) with live bitrate control and telemetry header; docks at the side, or rises as a sheet on a phone held upright (Android) or in a narrow upright window (desktop). Switch tabs with LB/RB, triggers, or `Ctrl+Tab` on desktop. |
+| The Control Center | Yes | Yes | Yes | The same eight sections everywhere (**Quick**, **Picture**, **Audio**, **Clips**, **PC**, **Controller**, **Guests**, **Power**) under the game's name and one line about the stream; floats at the right edge, or rises as a sheet on a phone held upright (Android) or in a narrow upright window (desktop). Change the section with the triggers, or `Ctrl+Tab` on desktop. |
 | Controller editor (**Settings → Controller**) | Yes | Yes | Yes | Separate top-level section beside **Touch & keyboard** (Android) / **Mouse & keyboard** (desktop). The desktop's has no on-screen controls. |
 | Controllers and per-model mapping | Yes | Yes | Yes | The desktop drives rumble, motion, touchpads, LEDs, battery and DualSense features through SDL's gamepad API. |
 | Controller test, stick and trigger dead zones, Back button | Yes | Yes | Yes | Controller Studio previews simulated or physical input and plots the response curve. Android's **Tune dead zones** previews changes before applying them to all controllers. Desktop also offers per-controller dead zones. |

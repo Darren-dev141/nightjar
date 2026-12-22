@@ -49,6 +49,8 @@ public class SubPageFocusTest {
     }
 
     private static void collect(View view, java.util.List<View> out) {
+        // The frame's bar is the same on every page and draws its own rings.
+        if (view.getId() == R.id.shell_top || view.getId() == R.id.shell_bottom) return;
         // A Material button draws its own focus stroke; the page adds no ring over it.
         if (view.isFocusable() && view.getVisibility() == View.VISIBLE && !(view instanceof android.widget.AbsListView)
                 && !(view instanceof android.widget.EditText) && !within(MaterialToolbar.class, view)
@@ -84,26 +86,16 @@ public class SubPageFocusTest {
 
     @Test public void theLatencyBenchmarkStartsOnItsContent() { check(LatencyBenchmarkActivity.class); }
 
-    /** TV previews: the ring around the benchmark's results was drawn over their first letters. */
-    @Test public void theBenchmarkResultsSitInsideTheirRing() {
-        assertEquals("room for the ring on a TV",
-                12 * 2, resultsPaddingStart());
-    }
-
-    @Test @Config(qualifiers = "w411dp-h891dp-port-xhdpi")
-    public void aPhoneKeepsTheBenchmarkResultsFlush() {
-        assertEquals(0, resultsPaddingStart());
-    }
-
-    private static int resultsPaddingStart() {
+    /** A ring stood around the benchmark's results and cut their first letters, though nothing there can be pressed. */
+    @Test public void theBenchmarkResultsTakeNoFocus() {
         ActivityController<LatencyBenchmarkActivity> controller =
                 Robolectric.buildActivity(LatencyBenchmarkActivity.class).setup().visible();
         try {
             Shadows.shadowOf(Looper.getMainLooper()).idle();
-            View results = controller.get().findViewById(R.id.benchmark_results);
-            assertNotNull(results.getTag(R.id.focus_ring));
-            assertEquals(results.getPaddingStart(), results.getPaddingEnd());
-            return results.getPaddingStart();
+            ViewGroup results = controller.get().findViewById(R.id.benchmark_results);
+            assertTrue(results.getChildCount() > 0);
+            assertFalse(results.hasFocusable());
+            assertNull(results.getTag(R.id.focus_ring));
         } finally {
             controller.pause().stop().destroy();
         }
@@ -138,13 +130,23 @@ public class SubPageFocusTest {
                 Robolectric.buildActivity(KeyboardShortcutsActivity.class).setup().visible();
         try {
             MaterialButton button = new MaterialButton(controller.get(), null, R.attr.nightjarButtonTonalStyle);
-            assertTrue("the tonal style draws the ring itself", button.getStrokeWidth() > 0);
+            assertTrue("the tonal style draws the ring itself", drawsRingOnFocus(button));
             SubPageFocus.decorate(button);
             assertNull("no second ring on top", button.getTag(R.id.focus_ring));
             assertNull(button.getForeground());
         } finally {
             controller.pause().stop().destroy();
         }
+    }
+
+    /** Whether the button's own background shows the app's ring once the button has focus, and not before. */
+    private static boolean drawsRingOnFocus(MaterialButton button) {
+        android.graphics.drawable.LayerDrawable layers = (android.graphics.drawable.LayerDrawable) button.getBackground();
+        android.graphics.drawable.Drawable ring = layers.getDrawable(layers.getNumberOfLayers() - 1);
+        ring.setState(new int[] {android.R.attr.state_enabled});
+        boolean atRest = ring.getCurrent() instanceof android.graphics.drawable.ColorDrawable;
+        ring.setState(new int[] {android.R.attr.state_enabled, android.R.attr.state_focused});
+        return atRest && !(ring.getCurrent() instanceof android.graphics.drawable.ColorDrawable);
     }
 
     private static View focusOf(Activity screen) {

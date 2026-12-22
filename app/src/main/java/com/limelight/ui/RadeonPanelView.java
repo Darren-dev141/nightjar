@@ -264,7 +264,7 @@ final class RadeonPanelView {
         line.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         line.addView(number, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
-        Slider slider = new Slider(group.getContext());
+        Slider slider = new GlassSlider(group.getContext());
         slider.setTag(row.id);
         slider.setValueFrom(from);
         slider.setValueTo(to);

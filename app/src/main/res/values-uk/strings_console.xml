@@ -9,7 +9,6 @@
     <string name="console_hint_open">Відкрити</string>
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">Утримувати OK</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">Додати до обраного</string>
     <string name="console_favourite_remove">Прибрати з обраного</string>
     <string name="console_favourite_description">В обраному</string>
@@ -25,9 +24,8 @@
     <string name="console_empty_body">Сполучіть Nightjar із ПК, щоб бачити тут його ігри.</string>
     <string name="console_empty_open_hosts">Перейти до ПК</string>
     <string name="console_detail_profile">Налаштування трансляції</string>
-    <string name="console_detail_replaces">%1$s запущено. Якщо почати цю гру, її буде закрито.</string>
+    <string name="console_detail_replaces">%1$s запущено. Запуск цієї гри завершить її.</string>
     <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Мбіт/с</string>
-    <string name="console_profile_main">Основні налаштування</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Нещодавно запускалися</string>
     <string name="console_row_other">Інші застосунки</string>
@@ -43,12 +41,6 @@
     <string name="console_filter_installed">Встановлені</string>
     <string name="console_all_games_title">Усі ігри</string>
     <string name="console_all_games_empty">З цим фільтром ігор немає.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="one">Усі %1$d гра</item>
-        <item quantity="few">Усі %1$d гри</item>
-        <item quantity="many">Усі %1$d ігор</item>
-        <item quantity="other">Усі %1$d гри</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="one">%1$s: усі %2$d гра</item>
         <item quantity="few">%1$s: усі %2$d гри</item>
@@ -62,7 +54,6 @@
         <item quantity="other">%1$s, %2$d гри</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Встановлено</string>
     <string name="console_wake_and_play">Розбудити ПК і грати</string>
     <string name="console_wake_waiting">Чекаємо, поки %1$s прокинеться…</string>
     <string name="console_wake_timeout">%1$s не вдалося вчасно розбудити. Перевірте, чи налаштовано Wake-on-LAN, і спробуйте ще раз.</string>
@@ -76,6 +67,9 @@
     <string name="console_pc_off_body">Перевірте, чи ПК не в режимі сну, чи він підключений до мережі й чи працює на ньому застосунок для трансляції.</string>
     <string name="console_pc_off_title">ПК недоступний</string>
     <string name="console_host_cached_games">Збережених ігор: %1$d</string>
+    <string name="console_running_on">Запущено на %1$s</string>
+    <string name="console_suspended_on">Призупинено на %1$s</string>
+    <string name="console_played_time">%1$s у грі</string>
     <string name="game_update_waiting">Очікує оновлення</string>
     <string name="game_update_waiting_size">Очікує оновлення, %1$s</string>
     <string name="game_update_running_percent">Оновлення, %1$d%%</string>

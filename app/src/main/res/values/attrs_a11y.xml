@@ -6,22 +6,23 @@
     -->
     <!-- Stroke of the focus ring on rows, shell items and icon buttons. -->
     <attr name="nightjarFocusRingWidth" format="dimension" />
+    <!-- How far that ring's outer edge lies outside a control, as a negative inset. -->
+    <attr name="nightjarFocusRingOutset" format="dimension" />
     <!-- Stroke of the focus ring on cards and grid items. -->
     <attr name="nightjarCardFocusRingWidth" format="dimension" />
-    <!-- Colour of a tonal button's outline at rest: none normally, the on-surface colour in high contrast. -->
+    <!-- Colour of a button's outline at rest: none normally, the rim in high contrast. -->
     <attr name="nightjarButtonRestStroke" format="color|reference" />
     <!-- Filled primary CTA button/FAB colours (Rubylight Ruby in Night/Day, high-contrast AAA pair in HC). -->
     <attr name="nightjarFilledCtaFill" format="color|reference" />
     <attr name="nightjarFilledCtaText" format="color|reference" />
-    <!-- Visually isolated outlined soft-danger colours for destructive Material buttons. -->
+    <!-- Quit game, Delete, Unpair: danger ink on the soft danger fill. The border is only there in high contrast. -->
     <attr name="nightjarDangerFill" format="color|reference" />
     <attr name="nightjarDangerBorder" format="color|reference" />
     <attr name="nightjarDangerText" format="color|reference" />
     <!-- Stroke of an unfocused card. -->
     <attr name="nightjarCardStrokeWidth" format="dimension" />
-    <!-- Focus animators (res/animator): full, still, thick and thick-still versions. -->
-    <attr name="nightjarCardFocusAnimator" format="reference" />
-    <attr name="nightjarControlFocusAnimator" format="reference" />
+    <!-- What a press moves (res/animator): the full and the still version. Focus moves nothing. -->
+    <attr name="nightjarPressAnimator" format="reference" />
     <attr name="nightjarPinKeyStyle" format="reference" />
     <!-- A TV library poster: its focus tween (large and small), its ring and its glow. High contrast thickens the
          ring and drops the glow; Reduce motion stops the zoom and the fades. -->
@@ -38,10 +39,24 @@
         <!-- Corner radius; left out, the shape is a capsule. -->
         <attr name="glassRadius" format="dimension" />
     </declare-styleable>
+    <declare-styleable name="ShellFrame">
+        <!-- The page has a stage: its art goes on behind the bar of a wide window. -->
+        <attr name="shellOverStage" format="boolean" />
+        <!-- What a phone has at the top of this page beside Search: the PC picker, or below the top level the way back. -->
+        <attr name="shellPhoneTop" format="enum">
+            <enum name="none" value="0" />
+            <enum name="picker" value="1" />
+            <enum name="back" value="2" />
+        </attr>
+    </declare-styleable>
+    <declare-styleable name="RowGroup">
+        <!-- Where the hairline between two rows starts: at their text, behind an icon if they have one. -->
+        <attr name="separatorStart" format="dimension" />
+    </declare-styleable>
     <declare-styleable name="GlassButton">
-        <!-- Solid moon, for Play. -->
+        <!-- The one ruby button of a screen: Play, Resume, a dialog's main action. -->
         <attr name="glassMoon" format="boolean" />
-        <!-- Words alone, for a link. -->
+        <!-- No fill at rest: a link, More, a back button on a plain page. -->
         <attr name="glassLink" format="boolean" />
     </declare-styleable>
     <!-- The glass colours that differ between the looks. The themes point them at the design tokens. -->
@@ -53,16 +68,25 @@
     <attr name="glassControlFill" format="color" />
     <attr name="glassControlRim" format="color" />
     <attr name="glassControlOverArt" format="color" />
-    <attr name="glassGroupOnArt" format="color" />
+    <!-- A surface that holds rows, and its line: none at night and by day, a hairline on OLED, the rim in high contrast. -->
+    <attr name="glassGroupFill" format="color" />
     <attr name="glassGroupRim" format="color" />
+    <attr name="glassGroupRimWidth" format="dimension" />
+    <!-- What a pointer over a control and a press lay over its fill. -->
+    <attr name="glassHover" format="color" />
+    <attr name="glassPress" format="color" />
+    <!-- The track of a switch, slider or progress bar, and the chosen part of a segmented control. -->
+    <attr name="glassTrack" format="color" />
+    <!-- The track of a switch that is off: the track, or in high contrast the page behind its outline. -->
+    <attr name="glassSwitchOff" format="color" />
+    <attr name="glassSegmentOn" format="color" />
     <attr name="glassSeparator" format="color" />
     <attr name="glassRing" format="color" />
-    <attr name="glassRingOnMoon" format="color" />
     <attr name="glassGap" format="color" />
-    <attr name="glassHalo" format="color" />
     <attr name="glassOk" format="color" />
+    <attr name="glassWarn" format="color" />
+    <attr name="glassOffline" format="color" />
     <attr name="glassDetailCardFill" format="color" />
-    <attr name="glassDetailCardRim" format="color" />
     <attr name="glassSearchSkyTop" format="color" />
     <attr name="glassSearchSkyBottom" format="color" />
     <attr name="glassSettingsSearchFill" format="color" />

@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A phone's grouped PCs: one column with no spacing, as each row draws its share of its group and the gap under it (PcRow), and
-     its own focus ring, so the grid's selector is empty. The edges fade where rows slide under the chrome. -->
-<com.limelight.ui.AdaptiveGridView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The PCs, in as many columns as fit (PcGrid). The cards draw their own focus ring (PcRow), so the grid's selector is
+     empty. PcViewChrome gives the grid the page's margins, and the room for the head that scrolls with it, as its padding. -->
+<com.limelight.ui.PcGrid xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/fragmentView" android:layout_width="match_parent" android:layout_height="match_parent"
     android:accessibilityTraversalAfter="@id/manuallyAddPc"
     android:numColumns="1" android:stretchMode="columnWidth"
-    android:horizontalSpacing="0dp" android:verticalSpacing="0dp"
-    android:paddingStart="@dimen/screen_gutter" android:paddingEnd="@dimen/screen_gutter"
-    android:paddingTop="@dimen/space_s" android:paddingBottom="@dimen/fab_clearance"
+    android:horizontalSpacing="@dimen/pc_card_gap" android:verticalSpacing="@dimen/pc_card_gap"
     android:focusable="true" android:focusableInTouchMode="true" android:clipToPadding="false" android:clipChildren="false"
-    android:requiresFadingEdge="vertical" android:fadingEdgeLength="20dp" android:scrollbars="none"
+    android:scrollbars="none"
     android:listSelector="@android:color/transparent" android:drawSelectorOnTop="false" android:gravity="center" />

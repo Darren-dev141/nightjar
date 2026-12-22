@@ -12,14 +12,11 @@ import android.preference.PreferenceCategory;
 import android.preference.PreferenceGroup;
 import android.preference.PreferenceManager;
 import android.text.TextUtils;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
-
-import androidx.core.view.ViewCompat;
 
 import com.limelight.LimeLog;
 import com.limelight.R;
@@ -27,10 +24,10 @@ import com.limelight.binding.input.touch.TouchMode;
 import com.limelight.binding.video.MediaCodecDecoderRenderer;
 import com.limelight.ui.AppTheme;
 import com.limelight.ui.GlassForm;
-import com.limelight.ui.GlassHost;
-import com.limelight.ui.GlassSurface;
 import com.limelight.ui.NavigationDialogBuilder;
+import com.limelight.ui.PageMetrics;
 import com.limelight.ui.ShellBar;
+import com.limelight.ui.ShellFrame;
 import com.limelight.ui.VideoScaling;
 import com.limelight.utils.ProblemReport;
 import com.limelight.utils.UiHelper;
@@ -42,13 +39,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 /**
- * Moonlit Glass chrome, header/chips layout, preference styling, latency export, and reset
- * helpers for {@link StreamSettings}.
+ * The page around {@link StreamSettings}' lists: its header, its place in the window and the look of its rows. Also the latency export
+ * and the reset.
  */
 final class StreamSettingsChrome {
     // Kept by a reset: the language is applied by the OS, the others are actions
@@ -56,74 +52,38 @@ final class StreamSettingsChrome {
             PreferenceConfiguration.LANGUAGE_PREF_STRING, "export_latency_csv", "about_app", "check_updates_now",
             "gpu_driver", StreamSettings.COLOR_LUT_KEY, StreamSettings.RESET_VENDOR_KEY_HANGS_KEY);
 
+    /** Under a list's last row. */
+    private static final int UNDER_LAST_DP = 24;
+
     private final StreamSettings activity;
-    com.limelight.console.PageChrome chrome;
-    /** What a list keeps free under its last row: the phone's tab bar. */
+    /** What a list keeps free under its last row. */
     int listFoot;
 
     StreamSettingsChrome(StreamSettings activity) {
         this.activity = activity;
     }
 
-    /** The chrome's search takes the place of the bar's menu item; the toolbar only carries the back arrow and a title. */
+    /** The page in the frame: the ways back, to the choice of who the settings are for, and to a phone's search. */
     void setUpGlass() {
-        GlassHost host = activity.findViewById(R.id.glass_host);
-        Context full = activity.fullSizeContext();
-        LayoutInflater.from(full).inflate(R.layout.view_settings_chrome, host, true);
         ShellBar.install(activity, ShellBar.Destination.SETTINGS);
+        activity.findViewById(R.id.settings_back).setOnClickListener(v -> activity.nav.navigateBack());
+        activity.findViewById(R.id.settings_scope).setOnClickListener(v -> SettingsScope.choose(activity, v));
         View search = activity.findViewById(R.id.settings_search_button);
-        if (search instanceof GlassSurface) ((GlassSurface) search).setPlain(true);
-        search.setBackgroundResource(R.drawable.settings_search_button);
-        View tabs = activity.findViewById(R.id.settings_tabs);
-        if (tabs instanceof GlassSurface) ((GlassSurface) tabs).setPlain(true);
-        search.setOnClickListener(v -> activity.openSearch());
-        GlassForm form = GlassForm.of(activity);
-        if (form == GlassForm.PHONE) {
-            android.content.res.Resources res = full.getResources();
-            View label = activity.findViewById(R.id.settings_search_label);
-            if (label != null) label.setVisibility(View.GONE);
-            search.setPadding(0, 0, 0, 0);
-            ((ViewGroup) search.getParent()).removeView(search);
-            int size = res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height);
-            android.widget.LinearLayout.LayoutParams params = new android.widget.LinearLayout.LayoutParams(size, size);
-            params.setMarginStart(res.getDimensionPixelSize(R.dimen.space_s));
-            ((ViewGroup) activity.findViewById(R.id.settings_bottom_row)).addView(search, params);
-            activity.findViewById(R.id.settings_chrome).setVisibility(View.GONE);
-        }
-        chrome = new com.limelight.console.PageChrome(activity, host, R.id.settings_tabs, R.id.settings_top_row,
-                R.id.settings_bottom_row, R.id.settings_foot_fade, this::layOutUnderChrome);
-        if (form != GlassForm.PHONE) ShellBar.linkTopRow(activity, R.id.settings_search_button);
+        if (search != null) search.setOnClickListener(v -> activity.openSearch());
+        ((ShellFrame) activity.findViewById(R.id.glass_host)).setSafeAreaListener(this::layOutInFrame);
     }
 
-    /** The panes take what the chrome and the window leave. The chrome is at full size, the panes may be compact. */
-    private void layOutUnderChrome(int left, int top, int right, int bottom) {
-        android.content.res.Resources res = activity.fullSizeContext().getResources();
-        float density = res.getDisplayMetrics().density;
-        GlassForm form = chrome != null ? chrome.form() : GlassForm.of(activity);
+    /** The page takes what the frame's bar and the window leave. A wide page's lists run on to the window's edge. */
+    private void layOutInFrame(int left, int top, int right, int bottom) {
+        PageMetrics metrics = PageMetrics.of(activity);
+        int margin = metrics.marginPx(), over = metrics.px(SubPage.OVER_PAGE_DP);
         View frame = activity.findViewById(R.id.settings_frame);
-        if (form == GlassForm.PHONE) {
-            frame.setPadding(left, top + Math.round(24 * density), right, 0);
-            View bar = activity.findViewById(R.id.settings_bottom_row);
-            int edge = res.getDimensionPixelSize(R.dimen.space_m);
-            bar.setPadding(left + edge, 0, right + edge, bottom + res.getDimensionPixelSize(R.dimen.space_s));
-            listFoot = bottom + res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height) + 3 * edge;
-            View fade = activity.findViewById(R.id.settings_foot_fade);
-            ViewGroup.LayoutParams size = fade.getLayoutParams();
-            size.height = res.getDimensionPixelSize(R.dimen.home_foot_fade) + bottom;
-            fade.setLayoutParams(size);
+        if (metrics.phone()) {
+            frame.setPadding(left + margin, Math.max(top, over), right + margin, bottom);
+            listFoot = metrics.px(UNDER_LAST_DP);
         } else {
-            boolean television = form == GlassForm.TELEVISION;
-            int inset = television ? 0 : Math.round(24 * density);
-            int rowTop = television ? top : top + res.getDimensionPixelSize(R.dimen.space_m);
-            activity.findViewById(R.id.settings_top_row).setPaddingRelative(left + inset, rowTop, right + inset, 0);
-            int side = res.getDimensionPixelSize(R.dimen.shell_overscan_horizontal);
-            int vertical = res.getDimensionPixelSize(R.dimen.shell_overscan_vertical);
-            // The group's edge stands under the tabs' edge: the list keeps its gutter, so the frame gives it back.
-            int gutter = activity.getResources().getDimensionPixelSize(R.dimen.screen_gutter);
-            frame.setPaddingRelative(Math.max(0, left + side + inset - gutter),
-                    rowTop + vertical + res.getDimensionPixelSize(R.dimen.glass_capsule) + res.getDimensionPixelSize(R.dimen.space_m),
-                    right + side + inset, 0);
-            listFoot = bottom + vertical + (television ? res.getDimensionPixelSize(R.dimen.space_l) : 0);
+            frame.setPadding(left + margin, top + over, right + margin, 0);
+            listFoot = bottom + metrics.px(UNDER_LAST_DP);
         }
         applyListFoot(activity.listOf(R.id.stream_settings));
         applyListFoot(activity.listOf(R.id.settings_sections));
@@ -131,12 +91,8 @@ final class StreamSettingsChrome {
 
     private void applyListFoot(ListView list) {
         if (list == null) return;
-        // A handheld's rail ends on the screen's edge: nothing floats under it, and every row can fit.
-        GlassForm form = chrome != null ? chrome.form() : GlassForm.of(activity);
-        boolean handheldRail = list == activity.listOf(R.id.settings_sections) && form == GlassForm.HANDHELD;
         boolean pane = activity.twoPane && list == activity.listOf(R.id.stream_settings);
-        int foot = handheldRail ? activity.getResources().getDimensionPixelSize(R.dimen.space_xs) : contentFoot(pane, form);
-        list.setPadding(list.getPaddingLeft(), list.getPaddingTop(), list.getPaddingRight(), foot);
+        list.setPadding(list.getPaddingLeft(), list.getPaddingTop(), list.getPaddingRight(), contentFoot(pane, GlassForm.of(activity)));
     }
 
     /**
@@ -150,118 +106,92 @@ final class StreamSettingsChrome {
         return listFoot;
     }
 
+    /** Whether the search has the page: a query stands in its field, or a phone's field is open and still empty. */
+    boolean searching() {
+        return !activity.searchQuery.isEmpty() || (!activity.twoPane && searchShown());
+    }
+
+    private boolean searchShown() {
+        return activity.searchView.getVisibility() == View.VISIBLE;
+    }
+
+    /** The field stands over the sections of a wide page for good; on a phone it takes the title's place while it is open. */
+    void showSearch(boolean shown) {
+        int visibility = shown || activity.twoPane ? View.VISIBLE : View.GONE;
+        activity.searchView.setVisibility(visibility);
+        activity.findViewById(R.id.settings_search_field).setVisibility(visibility);
+    }
+
+    /** The page's name, who its settings are for, and the ways back and to the search. */
     void updateHeader() {
-        boolean essentials = SettingsEssentials.showing(activity);
-        boolean overview = essentials || activity.section == null || activity.twoPane;
-        CharSequence title = activity.getString(!activity.searchQuery.isEmpty() ? R.string.settings_search_results :
-                overview ? R.string.settings : StreamSettings.sectionTitle(activity.section));
-        if (activity.searchQuery.isEmpty()) {
-            activity.contextLabel.setText(R.string.settings_defaults_scope);
-        } else {
+        boolean results = !activity.searchQuery.isEmpty();
+        boolean root = !activity.twoPane && activity.section == null;
+        String title = activity.getString(results ? R.string.settings_search_results : root ? R.string.settings
+                : StreamSettings.sectionTitle(activity.section == null ? SettingsEssentials.SECTION : activity.section));
+        // Beside the list of sections the page is still Settings; its heading names the section.
+        activity.setTitle(activity.twoPane && !results ? activity.getString(R.string.settings) : title);
+        TextView name = activity.findViewById(R.id.settings_title);
+        name.setText(title);
+        name.setVisibility(root && !results ? View.GONE : View.VISIBLE);
+        if (results) {
             android.app.Fragment fragment = activity.getFragmentManager().findFragmentById(R.id.stream_settings);
             if (fragment instanceof StreamSettings.SettingsFragment) {
                 int count = ((StreamSettings.SettingsFragment) fragment).displayedResultCount;
                 activity.contextLabel.setText(activity.getResources().getQuantityString(R.plurals.settings_search_count, count, count));
             }
         }
-        // The shell bar belongs to the list of sections, and its Settings tab is the title there; a section or the search
-        // results keep the back arrow and their title.
-        boolean atRoot = overview && activity.searchQuery.isEmpty();
-        activity.toolbar.setTitle(atRoot ? null : title);
-        activity.setTitle(title);
-        activity.toolbar.setNavigationContentDescription(activity.returnSearchQuery != null ? R.string.settings_back_to_search :
-                overview ? R.string.settings_navigate_up : R.string.settings_back_to_overview);
-        // Preserve room for the first focused row beneath Controller Studio on TVs.
-        activity.contextLabel.setVisibility(essentials || activity.section == null || !activity.searchQuery.isEmpty()
-                ? View.VISIBLE : View.GONE);
-        TextView large = activity.findViewById(R.id.settings_title);
-        if (activity.twoPane) {
-            // The pane's title names its section. The search results already have theirs beside the bar's back arrow, so the
-            // pane opens on their count instead of saying "Search results" a second time.
-            boolean searching = !activity.searchQuery.isEmpty();
-            large.setVisibility(searching ? View.GONE : View.VISIBLE);
-            if (!searching && activity.section != null) large.setText(essentials ? R.string.settings_essentials : StreamSettings.sectionTitle(activity.section));
-        } else if (overview && activity.searchQuery.isEmpty() && activity.searchView.getVisibility() != View.VISIBLE) {
-            large.setText(essentials ? R.string.settings : R.string.settings_main_title);
-        }
+        activity.contextLabel.setVisibility(results ? View.VISIBLE : View.GONE);
         updateNavigation();
-        updateChips();
-    }
-
-    /** Where a phone's section chips stand and which is selected. */
-    void updateChips() {
-        ViewGroup chips = activity.findViewById(R.id.settings_chips);
-        if (chips == null) return;
-        boolean shown = activity.section != null && !SettingsEssentials.showing(activity) && activity.searchQuery.isEmpty();
-        activity.findViewById(R.id.settings_chips_scroll).setVisibility(shown ? View.VISIBLE : View.GONE);
-        if (!shown) return;
-        List<String> sections = visibleSections();
-        List<Object> built = new ArrayList<>();
-        for (int i = 0; i < chips.getChildCount(); i++) built.add(chips.getChildAt(i).getTag());
-        // Debug comes and goes with Show debug settings: the chips follow.
-        if (!built.equals(new ArrayList<Object>(sections))) chips.removeAllViews();
-        if (chips.getChildCount() == 0) {
-            LayoutInflater inflater = LayoutInflater.from(activity);
-            for (String key : sections) {
-                TextView chip = (TextView) inflater.inflate(R.layout.settings_chip, chips, false);
-                chip.setText(StreamSettings.sectionTitle(key));
-                chip.setTag(key);
-                chip.setOnClickListener(v -> {
-                    if (!key.equals(activity.section)) activity.showSection(key);
-                });
-                chips.addView(chip);
-            }
-        }
-        for (int i = 0; i < chips.getChildCount(); i++) {
-            View chip = chips.getChildAt(i);
-            boolean selected = chip.getTag().equals(activity.section);
-            chip.setSelected(selected);
-            ViewCompat.setStateDescription(chip, selected ? activity.getString(R.string.shell_current_page) : null);
-            if (selected) chip.post(() -> chip.requestRectangleOnScreen(new android.graphics.Rect(0, 0, chip.getWidth(), chip.getHeight()), true));
-        }
-    }
-
-    /** The sections a chip stands for, as the list of sections has them. */
-    private List<String> visibleSections() {
-        List<String> sections = new ArrayList<>(StreamSettings.RAIL_SECTIONS);
-        if (!activity.debugListed()) sections.remove("debug");
-        return sections;
     }
 
     /**
-     * Opened from the shell bar, the list of sections is a top-level page like PCs and Home, so it has no back arrow;
-     * a section, the search field or its results bring the arrow back. Opened any other way, the arrow always shows.
+     * Opened from the bar, the list of sections and a wide window's Settings are top-level pages like PCs and Games, so they have no
+     * back button; a phone's section, its search and a result's page have one, and so has Settings opened any other way.
      */
     void updateNavigation() {
-        boolean topLevel = activity.fromShell && activity.searchQuery.isEmpty() && activity.returnSearchQuery == null
-                && activity.searchView.getVisibility() != View.VISIBLE && (SettingsEssentials.showing(activity) || activity.twoPane);
-        // A top-level page needs no bar at all: its tab names it, and a phone's large title stands in its place.
-        activity.toolbar.setVisibility(topLevel ? View.GONE : View.VISIBLE);
-        if (!activity.twoPane) {
-            activity.findViewById(R.id.settings_title).setVisibility(
-                    (activity.section == null || SettingsEssentials.showing(activity)) && activity.searchQuery.isEmpty() ? View.VISIBLE : View.GONE);
+        boolean searching = searching();
+        boolean root = !activity.twoPane && activity.section == null && !searching;
+        boolean topLevel = activity.fromShell && activity.returnSearchQuery == null && (activity.twoPane ? activity.searchQuery.isEmpty() : root);
+        View back = activity.findViewById(R.id.settings_back);
+        back.setVisibility(topLevel ? View.GONE : View.VISIBLE);
+        back.setContentDescription(activity.getString(activity.returnSearchQuery != null ? R.string.settings_back_to_search
+                : root || (activity.twoPane && !searching) ? R.string.settings_navigate_up : R.string.settings_back_to_overview));
+        activity.findViewById(R.id.settings_scope).setVisibility(root || searching ? View.GONE : View.VISIBLE);
+        linkLists();
+        if (activity.twoPane) return;
+        View rootTitle = activity.findViewById(R.id.settings_root_title);
+        rootTitle.setVisibility(root ? View.VISIBLE : View.GONE);
+        ViewGroup.MarginLayoutParams beside = (ViewGroup.MarginLayoutParams) rootTitle.getLayoutParams();
+        int gap = topLevel ? 0 : activity.getResources().getDimensionPixelSize(R.dimen.space_m);
+        if (beside.getMarginStart() != gap) {
+            beside.setMarginStart(gap);
+            rootTitle.setLayoutParams(beside);
         }
-        if (topLevel == (activity.toolbar.getNavigationIcon() == null)) return;
-        activity.toolbar.setNavigationIcon(topLevel ? null
-                : androidx.appcompat.content.res.AppCompatResources.getDrawable(activity.toolbar.getContext(), R.drawable.ic_arrow_back));
+        activity.findViewById(R.id.settings_top_space).setVisibility(root || searching ? View.GONE : View.VISIBLE);
+        activity.findViewById(R.id.settings_search_button).setVisibility(root ? View.VISIBLE : View.GONE);
     }
 
-    void linkListsToSearch() {
-        linkListToSearch(activity.listOf(R.id.settings_sections), activity.searchView);
-        linkListToSearch(activity.listOf(R.id.stream_settings), activity.searchView);
+    /** Where Up leads from the lists' first rows. */
+    void linkLists() {
+        linkUp(activity.listOf(R.id.settings_sections), false);
+        linkUp(activity.listOf(R.id.stream_settings), true);
     }
 
     /**
-     * An empty search field closes once focus leaves it: open beside the capsule's search it showed search twice while
-     * nothing was searched (nightjar#7). A field with a query stays; it is the search on screen.
+     * Up from a list goes to what stands over it: who the settings are for over a wide page's section, else the search field, only
+     * while it is shown; hidden, it would be a dead end on API below 26, so the default search finds the page's bar instead.
      */
+    private void linkUp(ListView list, boolean contentPane) {
+        if (list == null) return;
+        boolean scope = activity.twoPane && contentPane && activity.findViewById(R.id.settings_scope).getVisibility() == View.VISIBLE;
+        list.setNextFocusUpId(scope ? R.id.settings_scope : searchShown() ? R.id.settings_search : View.NO_ID);
+    }
+
+    /** A phone's empty search field closes once focus leaves it (nightjar#7). A field with a query stays; it is the search on screen. */
     void closeEmptySearch() {
-        if (!activity.searchQuery.isEmpty() || activity.searchView.getVisibility() != View.VISIBLE || activity.searchView.hasFocus()) {
-            return;
-        }
-        activity.searchView.setVisibility(View.GONE);
+        if (activity.twoPane || !activity.searchQuery.isEmpty() || !searchShown() || activity.searchView.hasFocus()) return;
+        showSearch(false);
         updateNavigation();
-        linkListsToSearch();
     }
 
     void exportLatencyCsv() {
@@ -402,20 +332,23 @@ final class StreamSettingsChrome {
         SimpleProfile.forgetCapabilities();
     }
 
-    /** A flat neutral page behind Settings' sub-screens: no sky glow or glass layer. */
-    static void installPlainBackground(Activity activity) {
-        View content = activity.findViewById(android.R.id.content);
-        content.setBackgroundColor(com.google.android.material.color.MaterialColors.getColor(
-                activity, com.google.android.material.R.attr.colorSurface, 0xFF000000));
-    }
-
-    /** Whether this is TV Settings with its rail, whose group headings are settings_category_tv. */
+    /** Whether this is TV Settings with its rail, whose mark slides (SettingsRail). */
     static boolean hasRail(Activity activity) {
         return activity != null && activity.findViewById(R.id.settings_rail) != null;
     }
 
-    static void stylePreferences(PreferenceGroup group, Activity activity) {
-        stylePreferences(group, hasRail(activity) ? R.layout.settings_category_tv : R.layout.settings_category);
+    /** The layout of a group's heading; a page's first group stands nearer to the title, and one without a heading only keeps a gap. */
+    static int headingLayout(CharSequence title, boolean first) {
+        if (TextUtils.isEmpty(title)) return first ? R.layout.settings_category_spacer_first : R.layout.settings_category_spacer;
+        return first ? R.layout.settings_category_first : R.layout.settings_category;
+    }
+
+    /** Gives the groups of a page the distance of their place in it; call it when groups came or went. */
+    static void spaceGroups(PreferenceGroup screen) {
+        for (int i = 0; i < screen.getPreferenceCount(); i++) {
+            Preference group = screen.getPreference(i);
+            if (group instanceof PreferenceCategory) group.setLayoutResource(headingLayout(group.getTitle(), i == 0));
+        }
     }
 
     /** By form, not by a resource qualifier: a TV is past w840dp, which outranks television in resource matching. */
@@ -433,33 +366,36 @@ final class StreamSettingsChrome {
                 || SwitchPairChoice.forKey(key) != null;
     }
 
-    static void stylePreferences(PreferenceGroup group, int categoryLayout) {
+    /** Rows that do something where they are, a question or a file at most: every other row without a value leads to a page of its own. */
+    private static final List<String> ACTS_IN_PLACE = Arrays.asList("simple_back_to_recommended", "reset_all", "reset_osc", "check_updates_now",
+            "export_latency_csv", StreamSettings.RESET_VENDOR_KEY_HANGS_KEY, StreamSettingsSearchAndSummaries.NOTHING_FOUND);
+
+    static void stylePreferences(PreferenceGroup group) {
         for (int i = 0; i < group.getPreferenceCount(); i++) {
             Preference preference = group.getPreference(i);
             if (preference instanceof PresetPreference) continue;
             if (preference instanceof PreferenceCategory) {
-                // A group without a title continues the section heading above it.
-                preference.setLayoutResource(TextUtils.isEmpty(preference.getTitle()) ?
-                        R.layout.settings_category_spacer : categoryLayout);
-            } else {
-                // A switch that has no picker (HDR) keeps its contextual preview card in the row; choices with a
+                preference.setLayoutResource(headingLayout(preference.getTitle(), false));
+            } else if (preference instanceof SeekBarPreference) {
+                preference.setLayoutResource(R.layout.settings_preference_slider);
+            } else if (preference instanceof FoldPreference) {
+                preference.setLayoutResource(R.layout.settings_host_fold);
+            } else if (SettingsPreviews.showsInRow(preference)) {
+                // A switch that has no picker (HDR) keeps its contextual picture in the row; choices with a
                 // preview picker stay compact value rows so the picture is not duplicated in the list.
-                preference.setLayoutResource(SettingsPreviews.showsInRow(preference) ? R.layout.settings_preference_preview
-                        : showsValueAtEnd(preference) ? R.layout.settings_preference_value : R.layout.settings_preference);
+                preference.setLayoutResource(R.layout.settings_preference_preview);
+            } else if (showsValueAtEnd(preference)) {
+                preference.setLayoutResource(R.layout.settings_preference_value);
+            } else {
+                preference.setLayoutResource(R.layout.settings_preference);
+                if (!(preference instanceof android.preference.TwoStatePreference) && !ACTS_IN_PLACE.contains(preference.getKey())) {
+                    preference.setWidgetLayoutResource(R.layout.settings_open);
+                }
             }
             if (preference instanceof PreferenceGroup) {
-                stylePreferences((PreferenceGroup) preference, categoryLayout);
+                stylePreferences((PreferenceGroup) preference);
             }
         }
-    }
-
-    /**
-     * UP from the list goes to the search field only while it is shown; hidden, it would be a dead end on
-     * API below 26, so the default search finds the shell bar instead.
-     */
-    static void linkListToSearch(View list, View search) {
-        if (list == null) return;
-        list.setNextFocusUpId(search != null && search.getVisibility() == View.VISIBLE ? R.id.settings_search : View.NO_ID);
     }
 
     private static boolean isWithin(ViewGroup ancestor, View view) {
@@ -472,20 +408,28 @@ final class StreamSettingsChrome {
     /** Whether the first focus may be taken from this view: nothing holds it, or only the bars do, which the window gave it to. */
     static boolean yieldsFirstFocus(Activity activity, View owner) {
         if (owner == null) return true;
-        for (int id : new int[] {R.id.settings_toolbar, R.id.settings_chrome}) {
+        for (int id : new int[] {R.id.settings_top, R.id.shell_top, R.id.shell_bottom}) {
             View bar = activity.findViewById(id);
             if (bar instanceof ViewGroup && isWithin((ViewGroup) bar, owner)) return true;
         }
         return false;
     }
 
+    /**
+     * Whether a search under way keeps the focus. The field over a wide page's sections is there from the start, so the window may
+     * have picked it: empty, it gives the focus to the sections.
+     */
+    private static boolean searchHolds(StreamSettings settings, View search, boolean contentPane) {
+        return search != null && search.hasFocus() && (contentPane || !settings.twoPane || !settings.searchQuery.isEmpty());
+    }
+
     static void stylePreferenceList(View view, Activity activity, boolean contentPane) {
         ListView list = GroupedListView.adopt(view);
         com.limelight.ui.UiNavigation.bindPreferencesWhenReady(list);
         View search = activity.findViewById(R.id.settings_search);
-        linkListToSearch(list, search);
+        ((StreamSettings) activity).ui.linkUp(list, contentPane);
         // The first focus lands on content, never on the toolbar; with two panes only one list takes it.
-        if (((StreamSettings) activity).takesFocus(contentPane) && (search == null || !search.hasFocus())) {
+        if (((StreamSettings) activity).takesFocus(contentPane) && !searchHolds((StreamSettings) activity, search, contentPane)) {
             list.requestFocus();
             // The window may hand focus to the first focusable (the toolbar) once it is laid out; take it back.
             list.post(() -> {
@@ -495,21 +439,26 @@ final class StreamSettingsChrome {
                     return;
                 }
                 View owner = activity.findViewById(android.R.id.content).findFocus();
-                if (!list.hasFocus() && yieldsFirstFocus(activity, owner) && list.isAttachedToWindow()) list.requestFocus();
+                boolean free = search != null && search.hasFocus() ? !searchHolds((StreamSettings) activity, search, contentPane)
+                        : yieldsFirstFocus(activity, owner);
+                if (!list.hasFocus() && free && list.isAttachedToWindow()) list.requestFocus();
             });
         }
         list.setDivider(null);
         list.setDividerHeight(0);
-        list.setSelector(R.drawable.settings_row_focus);
         // The selector's inset puts rows on their group's edge; under the last one, what the chrome keeps.
+        list.setSelector(R.drawable.settings_pane_focus);
         StreamSettings settings = (StreamSettings) activity;
-        GlassForm form = settings.ui.chrome != null ? settings.ui.chrome.form() : GlassForm.of(activity);
+        GlassForm form = GlassForm.of(activity);
         int foot = settings.ui.listFoot > 0 ? settings.ui.contentFoot(contentPane && settings.twoPane, form) : 0;
-        list.setPadding(0, 0, 0, foot > 0 ? foot : view.getResources().getDimensionPixelSize(R.dimen.grid_padding_bottom));
+        // A phone's list of sections has no heading that would keep it from the title.
+        int over = contentPane || settings.twoPane ? 0 : view.getResources().getDimensionPixelSize(R.dimen.settings_first_gap);
+        list.setPadding(0, over, 0, foot > 0 ? foot : view.getResources().getDimensionPixelSize(R.dimen.grid_padding_bottom));
         list.setClipToPadding(false);
         boolean tvRail = !contentPane && settings.twoPane && form == GlassForm.TELEVISION;
         if (list instanceof GroupedListView) {
             ((GroupedListView) list).setBottomFadeEnabled(tvRail);
+            if (!contentPane && settings.twoPane) ((GroupedListView) list).setPlain();
         }
     }
 

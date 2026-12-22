@@ -16,6 +16,22 @@
     android:paddingEnd="@dimen/space_xs"
     android:paddingBottom="2dp">
 
+    <!-- The grip: drag it to move the bar off the buttons under it (PadEditorBar). -->
+    <FrameLayout
+        android:id="@+id/pad_editor_bar_grip"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:contentDescription="@string/pad_edit_move_panel"
+        android:importantForAccessibility="yes">
+
+        <View
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:background="@drawable/ic_touch_design_grip"
+            android:importantForAccessibility="no" />
+    </FrameLayout>
+
     <com.google.android.material.button.MaterialButton
         android:id="@+id/pad_studio_test"
         style="@style/Widget.Material3.Button.TextButton"
@@ -25,8 +41,8 @@
         android:contentDescription="@string/controller_live_start"
         android:minWidth="48dp"
         android:minHeight="48dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="14dp"
+        android:paddingStart="12dp" android:paddingLeft="12dp"
+        android:paddingEnd="14dp" android:paddingRight="14dp"
         android:singleLine="true"
         android:text="@string/controller_live_start"
         android:textAllCaps="false"

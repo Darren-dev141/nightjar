@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
     <!--
         Application theme. Colour roles come from colors.xml, which follows the system's night mode
@@ -7,6 +7,7 @@
         ThemePaletteTest checks that they match.
     -->
     <style name="Base.Theme.Nightjar" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:editTextStyle">@style/Widget.Nightjar.EditText</item>
         <item name="glassCanvas">@color/glass_canvas</item>
         <item name="glassPlaceholder">@color/glass_placeholder</item>
         <item name="glassSelectedFill">@color/glass_selectedfill</item>
@@ -15,16 +16,21 @@
         <item name="glassControlFill">@color/glass_controlfill</item>
         <item name="glassControlRim">@color/glass_controlrim</item>
         <item name="glassControlOverArt">@color/glass_control_over_art</item>
-        <item name="glassGroupOnArt">@color/glass_grouponart</item>
         <item name="glassGroupRim">@color/glass_grouprim</item>
+        <item name="glassGroupRimWidth">0dp</item>
+        <item name="glassGroupFill">@color/glass_groupfill</item>
+        <item name="glassHover">@color/glass_hover</item>
+        <item name="glassPress">@color/glass_press</item>
+        <item name="glassTrack">@color/glass_track</item>
+        <item name="glassSwitchOff">@color/glass_track</item>
+        <item name="glassSegmentOn">@color/glass_segment_on</item>
         <item name="glassSeparator">@color/glass_separator</item>
         <item name="glassRing">@color/glass_ring</item>
-        <item name="glassRingOnMoon">@color/glass_ringonmoon</item>
         <item name="glassGap">@color/glass_gap</item>
-        <item name="glassHalo">@color/glass_halo</item>
         <item name="glassOk">@color/glass_ok</item>
+        <item name="glassWarn">@color/glass_warn</item>
+        <item name="glassOffline">@color/glass_offline</item>
         <item name="glassDetailCardFill">@color/glass_detail_card_fill</item>
-        <item name="glassDetailCardRim">@color/glass_detail_card_rim</item>
         <item name="glassSearchSkyTop">@color/glass_search_sky_top</item>
         <item name="glassSearchSkyBottom">@color/glass_search_sky_bottom</item>
         <item name="glassSettingsSearchFill">@color/glass_settings_search_fill</item>
@@ -105,37 +111,38 @@
 
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <!-- No amber tint on raised surfaces: elevation reads through the surface container tones. -->
+        <!-- No tint on raised surfaces: elevation reads through the surface container tones. -->
         <item name="elevationOverlayEnabled">false</item>
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.Nightjar.Dialog</item>
         <item name="toolbarStyle">@style/Widget.Nightjar.Toolbar</item>
         <item name="extendedFloatingActionButtonStyle">@style/Widget.Nightjar.ExtendedFab</item>
         <item name="chipStyle">@style/Widget.Nightjar.Chip</item>
+        <item name="materialSwitchStyle">@style/Widget.Nightjar.Switch</item>
+        <item name="sliderStyle">@style/Widget.Nightjar.Slider</item>
+        <item name="seekBarStyle">@style/Widget.Nightjar.SeekBar</item>
         <item name="materialButtonStyle">@style/Widget.Nightjar.Button</item>
-        <!-- Toolbar actions resolve the platform attribute; set both so focus shows an amber ring. -->
-        <item name="actionBarItemBackground">@drawable/bg_icon_button</item>
-        <item name="android:actionBarItemBackground">@drawable/bg_icon_button</item>
+        <!-- Toolbar actions resolve the platform attribute; set both so focus shows the ring. -->
+        <item name="actionBarItemBackground">@drawable/button_quiet</item>
+        <item name="android:actionBarItemBackground">@drawable/button_quiet</item>
         <item name="toolbarNavigationButtonStyle">@style/Widget.Nightjar.Toolbar.Navigation</item>
         <item name="nightjarButtonTonalStyle">@style/Widget.Nightjar.Button.Tonal</item>
         <item name="nightjarButtonTextStyle">@style/Widget.Nightjar.Button.Text</item>
         <item name="nightjarButtonDestructiveStyle">@style/Widget.Nightjar.Button.Destructive</item>
-        <item name="nightjarFocusRingWidth">2dp</item>
-        <item name="nightjarCardFocusRingWidth">3dp</item>
-        <item name="nightjarCardStrokeWidth">1dp</item>
+        <item name="nightjarFocusRingWidth">@dimen/glass_ring_width</item>
+        <item name="nightjarFocusRingOutset">@dimen/focus_ring_outset</item>
+        <item name="nightjarCardFocusRingWidth">@dimen/glass_ring_width</item>
+        <item name="nightjarCardStrokeWidth">0dp</item>
         <item name="nightjarButtonRestStroke">@android:color/transparent</item>
         <item name="nightjarFilledCtaFill">@color/filled_cta</item>
         <item name="nightjarFilledCtaText">@color/on_filled_cta</item>
         <item name="nightjarDangerFill">@color/danger_soft_fill</item>
         <item name="nightjarDangerBorder">@color/danger_border</item>
         <item name="nightjarDangerText">@color/danger_text</item>
-        <item name="nightjarCardFocusAnimator">@animator/tv_card_focus</item>
-        <item name="nightjarControlFocusAnimator">@animator/tv_control_focus</item>
+        <item name="nightjarPressAnimator">@animator/press</item>
         <item name="nightjarPinKeyStyle">@style/NightjarPinKey</item>
         <item name="nightjarPosterFocusAnimator">@animator/tv_poster_focus</item>
         <item name="nightjarPosterRing">@drawable/tv_poster_ring</item>
         <item name="nightjarPosterGlow">@drawable/tv_focus_glow_fade</item>
-        <item name="nightjarTileFocusAnimator">@animator/tv_tile_focus</item>
-        <item name="nightjarTileRing">@drawable/tv_tile_ring</item>
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Nightjar</item>
         <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.Nightjar</item>
     </style>
@@ -160,6 +167,7 @@
         palette, whatever the system theme, so nothing light flashes over a game.
     -->
     <style name="Theme.Nightjar.Stream" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:editTextStyle">@style/Widget.Nightjar.EditText</item>
         <item name="glassCanvas">@color/night_glass_canvas</item>
         <item name="glassPlaceholder">@color/night_glass_placeholder</item>
         <item name="glassSelectedFill">@color/night_glass_selectedfill</item>
@@ -168,16 +176,21 @@
         <item name="glassControlFill">@color/night_glass_controlfill</item>
         <item name="glassControlRim">@color/night_glass_controlrim</item>
         <item name="glassControlOverArt">@color/night_glass_control_over_art</item>
-        <item name="glassGroupOnArt">@color/night_glass_grouponart</item>
         <item name="glassGroupRim">@color/night_glass_grouprim</item>
+        <item name="glassGroupRimWidth">0dp</item>
+        <item name="glassGroupFill">@color/night_glass_groupfill</item>
+        <item name="glassHover">@color/night_glass_hover</item>
+        <item name="glassPress">@color/night_glass_press</item>
+        <item name="glassTrack">@color/night_glass_track</item>
+        <item name="glassSwitchOff">@color/night_glass_track</item>
+        <item name="glassSegmentOn">@color/night_glass_segment_on</item>
         <item name="glassSeparator">@color/night_glass_separator</item>
         <item name="glassRing">@color/night_glass_ring</item>
-        <item name="glassRingOnMoon">@color/night_glass_ringonmoon</item>
         <item name="glassGap">@color/night_glass_gap</item>
-        <item name="glassHalo">@color/night_glass_halo</item>
         <item name="glassOk">@color/night_glass_ok</item>
+        <item name="glassWarn">@color/night_glass_warn</item>
+        <item name="glassOffline">@color/night_glass_offline</item>
         <item name="glassDetailCardFill">@color/night_glass_detail_card_fill</item>
-        <item name="glassDetailCardRim">@color/night_glass_detail_card_rim</item>
         <item name="glassSearchSkyTop">@color/night_glass_search_sky_top</item>
         <item name="glassSearchSkyBottom">@color/night_glass_search_sky_bottom</item>
         <item name="glassSettingsSearchFill">@color/night_glass_settings_search_fill</item>
@@ -263,31 +276,32 @@
         <item name="toolbarStyle">@style/Widget.Nightjar.Toolbar</item>
         <item name="extendedFloatingActionButtonStyle">@style/Widget.Nightjar.ExtendedFab</item>
         <item name="chipStyle">@style/Widget.Nightjar.Chip</item>
+        <item name="materialSwitchStyle">@style/Widget.Nightjar.Switch</item>
+        <item name="sliderStyle">@style/Widget.Nightjar.Slider</item>
+        <item name="seekBarStyle">@style/Widget.Nightjar.SeekBar</item>
         <item name="materialButtonStyle">@style/Widget.Nightjar.Button</item>
-        <!-- Toolbar actions resolve the platform attribute; set both so focus shows an amber ring. -->
-        <item name="actionBarItemBackground">@drawable/bg_icon_button</item>
-        <item name="android:actionBarItemBackground">@drawable/bg_icon_button</item>
+        <!-- Toolbar actions resolve the platform attribute; set both so focus shows the ring. -->
+        <item name="actionBarItemBackground">@drawable/button_quiet</item>
+        <item name="android:actionBarItemBackground">@drawable/button_quiet</item>
         <item name="toolbarNavigationButtonStyle">@style/Widget.Nightjar.Toolbar.Navigation</item>
         <item name="nightjarButtonTonalStyle">@style/Widget.Nightjar.Button.Tonal</item>
         <item name="nightjarButtonTextStyle">@style/Widget.Nightjar.Button.Text</item>
         <item name="nightjarButtonDestructiveStyle">@style/Widget.Nightjar.Button.Destructive</item>
-        <item name="nightjarFocusRingWidth">2dp</item>
-        <item name="nightjarCardFocusRingWidth">3dp</item>
-        <item name="nightjarCardStrokeWidth">1dp</item>
+        <item name="nightjarFocusRingWidth">@dimen/glass_ring_width</item>
+        <item name="nightjarFocusRingOutset">@dimen/focus_ring_outset</item>
+        <item name="nightjarCardFocusRingWidth">@dimen/glass_ring_width</item>
+        <item name="nightjarCardStrokeWidth">0dp</item>
         <item name="nightjarButtonRestStroke">@android:color/transparent</item>
         <item name="nightjarFilledCtaFill">@color/night_filled_cta</item>
         <item name="nightjarFilledCtaText">@color/night_on_filled_cta</item>
         <item name="nightjarDangerFill">@color/night_danger_soft_fill</item>
         <item name="nightjarDangerBorder">@color/night_danger_border</item>
         <item name="nightjarDangerText">@color/night_danger_text</item>
-        <item name="nightjarCardFocusAnimator">@animator/tv_card_focus</item>
-        <item name="nightjarControlFocusAnimator">@animator/tv_control_focus</item>
+        <item name="nightjarPressAnimator">@animator/press</item>
         <item name="nightjarPinKeyStyle">@style/NightjarPinKey</item>
         <item name="nightjarPosterFocusAnimator">@animator/tv_poster_focus</item>
         <item name="nightjarPosterRing">@drawable/tv_poster_ring</item>
         <item name="nightjarPosterGlow">@drawable/tv_focus_glow_fade</item>
-        <item name="nightjarTileFocusAnimator">@animator/tv_tile_focus</item>
-        <item name="nightjarTileRing">@drawable/tv_tile_ring</item>
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Nightjar</item>
         <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.Nightjar</item>
     </style>
@@ -313,16 +327,6 @@
         <item name="android:windowExitAnimation">@anim/tv_sheet_exit</item>
     </style>
 
-    <!-- The window of connecting and a failed connection: the whole screen, no animation in front of the stream. -->
-    <style name="ConnectingScreen" parent="Theme.Nightjar.Stream">
-        <item name="android:windowIsFloating">false</item>
-        <item name="android:windowNoTitle">true</item>
-        <item name="android:windowFullscreen">true</item>
-        <item name="android:windowBackground">@color/night_glass_canvas</item>
-        <item name="android:windowAnimationStyle">@null</item>
-        <item name="android:backgroundDimEnabled">false</item>
-    </style>
-
     <!-- The night palette's dark grey surfaces even when the system is light, as on most TVs. -->
     <style name="DarkTheme" parent="Theme.Nightjar.Stream">
         <item name="android:windowBackground">@color/night_surface</item>
@@ -333,10 +337,12 @@
     <style name="OledBlackTheme" parent="Theme.Nightjar.Stream">
         <item name="glassCanvas">@color/nj_oled_tint_fade</item>
         <item name="glassPlaceholder">@color/nj_oled_cover_placeholder</item>
-        <item name="glassDetailCardFill">#F20B0D12</item>
-        <item name="glassSearchSkyTop">#FF090D1F</item>
+        <item name="glassGroupFill">@color/nj_oled_tint_group_fill</item>
+        <item name="glassGroupRim">@color/nj_tint_separator</item>
+        <item name="glassGroupRimWidth">1dp</item>
+        <item name="glassDetailCardFill">@color/nj_oled_tint_group_fill</item>
+        <item name="glassSearchSkyTop">@android:color/black</item>
         <item name="glassSearchSkyBottom">@android:color/black</item>
-        <item name="glassSettingsSearchFill">#F20E1118</item>
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:colorBackground">@android:color/black</item>
         <item name="colorSurface">@android:color/black</item>
@@ -358,8 +364,7 @@
         and focus rings get thicker. AppTheme.apply layers this over OledBlackTheme, so surfaces are black.
         ContrastTest holds body text to 7:1 and focus rings to 3:1.
     -->
-    <!-- Figtree on the app's own screens, in the languages it covers (AppTheme.applyOverlays). The stream's menu
-         never gets it. -->
+    <!-- Figtree on every screen, dialog and menu, over a stream too, in the languages it covers (AppTheme.applyFace). -->
     <style name="ThemeOverlay.Nightjar.Figtree" parent="">
         <item name="nightjarFace">@font/figtree</item>
         <item name="nightjarFaceStrong">@font/figtree_600</item>
@@ -378,19 +383,24 @@
 
     <style name="ThemeOverlay.Nightjar.HighContrast" parent="">
         <item name="glassCanvas">@color/nj_hc_color_night</item>
-        <item name="glassSelectedFill">@color/nj_hc_color_moon</item>
-        <item name="glassSelectedRim">@color/nj_hc_color_moon</item>
-        <item name="glassOnSelected">@color/nj_hc_color_on_moon</item>
+        <item name="glassSelectedFill">@color/nj_hc_color_night</item>
+        <item name="glassSelectedRim">@color/nj_hc_color_label</item>
+        <item name="glassOnSelected">@color/nj_hc_color_label</item>
         <item name="glassControlFill">@color/nj_glass_chrome_solid_fill</item>
         <item name="glassControlRim">@color/nj_hc_color_rim</item>
         <item name="glassControlOverArt">@color/nj_glass_chrome_solid_fill</item>
-        <item name="glassGroupOnArt">@color/nj_glass_chrome_solid_fill</item>
+        <item name="glassGroupFill">@color/nj_hc_color_night</item>
         <item name="glassGroupRim">@color/nj_hc_color_rim</item>
+        <item name="glassGroupRimWidth">2dp</item>
+        <item name="glassSwitchOff">@color/nj_hc_color_night</item>
+        <item name="glassTrack">@color/nj_hc_color_rim</item>
+        <item name="glassSeparator">@color/nj_hc_color_rim</item>
+        <item name="glassSegmentOn">@color/nj_hc_color_night</item>
         <item name="glassRing">@color/nj_hc_focus_ring_color</item>
-        <item name="glassHalo">@color/nj_hc_focus_halo_color</item>
         <item name="glassOk">@color/nj_hc_color_ok</item>
+        <item name="glassWarn">@color/nj_hc_color_warn</item>
+        <item name="glassOffline">@color/nj_hc_color_label_secondary</item>
         <item name="glassDetailCardFill">@color/nj_hc_color_night</item>
-        <item name="glassDetailCardRim">@color/nj_hc_color_rim</item>
         <item name="glassSearchSkyTop">@color/nj_hc_color_night</item>
         <item name="glassSearchSkyBottom">@color/nj_hc_color_night</item>
         <item name="glassSettingsSearchFill">@color/nj_hc_color_night</item>
@@ -402,19 +412,17 @@
         <item name="colorOutline">?attr/colorOnSurface</item>
         <item name="colorOutlineVariant">?attr/colorOnSurface</item>
         <item name="android:colorControlNormal">?attr/colorOnSurface</item>
-        <item name="nightjarFocusRingWidth">4dp</item>
-        <item name="nightjarCardFocusRingWidth">4dp</item>
+        <item name="nightjarFocusRingWidth">@dimen/nj_hc_focus_ring_width</item>
+        <item name="nightjarFocusRingOutset">-7dp</item>
+        <item name="nightjarCardFocusRingWidth">@dimen/nj_hc_focus_ring_width</item>
         <item name="nightjarCardStrokeWidth">2dp</item>
-        <item name="nightjarButtonRestStroke">?attr/colorOnSurface</item>
+        <item name="nightjarButtonRestStroke">@color/nj_hc_color_rim</item>
         <item name="nightjarFilledCtaFill">@color/nj_hc_color_moon</item>
         <item name="nightjarFilledCtaText">@color/nj_hc_color_on_moon</item>
         <item name="nightjarDangerFill">@color/nj_hc_color_night</item>
         <item name="nightjarDangerBorder">@color/nj_hc_color_error</item>
         <item name="nightjarDangerText">@color/nj_hc_color_error</item>
-        <item name="nightjarCardFocusAnimator">@animator/tv_card_focus_hc</item>
-        <item name="nightjarControlFocusAnimator">@animator/tv_control_focus_hc</item>
         <item name="nightjarPosterRing">@drawable/tv_poster_ring_hc</item>
-        <item name="nightjarTileRing">@drawable/tv_tile_ring_hc</item>
         <item name="nightjarPosterGlow">@drawable/tv_focus_glow_none</item>
     </style>
 
@@ -425,28 +433,26 @@
 
     <!-- Reduced motion: focus changes only the ring, with no zoom. See Motion. -->
     <style name="ThemeOverlay.Nightjar.ReducedMotion" parent="">
-        <item name="nightjarCardFocusAnimator">@animator/tv_card_focus_static</item>
-        <item name="nightjarControlFocusAnimator">@animator/tv_control_focus_static</item>
+        <item name="nightjarPressAnimator">@animator/press_still</item>
         <item name="nightjarPosterFocusAnimator">@animator/tv_poster_focus_static</item>
         <item name="nightjarPosterRing">@drawable/tv_poster_ring_static</item>
-        <item name="nightjarTileFocusAnimator">@animator/tv_poster_focus_static</item>
-        <item name="nightjarTileRing">@drawable/tv_tile_ring_static</item>
         <item name="nightjarPosterGlow">@drawable/tv_focus_glow_static</item>
         <item name="android:windowAnimationStyle">@style/NightjarWindowAnimationStill</item>
     </style>
 
     <style name="ThemeOverlay.Nightjar.HighContrast.ReducedMotion" parent="ThemeOverlay.Nightjar.HighContrast">
-        <item name="nightjarCardFocusAnimator">@animator/tv_card_focus_hc_static</item>
-        <item name="nightjarControlFocusAnimator">@animator/tv_control_focus_hc_static</item>
+        <item name="nightjarPressAnimator">@animator/press_still</item>
         <item name="nightjarPosterFocusAnimator">@animator/tv_poster_focus_static</item>
         <item name="nightjarPosterRing">@drawable/tv_poster_ring_hc_static</item>
-        <item name="nightjarTileFocusAnimator">@animator/tv_poster_focus_static</item>
-        <item name="nightjarTileRing">@drawable/tv_tile_ring_hc_static</item>
         <item name="android:windowAnimationStyle">@style/NightjarWindowAnimationStill</item>
         <item name="nightjarPosterGlow">@drawable/tv_focus_glow_none</item>
     </style>
 
+    <style name="MaterialAlertDialog.Nightjar" parent="MaterialAlertDialog.Material3">
+        <item name="listItemLayout">@layout/dialog_list_item</item>
+    </style>
     <style name="ThemeOverlay.Nightjar.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="alertDialogStyle">@style/MaterialAlertDialog.Nightjar</item>
         <!-- Dialog messages are read at arm's length or across a room: Body rather than Supporting. -->
         <item name="textAppearanceBodyMedium">@style/TextAppearance.Nightjar.Body</item>
         <item name="textAppearanceHeadlineSmall">@style/TextAppearance.Nightjar.ScreenTitle</item>
@@ -466,8 +472,11 @@
         <item name="android:minHeight">@dimen/top_app_bar_height</item>
         <!-- The 48dp navigation and action buttons centre their 24dp icons on the screen gutter;
              the title starts on the gutter, or 56dp in (phones) after a navigation icon. -->
+        <!-- Both ways: the parent's left and right win over start and end in an app that does not mirror. -->
         <item name="android:paddingStart">@dimen/top_app_bar_padding</item>
+        <item name="android:paddingLeft">@dimen/top_app_bar_padding</item>
         <item name="android:paddingEnd">@dimen/top_app_bar_padding</item>
+        <item name="android:paddingRight">@dimen/top_app_bar_padding</item>
         <item name="contentInsetStart">@dimen/shell_inset</item>
         <item name="contentInsetStartWithNavigation">56dp</item>
         <item name="contentInsetEnd">0dp</item>
@@ -481,81 +490,143 @@
     <style name="Widget.Nightjar.Toolbar.Navigation" parent="Widget.AppCompat.Toolbar.Button.Navigation">
         <item name="android:minWidth">@dimen/touch_target</item>
         <item name="android:minHeight">@dimen/touch_target</item>
-        <item name="android:background">@drawable/bg_icon_button</item>
+        <item name="android:background">@drawable/button_quiet</item>
     </style>
 
     <!--
-        Button hierarchy: one filled button (the theme default) per screen for its main action,
-        Tonal for secondary actions, Text for tertiary ones and Destructive for removing things.
+        Button hierarchy: one ruby button (the theme default) per screen for its main action, Tonal for the others, Text
+        for quiet ones and Destructive for removing things. They are filled, 12 dp round and have no outline. The
+        focus ring stands outside the button, so what holds it must not clip its children (FocusRing.letOut).
     -->
     <style name="Widget.Nightjar.Button" parent="Widget.Material3.Button">
+        <item name="android:background">@drawable/button_moon</item>
+        <item name="backgroundTint">@null</item>
+        <item name="rippleColor">@null</item>
+        <item name="android:textAppearance">@style/TextAppearance.Nightjar.Label</item>
+        <item name="android:textColor">@color/button_moon_text</item>
+        <item name="iconTint">@color/button_moon_text</item>
+        <item name="iconSize">20dp</item>
+        <item name="iconPadding">9dp</item>
         <item name="android:minHeight">@dimen/touch_target</item>
-        <item name="backgroundTint">?attr/nightjarFilledCtaFill</item>
-        <item name="android:textColor">?attr/nightjarFilledCtaText</item>
-        <item name="iconTint">?attr/nightjarFilledCtaText</item>
-        <item name="strokeWidth">?attr/nightjarFocusRingWidth</item>
-        <item name="strokeColor">@color/button_focus_ring_filled</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingLeft">18dp</item>
+        <item name="android:paddingRight">18dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+        <item name="android:stateListAnimator">?attr/nightjarPressAnimator</item>
     </style>
 
-    <style name="Widget.Nightjar.Button.Tonal" parent="Widget.Material3.Button.TonalButton">
-        <item name="android:minHeight">@dimen/touch_target</item>
-        <item name="strokeWidth">?attr/nightjarFocusRingWidth</item>
-        <item name="strokeColor">@color/button_tonal_stroke</item>
+    <style name="Widget.Nightjar.Button.Tonal">
+        <item name="android:background">@drawable/button_control</item>
+        <item name="android:textColor">@color/text_on_surface</item>
+        <item name="iconTint">@color/text_on_surface</item>
     </style>
 
-    <style name="Widget.Nightjar.Button.Text" parent="Widget.Material3.Button.TextButton">
-        <item name="android:minHeight">@dimen/touch_target</item>
-        <item name="strokeWidth">?attr/nightjarFocusRingWidth</item>
-        <item name="strokeColor">@color/button_focus_ring</item>
+    <style name="Widget.Nightjar.Button.Text">
+        <item name="android:background">@drawable/button_quiet</item>
+        <item name="android:textColor">@color/text_on_surface</item>
+        <item name="iconTint">@color/text_on_surface</item>
     </style>
 
-    <style name="Widget.Nightjar.Button.Destructive" parent="Widget.Material3.Button.OutlinedButton">
-        <item name="android:minHeight">@dimen/touch_target</item>
-        <item name="backgroundTint">?attr/nightjarDangerFill</item>
-        <item name="android:textColor">?attr/nightjarDangerText</item>
-        <item name="iconTint">?attr/nightjarDangerText</item>
-        <item name="rippleColor">@color/error_ripple</item>
-        <item name="strokeWidth">?attr/nightjarFocusRingWidth</item>
-        <item name="strokeColor">@color/button_danger_stroke</item>
+    <style name="Widget.Nightjar.Button.Destructive">
+        <item name="android:background">@drawable/button_danger</item>
+        <item name="android:textColor">@color/button_danger_text</item>
+        <item name="iconTint">@color/button_danger_text</item>
     </style>
 
     <!-- The Add PC button is the home screen's main action, so it matches the filled Rubylight Ruby button. -->
     <style name="Widget.Nightjar.ExtendedFab" parent="Widget.Material3.ExtendedFloatingActionButton.Icon.Primary">
         <item name="backgroundTint">?attr/nightjarFilledCtaFill</item>
+        <item name="android:textAppearance">@style/TextAppearance.Nightjar.Label</item>
         <item name="android:textColor">?attr/nightjarFilledCtaText</item>
         <item name="iconTint">?attr/nightjarFilledCtaText</item>
         <item name="rippleColor">?attr/nightjarFilledCtaText</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Nightjar.Control</item>
+        <item name="elevation">0dp</item>
     </style>
 
-    <!-- Preset chips: the selected one uses the amber container, unselected ones stay outlined. -->
+    <!-- Filter and preset chips: a control's fill, the neutral selected fill and full ink on the chosen one. -->
     <style name="Widget.Nightjar.Chip" parent="Widget.Material3.Chip.Filter">
         <item name="chipBackgroundColor">@color/chip_background</item>
+        <item name="android:textAppearance">@style/TextAppearance.Nightjar.Label</item>
         <item name="android:textColor">@color/chip_text</item>
         <item name="chipStrokeColor">@color/chip_stroke</item>
-        <item name="checkedIconTint">?attr/colorOnPrimaryContainer</item>
+        <item name="chipStrokeWidth">?attr/glassGroupRimWidth</item>
+        <item name="chipMinHeight">@dimen/touch_target</item>
+        <item name="checkedIconTint">?attr/glassOnSelected</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Nightjar.Control</item>
+        <item name="android:foreground">@drawable/focus_ring_control</item>
     </style>
 
-    <style name="NightjarDialogButton" parent="Widget.Material3.Button.TextButton.Dialog">
-        <item name="android:textAllCaps">false</item>
-        <item name="android:minHeight">@dimen/touch_target</item>
-        <item name="android:minWidth">88dp</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
-        <item name="android:paddingLeft">@dimen/space_xl</item>
-        <item name="android:paddingRight">@dimen/space_xl</item>
-        <item name="android:layout_marginStart">@dimen/space_s</item>
-        <item name="android:background">@drawable/dialog_button_control</item>
-        <item name="backgroundTint">@null</item>
-        <item name="rippleColor">@null</item>
+    <!-- A 52 by 32 track with a 24 knob: ruby when on, a quiet track with a grey knob when off. High contrast rims the off one. -->
+    <style name="Widget.Nightjar.Switch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="android:thumb">@drawable/switch_thumb</item>
+        <item name="thumbTint">@color/switch_thumb</item>
+        <item name="track">@drawable/switch_track</item>
+        <item name="trackTint">@color/switch_track</item>
+        <item name="trackDecoration">@drawable/switch_rim</item>
+        <item name="trackDecorationTint">@color/switch_rim</item>
+        <item name="android:background">@drawable/focus_ring_control</item>
+        <item name="android:textAppearance">@style/TextAppearance.Nightjar.RowName</item>
+        <item name="android:textColor">@color/text_on_surface</item>
+    </style>
+
+    <!-- An 8 high track, ruby up to a white 22 knob with a ruby ring inside its edge. -->
+    <style name="Widget.Nightjar.Slider" parent="Widget.Material3.Slider">
+        <item name="trackHeight">@dimen/nj_size_slider_track</item>
+        <item name="trackColorActive">@color/slider_active</item>
+        <item name="trackColorInactive">?attr/glassTrack</item>
+        <item name="trackStopIndicatorSize">0dp</item>
+        <item name="tickVisibilityMode">hidden</item>
+        <item name="thumbWidth">@dimen/slider_knob</item>
+        <item name="thumbHeight">@dimen/slider_knob</item>
+        <item name="thumbTrackGapSize">0dp</item>
+        <item name="thumbColor">@color/slider_knob</item>
+        <item name="thumbStrokeColor">@color/slider_active</item>
+        <item name="thumbStrokeWidth">3dp</item>
+        <item name="labelStyle">@style/Widget.Nightjar.Slider.Label</item>
+    </style>
+    <!-- The value over the knob while it moves. -->
+    <style name="Widget.Nightjar.Slider.Label" parent="Widget.Material3.Slider.Label">
+        <item name="android:textAppearance">@style/TextAppearance.Nightjar.Name</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
-        <item name="android:fontFamily">?attr/nightjarFaceStrong</item>
-        <item name="fontFamily">?attr/nightjarFaceStrong</item>
-        <item name="android:stateListAnimator">?attr/nightjarControlFocusAnimator</item>
+        <item name="backgroundTint">?attr/glassSelectedFill</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Nightjar.Segment</item>
     </style>
 
-    <!-- A key of a PIN pad: a capsule in the control tint, with the dialogs' one focus ring. -->
+    <!-- A field that code makes: the control fill with its ring, as every other field has it, where Android draws an underline. -->
+    <style name="Widget.Nightjar.EditText" parent="android:Widget.Material.EditText">
+        <item name="android:background">@drawable/field_control</item>
+        <item name="android:textAppearance">@style/TextAppearance.Nightjar.Body</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:textColorHint">?attr/colorOnSurfaceVariant</item>
+        <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:paddingStart">@dimen/nj_space_l</item>
+        <item name="android:paddingEnd">@dimen/nj_space_l</item>
+        <item name="android:paddingTop">@dimen/nj_space_s</item>
+        <item name="android:paddingBottom">@dimen/nj_space_s</item>
+        <item name="android:defaultFocusHighlightEnabled" tools:targetApi="o">false</item>
+    </style>
+    <!-- The platform's slider, for the few places that still use it, with the same look. -->
+    <style name="Widget.Nightjar.SeekBar" parent="Widget.AppCompat.SeekBar">
+        <item name="android:progressDrawable">@drawable/seek_track</item>
+        <item name="android:thumb">@drawable/seek_knob</item>
+        <item name="android:background">@null</item>
+        <item name="android:splitTrack">false</item>
+    </style>
+
+    <!-- The app's buttons on a dialog's bar, which sets its own margins. -->
+    <style name="NightjarDialogButton" parent="Widget.Nightjar.Button.Tonal">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minWidth">88dp</item>
+        <item name="android:layout_marginStart">@dimen/space_s</item>
+    </style>
+
+    <!-- A key of a PIN pad: the control fill, with the dialogs' one focus ring. -->
     <style name="NightjarPinKey" parent="Widget.Material3.Button">
-        <item name="android:background">@drawable/dialog_button_control</item>
+        <item name="android:background">@drawable/button_control</item>
         <item name="backgroundTint">@null</item>
         <item name="rippleColor">@null</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
@@ -571,32 +642,20 @@
 
     <!-- The dialog's one primary action. -->
     <style name="NightjarDialogButton.Moon">
-        <item name="android:background">@drawable/dialog_button_moon</item>
-        <item name="android:textColor">@color/dialog_button_moon_text</item>
+        <item name="android:background">@drawable/button_moon</item>
+        <item name="android:textColor">@color/button_moon_text</item>
+        <item name="iconTint">@color/button_moon_text</item>
     </style>
 
     <style name="ShapeAppearance.Nightjar" parent="ShapeAppearance.Material3.MediumComponent">
-        <item name="cornerSize">16dp</item>
+        <item name="cornerSize">@dimen/nj_radius_panel</item>
     </style>
-
-    <style name="LibraryCard" parent="Widget.Material3.CardView.Filled">
-        <item name="cardBackgroundColor">@color/card_surface</item>
-        <item name="cardCornerRadius">16dp</item>
-        <item name="cardElevation">0dp</item>
-        <item name="strokeColor">@color/card_stroke</item>
-        <item name="strokeWidth">?attr/nightjarCardStrokeWidth</item>
-        <item name="android:focusable">false</item>
-        <item name="android:clickable">false</item>
+    <style name="ShapeAppearance.Nightjar.Control">
+        <item name="cornerSize">@dimen/nj_radius_control</item>
     </style>
-
-    <!-- A TV library poster's card: no stroke, 12dp corners. Its ring and glow are drawables (see layout-television/app_grid_item.xml). -->
-    <style name="LibraryPoster" parent="Widget.Material3.CardView.Filled">
-        <item name="cardBackgroundColor">@color/card_surface</item>
-        <item name="cardCornerRadius">12dp</item>
-        <item name="cardElevation">0dp</item>
-        <item name="strokeWidth">0dp</item>
-        <item name="android:focusable">false</item>
-        <item name="android:clickable">false</item>
+    <!-- One part of a segmented control. -->
+    <style name="ShapeAppearance.Nightjar.Segment">
+        <item name="cornerSize">@dimen/nj_radius_tab_inset</item>
     </style>
 
     <!-- In-app help (layout/help_topics.xml): a heading, a paragraph and a link out per topic. -->
@@ -629,7 +688,7 @@
         <item name="android:layout_height">48dp</item>
         <item name="android:padding">12dp</item>
         <item name="android:scaleType">fitCenter</item>
-        <item name="android:background">@drawable/bg_icon_button</item>
+        <item name="android:background">@drawable/button_quiet</item>
         <item name="android:tint">?attr/colorOnSurfaceVariant</item>
     </style>
 

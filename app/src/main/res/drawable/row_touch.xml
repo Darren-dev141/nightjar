@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A row of a surface: nothing at rest, a lift under a pointer or a finger, and the focus ring around it. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <selector>
+            <item android:state_enabled="false"><shape><corners android:radius="@dimen/nj_radius_control" /><solid android:color="@android:color/transparent" /></shape></item>
+            <item android:state_pressed="true"><shape><corners android:radius="@dimen/nj_radius_control" /><solid android:color="?attr/glassPress" /></shape></item>
+            <item android:state_hovered="true"><shape><corners android:radius="@dimen/nj_radius_control" /><solid android:color="?attr/glassHover" /></shape></item>
+            <item><shape><corners android:radius="@dimen/nj_radius_control" /><solid android:color="@android:color/transparent" /></shape></item>
+        </selector>
+    </item>
+    <item android:drawable="@drawable/focus_ring_control" />
+</layer-list>

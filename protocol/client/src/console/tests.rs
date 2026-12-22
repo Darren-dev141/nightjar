@@ -135,6 +135,7 @@ impl NativeTransport for MockTransport {
             since_unix_ms: None,
             suspended_until_unix_ms: None,
             launcher: None,
+            launch_step: None,
             radeon_profile: None,
             microphone_busy: false,
             playing_on: None,
@@ -889,5 +890,54 @@ fn repository_caps_refresh_after_ttl_and_forget_host_beats_racing_refresh() {
     let _ = t.join().unwrap();
 
     assert!(!repo.library_store().has_host("pc-race"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_library_is_written_only_when_it_changed() {
+    let dir = temp_dir("library-writes");
+    let big: Vec<Game> = (0..3_000)
+        .map(|n| sample_game(&format!("game-{n}"), n, &format!("Game {n}"), None))
+        .collect();
+    // As the app reads it: from the host's JSON.
+    let read = |library: Library| {
+        NativeLibrary::from_json(serde_json::to_value(NativeLibrary::from(library)).unwrap()).unwrap()
+    };
+    let mut library = read(Library { revision: "r1".into(), games: big });
+    let transport = MockTransport {
+        caps_calls: AtomicUsize::new(0),
+        fail_caps: false,
+        libs: Mutex::new(BTreeMap::from([("a".into(), library.clone())])),
+    };
+    let hosts = [host_desc("a", "A")];
+    // The file carries the time it was written.
+    let written = |repo: &ConsoleRepository| repo.library_store().load_entry("a").unwrap().1;
+
+    let repo = ConsoleRepository::new(&dir);
+    for now in 1..=5 {
+        let snapshot = repo.refresh_at(&hosts, &transport, now);
+        assert_eq!(snapshot.titles.len(), 3_000);
+        assert_eq!(snapshot.host_states[0].fetched_at_ms, now, "the read is noted all the same");
+    }
+    assert_eq!(written(&repo), 1);
+
+    // One game of 3,000 changed.
+    library.library.games[2_999].title = "Renamed".into();
+    transport.libs.lock().unwrap().insert("a".into(), library.clone());
+    repo.refresh_at(&hosts, &transport, 6);
+    repo.refresh_at(&hosts, &transport, 7);
+    assert_eq!(written(&repo), 6);
+    assert_eq!(repo.library_store().load("a").unwrap(), library);
+
+    // The next start shows the saved library first and writes nothing for the same one.
+    let repo = ConsoleRepository::new(&dir);
+    assert_eq!(repo.cached(&hosts).titles.len(), 3_000);
+    repo.refresh_at(&hosts, &transport, 8);
+    assert_eq!(written(&repo), 6);
+
+    // A PC forgotten elsewhere in the app and added again gets its file back.
+    LibraryCacheStore::new(&dir).forget("a");
+    repo.refresh_at(&hosts, &transport, 9);
+    assert_eq!(written(&repo), 9);
     let _ = std::fs::remove_dir_all(&dir);
 }

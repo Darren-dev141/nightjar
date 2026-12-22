@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Who the settings on the page are for. A press opens the choice (SettingsScope). -->
+<com.limelight.ui.GlassButton xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/settings_scope" style="@style/Widget.Nightjar.Glass.Control"
+    android:layout_width="wrap_content" android:layout_height="wrap_content"
+    android:paddingStart="14dp" android:paddingLeft="14dp" android:paddingEnd="@dimen/space_m" android:paddingRight="@dimen/space_m" android:text="@string/settings_scope_all"
+    app:icon="@drawable/ic_glass_down" app:iconGravity="end" app:iconSize="@dimen/settings_pill_chevron" app:iconPadding="@dimen/space_s" />

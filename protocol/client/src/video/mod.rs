@@ -417,7 +417,14 @@ pub struct VideoStats {
     /// is how many frames the host sent in between: every frame of a gap, which
     /// [`VideoStats::frame_drops`] counts once.
     pub newest_frame: u32,
+    /// Bytes and microseconds of the large frames ([`LARGE_FRAME_BYTES`]), from their first packet
+    /// to their last: how fast the way here is, as far as the host's pacing asks it.
+    pub large_frame_bytes: u64,
+    pub large_frame_us: u64,
 }
+
+/// A frame of this size arrives over long enough a time to say how fast it came.
+pub const LARGE_FRAME_BYTES: usize = 48 * 1024;
 
 /// A packet waiting in the RTP queue. The buffer holds `packet_size + 16` bytes.
 struct Packet {

@@ -74,8 +74,8 @@
     <string name="stream_tile_zoom">Zoom</string>
     <string name="stream_tile_magnifier">Lente</string>
     <string name="stream_magnifier_help">Trascina la lente per spostarla e pizzicala per ingrandire. Trascina l’angolo in basso per cambiarne le dimensioni.</string>
-    <string name="stream_magnifier_direct">L’immagine di questo stream non si può ancora ingrandire. Attiva “%1$s” nelle impostazioni, poi avvia di nuovo lo stream.</string>
-    <string name="stream_magnifier_front_buffer">La lente non funziona con “%1$s”. Disattiva l’opzione nelle impostazioni, poi avvia di nuovo lo stream.</string>
+    <string name="stream_magnifier_direct">L’immagine di questo stream non si può ancora ingrandire. Attiva «%1$s» nelle impostazioni, poi avvia di nuovo lo stream.</string>
+    <string name="stream_magnifier_front_buffer">La lente non funziona con «%1$s». Disattiva l’opzione nelle impostazioni, poi avvia di nuovo lo stream.</string>
     <string name="stream_magnifier_unavailable">Questo dispositivo non può ingrandire l’immagine di questo stream.</string>
     <string name="stream_magnifier_starting">L’immagine non è ancora pronta. Riprova tra un momento.</string>
     <string name="stream_magnifier_no_room">Qui l’immagine è troppo piccola per la lente.</string>

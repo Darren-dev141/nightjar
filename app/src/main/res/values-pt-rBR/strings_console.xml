@@ -9,7 +9,6 @@
     <string name="console_hint_open">Abrir</string>
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">Segurar OK</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">Adicionar aos favoritos</string>
     <string name="console_favourite_remove">Remover dos favoritos</string>
     <string name="console_favourite_description">Favorito</string>
@@ -25,9 +24,8 @@
     <string name="console_empty_body">Pareie o Nightjar com um PC para ver os jogos dele aqui.</string>
     <string name="console_empty_open_hosts">Ir para PCs</string>
     <string name="console_detail_profile">Configurações de transmissão</string>
-    <string name="console_detail_replaces">%1$s está em execução. Jogar este jogo vai fechá-lo.</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
-    <string name="console_profile_main">Configurações principais</string>
+    <string name="console_detail_replaces">%1$s está em execução. Iniciar este jogo vai encerrá-lo.</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Jogados recentemente</string>
     <string name="console_row_other">Outros apps</string>
@@ -43,11 +41,6 @@
     <string name="console_filter_installed">Instalados</string>
     <string name="console_all_games_title">Todos os jogos</string>
     <string name="console_all_games_empty">Nenhum jogo com este filtro.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="one">%1$d jogo</item>
-        <item quantity="many">Todos os %1$d jogos</item>
-        <item quantity="other">Todos os %1$d jogos</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="one">%1$s: %2$d jogo</item>
         <item quantity="many">%1$s: todos os %2$d jogos</item>
@@ -59,7 +52,6 @@
         <item quantity="other">%1$s, %2$d jogos</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Instalado</string>
     <string name="console_wake_and_play">Despertar o PC e jogar</string>
     <string name="console_wake_waiting">Aguardando %1$s despertar…</string>
     <string name="console_wake_timeout">%1$s não despertou a tempo. Verifique se o Wake-on-LAN está configurado e tente de novo.</string>
@@ -73,6 +65,9 @@
     <string name="console_pc_off_body">Confira se o PC está ligado, conectado e com o app de transmissão em execução.</string>
     <string name="console_pc_off_title">PC inacessível</string>
     <string name="console_host_cached_games">Jogos salvos: %1$d</string>
+    <string name="console_running_on">Em execução em %1$s</string>
+    <string name="console_suspended_on">Pausado em %1$s</string>
+    <string name="console_played_time">%1$s de jogo</string>
     <string name="game_update_waiting">Atualização pendente</string>
     <string name="game_update_waiting_size">Atualização pendente, %1$s</string>
     <string name="game_update_running_percent">Atualizando, %1$d%%</string>

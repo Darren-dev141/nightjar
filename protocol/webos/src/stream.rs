@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use nightjar_core::connect::LocalLaunchFailure;
-use nightjar_core::connect::join_wait::saying_a_join_wait;
+use nightjar_core::connect::join_wait::{StartWait, saying_a_wait};
 use nightjar_core::connect::launch::{
     ConfirmChoice, ConfirmReplace, HostClientLaunch, LaunchFlowError, LaunchFlowOptions,
     LaunchOutcome, LaunchTarget, execute_launch_or_resume, is_retryable_http_error,
@@ -29,7 +29,7 @@ use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_policy::connect_text::StageKey;
 use nightjar_policy::continue_here::APP_GONE;
 use nightjar_policy::controller::resolve_emulated_controller;
-use nightjar_policy::http::{App, AppControl, AppRole, Feature, PlayingOn, ServerInfo};
+use nightjar_policy::http::{App, AppRole, Feature, PlayingOn, ServerInfo};
 use nightjar_policy::recovery::{self, Backoff, OpenStreamRefusal};
 
 use crate::app::{Event, send_event};
@@ -211,6 +211,8 @@ pub struct Running {
     pub one_byte_commands: bool,
     /// What an automatic reconnect that brought this stream back left of the retry budget.
     pub recovery: Option<Backoff>,
+    /// The game runs in another Steam account than this TV's, in the PC's words.
+    pub steam_account_kept: Option<String>,
 }
 
 /// The session's clock, which the retry budget outlives streams on.
@@ -265,10 +267,7 @@ fn launch_flow_options(intent: LaunchIntent, hdr: bool) -> LaunchFlowOptions {
 
 enum ConnectError {
     /// Why it failed, and whether an automatic reconnect tries again.
-    Message {
-        text: String,
-        retry: bool,
-    },
+    Message { text: String, retry: bool },
     /// The PC still has the stream before this one. A reconnect tries again and names `why` when it
     /// gives up; a start the player made shows the PC's `refusal`.
     StillOpen {
@@ -593,14 +592,14 @@ fn flow_error_text(e: LaunchFlowError) -> String {
         LaunchFlowError::QuitFailed => {
             tr("Could not quit the previous session. End it on the PC and try again.").into()
         }
-        LaunchFlowError::SessionOwnerDenied => {
-            tr("Another device owns this session. End it on that device or on the PC, then try again.")
-                .into()
-        }
-        LaunchFlowError::AppMinimized => {
-            tr("The app is minimized. Restore it on the PC, or quit the session and start it again.")
-                .into()
-        }
+        LaunchFlowError::SessionOwnerDenied => tr(
+            "Another device owns this session. End it on that device or on the PC, then try again.",
+        )
+        .into(),
+        LaunchFlowError::AppMinimized => tr(
+            "The app is minimized. Restore it on the PC, or quit the session and start it again.",
+        )
+        .into(),
         // A way back into a game that is gone: the card then offers the PC's apps.
         LaunchFlowError::SessionEnded
         | LaunchFlowError::Local(
@@ -1044,18 +1043,22 @@ fn connect(
         interrupt,
     };
     let told = events.clone();
-    let waiting = move || {
+    let waiting = move |wait| {
+        let words = match wait {
+            StartWait::Join => tr("Waiting for the person playing to let you in…"),
+            StartWait::SteamAccount => tr("Changing the Steam account on the PC…"),
+        };
         send_event(
             &told,
             Event::Stage {
                 session_id,
-                stage: tr("Waiting for the person playing to let you in…").to_owned(),
+                stage: words.to_owned(),
             },
         );
     };
     let launched = match unless_cancelled(interrupt, || {
         timeline.step("launch request", || {
-            saying_a_join_wait(&client, &info.capabilities, waiting, || {
+            saying_a_wait(&client, &info.capabilities, waiting, || {
                 execute_launch_or_resume(&transport, &info, &target, opts, &confirm)
             })
         })
@@ -1133,7 +1136,7 @@ fn connect(
             .app_version
             .clone()
             .unwrap_or_else(|| "7.1.431.-1".into()),
-        rtsp_session_url: launched.rtsp_session_url,
+        rtsp_session_url: launched.rtsp_session_url.clone(),
         server_codec_mode_support: if scm != 0 { scm } else { SCM_H264 },
     };
     let shared = MediaShared::new(audio, hdr);
@@ -1199,6 +1202,12 @@ fn connect(
     let one_byte_commands = info.capabilities.one_byte_server_commands();
     Ok(Running {
         session_id,
+        steam_account_kept: launched
+            .warning
+            .filter(|warning| {
+                warning.code == nightjar_core::http::launch_warning::STEAM_ACCOUNT_KEPT
+            })
+            .and_then(|warning| warning.message),
         session,
         uuid: request.uuid.clone(),
         app_name: request.app.name.clone(),
@@ -1315,6 +1324,7 @@ pub fn stop(running: Running, quit: Option<(HostClient, Sender<Event>, String)>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nightjar_policy::http::AppControl;
     use nightjar_policy::http::MovedTo;
     use std::sync::atomic::AtomicBool;
 

@@ -3,17 +3,17 @@ package com.limelight.preferences;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.preference.PreferenceManager;
-import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 
-import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
 import com.limelight.binding.input.StreamHotkeys;
+import com.limelight.ui.ActionSheet;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.ui.NightjarActivity;
 import com.limelight.ui.StreamMenuModel;
@@ -21,26 +21,25 @@ import com.limelight.ui.StreamMenuModel.Hotkey;
 import com.limelight.ui.TopAppBar;
 import com.limelight.utils.UiHelper;
 
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
-/** Settings → Controls → Stream hotkeys: each of Android's stream hotkeys with Change, Off and Reset, as on desktop Nightjar. */
+/** Settings → Controls → Stream hotkeys: each of Android's stream hotkeys on a row whose choice is Change, Off and Reset. */
 public final class StreamHotkeysActivity extends NightjarActivity {
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
     private SharedPreferences prefs;
     private LinearLayout content;
     private AlertDialog recordDialog;
+    /** The action whose row was pressed last: a rebuilt page puts the D-pad back on it. */
+    private String lastChosen;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         UiHelper.setLocale(this);
         prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        android.widget.FrameLayout page = TopAppBar.setUpPage(this, R.string.stream_hotkeys_title, this::finish);
+        android.widget.FrameLayout page = SubPage.inFrame(this, R.string.stream_hotkeys_title, this::finish);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         TopAppBar.addScrollingBody(page, content);
@@ -50,29 +49,37 @@ public final class StreamHotkeysActivity extends NightjarActivity {
 
     private void refresh() {
         content.removeAllViews();
+        RowPage page = new RowPage(content);
         List<Hotkey> hotkeys;
         try {
             hotkeys = StreamHotkeys.load(prefs);
         } catch (StreamMenuModel.Refused e) {
-            TextView message = text(getString(R.string.stream_hotkeys_unavailable, e.getMessage()), R.style.TextAppearance_Nightjar_Body);
-            content.addView(message);
+            page.text(getString(R.string.stream_hotkeys_unavailable, e.getMessage()));
             return;
         }
-        int padding = Math.round(8 * getResources().getDisplayMetrics().density);
+        com.limelight.ui.RowGroup group = page.group(null);
         for (Hotkey hotkey : hotkeys) {
-            TextView title = text(getString(actionLabel(hotkey.id)), R.style.TextAppearance_Nightjar_Body);
-            title.setPadding(0, padding * 2, 0, 0);
-            content.addView(title);
-            content.addView(text(chordText(hotkey), R.style.TextAppearance_Nightjar_Supporting));
-            LinearLayout buttons = new LinearLayout(this);
-            buttons.setOrientation(LinearLayout.HORIZONTAL);
-            buttons.setGravity(Gravity.START);
-            button(buttons, R.string.stream_hotkey_change, true, () -> record(hotkey));
-            button(buttons, R.string.stream_hotkey_off, hotkey.chord != null, () -> {
+            View row = page.choice(group, getString(actionLabel(hotkey.id)), chordText(hotkey), () -> choose(hotkey));
+            row.setTag(hotkey.id);
+            if (hotkey.id.equals(lastChosen)) row.post(() -> {
+                if (!row.isInTouchMode()) row.requestFocus();
+            });
+        }
+        com.limelight.ui.SubPageFocus.apply(this, findViewById(R.id.page_content));
+    }
+
+    /** What can be done with a hotkey now: always Change, Off while it has a chord, Reset once it is not the default. */
+    Map<Integer, Runnable> actions(Hotkey hotkey) {
+        Map<Integer, Runnable> actions = new LinkedHashMap<>();
+        actions.put(R.string.stream_hotkey_change, () -> record(hotkey));
+        if (hotkey.chord != null) {
+            actions.put(R.string.stream_hotkey_off, () -> {
                 StreamHotkeys.turnOff(prefs, hotkey.id);
                 refresh();
             });
-            button(buttons, R.string.stream_hotkey_reset, hotkey.changed, () -> {
+        }
+        if (hotkey.changed) {
+            actions.put(R.string.stream_hotkey_reset, () -> {
                 try {
                     StreamHotkeys.reset(prefs, hotkey.id);
                     refresh();
@@ -81,9 +88,25 @@ public final class StreamHotkeysActivity extends NightjarActivity {
                     Toast.makeText(this, refusal(e), Toast.LENGTH_LONG).show();
                 }
             });
-            content.addView(buttons);
         }
-        com.limelight.ui.SubPageFocus.apply(this, findViewById(R.id.page_content));
+        return actions;
+    }
+
+    private void choose(Hotkey hotkey) {
+        lastChosen = hotkey.id;
+        Map<Integer, Runnable> actions = actions(hotkey);
+        if (actions.size() == 1) {
+            actions.values().iterator().next().run();
+            return;
+        }
+        ActionSheet sheet = new ActionSheet(this, getString(actionLabel(hotkey.id)));
+        for (Map.Entry<Integer, Runnable> action : actions.entrySet()) {
+            sheet.addAction(0, getText(action.getKey())).setOnClickListener(view -> {
+                sheet.dismiss();
+                action.getValue().run();
+            });
+        }
+        sheet.show();
     }
 
     /** The chord in the app's language; Off, or the action that has it when two were saved with one chord. */
@@ -107,18 +130,6 @@ public final class StreamHotkeysActivity extends NightjarActivity {
         view.setTextAppearance(this, appearance);
         view.setText(value);
         return view;
-    }
-
-    private void button(LinearLayout row, int label, boolean enabled, Runnable action) {
-        MaterialButton button = new MaterialButton(this, null, R.attr.nightjarButtonTonalStyle);
-        button.setText(label);
-        button.setAllCaps(false);
-        button.setEnabled(enabled);
-        button.setOnClickListener(view -> action.run());
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.setMarginEnd(Math.round(8 * getResources().getDisplayMetrics().density));
-        row.addView(button, params);
     }
 
     static int actionLabel(String id) {

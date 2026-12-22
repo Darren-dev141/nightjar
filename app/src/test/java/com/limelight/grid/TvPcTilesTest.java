@@ -26,7 +26,6 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.AdaptiveGridView;
-import com.limelight.ui.Motion;
 import com.limelight.ui.MotionTest;
 
 import org.junit.After;
@@ -44,7 +43,7 @@ import org.robolectric.shadows.ShadowLooper;
 import java.io.File;
 import java.io.FileOutputStream;
 
-/** TV PC cards, their focus, their state and the game they are running. */
+/** PC cards on a TV: their focus, their state and the game they are running. */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = 30, application = Application.class, qualifiers = "w960dp-h540dp-land-television-xhdpi",
@@ -97,42 +96,15 @@ public class TvPcTilesTest {
         return computer;
     }
 
+    /** The one focus look of the app: a ring around the card, which neither grows nor moves (PcRow). */
     @Test
-    public void aFocusedTileGrowsByFivePercentAndLifts() {
+    public void aSelectedCardStaysPut() {
         MotionTest.Screen screen = screen();
-        assertEquals(R.animator.tv_tile_focus, attr(screen, R.attr.nightjarTileFocusAnimator));
-        assertEquals(R.drawable.tv_tile_ring, attr(screen, R.attr.nightjarTileRing));
-        View tile = screen.getLayoutInflater().inflate(R.layout.pc_grid_item, new FrameLayout(screen), false);
-        tile.setSelected(true);
-        tile.getStateListAnimator().jumpToCurrentState();
-        assertEquals(1.05f, tile.getScaleX(), 0.001f);
-        assertEquals(1.05f, tile.getScaleY(), 0.001f);
-        assertTrue(tile.getTranslationZ() > 0);
-        // The ring and the glow ride on the tile's state.
-        View ring = tile.findViewById(R.id.grid_ring);
-        assertTrue(ring.isDuplicateParentStateEnabled());
-        assertNotNull(ring.getBackground());
-        assertTrue(tile.findViewById(R.id.grid_glow).isDuplicateParentStateEnabled());
-    }
-
-    @Test
-    public void withReducedMotionATileStaysPutAndItsRingShowsAtOnce() {
-        PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit()
-                .putString(Motion.REDUCE_MOTION, Motion.REDUCE).commit();
-        MotionTest.Screen screen = screen();
-        assertEquals(R.animator.tv_poster_focus_static, attr(screen, R.attr.nightjarTileFocusAnimator));
-        assertEquals(R.drawable.tv_tile_ring_static, attr(screen, R.attr.nightjarTileRing));
-        View tile = screen.getLayoutInflater().inflate(R.layout.pc_grid_item, new FrameLayout(screen), false);
-        tile.setSelected(true);
-        tile.getStateListAnimator().jumpToCurrentState();
-        assertEquals(1f, tile.getScaleX(), 0f);
-    }
-
-    @Test
-    public void highContrastThickensTheTilesRing() {
-        PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit()
-                .putBoolean(com.limelight.ui.AppTheme.HIGH_CONTRAST, true).commit();
-        assertEquals(R.drawable.tv_tile_ring_hc, attr(screen(), R.attr.nightjarTileRing));
+        View card = screen.getLayoutInflater().inflate(R.layout.pc_grid_item, new FrameLayout(screen), false);
+        card.setSelected(true);
+        assertEquals(1f, card.getScaleX(), 0f);
+        assertEquals(1f, card.getScaleY(), 0f);
+        assertTrue("its ring lies over its neighbours", card.getTranslationZ() > 0);
     }
 
     @Test
@@ -162,26 +134,33 @@ public class TvPcTilesTest {
         PcView.ComputerObject locked = pc("c", ComputerDetails.State.ONLINE, PairingManager.PairState.NOT_PAIRED, null);
         assertEquals(screen.getString(R.string.pc_status_not_paired), PcGridAdapter.shortStatus(screen, locked));
         assertEquals(R.string.pcview_menu_pair_pc, PcGridAdapter.actionWord(screen, locked));
-        // Away with no address saved: no Wake to promise.
+        // Away with no address saved: no Wake to promise, but it can be asked again.
         PcView.ComputerObject away = pc("d", ComputerDetails.State.OFFLINE, PairingManager.PairState.PAIRED, null);
         assertEquals(screen.getString(R.string.pc_offline), PcGridAdapter.shortStatus(screen, away));
-        assertEquals(0, PcGridAdapter.actionWord(screen, away));
+        assertEquals(R.string.files_refresh, PcGridAdapter.actionWord(screen, away));
+        away.checking = true;
+        assertEquals(screen.getString(R.string.pc_checking), PcGridAdapter.shortStatus(screen, away));
+        assertEquals("the action stays in its place meanwhile", R.string.files_refresh, PcGridAdapter.actionWord(screen, away));
+    }
+
+    /** The keys stop at the card as a whole, so a TV shows no gear they cannot reach; a phone's fingers can. */
+    @Test
+    public void onlyATouchScreensCardHasTheGear() {
+        MotionTest.Screen screen = screen();
+        assertEquals(View.GONE, gear(screen).getVisibility());
     }
 
     @Test
-    public void aSelectedCardsGlowLeavesTheCardItselfAlone() {
+    @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
+    public void aPhonesCardHasTheGear() {
         MotionTest.Screen screen = screen();
-        View tile = screen.getLayoutInflater().inflate(R.layout.pc_grid_item, new FrameLayout(screen), false);
-        View glow = tile.findViewById(R.id.grid_glow);
-        assertTrue(glow instanceof com.limelight.ui.OutsideGlow);
-        int reach = -screen.getResources().getDimensionPixelSize(R.dimen.tile_glow_back);
-        glow.setBackground(new android.graphics.drawable.ColorDrawable(0xFFFFFFFF));
-        glow.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY));
-        glow.layout(0, 0, 400, 300);
-        Bitmap drawn = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888);
-        glow.draw(new android.graphics.Canvas(drawn));
-        assertEquals("the glow around the card", 0xFFFFFFFF, drawn.getPixel(reach / 2, 150));
-        assertEquals("nothing inside it", 0, drawn.getPixel(200, 150));
+        assertEquals(View.VISIBLE, gear(screen).getVisibility());
+    }
+
+    private static View gear(MotionTest.Screen screen) {
+        PcGridAdapter adapter = new PcGridAdapter(screen, PreferenceConfiguration.readPreferences(screen));
+        adapter.addComputer(pc("den", ComputerDetails.State.ONLINE, PairingManager.PairState.PAIRED, null));
+        return bind(screen, adapter, 0).findViewById(R.id.grid_settings);
     }
 
     private static View bind(MotionTest.Screen screen, PcGridAdapter adapter, int position) {
@@ -189,7 +168,7 @@ public class TvPcTilesTest {
     }
 
     @Test
-    public void aRunningGameKeepsItsWholeCoverAndRecyclingClearsIt() throws Exception {
+    public void aRunningGamesCoverFillsTheSquareAndRecyclingClearsIt() throws Exception {
         MotionTest.Screen screen = screen();
         NvApp game = new NvApp("Racing Game", 2, false);
         writeCover(screen, "live", game, 0xFFCC4422);
@@ -202,7 +181,7 @@ public class TvPcTilesTest {
         ImageView backdrop = playing.findViewById(R.id.grid_backdrop);
         assertTrue(backdrop.getDrawable() instanceof BitmapDrawable);
         layOutTile(playing, screen);
-        Bitmap shown = assertWholeCover(backdrop, 60, 90);
+        Bitmap shown = assertFillsSquare(backdrop, 60);
         assertEquals("the cover's own colour, not darkened", 0xFFCC4422, shown.getPixel(shown.getWidth() / 2, shown.getHeight() / 2));
         TextView status = playing.findViewById(R.id.grid_status);
         assertNotNull("the dot", status.getCompoundDrawablesRelative()[0]);
@@ -217,7 +196,7 @@ public class TvPcTilesTest {
     }
 
     @Test
-    public void aLandscapeCoverAlsoFitsWithoutLosingItsSides() throws Exception {
+    public void aLandscapeCoverFillsTheSquareToo() throws Exception {
         MotionTest.Screen screen = screen();
         NvApp game = new NvApp("Wide Game", 9, false);
         writeCover(screen, "wide", game, 0xFF336699, 160, 90);
@@ -226,23 +205,27 @@ public class TvPcTilesTest {
         View tile = bind(screen, adapter, 0);
         ShadowLooper.idleMainLooper();
         layOutTile(tile, screen);
-        assertWholeCover(tile.findViewById(R.id.grid_backdrop), 160, 90);
+        assertFillsSquare(tile.findViewById(R.id.grid_backdrop), 90);
     }
 
-    private static Bitmap assertWholeCover(ImageView backdrop, int width, int height) {
+    /** The picture is cut to a square of its short side before it is kept (TileBackdrops), and stretched by nothing. */
+    private static Bitmap assertFillsSquare(ImageView backdrop, int side) {
         Bitmap shown = ((BitmapDrawable) backdrop.getDrawable()).getBitmap();
-        assertEquals(width, shown.getWidth());
-        assertEquals(height, shown.getHeight());
-        assertEquals(ImageView.ScaleType.FIT_CENTER, backdrop.getScaleType());
+        assertEquals(side, shown.getWidth());
+        assertEquals(side, shown.getHeight());
+        assertEquals("the middle of the cover, undistorted", ImageView.ScaleType.CENTER_CROP, backdrop.getScaleType());
+        assertEquals("a square", backdrop.getWidth(), backdrop.getHeight());
         RectF art = new RectF(backdrop.getDrawable().getBounds());
         backdrop.getImageMatrix().mapRect(art);
-        assertTrue("whole cover is visible: " + art, art.width() > 0 && art.height() > 0 &&
-                art.left >= 0 && art.top >= 0 && art.right <= backdrop.getWidth() + 1 && art.bottom <= backdrop.getHeight() + 1);
+        assertTrue("no gap beside the art: " + art, art.left <= 1 && art.top <= 1
+                && art.right >= backdrop.getWidth() - 1 && art.bottom >= backdrop.getHeight() - 1);
+        assertEquals("centred", art.centerX(), backdrop.getWidth() / 2f, 1.5f);
+        assertEquals(art.centerY(), backdrop.getHeight() / 2f, 1.5f);
         return shown;
     }
 
     @Test
-    public void aRunningGameWithNoCoverOnDiskKeepsTheGradient() {
+    public void aRunningGameWithNoCoverOnDiskKeepsThePcsGlyph() {
         MotionTest.Screen screen = screen();
         PcGridAdapter adapter = new PcGridAdapter(screen, PreferenceConfiguration.readPreferences(screen));
         adapter.addComputer(pc("bare", ComputerDetails.State.ONLINE, PairingManager.PairState.PAIRED, new NvApp("Game", 5, false)));
@@ -253,7 +236,7 @@ public class TvPcTilesTest {
     }
 
     @Test
-    public void aRunningGameWhoseCoverIsTheHostsPlaceholderKeepsTheGradient() throws Exception {
+    public void aRunningGameWhoseCoverIsTheHostsPlaceholderKeepsThePcsGlyph() throws Exception {
         MotionTest.Screen screen = screen();
         NvApp game = new NvApp("Coverless Game", 6, false);
         File file = new DiskAssetLoader(screen).getFile("grey", game.getAssetCacheKey());
@@ -323,7 +306,7 @@ public class TvPcTilesTest {
 
     /** Lays a tile out as the grid does: its cell's width, as tall as it wants. */
     private static void layOutTile(View tile, MotionTest.Screen screen) {
-        int width = screen.getResources().getDimensionPixelSize(R.dimen.tile_cell);
+        int width = screen.getResources().getDimensionPixelSize(R.dimen.pc_card_min);
         tile.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         tile.layout(0, 0, tile.getMeasuredWidth(), tile.getMeasuredHeight());
@@ -335,9 +318,9 @@ public class TvPcTilesTest {
         return rect;
     }
 
-    /** A white cover should leave the name on the panel below it. */
+    /** A white cover leaves the name on the card's own surface beside it. */
     @Test
-    public void aTilesNameSitsUnderTheCoverNotOnIt() throws Exception {
+    public void aCardsNameStandsBesideTheCoverNotOnIt() throws Exception {
         MotionTest.Screen screen = screen();
         NvApp game = new NvApp("Snow Game", 3, false);
         writeCover(screen, "white", game, 0xFFFFFFFF);
@@ -347,7 +330,7 @@ public class TvPcTilesTest {
         ShadowLooper.idleMainLooper();
         assertTrue(((ImageView) tile.findViewById(R.id.grid_backdrop)).getDrawable() instanceof BitmapDrawable);
         layOutTile(tile, screen);
-        assertTrue(rectIn(tile, tile.findViewById(R.id.grid_text)).top >= rectIn(tile, tile.findViewById(R.id.grid_screen)).bottom);
+        assertTrue(rectIn(tile, tile.findViewById(R.id.grid_text)).left >= rectIn(tile, tile.findViewById(R.id.grid_cover_frame)).right);
     }
 
     private void textStaysClearOfTheGlyph(float fontScale) {
@@ -360,10 +343,18 @@ public class TvPcTilesTest {
         update.setText("Update 3.1 available");
         update.setVisibility(View.VISIBLE);
         layOutTile(tile, screen);
-        android.graphics.Rect glyph = rectIn(tile, (View) tile.findViewById(R.id.grid_image).getParent());
+        android.graphics.Rect glyph = rectIn(tile, tile.findViewById(R.id.grid_cover_frame));
         android.graphics.Rect name = rectIn(tile, tile.findViewById(R.id.grid_text));
-        assertTrue("at " + fontScale + " the name (" + name.top + ") stays below the glyph (" + glyph.bottom + ")",
-                name.top >= glyph.bottom);
+        android.graphics.Rect notice = rectIn(tile, update);
+        android.graphics.Rect actions = rectIn(tile, tile.findViewById(R.id.grid_actions));
+        assertTrue("at " + fontScale + " the name stays beside the glyph", name.left >= glyph.right);
+        assertTrue("at " + fontScale + " the notice stays under the name", notice.top >= name.bottom);
+        assertTrue("at " + fontScale + " the actions stay under both", actions.top >= notice.bottom && actions.top >= glyph.bottom);
+        assertTrue("and inside the card", actions.bottom <= tile.getHeight());
+        View more = tile.findViewById(R.id.grid_more);
+        int touch = screen.getResources().getDimensionPixelSize(R.dimen.touch_target);
+        assertTrue("More keeps a full target", more.getWidth() >= touch && more.getHeight() >= touch);
+        assertTrue("inside the card", rectIn(tile, more).right <= tile.getWidth());
     }
 
     @Test
@@ -377,11 +368,8 @@ public class TvPcTilesTest {
     }
 
     @Test
-    public void atTheDefaultFontTheTileKeepsItsSize() {
+    public void atTheDefaultFontTheTextStaysClearToo() {
         textStaysClearOfTheGlyph(1f);
-        MotionTest.Screen screen = controller.get();
-        assertEquals(screen.getResources().getDimensionPixelSize(R.dimen.tile_height),
-                PcGridAdapter.tileHeight(screen, R.dimen.tile_height));
     }
 
     private static AdaptiveGridView grid(MotionTest.Screen screen, int pcs) {
@@ -423,43 +411,18 @@ public class TvPcTilesTest {
                 View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY));
     }
 
-    /** A pair fills the row. A single PC is centred, with the same width as one of a pair. */
+    /** Two equal columns whatever the count: a single PC has the place and the width it keeps when the second one appears. */
     @Test
-    public void tvCardsShareTheRowUpToTheAvailableColumns() {
+    public void tvCardsStandInTwoColumnsFromTheStartEdge() {
         for (int count : new int[] {1, 2, 3, 4, 5}) {
             AdaptiveGridView grid = grid(screen(), count);
             measure(grid);
             grid.layout(0, 0, CONTENT, grid.getMeasuredHeight());
-            assertEquals(Math.min(4, count), grid.getNumColumns());
-            assertEquals(CONTENT / Math.max(2, grid.getNumColumns()), grid.getChildAt(0).getWidth());
-            assertEquals(count == 1 ? CONTENT / 4 : 0, grid.getChildAt(0).getLeft());
+            assertEquals(2, grid.getNumColumns());
+            assertEquals((CONTENT - grid.getHorizontalSpacing()) / 2, grid.getChildAt(0).getWidth());
+            assertEquals(0, grid.getChildAt(0).getLeft());
             controller.close();
             controller = null;
         }
-    }
-
-    /** nightjar#7: the handheld's monitor preview still centres the portrait crop. */
-    @Test
-    public void cropToFaceCentersPortraitArtworkVertically() {
-        assertEquals(0.50f, TileBackdrops.FACE_CROP_Y, 0.0001f);
-        int w = 100, h = 200;
-        Bitmap portrait = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        // Encode each row's original Y coordinate in the red channel so we can verify the exact vertical slice.
-        for (int y = 0; y < h; y++) {
-            int color = 0xFF000000 | (y << 16);
-            for (int x = 0; x < w; x++) {
-                portrait.setPixel(x, y, color);
-            }
-        }
-        Bitmap cropped = TileBackdrops.cropToFace(portrait);
-        int expectedH = Math.round(w / (TileBackdrops.Cut.SCREEN.width / TileBackdrops.Cut.SCREEN.height));
-        assertEquals(w, cropped.getWidth());
-        assertEquals(expectedH, cropped.getHeight());
-        int topOriginalY = (cropped.getPixel(w / 2, 0) >> 16) & 0xFF;
-        int bottomOriginalY = (cropped.getPixel(w / 2, cropped.getHeight() - 1) >> 16) & 0xFF;
-        int topMargin = topOriginalY;
-        int bottomMargin = (h - 1) - bottomOriginalY;
-        assertTrue("top (" + topMargin + ") and bottom (" + bottomMargin + ") crop margins are centered",
-                Math.abs(topMargin - bottomMargin) <= 1);
     }
 }

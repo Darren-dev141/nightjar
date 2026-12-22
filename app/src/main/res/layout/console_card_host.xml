@@ -1,40 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A host: an icon, two lines and the three dots that open its options. The dots are marked, not focused, by the D-pad (see ConsoleHomeAdapter). -->
-<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto" app:cardPreventCornerOverlap="false" android:clipToOutline="true"
-    android:layout_width="match_parent" android:layout_height="wrap_content" style="@style/LibraryCard"
-    android:layout_margin="@dimen/space_s" android:focusable="true" android:clickable="true"
-    android:foreground="@drawable/grid_focus_ring" android:descendantFocusability="blocksDescendants">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical"
-        android:orientation="horizontal">
-        <!-- The card's outline rounds this block's outer corners; RoundFrame does the same in a picture drawn without the GPU. -->
-        <com.limelight.ui.RoundFrame android:id="@+id/console_thumb_frame" android:layout_width="72dp" android:layout_height="96dp"
-            android:background="?attr/colorSurfaceContainerHigh">
-            <!-- The PC's monitor is drawn centre-inside: kept off the card's border by the inset. -->
-            <ImageView android:id="@+id/console_thumb" android:layout_width="match_parent" android:layout_height="match_parent"
-                android:padding="@dimen/space_s"
-                android:scaleType="centerCrop" android:importantForAccessibility="no" />
-            <com.limelight.ui.NoArtTile android:id="@+id/console_thumb_text" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" />
-        </com.limelight.ui.RoundFrame>
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:orientation="vertical" android:padding="@dimen/space_m">
-            <TextView android:id="@+id/console_title" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:maxLines="2" android:ellipsize="end"
-                android:textAppearance="@style/TextAppearance.Nightjar.Title" android:textColor="?attr/colorOnSurface"
-                android:importantForAccessibility="no" />
-            <TextView android:id="@+id/console_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:maxLines="2" android:ellipsize="end"
-                android:textAppearance="@style/TextAppearance.Nightjar.Supporting" android:textColor="?attr/colorOnSurfaceVariant"
-                android:importantForAccessibility="no" />
-            <TextView android:id="@+id/console_badge" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_xs"
-                android:paddingStart="@dimen/space_s" android:paddingEnd="@dimen/space_s"
-                android:paddingTop="@dimen/space_xs" android:paddingBottom="@dimen/space_xs" android:background="@drawable/bg_chip"
-                android:textAppearance="@style/TextAppearance.Nightjar.Caption" android:textColor="?attr/colorOnSurface"
-                android:visibility="gone" android:importantForAccessibility="no" />
-        </LinearLayout>
-        <ImageButton android:id="@+id/console_more" style="@style/ToolbarIcon" android:focusable="false"
-            android:importantForAccessibility="yes" android:src="@drawable/ic_library_more"
-            android:contentDescription="@string/library_options" />
+<!-- A PC on Home while there is no game to show: what it is, its name and state, and the dots that open its options. The dots are marked,
+     not focused, by the D-pad (see ShelfAdapter). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"
+    android:layout_marginStart="@dimen/cover_inset" android:layout_marginEnd="@dimen/cover_inset"
+    android:paddingStart="16dp" android:paddingEnd="4dp" android:paddingTop="16dp" android:paddingBottom="16dp"
+    android:background="@drawable/surface_touch" android:focusable="true" android:clickable="true"
+    android:defaultFocusHighlightEnabled="false" android:descendantFocusability="blocksDescendants">
+    <ImageView android:id="@+id/console_thumb" android:layout_width="56dp" android:layout_height="56dp" android:padding="15dp"
+        android:background="@drawable/control" android:src="@drawable/ic_glass_pcs" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:layout_marginStart="16dp" android:orientation="vertical">
+        <TextView android:id="@+id/console_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:maxLines="1" android:ellipsize="end" android:importantForAccessibility="no"
+            android:textAppearance="@style/TextAppearance.Nightjar.Title" android:textColor="?attr/colorOnSurface" />
+        <TextView android:id="@+id/console_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="1dp" android:maxLines="2" android:ellipsize="end" android:importantForAccessibility="no"
+            android:textAppearance="@style/TextAppearance.Nightjar.Body" android:textColor="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
-</com.google.android.material.card.MaterialCardView>
+    <ImageButton android:id="@+id/console_more" style="@style/ToolbarIcon" android:focusable="false"
+        android:importantForAccessibility="yes" android:src="@drawable/ic_library_more"
+        android:contentDescription="@string/library_options" />
+</LinearLayout>

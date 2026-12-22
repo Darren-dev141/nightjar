@@ -5,7 +5,7 @@
 
 use crate::platform_hooks::MenuNavButton;
 use crate::ui::control_center_cards as cards;
-use egui::{RichText, Ui, vec2};
+use egui::{Response, RichText, Ui, vec2};
 use nightjar_policy::control_center::{Dock, Gates, Module};
 use nightjar_policy::http::HostPlatform;
 use nightjar_policy::shortcuts::{self as format, Shortcut, Shortcuts};
@@ -16,7 +16,7 @@ use crate::menu_style;
 use crate::session_page::HostExit;
 use crate::strings::{en, tr};
 use crate::theme::{ERROR, ON_SURFACE, regular, semibold, space, text};
-use crate::ui::Tone;
+use crate::ui::{Face, Size, Tone, button_in};
 
 fn pad_style_id() -> egui::Id {
     egui::Id::unique("stream-menu-pad-style")
@@ -321,7 +321,8 @@ pub fn label(id: &str) -> &'static str {
 pub fn icon(id: &str) -> Icon {
     match id {
         "keyboard" | "pc_keyboard" => Icon::Keyboard,
-        "touch_mode" | "controller_mouse" => Icon::Mouse,
+        "touch_mode" => Icon::Touch,
+        "controller_mouse" => Icon::Mouse,
         "zoom_reset" | "flip_screen" | "video_output" => Icon::Screen,
         "magnifier" => Icon::Magnifier,
         "onscreen_controls" | "controls_layout" => Icon::Controller,
@@ -394,38 +395,6 @@ fn chosen(cell: &Cell) -> Chosen {
     }
 }
 
-/// Shortcut tiles in a row on [`shortcuts_page`].
-const SHORTCUT_COLUMNS: usize = 4;
-
-fn tile_width(ui: &Ui) -> f32 {
-    let columns = SHORTCUT_COLUMNS as f32;
-    ((ui.available_width() - menu_style::TILE_GAP * (columns - 1.0)) / columns).floor()
-}
-
-/// Lays `count` shortcut tiles out four to a row; `draw` draws the one at an index and says if it was chosen.
-fn tiles(
-    ui: &mut Ui,
-    count: usize,
-    mut draw: impl FnMut(&mut Ui, usize, f32) -> bool,
-) -> Option<usize> {
-    let width = tile_width(ui);
-    let mut picked = None;
-    for row in 0..count.div_ceil(SHORTCUT_COLUMNS) {
-        if row > 0 {
-            ui.add_space(menu_style::TILE_GAP - ui.spacing().item_spacing.y);
-        }
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = menu_style::TILE_GAP;
-            for index in row * SHORTCUT_COLUMNS..count.min((row + 1) * SHORTCUT_COLUMNS) {
-                if draw(ui, index, width) {
-                    picked = Some(index);
-                }
-            }
-        });
-    }
-    picked
-}
-
 /// The Control Center for what is offered: tiles sorted into modules by
 /// `nightjar_policy::control_center` (the dock Android draws too), with the extras `gates` allow.
 pub fn dock(a: &Available, saved: usize, buttons: &model::Buttons, gates: &Gates) -> Dock {
@@ -446,20 +415,60 @@ pub fn dock_button_leave(dock: &Dock, key: Hotkey) -> Option<Leave> {
     leave(dock.buttons.get(&key)?)
 }
 
-/// The tile the Control Center draws as its slider card: wide, the bitrate's track inside. The app
-/// draws it (it owns the stream), so [`tab_cards`] leaves it out of the rows of two.
+/// The tile the Control Center draws as its slider: the bitrate's track across the page. The app
+/// draws it (it owns the stream), so [`tab_cards`] leaves it out.
 pub const SLIDER: &str = "bitrate";
+
+/// What opens a page one level down: a row under the tiles, not a tile that acts at once.
+const LEADS: [&str; 4] = ["shortcuts", "party_mix", "server_commands", "native_page"];
+
+/// A tile the app adds to a module's own, for what only it can do (a screenshot, the PC's curtain).
+/// Choosing it gives [`Chosen::Tile`] with its `id`.
+#[derive(Clone, Copy, Debug)]
+pub struct AppTile<'a> {
+    pub id: &'static str,
+    pub icon: Icon,
+    pub label: &'a str,
+    pub state: Option<&'a str>,
+    /// Some for a switch, and how it stands.
+    pub on: Option<bool>,
+    pub enabled: bool,
+}
+
+/// The tile of a row in the dock that does something at once, for the app to draw among the module's
+/// tiles; None for a row that opens more or sets something, which stays a row.
+pub fn row_tile(id: &str) -> Option<AppTile<'static>> {
+    let (id, icon, label) = match id {
+        "image_clipboard_send" => ("image_clipboard_send", Icon::Image, tr("Send image to PC")),
+        "image_clipboard_receive" => (
+            "image_clipboard_receive",
+            Icon::Image,
+            tr("Copy PC image here"),
+        ),
+        "reconnect" => ("reconnect", Icon::Reconnect, tr("Reconnect")),
+        "end_host_session" => ("end_host_session", Icon::Power, tr(HostExit::End.label())),
+        _ => return None,
+    };
+    Some(AppTile {
+        id,
+        icon,
+        label,
+        state: None,
+        on: None,
+        enabled: true,
+    })
+}
 
 /// A card's own id, so the focus finds it again the next time the Control Center opens.
 pub fn card_id(id: &str) -> egui::Id {
     egui::Id::unique(("control-center-card", id))
 }
 
-/// The cards for all policy modules grouped into `tab`, laid out two to a row.
+/// The chosen module's tiles two to a row, then the rows that lead one level down.
 pub fn tab_cards(
     ui: &mut Ui,
     dock: &Dock,
-    tab: crate::ui::control_center::DrawerTab,
+    module: Module,
     saved: &Shortcuts,
     hotkey: Option<Hotkey>,
     focus_first: bool,
@@ -467,43 +476,26 @@ pub fn tab_cards(
     tab_cards_for_platform(
         ui,
         dock,
-        tab,
+        module,
         saved,
         hotkey,
         focus_first,
         HostPlatform::Windows,
+        &[],
     )
 }
 
-/// Platform-aware [`tab_cards`]: formats shortcut card hints using the host OS's modifier names.
+/// [`tab_cards`] with shortcuts named after the PC's own keys, and the app's tiles after the module's.
+#[allow(clippy::too_many_arguments)]
 pub fn tab_cards_for_platform(
     ui: &mut Ui,
     dock: &Dock,
-    tab: crate::ui::control_center::DrawerTab,
+    module: Module,
     saved: &Shortcuts,
     hotkey: Option<Hotkey>,
     focus_first: bool,
     platform: HostPlatform,
-) -> Option<Chosen> {
-    cards_for_modules(
-        ui,
-        dock,
-        tab.modules(),
-        saved,
-        hotkey,
-        focus_first,
-        platform,
-    )
-}
-
-fn cards_for_modules(
-    ui: &mut Ui,
-    dock: &Dock,
-    modules: &[Module],
-    saved: &Shortcuts,
-    hotkey: Option<Hotkey>,
-    focus_first: bool,
-    platform: HostPlatform,
+    app: &[AppTile<'_>],
 ) -> Option<Chosen> {
     let pressed = hotkey
         .and_then(|key| dock.hotkey(key))
@@ -512,75 +504,121 @@ fn cards_for_modules(
                 .and_then(|page| page.cards.get(index))
                 .map(chosen)
         });
-    let shown: Vec<&Cell> = modules
-        .iter()
-        .filter_map(|m| dock.page(*m))
+    let (leads, tiles): (Vec<&Cell>, Vec<&Cell>) = dock
+        .page(module)
+        .into_iter()
         .flat_map(|page| page.cards.iter())
         .filter(|cell| !matches!(cell, Cell::Tile { id, .. } if *id == SLIDER))
-        .collect();
-    if shown.is_empty() {
-        return pressed;
-    }
+        .partition(|cell| matches!(cell, Cell::Tile { id, .. } if LEADS.contains(id)));
     let mut picked = None;
-    cards::grid(ui, shown.len(), |ui, index, width| {
-        let cell = shown[index];
-        let response = match cell {
-            Cell::Tile { id, on, hotkey } => {
-                let (label, state) = card_text(id, *on);
-                cards::card(
-                    ui,
-                    card_id(id),
-                    width,
-                    &cards::Card {
-                        icon: if *id == "record" && *on == Some(true) {
-                            Icon::Stop
-                        } else {
-                            icon(id)
-                        },
-                        label,
-                        state,
-                        on: *on,
-                        cap: hotkey.and_then(|key| hotkey_cap(ui.ctx(), key)),
-                    },
-                )
-            }
-            Cell::Shortcut(n) => {
-                let shortcut = &saved.data[*n];
-                let keys = keys_under_for_platform(&shortcut.name, &shortcut.keys, platform);
-                let card = cards::Card {
-                    icon: Icon::Keyboard,
-                    label: &shortcut.name,
-                    state: keys.as_deref(),
-                    on: None,
-                    cap: None,
-                };
-                cards::card(
-                    ui,
-                    egui::Id::unique(("control-center-shortcut", *n)),
-                    width,
-                    &card,
-                )
-            }
-            Cell::Add => {
-                let card = cards::Card {
-                    icon: Icon::Plus,
-                    label: tr("Add shortcut"),
-                    state: None,
-                    on: None,
-                    cap: None,
-                };
-                cards::card(ui, egui::Id::unique("control-center-add"), width, &card)
-            }
-        };
+    let mut take = |index: usize, response: Response, choice: Chosen| {
         if focus_first && index == 0 {
             response.request_focus();
-            ui.ctx().request_repaint();
+            response.ctx.request_repaint();
         }
         if response.clicked() {
-            picked = Some(chosen(cell));
+            picked = Some(choice);
+        }
+    };
+    let count = tiles.len() + app.len();
+    cards::grid(ui, count, |ui, index, width| {
+        if let Some(cell) = tiles.get(index) {
+            let response = tile(ui, cell, saved, width, platform);
+            take(index, response, chosen(cell));
+        } else if let Some(own) = app.get(index - tiles.len()) {
+            let card = cards::Card {
+                icon: Some(own.icon),
+                label: own.label,
+                state: own.state,
+                on: own.on,
+                cap: None,
+            };
+            let response = ui
+                .add_enabled_ui(own.enabled, |ui| {
+                    cards::card(ui, card_id(own.id), width, &card)
+                })
+                .inner;
+            take(index, response, Chosen::Tile(own.id));
         }
     });
+    for (row, cell) in leads.into_iter().enumerate() {
+        let Cell::Tile { id, hotkey, .. } = cell else {
+            continue;
+        };
+        let cap = hotkey.and_then(|key| hotkey_cap(ui.ctx(), key));
+        let response = menu_style::lead(ui, card_id(id), label(id), cap, None);
+        take(count + row, response, chosen(cell));
+    }
     pressed.or(picked)
+}
+
+/// One of the module's own tiles.
+fn tile(
+    ui: &mut Ui,
+    cell: &Cell,
+    saved: &Shortcuts,
+    width: f32,
+    platform: HostPlatform,
+) -> Response {
+    match cell {
+        Cell::Tile { id, on, hotkey } => {
+            let (label, state) = card_text(id, *on);
+            let glyph = if *id == "record" && *on == Some(true) {
+                Icon::Stop
+            } else {
+                icon(id)
+            };
+            let card = cards::Card {
+                icon: Some(glyph),
+                label,
+                state,
+                on: *on,
+                cap: hotkey.and_then(|key| hotkey_cap(ui.ctx(), key)),
+            };
+            cards::card(ui, card_id(id), width, &card)
+        }
+        Cell::Shortcut(n) => {
+            let shortcut = &saved.data[*n];
+            let keys = keys_under_for_platform(&shortcut.name, &shortcut.keys, platform);
+            let id = egui::Id::unique(("control-center-shortcut", *n));
+            shortcut_tile(ui, id, width, &shortcut.name, keys.as_deref())
+        }
+        Cell::Add => add_tile(ui, egui::Id::unique("control-center-add"), width),
+    }
+}
+
+/// A chord to send: its name and its keys, no icon, so both keep their room.
+fn shortcut_tile(
+    ui: &mut Ui,
+    id: egui::Id,
+    width: f32,
+    name: &str,
+    keys: Option<&str>,
+) -> Response {
+    let card = cards::Card {
+        icon: None,
+        label: name,
+        state: keys,
+        on: None,
+        cap: None,
+    };
+    let response = cards::card(ui, id, width, &card);
+    if let Some(keys) = keys {
+        let (enabled, said) = (ui.is_enabled(), format!("{name}, {keys}"));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &said));
+    }
+    response
+}
+
+fn add_tile(ui: &mut Ui, id: egui::Id, width: f32) -> Response {
+    let card = cards::Card {
+        icon: Some(Icon::Plus),
+        label: tr("Add shortcut"),
+        state: None,
+        on: None,
+        cap: None,
+    };
+    cards::card(ui, id, width, &card)
 }
 
 /// A card's label and the state under it. Recording says what pressing it does, lit while it runs.
@@ -596,8 +634,8 @@ pub fn card_text(id: &str, on: Option<bool>) -> (&'static str, Option<&'static s
 }
 
 /// The Control Center's footer, under every page: Return to stream, the main action (`back` is the
-/// key or button that also returns), then the ways out side by side, Disconnect and Quit game,
-/// the one red control.
+/// key or button that also returns), then the ways out side by side: Disconnect, quiet, and Quit
+/// game in danger's tone.
 pub fn dock_footer(ui: &mut Ui, dock: &Dock, back: Option<&str>) -> Option<Leave> {
     dock_footer_with_policy(ui, dock, back, false)
 }
@@ -633,7 +671,7 @@ pub fn dock_footer_with_policy(
             .find(|(_, id)| leave(id) == Some(way))
             .and_then(|(key, _)| hotkey_cap(&ctx, *key))
     };
-    ui.add_space(menu_style::TILE_GAP - ui.spacing().item_spacing.y);
+    menu_style::clear_ring(ui);
     let count = exits.len() as f32;
     let width = ((ui.available_width() - menu_style::TILE_GAP * (count - 1.0)) / count).floor();
     ui.horizontal(|ui| {
@@ -650,31 +688,32 @@ pub fn dock_footer_with_policy(
                         .map(crate::shortcuts::Chord::text)
                     });
                     if disconnect_quits {
-                        menu_style::quiet_danger_exit_button(
+                        menu_style::exit_button(
                             ui,
                             width,
-                            Icon::Power,
+                            Some(Icon::Power),
                             tr("Leave and quit"),
                             keys.as_deref(),
+                            Tone::Danger,
                         )
                     } else {
                         menu_style::exit_button(
                             ui,
                             width,
-                            Icon::Leave,
+                            Some(Icon::Leave),
                             tr("Disconnect"),
                             keys.as_deref(),
                             Tone::Quiet,
                         )
                     }
                 }
-                // Quiet with red words: the question that follows keeps the solid red.
-                Leave::Exit(exit) => menu_style::quiet_danger_exit_button(
+                Leave::Exit(exit) => menu_style::exit_button(
                     ui,
                     width,
-                    Icon::Power,
+                    Some(Icon::Power),
                     tr(exit.label()),
                     cap(way),
+                    Tone::Danger,
                 ),
                 Leave::Close => continue,
             };
@@ -721,14 +760,12 @@ pub fn confirm_update_host(ui: &mut Ui, version: &str, focus_first: bool) -> Opt
 }
 
 fn ask(ui: &mut Ui, question: &str, action: &str, focus_first: bool) -> Option<bool> {
-    menu_style::text_block(ui, question);
-    ui.add_space(space::M);
+    menu_style::question(ui, question);
     let mut answer = None;
     let width = ((ui.available_width() - menu_style::TILE_GAP) / 2.0).floor();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = menu_style::TILE_GAP;
-        let cancel =
-            menu_style::exit_button(ui, width, Icon::Back, tr("Cancel"), None, Tone::Quiet);
+        let cancel = menu_style::exit_button(ui, width, None, tr("Cancel"), None, Tone::Quiet);
         // Cancel takes the focus, so A pressed twice never ends the game.
         if focus_first {
             cancel.request_focus();
@@ -736,7 +773,7 @@ fn ask(ui: &mut Ui, question: &str, action: &str, focus_first: bool) -> Option<b
         if cancel.clicked() {
             answer = Some(false);
         }
-        if menu_style::exit_button(ui, width, Icon::Power, action, None, Tone::Danger).clicked() {
+        if menu_style::exit_button(ui, width, None, action, None, Tone::Danger).clicked() {
             answer = Some(true);
         }
     });
@@ -780,36 +817,26 @@ pub fn shortcuts_page_for_platform(
     let built = format::built_ins_for_platform(&saved.data, platform);
     let add = saved.data.len() < format::MAX_SHORTCUTS;
     let count = built.len() + saved.data.len() + usize::from(add);
-    let picked = tiles(ui, count, |ui, index, width| {
+    let mut picked = None;
+    cards::grid(ui, count, |ui, index, width| {
+        let id = egui::Id::unique(("stream-shortcut", index));
         let response = if let Some(s) = saved.data.get(index) {
-            menu_style::tile(
-                ui,
-                width,
-                Icon::Keyboard,
-                &s.name,
-                keys_under_for_platform(&s.name, &s.keys, platform).as_deref(),
-                None,
-                None,
-            )
+            let keys = keys_under_for_platform(&s.name, &s.keys, platform);
+            shortcut_tile(ui, id, width, &s.name, keys.as_deref())
         } else if let Some(b) = built.get(index - saved.data.len()) {
             let keys: Vec<String> = b.keys.iter().map(|k| k.to_string()).collect();
-            menu_style::tile(
-                ui,
-                width,
-                Icon::Keyboard,
-                built_in_label(b.id),
-                Some(&format::chord_label_for_platform(&keys, platform)),
-                None,
-                None,
-            )
+            let keys = format::chord_label_for_platform(&keys, platform);
+            shortcut_tile(ui, id, width, built_in_label(b.id), Some(&keys))
         } else {
-            menu_style::tile(ui, width, Icon::Plus, tr("Add shortcut"), None, None, None)
+            add_tile(ui, id, width)
         };
         if focus_first && index == 0 {
             response.request_focus();
             ui.ctx().request_repaint();
         }
-        response.clicked()
+        if response.clicked() {
+            picked = Some(index);
+        }
     });
     let mut choice = picked.map(|index| {
         if let Some(s) = saved.data.get(index) {
@@ -827,9 +854,8 @@ pub fn shortcuts_page_for_platform(
     if !saved.data.is_empty() {
         menu_style::caption(ui, tr("Edit shortcuts"));
         for (index, shortcut) in saved.data.iter().enumerate() {
-            if menu_style::action_keys(
+            if menu_style::opens(
                 ui,
-                Icon::Sliders,
                 &shortcut.name,
                 Some(&format::chord_label_for_platform(&shortcut.keys, platform)),
             )
@@ -914,6 +940,8 @@ pub enum Edited {
 const PICKER_COLUMNS: usize = 8;
 /// The space between key caps.
 const PICKER_GAP: f32 = 4.0;
+/// The air beside the widest key's name, both sides together.
+const CAP_AIR: f32 = 12.0;
 
 /// How many key caps fit in a row of `available` points, each `widest` wide plus its padding: at
 /// most [`PICKER_COLUMNS`], fewer where the menu is narrow for its text (a TV's larger interface),
@@ -955,6 +983,8 @@ pub fn editor_for_platform(
         egui::TextEdit::singleline(&mut draft.name)
             .hint_text(hint)
             .desired_width(f32::INFINITY)
+            .min_size(vec2(0.0, Size::CONTROL.height))
+            .margin(egui::Margin::symmetric(14, 12))
             .char_limit(format::MAX_NAME),
     );
     crate::ui::name_for_readers(ui, &name, tr("Shortcut name"), "");
@@ -984,7 +1014,7 @@ pub fn editor_for_platform(
             ui.painter()
                 .layout_no_wrap(
                     format::key_label_for_platform(key, platform),
-                    regular(text::LABEL),
+                    semibold(text::LABEL),
                     *ON_SURFACE,
                 )
                 .size()
@@ -992,20 +1022,26 @@ pub fn editor_for_platform(
         })
         .fold(0.0, f32::max);
     let available = ui.available_width();
-    let columns = picker_columns(available, widest, 2.0 * ui.spacing().button_padding.x);
+    let columns = picker_columns(available, widest, CAP_AIR);
     let width = ((available - PICKER_GAP * (columns as f32 - 1.0)) / columns as f32).floor();
     for row in caps.chunks(columns) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = PICKER_GAP;
             for key in row {
                 let picked = draft.keys.iter().any(|k| k == key);
-                let cap = egui::Button::new(
-                    RichText::new(format::key_label_for_platform(key, platform))
-                        .font(regular(text::LABEL)),
-                )
-                .selected(picked)
-                .min_size(vec2(width, 32.0));
-                let response = ui.add(cap);
+                let name = format::key_label_for_platform(key, platform);
+                let tone = if picked { Tone::Selected } else { Tone::Quiet };
+                let look = Size {
+                    height: Size::COMPACT.height,
+                    pad: 0.0,
+                    font: text::LABEL,
+                };
+                let (id, rect) = ui.allocate_space(vec2(width, look.height));
+                let face = Face::new(None, &name, tone, look);
+                let response = button_in(ui, rect, id, face, true);
+                response.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::Button, true, picked, &name)
+                });
                 if focus_first && *key == caps[0] {
                     response.request_focus();
                 }
@@ -1034,7 +1070,7 @@ pub fn editor_for_platform(
     ui.horizontal_wrapped(|ui| {
         if ui
             .add_enabled_ui(!draft.keys.is_empty(), |ui| {
-                menu_style::button(ui, tr("Save"))
+                menu_style::small_button(ui, tr("Save"), Tone::Primary)
             })
             .inner
             .clicked()
@@ -1046,7 +1082,7 @@ pub fn editor_for_platform(
             edited = Edited::Cancel;
         }
         if let Some(id) = draft.id.clone()
-            && menu_style::button(ui, tr("Delete")).clicked()
+            && menu_style::small_button(ui, tr("Delete"), Tone::Danger).clicked()
         {
             match saved.remove(&id) {
                 Ok(()) => edited = Edited::Changed,

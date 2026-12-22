@@ -246,7 +246,7 @@ public class TvSettingsFocusTest {
         StreamSettings screen = open();
         ListView list = sections(screen);
         assertEquals("essentials", keyAt(list, list.getCheckedItemPosition()));
-        openSearchFromTheCapsule(screen);
+        openSearch(screen);
         androidx.appcompat.widget.SearchView field = screen.findViewById(R.id.settings_search);
         assertEquals(View.VISIBLE, field.getVisibility());
         field.setQuery("controller", true);
@@ -263,18 +263,17 @@ public class TvSettingsFocusTest {
         assertTrue("Left lands on the rail", list.hasFocus());
     }
 
-    /** Search is reached by keys from the top row: Up from the rail to the tabs, then Right along them to the search. */
-    private static void openSearchFromTheCapsule(StreamSettings screen) {
-        View search = screen.findViewById(R.id.settings_search_button);
+    /** Search stands over the sections: Up from the first row reaches its field, and Select opens it. */
+    private static void openSearch(StreamSettings screen) {
+        View search = screen.findViewById(R.id.settings_search);
         StringBuilder walk = new StringBuilder();
         for (int i = 0; i < sections(screen).getCount() + 5 && !search.hasFocus(); i++) {
-            ViewGroup tabs = screen.findViewById(R.id.shell_bar);
-            press(screen, tabs.hasFocus() ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_UP);
+            press(screen, KeyEvent.KEYCODE_DPAD_UP);
             View focus = screen.getWindow().getDecorView().findFocus();
             walk.append(focus == null ? "none" : focus.getId() == View.NO_ID ? focus.getClass().getSimpleName()
                     : screen.getResources().getResourceEntryName(focus.getId())).append(' ');
         }
-        assertTrue("the keys reach the capsule's search: " + walk, search.hasFocus());
+        assertTrue("the keys reach the search: " + walk, search.hasFocus());
         press(screen, KeyEvent.KEYCODE_DPAD_CENTER);
     }
 
@@ -413,56 +412,48 @@ public class TvSettingsFocusTest {
         assertEquals(key, keyAt(list, list.getSelectedItemPosition()));
     }
 
-    /**
-     * nightjar#7 (Shield TV): with nothing typed the field stayed open under the bar when the D-pad went back to the rail,
-     * so the screen showed search twice. An empty field closes as focus leaves it.
-     */
+    /** The one field stands over the sections for good: with nothing typed, Down goes back to the rail and no result stays. */
     @Test
-    public void anEmptySearchFieldClosesWhenFocusLeavesIt() {
+    public void anEmptySearchFieldGivesTheFocusBackToTheRail() {
         StreamSettings screen = open();
-        openSearchFromTheCapsule(screen);
+        openSearch(screen);
         androidx.appcompat.widget.SearchView field = screen.findViewById(R.id.settings_search);
-        assertEquals("Select on the capsule's search opens the field", View.VISIBLE, field.getVisibility());
+        assertEquals(View.VISIBLE, field.getVisibility());
         assertTrue(field.hasFocus());
         press(screen, KeyEvent.KEYCODE_DPAD_DOWN);
         assertFalse("focus left the field", field.hasFocus());
-        assertEquals("the empty field closed", View.GONE, field.getVisibility());
+        assertEquals("the section shown stays", "essentials", shownSection(screen));
         assertTrue("focus is on the rail", sections(screen).hasFocus());
     }
 
     /**
-     * nightjar#7: picking a section ends the search and closes its field, and the capsule's search brings it back as
-     * it was left, its query and its results. A field with a query stays open while focus is elsewhere: that is the
-     * search still on screen.
+     * nightjar#7: picking a section ends the search and empties its field. A field with a query keeps it while focus is
+     * elsewhere: that is the search still on screen.
      */
     @Test
-    public void theCapsuleSearchBringsBackTheQueryAndResultsASectionLeft() {
+    public void aSectionEndsTheSearchAndAQueryStaysUntilThen() {
         StreamSettings screen = open();
-        openSearchFromTheCapsule(screen);
+        openSearch(screen);
         androidx.appcompat.widget.SearchView field = screen.findViewById(R.id.settings_search);
         field.setQuery("controller", false);
         settle(screen);
         sections(screen).requestFocus();
         settle(screen);
-        assertEquals("a field with a query stays while the search shows", View.VISIBLE, field.getVisibility());
-        goToRow(screen, "video");
-        press(screen, KeyEvent.KEYCODE_DPAD_CENTER);
-        assertEquals("a section ends the search and closes the field", View.GONE, field.getVisibility());
-        ListView list = sections(screen);
-        assertEquals("video", keyAt(list, list.getCheckedItemPosition()));
-        press(screen, KeyEvent.KEYCODE_DPAD_LEFT);
-        openSearchFromTheCapsule(screen);
-        assertEquals(View.VISIBLE, field.getVisibility());
-        assertEquals("the query is back", "controller", field.getQuery().toString());
-        assertEquals("and its results", "controller", org.robolectric.util.ReflectionHelpers.getField(screen, "searchQuery"));
-        list = sections(screen);
-        assertEquals("no row stands for the results", ListView.INVALID_POSITION, list.getCheckedItemPosition());
+        assertEquals("the query stays while the results show", "controller", field.getQuery().toString());
         TextView context = screen.findViewById(R.id.settings_context);
         String none = screen.getResources().getQuantityString(R.plurals.settings_search_count, 0, 0);
         assertFalse("results are listed: " + context.getText(), none.contentEquals(context.getText()));
+        goToRow(screen, "video");
+        press(screen, KeyEvent.KEYCODE_DPAD_CENTER);
+        assertEquals("a section ends the search", "", field.getQuery().toString());
+        ListView list = sections(screen);
+        assertEquals("video", keyAt(list, list.getCheckedItemPosition()));
+        assertEquals(View.GONE, context.getVisibility());
     }
 
     private static android.graphics.Bitmap render(Drawable drawable, StreamSettings screen, int[] from, int[] to) {
+        if (drawable == null) return android.graphics.Bitmap.createBitmap(Math.round(400 * screen.getResources().getDisplayMetrics().density),
+                Math.round(56 * screen.getResources().getDisplayMetrics().density), android.graphics.Bitmap.Config.ARGB_8888);
         Drawable copy = drawable.getConstantState().newDrawable(screen.getResources(), screen.getTheme()).mutate();
         float density = screen.getResources().getDisplayMetrics().density;
         int w = Math.round(400 * density), h = Math.round(56 * density);
@@ -471,9 +462,29 @@ public class TvSettingsFocusTest {
         copy.jumpToCurrentState();
         // No jump here: a fade would still draw the state left.
         if (to != null) copy.setState(to);
-        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
-        copy.draw(new android.graphics.Canvas(bitmap));
+        return drawWithRoom(copy, w, h, room(screen));
+    }
+
+    /** The focus ring stands around what it is for, outside its bounds, so everything is drawn with this much room around it. */
+    private static int room(android.content.Context context) {
+        return Math.round(12 * context.getResources().getDisplayMetrics().density);
+    }
+
+    private static android.graphics.Bitmap drawWithRoom(Drawable drawable, int w, int h, int room) {
+        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(w + 2 * room, h + 2 * room, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+        canvas.translate(room, room);
+        drawable.draw(canvas);
         return bitmap;
+    }
+
+    /** The outermost colour over the middle of the row, in the room above it; 0 for none. */
+    private static int ringOver(android.graphics.Bitmap bitmap, int room) {
+        for (int y = 0; y < room; y++) {
+            int pixel = bitmap.getPixel(bitmap.getWidth() / 2, y);
+            if (android.graphics.Color.alpha(pixel) == 0xFF) return pixel;
+        }
+        return 0;
     }
 
     private static final int[] FOCUSED = {android.R.attr.state_enabled, android.R.attr.state_focused};
@@ -482,15 +493,15 @@ public class TvSettingsFocusTest {
     /**
      * nightjar#7 (Shield TV): the ring was on one rail row and a grey fill on another (the shown section), and the right
      * pane's focused row was grey and ringed, so grey meant focus there and the shown section here. Focus is now one
-     * look in both panes, fill and amber ring; the shown section has no fill, only the amber bar, icon and title.
+     * look in both panes, the ring around the row and no fill; the shown section is filled and has no ring.
      */
     @Test
-    public void focusIsFillAndRingInBothPanesAndTheShownSectionIsNotFilled() {
+    public void focusIsTheRingAloneInBothPanesAndTheShownSectionIsFilled() {
         StreamSettings screen = open();
         // Presets opens a dialog and leaves the current pane in place.
         goToRow(screen, "stream_presets");
         ListView list = sections(screen);
-        float density = screen.getResources().getDisplayMetrics().density;
+        int room = room(screen);
         int ring = com.google.android.material.color.MaterialColors.getColor(screen, R.attr.glassRing, 0);
         int ink = com.google.android.material.color.MaterialColors.getColor(screen, R.attr.glassOnSelected, 0);
         ListView pane = (ListView) screen.getFragmentManager().findFragmentById(R.id.stream_settings).getView()
@@ -498,9 +509,10 @@ public class TvSettingsFocusTest {
         android.graphics.Bitmap rail = render(list.getSelector(), screen, FOCUSED, null);
         android.graphics.Bitmap row = render(pane.getSelector(), screen, FOCUSED, null);
         int w = rail.getWidth(), h = rail.getHeight();
-        assertEquals("the rail's ring is the page's", ring, rail.getPixel(w / 2, 1));
-        assertTrue("the rail's focused row is filled", android.graphics.Color.alpha(rail.getPixel(w / 2, h / 2)) > 0);
-        assertEquals("with the right pane's fill", row.getPixel(w / 2, h / 2), rail.getPixel(w / 2, h / 2));
+        assertEquals("the rail's ring is the theme's", ring, ringOver(rail, room));
+        assertEquals("and the right pane's too", ring, ringOver(row, room));
+        assertEquals("focus fills nothing on the rail", 0, android.graphics.Color.alpha(rail.getPixel(w / 2, h / 2)));
+        assertEquals("nor in the right pane", 0, android.graphics.Color.alpha(row.getPixel(w / 2, h / 2)));
 
         // Focus in the right pane: the rail shows only the mark of the section it opened.
         goToRow(screen, "input");
@@ -511,8 +523,19 @@ public class TvSettingsFocusTest {
         View shown = list.getChildAt(input - list.getFirstVisiblePosition());
         View other = list.getChildAt(StreamSettings.RootFragment.positionOf(list, "audio") - list.getFirstVisiblePosition());
         assertTrue(shown.isActivated());
-        android.graphics.Bitmap pill = render(shown.getBackground(), screen, shown.getDrawableState(), null);
-        assertEquals("no fill on the shown section", 0, android.graphics.Color.alpha(pill.getPixel(pill.getWidth() / 2, pill.getHeight() / 2)));
+        // One view slides behind the rows and is the fill of the section shown: it stands on that row, which draws none of its own.
+        assertNull(shown.getBackground());
+        View bar = screen.findViewById(R.id.settings_rail_bar);
+        assertEquals(View.VISIBLE, bar.getVisibility());
+        int[] barAt = new int[2], rowAt = new int[2];
+        bar.getLocationInWindow(barAt);
+        shown.getLocationInWindow(rowAt);
+        assertEquals("the fill stands on the shown section", rowAt[1] + shown.getHeight() / 2f, barAt[1] + bar.getHeight() / 2f, 1f);
+        android.graphics.Bitmap pill = render(bar.getBackground(), screen, bar.getDrawableState(), null);
+        assertTrue("the shown section is filled", android.graphics.Color.alpha(pill.getPixel(pill.getWidth() / 2, pill.getHeight() / 2)) > 0);
+        assertEquals("and has no ring", 0, ringOver(pill, room));
+        android.graphics.Bitmap rest = render(other.getBackground(), screen, other.getDrawableState(), null);
+        assertEquals("another section is not", 0, android.graphics.Color.alpha(rest.getPixel(rest.getWidth() / 2, rest.getHeight() / 2)));
         assertEquals("its title takes the selected fill's ink", ink, ((TextView) shown.findViewById(android.R.id.title)).getCurrentTextColor());
         android.widget.ImageView icon = shown.findViewById(android.R.id.icon);
         assertEquals("and its icon", ink, androidx.core.widget.ImageViewCompat.getImageTintList(icon)
@@ -586,11 +609,11 @@ public class TvSettingsFocusTest {
     }
 
     /**
-     * TV run on a TCL C6K: the preset list marked its D-pad row with a grey block. The row takes the amber outline the
+     * TV run on a TCL C6K: the preset list marked its D-pad row with a grey block. The row takes the ring the
      * Settings lists use, and nothing fills it.
      */
     @Test
-    public void thePresetListMarksItsRowWithTheRingOverAQuietTint() {
+    public void thePresetListMarksItsRowWithTheRingAlone() {
         StreamSettings screen = open();
         ListView list = sections(screen);
         int presets = StreamSettings.RootFragment.positionOf(list, "stream_presets");
@@ -606,11 +629,11 @@ public class TvSettingsFocusTest {
         selector.setBounds(0, 0, w, h);
         selector.setState(new int[] {android.R.attr.state_enabled, android.R.attr.state_focused});
         selector.jumpToCurrentState();
-        android.graphics.Bitmap row = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
-        selector.draw(new android.graphics.Canvas(row));
+        int room = room(screen);
+        android.graphics.Bitmap row = drawWithRoom(selector, w, h, room);
         int ring = com.google.android.material.color.MaterialColors.getColor(chooser.getContext(), R.attr.glassRing, 0);
-        assertEquals("the outline is the glass ring", ring | 0xFF000000, row.getPixel(w / 2, Math.round(density)) | 0xFF000000);
-        assertTrue("no grey block inside it, a quiet tint", android.graphics.Color.alpha(row.getPixel(w / 2, h / 2)) < 0x40);
+        assertEquals("the outline is the glass ring", ring | 0xFF000000, ringOver(row, room));
+        assertEquals("no grey block inside it", 0, android.graphics.Color.alpha(row.getPixel(row.getWidth() / 2, row.getHeight() / 2)));
         chooser.dismiss();
     }
 

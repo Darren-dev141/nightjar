@@ -18,7 +18,6 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.text.format.DateUtils;
 import android.text.format.Formatter;
-import android.view.Gravity;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -45,6 +44,8 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.ui.ActionSheet;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.ui.NightjarActivity;
+import com.limelight.preferences.RowPage;
+import com.limelight.ui.RowGroup;
 import com.limelight.ui.SubPageFocus;
 import com.limelight.ui.TopAppBar;
 import com.limelight.utils.UiHelper;
@@ -89,7 +90,7 @@ public final class DvrClipsActivity extends NightjarActivity {
     protected void onCreate(Bundle savedInstanceState) {
         UiHelper.setLocale(this);
         super.onCreate(savedInstanceState);
-        FrameLayout page = TopAppBar.setUpPage(this, R.string.dvr_clips_title, this::finish);
+        FrameLayout page = com.limelight.preferences.SubPage.alone(this, R.string.dvr_clips_title, this::finish);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         TopAppBar.addScrollingBody(page, content);
@@ -134,49 +135,49 @@ public final class DvrClipsActivity extends NightjarActivity {
         downloadProgressBar = null;
         downloadCancelButton = null;
         String pc = getIntent().getStringExtra(EXTRA_PC_NAME);
-        text(R.style.TextAppearance_Nightjar_Body,
-                getString(R.string.dvr_clips_on_pc, pc == null ? "" : pc));
+        RowPage page = new RowPage(content);
+        String about = getString(R.string.dvr_clips_on_pc, pc == null ? "" : pc);
         if (work.quotaLimitBytes > 0) {
-            text(R.style.TextAppearance_Nightjar_Supporting, getString(R.string.dvr_clips_quota,
+            about += "\n" + getString(R.string.dvr_clips_quota,
                     Formatter.formatShortFileSize(this, work.quotaUsedBytes),
-                    Formatter.formatShortFileSize(this, work.quotaLimitBytes)));
+                    Formatter.formatShortFileSize(this, work.quotaLimitBytes));
         }
+        page.text(about);
         if (work.activeDownloadTitle != null) {
-            downloadStatusView = text(R.style.TextAppearance_Nightjar_Supporting, "");
-            downloadProgressBar = new LinearProgressIndicator(this);
+            downloadStatusView = page.text("");
+            downloadProgressBar = progress();
             downloadProgressBar.setTag("download_progress");
-            content.addView(downloadProgressBar);
-            downloadCancelButton = button(R.attr.nightjarButtonTonalStyle,
-                    getString(work.activeDownloadCancelling
-                            ? R.string.dvr_clips_cancelling
-                            : android.R.string.cancel),
-                    !work.activeDownloadCancelling, R.drawable.ic_close,
-                    "cancel_download", work::cancelDownload);
+            downloadCancelButton = page.button(page.buttons(), work.activeDownloadCancelling
+                    ? R.string.dvr_clips_cancelling : android.R.string.cancel, false, work::cancelDownload);
+            downloadCancelButton.setEnabled(!work.activeDownloadCancelling);
+            downloadCancelButton.setTag("cancel_download");
             updateDownloadProgressInPlace();
         } else if (work.loading) {
-            text(R.style.TextAppearance_Nightjar_Supporting, getString(R.string.dvr_clips_loading));
-            LinearProgressIndicator bar = new LinearProgressIndicator(this);
-            bar.setIndeterminate(true);
-            content.addView(bar);
+            page.text(getString(R.string.dvr_clips_loading));
+            progress().setIndeterminate(true);
         }
         if (work.error != null) {
-            TextView error = text(R.style.TextAppearance_Nightjar_Body, work.error);
+            TextView error = page.text(work.error);
             error.setTextColor(MaterialColors.getColor(error, androidx.appcompat.R.attr.colorError));
             if (!work.loading) {
-                button(R.attr.nightjarButtonTonalStyle, getString(R.string.folders_retry), true, 0,
-                        "retry", work::reload);
+                page.button(page.buttons(), R.string.folders_retry, false, work::reload).setTag("retry");
             }
         }
         boolean busy = work.loading || work.activeDownloadTitle != null || work.deletingId != null;
         if (work.loaded && work.clips.isEmpty() && work.error == null) {
-            text(R.style.TextAppearance_Nightjar_Supporting, getString(R.string.dvr_clips_empty));
+            page.text(getString(R.string.dvr_clips_empty));
         }
-        for (NativeDvrClips.Clip clip : work.clips) {
-            clipButton(clip, !busy);
+        if (!work.clips.isEmpty()) {
+            RowGroup rows = page.group(null);
+            for (NativeDvrClips.Clip clip : work.clips) {
+                android.view.View row = page.action(rows, getString(R.string.settings_joined, clip.displayTitle(), clip.formattedDuration()),
+                        clipLine(clip), page.open(rows), () -> showClipActions(clip));
+                row.setTag("clip:" + clip.id);
+                RowPage.enable(row, !busy);
+            }
         }
         if (work.nextCursor != null && !busy) {
-            button(R.attr.nightjarButtonTonalStyle, getString(R.string.dvr_clips_load_more), true, 0,
-                    "load_more", work::loadMore);
+            page.button(page.buttons(), R.string.dvr_clips_load_more, false, work::loadMore).setTag("load_more");
         }
         android.view.View restore = focusTag != null ? content.findViewWithTag(focusTag) : null;
         if (restore != null && restore.isEnabled() && restore.requestFocus()) {
@@ -221,7 +222,7 @@ public final class DvrClipsActivity extends NightjarActivity {
         }
     }
 
-    private CharSequence clipRowText(NativeDvrClips.Clip clip) {
+    private CharSequence clipLine(NativeDvrClips.Clip clip) {
         StringBuilder second = new StringBuilder();
         second.append(getString(clip.isManual() ? R.string.dvr_clips_kind_manual : R.string.dvr_clips_kind_replay));
         if (clip.recovered) {
@@ -239,38 +240,7 @@ public final class DvrClipsActivity extends NightjarActivity {
                     DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_ABBREV_ALL);
             second.append(" · ").append(when);
         }
-        String title = clip.displayTitle() + " · " + clip.formattedDuration();
-        android.text.SpannableStringBuilder text = new android.text.SpannableStringBuilder(title).append('\n');
-        int start = text.length();
-        text.append(second);
-        text.setSpan(new android.text.style.TextAppearanceSpan(this, R.style.TextAppearance_Nightjar_Supporting),
-                start, text.length(), 0);
-        int subColor = MaterialColors.getColor(content, com.google.android.material.R.attr.colorOnSurfaceVariant);
-        text.setSpan(new android.text.style.ForegroundColorSpan(subColor), start, text.length(), 0);
-        return text;
-    }
-
-    private void clipButton(NativeDvrClips.Clip clip, boolean enabled) {
-        MaterialButton button = new MaterialButton(this, null, R.attr.nightjarButtonTextStyle);
-        button.setText(clipRowText(clip));
-        button.setAllCaps(false);
-        button.setEnabled(enabled);
-        button.setTag("clip:" + clip.id);
-        int onSurface = MaterialColors.getColor(content, com.google.android.material.R.attr.colorOnSurface);
-        int onSurfaceVariant = MaterialColors.getColor(content, com.google.android.material.R.attr.colorOnSurfaceVariant);
-        button.setTextColor(onSurface);
-        button.setIconResource(R.drawable.ic_video);
-        button.setIconTint(android.content.res.ColorStateList.valueOf(onSurfaceVariant));
-        button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        button.setTextAlignment(android.view.View.TEXT_ALIGNMENT_VIEW_START);
-        int minHeight = getResources().getDimensionPixelSize(R.dimen.nj_size_touch_min);
-        button.setMinHeight(minHeight);
-        button.setMinimumHeight(minHeight);
-        int padV = Math.round(10 * getResources().getDisplayMetrics().density);
-        button.setPaddingRelative(button.getPaddingStart(), padV, button.getPaddingEnd(), padV);
-        button.setOnClickListener(view -> showClipActions(clip));
-        content.addView(button, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return second;
     }
 
     private void showClipActions(NativeDvrClips.Clip clip) {
@@ -328,32 +298,12 @@ public final class DvrClipsActivity extends NightjarActivity {
         }
     }
 
-    private TextView text(int appearance, CharSequence value) {
-        TextView view = new TextView(this);
-        view.setTextAppearance(this, appearance);
-        view.setText(value);
-        content.addView(view);
-        return view;
-    }
-
-    private MaterialButton button(int styleAttr, String text, boolean enabled, int icon, Object tag, Runnable action) {
-        MaterialButton button = new MaterialButton(this, null, styleAttr);
-        button.setText(text);
-        button.setAllCaps(false);
-        button.setEnabled(enabled);
-        button.setTag(tag);
-        int minHeight = getResources().getDimensionPixelSize(R.dimen.nj_size_touch_min);
-        button.setMinHeight(minHeight);
-        button.setMinimumHeight(minHeight);
-        if (icon != 0) {
-            button.setIconResource(icon);
-        }
-        if (styleAttr == R.attr.nightjarButtonTextStyle) {
-            button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        }
-        button.setOnClickListener(view -> action.run());
-        content.addView(button);
-        return button;
+    private LinearProgressIndicator progress() {
+        LinearProgressIndicator bar = new LinearProgressIndicator(this);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = getResources().getDimensionPixelSize(R.dimen.space_s);
+        content.addView(bar, params);
+        return bar;
     }
 
     private static boolean isDescendant(android.view.View parent, android.view.View view) {

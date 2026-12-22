@@ -239,6 +239,21 @@ public class FrameLatencyStatsTest {
         assertEquals(4, stats.summarize()[2].length);
     }
 
+    @Test public void theStatisticsLinesForgetASlowStartAfterTwoSeconds() {
+        FrameLatencyStats stats = new FrameLatencyStats();
+        // A second of pictures that wait 20 ms for the display, then two seconds of 2 ms ones.
+        for (int i = 0; i < 180; i++) {
+            timedOutput(stats, i + 1, 1_000_000_000L + i * 16_666_667L, 1_000_000L, 0,
+                    i < 60 ? 20_000_000L : 2_000_000L);
+        }
+        long now = 1_000_000_000L + 180 * 16_666_667L;
+        assertEquals(8, stats.summarize()[2][1], 0.00001);
+        double[] shown = stats.summarizeForStatistics(now)[2];
+        assertEquals(2, shown[1], 0.2);
+        // No picture for two seconds: no value, instead of an old one.
+        assertEquals(0, stats.summarizeForStatistics(now + 2_100_000_000L)[2][0], 0);
+    }
+
     @Test public void decodeTailCountsRecurringSpikesEvenWhenTheMeanIsLowAndFramesAreDropped() {
         FrameLatencyStats stats = new FrameLatencyStats();
         for (int i = 1; i <= 60; i++) {

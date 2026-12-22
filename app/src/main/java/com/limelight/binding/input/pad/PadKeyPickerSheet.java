@@ -6,7 +6,6 @@ import android.content.ContextWrapper;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextUtils;
@@ -576,7 +575,7 @@ final class PadKeyPickerSheet {
     private static TextView makeSectionTitle(Context context, float density, String text) {
         TextView tv = new TextView(context);
         tv.setText(text);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTypeface(AppTheme.boldFace(context));
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tv.setPadding(0, dp(density, 6), 0, dp(density, 4));
         ViewCompat.setAccessibilityHeading(tv, true);

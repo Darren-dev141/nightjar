@@ -70,6 +70,7 @@ fn the_setup_card_says_what_auto_chose_and_is_dismissed_from_the_keys() {
     assert!(shows(&f, "Everything is ready"));
 
     // The arrow keys (a controller's D-pad) reach its close button; Enter dismisses it for good.
+    let title_at_rest = title;
     let mut reached = false;
     let mut walked = Vec::new();
     for step in 0..36 {
@@ -84,7 +85,10 @@ fn the_setup_card_says_what_auto_chose_and_is_dismissed_from_the_keys() {
             .and_then(|id| f.ctx.read_response(id))
             .map(|r| r.rect);
         walked.push(focused);
-        // The close button ends the card, right of its words' start and on their line.
+        // The close button ends the card, right of its words' start and on their line, wherever the page
+        // scrolled them.
+        let title = f.placed.iter().find(|(t, ..)| t == "Everything is ready");
+        let title = title.map_or(title_at_rest, |p| p.1);
         if focused.is_some_and(|r| {
             r.width() < 50.0
                 && r.left() > title.left()
@@ -180,6 +184,9 @@ fn setup_card_line(name: &str) -> String {
 #[test]
 fn home_scrolls_to_the_game_the_arrow_keys_focus() {
     let mut f = home_with_games(36);
+    // The layout with lines of games to walk down; a shelf runs sideways.
+    f.l.settings.home_layout = HomeLayout::Grid;
+    f.settle();
     let focused = |f: &Frames| {
         let id = f.ctx.memory(|m| m.focused()).expect("a game is focused");
         (
@@ -210,7 +217,7 @@ fn home_scrolls_to_the_game_the_arrow_keys_focus() {
         }
         seen.push(id);
         assert!(
-            rect.top() >= chrome::PAGE_TOP - 8.0 && rect.bottom() <= 720.0,
+            rect.top() >= frame::bar_end(&f.ctx) - 8.0 && rect.bottom() <= 720.0,
             "row {step}: the focused game is clear of the chrome: {rect:?}"
         );
     }
@@ -231,7 +238,7 @@ fn home_scrolls_to_the_game_the_arrow_keys_focus() {
     // Up from the top reaches the chrome; the page is back at its start under it.
     for _ in 0..6 {
         let (_, rect) = focused(&f);
-        if rect.top() < chrome::PAGE_TOP - 8.0 {
+        if rect.top() < frame::bar_end(&f.ctx) - 8.0 {
             break;
         }
         f.press(Key::ArrowUp);
@@ -239,33 +246,30 @@ fn home_scrolls_to_the_game_the_arrow_keys_focus() {
     }
     let play = f.ctx.read_response(start).expect("Play is drawn").rect;
     assert!(
-        play.top() >= chrome::PAGE_TOP,
+        play.top() >= frame::bar_end(&f.ctx),
         "back at the top: {play:?}, focus on {:?}",
         focused(&f)
     );
 }
 
-/// Clean edge-to-edge covers: no-art covers name their game inside the stylized gradient tile;
-/// artwork covers stay clean edge-to-edge at rest (no gray caption row underneath) and reveal a
-/// crisp title overlay inside a bottom scrim when focused or hovered.
+/// Every cover has its game's name under it, whether it is focused or not, and nothing over its art.
+/// A game without art has the name on its tile as well.
 #[test]
-fn covers_name_the_game_inside_without_art_and_under_art_always() {
+fn every_cover_has_its_games_name_under_it() {
     let mut f = home_with_games(4);
     let count = |f: &Frames, title: &str| f.drawn.iter().filter(|t| *t == title).count();
-    // Game 00 is the hero; no-art shelf covers draw their title once inside the gradient tile.
     assert_eq!(
         (
             count(&f, "Game 01"),
             count(&f, "Game 02"),
             count(&f, "Game 03")
         ),
-        (1, 1, 1),
-        "without art each title shows once: {:?}",
+        (2, 2, 2),
+        "without art a title is on the tile and under it: {:?}",
         f.drawn
     );
 
-    // Mixed row: Game 01 gains cover art, Game 02 stays no-art. Unfocused artwork cover stays clean
-    // edge-to-edge (no plain caption slab below it); no-art cover still shows its stylized title.
+    // Mixed row: Game 01 gains cover art, Game 02 stays no-art.
     let texture = f.ctx.load_texture(
         "art",
         egui::ColorImage::new([3, 4], vec![Color32::GRAY; 12]),
@@ -285,38 +289,42 @@ fn covers_name_the_game_inside_without_art_and_under_art_always() {
     f.settle();
     assert_eq!(
         (count(&f, "Game 01"), count(&f, "Game 02")),
-        (0, 1),
-        "unfocused artwork cover hides caption text; no-art keeps title: {:?}",
+        (1, 2),
+        "art is named under it alone: {:?}",
         f.drawn
     );
 
-    // Focus the artwork cover on All games: title reveals cleanly inside the focused bottom scrim.
+    // All games does the same, and the focus changes neither the words nor the slot.
     f.l.go(Screen::AllGames);
     f.settle();
-    let focused_id = f.ctx.memory(|m| m.focused()).expect("first cover focused");
-    let rect = f.ctx.read_response(focused_id).expect("cover rect").rect;
+    let slot = |f: &Frames| {
+        let focused = f.ctx.memory(|m| m.focused()).expect("a cover has focus");
+        f.ctx.read_response(focused).expect("its slot").rect
+    };
+    let first = slot(&f);
     assert_eq!(
-        rect.height(),
-        super::cards::cover_height(rect.width()),
-        "exact 2:3 cover slot"
+        first.height(),
+        super::covers::cover_height(first.width()) + super::covers::Caption::NAME.height(),
+        "a 2:3 cover and its name"
     );
-    assert_eq!(count(&f, "Game 01"), 0, "unfocused Game 01 stays clean");
+    assert_eq!(count(&f, "Game 01"), 1, "not focused: {:?}", f.drawn);
     f.press(Key::ArrowRight);
     f.settle();
-    assert_eq!(
-        count(&f, "Game 01"),
-        1,
-        "focused Game 01 reveals crisp title scrim: {:?}",
-        f.drawn
+    assert_eq!(count(&f, "Game 01"), 1, "focused: {:?}", f.drawn);
+    let art = slot(&f);
+    assert_eq!(art.size(), first.size(), "the slot keeps its size");
+    let name = f.placed.iter().find(|(t, ..)| t == "Game 01");
+    let name = name.map(|p| p.1).expect("Game 01's name");
+    assert!(
+        name.top() >= art.top() + super::covers::cover_height(art.width()),
+        "under the art: {name:?} in {art:?}"
     );
 }
 
-/// D-5 regression: an online PC game with `artwork.cover == None` renders its Obsidian Ruby
-/// gradient fallback tile immediately instead of `COVER_PLACEHOLDER` across Hero, Game detail,
-/// and shelf rows; and a single-store Home shelf filters out the hero so 8 games don't wrap onto
-/// an orphan clipped row 2.
+/// An online PC's game without a cover to send shows its named tile at once instead of a grey placeholder:
+/// on Home's stage, on the shelf and on its own page. A single shelf keeps its games in one row.
 #[test]
-fn games_without_cover_url_render_named_tiles_and_shelf_omits_duplicate_hero() {
+fn games_without_cover_url_render_named_tiles_in_one_row_at_once() {
     // The toolbar and loading placeholder share a neutral fill. Only a
     // cover-shaped mesh can be a loading cover.
     let no_placeholders = |f: &Frames| {
@@ -334,32 +342,36 @@ fn games_without_cover_url_render_named_tiles_and_shelf_omits_duplicate_hero() {
         no_placeholders(&f),
         "Home must not draw grey COVER_PLACEHOLDER boxes when games have no cover URL"
     );
-    // Game 00 is the hero (cover tile + hero title), so the single-store Shelf row shows Game 01..Game 07 on 1 row.
-    let game07 = f
+    let library = f
         .placed
         .iter()
-        .rev()
-        .find(|(t, ..)| t == "Game 07")
-        .map(|p| p.1)
-        .expect("Game 07");
-    let game01 = f
-        .placed
-        .iter()
-        .rev()
-        .find(|(t, ..)| t == "Game 01")
-        .map(|p| p.1)
-        .expect("Game 01");
+        .find(|(t, ..)| t == "Library")
+        .expect("the shelf's heading")
+        .1;
     assert!(
-        !f.placed
-            .iter()
-            .any(|(t, r, _)| t == "Game 00" && (r.top() - game01.top()).abs() < 40.0),
-        "Game 00 must not be duplicated on the Library shelf row: {:?}",
+        library.bottom() < 720.0 - 48.0,
+        "the shelf starts in the window: {library:?}"
+    );
+    f.size = vec2(1280.0, 1200.0);
+    f.settle();
+    assert!(no_placeholders(&f), "nor on the shelf");
+    // The names under the covers, below the ones their tiles say.
+    let under = |name: &str| {
         f.placed
-    );
-    assert!(
-        (game07.top() - game01.top()).abs() < 0.5 && game07.bottom() <= 720.0,
-        "Game 07 sits on row 1 inside 720p viewport: {game07:?} vs {game01:?}"
-    );
+            .iter()
+            .filter(|(t, ..)| t == name)
+            .map(|p| p.1)
+            .max_by(|a, b| a.top().total_cmp(&b.top()))
+            .unwrap_or_else(|| panic!("{name}: {:?}", f.drawn))
+    };
+    let first = under("Game 00");
+    for name in ["Game 01", "Game 02", "Game 03"] {
+        assert!(
+            (under(name).top() - first.top()).abs() < 0.5 && under(name).left() > first.left(),
+            "{name} stands beside the first: {:?} {first:?}",
+            under(name)
+        );
+    }
 
     // Game detail page for Game 00 also renders gradient tile without COVER_PLACEHOLDER.
     let pc = f.hosts.list[0].id;
@@ -541,7 +553,7 @@ fn dialogs_put_the_primary_action_right_and_cancel_left_and_escape_cancels() {
 #[test]
 fn settings_scroll_beside_their_column_on_a_wide_window() {
     let mut f = Frames::new(record("Desk", true, true), Reach::Online);
-    f.size = vec2(1920.0, 640.0);
+    f.size = vec2(1920.0, 860.0);
     f.l.settings_view.more = [true; crate::ui::settings::SECTION_COUNT];
     video_settings(&mut f);
     let top = |f: &Frames| {
@@ -668,9 +680,10 @@ fn controller_mappings_scroll_beside_their_column() {
     );
 }
 
-/// Home's PC card says a PC's state once: an offline PC reads "Offline", never "Offline · Offline".
+/// Home says a PC's state once: an offline PC reads "Offline", never "Offline · Offline". The PCs are a
+/// destination of the bar, not a shelf of their own.
 #[test]
-fn the_home_pc_card_says_the_state_once() {
+fn home_says_an_offline_pcs_state_once() {
     let mut f = home_with_games(1);
     f.hosts.list[0].reach = Reach::Offline;
     f.settle();
@@ -683,16 +696,16 @@ fn the_home_pc_card_says_the_state_once() {
     assert!(
         f.placed
             .iter()
-            .any(|(t, r, _)| t == "PCs" && r.center().y > 80.0),
-        "the shelf is Android's \"PCs\": {:?}",
+            .all(|(t, r, _)| t != "PCs" || r.bottom() < frame::bar_end(&f.ctx)),
+        "{:?}",
         f.drawn
     );
 }
 
-/// As Android's game page: the state in a chip over the title and the PC on its own line, not a
-/// "Running on …" sentence; a game that isn't running has no chip.
+/// One line over the title says that the game runs and where, once. A game that isn't running has no such
+/// line: the bar names the PC.
 #[test]
-fn the_game_page_says_its_state_in_a_chip_and_the_pc_on_its_own_line() {
+fn the_game_page_says_where_its_game_runs_over_the_title() {
     let mut f = home_with_games(2);
     let pc = f.hosts.list[0].id;
     f.hosts.list[0].info = Some(answer(true, 1000));
@@ -719,17 +732,18 @@ fn the_game_page_says_its_state_in_a_chip_and_the_pc_on_its_own_line() {
     let at = |f: &Frames, text: &str| {
         f.placed
             .iter()
-            .rfind(|(t, r, _)| t == text && r.top() > chrome::PAGE_TOP)
+            .rfind(|(t, r, _)| t == text && r.top() > frame::bar_end(&f.ctx))
             .map(|p| p.1)
             .unwrap_or_else(|| panic!("{text} in {:?}", f.drawn))
     };
-    let (chip, title, line) = (at(&f, "Running"), at(&f, "Game 00"), at(&f, "Desk"));
+    let (line, title) = (at(&f, "Running on Desk"), at(&f, "Game 00"));
     assert!(
-        chip.bottom() <= title.top() && title.bottom() <= line.top(),
-        "chip, title, PC: {chip:?} {title:?} {line:?}"
+        line.bottom() <= title.top() && line.left() == title.left() + 16.0,
+        "over the title, after its dot: {line:?} {title:?}"
     );
-    assert!(
-        !f.drawn.iter().any(|t| t.starts_with("Running on")),
+    assert_eq!(
+        f.drawn.iter().filter(|t| t.contains("Running")).count(),
+        1,
         "{:?}",
         f.drawn
     );
@@ -739,14 +753,18 @@ fn the_game_page_says_its_state_in_a_chip_and_the_pc_on_its_own_line() {
     });
     f.settle();
     assert!(
-        shows(&f, "Desk") && !shows(&f, "Running") && !shows(&f, "Suspended"),
+        shows(&f, "Desk")
+            && !f
+                .drawn
+                .iter()
+                .any(|t| t.contains("Running on") || t.contains("Suspended")),
         "{:?}",
         f.drawn
     );
 }
 
-/// A game's page: the title over one Play with Add to favourites on its line, its rows under them,
-/// and no sentence with nothing to know. Quit game only for a game that runs.
+/// A game's page: the title over one Play with Favourite on its line, its rows under them, and no sentence
+/// with nothing to know. Quit game is under Options, and only for a game that runs.
 #[test]
 fn a_games_page_is_one_play_beside_favourite_over_its_rows() {
     let mut f = home_with_games(2);
@@ -764,7 +782,7 @@ fn a_games_page_is_one_play_beside_favourite_over_its_rows() {
     let at = |f: &Frames, text: &str| {
         f.placed
             .iter()
-            .rfind(|(t, r, _)| t == text && r.top() > chrome::PAGE_TOP)
+            .rfind(|(t, r, _)| t == text && r.top() > frame::bar_end(&f.ctx))
             .map(|p| p.1)
             .unwrap_or_else(|| panic!("{text} in {:?}", f.drawn))
     };
@@ -776,7 +794,7 @@ fn a_games_page_is_one_play_beside_favourite_over_its_rows() {
     let (title, play, star, settings) = (
         at(&f, "Game 00"),
         at(&f, "Play"),
-        at(&f, "Add to favourites"),
+        at(&f, "Favourite"),
         at(&f, "Stream settings"),
     );
     assert!(
@@ -822,7 +840,10 @@ fn a_games_page_is_one_play_beside_favourite_over_its_rows() {
             .iter()
             .any(|c| matches!(c, Command::AppSettings { .. }))
     );
-    // Running, the hero's words change in place and Quit game joins them.
+    open_options(&mut f, "game-options");
+    assert!(!shows(&f, "Quit game"), "{:?}", f.drawn);
+    f.press(Key::Escape);
+    // Running, the stage's words change in place and Quit game joins its options.
     f.settle();
     f.hosts.list[0].info = Some(answer(true, 1000));
     Arc::make_mut(
@@ -835,16 +856,19 @@ fn a_games_page_is_one_play_beside_favourite_over_its_rows() {
     .games[0]
         .running = true;
     f.settle();
-    let (resume, quit) = (at(&f, "Resume"), at(&f, "Quit game"));
+    let resume = at(&f, "Resume");
     assert!(
-        (resume.center().y - quit.center().y).abs() < 2.0,
-        "{resume:?} {quit:?}"
+        (resume.center().y - play.center().y).abs() < 2.0,
+        "{resume:?}"
     );
+    assert!(!shows(&f, "Quit game"), "{:?}", f.drawn);
     assert_eq!(
         at(&f, "Stream settings").top(),
         settings.top(),
-        "no jump for a chip that was not there"
+        "no jump for a line that was not there"
     );
+    open_options(&mut f, "game-options");
+    assert!(shows(&f, "Quit game"), "{:?}", f.drawn);
 }
 
 /// nightjar#61: the game's page switches the profile before the stream starts.
@@ -938,10 +962,10 @@ fn game_profile_screenshots() {
     f.shoot(&dir, "game-profile-list");
 }
 
-/// A window that changes size on a game page keeps its one ambient: nothing fades behind the
+/// A window that changes size on a game page keeps its one canvas: nothing fades behind the
 /// settings card for it, at any frame.
 #[test]
-fn a_game_page_that_changes_size_keeps_its_one_ambient() {
+fn a_game_page_that_changes_size_keeps_its_one_canvas() {
     let mut f = home_with_games(1);
     let pc = f.hosts.list[0].id;
     f.hosts.list[0].apps = Apps::Loaded(Arc::new(vec![nightjar_policy::http::App {
@@ -1081,7 +1105,7 @@ fn down_from_the_search_field_reaches_the_games() {
         .expect("something has focus")
         .rect;
     assert!(
-        focused.top() > chrome::PAGE_TOP,
+        focused.top() > frame::bar_end(&f.ctx),
         "a game below the bar: {focused:?}"
     );
 }
@@ -1126,21 +1150,27 @@ fn a_card_whose_pc_was_set_up_again_offers_pair_again_and_remove() {
     assert!(shows(&f, WHY) && f.ctx.read_response(remove).is_some());
 }
 
-/// Home's PC card's halo may leave the scroll area, whose edge would cut it: it is deferred, in a clip
-/// wider than the area's.
+/// The ring of a line of Home's list may leave the scroll area, whose edge would cut it: it is deferred, in a
+/// clip wider than the area's.
 #[test]
-fn a_host_cards_halo_is_deferred_past_the_scroll_edge() {
+fn a_lines_ring_is_deferred_past_the_scroll_edge() {
     crate::theme::own_palette();
     let ctx = egui::Context::default();
     crate::theme::apply(&ctx);
-    let hosts = Hosts::without_discovery(vec![record("Den", true, true)], Arc::new(|| {}));
     let mut deferred = None;
     for pass in 0..2 {
         let output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let area = ui.clip_rect();
-            let card = host_card(ui, &hosts.list[0], "Online", 300.0);
+            let line = crate::ui::cards::list_row(
+                ui,
+                Id::unique("line"),
+                "Portal",
+                "Steam",
+                None,
+                crate::ui::covers::Badge::None,
+            );
             if pass == 0 {
-                card.request_focus();
+                line.request_focus();
             } else {
                 deferred = Some((area, glass::take_deferred(ui)));
             }
@@ -1149,7 +1179,7 @@ fn a_host_cards_halo_is_deferred_past_the_scroll_edge() {
         delta.clear();
     }
     let (area, deferred) = deferred.expect("two passes");
-    assert_eq!(deferred.len(), 1, "the halo");
+    assert_eq!(deferred.len(), 1, "the ring");
     assert!(
         deferred[0].0.width() > area.width() && !deferred[0].1.is_empty(),
         "{:?}",

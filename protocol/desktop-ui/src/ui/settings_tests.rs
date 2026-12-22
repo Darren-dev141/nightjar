@@ -31,8 +31,17 @@ fn fresh_settings(width: f32) -> Frames {
     f
 }
 
-/// The entries of the list beside the rows (chips on a narrow window), top to bottom and left to
-/// right: the sections, Profiles and "More settings". The page's own title is not one of them.
+/// On a narrow window the list of sections comes first: opens `section` from it. Beside the rows it is
+/// open already.
+fn open_page(f: &mut Frames, section: &str) {
+    if f.l.settings_view.stacked && !f.l.settings_view.page_open {
+        click_text(f, section);
+        assert!(f.l.settings_view.page_open, "{section} opens its page");
+    }
+}
+
+/// The entries of the list of sections, beside the rows or a page of its own, top to bottom: the
+/// sections, Profiles and "More settings". The page's own title is not one of them.
 fn rail_entries(f: &Frames) -> Vec<&str> {
     let named = |t: &str| {
         SETTINGS_SECTIONS.contains(&t)
@@ -95,25 +104,43 @@ fn the_list_is_simple_first_and_more_settings_unfolds_the_rest() {
     for width in [1280.0, 800.0] {
         let mut f = fresh_settings(width);
         assert_eq!(f.l.settings_view.section, "Essentials", "at {width}");
-        assert!(
-            shows(&f, "Essentials") && shows(&f, "Applies to every PC and game unless overridden")
-        );
+        assert!(shows(&f, "Essentials") && shows(&f, "All PCs and games"));
         assert!(!shows(&f, "Manage profiles") && !shows(&f, "Stream smoothness"));
+        assert_eq!(rail_entries(&f), RAIL_SIMPLE, "at {width}");
+        // A narrow window shows the list alone; the section is a page after it.
+        let narrow = width < 860.0;
+        assert_eq!(setting_keys(&f).is_empty(), narrow, "at {width}");
+        open_page(&mut f, "Essentials");
         assert_eq!(
             setting_keys(&f),
             [
                 "width",
                 "fps",
-                "bitrate_kbps",
                 "hdr",
-                "lower_bitrate",
                 "codec",
                 "frame_pacing",
-                "controllers",
-                "audio"
+                "bitrate_kbps",
+                "lower_bitrate",
+                "audio",
+                "controllers"
             ]
         );
-        assert_eq!(rail_entries(&f), RAIL_SIMPLE, "at {width}");
+        // Every row stands in one of the three groups, at any width.
+        let heads: Vec<&str> = f
+            .drawn
+            .iter()
+            .map(String::as_str)
+            .filter(|t| ["Picture", "Connection", "Sound and input"].contains(t))
+            .collect();
+        assert_eq!(
+            heads,
+            ["Picture", "Connection", "Sound and input"],
+            "at {width}"
+        );
+        assert!(shows(&f, "Essentials") && shows(&f, "All PCs and games"));
+        if narrow {
+            f.press(Key::Escape);
+        }
         click_text(&mut f, "More settings");
         assert_eq!(rail_entries(&f), RAIL_ALL, "at {width}");
         click_text(&mut f, "Display & image");
@@ -122,6 +149,9 @@ fn the_list_is_simple_first_and_more_settings_unfolds_the_rest() {
             "{:?}",
             f.drawn
         );
+        if narrow {
+            f.press(Key::Escape);
+        }
         // Folding while a section behind the fold is open goes back to the first section: the list
         // never hides what the rows show.
         click_text(&mut f, "More settings");
@@ -143,7 +173,21 @@ fn essentials_keep_defaults_separate_from_pc_and_game_edits() {
         f.size = vec2(1280.0, 1200.0);
         f.l.go(Screen::Settings);
         f.settle();
-        for _ in 0..2 {
+        let row = f
+            .placed
+            .iter()
+            .find(|(t, ..)| t == "Automatic bitrate")
+            .map(|p| p.1)
+            .expect("the bitrate's row");
+        for _ in 0..12 {
+            let at = f
+                .ctx
+                .memory(|m| m.focused())
+                .and_then(|id| f.ctx.read_response(id))
+                .map(|r| r.rect.center().y);
+            if at.is_some_and(|y| (y - row.center().y).abs() < 24.0) {
+                break;
+            }
             f.press(Key::ArrowDown);
         }
         let toggle = f
@@ -159,22 +203,9 @@ fn essentials_keep_defaults_separate_from_pc_and_game_edits() {
         f.press(Key::Enter);
         assert!(f.l.settings.bitrate_kbps > 0 && shows(&f, "Bitrate"));
         let defaults = f.l.settings.clone();
-        click_text(&mut f, "Customize for one PC or game");
-        assert!(shows(&f, "Overrides & profiles"));
-        click_text(
-            &mut f,
-            if game_scope {
-                "Game settings"
-            } else {
-                "PC settings"
-            },
-        );
+        click_text(&mut f, "All PCs and games");
         f.settle();
-        let name = if game_scope {
-            "Den PC · Game"
-        } else {
-            "Den PC"
-        };
+        let name = if game_scope { "Game" } else { "Den PC" };
         let item = f
             .placed
             .iter()
@@ -555,9 +586,7 @@ fn row_words<'f>(f: &'f Frames, label: &str) -> Vec<&'f str> {
     let words_for = |at: Rect| -> Vec<&'f str> {
         f.placed
             .iter()
-            .filter(|(t, r, _)| {
-                t != label && r.left() > at.right() && (r.center().y - at.center().y).abs() < 24.0
-            })
+            .filter(|(t, r, _)| t != label && in_row(f, at, *r))
             .map(|(t, ..)| t.as_str())
             .collect()
     };
@@ -576,6 +605,33 @@ fn row_words<'f>(f: &'f Frames, label: &str) -> Vec<&'f str> {
         .unwrap_or_default()
 }
 
+/// Where the words of the row labelled at `label` have their middle: the control stands level with all of
+/// them, the hint, the note and where the value is from included.
+fn row_middle(f: &Frames, label: Rect) -> f32 {
+    let mut words = label;
+    let mut lines: Vec<Rect> = f
+        .placed
+        .iter()
+        .map(|p| p.1)
+        .filter(|r| (r.left() - label.left()).abs() < 1.0 && r.top() >= label.bottom() - 1.0)
+        .collect();
+    lines.sort_by(|a, b| a.top().total_cmp(&b.top()));
+    for line in lines {
+        if line.top() > words.bottom() + 4.0 {
+            break;
+        }
+        words = words.union(line);
+    }
+    words.center().y
+}
+
+/// Whether `value` stands in the row labelled at `label`.
+fn in_row(f: &Frames, label: Rect, value: Rect) -> bool {
+    let y = value.center().y;
+    value.left() > label.right()
+        && ((y - label.center().y).abs() < 32.0 || (y - row_middle(f, label)).abs() < 24.0)
+}
+
 /// Clicks `text` in the row labelled `label`: its value, which opens its list.
 fn click_value(f: &mut Frames, label: &str, text: &str) -> Vec<Command> {
     let rows: Vec<Rect> = f
@@ -591,11 +647,7 @@ fn click_value(f: &mut Frames, label: &str, text: &str) -> Vec<Command> {
         .find_map(|row| {
             f.placed
                 .iter()
-                .find(|(t, r, _)| {
-                    t == text
-                        && r.left() > row.right()
-                        && (r.center().y - row.center().y).abs() < 24.0
-                })
+                .find(|(t, r, _)| t == text && in_row(f, *row, *r))
                 .map(|(_, r, _)| r.center())
         })
         .unwrap_or_else(|| panic!("{text:?} is not in {label}: {:?}", row_words(f, label)));
@@ -746,6 +798,8 @@ fn the_ctrl_f_hint_never_covers_the_search_placeholder() {
         f.l.settings.language = language;
         for width in [640.0, 800.0, 1024.0, 1280.0] {
             f.size = vec2(width, 4000.0);
+            // The field is on the list where that has a page of its own.
+            f.l.settings_view.page_open = false;
             f.settle();
             let at = |text: &str| {
                 f.placed
@@ -999,6 +1053,26 @@ fn a_search_draws_each_row_once_best_first() {
     assert_eq!(f.l.settings_view.drawn[0].0, "fps");
 }
 
+/// Nightjar does not ship `rubylight-mcp`, so its card has no command for it to copy.
+#[test]
+fn the_troubleshooting_card_says_which_program_it_needs() {
+    let mut f = settings_with(Settings {
+        mcp_troubleshooting_enabled: true,
+        ..Settings::default()
+    });
+    f.l.settings_view.query = "find stream problems".into();
+    f.settle();
+    assert!(
+        shows(
+            &f,
+            "The assistant needs the program rubylight-mcp. It comes with Rubylight’s installer, not with Nightjar."
+        ),
+        "{:?}",
+        f.drawn
+    );
+    assert!(!f.drawn.iter().any(|text| text == "Copy MCP config"));
+}
+
 #[test]
 fn an_empty_search_offers_the_pages_that_answer_most_questions() {
     let mut f = settings_with(Settings::default());
@@ -1015,8 +1089,7 @@ fn an_empty_search_offers_the_pages_that_answer_most_questions() {
     assert_eq!(f.l.screen, Screen::Help);
 }
 
-/// A row shows its label and value; its one-line hint comes while the pointer is over it or focus
-/// is in it, without moving the rows below.
+/// A row shows its label and value; its hint comes whole while the pointer is over it or focus is in it.
 #[test]
 fn a_rows_hint_shows_on_hover_and_focus_only() {
     let mut f = settings_with(Settings::default());
@@ -1049,8 +1122,7 @@ fn a_rows_hint_shows_on_hover_and_focus_only() {
     f.settle();
     assert!(shows(&f, rate_hint), "{:?}", f.drawn);
     assert!(y(&f, "HDR") >= below - 0.5, "the rows below never move up");
-    // Under the pointer no row changes size, however narrow the room: the hint keeps one line,
-    // cut (its whole text is the tooltip), and the rows below stay where they are.
+    // In less room the hint takes the lines it needs: it is never cut, and no tooltip covers the next row.
     f.size = vec2(740.0, 4000.0);
     f.settle();
     let below = y(&f, "HDR");
@@ -1062,17 +1134,18 @@ fn a_rows_hint_shows_on_hover_and_focus_only() {
         .1;
     f.frame(vec![egui::Event::PointerMoved(rate.center())]);
     f.settle();
-    let hint = f
+    let hints: Vec<Rect> = f
         .placed
         .iter()
-        .find(|(t, ..)| t == rate_hint)
-        .expect("the hint")
-        .1;
-    assert!(hint.height() < 24.0, "one line: {hint:?}");
-    assert!(hint_elided(&f, rate_hint), "cut under a pointer");
+        .filter(|(t, ..)| t == rate_hint)
+        .map(|p| p.1)
+        .collect();
+    assert_eq!(hints.len(), 1, "in the row alone");
+    assert!(!hint_elided(&f, rate_hint), "whole under a pointer");
     assert!(
-        (y(&f, "HDR") - below).abs() < 0.5,
-        "no row moves under the pointer"
+        y(&f, "HDR") >= below - 0.5 && hints[0].bottom() < y(&f, "HDR"),
+        "the row makes room for it: {:?}",
+        hints[0]
     );
 }
 
@@ -1374,9 +1447,10 @@ fn profiles_sit_above_the_sections_and_open_their_page() {
         "{} commands",
         commands.len()
     );
-    // A narrow window has its chip first.
+    // A narrow window has it in the list too.
     f.l.go(Screen::Settings);
     f.size = vec2(800.0, 4000.0);
+    f.l.settings_view.page_open = false;
     f.settle();
     assert_eq!(rail_entries(&f), RAIL_ALL, "{:?}", f.drawn);
 }
@@ -1484,14 +1558,14 @@ fn a_pcs_rows_stay_compact_and_align_provenance_under_each_label() {
     );
 }
 
-/// Game, PC, and Profile settings explain their scope clearly, show override badges on narrow
-/// section chips, and search results offer a direct Clear search button.
+/// Game, PC, and Profile settings explain their scope clearly, count the overrides beside each
+/// section on a narrow window's list, and search results offer a direct Clear search button.
 #[test]
-fn scoped_headers_explain_scope_narrow_chips_show_override_counts_and_search_has_clear() {
+fn scoped_headers_explain_scope_the_narrow_list_counts_overrides_and_search_has_clear() {
     let mut f = Frames::new(record("PC", true, false), Reach::Online);
     f.size = vec2(740.0, 4000.0);
     let id = f.hosts.list[0].id;
-    // Game settings scope explanation + override count badge on narrow chip.
+    // Game settings scope explanation + override count beside the section.
     f.l.open_app_settings(id, &f.hosts.list[0], game(7));
     f.settle();
     assert!(
@@ -1500,6 +1574,7 @@ fn scoped_headers_explain_scope_narrow_chips_show_override_counts_and_search_has
         "{:?}",
         f.drawn
     );
+    open_page(&mut f, "Video");
     click_value(&mut f, "Frame rate", "Display (60 Hz)");
     click_last(&mut f, "120 fps");
     f.settle();
@@ -1510,18 +1585,20 @@ fn scoped_headers_explain_scope_narrow_chips_show_override_counts_and_search_has
         "{:?}",
         f.drawn
     );
-    let video_chip = f
+    f.press(Key::Escape);
+    assert!(!f.l.settings_view.page_open, "Escape goes back to the list");
+    let video_entry = f
         .placed
         .iter()
         .filter(|(t, ..)| t == "Video")
         .map(|p| p.1)
         .min_by(|a, b| a.height().total_cmp(&b.height()))
-        .expect("narrow Video chip");
+        .expect("the Video entry");
     assert!(
         f.placed
             .iter()
-            .any(|(t, r, _)| t == "1" && (r.center().y - video_chip.center().y).abs() < 8.0),
-        "narrow chip shows override count badge: {:?}",
+            .any(|(t, r, _)| t == "1" && (r.center().y - video_entry.center().y).abs() < 8.0),
+        "the list counts what the game sets: {:?}",
         f.placed
     );
     // Search results show a direct Clear search action when results exist.
@@ -1557,7 +1634,7 @@ fn scoped_headers_explain_scope_narrow_chips_show_override_counts_and_search_has
     );
 }
 
-/// Left from a row's control lands on the open section's entry (or chip), not on the widget
+/// Left from a row's control lands on the open section's entry, not on the widget
 /// egui finds nearest to the left: on a wide window that is the search or the top of the list,
 /// on a narrow one the chip nearest the rows.
 #[test]
@@ -1565,8 +1642,8 @@ fn left_from_the_rows_goes_to_the_open_sections_entry() {
     for (width, section) in [
         (1280.0, "Advanced"),
         (1280.0, "Audio"),
-        (900.0, "Video"),
-        (900.0, "Audio"),
+        (960.0, "Video"),
+        (960.0, "Audio"),
     ] {
         let mut f = settings_with(Settings::default());
         f.size = vec2(width, 4000.0);
@@ -1581,7 +1658,7 @@ fn left_from_the_rows_goes_to_the_open_sections_entry() {
         };
         let first = focused(&f).expect("the first row's control has focus");
         f.press(Key::ArrowLeft);
-        // The entry or chip, in smaller type than the section's heading over the rows.
+        // The entry, in smaller type than the section's heading over the rows.
         let entry = f
             .placed
             .iter()
@@ -1598,9 +1675,6 @@ fn left_from_the_rows_goes_to_the_open_sections_entry() {
             "{width} {section}: Left lands on {:?}, not the entry {entry:?}",
             focused(&f)
         );
-        if width < 940.0 {
-            continue;
-        }
         // Right from the list goes back into the rows.
         f.press(Key::ArrowRight);
         assert!(
@@ -1611,79 +1685,87 @@ fn left_from_the_rows_goes_to_the_open_sections_entry() {
     }
 }
 
-/// On a narrow window the sections are chips over the rows, where egui's own search finds no row
-/// under a chip at the left nor a chip over a row's control at the right: Up from the first row
-/// lands on a chip, not past them, and Down from a chip goes to the first row.
+/// On a narrow window the list of sections comes first and leads to a page per section: the D-pad
+/// walks it, A opens a page with the focus on its first row, and B comes back to the entry, then
+/// leaves Settings.
 #[test]
-fn up_and_down_cross_between_the_chips_and_the_rows() {
-    for section in ["Audio", "Streaming", "App"] {
-        let mut f = settings_with(Settings::default());
-        f.size = vec2(700.0, 4000.0);
-        f.l.go(Screen::Settings);
-        f.l.settings_view.section = section;
-        f.settle();
+fn a_narrow_window_lists_the_sections_first_and_a_page_leads_back_to_its_entry() {
+    for section in ["Audio", "Controller", "App"] {
+        let mut f = fresh_settings(700.0);
         let focused = |f: &Frames| {
             f.ctx
                 .memory(|m| m.focused())
                 .and_then(|id| f.ctx.read_response(id))
                 .map(|r| r.rect)
         };
-        let first = focused(&f).expect("the first row's control has focus");
-        let on_chip = |f: &Frames| {
-            let chips = rail_entries(f);
-            focused(f).is_some_and(|r| {
-                r.bottom() <= first.top()
-                    && f.placed
-                        .iter()
-                        .any(|(t, at, _)| chips.contains(&t.as_str()) && r.contains(at.center()))
-            })
-        };
-        f.press(Key::ArrowUp);
+        assert_eq!(rail_entries(&f), RAIL_SIMPLE);
         assert!(
-            on_chip(&f),
-            "{section}: Up lands on {:?}, not a chip",
-            focused(&f)
+            setting_keys(&f).is_empty() && focus_shows(&f, "Essentials"),
+            "the list alone, on its first entry: {:?}",
+            f.drawn
+        );
+        assert!(
+            focus_to(&mut f, Key::ArrowDown, section),
+            "Down reaches {section}"
+        );
+        f.press(Key::Enter);
+        assert_eq!(f.l.settings_view.section, section);
+        assert!(
+            !setting_keys(&f).is_empty() && rail_entries(&f).len() <= 1,
+            "{section}: its rows, without the list: {:?}",
+            f.drawn
+        );
+        let first = focused(&f).expect("the first row's control has focus");
+        // Up from the rows reaches who the settings are for or the way back, never the bar.
+        f.press(Key::ArrowUp);
+        let above = focused(&f).expect("Up keeps a focus");
+        assert!(
+            above.bottom() <= first.top() && above.top() >= frame::page_top(&f.ctx) - 0.5,
+            "{section}: Up lands on {above:?}"
         );
         f.press(Key::ArrowDown);
-        assert_eq!(
-            focused(&f),
-            Some(first),
-            "{section}: Down from the chip goes back to the first row"
-        );
-        // From the open section's own chip too, at the left where no row is under it: Left from
-        // the rows reaches it (`left_from_the_rows_goes_to_the_open_sections_entry`).
-        f.press(Key::ArrowLeft);
-        let own = f
-            .placed
-            .iter()
-            .filter(|(t, ..)| t == section)
-            .map(|p| p.1)
-            .min_by(|a, b| a.height().total_cmp(&b.height()))
-            .expect("the chip");
         assert!(
-            focused(&f).is_some_and(|r| r.contains(own.center())),
-            "{section}: Left lands on {:?}, not the chip {own:?}",
+            focused(&f).is_some_and(|r| r.top() >= above.bottom() - 0.5),
+            "{section}: Down goes back to the rows"
+        );
+        let commands = f.press(Key::Escape);
+        assert!(commands.is_empty() && f.l.screen == Screen::Settings);
+        assert!(
+            focus_shows(&f, section),
+            "{section}: B comes back to its entry, not {:?}",
             focused(&f)
         );
-        // Down goes through the lines of chips under it, then to the first row, never past it.
-        let mut reached = false;
-        for _ in 0..4 {
-            f.press(Key::ArrowDown);
-            if focused(&f) == Some(first) {
-                reached = true;
-                break;
-            }
-            assert!(
-                on_chip(&f),
-                "{section}: Down from a chip lands on {:?}, neither a chip nor the first row",
-                focused(&f)
-            );
-        }
+        let commands = f.press(Key::Escape);
         assert!(
-            reached,
-            "{section}: Down from its chip never reaches the first row"
+            commands.iter().any(|c| matches!(c, Command::SaveSettings)),
+            "then B leaves Settings"
         );
     }
+}
+
+/// The way back stands over a section's page as a button too, and a link into a section opens its
+/// page, not the list.
+#[test]
+fn a_narrow_pages_back_button_leads_to_the_list_and_links_open_the_page() {
+    let mut f = fresh_settings(420.0);
+    f.l.go(Screen::Home);
+    f.settle();
+    f.l.open_settings_section("Controller");
+    f.settle();
+    assert!(
+        f.l.settings_view.page_open && !setting_keys(&f).is_empty(),
+        "{:?}",
+        f.drawn
+    );
+    let back = f
+        .ctx
+        .read_response(Id::unique("back"))
+        .expect("the way back");
+    assert!(back.rect.height() >= 48.0 && back.rect.width() >= 48.0);
+    f.click_at(back.rect.center(), egui::PointerButton::Primary);
+    f.settle();
+    assert!(!f.l.settings_view.page_open && f.l.screen == Screen::Settings);
+    assert!(shows(&f, "Audio") && setting_keys(&f).is_empty());
 }
 
 /// On a TV (`Launcher::tv`, the webOS app) Settings leaves out what only the desktop app does with
@@ -2036,54 +2118,95 @@ fn settings_scope_screenshots() {
         return;
     };
     std::fs::create_dir_all(&dir).unwrap();
-    for (name, theme, language, height) in [
-        ("night", Theme::Dark, Language::English, 800.),
-        ("day", Theme::Light, Language::English, 720.),
-        ("oled", Theme::Oled, Language::English, 800.),
-        ("hc", Theme::Dark, Language::English, 720.),
-        ("de", Theme::Dark, Language::German, 720.),
-        ("ja", Theme::Light, Language::Japanese, 800.),
-        ("pc", Theme::Dark, Language::English, 800.),
-        ("customize", Theme::Dark, Language::English, 800.),
-        ("manual", Theme::Light, Language::German, 800.),
-        ("4k", Theme::Dark, Language::English, 1080.),
+    // What a picture shows, beyond the main settings as a visit finds them.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Shot {
+        Main,
+        /// The menu of who the settings are for.
+        Menu,
+        Pc,
+        Section(&'static str),
+        Search(&'static str),
+    }
+    use Shot::{Main, Menu, Pc, Search, Section};
+    const DESK: Vec2 = vec2(1280., 800.);
+    const LOW: Vec2 = vec2(1280., 720.);
+    const FULL: Vec2 = vec2(1920., 1080.);
+    const SMALL: Vec2 = vec2(412., 860.);
+    const MEDIUM: Vec2 = vec2(760., 700.);
+    let (en, de, ja) = (Language::English, Language::German, Language::Japanese);
+    for (name, theme, language, size, shot) in [
+        ("night", Theme::Dark, en, DESK, Main),
+        ("day", Theme::Light, en, LOW, Main),
+        ("oled", Theme::Oled, en, DESK, Main),
+        ("hc", Theme::Dark, en, LOW, Main),
+        ("de", Theme::Dark, de, LOW, Main),
+        ("ja", Theme::Light, ja, DESK, Main),
+        ("pc", Theme::Dark, en, DESK, Pc),
+        ("menu", Theme::Dark, en, DESK, Menu),
+        ("menu-day", Theme::Light, de, DESK, Menu),
+        ("manual", Theme::Light, de, DESK, Main),
+        ("fullhd", Theme::Dark, en, FULL, Main),
+        ("4k", Theme::Dark, en, FULL, Main),
+        ("video", Theme::Dark, en, DESK, Section("Video")),
+        ("video-de", Theme::Light, de, LOW, Section("Video")),
+        ("recommended", Theme::Dark, en, DESK, Section("Recommended")),
+        ("controller", Theme::Dark, en, DESK, Section("Controller")),
+        (
+            "controller-hc",
+            Theme::Dark,
+            en,
+            DESK,
+            Section("Controller"),
+        ),
+        ("advanced", Theme::Dark, en, DESK, Section("Advanced")),
+        ("search", Theme::Dark, en, DESK, Search("hdr")),
+        ("small-list", Theme::Dark, en, SMALL, Main),
+        ("small-list-de", Theme::Light, de, SMALL, Main),
+        ("small-page", Theme::Dark, en, SMALL, Section("Essentials")),
+        (
+            "small-page-de",
+            Theme::Dark,
+            de,
+            SMALL,
+            Section("Essentials"),
+        ),
+        ("small-page-hc", Theme::Dark, en, SMALL, Section("Audio")),
+        ("small-video", Theme::Dark, en, SMALL, Section("Video")),
+        ("small-search", Theme::Dark, en, SMALL, Search("hdr")),
+        ("small-pc", Theme::Dark, en, SMALL, Pc),
+        ("medium-list", Theme::Dark, en, MEDIUM, Main),
+        (
+            "medium-page-de",
+            Theme::Dark,
+            de,
+            MEDIUM,
+            Section("Essentials"),
+        ),
     ] {
         if std::env::var("NIGHTJAR_SHOTS_ONLY")
             .is_ok_and(|only| !only.split(',').any(|s| s == name))
         {
             continue;
         }
-        let mut f = if name == "customize" {
-            Frames::with(
-                record("Living Room PC", true, false),
-                Reach::Online,
-                Some(answer(true, 7)),
-                vec![game(7)],
-            )
-        } else {
-            Frames::new(record("Living Room PC", true, false), Reach::Online)
-        };
-        f.size = vec2(1280., height);
+        let mut f = Frames::with(
+            record("Living Room PC", true, false),
+            Reach::Online,
+            Some(answer(true, 7)),
+            vec![game(7)],
+        );
+        f.size = size;
         if name == "4k" {
-            f.size.x = 1920.;
             f.native_ppp = 2.;
         }
         f.l.settings.ui_zoom = 100;
         f.l.settings.theme = theme;
         f.l.settings.language = language;
-        f.l.settings.high_contrast = name == "hc";
+        f.l.settings.high_contrast = name.contains("hc");
         f.l.go(Screen::Settings);
-        if name == "pc" {
+        if shot == Pc {
             f.hosts.list[0].record.settings = Some(serde_json::from_str(r#"{"fps":120}"#).unwrap());
             f.l.open_host_settings(f.hosts.list[0].id, &f.hosts.list[0]);
-        }
-        f.settle();
-        if name == "customize" {
-            // Below the rows at this height; a PC's menu and a game's page lead there too.
-            f.scroll_to_end();
-            click_text(&mut f, "Customize for one PC or game");
-        } else if name == "manual" {
-            f.l.settings.bitrate_kbps = 40_000;
         }
         if language == Language::Japanese {
             let Some(path) = std::env::var_os("NIGHTJAR_SHOTS_JA_FONT") else {
@@ -2098,6 +2221,20 @@ fn settings_scope_screenshots() {
                     semibold: Some(font),
                     ..Default::default()
                 }));
+        }
+        f.settle();
+        match shot {
+            Main | Pc => {}
+            Menu => {
+                click_text(&mut f, tr("All PCs and games"));
+            }
+            Section(section) => {
+                f.l.open_settings_section(section);
+            }
+            Search(query) => f.l.settings_view.query = query.into(),
+        }
+        if name == "manual" {
+            f.l.settings.bitrate_kbps = 40_000;
         }
         if name == "hc" {
             f.press(Key::ArrowDown);
@@ -2134,6 +2271,129 @@ fn mcp_computer_use_subsection_warns_when_enabled_and_disables_subcontrols_when_
         "Local AI agents can view frames and send input while enabled. Press Ctrl+Alt+Esc to stop immediately."
     ));
     assert!(!shows(&f, "Not used without Enable MCP computer use"));
+}
+
+/// An assistant's access is the player's to give: the card appears with the switch, shows who asks
+/// in the assistant's own words, and every click carries the ID it was drawn for.
+#[test]
+fn an_assistant_gets_access_and_changes_a_setting_only_by_a_click() {
+    use rubylight_native_api::mcp_ipc::assist::proposals::{Change, Proposal, State};
+    use rubylight_native_api::mcp_ipc::assist::{
+        AssistActivity, AssistGrant, AssistPending, AssistRight, AssistRights, AssistSnapshot,
+    };
+
+    let mut f = settings_with(Settings::default());
+    open_folds(&mut f);
+    in_section(&mut f, "Advanced");
+    assert!(shows(&f, "Let an AI assistant find stream problems"));
+    assert!(!shows(&f, "No assistant has access now."));
+
+    f.l.settings.mcp_troubleshooting_enabled = true;
+    let mut access = AssistSnapshot {
+        enabled: true,
+        pending: None,
+        grant: None,
+        activity: Vec::new(),
+    };
+    f.l.assist.access = Some(access.clone());
+    f.settle();
+    assert!(shows(&f, "No assistant has access now."), "{:?}", f.drawn);
+
+    access.pending = Some(AssistPending {
+        id: "ask-7".into(),
+        client: "Helper".into(),
+        reason: "It stutters".into(),
+        remaining_seconds: 200,
+    });
+    let before = f.l.assist.clone();
+    f.l.assist.access = Some(access);
+    assert!(f.l.assist.new_since(&before).is_some());
+    assert_eq!(f.l.assist.new_since(&f.l.assist.clone()), None);
+    f.settle();
+    assert!(
+        f.drawn
+            .iter()
+            .any(|text| text.contains("It usually sends what it reads to its provider."))
+    );
+    let commands = click_text(&mut f, "Allow for one hour");
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Assist(AssistClick::Allow(id)) if id == "ask-7"))
+    );
+
+    let call = |call, ok, times| AssistActivity {
+        seconds_ago: 3,
+        call,
+        ok,
+        times,
+    };
+    f.l.assist.access = Some(AssistSnapshot {
+        enabled: true,
+        pending: None,
+        grant: Some(AssistGrant {
+            id: "ask-7".into(),
+            rights: AssistRights {
+                log: true,
+                suggest: false,
+            },
+            client: "Helper".into(),
+            reason: "It stutters".into(),
+            remaining_seconds: 3000,
+        }),
+        activity: vec![
+            call("live", true, 20),
+            call("settings", false, 1),
+            call("logs", true, 1),
+            call("doctor", true, 1),
+            call("request", true, 1),
+        ],
+    });
+    f.settle();
+    assert!(shows(&f, "“Helper” has access for 50 more min."));
+    assert!(
+        shows(&f, "Read so far: stream measurements (21×), the log"),
+        "{:?}",
+        f.drawn
+    );
+
+    for (button, right, on) in [
+        ("Stop it reading the log", AssistRight::Log, false),
+        ("Let it suggest settings", AssistRight::Suggest, true),
+    ] {
+        let click = AssistClick::Right("ask-7".into(), right, on);
+        assert!(
+            click_text(&mut f, button)
+                .iter()
+                .any(|c| matches!(c, Command::Assist(sent) if *sent == click)),
+            "{button}"
+        );
+    }
+
+    f.l.assist.proposals = vec![Proposal {
+        id: "change-3".into(),
+        state: State::Waiting,
+        device: None,
+        changes: vec![Change {
+            setting: "fps",
+            label: "Frame rate".into(),
+            from: Some("0".into()),
+            to: Some("60".into()),
+            from_words: "Automatic".into(),
+            to_words: "60".into(),
+        }],
+        reason: "Less to decode".into(),
+        asked_ms: 0,
+    }];
+    f.settle();
+    assert!(shows(&f, "Suggested: Frame rate: Automatic → 60"));
+    let commands = click_text(&mut f, "Decline");
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Assist(AssistClick::Decline(id)) if id == "change-3"))
+    );
+    assert_eq!(f.l.settings.fps, 0, "drawing or declining changes nothing");
 }
 
 /// The renderer changes with the launcher open (`apply_renderer_choice`), the display output only at

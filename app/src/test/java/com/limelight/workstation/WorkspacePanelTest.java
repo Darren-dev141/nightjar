@@ -9,8 +9,10 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
+import android.app.Dialog;
 import android.content.Context;
 import android.os.Bundle;
+import android.os.Looper;
 import android.os.Parcelable;
 import android.preference.PreferenceManager;
 import android.util.SparseArray;
@@ -22,6 +24,7 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -32,7 +35,6 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
 import com.limelight.ui.AppTheme;
-import com.limelight.ui.GlassPanelDrawable;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -268,26 +270,24 @@ public class WorkspacePanelTest {
             layout(panel, 412, 800);
 
             String renameStudioDesc = activity.getString(R.string.ws_rename) + ": Studio";
-            MaterialButton renameStudio = findButtonByDescription(panel, renameStudioDesc);
+            MaterialButton renameStudio = fromMore(panel, "Studio", renameStudioDesc);
             assertNotNull(renameStudio);
             renameStudio.performClick();
-            assertNull(ShadowDialog.getLatestDialog());
+            assertNoDialog();
 
             EditText input = findSingleInput(panel);
             assertEquals("Studio", input.getText().toString());
             assertTrue(input.isFocused());
 
-            // Cancel discards draft without emitting and restores focus to Rename.
+            // Cancel discards draft without emitting and restores focus to the row's More.
             input.setText("Discarded");
             findButton(panel, activity.getString(R.string.ws_cancel)).performClick();
             assertTrue(actions.isEmpty());
             assertTrue(collectViews(panel, EditText.class).isEmpty());
-            MaterialButton restoredRename = findButtonByDescription(panel, renameStudioDesc);
-            assertNotNull(restoredRename);
-            assertTrue(restoredRename.isFocused());
+            assertTrue("the focus goes back to where Rename was chosen", more(panel, "Studio").isFocused());
 
             // Re-open Rename -> original name is shown, not "Discarded".
-            restoredRename.performClick();
+            fromMore(panel, "Studio", renameStudioDesc).performClick();
             EditText renameInput = findSingleInput(panel);
             assertEquals("Studio", renameInput.getText().toString());
             MaterialButton saveBtn = findButton(panel, activity.getString(R.string.ws_save));
@@ -321,16 +321,16 @@ public class WorkspacePanelTest {
             layout(panel, 412, 800);
 
             // Update layout requires confirmation (replace placement for this device only).
-            findButton(panel, activity.getString(R.string.ws_update)).performClick();
+            choose(panel, "Work Desk", R.string.ws_update);
             assertTrue(actions.isEmpty());
-            assertNull(ShadowDialog.getLatestDialog());
+            assertNoDialog();
             assertNotNull(findText(panel, activity.getString(R.string.ws_confirm_update)));
             assertTrue(findButton(panel, activity.getString(R.string.ws_cancel)).isFocused());
             findButton(panel, activity.getString(R.string.ws_cancel)).performClick();
             assertTrue(actions.isEmpty());
             assertNull(findText(panel, activity.getString(R.string.ws_confirm_update)));
 
-            findButton(panel, activity.getString(R.string.ws_update)).performClick();
+            choose(panel, "Work Desk", R.string.ws_update);
             findButton(panel, activity.getString(R.string.ws_update)).performClick();
             assertEquals(1, actions.size());
             assertExactKeyAction(actions.get(0), "v-conf", "update", "k-work");
@@ -338,16 +338,16 @@ public class WorkspacePanelTest {
             // Restore requires confirmation (may reopen missing apps).
             findButton(panel, activity.getString(R.string.ws_restore)).performClick();
             assertEquals(1, actions.size());
-            assertNull(ShadowDialog.getLatestDialog());
+            assertNoDialog();
             assertNotNull(findText(panel, activity.getString(R.string.ws_confirm_restore)));
             findButton(panel, activity.getString(R.string.ws_restore)).performClick();
             assertEquals(2, actions.size());
             assertExactKeyAction(actions.get(1), "v-conf", "restore", "k-work");
 
             // Delete requires confirmation (all devices).
-            findButton(panel, activity.getString(R.string.ws_delete)).performClick();
+            choose(panel, "Work Desk", R.string.ws_delete);
             assertEquals(2, actions.size());
-            assertNull(ShadowDialog.getLatestDialog());
+            assertNoDialog();
             assertNotNull(findText(panel, activity.getString(R.string.ws_confirm_delete)));
             assertTrue(findButton(panel, activity.getString(R.string.ws_cancel)).isFocused());
             findButton(panel, activity.getString(R.string.ws_delete)).performClick();
@@ -369,8 +369,12 @@ public class WorkspacePanelTest {
 
             String stopDesc = activity.getString(R.string.ws_autosave_stop) + ": Active Desk";
             String enableDesc = activity.getString(R.string.ws_autosave) + ": Other Desk";
-            MaterialButton stop = findButtonByDescription(panel, stopDesc);
-            MaterialButton enable = findButtonByDescription(panel, enableDesc);
+            assertNull(findButtonByDescription(menu(panel, "Other Desk"),
+                    activity.getString(R.string.ws_autosave_stop) + ": Other Desk"));
+            MaterialButton stop = fromMore(panel, "Active Desk", stopDesc);
+            assertTrue("the row says that it saves itself", anyTextContaining(panel,
+                    activity.getString(R.string.ws_displays) + ": 1", activity.getString(R.string.ws_autosave)));
+            MaterialButton enable = fromMore(panel, "Other Desk", enableDesc);
             assertNotNull(stop);
             assertNotNull(enable);
             assertEquals(activity.getString(R.string.ws_autosave_stop), String.valueOf(stop.getText()));
@@ -379,19 +383,20 @@ public class WorkspacePanelTest {
             assertToggleAccessibility(enable, false);
             assertTrue(stop.isFocusable());
             assertTrue(enable.isFocusable());
-            assertNull(findButtonByDescription(panel,
-                    activity.getString(R.string.ws_autosave_stop) + ": Other Desk"));
 
             // Narrow phone layout keeps the autosave toggle reachable with >= 48dp targets.
             int minTouchPx = activity.getResources().getDimensionPixelSize(R.dimen.touch_target);
             int phoneW = layoutDp(panel, 320, 640);
             assertAllInteractiveTargetsMeetMinimum(panel, minTouchPx, phoneW);
 
-            // D-pad focus reaches the toggle and center opens the inline confirmation.
-            assertTrue(enable.requestFocus());
+            // D-pad focus reaches More and center opens the menu; the toggle in it asks inline.
+            ShadowDialog.getLatestDialog().dismiss();
+            assertTrue(more(panel, "Other Desk").requestFocus());
             dispatchKeyPress(panel, KeyEvent.KEYCODE_DPAD_CENTER);
+            idle();
+            findButtonByDescription(ShadowDialog.getLatestDialog().getWindow().getDecorView(), enableDesc).performClick();
             assertTrue(actions.isEmpty());
-            assertNull(ShadowDialog.getLatestDialog());
+            assertNoDialog();
             assertNotNull(findText(panel, activity.getString(R.string.ws_confirm_autosave)));
             MaterialButton cancel = findButton(panel, activity.getString(R.string.ws_cancel));
             assertNotNull(cancel);
@@ -399,11 +404,9 @@ public class WorkspacePanelTest {
 
             cancel.performClick();
             assertTrue(actions.isEmpty());
-            MaterialButton restoredEnable = findButtonByDescription(panel, enableDesc);
-            assertNotNull(restoredEnable);
-            assertTrue(restoredEnable.isFocused());
+            assertTrue(more(panel, "Other Desk").isFocused());
 
-            restoredEnable.performClick();
+            fromMore(panel, "Other Desk", enableDesc).performClick();
             assertNotNull(findText(panel, activity.getString(R.string.ws_confirm_autosave)));
             assertEquals(0, actions.size());
             MaterialButton confirm = findButtonByDescription(panel, enableDesc);
@@ -428,14 +431,14 @@ public class WorkspacePanelTest {
             layoutDp(panel, 320, 640);
 
             // Enabling requires can_update; stopping an active entry remains available.
-            MaterialButton stop = findButtonByDescription(panel,
+            assertNull(findButtonByDescription(menu(panel, "Other Desk"),
+                    activity.getString(R.string.ws_autosave) + ": Other Desk"));
+            MaterialButton stop = fromMore(panel, "Active Desk",
                     activity.getString(R.string.ws_autosave_stop) + ": Active Desk");
             assertNotNull(stop);
-            assertNull(findButtonByDescription(panel,
-                    activity.getString(R.string.ws_autosave) + ": Other Desk"));
 
             stop.performClick();
-            assertNull(ShadowDialog.getLatestDialog());
+            assertNoDialog();
             assertNull(findText(panel, activity.getString(R.string.ws_confirm_autosave)));
             assertEquals(1, actions.size());
             assertExactAutosaveAction(actions.get(0), "v-stop", "k-on", false);
@@ -443,7 +446,7 @@ public class WorkspacePanelTest {
             panel.render(readyView("v-enable", true, true, false,
                     entryWithAutosave("k-on", "Active Desk", "development", 2, 1, true),
                     entry("k-off", "Other Desk", "office", 1, 2)));
-            MaterialButton enable = findButtonByDescription(panel,
+            MaterialButton enable = fromMore(panel, "Other Desk",
                     activity.getString(R.string.ws_autosave) + ": Other Desk");
             assertNotNull(enable);
             enable.performClick();
@@ -466,9 +469,9 @@ public class WorkspacePanelTest {
             panel.render(readyView("v1", true, true, true,
                     entryWithAutosave("k1", "Active Desk", "development", 2, 1, true),
                     entry("k2", "Other Desk", "office", 1, 2)));
-            MaterialButton oldStop = findButtonByDescription(panel,
+            MaterialButton oldStop = fromMore(panel, "Active Desk",
                     activity.getString(R.string.ws_autosave_stop) + ": Active Desk");
-            MaterialButton oldEnable = findButtonByDescription(panel,
+            MaterialButton oldEnable = fromMore(panel, "Other Desk",
                     activity.getString(R.string.ws_autosave) + ": Other Desk");
             assertNotNull(oldStop);
             assertNotNull(oldEnable);
@@ -477,14 +480,14 @@ public class WorkspacePanelTest {
             panel.render(readyView("v2", true, true, true,
                     entryWithAutosave("k1", "Active Desk", "development", 2, 1, true),
                     entry("k2", "Other Desk", "office", 1, 2)));
+            assertNoDialog();
             oldStop.performClick();
             oldEnable.performClick();
             assertTrue(actions.isEmpty());
             assertNull(findText(panel, activity.getString(R.string.ws_confirm_autosave)));
 
             // Stale confirmation callback cannot emit after a version change.
-            findButtonByDescription(panel,
-                    activity.getString(R.string.ws_autosave) + ": Other Desk").performClick();
+            choose(panel, "Other Desk", R.string.ws_autosave);
             MaterialButton oldConfirm = findButtonByDescription(panel,
                     activity.getString(R.string.ws_autosave) + ": Other Desk");
             assertNotNull(oldConfirm);
@@ -495,8 +498,7 @@ public class WorkspacePanelTest {
             assertTrue(actions.isEmpty());
 
             // Losing can_update on a same-version snapshot prunes the confirmation and its callback.
-            findButtonByDescription(panel,
-                    activity.getString(R.string.ws_autosave) + ": Other Desk").performClick();
+            choose(panel, "Other Desk", R.string.ws_autosave);
             assertNotNull(findText(panel, activity.getString(R.string.ws_confirm_autosave)));
             MaterialButton oldConfirm2 = findButtonByDescription(panel,
                     activity.getString(R.string.ws_autosave) + ": Other Desk");
@@ -511,8 +513,7 @@ public class WorkspacePanelTest {
             // Leaving ready state or clearing the panel also retires the confirmation.
             panel.render(readyView("v4", true, true, true,
                     entry("k2", "Other Desk", "office", 1, 2)));
-            findButtonByDescription(panel,
-                    activity.getString(R.string.ws_autosave) + ": Other Desk").performClick();
+            choose(panel, "Other Desk", R.string.ws_autosave);
             MaterialButton oldConfirm3 = findButtonByDescription(panel,
                     activity.getString(R.string.ws_autosave) + ": Other Desk");
             assertNotNull(oldConfirm3);
@@ -522,8 +523,7 @@ public class WorkspacePanelTest {
 
             panel.render(readyView("v5", true, true, true,
                     entry("k2", "Other Desk", "office", 1, 2)));
-            findButtonByDescription(panel,
-                    activity.getString(R.string.ws_autosave) + ": Other Desk").performClick();
+            choose(panel, "Other Desk", R.string.ws_autosave);
             MaterialButton oldConfirm4 = findButtonByDescription(panel,
                     activity.getString(R.string.ws_autosave) + ": Other Desk");
             assertNotNull(oldConfirm4);
@@ -546,8 +546,11 @@ public class WorkspacePanelTest {
             assertNull(findButton(panel, activity.getString(R.string.ws_update)));
             assertNull(findButton(panel, activity.getString(R.string.ws_restore)));
             assertNotNull(findButton(panel, activity.getString(R.string.ws_refresh)));
-            assertNotNull(findButton(panel, activity.getString(R.string.ws_rename)));
-            assertNotNull(findButton(panel, activity.getString(R.string.ws_delete)));
+            View locked = menu(panel, "Locked");
+            assertNull(findButton(locked, activity.getString(R.string.ws_update)));
+            assertNull(findButton(locked, activity.getString(R.string.ws_autosave)));
+            assertNotNull(findButton(locked, activity.getString(R.string.ws_rename)));
+            assertNotNull(findButton(locked, activity.getString(R.string.ws_delete)));
 
             // Loading: spinner + text only, zero action buttons, no leaked entries.
             panel.render(stateView("v-load", "loading", true, true, true,
@@ -628,7 +631,7 @@ public class WorkspacePanelTest {
             assertTrue(actions.isEmpty());
 
             // Stale confirm button captured before clear() cannot fire.
-            findButton(panel, activity.getString(R.string.ws_delete)).performClick();
+            choose(panel, "Desk", R.string.ws_delete);
             MaterialButton oldDeleteConfirm = findButton(panel, activity.getString(R.string.ws_delete));
             panel.clear();
             oldDeleteConfirm.performClick();
@@ -652,7 +655,7 @@ public class WorkspacePanelTest {
 
             panel.render(readyView("v1", true, true, true,
                     entry("k1", "Desk", "general", 1, 1)));
-            findButton(panel, activity.getString(R.string.ws_delete)).performClick();
+            choose(panel, "Desk", R.string.ws_delete);
             findButton(panel, activity.getString(R.string.ws_delete)).performClick();
 
             assertNotNull(findText(panel, activity.getString(R.string.ws_saving)));
@@ -691,7 +694,7 @@ public class WorkspacePanelTest {
 
             // Detaching from window discards active inline draft immediately.
             panel.render(view);
-            findButton(panel, activity.getString(R.string.ws_rename)).performClick();
+            choose(panel, "Desk", R.string.ws_rename);
             EditText renameInput = findSingleInput(panel);
             renameInput.setText("Detached Draft");
             root.removeView(panel);
@@ -739,7 +742,7 @@ public class WorkspacePanelTest {
             assertTrue(findButton(panel, activity.getString(R.string.ws_save_workspace)).isFocused());
 
             // Wide TV viewport (960x540dp) preserves >= 48dp targets inside confirmations and supports D-pad cancel.
-            findButton(panel, activity.getString(R.string.ws_delete)).performClick();
+            choose(panel, "Workspace One", R.string.ws_delete);
             int tvW = layoutDp(panel, 960, 540);
             assertAllInteractiveTargetsMeetMinimum(panel, minTouchPx, tvW);
             assertTrue(findButton(panel, activity.getString(R.string.ws_cancel)).isFocused());
@@ -758,7 +761,7 @@ public class WorkspacePanelTest {
 
             assertEquals(activity.getString(R.string.ws_title),
                     String.valueOf(ViewCompat.getAccessibilityPaneTitle(panel)));
-            assertTrue(panel.getBackground() instanceof GlassPanelDrawable);
+            assertNull("a section of the page, not a box on it", panel.getBackground());
 
             panel.render(readyView("v-a11y", true, true, true,
                     entry("k1", "Alpha", "development", 2, 1),
@@ -772,7 +775,9 @@ public class WorkspacePanelTest {
             // Entry action buttons expose workspace-specific TalkBack descriptions.
             assertNotNull(findButtonByDescription(panel, activity.getString(R.string.ws_restore) + ": Alpha"));
             assertNotNull(findButtonByDescription(panel, activity.getString(R.string.ws_restore) + ": Beta"));
-            assertNotNull(findButtonByDescription(panel, activity.getString(R.string.ws_delete) + ": Beta"));
+            assertNotNull(more(panel, "Beta"));
+            assertNotNull(fromMore(panel, "Beta", activity.getString(R.string.ws_delete) + ": Beta"));
+            ShadowDialog.getLatestDialog().dismiss();
 
             // Template chips expose checkable Button semantics to TalkBack.
             findButton(panel, activity.getString(R.string.ws_save_workspace)).performClick();
@@ -788,7 +793,7 @@ public class WorkspacePanelTest {
 
             // Confirmation and status messages use polite accessibility live regions.
             findButton(panel, activity.getString(R.string.ws_cancel)).performClick();
-            findButtonByDescription(panel, activity.getString(R.string.ws_delete) + ": Alpha").performClick();
+            choose(panel, "Alpha", R.string.ws_delete);
             TextView confirmMsg = findText(panel, activity.getString(R.string.ws_confirm_delete));
             assertNotNull(confirmMsg);
             assertEquals(ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE,
@@ -813,7 +818,7 @@ public class WorkspacePanelTest {
                 themedPanel.render(readyView("v-theme", true, true, true,
                         entry("k1", "Desk", "general", 1, 1)));
                 layout(themedPanel, 412, 800);
-                assertTrue(themedPanel.getBackground() instanceof GlassPanelDrawable);
+                assertNotNull(findButton(themedPanel, activity.getString(R.string.ws_restore)));
                 assertEquals(View.VISIBLE, themedPanel.getVisibility());
             }
 
@@ -829,7 +834,7 @@ public class WorkspacePanelTest {
                 hcPanel.render(readyView("v-hc", true, true, true,
                         entry("k1", "Desk", "creative", 2, 2)));
                 layout(hcPanel, 412, 800);
-                assertTrue(hcPanel.getBackground() instanceof GlassPanelDrawable);
+                assertNotNull(findButton(hcPanel, activity.getString(R.string.ws_restore)));
                 assertEquals(View.VISIBLE, hcPanel.getVisibility());
             } finally {
                 PreferenceManager.getDefaultSharedPreferences(activity)
@@ -884,7 +889,7 @@ public class WorkspacePanelTest {
 
     private static void collectInteractive(View view, List<View> out) {
         if (view.getVisibility() != View.VISIBLE) return;
-        if (view instanceof MaterialButton || view instanceof EditText || (view instanceof TextView && view.isClickable())) {
+        if (view instanceof MaterialButton || view instanceof ImageButton || view instanceof EditText || (view instanceof TextView && view.isClickable())) {
             out.add(view);
         }
         if (view instanceof ViewGroup) {
@@ -994,6 +999,44 @@ public class WorkspacePanelTest {
         assertEquals(new HashSet<>(Arrays.asList(expectedKeys)), actual);
     }
 
+    /** The row's More, by what a screen reader says of it. */
+    private static ImageButton more(WorkspacePanel panel, String entry) {
+        String said = panel.getContext().getString(R.string.library_more_for, entry);
+        for (ImageButton button : collectViews(panel, ImageButton.class)) {
+            if (said.equals(String.valueOf(button.getContentDescription()))) return button;
+        }
+        throw new AssertionError("no More for " + entry);
+    }
+
+    /** Opens a row's More and returns what it shows. */
+    private static View menu(WorkspacePanel panel, String entry) {
+        more(panel, entry).performClick();
+        idle();
+        Dialog menu = ShadowDialog.getLatestDialog();
+        assertNotNull(menu);
+        assertTrue(menu.isShowing());
+        return menu.getWindow().getDecorView();
+    }
+
+    private static MaterialButton fromMore(WorkspacePanel panel, String entry, String description) {
+        return findButtonByDescription(menu(panel, entry), description);
+    }
+
+    private static void choose(WorkspacePanel panel, String entry, int action) {
+        fromMore(panel, entry, panel.getContext().getString(action) + ": " + entry).performClick();
+        idle();
+    }
+
+    private static void assertNoDialog() {
+        idle();
+        Dialog dialog = ShadowDialog.getLatestDialog();
+        assertTrue("nothing asks in a dialog", dialog == null || !dialog.isShowing());
+    }
+
+    private static void idle() {
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
     private static EditText findSingleInput(View root) {
         List<EditText> inputs = collectViews(root, EditText.class);
         assertEquals(1, inputs.size());
@@ -1021,8 +1064,7 @@ public class WorkspacePanelTest {
 
     private static TextView findChip(View root, String text) {
         for (TextView tv : collectViews(root, TextView.class)) {
-            if (tv.getVisibility() == View.VISIBLE && !(tv instanceof MaterialButton)
-                    && tv.isClickable() && text.equals(String.valueOf(tv.getText()))) {
+            if (tv.getVisibility() == View.VISIBLE && tv.isClickable() && text.equals(String.valueOf(tv.getText()))) {
                 return tv;
             }
         }

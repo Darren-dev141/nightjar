@@ -352,10 +352,10 @@ final class StreamMenuCatalog {
         return items;
     }
 
-    // The model's cells that say something about the stream read better as rows with their value than as one more tile.
+    // The model's cells that lead to a page of their own, or say something about the stream, are rows and not one more tile.
     static boolean isStatusRow(String id) {
         return id.equals(id(Item.BITRATE)) || id.equals(id(Item.RATE_CHANGE))
-                || id.equals(id(Item.OVERLAY_PAGE)) || id.equals(id(Item.NATIVE_PAGE));
+                || id.equals(id(Item.OVERLAY_PAGE)) || id.equals(id(Item.NATIVE_PAGE)) || id.equals(id(Item.SHORTCUTS));
     }
 
     static int heading(Page target, Options o) {
@@ -501,19 +501,28 @@ final class StreamMenuCatalog {
         return null;
     }
 
-    // A choice of several: a check on the chosen one, announced as selected.
-    static void markChoice(MaterialButton button, boolean chosen) {
-        if (!chosen) {
-            button.setIconTint(android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT));
-        }
-        ViewCompat.setStateDescription(button, button.getContext().getString(chosen ?
-                R.string.stream_choice_selected : R.string.stream_choice_not_selected));
-    }
-
-    // A non-QUICK boolean switch row keeps its own feature icon visible while exposing selected state (T9-18).
+    // A switch of a sheet says its state as selected (T9-18).
     static void markToggleRow(MaterialButton button, boolean checked) {
         button.setSelected(checked);
         ViewCompat.setStateDescription(button, button.getContext().getString(checked ?
                 R.string.stream_choice_selected : R.string.stream_choice_not_selected));
+    }
+
+    /**
+     * Whether an entry is a tile: a switch, or something done at once. What leads to a page, a dialog or a screen is a row with a
+     * chevron, and one of several to choose from a row with a check.
+     */
+    static boolean isTile(Entry entry) {
+        if (entry.checked != null) return entry.icon != R.drawable.ic_check;
+        switch (entry.item) {
+            case KEYBOARD: case PC_KEYBOARD: case KEYBOARD_KEYS: case MOUSE_CURSOR: case MIC_BUTTON: case MENU_BUTTON:
+            case FLIP_SCREEN: case ZOOM_RESET: case PICTURE_IN_PICTURE: case HOST_MENU:
+            case CLIPBOARD_SEND: case CLIPBOARD_RECEIVE: case IMAGE_CLIPBOARD_SEND: case IMAGE_CLIPBOARD_RECEIVE:
+            case SUSPEND_GAME: case RESUME_GAME: case SAVE_CLIP: case RECORD: case OVERLAY_COPY:
+            case RECONNECT: case NATIVE_RESUME: case DISCONNECT: case END_HOST_SESSION: case END_SESSION: case CLOSE_GAME: case QUIT_GAME:
+                return true;
+            default:
+                return false;
+        }
     }
 }

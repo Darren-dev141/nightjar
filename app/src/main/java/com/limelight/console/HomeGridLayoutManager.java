@@ -37,6 +37,7 @@ final class HomeGridLayoutManager extends GridLayoutManager {
     /** How much a focused TV card grows, and the gap and ring drawn around it outside its bounds. */
     private final float focusScale;
     private final int ring;
+    private int barFoot;
 
     /**
      * @param cardBefore whether some card (not a header) is listed before the adapter position
@@ -128,10 +129,10 @@ final class HomeGridLayoutManager extends GridLayoutManager {
     @Override
     public boolean requestChildRectangleOnScreen(RecyclerView parent, View child, android.graphics.Rect rect, boolean immediate,
             boolean focusedChildVisible) {
-        if (!television) {
-            return super.requestChildRectangleOnScreen(parent, child, rect, immediate, focusedChildVisible);
-        }
-        int dy = child.getTop() - keyline(parent, child);
+        // Elsewhere the page runs under the frame's bar: a card comes in whole below it, the first row with its heading.
+        int dy = television ? child.getTop() - keyline(parent, child)
+                : ShelfLayoutManager.rowShift(child.getTop() - headingOver(child), child.getBottom(),
+                        getPosition(child) == 0 ? 0 : Math.max(getPaddingTop(), barFoot), getHeight() - getPaddingBottom());
         if (dy == 0) return false;
         if (immediate) parent.scrollBy(0, dy);
         else parent.smoothScrollBy(0, dy);
@@ -140,12 +141,30 @@ final class HomeGridLayoutManager extends GridLayoutManager {
 
     /**
      * A TV keeps a screen's worth of rows above the list's edge laid out: the title over a row that focus comes back up
-     * to is measured where it has to stand, and the top fade has content to dissolve.
+     * to is measured where it has to stand, and the top fade has content to dissolve. The focused card stays laid out wherever it is:
+     * a key can focus one past the edge, and a layout before the scroll to it (a cover arrives) dropped it and its focus.
      */
     @Override
     protected void calculateExtraLayoutSpace(RecyclerView.State state, int[] extraLayoutSpace) {
         super.calculateExtraLayoutSpace(state, extraLayoutSpace);
         if (television) extraLayoutSpace[0] = Math.max(extraLayoutSpace[0], getHeight());
+        View focused = getFocusedChild();
+        if (focused == null) return;
+        extraLayoutSpace[0] = Math.max(extraLayoutSpace[0], getPaddingTop() - getDecoratedTop(focused));
+        extraLayoutSpace[1] = Math.max(extraLayoutSpace[1], getDecoratedBottom(focused) - (getHeight() - getPaddingBottom()));
+    }
+
+    /** The heading's height over a card in its section's first row, else 0. */
+    private int headingOver(View child) {
+        int start = rowStart(getPosition(child));
+        if (start <= 0 || !heading.test(start - 1)) return 0;
+        View head = findViewByPosition(start - 1);
+        return head != null ? child.getTop() - head.getTop() : headingHeight();
+    }
+
+    /** How far the frame's bar covers the list from its top, in pixels. */
+    void setBarFoot(int pixels) {
+        barFoot = pixels;
     }
 
     /** Where the top of the focused card {@code child} rests on a TV. */

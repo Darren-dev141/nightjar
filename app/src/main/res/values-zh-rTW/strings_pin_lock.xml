@@ -26,7 +26,7 @@
     <string name="pin_grace_hour">1 小時</string>
     <string name="pin_remove_title">要移除 PIN 嗎？</string>
     <string name="pin_remove_message">Nightjar 將不再要求輸入 PIN。</string>
-    <string name="pin_footer">如果忘記 PIN，唯一的重設方法是在 Android 設定中清除 Nightjar 的應用程式資料。這也會移除已配對的電腦，您需要重新配對。</string>
+    <string name="pin_footer">如果忘記 PIN，唯一的重設方法是在 Android 設定中清除 Nightjar 的應用程式資料。這也會移除已配對的電腦，你需要重新配對。</string>
     <string name="pin_title_app">Nightjar 已鎖定</string>
     <string name="pin_title_enter">輸入 PIN</string>
     <string name="pin_title_choose">選擇 PIN</string>

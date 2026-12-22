@@ -542,6 +542,16 @@ public final class HomeModel {
         return card.copies;
     }
 
+    /** The same for one PC's {@code source}, which may come from an earlier read: just itself where no title has it. */
+    List<ConsoleSnapshot.Source> copiesOf(ConsoleSnapshot.Source source) {
+        for (GameCard game : allGames) {
+            for (ConsoleSnapshot.Source copy : game.copies) {
+                if (copy.appId == source.appId && copy.hostUuid.equals(source.hostUuid) && copy.stableId().equals(source.stableId())) return game.copies;
+            }
+        }
+        return Collections.singletonList(source);
+    }
+
     private static List<GameCard> shownGames(List<GameCard> allGames) {
         List<GameCard> shown = new ArrayList<>();
         for (GameCard card : allGames) {

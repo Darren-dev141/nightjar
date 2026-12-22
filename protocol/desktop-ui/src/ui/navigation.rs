@@ -98,6 +98,13 @@ impl Launcher {
             self.search_pushed = false;
             self.library_query.clear();
         }
+        // A TV's stage goes back to the game to continue, unless the player only looked at one.
+        if !matches!(
+            screen,
+            Screen::Home | Screen::AllGames | Screen::Game { .. }
+        ) {
+            self.follow = Default::default();
+        }
         self.screen = screen;
         self.focus_screen = true;
         self.focused_key = None;
@@ -233,7 +240,9 @@ impl Launcher {
         if response.gained_focus() {
             self.reveal(response);
         }
-        if !response.enabled() {
+        // A button that is off for now senses no clicks, yet reads as enabled: egui would drop the focus it
+        // is given, and the page's one turn to hand it out would be spent.
+        if !response.enabled() || !response.sense.is_focusable() {
             return;
         }
         if self.restore_key.as_deref() == Some(key) {
@@ -268,10 +277,14 @@ impl Launcher {
     /// Scrolls an item into view, clear of the chrome content passes beneath.
     pub(super) fn reveal(&self, response: &Response) {
         let mut clear = response.clone();
-        // Clear of the screen's bottom safe area too (a TV's overscan), as `gui::follow_focus`.
-        let below = super::safe_area::safe_area(&response.ctx).bottom
-            + chrome::home_footer_height(&response.ctx);
-        let below = if below > 0.0 { below + 16.0 } else { 0.0 };
+        // Clear of the window's own bottom too (a TV's overscan), as `gui::follow_focus`. What is fixed
+        // at the foot is outside the page.
+        let safe = super::safe_area::safe_area(&response.ctx).bottom;
+        let below = if safe > 0.0 && frame::foot(&response.ctx) == 0.0 {
+            safe + 16.0
+        } else {
+            0.0
+        };
         clear.rect = clear
             .rect
             .with_min_y(clear.rect.top() - self.scroll_inset)
@@ -665,18 +678,14 @@ impl Launcher {
         }
     }
 
-    /// Whether the page leads back: anything below the top level.
-    pub(super) fn has_back(&self) -> bool {
-        !matches!(
-            self.screen,
-            Screen::Home | Screen::Hosts | Screen::Settings | Screen::Help
-        )
-    }
-
-    /// The top bar's destinations: all of them, always in the same places. Home stays without a
-    /// library to show (it says what to do then), as Android's Start does.
-    pub(super) fn offered_destinations(&self) -> Vec<Screen> {
-        DESTINATIONS.iter().map(|(_, s)| *s).collect()
+    /// Whether the page leads back: anything below the top level. Help is one of the bar's own pages, but a
+    /// phone's bar has no place for it.
+    pub(super) fn has_back(&self, ctx: &egui::Context) -> bool {
+        match self.screen {
+            Screen::Home | Screen::Hosts | Screen::Settings => false,
+            Screen::Help => frame::Form::of(ctx) == frame::Form::Phone,
+            _ => true,
+        }
     }
 
     /// L1 and R1: to the destination left or right of the current one, round from the last to the
@@ -687,49 +696,45 @@ impl Launcher {
         forward: bool,
         commands: &mut Vec<Command>,
     ) {
+        use chrome::Place;
         if !matches!(self.dialog, Dialog::None) || ctx.text_edit_focused() {
             return;
         }
-        // Include the second visible destination in the shoulder sequence.
-        // The app rechecks the live offer before saving it. The next frame
-        // reads that choice and drops any prior PC's private panel state.
-        if let Some((screen, host)) = self.home_tabs
-            && screen == self.screen
-            && forward != self.work_host.is_some()
+        let mut places = self.places();
+        // With no PC at all Home is the PCs' first run, so the shoulders step past it.
+        if self.no_pcs {
+            places.retain(|place| *place != Place::Games);
+        }
+        let last = places.len() - 1;
+        // Help belongs to no destination: the first is after it, the last before it.
+        let at = self
+            .place()
+            .and_then(|p| places.iter().position(|q| *q == p));
+        let to = places[match (at, forward) {
+            (Some(at), true) if at < last => at + 1,
+            (Some(at), false) if at > 0 => at - 1,
+            (_, true) => 0,
+            (_, false) => last,
+        }];
+        super::feedback_hook::report(ctx, nightjar_policy::ui_feedback_contract::Event::FocusTick);
+        let work = match to {
+            Place::Pcs => return self.go_destination(Screen::Hosts, commands),
+            Place::Settings => return self.go_destination(Screen::Settings, commands),
+            Place::Games => false,
+            Place::Work => true,
+        };
+        if matches!(self.screen, Screen::Home | Screen::Apps(_))
+            && let Some(host) = self.work_offer
         {
+            // The app checks the offer again before it keeps the choice. The next frame reads it and drops
+            // the other side's private panel state.
             self.pending_play = None;
             self.page_to_top = true;
-            commands.push(Command::RememberHome {
-                host,
-                work: forward,
-            });
-            super::feedback_hook::report(
-                ctx,
-                nightjar_policy::ui_feedback_contract::Event::FocusTick,
-            );
+            commands.push(Command::RememberHome { host, work });
             ctx.request_repaint();
-            return;
-        }
-        // With no PC at all Home is the PCs' first run, so the shoulders step past it.
-        let mut offered = self.offered_destinations();
-        if self.no_pcs {
-            offered.retain(|s| *s != Screen::Home);
-        }
-        let Some(at) = offered.iter().position(|s| *s == self.screen.destination()) else {
-            return;
-        };
-        let to = offered[if forward {
-            (at + 1) % offered.len()
         } else {
-            (at + offered.len() - 1) % offered.len()
-        }];
-        if to != self.screen {
-            super::feedback_hook::report(
-                ctx,
-                nightjar_policy::ui_feedback_contract::Event::FocusTick,
-            );
-            self.go_destination(to, commands);
-            self.focus_screen = true;
+            self.ask_side(work);
+            self.go_destination(Screen::Home, commands);
         }
     }
 
@@ -789,6 +794,7 @@ impl Launcher {
             Screen::AllGames => {
                 used = self.all_games_head(ui, view);
             }
+            Screen::Hosts => used = self.hosts_head(ui),
             _ => {}
         }
         if (used - self.header_width).abs() > 0.5 {
@@ -798,13 +804,20 @@ impl Launcher {
     }
 }
 
-/// A destination's icon in the top bar.
-pub(super) fn destination_icon(screen: Screen) -> Icon {
-    match screen {
-        Screen::Home => Icon::Gamepad,
-        Screen::Hosts => Icon::Monitor,
-        Screen::Settings => Icon::Gear,
-        _ => Icon::Help,
+impl Launcher {
+    /// Add PC at the end of the PCs page's title. Returns the width it takes from the title.
+    fn hosts_head(&mut self, ui: &mut Ui) -> f32 {
+        let face = Face::new(Some(Icon::Plus), tr("Add PC"), Tone::Quiet, Size::CONTROL);
+        let size = vec2(face.width(ui), Size::CONTROL.height);
+        let row = ui.min_rect();
+        let end = ui.available_rect_before_wrap().right();
+        let rect = Rect::from_min_size(pos2(end - size.x, row.center().y - size.y / 2.0), size);
+        let add = button_in(ui, rect, Id::unique("add-pc"), face, true);
+        self.focus_item(&add, "add-pc", false);
+        if add.clicked() {
+            self.add_host_dialog();
+        }
+        size.x
     }
 }
 

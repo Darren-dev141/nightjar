@@ -9,7 +9,6 @@
     <string name="console_hint_open">Otwórz</string>
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">Przytrzymaj OK</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">Dodaj do ulubionych</string>
     <string name="console_favourite_remove">Usuń z ulubionych</string>
     <string name="console_favourite_description">Ulubiona</string>
@@ -25,9 +24,8 @@
     <string name="console_empty_body">Sparuj Nightjar z komputerem, aby zobaczyć tutaj jego gry.</string>
     <string name="console_empty_open_hosts">Przejdź do komputerów</string>
     <string name="console_detail_profile">Ustawienia strumienia</string>
-    <string name="console_detail_replaces">Gra %1$s jest uruchomiona. Uruchomienie tej gry ją zamknie.</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
-    <string name="console_profile_main">Ustawienia główne</string>
+    <string name="console_detail_replaces">Gra %1$s jest uruchomiona. Uruchomienie tej gry ją zakończy.</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Ostatnio grane</string>
     <string name="console_row_other">Inne aplikacje</string>
@@ -43,12 +41,6 @@
     <string name="console_filter_installed">Zainstalowane</string>
     <string name="console_all_games_title">Wszystkie gry</string>
     <string name="console_all_games_empty">Brak gier dla tego filtra.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="one">%1$d gra</item>
-        <item quantity="few">Wszystkie %1$d gry</item>
-        <item quantity="many">Wszystkie %1$d gier</item>
-        <item quantity="other">Wszystkie %1$d gry</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="one">%1$s: %2$d gra</item>
         <item quantity="few">%1$s: wszystkie %2$d gry</item>
@@ -62,7 +54,6 @@
         <item quantity="other">%1$s, %2$d gry</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Zainstalowana</string>
     <string name="console_wake_and_play">Wybudź komputer i graj</string>
     <string name="console_wake_waiting">Czekam, aż %1$s się wybudzi…</string>
     <string name="console_wake_timeout">%1$s nie wybudził się na czas. Sprawdź, czy funkcja Wake-on-LAN jest skonfigurowana, i spróbuj ponownie.</string>
@@ -76,6 +67,9 @@
     <string name="console_pc_off_body">Sprawdź, czy komputer jest wybudzony i połączony z siecią oraz czy działa na nim aplikacja do strumieniowania.</string>
     <string name="console_pc_off_title">Komputer niedostępny</string>
     <string name="console_host_cached_games">Zapisane gry: %1$d</string>
+    <string name="console_running_on">Działa na: %1$s</string>
+    <string name="console_suspended_on">Wstrzymana na: %1$s</string>
+    <string name="console_played_time">%1$s gry</string>
     <string name="game_update_waiting">Aktualizacja czeka</string>
     <string name="game_update_waiting_size">Aktualizacja czeka, %1$s</string>
     <string name="game_update_running_percent">Aktualizowanie, %1$d%%</string>

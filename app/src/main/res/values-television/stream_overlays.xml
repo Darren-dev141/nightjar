@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What stands around and over a stream, across the room. -->
+<resources>
+    <dimen name="control_center_dock_side">@dimen/shell_overscan_horizontal</dimen>
+    <dimen name="control_center_dock_ends">@dimen/shell_overscan_vertical</dimen>
+    <dimen name="control_center_module">40dp</dimen>
+    <dimen name="control_center_key_text">12sp</dimen>
+    <dimen name="control_center_state_size">14sp</dimen>
+    <dimen name="control_center_state_line">19sp</dimen>
+</resources>

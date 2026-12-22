@@ -456,15 +456,38 @@ fn a_game_page_for_another_copy_replaces_the_page() {
 
 // ---- Headless frames: the PCs list driven by keys and the pointer. ----
 
+/// Games, PCs and Settings always, Work between them while the selected PC offers it.
 #[test]
-fn the_destinations_read_home_pcs_settings_help() {
-    let names: Vec<&str> = DESTINATIONS.iter().map(|(name, _)| *name).collect();
-    assert_eq!(names, ["Home", "PCs", "Settings", "Help"]);
-    let screens: Vec<Screen> = DESTINATIONS.iter().map(|(_, screen)| *screen).collect();
+fn the_destinations_are_games_work_pcs_and_settings() {
+    use super::chrome::Place;
+    let mut l = launcher(true, true);
+    assert_eq!(l.places(), [Place::Games, Place::Pcs, Place::Settings]);
+    l.work_offer = Some(1);
     assert_eq!(
-        screens,
-        [Screen::Home, Screen::Hosts, Screen::Settings, Screen::Help]
+        l.places(),
+        [Place::Games, Place::Work, Place::Pcs, Place::Settings]
     );
+    for (screen, place) in [
+        (Screen::Home, Some(Place::Games)),
+        (Screen::AllGames, Some(Place::Games)),
+        (Screen::Game { host: 1, app: 2 }, Some(Place::Games)),
+        (Screen::Apps(1), Some(Place::Games)),
+        (Screen::Hosts, Some(Place::Pcs)),
+        (Screen::HostDetails(1), Some(Place::Pcs)),
+        (Screen::Files(1), Some(Place::Pcs)),
+        (Screen::Settings, Some(Place::Settings)),
+        (Screen::HostSettings(1), Some(Place::Settings)),
+        (Screen::AppSettings(1), Some(Place::Settings)),
+        (Screen::Profiles, Some(Place::Settings)),
+        (Screen::About, Some(Place::Settings)),
+        (Screen::Help, None),
+    ] {
+        l.screen = screen;
+        assert_eq!(l.place(), place, "{screen:?}");
+    }
+    l.screen = Screen::Home;
+    l.work_host = Some(1);
+    assert_eq!(l.place(), Some(Place::Work));
 }
 
 /// L1 and R1 step through the destinations, round at the ends, and leave a dialog alone.
@@ -508,9 +531,13 @@ fn the_shoulders_step_through_the_destinations() {
     step(&mut f, false);
     assert_eq!(f.l.screen, Screen::Home, "L1 back");
     step(&mut f, false);
-    assert_eq!(f.l.screen, Screen::Help, "L1 from Home goes round to Help");
+    assert_eq!(
+        f.l.screen,
+        Screen::Settings,
+        "L1 from Games goes round to Settings"
+    );
     step(&mut f, true);
-    assert_eq!(f.l.screen, Screen::Home, "R1 from Help goes round to Home");
+    assert_eq!(f.l.screen, Screen::Home, "R1 from Settings goes round");
     // Settings is left saved, as its button leaves it.
     step(&mut f, true);
     step(&mut f, true);
@@ -520,7 +547,7 @@ fn the_shoulders_step_through_the_destinations() {
             .iter()
             .any(|c| matches!(c, Command::SaveSettings))
     );
-    assert_eq!(f.l.screen, Screen::Help);
+    assert_eq!(f.l.screen, Screen::Home);
     // Over a dialog nothing moves.
     f.l.go(Screen::Home);
     pad_press(&mut f, Key::Escape);
@@ -616,8 +643,10 @@ fn settings_sections_follow_androids_order() {
         .collect();
     assert_eq!(titles[..10], listed, "the list names the sections in order");
     assert_eq!(titles[10..], ["Video"], "and the chosen one is open");
-    // A narrow window lists them as chips above the rows, in the same order.
+    // A narrow window has the list on a page of its own, in the same order.
     f.size = vec2(800.0, 12000.0);
+    f.settle();
+    f.l.settings_view.page_open = false;
     f.settle();
     let titles: Vec<&str> = f
         .drawn
@@ -625,7 +654,7 @@ fn settings_sections_follow_androids_order() {
         .map(String::as_str)
         .filter(|t| SETTINGS_SECTIONS.contains(t))
         .collect();
-    assert_eq!(titles[..10], listed, "the chips name the sections in order");
+    assert_eq!(titles[..10], listed, "the page lists the sections in order");
 }
 
 /// Every button, switch, list and field on the main screens has a name for a screen reader.

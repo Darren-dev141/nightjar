@@ -17,7 +17,7 @@
     <string name="host_feature_network_path">Verificação da rota de rede</string>
     <string name="host_feature_frame_limiter">Status do limitador de quadros</string>
     <string name="host_feature_controller_preparation">Reconexão de controles</string>
-    <string name="host_feature_remote_sessions">Remote Monitor e Somente entrada</string>
+    <string name="host_feature_remote_sessions">Monitor remoto e Somente entrada</string>
     <string name="host_feature_web_ui">Interface web</string>
     <string name="host_feature_reason_update">Atualize o app de transmissão do PC para usar isto</string>
     <string name="host_feature_reason_pair">Pareie com este PC primeiro</string>

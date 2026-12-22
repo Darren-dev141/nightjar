@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <solid android:color="#FFCE1E49" />
-    <corners android:radius="14dp" />
-</shape>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="@color/widget_press">
+    <item><shape android:shape="rectangle"><solid android:color="@color/nj_color_moon" /><corners android:radius="@dimen/nj_radius_control" /></shape></item>
+</ripple>

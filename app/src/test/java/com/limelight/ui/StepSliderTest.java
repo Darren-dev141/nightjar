@@ -8,6 +8,8 @@ import static org.junit.Assert.assertTrue;
 import android.app.Application;
 import android.app.Dialog;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.View;
@@ -17,6 +19,7 @@ import android.widget.SeekBar;
 
 import androidx.appcompat.view.ContextThemeWrapper;
 
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.slider.LabelFormatter;
 import com.google.android.material.slider.Slider;
 import com.limelight.R;
@@ -30,6 +33,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowDialog;
 
 import java.io.File;
@@ -83,7 +87,7 @@ public class StepSliderTest {
     }
 
     @Test
-    public void itHasTheThickAmberMaterialLook() {
+    public void itHasTheThemesRubyTrackAndWhiteKnob() {
         Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.StreamTheme);
         // A plain Material slider in the same theme: the look keeps its track and thumb sizes.
         Slider reference = new Slider(context);
@@ -94,11 +98,47 @@ public class StepSliderTest {
         assertEquals(reference.getTrackHeight(), slider.getTrackHeight());
         assertEquals(reference.getThumbWidth(), slider.getThumbWidth());
         assertEquals(reference.getThumbHeight(), slider.getThumbHeight());
-        int primary = context.getColor(R.color.night_primary);
-        assertEquals(primary, slider.getThumbTintList().getDefaultColor());
-        assertEquals(primary, slider.getTrackActiveTintList().getDefaultColor());
-        assertEquals(context.getColor(R.color.night_outline_variant), slider.getTrackInactiveTintList().getDefaultColor());
-        assertNotEquals("a focused slider shows where it is", 0, slider.getHaloTintList().getDefaultColor() >>> 24);
+        int ruby = MaterialColors.getColor(context, R.attr.nightjarFilledCtaFill, 0);
+        assertEquals("a white knob", MaterialColors.getColor(context, R.attr.nightjarFilledCtaText, 0),
+                slider.getThumbTintList().getDefaultColor());
+        assertEquals("in a ruby rim", ruby, slider.getThumbStrokeColor().getDefaultColor());
+        assertTrue(slider.getThumbStrokeWidth() > 0f);
+        assertEquals(ruby, slider.getTrackActiveTintList().getDefaultColor());
+        assertEquals(MaterialColors.getColor(context, R.attr.glassTrack, 0), slider.getTrackInactiveTintList().getDefaultColor());
+    }
+
+    /** The ring stands around the knob, and only while the slider has the focus. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void aFocusedSliderShowsWhereItIs() {
+        try (ActivityController<android.app.Activity> controller =
+                     Robolectric.buildActivity(android.app.Activity.class).setup()) {
+            Context context = themed();
+            StepSlider slider = new StepSlider(context);
+            slider.setMax(100);
+            slider.setPosition(50);
+            slider.setFocusableInTouchMode(true);
+            controller.get().setContentView(slider);
+            slider.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(120, View.MeasureSpec.EXACTLY));
+            slider.layout(0, 0, 400, 120);
+            slider.clearFocus();
+            int ring = MaterialColors.getColor(context, R.attr.glassRing, 0);
+            int rest = pixels(slider, ring);
+            assertTrue(slider.requestFocus());
+            assertTrue("a focused slider shows where it is", pixels(slider, ring) > rest);
+        }
+    }
+
+    /** How many pixels of the drawn view have this very colour. */
+    private static int pixels(View view, int color) {
+        Bitmap drawn = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
+        view.draw(new Canvas(drawn));
+        int found = 0;
+        for (int y = 0; y < drawn.getHeight(); y++) {
+            for (int x = 0; x < drawn.getWidth(); x++) if (drawn.getPixel(x, y) == color) found++;
+        }
+        return found;
     }
 
     @Test
@@ -155,7 +195,7 @@ public class StepSliderTest {
             if (file.getName().equals("PadEditorPanel.java")) {
                 assertTrue("the value beside the slider follows it", source.contains("opacityText.setText(percent(Math.round(value)))"));
             }
-            if (source.contains("new Slider(")) {
+            if (source.contains("new Slider(") || source.contains("new GlassSlider(")) {
                 sliders++;
                 assertTrue("a code-built slider gets its value text: " + file.getPath(), source.contains("StepSlider.showValue("));
             }

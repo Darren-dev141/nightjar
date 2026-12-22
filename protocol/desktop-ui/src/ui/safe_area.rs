@@ -180,6 +180,21 @@ impl MobileContext {
     }
 }
 
+fn tv_id() -> Id {
+    Id::unique("nightjar-on-a-tv")
+}
+
+/// Says that the launcher is on a TV (webOS, Apple TV): its layouts and its focus ring are for a couch.
+pub fn set_tv(ctx: &Context, tv: bool) {
+    ctx.data_mut(|d| d.insert_temp(tv_id(), tv));
+}
+
+/// Whether the launcher is on a TV.
+pub fn is_tv(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp(tv_id()))
+        .unwrap_or(cfg!(target_os = "tvos"))
+}
+
 /// iPhone Duo's layout facts; `None` on every other device.
 pub fn duo(ctx: &Context) -> Option<Duo> {
     mobile_context(ctx).duo
@@ -201,8 +216,8 @@ pub fn shows_hover(ctx: &Context, hovered: bool) -> bool {
 pub fn page_sides(ctx: &Context, margin: f32) -> (f32, f32) {
     let safe = safe_area(ctx);
     (
-        margin.max(super::chrome::side_clear(safe.left)),
-        margin.max(super::chrome::side_clear(safe.right)),
+        margin.max(super::frame::side_clear(ctx, safe.left)),
+        margin.max(super::frame::side_clear(ctx, safe.right)),
     )
 }
 
@@ -333,11 +348,6 @@ pub fn classify_form_factor(
     } else {
         FormFactor::Phone
     }
-}
-
-/// True when the launcher should move primary destinations into a compact phone bottom tab bar.
-pub fn uses_bottom_tab_bar(ctx: &Context, screen: Rect) -> bool {
-    is_touch_device(ctx) && duo(ctx).is_none() && screen.width() < 600.0
 }
 
 #[cfg(test)]
@@ -650,8 +660,6 @@ mod tests {
             ..MobileContext::default()
         };
         set_mobile_context(&ctx, phone);
-        let screen = window(393.0, 852.0);
-        assert!(uses_bottom_tab_bar(&ctx, screen));
         assert_eq!(page_sides(&ctx, 24.0), (24.0, 24.0));
         assert_eq!(phone.with_rail_room(vec2(744.0, 1133.0), true), phone);
         assert_eq!(duo_column_gap(&ctx, window(1133.0, 744.0)), None);
@@ -662,7 +670,6 @@ mod tests {
                 ..phone
             },
         );
-        assert!(!uses_bottom_tab_bar(&ctx, screen));
     }
 
     #[test]

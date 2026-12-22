@@ -276,10 +276,8 @@ struct CachedIdentity {
 }
 
 impl CachedIdentity {
-    fn matches(&self, endpoint: &Endpoint) -> bool {
-        self.unique_id == endpoint.unique_id
-            && self.cert_der == endpoint.client_certificate_der
-            && self.key_pkcs8 == endpoint.client_private_key_pkcs8
+    fn matches(&self, unique_id: &str, cert_der: &[u8], key_pkcs8: &[u8]) -> bool {
+        self.unique_id == unique_id && self.cert_der == cert_der && self.key_pkcs8 == key_pkcs8
     }
 }
 
@@ -293,9 +291,25 @@ static SERVER_CERT_CACHE: LazyLock<Mutex<Vec<CachedServerCert>>> =
 fn cached_identity_and_pool(
     endpoint: &Endpoint,
 ) -> Result<(Arc<ClientIdentity>, Arc<HostClientPool>), Error> {
+    identity_and_pool(
+        &endpoint.unique_id,
+        &endpoint.client_certificate_der,
+        &endpoint.client_private_key_pkcs8,
+    )
+}
+
+/// The one identity and pool of clients the whole app has for this certificate and key.
+pub(crate) fn identity_and_pool(
+    unique_id: &str,
+    cert_der: &[u8],
+    key_pkcs8: &[u8],
+) -> Result<(Arc<ClientIdentity>, Arc<HostClientPool>), Error> {
     {
         let mut cache = IDENTITY_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(pos) = cache.iter().position(|entry| entry.matches(endpoint)) {
+        if let Some(pos) = cache
+            .iter()
+            .position(|entry| entry.matches(unique_id, cert_der, key_pkcs8))
+        {
             let last = cache.len() - 1;
             if pos != last {
                 let entry = cache.remove(pos);
@@ -307,23 +321,26 @@ fn cached_identity_and_pool(
     }
 
     let identity = Arc::new(ClientIdentity::from_der(
-        endpoint.unique_id.clone(),
-        endpoint.client_certificate_der.clone(),
-        endpoint.client_private_key_pkcs8.clone(),
+        unique_id.to_owned(),
+        cert_der.to_vec(),
+        key_pkcs8.to_vec(),
     )?);
     let pool = Arc::new(HostClientPool::new(Arc::clone(&identity)));
 
     let mut cache = IDENTITY_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(entry) = cache.iter().find(|entry| entry.matches(endpoint)) {
+    if let Some(entry) = cache
+        .iter()
+        .find(|entry| entry.matches(unique_id, cert_der, key_pkcs8))
+    {
         return Ok((Arc::clone(&entry.identity), Arc::clone(&entry.pool)));
     }
     if cache.len() >= MAX_CACHED_IDENTITIES {
         cache.remove(0);
     }
     cache.push(CachedIdentity {
-        unique_id: endpoint.unique_id.clone(),
-        cert_der: endpoint.client_certificate_der.clone(),
-        key_pkcs8: endpoint.client_private_key_pkcs8.clone(),
+        unique_id: unique_id.to_owned(),
+        cert_der: cert_der.to_vec(),
+        key_pkcs8: key_pkcs8.to_vec(),
         identity: Arc::clone(&identity),
         pool: Arc::clone(&pool),
     });

@@ -164,13 +164,13 @@ final class DesktopControlsDialogs {
         name.setSingleLine(true);
         name.setHint(R.string.keyboard_shortcuts_name);
         name.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(80)});
-        fields.addView(name);
+        FieldLook.add(fields, name);
         EditText chord = new EditText(context);
         chord.setSingleLine(true);
         chord.setHint(R.string.keyboard_shortcuts_chord);
         chord.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         chord.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(256)});
-        fields.addView(chord);
+        FieldLook.add(fields, chord);
         if (existing != null) {
             name.setText(existing.name);
             chord.setText(KeyboardShortcuts.format(existing.keys()));

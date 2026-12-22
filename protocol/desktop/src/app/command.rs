@@ -37,8 +37,7 @@ impl App {
     /// Saves the keyboard shortcuts with the controller combos that still fit them, and tells the
     /// controllers, which a running stream listens to.
     pub(super) fn save_shortcuts(&mut self) -> std::io::Result<()> {
-        // The file still has the list from before this change.
-        let before = self.store.shortcuts();
+        let before = self.store.shortcuts_before_change();
         if self.launcher.follow_wheel_shortcuts(&before.data) {
             self.command(Command::SaveSettings);
         }
@@ -433,6 +432,7 @@ impl App {
                     self.hosts.poll_one(host);
                 }
             }
+            Command::Tip(action) => self.tip_action(action),
             Command::HostSettings(id) => {
                 if let Some(host) = self.hosts.get(id) {
                     self.launcher.open_host_settings(id, &host.ui_view());
@@ -443,6 +443,7 @@ impl App {
                     host.record.settings = (!self.launcher.edit_overrides.is_empty())
                         .then(|| self.launcher.edit_overrides.clone());
                     self.save_hosts();
+                    self.refresh_tip();
                 }
             }
             Command::AppSettings { host: id, app } => {
@@ -806,6 +807,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     self.latency_csv_file = Some(sdl::choose_csv_file(self.window));
                 }
             }
+            Command::Assist(click) => self.assist_click(&click),
             Command::RetryMcpBridge => {
                 self.retry_mcp_bridge();
             }
@@ -958,7 +960,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
             }
             Command::CancelPair => self.hosts.cancel_pairing(),
             Command::AddHost(text) => self.add_entry(&text),
-            Command::FromMoonlight => self.from_moonlight(None),
+            Command::FromMoonlight => self.read_moonlight(None),
             Command::ChooseMoonlightFile => self.choose_moonlight_file(),
             Command::PairLink(link) => self.pair_link(*link),
             Command::RedeemInvite(link) => self.redeem_invite(*link),
@@ -1059,6 +1061,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     .set_wake_on_lan(self.launcher.wake_enabled_for(None));
                 self.sync_wake_relay();
                 self.sync_tray();
+                self.refresh_tip();
             }
             Command::WakeRelayReenroll => self.wake_relay_worker.reenroll(),
             Command::WakeRelayLeave => {

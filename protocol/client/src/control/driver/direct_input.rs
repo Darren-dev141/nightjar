@@ -182,7 +182,7 @@ mod tests {
     use crate::input::packets::{motion_type, touch_event};
     use crate::input::InputQueue;
     use rubylight_protocol::direct_input::{is_direct_input, DatagramRef, FLAG_ADDITIVE};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     fn open_wire(rikey: &Key, wire: &[u8]) -> (Header, Vec<u8>) {
         assert!(is_direct_input(wire));
@@ -544,10 +544,12 @@ mod tests {
             receiver.recv_from(&mut buf).is_err(),
             "MouseButton in entries must block Direct-UDP mouse bypass"
         );
-        // With `hold_reliable = true`, MouseMove also stays behind the held MouseButton.
+        // With `hold_reliable = true`, MouseMove also stays behind the held MouseButton. On a busy
+        // PC the test itself takes longer than the mouse's batching, so its time starts here.
         batch.clear();
+        let later = Instant::now() + Duration::from_millis(50);
         let (_, waited3) = q.poll_batch_with_window(
-            now + Duration::from_millis(50),
+            later,
             false,
             true,
             &mut batch,
@@ -560,7 +562,7 @@ mod tests {
         // Once the reliable window opens (`hold_reliable = false`), everything drains in order.
         batch.clear();
         let (_, waited4) = q.poll_batch_with_window(
-            now + Duration::from_millis(50),
+            later,
             false,
             false,
             &mut batch,

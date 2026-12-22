@@ -44,34 +44,31 @@ import java.util.Arrays;
         instrumentedPackages = "com.limelight.nvstream.jni")
 public class HomeShellOfflineWakeTest extends HomeShellCase {
 
-    /** A game of the saved library on a PC that is away, a game on one that answers, and the away PC's own card. */
+    /** A game of the saved library on a PC that is away, and a game on one that answers. */
     private void assertOfflineLook(HomeShellTest.Home home) throws Exception {
         showHosts(home, 2, true, nativeHost("tower", "Tower", false), nativeHost("laptop", "Laptop", true));
         View away = cardView(home, "game:host:tower:2");
         View awake = cardView(home, "game:host:laptop:2");
         assertEquals(1f, away.getAlpha(), 0f);
         assertEquals(1f, awake.getAlpha(), 0f);
-        TextView line = away.findViewById(R.id.console_subtitle);
-        if (line != null) {
-            assertEquals("shows offline without guessing why", offline(home, home.getString(R.string.console_card_on_host, "Tower")),
-                    line.getText().toString());
-            assertFalse(((TextView) awake.findViewById(R.id.console_subtitle)).getText().toString().contains("Offline"));
+        TextView badge = away.findViewById(R.id.console_badge);
+        if (com.limelight.ui.GlassForm.of(home) == com.limelight.ui.GlassForm.TELEVISION) {
+            // A TV's cover has no words under it: the stage says it for the cover the keys are on.
+            assertEquals(View.GONE, badge.getVisibility());
+            assertTrue(away.requestFocus());
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+            String status = ((TextView) home.findViewById(R.id.stage_status)).getText().toString();
+            assertTrue(status, status.contains("Tower") && status.toLowerCase(java.util.Locale.ROOT).contains("offline"));
         } else {
-            // A poster on a TV has no second line: its badge says it.
-            TextView badge = away.findViewById(R.id.console_badge);
-            assertEquals(View.VISIBLE, badge.getVisibility());
+            assertEquals("shows offline without guessing why", View.VISIBLE, badge.getVisibility());
             assertEquals(home.getString(R.string.console_host_offline), badge.getText().toString());
-            assertEquals(View.GONE, awake.findViewById(R.id.console_badge).getVisibility());
+            assertFalse(awake.findViewById(R.id.console_badge).getVisibility() == View.VISIBLE);
         }
         assertTrue("and so does a screen reader: " + away.getContentDescription(),
                 away.getContentDescription().toString().endsWith(", Offline"));
         assertTrue("still focusable", away.isFocusable());
         assertTrue("still clickable", away.isClickable());
         assertTrue("and takes focus", away.requestFocus());
-        View host = hostCard(home, "tower");
-        assertEquals(1f, host.getAlpha(), 0f);
-        assertTrue(host.isFocusable());
-        assertEquals(1f, hostCard(home, "laptop").getAlpha(), 0f);
     }
 
     @Test
@@ -96,7 +93,7 @@ public class HomeShellOfflineWakeTest extends HomeShellCase {
     }
 
     @Test
-    public void phoneGridLeavesTheOnlyPcInTheFooterWithSavedGamesOnlineOrOffline() throws Exception {
+    public void aGridWithGamesHasNoPcsHoweverManyThereAre() throws Exception {
         chooseGrid();
         try (ActivityController<HomeShellTest.Home> controller = home()) {
             HomeShellTest.Home home = controller.get();
@@ -107,8 +104,8 @@ public class HomeShellOfflineWakeTest extends HomeShellCase {
                 assertEquals(-1, adapter.positionOfKey("host:tower"));
             }
             showHosts(home, 1, true, nativeHost("tower", "Tower", false), nativeHost("loft", "Loft", false));
-            assertTrue(adapter.positionOfKey("host:tower") >= 0);
-            assertTrue(adapter.positionOfKey("host:loft") >= 0);
+            assertEquals("the picker in the frame has them", -1, adapter.positionOfKey("host:tower"));
+            assertEquals(-1, adapter.positionOfKey("host:loft"));
         }
     }
 

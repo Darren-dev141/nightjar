@@ -152,6 +152,22 @@ impl IdentityStore {
         write_atomic(&path, text.as_bytes(), true)
     }
 
+    /// Saves the first key of a new device, unless there is one by now: another window made its own at
+    /// the same time, and a PC may be paired with it already. Returns the one that counts. The caller
+    /// keeps other processes out meanwhile.
+    pub fn save_first(&self, identity: &IdentityFile) -> io::Result<IdentityFile> {
+        if self.read_only {
+            return Ok(identity.clone());
+        }
+        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(saved) = self.read_unlocked().map_err(io::Error::other)? {
+            return Ok(saved);
+        }
+        let text = serde_json::to_string_pretty(identity).map_err(io::Error::other)?;
+        write_atomic(&self.path(), text.as_bytes(), true)?;
+        Ok(identity.clone())
+    }
+
     /// Replaces a readable `identity.json` by `identity` and keeps a copy of the old one beside it
     /// (`identity.json.before-moonlight`). Without the copy nothing is replaced.
     pub fn replace_identity(&self, identity: &IdentityFile) -> io::Result<()> {

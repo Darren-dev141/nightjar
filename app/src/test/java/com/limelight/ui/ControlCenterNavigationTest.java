@@ -55,7 +55,7 @@ public class ControlCenterNavigationTest {
     }
 
     @Test
-    public void triggersStepThroughTheFourTabsAndBumpersRunShortcuts() throws Exception {
+    public void triggersStepThroughTheModulesAndBumpersRunShortcuts() throws Exception {
         StreamMenu.gamepadForTest = true;
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
             Activity activity = controller.get();
@@ -63,11 +63,10 @@ public class ControlCenterNavigationTest {
             StreamMenu menu = open(activity, everything(NvApp.Role.STREAM), chosen, null);
             ControlCenterDock dock = menu.sheet();
             List<String> tabs = menu.modules();
-            assertEquals(Arrays.asList(ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                    ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC), tabs);
-            assertEquals("the tab bar is the model's 4 drawer tabs", menu.dock().tabs(), tabs);
+            assertEquals(ControlCenterTest.allButClips(), tabs);
+            assertEquals("the rail is the model's modules", menu.dock().modules(), tabs);
             assertEquals(ControlCenterModel.QUICK, menu.module());
-            // The top tab bar shows LT / RT hints, dimmed at the ends.
+            // The header shows LT / RT hints, dimmed at the ends.
             assertEquals(View.VISIBLE, dock.hint(false).getVisibility());
             assertEquals(View.VISIBLE, dock.hint(true).getVisibility());
             assertEquals("LT", dock.hint(false).getText().toString());
@@ -75,22 +74,23 @@ public class ControlCenterNavigationTest {
             assertTrue("nothing before Quick", dock.hint(false).getAlpha() < 1f);
             assertEquals(1f, dock.hint(true).getAlpha(), 0f);
 
-            // LT / RT switch tabs cleanly across all 4 tabs and clamp at both ends.
+            // LT / RT step through all of them and stop at both ends.
             press(menu, KeyEvent.KEYCODE_BUTTON_L2);
             assertEquals("it stops at the first", ControlCenterModel.QUICK, menu.module());
             for (int at = 1; at < tabs.size(); at++) {
                 press(menu, KeyEvent.KEYCODE_BUTTON_R2);
                 assertEquals(tabs.get(at), menu.module());
-                assertEquals("as the policy steps", menu.dock().stepTab(tabs.get(at - 1), true), menu.module());
+                assertEquals("as the policy steps", menu.dock().step(tabs.get(at - 1), true), menu.module());
                 assertTrue(dock.railEntry(tabs.get(at)).isSelected());
                 assertFalse(dock.railEntry(tabs.get(at - 1)).isSelected());
                 assertFalse(tabs.get(at) + " has something to choose", menu.entries().isEmpty());
             }
             press(menu, KeyEvent.KEYCODE_BUTTON_R2);
-            assertEquals("it stops at the last", ControlCenterModel.CONTROLS_PC, menu.module());
-            assertTrue("nothing after Controls & PC", dock.hint(true).getAlpha() < 1f);
+            assertEquals("it stops at the last", ControlCenterModel.POWER, menu.module());
+            assertTrue("nothing after Power", dock.hint(true).getAlpha() < 1f);
             assertEquals(1f, dock.hint(false).getAlpha(), 0f);
 
+            menu.select(ControlCenterModel.PC);
             // A held trigger steps once (repeats and analog axis beside digital key step nothing).
             dock.dispatchGenericMotionEvent(triggers(0f, 0f));
             long now = SystemClock.uptimeMillis();
@@ -175,10 +175,11 @@ public class ControlCenterNavigationTest {
         StreamMenu.gamepadForTest = true;
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
             Activity activity = controller.get();
-            // Without mic or host audio, Audio tab is omitted and Picture steps straight to Controls & PC.
+            // Without mic or host audio, Audio is left out and Picture steps straight to the next module.
             StreamMenu menu = open(activity, options("rubylight-serverinfo.xml", NvApp.Role.STREAM), new ArrayList<>(), null);
             List<String> tabs = menu.modules();
-            assertEquals(Arrays.asList(ControlCenterModel.QUICK, ControlCenterModel.PICTURE, ControlCenterModel.CONTROLS_PC), tabs);
+            assertEquals(Arrays.asList(ControlCenterModel.QUICK, ControlCenterModel.PICTURE, ControlCenterModel.PC,
+                    ControlCenterModel.CONTROLLER, ControlCenterModel.POWER), tabs);
             assertFalse(tabs.contains(ControlCenterModel.AUDIO));
             assertNull(menu.sheet().railEntry(ControlCenterModel.AUDIO));
             assertEquals(tabs.size(), ((ViewGroup) menu.sheet().railEntry(tabs.get(0)).getParent()).getChildCount());
@@ -189,7 +190,7 @@ public class ControlCenterNavigationTest {
                 assertEquals(tabs.get(at), menu.module());
                 assertFalse(tabs.get(at) + " has something", menu.entries().isEmpty());
             }
-            assertEquals(ControlCenterModel.CONTROLS_PC, menu.module());
+            assertEquals(ControlCenterModel.POWER, menu.module());
             menu.sheet().dismiss();
 
             // A viewer who cannot type has nothing on Quick: the rail starts at the first module that has something.
@@ -228,17 +229,17 @@ public class ControlCenterNavigationTest {
             View card = dock.getCurrentFocus();
             assertSame(menu.grid().getChildAt(0), card);
             MaterialButton entry = dock.railEntry(modules.get(0));
-            assertSame("Up from the top row reaches the active top tab pill", entry, card.focusSearch(View.FOCUS_UP));
+            assertSame("Up from the top row reaches the chosen module", entry, card.focusSearch(View.FOCUS_UP));
             assertTrue(entry.requestFocus());
             assertTrue(dock.railFocused());
 
-            // Along the horizontal top tab bar, Left/Right step tabs while keeping focus on the active tab pill.
+            // On the modules, Left and Right step along them and keep the focus on the chosen one.
             press(menu, KeyEvent.KEYCODE_DPAD_LEFT);
             assertEquals("it stops at the first", modules.get(0), menu.module());
             press(menu, KeyEvent.KEYCODE_DPAD_RIGHT);
             assertEquals(modules.get(1), menu.module());
             assertSame(dock.railEntry(modules.get(1)), dock.getCurrentFocus());
-            assertFalse("only the active tab pill is a stop for the D-pad", dock.railEntry(modules.get(0)).isFocusable());
+            assertFalse("only the chosen module is a stop for the D-pad", dock.railEntry(modules.get(0)).isFocusable());
             press(menu, KeyEvent.KEYCODE_DPAD_RIGHT);
             assertEquals(modules.get(2), menu.module());
             press(menu, KeyEvent.KEYCODE_DPAD_LEFT);
@@ -282,17 +283,17 @@ public class ControlCenterNavigationTest {
             byKeys(menu.sheet().panel());
             layOut(activity, menu);
             MaterialButton left = menu.reveal(HOST_STATUS);
-            assertEquals(ControlCenterModel.CONTROLS_PC, menu.module());
+            assertEquals(ControlCenterModel.PC, menu.module());
             assertNotSame("not the row a page starts on anyway", menu.sheet().page().firstAction(), left);
             assertTrue(left.requestFocus());
             menu.sheet().dismiss();
             settle();
-            assertEquals(ControlCenterModel.CONTROLS_PC, session.module);
+            assertEquals(ControlCenterModel.PC, session.module);
             assertEquals(HOST_STATUS, session.focused);
 
             StreamMenu again = open(activity, state, chosen, session);
-            assertEquals(ControlCenterModel.CONTROLS_PC, again.module());
-            assertTrue(again.sheet().railEntry(ControlCenterModel.CONTROLS_PC).isSelected());
+            assertEquals(ControlCenterModel.PC, again.module());
+            assertTrue(again.sheet().railEntry(ControlCenterModel.PC).isSelected());
             again.sheet().onWindowFocusChanged(true);
             assertSame("the focus is back where it was", again.row(HOST_STATUS), again.sheet().getCurrentFocus());
             // Left on a way out, it never opens there: OK right after opening must not disconnect.
@@ -300,11 +301,11 @@ public class ControlCenterNavigationTest {
             assertTrue(again.row(DISCONNECT).requestFocus());
             again.sheet().onBackPressed();
             settle();
-            assertEquals(ControlCenterModel.CONTROLS_PC, session.module);
+            assertEquals(ControlCenterModel.PC, session.module);
             assertNull(session.focused);
             StreamMenu third = open(activity, state, chosen, session);
             third.sheet().onWindowFocusChanged(true);
-            assertEquals(ControlCenterModel.CONTROLS_PC, third.module());
+            assertEquals(ControlCenterModel.PC, third.module());
             assertNotNull(third.sheet().page().firstAction());
             assertSame(third.sheet().page().firstAction(), third.sheet().getCurrentFocus());
             third.sheet().dismiss();

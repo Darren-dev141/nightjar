@@ -13,7 +13,7 @@ import static org.junit.Assert.*;
 @Config(sdk = 28, application = Application.class)
 public class ActionSheetTest {
     @Test @Config(qualifiers = "television")
-    public void focusedTvTogglesHaveRoomToGrow() {
+    public void focusedTvTogglesHaveRoomForTheirRing() {
         try (var controller = Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup().visible()) {
             ActionSheet sheet = new ActionSheet(controller.get(), "Menu");
             var row = sheet.addToggleRow();
@@ -25,7 +25,11 @@ public class ActionSheetTest {
             row.layout(0, 0, 600, row.getMeasuredHeight());
             first.requestFocus();
             first.jumpDrawablesToCurrentState();
-            assertTrue(second.getLeft() - first.getRight() > first.getWidth() * (first.getScaleX() - 1) / 2);
+            android.content.res.Resources res = first.getResources();
+            float ring = res.getDimension(R.dimen.glass_ring_gap) + res.getDimension(R.dimen.glass_ring_width);
+            assertTrue("the ring stands outside the toggle, clear of the next one", second.getLeft() - first.getRight() > ring);
+            assertTrue("and of the row's own edge", first.getLeft() >= ring && first.getTop() >= ring);
+            assertFalse(row.getClipChildren());
             sheet.dismiss();
         }
     }
@@ -89,7 +93,7 @@ public class ActionSheetTest {
 
     /**
      * TV run on a TCL C6K: the focused row of the PC menu grew 2.5 % and its left edge stood about 12 px out of line
-     * with the rows under it. A row takes the ring and keeps its size; a side-by-side toggle may still grow.
+     * with the rows under it. A row and a toggle take the ring and keep their size.
      */
     @Test @Config(qualifiers = "television")
     public void tvMenuRowsTakeTheRingWithoutZooming() {
@@ -110,7 +114,8 @@ public class ActionSheetTest {
             }
             toggle.requestFocus();
             toggle.jumpDrawablesToCurrentState();
-            assertEquals(1.025f, toggle.getScaleX(), 0.001f);
+            assertEquals(1f, toggle.getScaleX(), 0.001f);
+            assertTrue(glass(toggle).ringShown());
             sheet.dismiss();
         }
     }
@@ -150,7 +155,7 @@ public class ActionSheetTest {
             row.requestFocus();
             row.jumpDrawablesToCurrentState();
             assertTrue(glass(row).ringShown());
-            assertEquals(row.getResources().getDimension(R.dimen.dialog_button_ring), glass(row).ringWidth(), 0.001f);
+            assertEquals(row.getResources().getDimension(R.dimen.glass_ring_width), glass(row).ringWidth(), 0.001f);
             assertEquals(1f, row.getScaleX(), 0.001f);
             sheet.dismiss();
         }

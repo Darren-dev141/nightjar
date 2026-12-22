@@ -9,7 +9,7 @@ use nightjar_core::hosts::IdentityFile;
 use nightjar_core::http::ClientIdentity;
 
 use super::*;
-use crate::config::backup::{Contents, ContentsError, collect};
+use crate::config::backup::{Contents, ContentsError, RestoreError, collect};
 
 /// Where a backup or a restore stands.
 #[derive(Default)]
@@ -56,14 +56,28 @@ impl OpenError {
     }
 }
 
-fn save(dir: &Path, to: &Path, password: &str, pairings: bool) -> Result<(), String> {
+/// Saves a backup of the folder `dir` as the file `to` with `write`. It counts as saved once it was
+/// read from there again and opens: the player may give the old device away after it.
+fn save(
+    dir: &Path,
+    to: &Path,
+    password: &str,
+    pairings: bool,
+    write: impl Fn(&Path, &[u8]) -> std::io::Result<()>,
+) -> Result<(), String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as u64);
     let plain = collect(dir, pairings, VERSION, now).map_err(|e| e.to_string())?;
     let sealed = backup::seal(&plain, password).map_err(|e| format!("{e:?}"))?;
-    // Whole or not at all, so a full disk doesn't cost the backup that was there before.
-    config::write_private(to, sealed.as_bytes()).map_err(|e| format!("{}: {e}", to.display()))
+    write(to, sealed.as_bytes()).map_err(|e| format!("{}: {e}", to.display()))?;
+    let there = read(to)?;
+    let opens = if there == sealed {
+        unlock(&there, password).map(drop)
+    } else {
+        Err(OpenError::Contents(ContentsError::Damaged))
+    };
+    opens.map_err(|e| format!("{}: {}", to.display(), e.words()))
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -93,15 +107,32 @@ fn fits(identity: &IdentityFile) -> bool {
     .is_ok()
 }
 
-/// The name with the ending Android gives and looks for: some file dialogs leave it off. A file of
-/// that longer name is one the dialog never asked about, so it is left alone.
-fn with_ending(path: PathBuf) -> PathBuf {
+/// Where the backup goes: the chosen name with the ending Android gives and looks for, which some
+/// file dialogs leave off. A file of that longer name is one the dialog never asked about, so it is
+/// left alone. A Flatpak (`sandboxed`) writes the very file its portal gave: one of any other name
+/// can be written beside it, and never reaches the player's folder.
+fn target(path: PathBuf, sandboxed: bool) -> PathBuf {
     let named = path.with_extension("njbackup");
-    if path.extension().is_some() || named.exists() {
+    if sandboxed || path.extension().is_some() || named.exists() {
         path
     } else {
         named
     }
+}
+
+/// What a player reads when the restore they asked for did not happen at this start.
+pub(crate) fn restore_failed(error: &RestoreError) -> (&'static str, String) {
+    let state = if error.as_before {
+        tr("Settings and PCs are as they were. Restore the backup again.")
+    } else {
+        tr(
+            "Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.",
+        )
+    };
+    (
+        tr("Could not restore the backup"),
+        format!("{state}\n{}", error.why),
+    )
 }
 
 impl App {
@@ -173,16 +204,20 @@ impl App {
                             self.command(command);
                         }
                         self.save_hosts();
+                        // Also what still waits for another window to finish its save.
+                        if self.store.finish_saves().is_err() {
+                            self.save_failed();
+                        }
                         let (sender, answer) = channel();
                         let (dir, waker) = (self.store.dir().to_owned(), self.waker.clone());
                         std::thread::spawn(move || {
-                            let named = with_ending(path.clone());
-                            let mut result = save(&dir, &named, &password, pairings);
-                            // A Flatpak may write only the very file its portal gave.
-                            if result.is_err() && named != path {
-                                result = save(&dir, &path, &password, pairings);
-                            }
-                            let _ = sender.send(result);
+                            let sandboxed =
+                                cfg!(target_os = "linux") && Path::new("/.flatpak-info").exists();
+                            let to = target(path, sandboxed);
+                            // Whole or not at all, so a full disk doesn't cost the backup that
+                            // was there before.
+                            let write = config::write_private;
+                            let _ = sender.send(save(&dir, &to, &password, pairings, write));
                             waker();
                         });
                         BackupStep::Saving(answer)
@@ -237,6 +272,7 @@ impl App {
                     Ok(contents) => {
                         self.launcher.ask(Dialog::BackupReview {
                             pcs: contents.pcs(),
+                            assistants: contents.assistants(&self.launcher.settings),
                             has_pairings: contents.has_pairings(),
                             pairings: false,
                         });
@@ -282,11 +318,11 @@ mod tests {
         std::fs::create_dir_all(&old).unwrap();
         std::fs::create_dir_all(&new).unwrap();
         std::fs::write(old.join("settings.json"), r#"{"fps":90}"#).unwrap();
-        let file = with_ending(root.join("mine"));
+        let file = target(root.join("mine"), false);
         assert!(file.ends_with("mine.njbackup"));
-        save(&old, &file, "long enough", false).unwrap();
+        save(&old, &file, "long enough", false, config::write_private).unwrap();
         // The dialog asked about "mine", not about the backup that is there now.
-        assert!(with_ending(root.join("mine")).ends_with("mine"));
+        assert!(target(root.join("mine"), false).ends_with("mine"));
 
         let text = read(&file).unwrap();
         assert!(!text.contains("fps"));
@@ -304,6 +340,45 @@ mod tests {
         let settings = std::fs::read_to_string(new.join("settings.json")).unwrap();
         assert!(settings.contains("90"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// In a Flatpak a file beside the one the portal gave is written without an error and lost.
+    #[test]
+    fn a_flatpak_writes_the_very_file_the_player_chose() {
+        for name in ["mine", "mine.njbackup", "my.backup"] {
+            assert_eq!(target(PathBuf::from(name), true), PathBuf::from(name));
+        }
+    }
+
+    #[test]
+    fn a_backup_that_is_not_where_the_player_put_it_is_not_saved() {
+        let root =
+            std::env::temp_dir().join(format!("nightjar-app-backup-lost-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("settings.json"), r#"{"fps":90}"#).unwrap();
+        let file = root.join("mine.njbackup");
+        let lost = |_: &Path, _: &[u8]| Ok(());
+        assert!(save(&root, &file, "long enough", false, lost).is_err());
+        let half = |to: &Path, bytes: &[u8]| std::fs::write(to, &bytes[..bytes.len() / 2]);
+        assert!(save(&root, &file, "long enough", false, half).is_err());
+        // An earlier backup with the same password is no sign of the new one.
+        save(&root, &file, "long enough", false, config::write_private).unwrap();
+        assert!(save(&root, &file, "long enough", false, lost).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_failed_restore_says_whether_everything_is_as_before() {
+        let words = |as_before| {
+            restore_failed(&RestoreError {
+                why: std::io::Error::other("the disk is full"),
+                as_before,
+            })
+            .1
+        };
+        assert!(words(true).contains("as they were") && words(true).contains("the disk is full"));
+        assert!(!words(false).contains("as they were") && words(false).contains(".before-restore"));
     }
 
     /// Nightjar refuses to start with a key it cannot use, so a backup must not bring one.

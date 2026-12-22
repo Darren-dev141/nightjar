@@ -39,6 +39,7 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.jni.Json;
 import com.limelight.workstation.WorkSessionBridge;
 import com.limelight.workstation.WorkSessionController;
+import com.limelight.ui.TvScreensPreviewTest;
 import com.limelight.workstation.WorkSubViews;
 import com.limelight.workstation.WorkspaceBindings;
 
@@ -101,13 +102,13 @@ public class HomeDestinationsTest extends HomeShellCase {
     }
 
     private static void check(HomeShellTest.Home screen, boolean offered, boolean work) {
-        assertEquals(offered, screen.findViewById(R.id.home_destinations).isShown());
+        assertEquals(offered, screen.findViewById(R.id.shell_work).isShown());
         assertEquals(work, screen.findViewById(R.id.home_work_area).isShown());
         assertEquals(work, screen.findViewById(R.id.home_work_status).isShown());
         assertEquals(!work, screen.findViewById(R.id.home_content).isShown());
         if (offered) {
-            assertEquals(work, screen.findViewById(R.id.home_work).isSelected());
-            assertEquals(!work, screen.findViewById(R.id.home_games).isSelected());
+            assertEquals(work, screen.findViewById(R.id.shell_work).isSelected());
+            assertEquals(!work, screen.findViewById(R.id.shell_home).isSelected());
         }
         assertNull(shadowOf(screen).getNextStartedActivity());
         assertTrue(screen.woken.isEmpty());
@@ -124,7 +125,7 @@ public class HomeDestinationsTest extends HomeShellCase {
             capabilities(pc, true, true);
             assertTrue(HomeDestinations.offered(pc));
             check(screen, true, false);
-            View work = screen.findViewById(R.id.home_work);
+            View work = screen.findViewById(R.id.shell_work);
             work.performClick();
             check(screen, true, true);
             capabilities(pc, true, false);
@@ -157,7 +158,7 @@ public class HomeDestinationsTest extends HomeShellCase {
         try (ActivityController<HomeShellTest.Home> controller = home()) {
             HomeShellTest.Home screen = controller.get();
             show(screen, pc);
-            screen.findViewById(R.id.home_work).performClick();
+            screen.findViewById(R.id.shell_work).performClick();
             check(screen, true, true);
             show(screen, other);
             check(screen, true, false);
@@ -189,7 +190,7 @@ public class HomeDestinationsTest extends HomeShellCase {
         try (ActivityController<HomeShellTest.Home> controller = home()) {
             HomeShellTest.Home screen = controller.get();
             show(screen, pc);
-            screen.findViewById(R.id.home_work).performClick();
+            screen.findViewById(R.id.shell_work).performClick();
             HomeDestinations pages = WorkDestinationTest.destinationsOf(screen);
             pages.setBindingFactory((activity, handle) -> WorkspaceBindings.fake(activity, handle, action -> {
                 calls.incrementAndGet();
@@ -218,7 +219,7 @@ public class HomeDestinationsTest extends HomeShellCase {
         capabilities(pc, true, true);
         try (ActivityController<HomeShellTest.Home> controller = home()) {
             show(controller.get(), pc);
-            controller.get().findViewById(R.id.home_work).performClick();
+            controller.get().findViewById(R.id.shell_work).performClick();
             check(controller.get(), true, true);
         }
         Intent intent = new Intent(context, Library.class)
@@ -239,7 +240,7 @@ public class HomeDestinationsTest extends HomeShellCase {
             } catch (NativeApiException expected) {
                 assertTrue(expected.isUnreachable());
             }
-            assertFalse(screen.findViewById(R.id.home_destinations).isShown());
+            assertFalse(screen.findViewById(R.id.shell_work).isShown());
             assertFalse(screen.findViewById(R.id.home_work_area).isShown());
             assertTrue(screen.findViewById(R.id.library_games_header).isShown());
             assertNull(shadowOf(screen).getNextStartedActivity());
@@ -268,17 +269,21 @@ public class HomeDestinationsTest extends HomeShellCase {
         try (ActivityController<HomeShellTest.Home> controller = home()) {
             HomeShellTest.Home screen = controller.get();
             show(screen, pc);
-            View header = screen.findViewById(R.id.home_pc);
-            assertTrue(header.requestFocus());
+            // The page takes the focus on what is laid out.
+            TvScreensPreviewTest.leaveTouchMode(screen);
+            TvScreensPreviewTest.settle(screen);
+            View picker = screen.findViewById(R.id.home_pc);
+            assertTrue(picker.requestFocus());
             assertTrue(screen.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)));
-            assertTrue(screen.findViewById(R.id.home_games).hasFocus());
-            View work = screen.findViewById(R.id.home_work);
+            TvScreensPreviewTest.settle(screen);
+            assertFalse("the page takes it from the frame", isInside(screen.findViewById(R.id.shell_top), screen.getWindow().getDecorView().findFocus()));
+            View work = screen.findViewById(R.id.shell_work);
             assertTrue(work.requestFocus());
             work.performClick();
             check(screen, true, true);
             capabilities(pc, false, true);
             check(screen, false, false);
-            assertTrue(header.hasFocus());
+            assertTrue("focus stays in the bar, on the page that shows now", screen.findViewById(R.id.shell_home).hasFocus());
         }
     }
 
@@ -299,12 +304,12 @@ public class HomeDestinationsTest extends HomeShellCase {
             HomeShellTest.Home screen = controller.get();
             show(screen, pc);
             check(screen, true, false);
-            screen.findViewById(R.id.home_work).performClick();
-            assertTrue(screen.findViewById(R.id.home_destinations).isShown());
+            screen.findViewById(R.id.shell_work).performClick();
+            assertTrue(screen.findViewById(R.id.shell_work).isShown());
             assertTrue(screen.findViewById(R.id.home_work_area).isShown());
             assertFalse(screen.findViewById(R.id.home_content).isShown());
-            assertTrue(screen.findViewById(R.id.home_work).isSelected());
-            assertFalse(screen.findViewById(R.id.home_games).isSelected());
+            assertTrue(screen.findViewById(R.id.shell_work).isSelected());
+            assertFalse(screen.findViewById(R.id.shell_home).isSelected());
 
             // Withdrawing view permission hides the Work destination immediately.
             NativeApiFixtures.FakeTransport denied = new NativeApiFixtures.FakeTransport();
@@ -330,7 +335,7 @@ public class HomeDestinationsTest extends HomeShellCase {
         try (ActivityController<HomeShellTest.Home> controller = home()) {
             HomeShellTest.Home screen = controller.get();
             show(screen, pc);
-            screen.findViewById(R.id.home_work).performClick();
+            screen.findViewById(R.id.shell_work).performClick();
             HomeDestinations pages = WorkDestinationTest.destinationsOf(screen);
             AtomicInteger calls = new AtomicInteger();
             pages.setBindingFactory((act, handle) -> WorkspaceBindings.fake(act, handle, action -> {
@@ -350,7 +355,7 @@ public class HomeDestinationsTest extends HomeShellCase {
             new NativeApiClient(controlOnly, HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto())).capabilities();
 
             // Work tab remains open for control, while the withdrawn WorkspacePanel is immediately cleared.
-            assertTrue(screen.findViewById(R.id.home_destinations).isShown());
+            assertTrue(screen.findViewById(R.id.shell_work).isShown());
             assertTrue(screen.findViewById(R.id.home_work_area).isShown());
             assertNull(ReflectionHelpers.getField(pages.workView(), "attachedPanel"));
             assertNull(ReflectionHelpers.getField(pages, "binding"));
@@ -472,7 +477,7 @@ public class HomeDestinationsTest extends HomeShellCase {
                     new NativeApiClient(transport, HostEndpoint.of(target, "unique", NativeApiFixtures.crypto())),
                     WorkSessionBridge.UNBOUND, new byte[]{1, 2, 3}, host));
             show(screen, pc);
-            screen.findViewById(R.id.home_work).performClick();
+            screen.findViewById(R.id.shell_work).performClick();
             shadowOf(Looper.getMainLooper()).idle();
 
             WorkSessionController session = pages.sessionController();
@@ -587,7 +592,7 @@ public class HomeDestinationsTest extends HomeShellCase {
     private WorkSessionController attachedSession(HomeShellTest.Home screen, ComputerDetails pc,
                                                   HomeDestinations pages) throws Exception {
         show(screen, pc);
-        screen.findViewById(R.id.home_work).performClick();
+        screen.findViewById(R.id.shell_work).performClick();
         WorkSessionController session = pages.sessionController();
         assertNotNull(session);
         session.start();
@@ -765,7 +770,7 @@ public class HomeDestinationsTest extends HomeShellCase {
                     new NativeApiClient(transport, HostEndpoint.of(target, "unique", NativeApiFixtures.crypto())),
                     WorkSessionBridge.UNBOUND, new byte[]{1, 2, 3}, host));
             show(screen, pc);
-            screen.findViewById(R.id.home_work).performClick();
+            screen.findViewById(R.id.shell_work).performClick();
             shadowOf(Looper.getMainLooper()).idle();
 
             WorkSessionController session = pages.sessionController();
@@ -777,7 +782,7 @@ public class HomeDestinationsTest extends HomeShellCase {
                     takeoverStarted.await(5, TimeUnit.SECONDS));
 
             // Ordinary controller teardown (switching back to Games) while permissions are still granted.
-            screen.findViewById(R.id.home_games).performClick();
+            screen.findViewById(R.id.shell_home).performClick();
             shadowOf(Looper.getMainLooper()).idle();
             assertNull("Switching to Games must release the active session controller",
                     pages.sessionController());
@@ -789,6 +794,25 @@ public class HomeDestinationsTest extends HomeShellCase {
             assertTrue(takeoverWorker.awaitTermination(5, TimeUnit.SECONDS));
         } finally {
             allowTakeoverToFinish.countDown();
+        }
+    }
+
+    /** Most starts never open Work, and a slow device felt the building of its page in every one. */
+    @Test public void worksPageIsBuiltWhenItIsOpened() throws Exception {
+        ComputerDetails pc = nativeHost("tower", "Tower", true);
+        try (ActivityController<HomeShellTest.Home> controller = home()) {
+            HomeShellTest.Home screen = controller.get();
+            show(screen, pc);
+            capabilities(pc, true, true);
+            check(screen, true, false);
+            HomeDestinations pages = ReflectionHelpers.getField(screen, "destinations");
+            assertNull(ReflectionHelpers.getField(pages, "workPage"));
+
+            screen.findViewById(R.id.shell_work).performClick();
+            check(screen, true, true);
+            assertEquals("Tower", pages.workView().titleView().getText().toString());
+            screen.findViewById(R.id.shell_home).performClick();
+            check(screen, true, false);
         }
     }
 }

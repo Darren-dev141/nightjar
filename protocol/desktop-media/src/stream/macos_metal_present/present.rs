@@ -287,14 +287,20 @@ impl Streaming {
             }
         }
         for (serial, shown_us) in told() {
+            let kept = self.one_waiting.depth.reserve();
             let Some(way_us) = self.one_waiting.shown(serial, shown_us) else {
                 continue;
             };
             self.one_waiting_said.learned += 1;
             if self.one_waiting_said.learned <= MOST_LINES {
                 eprintln!(
-                    "nightjar: Apple display timing: this display shows a picture {:.1} ms after its present at the earliest",
-                    way_us as f64 / 1000.0
+                    "nightjar: Apple display timing: this display shows a picture {:.1} ms after its present at the earliest{}",
+                    way_us as f64 / 1000.0,
+                    if self.one_waiting.depth.reserve() < kept {
+                        ", so the reserve that the wrong guess caused goes"
+                    } else {
+                        ""
+                    }
                 );
             }
         }

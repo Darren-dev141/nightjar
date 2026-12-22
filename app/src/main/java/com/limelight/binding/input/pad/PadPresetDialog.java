@@ -3,7 +3,6 @@ package com.limelight.binding.input.pad;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
-import android.graphics.Typeface;
 import android.text.InputFilter;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -136,7 +135,7 @@ public final class PadPresetDialog {
             title.setText(isBound
                     ? context.getString(R.string.pad_preset_bound_badge, entry.name)
                     : entry.name);
-            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setTypeface(AppTheme.boldFace(context));
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             title.setMaxLines(1);
             title.setEllipsize(TextUtils.TruncateAt.END);
@@ -370,7 +369,7 @@ public final class PadPresetDialog {
     private static TextView sectionHeading(Context context, float d, String text) {
         TextView tv = new TextView(context);
         tv.setText(text);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTypeface(AppTheme.boldFace(context));
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         tv.setTextColor(ContextCompat.getColor(context, R.color.nj_surface_control_center_label_secondary));
         tv.setPadding(0, Math.round(6 * d), 0, Math.round(4 * d));

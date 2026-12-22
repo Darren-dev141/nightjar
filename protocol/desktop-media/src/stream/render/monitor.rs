@@ -204,7 +204,9 @@ impl Streaming {
                         "nightjar: the monitor shows no pictures, it is offered one now and then"
                     );
                 }
-                bridge::renew();
+                if !bridge::renew() {
+                    self.monitor.sleep.kept(bridge::waiting());
+                }
                 self.needs_redraw = true;
             }
             Look::Woke => {

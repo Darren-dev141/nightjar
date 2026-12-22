@@ -1,7 +1,9 @@
 package com.limelight;
 
 import android.content.Intent;
+import android.widget.Toast;
 
+import com.limelight.computers.ComputerManagerService;
 import com.limelight.computers.GameAction;
 import com.limelight.computers.HostMenu;
 import com.limelight.files.FileTransferActivity;
@@ -12,7 +14,6 @@ import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.wol.WakeOnLanSender;
-import com.limelight.nvstream.wol.WakeTargets;
 import com.limelight.preferences.AddComputerManually;
 import com.limelight.preferences.HostStreamSettings;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -218,6 +219,13 @@ final class PcViewActions {
         }
         switch (state) {
             case RUNNING:
+                // The keys stop at a PC as a whole, so its Resume is the first row of what OK opens.
+                if (PcGridAdapter.opensMenu(view, state)) {
+                    view.showComputerMenu(computer);
+                    break;
+                }
+                doAppList(computer.details, false, false);
+                break;
             case READY:
                 doAppList(computer.details, false, false);
                 break;
@@ -226,8 +234,10 @@ final class PcViewActions {
                 break;
             case WAKING:
             case OFFLINE:
-                if (WakeOnLanSender.isEnabled(view) && WakeTargets.hasMac(view, computer.details)) {
+                if (PcGridAdapter.wakes(view, computer)) {
                     view.doWakeOnLan(computer.details);
+                } else if (state == PcGridAdapter.RowState.OFFLINE) {
+                    checkAgain(computer);
                 } else {
                     view.showComputerMenu(computer);
                 }
@@ -236,6 +246,41 @@ final class PcViewActions {
                 view.showComputerMenu(computer);
                 break;
         }
+    }
+
+    /** Asks a PC that nothing can wake once more, now, and says what came of it: the same Check again as on Home. */
+    private void checkAgain(PcView.ComputerObject computer) {
+        ComputerManagerService.ComputerManagerBinder manager = view.managerBinder;
+        if (manager == null) {
+            Toast.makeText(view, R.string.error_manager_not_running, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (computer.checking) return;
+        ComputerDetails asked = computer.details;
+        computer.checking = true;
+        view.pcGridAdapter.notifyDataSetChanged();
+        new Thread(() -> {
+            ComputerDetails answer = null;
+            try {
+                answer = manager.pollComputerNow(asked.uuid);
+            } catch (RuntimeException e) {
+                LimeLog.warning("Could not check the PC: " + e);
+            }
+            ComputerDetails result = answer;
+            view.runOnUiThread(() -> {
+                computer.checking = false;
+                if (view.isFinishing() || view.isDestroyed()) return;
+                // The list has its own polls: a report that came in the meantime is the newer one.
+                boolean listed = view.findComputer(asked.uuid) == computer;
+                if (listed && result != null && computer.details == asked) view.updateComputer(result);
+                view.pcGridAdapter.notifyDataSetChanged();
+                if (!listed || !view.isInForeground()) return;
+                int state = result == null ? R.string.error_manager_not_running
+                        : computer.details.state == ComputerDetails.State.ONLINE ? R.string.pc_status_online : R.string.pc_offline;
+                Toast.makeText(view, view.getString(R.string.settings_joined, computer.details.displayName(), view.getString(state)),
+                        Toast.LENGTH_SHORT).show();
+            });
+        }, "check-pc").start();
     }
 
     /** Looks the running game up in the PC's app list, off the main thread, whenever it changes. */

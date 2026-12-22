@@ -1874,7 +1874,7 @@ pub(crate) fn draw_overlay(
                 overlay,
                 pads,
                 shortcuts.data.len(),
-                tr("Shortcuts & help"),
+                tr("Help"),
                 &title,
                 |ui| {
                     back = menu_style::sheet(ui, style, quit, menu, back_opens, offered, from_menu);

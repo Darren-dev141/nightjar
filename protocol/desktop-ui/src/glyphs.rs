@@ -3,20 +3,21 @@
 //! (streaming/input/gamepadglyphs.h and SdlGamepadKeyNavigation::detectUiStyle); the label
 //! tables of that port now live in nightjar-policy (`input_glyphs.rs`), shared with Android.
 //!
-//! Also how shortcuts are drawn (keycaps and controller buttons, [`Piece`]) and the line icons of
-//! the stream controls and the Help page ([`icon`]), all in theme roles.
+//! Also how shortcuts are drawn (keycaps and controller buttons, [`Piece`]) and the icons of the
+//! stream controls and the Help page ([`icon`]): the launcher's line set, and a few more in its hand.
 
 use crate::pads_view::{PadBrand, PadsView};
-use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Stroke, Ui, pos2, vec2};
+use egui::{Color32, FontId, Pos2, Rect, Shape, Stroke, Ui, pos2, vec2};
 
 use crate::config::{GamepadMenuCombo, GamepadQuitCombo};
 pub use crate::shortcuts::Press;
 use crate::shortcuts::{Action, Button, Chord, PadBinding};
 use crate::strings::tr;
 use crate::theme::{
-    ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT, SURFACE_HIGHEST, radius, regular,
+    ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE, SURFACE_HIGHEST, high_contrast, radius, regular,
     semibold, text,
 };
+use crate::ui::{Icon as Line, control_center_cards::line_icon, glass};
 
 use nightjar_policy::input_glyphs as shared;
 /// A face button by its position, as SDL names them (shared with Android in nightjar-policy).
@@ -283,7 +284,7 @@ fn measure(ui: &Ui, piece: &Piece) -> (f32, Option<std::sync::Arc<egui::Galley>>
         }
         Piece::Face(name) => (HEIGHT, Some(galley(ui, name, cap, *ON_SURFACE))),
         Piece::Pill(name) => {
-            let g = galley(ui, name, semibold(12.0), *ON_SURFACE);
+            let g = galley(ui, name, semibold(text::CAPTION), *ON_SURFACE);
             ((g.size().x + 18.0).max(HEIGHT + 8.0), Some(g))
         }
         Piece::DPad | Piece::Stick => (HEIGHT, None),
@@ -330,6 +331,32 @@ pub fn paint(ui: &Ui, left: Pos2, pieces: &[Piece]) {
     paint_measured(ui, left, pieces, pieces.iter().map(|p| measure(ui, p)));
 }
 
+/// Draws `pieces` as one small flat key from `left`, centred on its height, for a line of hints. Returns how
+/// wide it is.
+pub fn paint_hint(ui: &Ui, left: Pos2, pieces: &[Piece]) -> f32 {
+    const CAP: egui::Vec2 = vec2(22.0, 20.0);
+    const PAD: f32 = 7.0;
+    let words = galley(ui, &spoken(pieces), semibold(text::CAPTION), *ON_SURFACE);
+    let size = vec2((words.size().x + 2.0 * PAD).max(CAP.x), CAP.y);
+    let cap = Rect::from_min_size(left - vec2(0.0, CAP.y / 2.0), size);
+    let mut shapes = Vec::new();
+    crate::ui::glass::control(&mut shapes, ui.ctx(), cap, f32::from(radius::SMALL) - 2.0);
+    ui.painter().extend(shapes);
+    let at = centred_on_ink(&words, cap.center());
+    ui.painter().galley(at, words, *ON_SURFACE);
+    size.x
+}
+
+/// The flat fill of a key or a button; high contrast draws its edge.
+fn cap(ui: &Ui, rect: Rect, r: f32) {
+    let mut shapes = Vec::new();
+    glass::solid(&mut shapes, ui.ctx(), rect, r, *SURFACE_HIGHEST);
+    if high_contrast() {
+        glass::rim(&mut shapes, ui.ctx(), rect, r, 1.0, &|_| *OUTLINE);
+    }
+    ui.painter().extend(shapes);
+}
+
 fn paint_measured(
     ui: &Ui,
     left: Pos2,
@@ -338,84 +365,32 @@ fn paint_measured(
 ) {
     let painter = ui.painter();
     let mut x = left.x;
-    let mid = left.y;
     for (piece, (w, g)) in pieces.iter().zip(measured) {
-        let rect = Rect::from_min_size(pos2(x, mid - HEIGHT / 2.0), vec2(w, HEIGHT));
-        let centred = |g: &std::sync::Arc<egui::Galley>, at: Pos2| centred_on_ink(g, at);
+        let rect = Rect::from_min_size(pos2(x, left.y - HEIGHT / 2.0), vec2(w, HEIGHT));
+        let c = rect.center();
+        let ink = match piece {
+            Piece::Plus | Piece::Or | Piece::Word(_) => *ON_SURFACE_VARIANT,
+            _ => *ON_SURFACE,
+        };
         match piece {
-            Piece::Key(_) => {
-                // A keycap: a darker edge under a raised top.
-                painter.rect_filled(rect, CornerRadius::same(radius::SMALL), *OUTLINE_VARIANT);
-                let top = Rect::from_min_max(rect.min + vec2(1.0, 1.0), rect.max - vec2(1.0, 3.0));
-                painter.rect_filled(top, CornerRadius::same(radius::SMALL - 1), *SURFACE_HIGHEST);
-                if let Some(g) = g {
-                    painter.galley(centred(&g, top.center()), g, *ON_SURFACE);
-                }
-            }
-            Piece::Face(_) => {
-                painter.circle_filled(rect.center(), HEIGHT / 2.0, *SURFACE_HIGHEST);
-                painter.circle_stroke(
-                    rect.center(),
-                    HEIGHT / 2.0 - 0.5,
-                    Stroke::new(1.0, *OUTLINE_VARIANT),
-                );
-                if let Some(g) = g {
-                    painter.galley(centred(&g, rect.center()), g, *ON_SURFACE);
-                }
-            }
-            Piece::Pill(_) => {
-                let pill = rect.shrink2(vec2(0.0, 2.0));
-                painter.rect_filled(
-                    pill,
-                    CornerRadius::same((pill.height() / 2.0) as u8),
-                    *SURFACE_HIGHEST,
-                );
-                painter.rect_stroke(
-                    pill,
-                    CornerRadius::same((pill.height() / 2.0) as u8),
-                    Stroke::new(1.0, *OUTLINE_VARIANT),
-                    egui::StrokeKind::Inside,
-                );
-                if let Some(g) = g {
-                    painter.galley(centred(&g, pill.center()), g, *ON_SURFACE);
-                }
-            }
+            Piece::Key(_) => cap(ui, rect, f32::from(radius::SMALL)),
+            Piece::Face(_) => cap(ui, rect, HEIGHT / 2.0),
+            Piece::Pill(_) => cap(ui, rect.shrink2(vec2(0.0, 2.0)), HEIGHT / 2.0 - 2.0),
             Piece::DPad => {
+                cap(ui, rect, HEIGHT / 2.0);
                 // A plus of four arms, the way a D-pad looks from above.
-                let c = rect.center();
-                let (long, short) = (HEIGHT / 2.0 - 1.0, 4.5);
-                for r in [
-                    Rect::from_center_size(c, vec2(2.0 * long, 2.0 * short)),
-                    Rect::from_center_size(c, vec2(2.0 * short, 2.0 * long)),
-                ] {
-                    painter.rect_filled(r, CornerRadius::same(2), *SURFACE_HIGHEST);
-                    painter.rect_stroke(
-                        r,
-                        CornerRadius::same(2),
-                        Stroke::new(1.0, *OUTLINE),
-                        egui::StrokeKind::Inside,
-                    );
+                for size in [vec2(14.0, 5.0), vec2(5.0, 14.0)] {
+                    painter.rect_filled(Rect::from_center_size(c, size), 1.0, ink);
                 }
-                painter.rect_filled(
-                    Rect::from_center_size(c, vec2(2.0 * short - 2.0, 2.0 * short - 2.0)),
-                    0.0,
-                    *SURFACE_HIGHEST,
-                );
             }
             Piece::Stick => {
-                painter.circle_filled(rect.center(), HEIGHT / 2.0, *SURFACE_HIGHEST);
-                painter.circle_stroke(
-                    rect.center(),
-                    HEIGHT / 2.0 - 0.5,
-                    Stroke::new(1.0, *OUTLINE_VARIANT),
-                );
-                painter.circle_stroke(rect.center(), HEIGHT / 4.0, Stroke::new(1.5, *OUTLINE));
+                cap(ui, rect, HEIGHT / 2.0);
+                painter.circle_stroke(c, HEIGHT / 4.0, Stroke::new(1.75, ink));
             }
-            Piece::Plus | Piece::Or | Piece::Word(_) => {
-                if let Some(g) = g {
-                    painter.galley(centred(&g, rect.center()), g, *ON_SURFACE_VARIANT);
-                }
-            }
+            Piece::Plus | Piece::Or | Piece::Word(_) => {}
+        }
+        if let Some(g) = g {
+            painter.galley(centred_on_ink(&g, c), g, ink);
         }
         x += w;
     }
@@ -439,8 +414,7 @@ pub fn show_wrapped(ui: &mut Ui, pieces: &[Piece]) {
     }
 }
 
-/// Line icons for the stream controls and the Help page, drawn with the painter (Figtree has no
-/// symbols) in one stroke weight on an 18-point grid.
+/// The icons of the stream controls and the Help page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
     Play,
@@ -454,6 +428,7 @@ pub enum Icon {
     Screen,
     Microphone,
     Mouse,
+    Touch,
     Speaker,
     Download,
     ClipboardUp,
@@ -479,250 +454,168 @@ pub enum Icon {
     Magnifier,
 }
 
+/// The launcher's icon for `icon`, for all but a few that only a stream needs.
+pub(crate) fn shared_line(icon: Icon) -> Option<Line> {
+    Some(match icon {
+        Icon::Play => Line::Play,
+        Icon::Stop => Line::Stop,
+        Icon::Overlay => Line::Stats,
+        Icon::Screen => Line::Monitor,
+        Icon::Microphone => Line::Mic,
+        Icon::Mouse => Line::Mouse,
+        Icon::Touch => Line::Touch,
+        Icon::Speaker => Line::Speaker,
+        Icon::Download => Line::Download,
+        Icon::Keyboard => Line::Keyboard,
+        Icon::Sliders => Line::Sliders,
+        Icon::Help => Line::Help,
+        Icon::Reconnect => Line::Refresh,
+        Icon::Power => Line::Power,
+        Icon::Terminal => Line::Terminal,
+        Icon::Controller => Line::Controller,
+        Icon::Folder => Line::Folder,
+        Icon::Plus => Line::Plus,
+        Icon::More => Line::Dots,
+        Icon::Back => Line::Back,
+        Icon::Leave => Line::Exit,
+        Icon::Pause
+        | Icon::Record
+        | Icon::Corner
+        | Icon::ClipboardUp
+        | Icon::ClipboardDown
+        | Icon::Image
+        | Icon::Shortcut
+        | Icon::Gauge
+        | Icon::Pulse
+        | Icon::Usb
+        | Icon::Magnifier
+        | Icon::File => return None,
+    })
+}
+
 /// Draws `icon` centred in `rect` in `color`.
 pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
-    let c = rect.center();
-    let s = rect.width().min(rect.height()) / 18.0;
-    let p = |x: f32, y: f32| c + vec2(x, y) * s;
-    let stroke = Stroke::new(1.6 * s.max(1.0), color);
-    let line = |points: &[Pos2]| painter.add(egui::Shape::line(points.to_vec(), stroke));
-    let r = |x0: f32, y0: f32, x1: f32, y1: f32| Rect::from_min_max(p(x0, y0), p(x1, y1));
-    let round = |rect: Rect, radius: f32| {
+    if let Some(shared) = shared_line(icon) {
+        line_icon(painter, shared, rect, color);
+        return;
+    }
+    // The launcher's set stands on 24 units and leaves a margin; these are drawn from their middle.
+    let s = rect.width().min(rect.height()) / 24.0;
+    let p = |x: f32, y: f32| rect.center() + vec2(x, y) * s;
+    let stroke = Stroke::new((1.75 * s).max(1.2), color);
+    let dot = |at: Pos2, r: f32| {
+        painter.circle_filled(at, r * s, color);
+    };
+    // A line with round ends, as the launcher's.
+    let line = |points: &[Pos2]| {
+        for end in [points.first(), points.last()].into_iter().flatten() {
+            painter.circle_filled(*end, stroke.width / 2.0, color);
+        }
+        painter.add(Shape::line(points.to_vec(), stroke));
+    };
+    let block = |x0: f32, y0: f32, x1: f32, y1: f32, r: f32| {
+        painter.rect_filled(Rect::from_min_max(p(x0, y0), p(x1, y1)), r * s, color);
+    };
+    let frame = |x0: f32, y0: f32, x1: f32, y1: f32, r: f32| {
         painter.rect_stroke(
-            rect,
-            CornerRadius::same((radius * s) as u8),
+            Rect::from_min_max(p(x0, y0), p(x1, y1)),
+            r * s,
             stroke,
             egui::StrokeKind::Middle,
-        )
+        );
     };
-    let arc = |center: Pos2, radius: f32, from: f32, to: f32| {
-        let n = 20;
-        let points: Vec<Pos2> = (0..=n)
-            .map(|i| {
-                let a = from + (to - from) * i as f32 / n as f32;
-                center + vec2(a.cos(), a.sin()) * radius * s
-            })
-            .collect();
-        painter.add(egui::Shape::line(points, stroke));
-    };
-    use std::f32::consts::{FRAC_PI_2, PI};
     match icon {
-        Icon::Play => {
-            painter.add(egui::Shape::convex_polygon(
-                vec![p(-4.0, -6.5), p(6.5, 0.0), p(-4.0, 6.5)],
-                color,
-                Stroke::NONE,
-            ));
-        }
         Icon::Pause => {
-            painter.rect_filled(r(-5.5, -6.5, -1.5, 6.5), CornerRadius::same(1), color);
-            painter.rect_filled(r(1.5, -6.5, 5.5, 6.5), CornerRadius::same(1), color);
+            block(-6.0, -7.0, -2.0, 7.0, 1.3);
+            block(2.0, -7.0, 6.0, 7.0, 1.3);
         }
         Icon::Record => {
-            painter.circle_filled(p(0.0, 0.0), 6.0, color);
-        }
-        Icon::Stop => {
-            painter.rect_filled(r(-5.5, -5.5, 5.5, 5.5), CornerRadius::same(2), color);
-        }
-        Icon::Overlay => {
-            round(r(-7.5, -6.5, 7.5, 6.5), 2.0);
-            line(&[p(-4.0, 3.0), p(-4.0, 0.0)]);
-            line(&[p(0.0, 3.0), p(0.0, -3.0)]);
-            line(&[p(4.0, 3.0), p(4.0, 1.0)]);
+            painter.circle_stroke(p(0.0, 0.0), 8.7 * s, stroke);
+            dot(p(0.0, 0.0), 4.2);
         }
         Icon::Corner => {
-            round(r(-7.5, -6.5, 7.5, 6.5), 2.0);
-            painter.rect_filled(r(-5.0, -4.0, -1.0, -1.0), CornerRadius::same(1), color);
-        }
-        Icon::Screen => {
-            round(r(-7.5, -6.0, 7.5, 4.0), 2.0);
-            line(&[p(-3.0, 7.0), p(3.0, 7.0)]);
-            line(&[p(0.0, 4.0), p(0.0, 7.0)]);
-        }
-        Icon::Microphone => {
-            round(r(-2.5, -7.5, 2.5, 2.0), 2.5);
-            arc(p(0.0, -1.0), 5.5, 0.0, PI);
-            line(&[p(0.0, 4.5), p(0.0, 7.5)]);
-        }
-        Icon::Mouse => {
-            round(r(-4.5, -7.5, 4.5, 7.5), 4.5);
-            line(&[p(0.0, -7.0), p(0.0, -2.5)]);
-        }
-        Icon::Speaker => {
-            painter.add(egui::Shape::convex_polygon(
-                vec![
-                    p(-7.0, -2.5),
-                    p(-4.0, -2.5),
-                    p(0.5, -6.5),
-                    p(0.5, 6.5),
-                    p(-4.0, 2.5),
-                    p(-7.0, 2.5),
-                ],
-                Color32::TRANSPARENT,
-                stroke,
-            ));
-            arc(p(1.0, 0.0), 3.5, -0.9, 0.9);
-            arc(p(1.0, 0.0), 6.5, -0.9, 0.9);
-        }
-        Icon::Download => {
-            line(&[p(0.0, -7.0), p(0.0, 3.0)]);
-            line(&[p(-4.0, -1.0), p(0.0, 3.0), p(4.0, -1.0)]);
-            line(&[p(-7.0, 7.0), p(7.0, 7.0)]);
+            frame(-9.0, -7.5, 9.0, 7.5, 2.4);
+            block(-5.8, -4.4, -0.6, -0.8, 1.0);
         }
         Icon::ClipboardUp | Icon::ClipboardDown => {
-            round(r(-6.0, -6.0, 6.0, 7.5), 2.0);
-            painter.rect_filled(r(-3.0, -8.0, 3.0, -4.5), CornerRadius::same(1), color);
-            if icon == Icon::ClipboardUp {
-                line(&[p(0.0, 4.5), p(0.0, -1.5)]);
-                line(&[p(-2.5, 1.0), p(0.0, -1.5), p(2.5, 1.0)]);
+            frame(-6.8, -6.4, 6.8, 8.8, 2.4);
+            block(-3.4, -8.9, 3.4, -4.6, 1.3);
+            let (tail, tip, wing) = if icon == Icon::ClipboardUp {
+                (5.4, -1.4, 1.5)
             } else {
-                line(&[p(0.0, -1.5), p(0.0, 4.5)]);
-                line(&[p(-2.5, 2.0), p(0.0, 4.5), p(2.5, 2.0)]);
-            }
+                (-1.4, 5.4, 2.5)
+            };
+            line(&[p(0.0, tail), p(0.0, tip)]);
+            line(&[p(-2.9, wing), p(0.0, tip), p(2.9, wing)]);
         }
         Icon::Image => {
-            round(r(-7.5, -6.0, 7.5, 6.0), 2.0);
+            frame(-9.0, -7.5, 9.0, 7.5, 2.4);
             line(&[
-                p(-6.5, 4.5),
-                p(-2.0, 0.0),
-                p(1.5, 3.0),
-                p(3.5, 1.0),
-                p(6.5, 4.0),
+                p(-8.0, 5.0),
+                p(-2.8, -0.2),
+                p(1.6, 4.0),
+                p(4.0, 1.7),
+                p(8.0, 5.4),
             ]);
-            painter.circle_filled(p(3.0, -2.5), 1.5 * s, color);
-        }
-        Icon::Keyboard => {
-            round(r(-8.0, -5.5, 8.0, 5.5), 2.0);
-            for x in [-4.5, -1.5, 1.5, 4.5] {
-                painter.circle_filled(p(x, -2.0), 0.9 * s, color);
-            }
-            line(&[p(-4.0, 2.0), p(4.0, 2.0)]);
+            dot(p(4.0, -3.0), 1.6);
         }
         Icon::Shortcut => {
-            round(r(-7.8, -3.6, -3.6, 3.6), 1.3);
-            round(r(3.6, -3.6, 7.8, 3.6), 1.3);
-            line(&[p(-1.7, 0.0), p(1.7, 0.0)]);
-            line(&[p(0.0, -1.7), p(0.0, 1.7)]);
+            frame(-9.2, -4.4, -3.6, 4.4, 1.8);
+            frame(3.6, -4.4, 9.2, 4.4, 1.8);
+            line(&[p(-1.4, 0.0), p(1.4, 0.0)]);
+            line(&[p(0.0, -1.4), p(0.0, 1.4)]);
         }
         Icon::Gauge => {
-            arc(p(0.0, 3.0), 7.5, PI, 2.0 * PI);
-            line(&[p(0.0, 3.0), p(4.0, -2.5)]);
-            line(&[p(-7.5, 3.0), p(-7.5, 5.0)]);
-            line(&[p(7.5, 3.0), p(7.5, 5.0)]);
+            let arc: Vec<Pos2> = (0..=28)
+                .map(|i| {
+                    let a = std::f32::consts::PI * (0.88 + 1.24 * i as f32 / 28.0);
+                    p(8.6 * a.cos(), 2.6 + 8.6 * a.sin())
+                })
+                .collect();
+            line(&arc);
+            line(&[p(0.0, 2.6), p(3.9, -2.2)]);
+            dot(p(0.0, 2.6), 1.5);
         }
-        Icon::Pulse => {
-            line(&[
-                p(-8.0, 0.0),
-                p(-4.0, 0.0),
-                p(-2.0, -5.5),
-                p(1.5, 5.5),
-                p(3.5, 0.0),
-                p(8.0, 0.0),
-            ]);
-        }
-        Icon::Sliders => {
-            for (y, knob) in [(-5.0, 2.5), (0.0, -3.0), (5.0, 1.0)] {
-                line(&[p(-7.5, y), p(7.5, y)]);
-                painter.circle_filled(p(knob, y), 2.2 * s, color);
-            }
-        }
-        Icon::Help => {
-            painter.circle_stroke(c, 7.5 * s, stroke);
-            arc(p(0.0, -2.0), 2.6, PI, 2.0 * PI + 0.6);
-            line(&[p(2.1, -0.4), p(0.0, 1.5), p(0.0, 2.5)]);
-            painter.circle_filled(p(0.0, 5.0), 1.1 * s, color);
-        }
-        Icon::Reconnect => {
-            // A clockwise arrow round a circle, its head at the top: refresh, not power.
-            arc(c, 6.5, -FRAC_PI_2 + 0.9, 1.5 * PI - 0.15);
-            painter.add(egui::Shape::convex_polygon(
-                vec![p(3.2, -6.5), p(-1.0, -9.6), p(-1.0, -3.4)],
-                color,
-                Stroke::NONE,
-            ));
-        }
-        Icon::Power => {
-            arc(c, 6.5, -FRAC_PI_2 + 0.75, 1.5 * PI - 0.75);
-            line(&[p(0.0, -8.0), p(0.0, -1.0)]);
-        }
+        Icon::Pulse => line(&[
+            p(-9.0, 0.0),
+            p(-4.6, 0.0),
+            p(-2.2, -6.4),
+            p(1.8, 6.4),
+            p(4.2, 0.0),
+            p(9.0, 0.0),
+        ]),
         Icon::Usb => {
-            line(&[p(0.0, 7.5), p(0.0, -6.0)]);
-            line(&[p(-2.5, -4.0), p(0.0, -7.0), p(2.5, -4.0)]);
-            line(&[p(0.0, 3.0), p(-4.5, 0.0), p(-4.5, -2.5)]);
-            line(&[p(0.0, 1.0), p(4.5, -1.5), p(4.5, -3.5)]);
-            painter.circle_filled(p(0.0, 7.5), 1.8 * s, color);
-        }
-        Icon::Terminal => {
-            round(r(-8.0, -6.5, 8.0, 6.5), 2.0);
-            line(&[p(-4.5, -2.5), p(-1.5, 0.0), p(-4.5, 2.5)]);
-            line(&[p(0.5, 3.0), p(4.5, 3.0)]);
-        }
-        Icon::Controller => {
-            round(r(-8.0, -5.0, 8.0, 5.0), 5.0);
-            line(&[p(-5.5, 0.0), p(-2.5, 0.0)]);
-            line(&[p(-4.0, -1.5), p(-4.0, 1.5)]);
-            painter.circle_filled(p(3.0, -1.2), 1.1 * s, color);
-            painter.circle_filled(p(5.2, 1.2), 1.1 * s, color);
-        }
-        Icon::Folder => {
-            painter.add(egui::Shape::line(
-                vec![
-                    p(-8.0, 6.5),
-                    p(-8.0, -6.0),
-                    p(-3.0, -6.0),
-                    p(-1.0, -3.5),
-                    p(8.0, -3.5),
-                    p(8.0, 6.5),
-                    p(-8.0, 6.5),
-                ],
-                stroke,
-            ));
-        }
-        Icon::File => {
-            painter.add(egui::Shape::line(
-                vec![
-                    p(-5.5, -7.5),
-                    p(1.5, -7.5),
-                    p(5.5, -3.5),
-                    p(5.5, 7.5),
-                    p(-5.5, 7.5),
-                    p(-5.5, -7.5),
-                ],
-                stroke,
-            ));
-            line(&[p(1.5, -7.5), p(1.5, -3.5), p(5.5, -3.5)]);
-        }
-        Icon::Plus => {
-            line(&[p(-6.5, 0.0), p(6.5, 0.0)]);
-            line(&[p(0.0, -6.5), p(0.0, 6.5)]);
-        }
-        Icon::Back => {
-            line(&[p(6.5, 0.0), p(-6.0, 0.0)]);
-            line(&[p(-1.0, -5.0), p(-6.0, 0.0), p(-1.0, 5.0)]);
-        }
-        Icon::Leave => {
-            line(&[p(-1.0, -7.0), p(-7.0, -7.0), p(-7.0, 7.0), p(-1.0, 7.0)]);
-            line(&[p(-2.5, 0.0), p(7.5, 0.0)]);
-            line(&[p(3.5, -4.0), p(7.5, 0.0), p(3.5, 4.0)]);
+            line(&[p(0.0, 7.0), p(0.0, -8.6)]);
+            line(&[p(-2.7, -5.9), p(0.0, -8.8), p(2.7, -5.9)]);
+            line(&[p(0.0, 3.8), p(-5.0, 0.8), p(-5.0, -2.0)]);
+            line(&[p(0.0, 1.4), p(5.0, -1.6), p(5.0, -4.2)]);
+            dot(p(0.0, 8.0), 1.9);
         }
         // A screen with a small window over it that shows more.
         Icon::Magnifier => {
             line(&[
-                p(-2.5, 5.0),
-                p(-7.5, 5.0),
-                p(-7.5, -6.5),
-                p(7.5, -6.5),
-                p(7.5, -2.5),
+                p(-2.6, 6.4),
+                p(-9.0, 6.4),
+                p(-9.0, -7.5),
+                p(9.0, -7.5),
+                p(9.0, -2.4),
             ]);
-            round(r(-0.5, 0.0, 7.5, 7.0), 1.5);
-            line(&[p(3.5, 1.7), p(3.5, 5.3)]);
-            line(&[p(1.7, 3.5), p(5.3, 3.5)]);
+            frame(0.2, 0.2, 9.0, 8.6, 1.8);
+            line(&[p(4.6, 2.3), p(4.6, 6.5)]);
+            line(&[p(2.5, 4.4), p(6.7, 4.4)]);
         }
-        Icon::More => {
-            for x in [-5.5, 0.0, 5.5] {
-                painter.circle_filled(p(x, 0.0), 1.6 * s, color);
-            }
+        Icon::File => {
+            line(&[
+                p(1.6, -8.8),
+                p(-6.4, -8.8),
+                p(-6.4, 8.8),
+                p(6.4, 8.8),
+                p(6.4, -4.0),
+                p(1.6, -8.8),
+            ]);
+            line(&[p(1.6, -8.8), p(1.6, -4.0), p(6.4, -4.0)]);
         }
+        _ => {}
     }
 }
 

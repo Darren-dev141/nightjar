@@ -34,5 +34,5 @@
     <string name="wifi_warn_weak">Слабый сигнал: подойдите ближе к роутеру или уберите препятствия между вами.</string>
     <string name="wifi_line_rhythm">Ритм рывков: примерно каждые %1$s</string>
     <string name="wifi_period_seconds">%1$d с</string>
-    <string name="wifi_period_minutes">%1$s мин</string>
+    <string name="wifi_period_minutes">%1$s мин</string>
 </resources>

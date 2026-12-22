@@ -66,8 +66,8 @@ public class FocusVisibilityTest {
     }
 
     private static Bitmap draw(View view) {
-        // A glass button's ring lies outside its bounds; a link has no fill inside them to show it instead.
-        int reach = view instanceof GlassButton ? Math.round(8 * view.getResources().getDisplayMetrics().density) : 0;
+        // The one focus ring lies outside the bounds of what it is for (FocusRing).
+        int reach = Math.round(8 * view.getResources().getDisplayMetrics().density);
         int width = Math.max(view.getWidth(), 1) + 2 * reach;
         int height = Math.max(view.getHeight(), 1) + 2 * reach;
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
@@ -97,6 +97,11 @@ public class FocusVisibilityTest {
         settle(view);
         // Glass tabs draw the ring around a tab themselves, over all of them.
         View painter = view.getParent() instanceof GlassTabs ? (View) view.getParent() : view;
+        // A search hands the focus to the text in it, and the surface around both draws the ring.
+        if (view instanceof androidx.appcompat.widget.SearchView && view.getParent() instanceof GlassSurface) {
+            painter = (View) view.getParent();
+            view = view.findViewById(androidx.appcompat.R.id.search_src_text);
+        }
         Bitmap before = draw(painter);
         // A D-pad walk is out of touch mode; the test does not enter it, so the view may take focus in it.
         view.setFocusableInTouchMode(true);
@@ -104,7 +109,7 @@ public class FocusVisibilityTest {
         settle(view);
         Bitmap after = draw(painter);
         int ring = ringPixels(before, after, surfaceOf(view));
-        if (ring >= Math.max(view.getWidth(), view.getHeight())) return null;
+        if (ring >= Math.max(painter instanceof GlassSurface ? painter.getWidth() : view.getWidth(), view.getHeight())) return null;
         // Robolectric does not draw a RippleDrawable's content layer; a ring inside one is checked as a selector.
         if (view.getBackground() instanceof android.graphics.drawable.RippleDrawable) {
             android.graphics.drawable.RippleDrawable ripple = (android.graphics.drawable.RippleDrawable) view.getBackground();
@@ -260,33 +265,12 @@ public class FocusVisibilityTest {
     @Test @Config(qualifiers = "television")
     public void theGamePagesSwitchRowShowsFocusOnTelevision() {
         try (var screen = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
-            View row = LayoutInflater.from(screen.get()).inflate(R.layout.view_detail_quit_on_leave, null);
-            ((ViewGroup) screen.get().findViewById(android.R.id.content)).addView(row);
-            row.setVisibility(View.VISIBLE);
+            android.widget.LinearLayout column = new android.widget.LinearLayout(screen.get());
+            column.setOrientation(android.widget.LinearLayout.VERTICAL);
+            ((ViewGroup) screen.get().findViewById(android.R.id.content)).addView(column);
+            com.limelight.preferences.RowPage page = new com.limelight.preferences.RowPage(column);
+            View row = page.toggle(page.surface(), "Quit the game when I leave", "Off", false, on -> { });
             assertEveryStopShowsFocus("game page switch row", row);
-        }
-    }
-
-    @Test @Config(qualifiers = "television")
-    public void gridCardsShowFocusOnTelevision() {
-        for (int layout : new int[] {R.layout.pc_grid_item}) {
-            try (var screen = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
-                View card = LayoutInflater.from(screen.get()).inflate(layout, null);
-                ((ViewGroup) screen.get().findViewById(android.R.id.content)).addView(card);
-                card.setFocusable(true);
-                // The adapter takes the overflow button out of focus; AdaptiveGridView marks it by hover instead.
-                View more = card.findViewById(R.id.grid_more);
-                if (more != null) {
-                    more.setFocusable(false);
-                    size(more);
-                    more.jumpDrawablesToCurrentState();
-                    Bitmap plain = draw(more);
-                    more.setHovered(true);
-                    more.jumpDrawablesToCurrentState();
-                    assertFalse("the marked overflow button shows a ring", plain.sameAs(draw(more)));
-                }
-                assertEveryStopShowsFocus(context.getResources().getResourceEntryName(layout), card);
-            }
         }
     }
 
@@ -342,24 +326,57 @@ public class FocusVisibilityTest {
         }
     }
 
-    /** A phone's PC row draws the ring around its own shape, so the gap under the group stays out of it. */
+    /** A PC's card draws the ring itself, for the grid that holds the focus: around the card, or around More when the keys are there. */
     @Test
-    public void aPhoneRowDrawsItsOwnRingOnlyWhileTheKeysActOnIt() {
+    public void aPcCardDrawsItsRingOnlyWhileTheKeysActOnIt() {
+        aPcCardDrawsItsRing();
+    }
+
+    @Test @Config(qualifiers = "w960dp-h540dp-land-television")
+    public void aPcCardDrawsItsRingOnTelevisionToo() {
+        aPcCardDrawsItsRing();
+    }
+
+    private void aPcCardDrawsItsRing() {
         try (var screen = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
             ViewGroup content = screen.get().findViewById(android.R.id.content);
-            PcRow row = (PcRow) LayoutInflater.from(screen.get()).inflate(R.layout.pc_grid_item, content, false);
-            content.addView(row);
-            row.setPlace(true, true, true, 0f);
-            size(row);
-            int gap = context.getResources().getDimensionPixelSize(R.dimen.pc_group_gap);
-            assertEquals("the gap is not part of the shape", row.getHeight() - gap, row.shapeHeight());
-            Bitmap plain = draw(row);
-            row.setSelected(true);
-            assertFalse("a selection outside a focused list shows nothing", row.ringShown());
-            row.setSelected(false);
-            row.setHovered(true);
-            assertTrue(row.ringShown());
-            assertTrue(ringPixels(plain, draw(row), surfaceOf(row)) >= row.getWidth());
+            PcRow alone = (PcRow) LayoutInflater.from(screen.get()).inflate(R.layout.pc_grid_item, content, false);
+            content.addView(alone);
+            alone.setSelected(true);
+            assertFalse("a selection outside a focused list shows nothing", alone.ringShown());
+            alone.setSelected(false);
+            alone.setHovered(true);
+            assertFalse("a pointer lifts the card and leaves the ring to the keys", alone.ringShown());
+            content.removeView(alone);
+
+            AdaptiveGridView grid = (AdaptiveGridView) LayoutInflater.from(screen.get()).inflate(R.layout.pc_grid_view, content, false);
+            var adapter = new com.limelight.grid.PcGridAdapter(screen.get(), new com.limelight.preferences.PreferenceConfiguration());
+            var details = new com.limelight.nvstream.http.ComputerDetails();
+            details.uuid = details.name = "Desk";
+            details.state = com.limelight.nvstream.http.ComputerDetails.State.OFFLINE;
+            adapter.addComputer(new com.limelight.PcView.ComputerObject(details));
+            content.addView(grid);
+            View elsewhere = new View(screen.get());
+            elsewhere.setFocusable(true);
+            content.addView(elsewhere, new ViewGroup.LayoutParams(10, 10));
+            grid.setColumnPolicy(true, false);
+            grid.setAdapter(adapter);
+            TvScreensPreviewTest.leaveTouchMode(screen.get());
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            // Without another place for it the window gives the focus straight back to the grid.
+            assertTrue(elsewhere.requestFocus());
+            Bitmap plain = draw(grid.getChildAt(0));
+            grid.requestFocus();
+            grid.setSelection(0);
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            PcRow card = (PcRow) grid.getSelectedView();
+            assertTrue(card.ringShown());
+            Bitmap ringed = draw(card);
+            assertTrue(ringPixels(plain, ringed, surfaceOf(card)) >= card.getWidth());
+            grid.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT));
+            assertTrue(grid.isActionMarked());
+            int moved = ringPixels(plain, draw(card), surfaceOf(card));
+            assertTrue("around More now: " + moved, moved > 0 && moved < ringPixels(plain, ringed, surfaceOf(card)));
         }
     }
 
@@ -381,14 +398,12 @@ public class FocusVisibilityTest {
             View pcs = LayoutInflater.from(screen.get()).inflate(R.layout.activity_pc_view, content, false);
             content.addView(pcs);
             View add = pcs.findViewById(R.id.manuallyAddPc);
-            assertTrue(add instanceof GlassSurface);
+            assertTrue(add instanceof GlassButton);
             size(add);
-            int capsule = context.getResources().getDimensionPixelSize(R.dimen.glass_capsule);
-            assertEquals(capsule, add.getLayoutParams().height);
-            assertEquals(capsule, add.getMinimumWidth());
+            assertTrue(add.getHeight() >= context.getResources().getDimensionPixelSize(R.dimen.touch_target));
             assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, add.getLayoutParams().width);
-            assertEquals(context.getString(R.string.title_add_pc),
-                    ((android.widget.TextView) add.findViewById(R.id.pc_add_label)).getText().toString());
+            assertEquals(context.getString(R.string.title_add_pc), ((GlassButton) add).getText().toString());
+            assertEquals(context.getString(R.string.title_add_pc), add.getContentDescription().toString());
             assertNull(focusProblem(add));
         }
     }

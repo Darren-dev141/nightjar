@@ -43,6 +43,11 @@ public final class PadLayoutKeys {
         return PANEL + ':' + (landscape ? LANDSCAPE : PORTRAIT);
     }
 
+    /** The key of where the editor's Test inputs bar was left in one orientation. Not a layout either. */
+    static String barKey(boolean landscape) {
+        return "editor-bar:" + (landscape ? LANDSCAPE : PORTRAIT);
+    }
+
     /** Whether a stored key belongs to a modern layout this version writes, for clearing them all. */
     public static boolean ours(String key) {
         return key != null && (key.equals(ROOT) || key.startsWith(ROOT + ':'));

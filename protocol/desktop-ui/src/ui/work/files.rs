@@ -1,22 +1,19 @@
-//! Work Files sub-view: file clipboard offers, shared folders, selected drive mounts, and active
-//! or resumable file transfers with explicit consent, resume, cancel, and integrity verification.
+//! Work's Files: files offered through the clipboard, transfers with consent, resume and integrity,
+//! the PC's shared folders and what is in them, and this device's drives in the workstation.
 
-use egui::{Frame, Id, Label, Margin, RichText, Shape, Stroke, StrokeKind, Ui, vec2};
+use egui::{Id, Ui};
 
 use crate::strings::{en, tr, trf};
-use crate::theme::{
-    self, ERROR, ERROR_CONTAINER, MOON, OK, ON_ERROR_CONTAINER, ON_MOON, ON_SURFACE,
-    ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT, SURFACE_HIGH, SURFACE_LOW, SURFACE_LOWEST, WARN,
-    high_contrast, regular, semibold, space, text,
-};
+use crate::theme::{ERROR, MOON, OK, OUTLINE, WARN, space};
 use crate::ui::Icon;
-use crate::ui::widgets::Tone;
+use crate::ui::widgets::{Tone, group_row};
 
 use super::model::{
-    TransferDirection, TransferOrigin, TransferStatus, WorkFileOfferState, WorkFileTransfer,
-    WorkHostState, WorkIntent, WorkSessionPhase,
+    TransferDirection, TransferOrigin, TransferStatus, WorkBrowseEntry, WorkDriveMount,
+    WorkFileOffer, WorkFileOfferState, WorkFileTransfer, WorkHostState, WorkIntent,
+    WorkSessionPhase, WorkSharedFolder,
 };
-use super::{badge, grant_locked_banner, section_heading, work_button, work_card};
+use super::rows::{self, Act, Line};
 
 pub const FILES_REFRESH_SHARES_ID: &str = "work-files-refresh-shares";
 pub const FILES_REFRESH_DIR_ID: &str = "work-files-refresh-dir";
@@ -24,25 +21,21 @@ pub const FILES_UPLOAD_ID: &str = "work-files-upload";
 pub const FILES_CLIPBOARD_UPLOAD_ID: &str = "work-files-clipboard-upload";
 pub const FILES_LOAD_MORE_ID: &str = "work-files-load-more";
 
-pub fn show(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut Vec<WorkIntent>) {
-    if let Some(notice) = work.status_notice.as_deref().filter(|s| !s.is_empty()) {
-        ui.add(
-            Label::new(
-                RichText::new(tr(notice))
-                    .font(semibold(text::LABEL))
-                    .color(*ON_SURFACE),
-            )
-            .wrap(),
-        );
-        ui.add_space(space::M);
-    }
-    show_offers_card(ui, work, tv, intents);
-    ui.add_space(space::M);
-    show_shared_folders_card(ui, work, tv, intents);
-    ui.add_space(space::M);
-    show_drive_mounts_card(ui, work, tv, intents);
-    ui.add_space(space::M);
-    show_transfers_card(ui, work, tv, intents);
+pub fn show(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent>) {
+    rows::columns(ui, |ui, side| {
+        if side == 0 {
+            show_offers(ui, work, intents);
+            rows::section_gap(ui);
+            show_transfers(ui, work, intents);
+        } else {
+            show_shared_folders(ui, work, intents);
+            if let Some(share_id) = work.file_browser.active_share_id {
+                rows::section_gap(ui);
+                show_folder(ui, work, share_id, intents);
+            }
+            show_drives(ui, work, intents);
+        }
+    });
 }
 
 fn controls_files(work: &WorkHostState) -> bool {
@@ -83,919 +76,440 @@ fn transfer_resume_access(
     (allowed, (!allowed).then_some(refusal))
 }
 
-fn show_offers_card(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut Vec<WorkIntent>) {
-    work_card(ui, |ui| {
-        section_heading(
+fn show_offers(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent>) {
+    rows::heading(ui, tr("File offers"), &[]);
+    let controller = controls_files(work);
+    let grants = &work.grants;
+    let can_send = controller && grants.can_clipboard_write() && grants.can_files_write();
+    let can_accept = controller && grants.can_clipboard_read() && grants.can_files_read();
+    if !controller {
+        rows::note_row(ui, tr("Take control of the workstation to transfer files."));
+    } else if !grants.can_files_read() && !grants.can_files_write() {
+        rows::note_row(
             ui,
-            tr("File offers"),
-            Some(tr(
-                "Files copied or dragged in the workstation require fresh consent per entry before transfer.",
-            )),
+            tr("File sharing requires “Read files” or “Write files” on the PC."),
         );
-        ui.add_space(space::S);
+    }
 
-        // Explicit local file selection for the workstation clipboard. Never reads the OS
-        // clipboard files or filesystem on its own: the user picks a file and both live grants
-        // must hold before the upload action is offered.
-        let controller = controls_files(work);
-        let can_clipboard_upload =
-            controller && work.grants.can_clipboard_write() && work.grants.can_files_write();
-        let can_accept =
-            controller && work.grants.can_clipboard_read() && work.grants.can_files_read();
-        if !controller {
-            grant_locked_banner(ui, tr("Take control of the workstation to transfer files."));
+    // Nothing reads the clipboard's files or the file system on its own: the person picks a file, and
+    // both live grants must hold before that is offered.
+    if crate::device::HAS_FILES {
+        let mut lines = vec![Line::facts(tr("Only the file you choose is sent."))];
+        if controller && !can_send {
+            lines.push(Line::facts(if grants.can_clipboard_write() {
+                tr("Uploading files requires “Write files” on this PC.")
+            } else {
+                tr("Requires “Write clipboard” on the PC.")
+            }));
         }
-        if crate::device::HAS_FILES {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                let upload = work_button(
-                    ui,
-                    Id::unique(FILES_CLIPBOARD_UPLOAD_ID),
-                    Some(Icon::Plus),
-                    tr("Send file via clipboard"),
-                    Tone::Primary,
-                    can_clipboard_upload,
-                    tv,
-                );
-                if upload.clicked() && can_clipboard_upload {
-                    intents.push(WorkIntent::UploadClipboardFile);
-                }
-                ui.label(
-                    RichText::new(tr("Only the file you choose is sent."))
-                        .font(regular(text::CAPTION))
-                        .color(*ON_SURFACE_VARIANT),
-                );
-            });
-            if controller && !can_clipboard_upload {
-                ui.add_space(space::XS);
-                grant_locked_banner(
-                    ui,
-                    if !work.grants.can_clipboard_write() {
-                        tr("Requires “Write clipboard” on the PC.")
-                    } else {
-                        tr("Uploading files requires “Write files” on this PC.")
-                    },
-                );
-            }
-        } else {
-            ui.label(
-                RichText::new(tr("This device cannot send files via the clipboard."))
-                    .font(regular(text::CAPTION))
-                    .color(*ON_SURFACE_VARIANT),
-            );
+        let name = tr("Send file via clipboard");
+        let upload = [
+            Act::new(Id::unique(FILES_CLIPBOARD_UPLOAD_ID), tr("Upload"))
+                .said(name)
+                .enabled(can_send),
+        ];
+        if rows::row(ui, name, &lines, &upload).is_some() {
+            intents.push(WorkIntent::UploadClipboardFile);
         }
-        ui.add_space(space::S);
-        ui.separator();
-        ui.add_space(space::S);
+    } else {
+        rows::note_row(ui, tr("This device cannot send files via the clipboard."));
+    }
 
-        if controller && !work.grants.can_files_read() && !work.grants.can_files_write() {
-            grant_locked_banner(
-                ui,
-                tr("File sharing requires “Read files” or “Write files” on the PC."),
-            );
-        }
-
-        if work.file_offers.is_empty() {
-            ui.label(
-                RichText::new(tr("No pending file offers."))
-                    .font(regular(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            );
-            return;
-        }
-
-        if controller && !can_accept {
-            grant_locked_banner(
-                ui,
-                if !work.grants.can_clipboard_read() {
-                    tr("Requires “Read clipboard” on the PC.")
-                } else {
-                    tr("Downloading files requires “Read files” on this PC.")
-                },
-            );
-        }
-        for (idx, offer) in work.file_offers.iter().enumerate() {
-            if idx > 0 {
-                ui.add_space(space::S);
-                ui.separator();
-                ui.add_space(space::S);
-            }
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                ui.label(
-                    RichText::new(&offer.name)
-                        .font(semibold(text::LABEL))
-                        .color(*ON_SURFACE),
-                );
-                ui.label(
-                    RichText::new(format!(
-                        "{} · {}",
-                        format_bytes(offer.size_bytes),
-                        if offer.source_label.is_empty() {
-                            tr("Workstation clipboard")
-                        } else {
-                            tr(&offer.source_label)
-                        }
-                    ))
-                    .font(regular(text::CAPTION))
-                    .color(*ON_SURFACE_VARIANT),
-                );
-                match &offer.state {
-                    WorkFileOfferState::Accepted => {
-                        badge(ui, tr("Accepted"), *OK, *ON_MOON);
-                    }
-                    WorkFileOfferState::Negotiating => {
-                        badge(ui, tr("Negotiating…"), *MOON, *ON_MOON);
-                    }
-                    WorkFileOfferState::Pending => {
-                        if offer.accepted {
-                            badge(ui, tr("Accepted"), *OK, *ON_MOON);
-                        } else {
-                            let accept = work_button(
-                                ui,
-                                Id::unique(("work-files-accept-offer", offer.offer_id)),
-                                Some(Icon::Download),
-                                tr("Accept"),
-                                Tone::Primary,
-                                can_accept,
-                                tv,
-                            );
-                            if accept.clicked() && can_accept {
-                                intents.push(WorkIntent::AcceptFileOffer {
-                                    offer_id: offer.offer_id,
-                                });
-                            }
-                            let decline = work_button(
-                                ui,
-                                Id::unique(("work-files-decline-offer", offer.offer_id)),
-                                Some(Icon::Close),
-                                tr("Decline"),
-                                Tone::Quiet,
-                                true,
-                                tv,
-                            );
-                            if decline.clicked() {
-                                intents.push(WorkIntent::DeclineFileOffer {
-                                    offer_id: offer.offer_id,
-                                });
-                            }
-                        }
-                    }
-                    WorkFileOfferState::Failed(err) => {
-                        badge(
-                            ui,
-                            tr("Negotiation failed"),
-                            *ERROR_CONTAINER,
-                            *ON_ERROR_CONTAINER,
-                        );
-                        if !err.is_empty() {
-                            ui.label(
-                                RichText::new(tr(err))
-                                    .font(regular(text::CAPTION))
-                                    .color(*ERROR),
-                            );
-                        }
-                        let retry = work_button(
-                            ui,
-                            Id::unique(("work-files-accept-offer", offer.offer_id)),
-                            Some(Icon::Refresh),
-                            tr("Retry"),
-                            Tone::Primary,
-                            can_accept,
-                            tv,
-                        );
-                        if retry.clicked() && can_accept {
-                            intents.push(WorkIntent::AcceptFileOffer {
-                                offer_id: offer.offer_id,
-                            });
-                        }
-                        let decline = work_button(
-                            ui,
-                            Id::unique(("work-files-decline-offer", offer.offer_id)),
-                            Some(Icon::Close),
-                            tr("Decline"),
-                            Tone::Quiet,
-                            true,
-                            tv,
-                        );
-                        if decline.clicked() {
-                            intents.push(WorkIntent::DeclineFileOffer {
-                                offer_id: offer.offer_id,
-                            });
-                        }
-                    }
-                }
-            });
-        }
-    });
+    if work.file_offers.is_empty() {
+        rows::note_row(ui, tr("No pending file offers."));
+        return;
+    }
+    if controller && !can_accept {
+        rows::note_row(
+            ui,
+            if grants.can_clipboard_read() {
+                tr("Downloading files requires “Read files” on this PC.")
+            } else {
+                tr("Requires “Read clipboard” on the PC.")
+            },
+        );
+    }
+    for offer in &work.file_offers {
+        show_offer(ui, offer, can_accept, intents);
+    }
 }
 
-fn show_shared_folders_card(
+fn show_offer(ui: &mut Ui, offer: &WorkFileOffer, can_accept: bool, intents: &mut Vec<WorkIntent>) {
+    let source = if offer.source_label.is_empty() {
+        tr("Workstation clipboard")
+    } else {
+        tr(&offer.source_label)
+    };
+    let facts = format!("{} · {source}", format_bytes(offer.size_bytes));
+    let mut lines = vec![Line::facts(facts)];
+    // The words that accept it, while it can still be accepted.
+    let accept = match &offer.state {
+        WorkFileOfferState::Accepted => None,
+        WorkFileOfferState::Pending if offer.accepted => None,
+        WorkFileOfferState::Negotiating => {
+            lines.push(Line::state(true, tr("Negotiating…")));
+            None
+        }
+        WorkFileOfferState::Pending => Some(tr("Accept")),
+        WorkFileOfferState::Failed(error) => {
+            lines.push(Line::bad(tr("Negotiation failed")));
+            if !error.is_empty() {
+                lines.push(Line::facts(tr(error)));
+            }
+            Some(tr("Retry"))
+        }
+    };
+    let Some(accept) = accept else {
+        if !matches!(offer.state, WorkFileOfferState::Negotiating) {
+            lines.push(Line::state(true, tr("Accepted")));
+        }
+        rows::row(ui, &offer.name, &lines, &[]);
+        return;
+    };
+    let offer_id = offer.offer_id;
+    let acts = [
+        Act::new(Id::unique(("work-files-accept-offer", offer_id)), accept).enabled(can_accept),
+        Act::new(
+            Id::unique(("work-files-decline-offer", offer_id)),
+            tr("Decline"),
+        ),
+    ];
+    match rows::row(ui, &offer.name, &lines, &acts) {
+        Some(0) => intents.push(WorkIntent::AcceptFileOffer { offer_id }),
+        Some(_) => intents.push(WorkIntent::DeclineFileOffer { offer_id }),
+        None => {}
+    }
+}
+
+fn show_transfers(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent>) {
+    rows::heading(ui, tr("Transfers"), &[]);
+    if work.transfers.is_empty() {
+        rows::note_row(ui, tr("No active or resumable transfers."));
+        return;
+    }
+    for transfer in &work.transfers {
+        group_row(ui, |ui| show_transfer(ui, transfer, work, intents));
+    }
+}
+
+fn show_transfer(
     ui: &mut Ui,
+    transfer: &WorkFileTransfer,
     work: &WorkHostState,
-    tv: bool,
     intents: &mut Vec<WorkIntent>,
 ) {
-    work_card(ui, |ui| {
-        section_heading(
-            ui,
-            tr("Shared folders"),
-            Some(tr(
-                "Browse approved host folders by opaque ID, download files, or upload via picker or drag-and-drop.",
-            )),
+    let direction = match transfer.direction {
+        TransferDirection::Upload => tr("Upload"),
+        TransferDirection::Download => tr("Download"),
+    };
+    let (dot, status) = match transfer.status {
+        TransferStatus::AwaitingConsent => (*WARN, tr("Awaiting consent")),
+        TransferStatus::InProgress => (*MOON, tr("In progress")),
+        TransferStatus::PausedResumable => (*OUTLINE, tr("Paused · resumable")),
+        TransferStatus::VerifyingIntegrity => (*MOON, tr("Verifying integrity")),
+        TransferStatus::CompletedVerified => (*OK, tr("Completed · verified")),
+        TransferStatus::FailedIntegrity => (*ERROR, tr("Integrity failed")),
+        TransferStatus::FailedPublication => (*ERROR, tr("Upload failed")),
+        TransferStatus::Cancelled => (*OUTLINE, tr("Cancelled")),
+    };
+    let resumable = matches!(
+        transfer.status,
+        TransferStatus::AwaitingConsent | TransferStatus::PausedResumable
+    );
+    let open = resumable
+        || matches!(
+            transfer.status,
+            TransferStatus::InProgress | TransferStatus::VerifyingIntegrity
         );
+    let along = if transfer.bytes_total == 0 {
+        0.0
+    } else {
+        (transfer.bytes_done as f32 / transfer.bytes_total as f32).clamp(0.0, 1.0)
+    };
+    let done = format!(
+        "{} / {} · {:.0}%",
+        format_bytes(transfer.bytes_done),
+        format_bytes(transfer.bytes_total),
+        along * 100.0
+    );
+    let mut facts = vec![status, direction];
+    if transfer.integrity_verified && transfer.status != TransferStatus::CompletedVerified {
+        facts.push(tr("Integrity verified"));
+    }
+    let mut lines = vec![Line::facts(facts.join(" · ")).dot(dot)];
+    lines.push(Line::facts(if open {
+        done.clone()
+    } else {
+        format_bytes(transfer.bytes_total)
+    }));
+    if let Some(detail) = transfer.detail.as_deref().filter(|s| !s.is_empty()) {
+        lines.push(Line::facts(tr(detail)));
+    }
+    let (granted, missing) = transfer_resume_access(work, transfer);
+    if resumable {
+        lines.extend(missing.map(|missing| Line::warn(tr(missing))));
+    }
+
+    let id = transfer.transfer_id;
+    let mut acts = Vec::new();
+    if transfer.status == TransferStatus::InProgress {
+        acts.push(Act::new(Id::unique(("work-files-pause", id)), tr("Pause")));
+    } else if resumable {
+        let asks =
+            transfer.requires_fresh_consent || transfer.status == TransferStatus::AwaitingConsent;
+        let words = if asks {
+            tr("Consent & resume")
+        } else {
+            tr("Resume")
+        };
+        acts.push(Act::new(Id::unique(("work-files-resume", id)), words).enabled(granted));
+    }
+    if open {
+        acts.push(Act::new(Id::unique(("work-files-cancel", id)), tr("Cancel")).tone(Tone::Danger));
+    }
+    let used = rows::words_and_acts(ui, &transfer.name, &lines, &acts);
+    if open {
         ui.add_space(space::S);
-
-        let can_read = controls_files(work) && work.grants.can_files_read();
-        let can_write = controls_files(work) && work.grants.can_files_write();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-            let refresh = work_button(
-                ui,
-                Id::unique(FILES_REFRESH_SHARES_ID),
-                Some(Icon::Refresh),
-                tr("Refresh"),
-                Tone::Quiet,
-                can_read || can_write,
-                tv,
-            );
-            if refresh.clicked() && (can_read || can_write) {
-                intents.push(WorkIntent::RefreshSharedFolders);
-            }
-            if can_write {
-                ui.label(
-                    RichText::new(tr("Drag and drop files onto a Work window to upload."))
-                        .font(regular(text::CAPTION))
-                        .color(*ON_SURFACE_VARIANT),
-                );
-            }
-        });
-        ui.add_space(space::S);
-
-        if work.shared_folders.is_empty() {
-            ui.label(
-                RichText::new(tr("No shared folders configured for this device."))
-                    .font(regular(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            );
-            return;
+        rows::progress(ui, along, &done);
+        ui.add_space(space::XS);
+    }
+    match used {
+        Some(n) if n + 1 == acts.len() => {
+            intents.push(WorkIntent::CancelTransfer { transfer_id: id });
         }
-
-        for (idx, folder) in work.shared_folders.iter().enumerate() {
-            if idx > 0 {
-                ui.add_space(space::XS);
-                ui.separator();
-                ui.add_space(space::XS);
-            }
-            let is_open =
-                work.file_browser.active_share_id == Some(folder.share_id) && folder.share_id != 0;
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                ui.label(
-                    RichText::new(&folder.name)
-                        .font(semibold(text::LABEL))
-                        .color(*ON_SURFACE),
-                );
-                badge(
-                    ui,
-                    if folder.read_only {
-                        tr("Read-only")
-                    } else {
-                        tr("Read & write")
-                    },
-                    *SURFACE_HIGH,
-                    *ON_SURFACE_VARIANT,
-                );
-                if folder.mounted {
-                    badge(ui, tr("Mounted"), *OK, *ON_MOON);
-                }
-                if can_read {
-                    let browse = work_button(
-                        ui,
-                        Id::unique(("work-files-browse-folder", folder.id.as_str())),
-                        Some(Icon::Folder),
-                        if is_open {
-                            tr("Browsing")
-                        } else {
-                            tr("Browse")
-                        },
-                        if is_open { Tone::Selected } else { Tone::Quiet },
-                        true,
-                        tv,
-                    );
-                    if browse.clicked() {
-                        intents.push(WorkIntent::BrowseSharedFolder {
-                            folder_id: folder.id.clone(),
-                        });
-                    }
-                }
-                // H7: direct Upload entry point on writable shares so write-only shares work without read-list permission.
-                if can_write && !folder.read_only && folder.share_id != 0 {
-                    let upload = work_button(
-                        ui,
-                        Id::unique(("work-files-upload-share", folder.share_id)),
-                        Some(Icon::Plus),
-                        tr("Upload"),
-                        if !can_read {
-                            Tone::Primary
-                        } else {
-                            Tone::Quiet
-                        },
-                        true,
-                        tv,
-                    );
-                    if upload.clicked() {
-                        intents.push(WorkIntent::UploadFilesToShare {
-                            share_id: folder.share_id,
-                            parent_entry: None,
-                        });
-                    }
-                }
-            });
-        }
-
-        if let Some(share_id) = work.file_browser.active_share_id {
-            ui.add_space(space::M);
-            show_folder_browser_panel(ui, work, share_id, can_read, can_write, tv, intents);
-        }
-    });
+        Some(_) if resumable => intents.push(WorkIntent::ResumeTransfer { transfer_id: id }),
+        Some(_) => intents.push(WorkIntent::PauseTransfer { transfer_id: id }),
+        None => {}
+    }
 }
 
-fn show_folder_browser_panel(
+fn show_shared_folders(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent>) {
+    let can_read = controls_files(work) && work.grants.can_files_read();
+    let can_write = controls_files(work) && work.grants.can_files_write();
+    let refresh = [Act::lone(
+        Id::unique(FILES_REFRESH_SHARES_ID),
+        Icon::Refresh,
+        tr("Refresh"),
+    )
+    .enabled(can_read || can_write)];
+    if rows::heading(ui, tr("Shared folders"), &refresh).is_some() {
+        intents.push(WorkIntent::RefreshSharedFolders);
+    }
+    if work.shared_folders.is_empty() {
+        rows::note_row(ui, tr("No shared folders configured for this device."));
+        return;
+    }
+    for folder in &work.shared_folders {
+        let open =
+            work.file_browser.active_share_id == Some(folder.share_id) && folder.share_id != 0;
+        show_shared_folder(ui, folder, open, can_read, can_write, intents);
+    }
+    if can_write {
+        rows::note_row(ui, tr("Drag and drop files onto a Work window to upload."));
+    }
+}
+
+fn show_shared_folder(
     ui: &mut Ui,
-    work: &WorkHostState,
-    share_id: u64,
+    folder: &WorkSharedFolder,
+    open: bool,
     can_read: bool,
     can_write: bool,
-    tv: bool,
     intents: &mut Vec<WorkIntent>,
 ) {
-    let browser = &work.file_browser;
-    let current_parent = browser.current_parent_entry();
-    let can_upload_here = can_write && !browser.active_share_read_only;
-    let can_download_here = can_read && work.capabilities.files_download;
-
-    let place = ui.painter().add(Shape::Noop);
-    let rect = Frame::new()
-        .inner_margin(Margin::symmetric(space::M as i8, space::S as i8))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width().max(0.0));
-
-            // Breadcrumb navigation + folder actions
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::XS, space::XS);
-                let root_label = if browser.active_share_name.is_empty() {
-                    tr("Shared folder")
-                } else {
-                    browser.active_share_name.as_str()
-                };
-                let at_root = browser.breadcrumbs.is_empty();
-                let root_btn = work_button(
-                    ui,
-                    Id::unique(("work-files-crumb-root", share_id)),
-                    Some(Icon::Folder),
-                    root_label,
-                    if at_root { Tone::Selected } else { Tone::Quiet },
-                    can_read,
-                    tv,
-                );
-                if root_btn.clicked() && can_read {
-                    intents.push(WorkIntent::BrowseDirectory {
-                        share_id,
-                        parent_entry: None,
-                        cursor: None,
-                    });
-                }
-
-                for (idx, crumb) in browser.breadcrumbs.iter().enumerate() {
-                    ui.label(
-                        RichText::new("/")
-                            .font(semibold(text::LABEL))
-                            .color(*ON_SURFACE_VARIANT),
-                    );
-                    let is_last = idx + 1 == browser.breadcrumbs.len();
-                    let crumb_btn = work_button(
-                        ui,
-                        Id::unique(("work-files-crumb", share_id, idx)),
-                        None,
-                        &crumb.label,
-                        if is_last { Tone::Selected } else { Tone::Quiet },
-                        can_read,
-                        tv,
-                    );
-                    if crumb_btn.clicked() && can_read {
-                        intents.push(WorkIntent::BrowseDirectory {
-                            share_id,
-                            parent_entry: crumb.entry_id,
-                            cursor: None,
-                        });
-                    }
-                }
-
-                if browser.active_share_read_only {
-                    badge(ui, tr("Read-only"), *SURFACE_HIGH, *ON_SURFACE_VARIANT);
-                }
-            });
-
-            ui.add_space(space::S);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                let upload_btn = work_button(
-                    ui,
-                    Id::unique(FILES_UPLOAD_ID),
-                    Some(Icon::Plus),
-                    tr("Upload"),
-                    Tone::Primary,
-                    can_upload_here,
-                    tv,
-                );
-                if upload_btn.clicked() && can_upload_here {
-                    intents.push(WorkIntent::UploadFilesToShare {
-                        share_id,
-                        parent_entry: current_parent,
-                    });
-                }
-
-                let refresh_dir = work_button(
-                    ui,
-                    Id::unique(FILES_REFRESH_DIR_ID),
-                    Some(Icon::Refresh),
-                    tr("Refresh"),
-                    Tone::Quiet,
-                    can_read,
-                    tv,
-                );
-                if refresh_dir.clicked() && can_read {
-                    intents.push(WorkIntent::BrowseDirectory {
-                        share_id,
-                        parent_entry: current_parent,
-                        cursor: None,
-                    });
-                }
-
-                if browser.loading {
-                    badge(ui, tr("Loading…"), *MOON, *ON_MOON);
-                }
-            });
-
-            if let Some(err) = browser.error.as_deref().filter(|s| !s.is_empty()) {
-                ui.add_space(space::S);
-                ui.add(
-                    Label::new(
-                        RichText::new(tr(err))
-                            .font(regular(text::LABEL))
-                            .color(*ERROR),
-                    )
-                    .wrap(),
-                );
-            }
-
-            ui.add_space(space::S);
-            ui.separator();
-            ui.add_space(space::S);
-
-            if browser.entries.is_empty() && !browser.loading {
-                ui.label(
-                    RichText::new(tr("This folder is empty."))
-                        .font(regular(text::LABEL))
-                        .color(*ON_SURFACE_VARIANT),
-                );
-            } else {
-                for (idx, entry) in browser.entries.iter().enumerate() {
-                    if idx > 0 {
-                        ui.add_space(space::XS);
-                        ui.separator();
-                        ui.add_space(space::XS);
-                    }
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                        ui.label(
-                            RichText::new(&entry.name)
-                                .font(semibold(text::LABEL))
-                                .color(*ON_SURFACE),
-                        );
-                        if entry.is_dir {
-                            badge(ui, tr("Folder"), *SURFACE_HIGH, *ON_SURFACE_VARIANT);
-                            if !entry.modified_label.is_empty() {
-                                ui.label(
-                                    RichText::new(&entry.modified_label)
-                                        .font(regular(text::CAPTION))
-                                        .color(*ON_SURFACE_VARIANT),
-                                );
-                            }
-                            let open_btn = work_button(
-                                ui,
-                                Id::unique(("work-files-open-dir", entry.entry_id)),
-                                Some(Icon::Folder),
-                                tr("Open"),
-                                Tone::Quiet,
-                                can_read,
-                                tv,
-                            );
-                            if open_btn.clicked() && can_read {
-                                intents.push(WorkIntent::BrowseDirectory {
-                                    share_id,
-                                    parent_entry: Some(entry.entry_id),
-                                    cursor: None,
-                                });
-                            }
-                        } else {
-                            let meta = if entry.modified_label.is_empty() {
-                                format_bytes(entry.size_bytes)
-                            } else {
-                                format!(
-                                    "{} · {}",
-                                    format_bytes(entry.size_bytes),
-                                    entry.modified_label
-                                )
-                            };
-                            ui.label(
-                                RichText::new(meta)
-                                    .font(regular(text::CAPTION))
-                                    .color(*ON_SURFACE_VARIANT),
-                            );
-                            let dl_btn = work_button(
-                                ui,
-                                Id::unique(("work-files-download", entry.entry_id)),
-                                Some(Icon::Download),
-                                tr("Download"),
-                                Tone::Primary,
-                                can_download_here,
-                                tv,
-                            );
-                            if dl_btn.clicked() && can_download_here {
-                                intents.push(WorkIntent::DownloadSharedFile {
-                                    share_id,
-                                    entry_id: entry.entry_id,
-                                    name: entry.name.clone(),
-                                });
-                            }
-                        }
-                    });
-                }
-            }
-
-            if let Some(cursor) = browser.next_cursor.as_deref().filter(|s| !s.is_empty()) {
-                ui.add_space(space::S);
-                let more = work_button(
-                    ui,
-                    Id::unique(FILES_LOAD_MORE_ID),
-                    Some(Icon::Down),
-                    &trf(
-                        "Load more ({} shown)",
-                        &[&browser.entries.len().to_string()],
-                    ),
-                    Tone::Quiet,
-                    can_read && !browser.loading,
-                    tv,
-                );
-                if more.clicked() && can_read && !browser.loading {
-                    intents.push(WorkIntent::BrowseDirectory {
-                        share_id,
-                        parent_entry: current_parent,
-                        cursor: Some(cursor.to_owned()),
-                    });
-                }
-            }
-        })
-        .response
-        .rect;
-
-    let (fill, rim, stroke_w) = if high_contrast() {
-        (*SURFACE_LOWEST, *OUTLINE, 1.5)
-    } else {
-        (*SURFACE_LOW, *OUTLINE_VARIANT, 1.0)
-    };
-    ui.painter().set(
-        place,
-        Shape::Vec(vec![
-            Shape::rect_filled(rect, f32::from(theme::radius::CONTROL), fill),
-            Shape::rect_stroke(
-                rect,
-                f32::from(theme::radius::CONTROL),
-                Stroke::new(stroke_w, rim),
-                StrokeKind::Inside,
-            ),
-        ]),
-    );
-}
-
-fn show_drive_mounts_card(
-    ui: &mut Ui,
-    work: &WorkHostState,
-    tv: bool,
-    intents: &mut Vec<WorkIntent>,
-) {
-    work_card(ui, |ui| {
-        section_heading(
-            ui,
-            tr("Selected drive mounts"),
-            Some(tr(
-                "Mount only explicitly selected local drives into the workstation. Never resumes into another device’s share after handoff.",
-            )),
-        );
-        ui.add_space(space::S);
-
-        let can_mount = work.grants.can_mount() && work.capabilities.drive_mounts;
-        if !work.capabilities.drive_mounts {
-            badge(
-                ui,
-                tr("Unavailable on host"),
-                *SURFACE_HIGH,
-                *ON_SURFACE_VARIANT,
-            );
-            ui.add_space(space::XS);
-            ui.add(
-                Label::new(
-                    RichText::new(tr(
-                        "Selected drive mounting is not yet supported by this host.",
-                    ))
-                    .font(regular(text::CAPTION))
-                    .color(*ON_SURFACE_VARIANT),
-                )
-                .wrap(),
-            );
-            if work.drive_mounts.is_empty() {
-                return;
-            }
-            ui.add_space(space::S);
-        } else if !work.grants.can_mount() {
-            grant_locked_banner(ui, tr("Drive mounts need permission on the PC."));
-            if work.drive_mounts.is_empty() {
-                return;
-            }
-            ui.add_space(space::S);
-        }
-
-        if work.drive_mounts.is_empty() {
-            ui.label(
-                RichText::new(tr("No local drives selected for mounting."))
-                    .font(regular(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            );
-            return;
-        }
-
-        for (idx, mount) in work.drive_mounts.iter().enumerate() {
-            if idx > 0 {
-                ui.add_space(space::XS);
-                ui.separator();
-                ui.add_space(space::XS);
-            }
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                ui.label(
-                    RichText::new(&mount.label)
-                        .font(semibold(text::LABEL))
-                        .color(*ON_SURFACE),
-                );
-                if mount.read_only {
-                    badge(ui, tr("Read-only"), *SURFACE_HIGH, *ON_SURFACE_VARIANT);
-                }
-                if mount.mounted {
-                    badge(ui, tr("Mounted"), *OK, *ON_MOON);
-                }
-                let btn = work_button(
-                    ui,
-                    Id::unique(("work-files-toggle-mount", mount.id.as_str())),
-                    Some(Icon::Folder),
-                    if mount.mounted {
-                        tr("Unmount")
-                    } else {
-                        tr("Mount")
-                    },
-                    if mount.mounted {
-                        Tone::Quiet
-                    } else {
-                        Tone::Primary
-                    },
-                    can_mount,
-                    tv,
-                );
-                if btn.clicked() && can_mount {
-                    intents.push(WorkIntent::ToggleDriveMount {
-                        mount_id: mount.id.clone(),
-                        mount: !mount.mounted,
-                    });
-                }
-            });
-        }
-    });
-}
-
-fn show_transfers_card(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut Vec<WorkIntent>) {
-    work_card(ui, |ui| {
-        section_heading(
-            ui,
-            tr("Active and resumable transfers"),
-            Some(tr(
-                "Resuming rechecks access, file identity, destination, and offset. Integrity is verified before finalizing.",
-            )),
-        );
-        ui.add_space(space::S);
-
-        if work.transfers.is_empty() {
-            ui.label(
-                RichText::new(tr("No active or resumable transfers."))
-                    .font(regular(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            );
-            return;
-        }
-
-        for (idx, transfer) in work.transfers.iter().enumerate() {
-            if idx > 0 {
-                ui.add_space(space::S);
-                ui.separator();
-                ui.add_space(space::S);
-            }
-            let dir_label = match transfer.direction {
-                TransferDirection::Upload => tr("Upload"),
-                TransferDirection::Download => tr("Download"),
-            };
-            let (status_label, status_bg, status_fg) = match transfer.status {
-                TransferStatus::AwaitingConsent => (tr("Awaiting consent"), *WARN, *ON_MOON),
-                TransferStatus::InProgress => (tr("In progress"), *MOON, *ON_MOON),
-                TransferStatus::PausedResumable => {
-                    (tr("Paused · resumable"), *SURFACE_HIGH, *ON_SURFACE)
-                }
-                TransferStatus::VerifyingIntegrity => (tr("Verifying integrity"), *MOON, *ON_MOON),
-                TransferStatus::CompletedVerified => (tr("Completed · verified"), *OK, *ON_MOON),
-                TransferStatus::FailedIntegrity => (
-                    tr("Integrity failed"),
-                    *ERROR_CONTAINER,
-                    *ON_ERROR_CONTAINER,
-                ),
-                TransferStatus::FailedPublication => {
-                    (tr("Upload failed"), *ERROR_CONTAINER, *ON_ERROR_CONTAINER)
-                }
-                TransferStatus::Cancelled => (tr("Cancelled"), *SURFACE_HIGH, *ON_SURFACE_VARIANT),
-            };
-
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                ui.label(
-                    RichText::new(&transfer.name)
-                        .font(semibold(text::CARD_TITLE))
-                        .color(*ON_SURFACE),
-                );
-                badge(ui, dir_label, *SURFACE_HIGH, *ON_SURFACE_VARIANT);
-                badge(ui, status_label, status_bg, status_fg);
-                if transfer.integrity_verified {
-                    badge(ui, tr("Integrity verified"), *OK, *ON_MOON);
-                }
-            });
-
-            let progress = if transfer.bytes_total == 0 {
-                0.0
-            } else {
-                (transfer.bytes_done as f32 / transfer.bytes_total as f32).clamp(0.0, 1.0)
-            };
-            ui.add_space(space::XS);
-            let progress_label = format!(
-                "{} / {} · {:.0}%",
-                format_bytes(transfer.bytes_done),
-                format_bytes(transfer.bytes_total),
-                progress * 100.0
-            );
-            transfer_progress_bar(ui, progress, &progress_label);
-
-            if let Some(detail) = transfer.detail.as_deref().filter(|s| !s.is_empty()) {
-                ui.add_space(space::XS);
-                ui.add(
-                    Label::new(
-                        RichText::new(tr(detail))
-                            .font(regular(text::CAPTION))
-                            .color(*ON_SURFACE_VARIANT),
-                    )
-                    .wrap(),
-                );
-            }
-
-            let (direction_granted, resume_refusal) = transfer_resume_access(work, transfer);
-            let pausable = transfer.status == TransferStatus::InProgress;
-            let resumable = matches!(
-                transfer.status,
-                TransferStatus::AwaitingConsent | TransferStatus::PausedResumable
-            );
-            if resumable && let Some(refusal) = resume_refusal {
-                ui.add_space(space::XS);
-                grant_locked_banner(ui, tr(refusal));
-            }
-            let cancellable = matches!(
-                transfer.status,
-                TransferStatus::AwaitingConsent
-                    | TransferStatus::InProgress
-                    | TransferStatus::PausedResumable
-                    | TransferStatus::VerifyingIntegrity
-            );
-
-            if pausable || resumable || cancellable {
-                ui.add_space(space::XS);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                    if pausable {
-                        let pause_btn = work_button(
-                            ui,
-                            Id::unique(("work-files-pause", transfer.transfer_id)),
-                            Some(Icon::Stop),
-                            tr("Pause"),
-                            Tone::Quiet,
-                            true,
-                            tv,
-                        );
-                        if pause_btn.clicked() {
-                            intents.push(WorkIntent::PauseTransfer {
-                                transfer_id: transfer.transfer_id,
-                            });
-                        }
-                    }
-                    if resumable {
-                        let label = if transfer.requires_fresh_consent
-                            || transfer.status == TransferStatus::AwaitingConsent
-                        {
-                            tr("Consent & resume")
-                        } else {
-                            tr("Resume")
-                        };
-                        let resume_btn = work_button(
-                            ui,
-                            Id::unique(("work-files-resume", transfer.transfer_id)),
-                            Some(Icon::Play),
-                            label,
-                            Tone::Primary,
-                            direction_granted,
-                            tv,
-                        );
-                        if resume_btn.clicked() && direction_granted {
-                            intents.push(WorkIntent::ResumeTransfer {
-                                transfer_id: transfer.transfer_id,
-                            });
-                        }
-                    }
-                    if cancellable {
-                        let cancel_btn = work_button(
-                            ui,
-                            Id::unique(("work-files-cancel", transfer.transfer_id)),
-                            Some(Icon::Close),
-                            tr("Cancel"),
-                            Tone::Danger,
-                            true,
-                            tv,
-                        );
-                        if cancel_btn.clicked() {
-                            intents.push(WorkIntent::CancelTransfer {
-                                transfer_id: transfer.transfer_id,
-                            });
-                        }
-                    }
-                });
-            }
-        }
-    });
-}
-
-/// V2: High-contrast transfer progress bar (`>= 3.0:1` fill-vs-track across Night, Day, OLED,
-/// and High Contrast) with separate high-contrast progress text so ink never straddles the fill edge.
-pub(crate) fn transfer_progress_bar_colors() -> (egui::Color32, egui::Color32, egui::Color32) {
-    let track = *SURFACE_LOWEST;
-    let fill = if high_contrast() { *ON_SURFACE } else { *MOON };
-    let border = if high_contrast() {
-        *OUTLINE
-    } else {
-        *OUTLINE_VARIANT
-    };
-    (track, fill, border)
-}
-
-fn transfer_progress_bar(ui: &mut Ui, progress: f32, label: &str) {
-    let progress = progress.clamp(0.0, 1.0);
-    let (track, fill, border) = transfer_progress_bar_colors();
-    let width = ui.available_width().max(160.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 12.0), egui::Sense::hover());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, label));
-    let radius = 6.0;
-    ui.painter().rect_filled(rect, radius, track);
-    let fill_w = (rect.width() * progress).round();
-    if fill_w > 0.0 {
-        let fill_rect = egui::Rect::from_min_size(
-            rect.min,
-            vec2(fill_w.max(4.0).min(rect.width()), rect.height()),
-        );
-        ui.painter().rect_filled(fill_rect, radius, fill);
+    let mut facts = vec![access_words(folder.read_only)];
+    if folder.mounted {
+        facts.push(tr("Mounted"));
     }
-    ui.painter().rect_stroke(
-        rect,
-        radius,
-        Stroke::new(if high_contrast() { 1.5 } else { 1.0 }, border),
-        StrokeKind::Inside,
-    );
-    ui.add_space(space::XS);
-    ui.label(
-        RichText::new(label)
-            .font(semibold(text::CAPTION))
-            .color(*ON_SURFACE),
-    );
+    let mut acts = Vec::new();
+    if can_read {
+        let id = Id::unique(("work-files-browse-folder", folder.id.as_str()));
+        let (words, tone) = if open {
+            (tr("Browsing"), Tone::Selected)
+        } else {
+            (tr("Browse"), Tone::Quiet)
+        };
+        acts.push(Act::new(id, words).tone(tone));
+    }
+    // A folder that can only be written to is still a place to upload to.
+    if can_write && !folder.read_only && folder.share_id != 0 {
+        let id = Id::unique(("work-files-upload-share", folder.share_id));
+        acts.push(Act::new(id, tr("Upload")));
+    }
+    let lines = [Line::facts(facts.join(" · "))];
+    match rows::row(ui, &folder.name, &lines, &acts) {
+        Some(0) if can_read => intents.push(WorkIntent::BrowseSharedFolder {
+            folder_id: folder.id.clone(),
+        }),
+        Some(_) => intents.push(WorkIntent::UploadFilesToShare {
+            share_id: folder.share_id,
+            parent_entry: None,
+        }),
+        None => {}
+    }
+}
+
+fn access_words(read_only: bool) -> &'static str {
+    if read_only {
+        tr("Read-only")
+    } else {
+        tr("Read & write")
+    }
+}
+
+/// The folder that is open: the way to it, what is in it, and what can be put there.
+fn show_folder(ui: &mut Ui, work: &WorkHostState, share_id: u64, intents: &mut Vec<WorkIntent>) {
+    let browser = &work.file_browser;
+    let can_read = controls_files(work) && work.grants.can_files_read();
+    let can_write = controls_files(work) && work.grants.can_files_write();
+    let here = browser.current_parent_entry();
+    let title = if browser.active_share_name.is_empty() {
+        tr("Shared folder")
+    } else {
+        browser.active_share_name.as_str()
+    };
+    let go = |parent_entry, cursor| WorkIntent::BrowseDirectory {
+        share_id,
+        parent_entry,
+        cursor,
+    };
+    let mut acts = vec![
+        Act::lone(
+            Id::unique(FILES_REFRESH_DIR_ID),
+            Icon::Refresh,
+            tr("Refresh"),
+        )
+        .enabled(can_read),
+    ];
+    if can_write && !browser.active_share_read_only {
+        acts.push(Act::new(Id::unique(FILES_UPLOAD_ID), tr("Upload")));
+    }
+    match rows::heading(ui, title, &acts) {
+        Some(0) => intents.push(go(here, None)),
+        Some(_) => intents.push(WorkIntent::UploadFilesToShare {
+            share_id,
+            parent_entry: here,
+        }),
+        None => {}
+    }
+    if !browser.breadcrumbs.is_empty() {
+        let root = Act::new(Id::unique(("work-files-crumb-root", share_id)), title);
+        let mut crumbs = vec![root.icon(Icon::Folder).tone(Tone::Plain).enabled(can_read)];
+        for (n, crumb) in browser.breadcrumbs.iter().enumerate() {
+            let last = n + 1 == browser.breadcrumbs.len();
+            let id = Id::unique(("work-files-crumb", share_id, n));
+            let tone = if last { Tone::Bare } else { Tone::Plain };
+            crumbs.push(
+                Act::new(id, &crumb.label)
+                    .icon(Icon::Right)
+                    .tone(tone)
+                    .enabled(can_read),
+            );
+        }
+        match rows::acts(ui, &crumbs, false) {
+            Some(0) => intents.push(go(None, None)),
+            Some(n) => intents.push(go(browser.breadcrumbs[n - 1].entry_id, None)),
+            None => {}
+        }
+        ui.add_space(space::S);
+    }
+    if browser.loading {
+        rows::busy_row(ui, tr("Loading…"));
+    }
+    if let Some(error) = browser.error.as_deref().filter(|s| !s.is_empty()) {
+        rows::row(ui, "", &[Line::bad(tr(error))], &[]);
+    }
+    if browser.entries.is_empty() && !browser.loading {
+        rows::note_row(ui, tr("This folder is empty."));
+    }
+    let can_download = can_read && work.capabilities.files_download;
+    for entry in &browser.entries {
+        if show_entry(ui, entry, can_read, can_download) {
+            intents.push(if entry.is_dir {
+                go(Some(entry.entry_id), None)
+            } else {
+                WorkIntent::DownloadSharedFile {
+                    share_id,
+                    entry_id: entry.entry_id,
+                    name: entry.name.clone(),
+                }
+            });
+        }
+    }
+    if let Some(cursor) = browser.next_cursor.as_deref().filter(|s| !s.is_empty()) {
+        let count = browser.entries.len().to_string();
+        let words = trf("Load more ({} shown)", &[&count]);
+        let more =
+            Act::new(Id::unique(FILES_LOAD_MORE_ID), &words).enabled(can_read && !browser.loading);
+        if rows::row(ui, "", &[], &[more]).is_some() {
+            intents.push(go(here, Some(cursor.to_owned())));
+        }
+    }
+}
+
+/// A file or folder in the open one. Answers whether it is to be opened or downloaded.
+fn show_entry(ui: &mut Ui, entry: &WorkBrowseEntry, can_read: bool, can_download: bool) -> bool {
+    let id = entry.entry_id;
+    let mut facts = vec![if entry.is_dir {
+        tr("Folder").to_owned()
+    } else {
+        format_bytes(entry.size_bytes)
+    }];
+    if !entry.modified_label.is_empty() {
+        facts.push(entry.modified_label.clone());
+    }
+    let act = if entry.is_dir {
+        Act::new(Id::unique(("work-files-open-dir", id)), tr("Open")).enabled(can_read)
+    } else {
+        Act::new(Id::unique(("work-files-download", id)), tr("Download")).enabled(can_download)
+    };
+    let lines = [Line::facts(facts.join(" · "))];
+    rows::row(ui, &entry.name, &lines, &[act]).is_some()
+}
+
+fn show_drives(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent>) {
+    let supported = work.capabilities.drive_mounts;
+    // An older host cannot mount any: there is nothing to say about drives then.
+    if !supported && work.drive_mounts.is_empty() {
+        return;
+    }
+    rows::section_gap(ui);
+    rows::heading(ui, tr("Selected drive mounts"), &[]);
+    if !supported {
+        rows::note_row(
+            ui,
+            tr("Selected drive mounting is not yet supported by this host."),
+        );
+    } else if !work.grants.can_mount() {
+        rows::note_row(ui, tr("Drive mounts need permission on the PC."));
+    } else if work.drive_mounts.is_empty() {
+        rows::note_row(ui, tr("No local drives selected for mounting."));
+    }
+    let can_mount = supported && work.grants.can_mount();
+    for mount in &work.drive_mounts {
+        show_drive(ui, mount, can_mount, intents);
+    }
+}
+
+fn show_drive(ui: &mut Ui, mount: &WorkDriveMount, can_mount: bool, intents: &mut Vec<WorkIntent>) {
+    let mut facts = vec![access_words(mount.read_only)];
+    if mount.mounted {
+        facts.push(tr("Mounted"));
+    }
+    let words = if mount.mounted {
+        tr("Unmount")
+    } else {
+        tr("Mount")
+    };
+    let id = Id::unique(("work-files-toggle-mount", mount.id.as_str()));
+    let toggle = [Act::new(id, words).enabled(can_mount)];
+    let lines = [Line::facts(facts.join(" · "))];
+    if rows::row(ui, &mount.label, &lines, &toggle).is_some() {
+        intents.push(WorkIntent::ToggleDriveMount {
+            mount_id: mount.id.clone(),
+            mount: !mount.mounted,
+        });
+    }
 }
 
 fn format_bytes(bytes: u64) -> String {

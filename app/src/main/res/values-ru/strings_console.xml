@@ -9,7 +9,6 @@
     <string name="console_hint_open">Открыть</string>
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">Удерживать OK</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">Добавить в избранное</string>
     <string name="console_favourite_remove">Убрать из избранного</string>
     <string name="console_favourite_description">В избранном</string>
@@ -27,7 +26,6 @@
     <string name="console_detail_profile">Настройки трансляции</string>
     <string name="console_detail_replaces">Сейчас идёт %1$s. При запуске этой игры текущая закроется.</string>
     <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Мбит/с</string>
-    <string name="console_profile_main">Основные настройки</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Недавно запускались</string>
     <string name="console_row_other">Другие приложения</string>
@@ -43,12 +41,6 @@
     <string name="console_filter_installed">Установленные</string>
     <string name="console_all_games_title">Все игры</string>
     <string name="console_all_games_empty">С этим фильтром игр нет.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="one">Все %1$d игра</item>
-        <item quantity="few">Все %1$d игры</item>
-        <item quantity="many">Все %1$d игр</item>
-        <item quantity="other">Все %1$d игры</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="one">%1$s: все %2$d игра</item>
         <item quantity="few">%1$s: все %2$d игры</item>
@@ -62,7 +54,6 @@
         <item quantity="other">%1$s, %2$d игры</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Установлена</string>
     <string name="console_wake_and_play">Разбудить ПК и играть</string>
     <string name="console_wake_waiting">Ждём, пока %1$s проснётся…</string>
     <string name="console_wake_timeout">%1$s не проснулся вовремя. Проверьте, что Wake-on-LAN настроен, и попробуйте снова.</string>
@@ -76,6 +67,9 @@
     <string name="console_pc_off_body">Убедитесь, что ПК не в спящем режиме, подключён к сети и на нём запущено приложение для трансляции.</string>
     <string name="console_pc_off_title">ПК недоступен</string>
     <string name="console_host_cached_games">Сохранённых игр: %1$d</string>
+    <string name="console_running_on">Запущена на %1$s</string>
+    <string name="console_suspended_on">Приостановлена на %1$s</string>
+    <string name="console_played_time">%1$s в игре</string>
     <string name="game_update_waiting">Ожидает обновления</string>
     <string name="game_update_waiting_size">Ожидает обновления, %1$s</string>
     <string name="game_update_running_percent">Обновление, %1$d%%</string>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- At the top of a phone's page: the PC picker over Games and Work, the way back below the top level, and Search at the end.
+     ShellFrame leaves the one the page has. A wide window has the picker and Search in its bar. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/home_top_row"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
+    android:gravity="center_vertical" android:clipChildren="false" android:clipToPadding="false">
+    <FrameLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:clipChildren="false" android:layout_marginEnd="8dp">
+        <com.limelight.ui.GlassSurface android:id="@+id/shell_back" android:layout_width="@dimen/touch_target" android:layout_height="@dimen/touch_target"
+            android:focusable="true" android:clickable="true" android:defaultFocusHighlightEnabled="false"
+            android:contentDescription="@string/sheet_back">
+            <ImageView android:layout_width="24dp" android:layout_height="24dp" android:layout_gravity="center"
+                android:src="@drawable/ic_arrow_back" android:importantForAccessibility="no" />
+        </com.limelight.ui.GlassSurface>
+        <include layout="@layout/view_shell_pc" />
+    </FrameLayout>
+    <include layout="@layout/view_shell_search" />
+</LinearLayout>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The rest of a row's actions. -->
+<com.limelight.ui.GlassIconButton xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="@dimen/touch_target" android:layout_height="@dimen/touch_target" android:background="@null" android:scaleType="center"
+    android:src="@drawable/ic_glass_more" app:tint="?attr/colorOnSurface" />

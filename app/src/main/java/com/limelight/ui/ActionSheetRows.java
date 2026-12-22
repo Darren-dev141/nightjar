@@ -13,8 +13,8 @@ import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 
 /**
- * Header chrome and row/control builders for {@link ActionSheet}, keeping Moonlit Glass styling,
- * TV focus rings, and accessibility properties consistent across bottom sheets and floating panels.
+ * The header, rows and small controls of {@link ActionSheet} and the Control Center's pages: rows stand straight on the sheet,
+ * without boxes or lines, and focus is the app's one ring around the whole row.
  */
 final class ActionSheetRows {
     private ActionSheetRows() { }
@@ -42,7 +42,7 @@ final class ActionSheetRows {
                                    Runnable onBack, Runnable onDismiss) {
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(edge, panel ? edge : spacing, panel ? edge : spacing, panel ? spacing : spacing);
+        header.setPadding(edge, panel ? edge : spacing, panel ? edge : spacing * 3 / 2, spacing);
         TextView heading = new TextView(context);
         // A panel's title is the game's name over a compact grid: a size down from a sheet's, on one line.
         heading.setTextAppearance(context, panel ? R.style.TextAppearance_Nightjar_StreamMenuTitle : R.style.TextAppearance_Nightjar_ScreenTitle);
@@ -66,7 +66,7 @@ final class ActionSheetRows {
         back.setImageTintList(android.content.res.ColorStateList.valueOf(
                 MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0)));
         back.setPadding(spacing * 3 / 2, spacing * 3 / 2, spacing * 3 / 2, spacing * 3 / 2);
-        back.setBackgroundResource(R.drawable.bg_icon_button);
+        back.setBackgroundResource(R.drawable.button_quiet);
         back.setContentDescription(context.getString(R.string.sheet_back));
         back.setOnClickListener(view -> onBack.run());
         back.setVisibility(android.view.View.GONE);
@@ -106,8 +106,7 @@ final class ActionSheetRows {
         close.setImageTintList(android.content.res.ColorStateList.valueOf(
                 MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0)));
         close.setPadding(spacing * 3 / 2, spacing * 3 / 2, spacing * 3 / 2, spacing * 3 / 2);
-        // The same round focus ring as the other icon buttons instead of a grey square.
-        close.setBackgroundResource(R.drawable.bg_icon_button);
+        close.setBackgroundResource(R.drawable.button_quiet);
         close.setContentDescription(context.getString(R.string.sheet_close));
         close.setOnClickListener(view -> onDismiss.run());
         header.addView(close, new LinearLayout.LayoutParams(spacing * 6, spacing * 6));
@@ -167,47 +166,41 @@ final class ActionSheetRows {
 
     static MaterialButton addToggle(Context context, LinearLayout row, int icon, CharSequence label, boolean checked,
                                     int spacing, boolean compact, int minTileHeight, boolean television) {
-        MaterialButton button = new MaterialButton(context, null,
-                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        MaterialButton button = new MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        // Before the background: a button with its own one no longer takes the flag.
         button.setCheckable(true);
         button.setChecked(checked);
         button.setText(label);
         button.setAllCaps(false);
-        button.setTextAppearance(context, compact
-                ? R.style.TextAppearance_Nightjar_Tile : R.style.TextAppearance_Nightjar_Label);
+        button.setTextAppearance(context, R.style.TextAppearance_Nightjar_Name);
         button.setSingleLine(false);
         button.setMaxLines(2);
         button.setIconResource(icon);
         button.setIconGravity(MaterialButton.ICON_GRAVITY_TOP);
-        button.setIconSize(compact ? spacing * 5 / 2 : spacing * 3);
+        button.setIconSize(spacing * 11 / 4);
         button.setIconPadding(spacing / 2);
+        button.setInsetTop(0);
+        button.setInsetBottom(0);
         button.setMinHeight(minTileHeight);
         // The icon sits above the label, so the label can use nearly the whole width of its share.
-        // Give compact choice pills generous horizontal and vertical breathing room around labels.
-        if (compact) button.setPaddingRelative(spacing * 3 / 2, spacing * 5 / 4, spacing * 3 / 2, spacing * 5 / 4);
-        else button.setPaddingRelative(spacing, Math.max(spacing, button.getPaddingTop()), spacing, button.getPaddingBottom());
-        int[][] states = {new int[] {android.R.attr.state_checked}, new int[] {}};
-        android.content.res.ColorStateList foreground = new android.content.res.ColorStateList(states, new int[] {
-                MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnPrimaryContainer, 0),
-                MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0)});
-        button.setTextColor(foreground);
-        button.setIconTint(foreground);
-        button.setBackgroundTintList(new android.content.res.ColorStateList(states, new int[] {
-                MaterialColors.getColor(context, com.google.android.material.R.attr.colorPrimaryContainer, 0),
-                android.graphics.Color.TRANSPARENT}));
+        int side = compact ? spacing * 3 / 2 : spacing, top = compact ? spacing * 5 / 4 : spacing * 3 / 2;
+        button.setPaddingRelative(side, top, side, top);
+        int ink = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0);
+        button.setTextColor(ink);
+        button.setIconTint(android.content.res.ColorStateList.valueOf(ink));
+        button.setBackground(new GlassControlDrawable(context, GlassControlDrawable.Kind.CONTROL,
+                context.getResources().getDimension(R.dimen.nj_radius_control)));
+        button.setStateListAnimator(Motion.press(context));
         row.addView(button, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
-        styleToggle(context, television, button);
         return button;
     }
 
     static TileGrid addTileGrid(LinearLayout content, Context context, int spacing, boolean television) {
         TileGrid grid = new TileGrid(context);
-        // Room around the tiles for a TV's focus ring, which grows a tile; elsewhere the ring sits inside it.
+        // Room around the tiles for the focus ring.
         grid.setPadding(spacing, spacing / 2, spacing, spacing / 2);
-        if (television) {
-            grid.setClipToPadding(false);
-            grid.setClipChildren(false);
-        }
+        grid.setClipToPadding(false);
+        grid.setClipChildren(false);
         content.addView(grid, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         return grid;
@@ -217,18 +210,11 @@ final class ActionSheetRows {
                                           boolean destructive, String hotkey, int spacing, boolean capsShown, boolean television) {
         android.content.res.Resources res = context.getResources();
         TileGrid.Tile button = new TileGrid.Tile(context, androidx.appcompat.R.attr.borderlessButtonStyle);
-        boolean highContrast = AppTheme.isHighContrast(context);
-        boolean day = !highContrast && GlassPanelDrawable.isDay(context);
-        int ink = destructive ? androidx.core.content.ContextCompat.getColor(context,
-                highContrast ? R.color.nj_color_on_danger_fill
-                        : (day ? R.color.nj_day_color_danger_text : R.color.nj_color_danger_text))
-                : MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0);
+        int ink = MaterialColors.getColor(StreamGlass.themed(context),
+                destructive ? R.attr.nightjarDangerText : com.google.android.material.R.attr.colorOnSurface, 0);
         button.setText(label);
         button.setAllCaps(false);
         button.setTextAppearance(context, R.style.TextAppearance_Nightjar_Label);
-        if (!television) {
-            button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        }
         button.setTextColor(ink);
         button.setSingleLine(false);
         button.setMaxLines(2);
@@ -254,37 +240,20 @@ final class ActionSheetRows {
         if (cap) button.setContentDescription(label + ", " + hotkey);
         button.setBackground(new GlassControlDrawable(context,
                 destructive ? GlassControlDrawable.Kind.DANGER : GlassControlDrawable.Kind.CONTROL, height));
-        if (television) button.setStateListAnimator(Motion.rowFocus(context));
+        button.setStateListAnimator(Motion.press(context));
         footer.addView(button);
         return button;
     }
 
     static LinearLayout addRowGroup(LinearLayout content, Context context, int spacing) {
-        android.content.res.Resources res = context.getResources();
-        boolean tv = ControlCenterCards.television(context);
         LinearLayout group = new LinearLayout(context);
-        styleRowGroup(group);
+        group.setOrientation(LinearLayout.VERTICAL);
+        group.setClipChildren(false);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        int topGap = tv ? spacing / 2 : res.getDimensionPixelSize(R.dimen.stream_menu_group_gap) - spacing / 2;
-        params.setMargins(spacing, topGap, spacing, spacing / 2);
+        params.topMargin = spacing / 2;
         content.addView(group, params);
         return group;
-    }
-
-    /** The flat tint and hairlines of {@link ActionSheet#addRowGroup}, also for a group a layout holds. */
-    static void styleRowGroup(LinearLayout group) {
-        Context context = group.getContext();
-        android.content.res.Resources res = context.getResources();
-        float density = res.getDisplayMetrics().density;
-        group.setOrientation(LinearLayout.VERTICAL);
-        group.setBackground(new GlassControlDrawable(context, GlassControlDrawable.Kind.GROUP, res.getDimension(R.dimen.nj_radius_control)));
-        android.graphics.drawable.GradientDrawable line = new android.graphics.drawable.GradientDrawable();
-        line.setColor(MaterialColors.getColor(context, R.attr.glassSeparator, 0));
-        line.setSize(0, Math.max(1, Math.round(density)));
-        group.setDividerDrawable(line);
-        group.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
-        group.setDividerPadding(Math.round(16 * density));
     }
 
     static TextView addSliderRow(Context context, LinearLayout group, CharSequence label, CharSequence value,
@@ -295,23 +264,21 @@ final class ActionSheetRows {
         row.setOrientation(LinearLayout.VERTICAL);
         row.setAddStatesFromChildren(true);
         row.setBackground(new GlassControlDrawable(context, GlassControlDrawable.Kind.ROW, res.getDimension(R.dimen.nj_radius_control)));
-        row.setPadding(spacing * 2, tv ? spacing : spacing * 3 / 2, spacing * 2, tv ? spacing / 4 : spacing / 2);
+        row.setPadding(spacing, tv ? spacing : spacing * 3 / 2, spacing, tv ? spacing / 4 : spacing / 2);
         // The slider below reaches into this padding (its negative margins); unclipped, its thumb stays whole at either end.
         row.setClipToPadding(false);
         LinearLayout line = new LinearLayout(context);
         line.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = new TextView(context);
         name.setText(label);
-        name.setTextAppearance(context, R.style.TextAppearance_Nightjar_Label);
-        if (!ControlCenterCards.television(context)) {
-            name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        }
+        name.setTextAppearance(context, R.style.TextAppearance_Nightjar_RowName);
         name.setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0));
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView shown = new TextView(context);
         shown.setText(value);
-        shown.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.stream_menu_row_value));
+        shown.setTextAppearance(context, R.style.TextAppearance_Nightjar_Supporting);
+        shown.setFontFeatureSettings("tnum");
         shown.setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0));
         shown.setGravity(Gravity.END);
         shown.setSingleLine(true);
@@ -322,20 +289,7 @@ final class ActionSheetRows {
         shownParams.setMarginStart(spacing);
         line.addView(shown, shownParams);
         row.addView(line);
-        int thumb = Math.round(res.getDisplayMetrics().density * 10);
-        boolean day = !AppTheme.isHighContrast(context) && GlassPanelDrawable.isDay(context);
-        slider.setThumbRadius(thumb);
-        slider.setHaloRadius(0);
-        slider.setTrackStopIndicatorSize(0);
-        slider.setThumbTrackGapSize(0);
-        slider.setTrackHeight(Math.round(res.getDisplayMetrics().density * 6));
-        slider.setThumbTintList(android.content.res.ColorStateList.valueOf(
-                androidx.core.content.ContextCompat.getColor(context, day ? R.color.nj_day_color_label : R.color.nj_color_label)));
-        slider.setThumbElevation(0);
-        slider.setTrackActiveTintList(android.content.res.ColorStateList.valueOf(MaterialColors.getColor(context, androidx.appcompat.R.attr.colorPrimary, 0)));
-        slider.setTrackInactiveTintList(android.content.res.ColorStateList.valueOf(
-                androidx.core.content.ContextCompat.getColor(context, day ? R.color.nj_day_tint_track_fill : R.color.nj_tint_track_fill)));
-        slider.setHaloTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT));
+        slider.setRingOnRow();
         slider.setContentDescription(label);
         // The track starts under the name: the slider keeps a margin for its thumb that the row need not pay twice.
         int sliderHeight = tv ? Math.round(res.getDisplayMetrics().density * 32) : LinearLayout.LayoutParams.WRAP_CONTENT;
@@ -389,7 +343,7 @@ final class ActionSheetRows {
     static MaterialButton addAction(Context context, android.view.ViewGroup parent, int icon, CharSequence label,
                                     int spacing, boolean television) {
         return addAction(context, parent, icon, label, com.google.android.material.R.attr.colorOnSurface,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, spacing, television);
+                com.google.android.material.R.attr.colorOnSurface, spacing, television);
     }
 
     static void setActionText(Context context, MaterialButton action, CharSequence label, CharSequence note) {
@@ -399,8 +353,7 @@ final class ActionSheetRows {
     static TextView sectionHeading(Context context, CharSequence title, int spacing, boolean compact) {
         TextView heading = new TextView(context);
         heading.setText(title);
-        heading.setTextAppearance(context, compact
-                ? R.style.TextAppearance_Nightjar_Tile : R.style.TextAppearance_Nightjar_Label);
+        heading.setTextAppearance(context, R.style.TextAppearance_Nightjar_Name);
         heading.setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0));
         heading.setPadding(spacing, compact ? spacing / 2 : spacing * 2, spacing, compact ? spacing / 2 : spacing);
         ViewCompat.setAccessibilityHeading(heading, true);
@@ -410,7 +363,7 @@ final class ActionSheetRows {
     static LinearLayout addGroup(LinearLayout content, Context context, boolean television) {
         LinearLayout group = new LinearLayout(context);
         group.setOrientation(LinearLayout.VERTICAL);
-        if (television) group.setClipChildren(false);
+        group.setClipChildren(false);
         content.addView(group, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         return group;
@@ -432,16 +385,14 @@ final class ActionSheetRows {
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(spacing, spacing / 2, spacing, spacing / 2);
-        boolean tv = ControlCenterCards.television(context);
         TextView name = new TextView(context);
         name.setText(label);
         name.setTextAppearance(context, R.style.TextAppearance_Nightjar_Supporting);
-        if (!tv) name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f);
         name.setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0));
         TextView text = new TextView(context);
         text.setText(value);
-        text.setTextAppearance(context, R.style.TextAppearance_Nightjar_Body);
-        if (!tv) text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        text.setTextAppearance(context, R.style.TextAppearance_Nightjar_Name);
+        text.setFontFeatureSettings("tnum");
         text.setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0));
         text.setGravity(Gravity.END);
         row.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
@@ -458,23 +409,14 @@ final class ActionSheetRows {
     static void styleRow(Context context, boolean television, MaterialButton button) {
         button.setBackground(new GlassControlDrawable(context, GlassControlDrawable.Kind.ROW,
                 context.getResources().getDimension(R.dimen.nj_radius_control)));
-        if (television) button.setStateListAnimator(Motion.rowFocus(context));
-    }
-
-    /** A toggle on a TV: side by side with room between them, so it may grow a little under the ring. */
-    static void styleToggle(Context context, boolean television, MaterialButton button) {
-        if (television) {
-            button.setStrokeColor(androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.card_stroke));
-            button.setStateListAnimator(Motion.controlFocus(context));
-        }
+        button.setStateListAnimator(Motion.press(context));
     }
 
     static CharSequence withNote(Context context, CharSequence label, CharSequence note) {
         android.text.SpannableStringBuilder text = new android.text.SpannableStringBuilder(label).append('\n');
         int start = text.length();
         text.append(note);
-        text.setSpan(new android.text.style.TextAppearanceSpan(context, ControlCenterCards.television(context)
-                ? R.style.TextAppearance_Nightjar_Supporting : R.style.TextAppearance_Nightjar_Caption),
+        text.setSpan(new android.text.style.TextAppearanceSpan(context, R.style.TextAppearance_Nightjar_Supporting),
                 start, text.length(), 0);
         text.setSpan(new android.text.style.ForegroundColorSpan(MaterialColors.getColor(context,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0)), start, text.length(), 0);
@@ -483,23 +425,23 @@ final class ActionSheetRows {
 
     static MaterialButton addAction(Context context, android.view.ViewGroup parent, int icon, CharSequence label,
                                     int textColor, int iconColor, int spacing, boolean television) {
-        MaterialButton button = new MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        MaterialButton button = new ChoiceButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle);
         button.setText(label);
-        button.setTextAppearance(context, R.style.TextAppearance_Nightjar_Body);
-        if (!television) {
-            button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        }
+        button.setTextAppearance(context, R.style.TextAppearance_Nightjar_RowName);
         button.setTextColor(MaterialColors.getColor(context, textColor, 0));
         button.setAllCaps(false);
         button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        button.setMinHeight(spacing * 7);
+        button.setMinHeight(context.getResources().getDimensionPixelSize(
+                television ? R.dimen.nj_size_row_height_tv : R.dimen.nj_size_row_height));
+        button.setInsetTop(0);
+        button.setInsetBottom(0);
         // Let translated labels and accessibility font sizes grow instead of truncating actions.
         button.setSingleLine(false);
         button.setPaddingRelative(spacing, spacing, spacing, spacing);
         button.setIconResource(icon);
         button.setIconTint(android.content.res.ColorStateList.valueOf(MaterialColors.getColor(context, iconColor, 0)));
         button.setIconPadding(spacing * 2);
-        button.setIconSize(spacing * 3);
+        button.setIconSize(spacing * 11 / 4);
         parent.addView(button, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         styleRow(context, television, button);

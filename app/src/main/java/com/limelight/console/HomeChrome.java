@@ -1,100 +1,115 @@
 package com.limelight.console;
 
 import android.app.Activity;
-import android.content.res.ColorStateList;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.Rect;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import androidx.core.content.res.ResourcesCompat;
-import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.material.button.MaterialButton;
-import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
-import com.limelight.ui.AppTheme;
-import com.limelight.ui.BackdropView;
+import com.limelight.tips.TipCard;
 import com.limelight.ui.GlassForm;
-import com.limelight.ui.GlassHost;
-import com.limelight.ui.GlassProbe;
-import com.limelight.ui.GlassTier;
+import com.limelight.ui.PageMetrics;
+import com.limelight.ui.ShellFocus;
+import com.limelight.ui.ShellFrame;
 
 /**
- * Home's glass around its lists: the tier, the ambient, and the chrome placed for the form factor. A phone keeps the tabs
- * in the floating bar at the foot, a handheld moves them to the top row, a TV's layout has them there already.
+ * Places Home in the frame ({@link ShellFrame}). On a phone and a handheld the stage is the list's first row, so the list starts at the
+ * window's top and scrolls under the bar. A TV's stage stands still and the list has the space under it. The set-up card, a
+ * stream tip in its place, the empty page, the search and the pairing banner get their places here too.
  */
 final class HomeChrome {
-    private static final float[] PHONE_STOPS = {0.42f, 0.63f, 0.78f};
-    private static final float[] PHONE_ALPHAS = {0f, 0.94f, 1f};
-    private static final float[] HANDHELD_STOPS = {0.32f, 0.62f, 1f};
-    private static final float[] HANDHELD_ALPHAS = {0f, 0.92f, 1f};
-    private static final float[] TV_STOPS = {0.34f, 0.72f, 1f};
-    private static final float[] TV_ALPHAS = {0f, 0.7f, 0.92f};
-    private static final float[] SOLID_ALPHAS = {1f, 1f, 1f};
-    /** The fade under the tab bar: reaches full canvas opacity by the top of the floating pill so items never bleed through. */
-    static final float[] FOOT_STOPS = {0f, 0.22f, 0.48f, 1f};
-    static final float[] FOOT_ALPHAS = {0f, 0.72f, 1f, 1f};
+    private static final int GAP_DP = 8;
+    /** What the page keeps free under its last row, over the bars. */
+    private static final int UNDER_LAST_DP = 24;
+    /** What the first row takes of a TV's stage, which leaves the space for it under the stage's actions. */
+    private static final int INTO_STAGE_DP = 12;
+    /** A stream tip over a TV's art: it keeps to the half without the stage's words. */
+    private static final int TV_TIP_DP = 380;
 
     private final Activity activity;
-    private final GlassForm form;
-    private final GlassHost host;
+    private final PageMetrics metrics;
+    private final ShellFrame frame;
     private final RecyclerView list;
+    private final HomeFocusManager page;
     private final HomeDestinations destinations;
-    private final View topRow;
-    private final View bottomRow;
-    private final View pc;
-    private final int listInset;
-    /** Home's set-up card, and what the list and a TV's hero keep free without it; -1 until they are known. */
-    private final View card;
+    private final boolean shelves;
     private final LibraryRecovery recovery;
-    private int recoveryLeft, recoveryRight, recoveryBottom;
-    private int listTop = -1;
-    private int heroEnd = -1;
-    /** The room the list's first row leaves above itself for the card; 0 without it. */
+    private final TextView hints;
+    /** A TV's stage over the list, else null. */
+    private final GameStage fixedStage;
+    /** Home's set-up card. Between the stage and the first row it is part of the page; a TV has it over the art. */
+    private final View setupCard;
+    /** A stream tip, there only while the set-up card is not. */
+    private final TipCard tipCard;
+    /** The room the first row leaves above itself for the card; 0 without it. */
     private int cardRoom;
-    private GlassProbe probe;
+    /** Where the card stands in the page while it scrolls with the rows. */
+    private int cardTop;
+    private int left, top, right, bottom;
+    private boolean placed;
     private HomeSearch search;
 
-    HomeChrome(Activity activity, RecyclerView list, boolean shelves, HomeDestinations destinations) {
-        this.destinations = destinations;
+    HomeChrome(Activity activity, RecyclerView list, boolean shelves, HomeFocusManager page, HomeDestinations destinations) {
         this.activity = activity;
         this.list = list;
-        android.content.res.Resources res = activity.getResources();
-        form = GlassForm.of(activity);
-        listInset = listInset(res, form, shelves);
-        if (form == GlassForm.TELEVISION) {
-            // Home's content doesn't clip its children, for the focus rings: the list does, at its own top, so scrolled
-            // shelves never draw over the hero and the top row.
-            list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
-                    list.setClipBounds(new android.graphics.Rect(0, 0, r - l, b - t)));
-        }
-        host = activity.findViewById(R.id.glass_host);
-        topRow = activity.findViewById(R.id.home_top_row);
-        bottomRow = activity.findViewById(R.id.home_bottom_row);
-        pc = activity.findViewById(R.id.home_pc);
-        GlassTier tier = GlassTier.chrome(activity);
-        host.setTier(tier);
-        com.limelight.LimeLog.info("Glass tier: " + tier);
-        placeTabs();
-        fadeFoot();
-        card = activity.findViewById(R.id.home_setup_card);
+        this.shelves = shelves;
+        this.page = page;
+        this.destinations = destinations;
+        metrics = PageMetrics.of(activity);
+        frame = activity.findViewById(R.id.glass_host);
         recovery = activity.findViewById(R.id.library_recovery);
-        activity.findViewById(R.id.home_pairing_banner).addOnLayoutChangeListener(
-                (v, l, t, r, b, ol, ot, or, ob) -> {
-                    if (b - t != ob - ot) v.post(this::placeRecovery);
-                });
-        // Its size is known a layout after it shows; the list's padding cannot change inside that layout.
-        card.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (b - t != ob - ot || r - l != or - ol) card.post(this::fitSetupCard);
+        hints = activity.findViewById(R.id.home_hints);
+        setupCard = activity.findViewById(R.id.home_setup_card);
+        tipCard = activity.findViewById(R.id.stream_tip_card);
+        fixedStage = form() == GlassForm.TELEVISION ? activity.findViewById(R.id.home_stage) : null;
+        if (fixedStage == null) HomeHints.fade(hints);
+        else {
+            // A TV's rows go under the stage, which stands still: they fade there, a shelf only over what its heading keeps free at rest.
+            list.setVerticalFadingEdgeEnabled(true);
+            list.setFadingEdgeLength(metrics.px(shelves ? 8 : 16));
+            // Nothing on Home clips its children, for the focus rings: the list does, at its own top, so its rows never draw over the stage.
+            list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                list.setClipBounds(new Rect(0, 0, r - l, b - t - list.getPaddingBottom()));
+                if (b - t != ob - ot) list.post(() -> page.setShelfHeight(b - t));
+            });
+            fixedStage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (b - t != ob - ot) v.post(this::placeUnderStage);
+            });
+        }
+        if (form() != GlassForm.PHONE) {
+            ShellFocus.setTabsNextFocusDown(activity, R.id.console_list);
+            for (int id : new int[] {R.id.home_pc, R.id.home_search}) activity.findViewById(id).setNextFocusDownId(R.id.console_list);
+        }
+        activity.findViewById(R.id.home_pairing_banner).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t != ob - ot) v.post(this::placeRecovery);
         });
-        // The card's room belongs to the first row, not to the list's padding: the list's top fade and the rows' own
-        // places under the top row stay where they are, and the room scrolls away with that row.
+        // Its size is known a layout after it shows; the list's rows cannot change inside that layout.
+        for (View card : new View[] {setupCard, tipCard}) {
+            card.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                // A layout puts it back at the page's top.
+                if (fixedStage == null) card.offsetTopAndBottom(cardTop - card.getTop());
+                if (b - t != ob - ot) card.post(this::fitSetupCard);
+            });
+        }
+        if (fixedStage == null) {
+            // The card scrolls with the list but is not in it: a key that lands on its button brings it in whole.
+            setupCard.findViewById(R.id.home_setup_dismiss).setOnFocusChangeListener((v, focused) -> {
+                if (focused) bringCardIn();
+            });
+            tipCard.setOnButtonFocus(this::bringCardIn);
+        } else {
+            tipCard.setWide(false);
+        }
+        // The card's room belongs to the row under it, not to the list's padding: it scrolls away with that row.
         list.addItemDecoration(new RecyclerView.ItemDecoration() {
-            @Override public void getItemOffsets(android.graphics.Rect out, View view, RecyclerView parent, RecyclerView.State state) {
-                if (cardRoom > 0 && inFirstRow(parent, parent.getChildAdapterPosition(view))) out.top = cardRoom;
+            @Override public void getItemOffsets(Rect out, View view, RecyclerView parent, RecyclerView.State state) {
+                if (cardRoom > 0 && parent.getChildAdapterPosition(view) == firstRow()) out.top = cardRoom;
             }
         });
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -103,304 +118,160 @@ final class HomeChrome {
             }
         });
         list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> followList());
-        host.setSafeAreaListener(this::onSafeArea);
-        probe = GlassProbe.start(activity, tier, this::stepDown);
-    }
-
-    /** The probe failed: run the lower tier now. */
-    private void stepDown(GlassTier lower) {
-        host.setTier(lower);
-        probe = null;
-    }
-
-    /**
-     * The list's side padding. Shelves keep their own; a TV's grid and list stand back to the overscan edge, less the
-     * inset each card already has, so headers, covers and wide cards line up with the shelves and the hero.
-     */
-    static int listInset(android.content.res.Resources res, GlassForm form, boolean shelves) {
-        if (shelves) return 0;
-        if (form == GlassForm.TELEVISION) {
-            return Math.max(0, res.getDimensionPixelSize(R.dimen.shell_overscan_horizontal) - res.getDimensionPixelSize(R.dimen.cover_inset));
-        }
-        return res.getDimensionPixelSize(R.dimen.home_list_inset);
+        frame.setSafeAreaListener(this::onSafeArea);
     }
 
     GlassForm form() {
-        return form;
+        return metrics.form;
     }
 
-    /** The search's results keep to the list's padding. */
+    /** The bar of a wide window, a phone's own top row. */
+    View topRow() {
+        return frame.topRow();
+    }
+
     void setSearch(HomeSearch search) {
         this.search = search;
+        if (placed) placeSearch();
     }
 
-    /** The backdrop bakes for this look and fades to the canvas where this layout's lists begin. */
-    void setUpBackdrop(BackdropView backdrop, int canvas) {
-        setUpBackdrop(activity, host, form, backdrop, canvas, form != GlassForm.TELEVISION || !AppTheme.isHomeArtworkEnabled(activity));
+    /** Where the first row under the stage is in the list. */
+    private int firstRow() {
+        return page.hasStageRow() ? 1 : 0;
     }
 
-    /** The ambient's look on this form factor, and the glass tinted from it. */
-    static void setUpBackdrop(Activity activity, com.limelight.ui.GlassHost host, GlassForm form, BackdropView backdrop, int canvas) {
-        setUpBackdrop(activity, host, form, backdrop, canvas, false);
+    private void onSafeArea(int left, int top, int right, int bottom) {
+        this.left = left;
+        this.top = top;
+        this.right = right;
+        this.bottom = bottom;
+        placed = true;
+        int margin = metrics.marginPx();
+        if (fixedStage != null) fixedStage.place(left, frame.windowTop(), right, top, -INTO_STAGE_DP);
+        placeList();
+        ((ViewGroup.MarginLayoutParams) activity.findViewById(R.id.console_loading).getLayoutParams()).topMargin = frame.windowTop();
+        View banner = activity.findViewById(R.id.home_pairing_banner);
+        FrameLayout.LayoutParams at = (FrameLayout.LayoutParams) banner.getLayoutParams();
+        // Over a phone's stage the banner would cover the art: it rests on the bar.
+        boolean phone = metrics.phone();
+        at.gravity = (phone ? Gravity.BOTTOM : Gravity.TOP) | Gravity.CENTER_HORIZONTAL;
+        at.setMargins(left + margin, phone ? 0 : top + metrics.px(GAP_DP), right + margin, phone ? bottom + metrics.px(GAP_DP) : 0);
+        banner.setLayoutParams(at);
+        FrameLayout.LayoutParams line = (FrameLayout.LayoutParams) hints.getLayoutParams();
+        line.gravity = Gravity.BOTTOM;
+        HomeHints.place(hints, metrics, left, right, bottom);
+        hints.setLayoutParams(line);
+        placeCard();
+        destinations.place(left + margin, top, right + margin, bottom);
+        placeRecovery();
+        placeSearch();
     }
 
-    static void setUpBackdrop(Activity activity, com.limelight.ui.GlassHost host, GlassForm form, BackdropView backdrop, int canvas, boolean suppressArt) {
-        setUpBackdrop(activity, form, backdrop, canvas, suppressArt);
-        if (suppressArt) {
-            host.setAmbient(null, false, 0);
-            return;
+    /** The list runs from edge to edge; its padding and its rows keep the safe area. */
+    private void placeList() {
+        int side = shelves ? 0 : metrics.marginPx() - activity.getResources().getDimensionPixelSize(R.dimen.cover_inset);
+        boolean television = fixedStage != null;
+        page.placeStage(left, frame.windowTop(), right, top, left + side, right + side);
+        // A TV's row ends over the hints with its ring, and what comes after it does not show under them.
+        int foot = bottom + (television ? HomeHints.foot(metrics) : metrics.phone() ? metrics.px(UNDER_LAST_DP) : HomeHints.room(metrics));
+        list.setPadding(left + side, television || page.hasStageRow() ? 0 : top + metrics.px(GAP_DP), right + side, foot);
+        if (television) placeUnderStage();
+    }
+
+    /** A TV's list has what the stage leaves of the window. */
+    private void placeUnderStage() {
+        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) list.getLayoutParams();
+        int under = fixedStage.getHeight() > 0 ? fixedStage.getHeight() : frame.windowTop() + metrics.px(metrics.stage - INTO_STAGE_DP);
+        if (params.topMargin == under) return;
+        params.topMargin = under;
+        list.setLayoutParams(params);
+    }
+
+    /** Games and Work switched: the frame's top goes with the page that shows. */
+    void onDestination() {
+        placeRecovery();
+        followList();
+    }
+
+    /** The list holds other rows now: the stage may have come or gone. */
+    void onContent() {
+        if (!placed) return;
+        placeList();
+        fitSetupCard();
+    }
+
+    // ---- The set-up card, or a stream tip in its place ----
+
+    /** The one of the two that shows, else the set-up card. */
+    private View current() {
+        return tipCard.getVisibility() == View.VISIBLE ? tipCard : setupCard;
+    }
+
+    /** The card over the list; null for none. */
+    ViewGroup card() {
+        View card = current();
+        return card.getVisibility() == View.VISIBLE ? (ViewGroup) card : null;
+    }
+
+    /** The button a D-pad enters that card by: a tip's change, or the set-up card's close button. */
+    View cardEntry() {
+        View card = card();
+        return card == null ? null : card == tipCard ? tipCard.entry() : setupCard.findViewById(R.id.home_setup_dismiss);
+    }
+
+    /** Up or Down inside that card; null where the press leaves it. */
+    View nextInCard(boolean up) {
+        return card() == tipCard ? tipCard.nextLine(up) : null;
+    }
+
+    boolean isCardReachable() {
+        return current() == tipCard ? tipCard.isReachable() : setupCard.findViewById(R.id.home_setup_dismiss).isFocusable();
+    }
+
+    /** Whether keys can land on that card's buttons. */
+    void setCardReachable(boolean reachable) {
+        if (isCardReachable() == reachable) return;
+        if (current() == tipCard) tipCard.setReachable(reachable);
+        else setupCard.findViewById(R.id.home_setup_dismiss).setFocusable(reachable);
+    }
+
+    private void bringCardIn() {
+        int at = current().getTop();
+        list.scrollBy(0, ShelfLayoutManager.rowShift(at, at + current().getHeight(), top, list.getHeight() - list.getPaddingBottom()));
+    }
+
+    private void placeCard() {
+        boolean phone = metrics.phone();
+        int margin = metrics.marginPx();
+        for (View card : new View[] {setupCard, tipCard}) {
+            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) card.getLayoutParams();
+            params.gravity = Gravity.TOP | (fixedStage != null ? Gravity.END : Gravity.START);
+            params.width = card == tipCard && fixedStage != null ? metrics.px(TV_TIP_DP)
+                    : phone || card == tipCard ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT;
+            params.setMargins(left + margin, fixedStage != null ? top + metrics.px(GAP_DP) : 0, right + margin, 0);
+            card.setLayoutParams(params);
         }
-        int fadeMs = com.limelight.ui.Motion.reduced(activity) ? 0
-                : activity.getResources().getInteger(R.integer.nj_motion_ambient_ms);
-        backdrop.setAmbientListener((bitmap, animate) -> host.setAmbient(bitmap, animate, fadeMs));
+        if (!phone) return;
+        LinearLayout.LayoutParams words = (LinearLayout.LayoutParams) setupCard.findViewById(R.id.home_setup_text).getLayoutParams();
+        words.width = 0;
+        words.weight = 1f;
+        ((TextView) setupCard.findViewById(R.id.home_setup_title)).setMaxWidth(Integer.MAX_VALUE);
+        ((TextView) setupCard.findViewById(R.id.home_setup_values)).setMaxWidth(Integer.MAX_VALUE);
     }
 
-    /** The ambient's look on this form factor, for a page without glass chrome of its own (a game's page). */
-    static void setUpBackdrop(Activity activity, GlassForm form, BackdropView backdrop, int canvas) {
-        setUpBackdrop(activity, form, backdrop, canvas, false);
-    }
-
-    static void setUpBackdrop(Activity activity, GlassForm form, BackdropView backdrop, int canvas, boolean suppressArt) {
-        AppTheme.Look look = AppTheme.look(activity);
-        backdrop.setBake(look == AppTheme.Look.DAY, form == GlassForm.PHONE);
-        float[] stops = form == GlassForm.PHONE ? PHONE_STOPS : form == GlassForm.HANDHELD ? HANDHELD_STOPS : TV_STOPS;
-        float[] alphas = form == GlassForm.PHONE ? PHONE_ALPHAS : form == GlassForm.HANDHELD ? HANDHELD_ALPHAS : TV_ALPHAS;
-        backdrop.setFade(canvas, stops, look == AppTheme.Look.HIGH_CONTRAST || suppressArt ? SOLID_ALPHAS : alphas);
-    }
-
-    /** The PC capsule: its host's name and whether it answers; hidden until there is a host to name. */
-    void showHost(HomeModel.HostCard card, View.OnClickListener open) {
-        showHost(pc, card, open);
-    }
-
-    /** Any screen's PC capsule ({@code home_pc}, with its {@code home_pc_name} and {@code home_pc_dot}), as on Home. */
-    static void showHost(View pc, HomeModel.HostCard card, View.OnClickListener open) {
-        if (card == null) {
-            // The phone reserves the space between PCs and Settings, even during discovery.
-            pc.setVisibility(pc.getParent() instanceof com.limelight.ui.GlassTabs ? View.INVISIBLE : View.GONE);
-            return;
-        }
-        if (pc instanceof com.limelight.ui.GlassSurface) {
-            ((com.limelight.ui.GlassSurface) pc).setCornerRadius(-1f);
-        }
-        ((TextView) pc.findViewById(R.id.home_pc_name)).setText(card.name);
-        GradientDrawable dot = new GradientDrawable();
-        dot.setShape(GradientDrawable.OVAL);
-        dot.setColor(card.online ? MaterialColors.getColor(pc, R.attr.glassOk)
-                : MaterialColors.getColor(pc, com.google.android.material.R.attr.colorOnSurfaceVariant,
-                        ResourcesCompat.getColor(pc.getResources(), R.color.nj_color_label_secondary, null)));
-        pc.findViewById(R.id.home_pc_dot).setBackground(dot);
-        pc.setContentDescription(card.name);
-        pc.setOnClickListener(open);
-        pc.setVisibility(View.VISIBLE);
-    }
-
-    void destroy() {
-        if (probe != null) probe.stop();
-    }
-
-    private void placeTabs() {
-        View tabs = activity.findViewById(R.id.home_tabs);
-        if (form == GlassForm.HANDHELD) {
-            ViewGroup row = (ViewGroup) tabs.getParent();
-            row.removeView(tabs);
-            int capsule = activity.getResources().getDimensionPixelSize(R.dimen.glass_capsule);
-            ((ViewGroup) topRow).addView(tabs, 0, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, capsule));
-            ((LinearLayout.LayoutParams) tabs.getLayoutParams()).setMarginEnd(activity.getResources().getDimensionPixelSize(R.dimen.space_s));
-            bottomRow.setVisibility(View.GONE);
-            activity.findViewById(R.id.home_foot_fade).setVisibility(View.GONE);
-            LinearLayout.LayoutParams hostParams = (LinearLayout.LayoutParams) pc.getLayoutParams();
-            hostParams.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-            hostParams.weight = 0;
-            TextView name = pc.findViewById(R.id.home_pc_name);
-            LinearLayout.LayoutParams nameParams = (LinearLayout.LayoutParams) name.getLayoutParams();
-            nameParams.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-            nameParams.weight = 0;
-            // The tabs at the start, the PC capsule at the end with search beside it.
-            ((LinearLayout.LayoutParams) activity.findViewById(R.id.home_top_spacer_start).getLayoutParams()).weight = 1f;
-            ((LinearLayout.LayoutParams) activity.findViewById(R.id.home_top_spacer_end).getLayoutParams()).weight = 0f;
-        }
-        styleTabs(activity, form);
-        if (form == GlassForm.PHONE) placePhoneControls();
-        if (form != GlassForm.PHONE) {
-            ViewGroup items = activity.findViewById(R.id.shell_bar_items);
-            if (items != null) {
-                for (int i = 0; i < items.getChildCount(); i++) {
-                    items.getChildAt(i).setNextFocusDownId(R.id.console_list);
-                }
-            }
-            for (int id : new int[] {R.id.home_pc, R.id.console_view, R.id.home_search}) {
-                View v = activity.findViewById(id);
-                if (v != null) v.setNextFocusDownId(R.id.console_list);
-            }
-        }
-        keepRingUnclipped(activity.findViewById(R.id.shell_bar), activity.findViewById(R.id.shell_bar_items));
-    }
-
-    /** Reuse the shell's real destinations. Home labels the page and the PC selector sits beside PCs and Settings. */
-    private void placePhoneControls() {
-        float density = activity.getResources().getDisplayMetrics().density;
-        int target = activity.getResources().getDimensionPixelSize(R.dimen.touch_target);
-        com.limelight.ui.GlassTabs items = activity.findViewById(R.id.shell_bar_items);
-        MaterialButton home = activity.findViewById(R.id.shell_home);
-        items.removeView(home);
-        ((LinearLayout) topRow).addView(home, 0, new LinearLayout.LayoutParams(0, target, 1));
-        home.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
-        home.setText(R.string.app_name);
-        home.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 22);
-        home.setLetterSpacing(-.025f);
-        home.setIconResource(R.drawable.ic_home_nightjar);
-        home.setIconGravity(MaterialButton.ICON_GRAVITY_START);
-        home.setIconSize(Math.round(32 * density));
-        home.setIconPadding(Math.round(9 * density));
-        home.setIconTint(null);
-        home.setTextColor(MaterialColors.getColor(home, com.google.android.material.R.attr.colorOnSurface));
-        home.setStrokeColor(androidx.core.content.ContextCompat.getColorStateList(activity, R.color.home_destination_stroke));
-        home.setStrokeWidth(activity.getResources().getDimensionPixelSize(R.dimen.glass_ring_width));
-        home.setCornerRadius(activity.getResources().getDimensionPixelSize(R.dimen.nj_radius_control));
-        home.setMaxLines(1);
-        home.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        home.setOnClickListener(v -> {
-            if (destinations.showingWork()) activity.findViewById(R.id.home_games).performClick();
-            list.scrollToPosition(0);
-        });
-        ((ViewGroup) pc.getParent()).removeView(pc);
-        items.addView(pc, 1, new LinearLayout.LayoutParams(0, target, 1));
-        if (pc.getVisibility() == View.GONE) pc.setVisibility(View.INVISIBLE);
-        items.setPlain(true);
-        items.getLayoutParams().width = ViewGroup.LayoutParams.MATCH_PARENT;
-        for (int id : new int[]{R.id.shell_pcs, R.id.shell_settings}) {
-            MaterialButton icon = activity.findViewById(id);
-            if (id == R.id.shell_settings) icon.setIconResource(R.drawable.ic_settings);
-            icon.setContentDescription(icon.getText());
-            icon.setText(null);
-            icon.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
-            icon.setIconPadding(0);
-            icon.setLayoutParams(new LinearLayout.LayoutParams(target, target));
-        }
-        // The bottom bar has a fixed canvas, including while its PC is being discovered.
-        topRow.setBackgroundColor(MaterialColors.getColor(topRow, R.attr.glassCanvas));
-        bottomRow.setBackgroundResource(R.drawable.home_bottom_bar);
-        for (int id : new int[]{R.id.home_tabs, R.id.console_view, R.id.home_search}) {
-            com.limelight.ui.GlassSurface surface = activity.findViewById(id);
-            surface.setPlain(true);
-        }
-        activity.findViewById(R.id.home_foot_fade).setVisibility(View.GONE);
-    }
-
-    /**
-     * A focused tab's ring stands past the tab and the strip the tabs scroll in. It may leave that strip as long as the tabs
-     * fit, which is every window but a very narrow one; tabs that have to scroll stay inside it instead.
-     */
-    static void keepRingUnclipped(View bar, View items) {
-        if (!(bar instanceof ViewGroup) || items == null) return;
-        ViewGroup strip = (ViewGroup) bar;
-        strip.setClipChildren(false);
-        strip.setClipToPadding(false);
-        items.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitRing(strip, r - l));
-    }
-
-    static void fitRing(ViewGroup strip, int itemsWidth) {
-        strip.setClipChildren(itemsWidth > strip.getWidth());
-    }
-
-    /** The bar's buttons: icon over word in equal shares on a phone, icon beside word on the top capsule. */
-    static void styleTabs(Activity activity, GlassForm form) {
-        View bar = activity.findViewById(R.id.shell_bar);
-        bar.setPadding(0, 0, 0, 0);
-        ViewGroup items = activity.findViewById(R.id.shell_bar_items);
-        items.getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
-        boolean phone = form == GlassForm.PHONE;
-        float density = items.getResources().getDisplayMetrics().density;
-        for (int i = 0; i < items.getChildCount(); i++) {
-            MaterialButton tab = (MaterialButton) items.getChildAt(i);
-            LinearLayout.LayoutParams params = phone
-                    ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                    : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            tab.setLayoutParams(params);
-            tab.setInsetTop(0);
-            tab.setInsetBottom(0);
-            tab.setMinimumHeight(0);
-            tab.setMinimumWidth(0);
-            tab.setMinWidth(0);
-            tab.setCornerRadius(Math.round(999 * density));
-            tab.setStrokeWidth(0);
-            tab.setBackgroundTintList(ColorStateList.valueOf(0));
-            tab.setIconTint(tab.getTextColors());
-            tab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, phone ? 11f : 13f);
-            if (phone) {
-                tab.setMaxLines(1);
-                tab.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                tab.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_TOP);
-                tab.setIconPadding(Math.round(2 * density));
-                tab.setIconSize(Math.round(24 * density));
-                tab.setPadding(0, 0, 0, 0);
-            } else {
-                tab.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
-                tab.setIconPadding(Math.round(6 * density));
-                tab.setIconSize(Math.round(18 * density));
-                int side = Math.round(14 * density);
-                tab.setPadding(side, 0, side + Math.round(2 * density), 0);
-            }
-        }
-    }
-
-    private void fadeFoot() {
-        View fade = activity.findViewById(R.id.home_foot_fade);
-        if (fade == null || fade.getVisibility() != View.VISIBLE) return;
-        int canvas = MaterialColors.getColor(fade, R.attr.glassCanvas);
-        int[] colors = footColors(canvas);
-        android.graphics.drawable.ShapeDrawable gradient = new android.graphics.drawable.ShapeDrawable(new android.graphics.drawable.shapes.RectShape());
-        gradient.setShaderFactory(new android.graphics.drawable.ShapeDrawable.ShaderFactory() {
-            @Override public android.graphics.Shader resize(int width, int height) {
-                return new android.graphics.LinearGradient(0, 0, 0, height, colors, FOOT_STOPS, android.graphics.Shader.TileMode.CLAMP);
-            }
-        });
-        fade.setBackground(gradient);
-    }
-
-    static int[] footColors(int canvas) {
-        int[] colors = new int[FOOT_ALPHAS.length];
-        for (int i = 0; i < colors.length; i++) colors[i] = ColorUtils.setAlphaComponent(canvas, Math.round(255 * FOOT_ALPHAS[i]));
-        return colors;
-    }
-
-    /** The room the first row leaves for the set-up card now; 0 without the card. */
+    /** The room the first row leaves for the card now; 0 without one. */
     int setupCardRoom() {
         return cardRoom;
     }
 
-    /** A grid's first row is every cell of it; a list's is its first item. */
-    private static boolean inFirstRow(RecyclerView list, int position) {
-        if (position < 0) return false;
-        if (list.getLayoutManager() instanceof androidx.recyclerview.widget.GridLayoutManager) {
-            androidx.recyclerview.widget.GridLayoutManager grid = (androidx.recyclerview.widget.GridLayoutManager) list.getLayoutManager();
-            return grid.getSpanSizeLookup().getSpanGroupIndex(position, grid.getSpanCount()) == 0;
-        }
-        return position == 0;
-    }
-
-    /**
-     * The set-up card came, went or changed its size. It is part of the page, not a notice over it: the list starts
-     * beneath it and it leaves with the first row. On a TV it stands in the hero's band, and the hero's words end
-     * before it.
-     */
+    /** The card came, went or changed its size: the row under it makes room, and the card scrolls with it. */
     void fitSetupCard() {
         placeRecovery();
-        if (form == GlassForm.TELEVISION) {
-            View hero = activity.findViewById(R.id.home_hero);
-            if (hero == null) return;
-            if (heroEnd < 0) heroEnd = hero.getPaddingEnd();
-            boolean shows = card.getVisibility() == View.VISIBLE && card.getWidth() > 0;
-            int end = shows ? heroEnd + card.getWidth() + activity.getResources().getDimensionPixelSize(R.dimen.space_l) : heroEnd;
-            if (hero.getPaddingEnd() != end) {
-                hero.setPaddingRelative(hero.getPaddingStart(), hero.getPaddingTop(), end, hero.getPaddingBottom());
-            }
-            return;
-        }
-        if (listTop < 0) return;
-        int room = card.getVisibility() != View.VISIBLE || card.getHeight() == 0 ? 0
-                : card.getHeight() + activity.getResources().getDimensionPixelSize(R.dimen.space_s);
+        // The search lies over it.
+        if (fixedStage != null) setCardReachable(!searching());
+        if (fixedStage != null || !placed) return;
+        View card = current();
+        int room = card.getVisibility() != View.VISIBLE || card.getHeight() == 0 ? 0 : card.getHeight() + metrics.px(GAP_DP);
         if (room != cardRoom) {
             // A list at its start stays there: its first row moves down with the room instead of keeping its place.
             boolean atStart = !list.canScrollVertically(-1);
@@ -411,202 +282,50 @@ final class HomeChrome {
         followList();
     }
 
+    /** Whatever stands over the list or in it moves with its rows. */
+    private void followList() {
+        RecyclerView.LayoutManager rows = list.getLayoutManager();
+        View start = rows == null ? null : rows.findViewByPosition(0);
+        boolean empty = list.getChildCount() == 0 || list.getVisibility() != View.VISIBLE || destinations.showingWork();
+        if (fixedStage == null) {
+            frame.setScroll(empty ? 0 : start == null ? Integer.MAX_VALUE
+                    : Math.max(0, list.getPaddingTop() + (page.hasStageRow() ? 0 : cardRoom) - start.getTop() + topMargin(start)));
+        }
+        View card = current();
+        if (fixedStage != null || card.getVisibility() != View.VISIBLE) return;
+        View under = rows == null ? null : rows.findViewByPosition(firstRow());
+        float at = empty ? top + metrics.px(GAP_DP) : under == null ? -card.getHeight() - frame.windowTop()
+                : list.getTop() + under.getTop() - topMargin(under) - cardRoom;
+        // Moved in the layout, not by a translation: the focus search does not see one, and Up from the tabs went down to its button.
+        cardTop = Math.round(at);
+        card.offsetTopAndBottom(cardTop - card.getTop());
+        // A remote does not land on a button that is under the bar or the search.
+        setCardReachable(!searching() && (at + card.getHeight() / 2f > top || empty));
+    }
+
+    private boolean searching() {
+        return search != null && search.isOpen();
+    }
+
+    private static int topMargin(View view) {
+        return view.getLayoutParams() instanceof ViewGroup.MarginLayoutParams ? ((ViewGroup.MarginLayoutParams) view.getLayoutParams()).topMargin : 0;
+    }
+
+    // ---- The empty page and the search ----
+
     void placeRecovery() {
-        if (listTop < 0 || recovery == null) return;
-        int top = listTop;
-        int bottom = recoveryBottom;
-        if (card.getVisibility() == View.VISIBLE) top += card.getHeight();
+        if (!placed) return;
+        int start = top, foot = bottom;
+        if (current().getVisibility() == View.VISIBLE) start += current().getHeight() + metrics.px(GAP_DP);
         View banner = activity.findViewById(R.id.home_pairing_banner);
         if (banner.getVisibility() == View.VISIBLE) {
-            if (form == GlassForm.PHONE) bottom += banner.getHeight();
-            else top += banner.getHeight();
+            if (metrics.phone()) foot += banner.getHeight();
+            else start += banner.getHeight();
         }
-        recovery.place(recoveryLeft, top, recoveryRight, bottom);
+        recovery.place(left, start, right, foot);
     }
 
-    /** The card leaves with the list's first row and is gone once that has passed it, or while the search covers Home. */
-    private void followList() {
-        if (form == GlassForm.TELEVISION || card.getVisibility() != View.VISIBLE) return;
-        int height = card.getHeight();
-        float away = cardAway(search != null && search.isOpen(), list.getChildCount(),
-                list.getLayoutManager() == null ? null : list.getLayoutManager().findViewByPosition(0), list.getPaddingTop() + cardRoom, height);
-        card.setTranslationY(-away);
-        // It leaves under the top row's edge, as the rows do, and never draws over the tabs.
-        card.setClipBounds(away > 0 ? new android.graphics.Rect(0, Math.round(away), card.getWidth(), height) : null);
-        card.setAlpha(height == 0 ? 1f : 1f - away / height);
-        // A remote does not land on a button that is not there.
-        View close = card.findViewById(R.id.home_setup_dismiss);
-        boolean reach = height == 0 || away < height / 2f;
-        if (close.isFocusable() != reach) close.setFocusable(reach);
-    }
-
-    /** How far the card has left: as far as the first row has risen from its place at rest, and all the way without that row. */
-    static float cardAway(boolean searching, int rows, View first, int rest, int height) {
-        if (searching) return height;
-        if (first == null) return rows == 0 ? 0 : height;
-        return Math.max(0, Math.min(height, rest - first.getTop()));
-    }
-
-    void placeDestinations() {
-        destinations.tabs().setVisibility(destinations.available() && (search == null || !search.isOpen()) ? View.VISIBLE : View.GONE);
-        host.setSafeAreaListener(this::onSafeArea);
-    }
-
-    /** The lists run edge to edge under the chrome; their padding and the chrome keep the safe area. */
-    private void onSafeArea(int left, int top, int right, int bottom) {
-        android.content.res.Resources res = activity.getResources();
-        int edge = res.getDimensionPixelSize(R.dimen.glass_edge);
-        int capsule = res.getDimensionPixelSize(R.dimen.glass_capsule);
-        int gap = res.getDimensionPixelSize(R.dimen.space_s);
-        int modes = destinations.available() ? res.getDimensionPixelSize(R.dimen.home_destination_height) + gap : 0;
-        if (form == GlassForm.TELEVISION) {
-            float density = res.getDisplayMetrics().density;
-            topRow.setPadding(left, top, right, 0);
-            int side = res.getDimensionPixelSize(R.dimen.shell_overscan_horizontal);
-            int header = top + ((ViewGroup.MarginLayoutParams) topRow.getLayoutParams()).topMargin + capsule + gap;
-            listTop = header + modes;
-            recoveryLeft = left + side;
-            recoveryRight = right + side;
-            recoveryBottom = bottom + res.getDimensionPixelSize(R.dimen.shell_overscan_vertical);
-            destinations.place(left + side, header, right + side, bottom + res.getDimensionPixelSize(R.dimen.shell_overscan_vertical));
-            View hero = activity.findViewById(R.id.home_hero);
-            if (hero != null && hero.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
-                ViewGroup.MarginLayoutParams hp = (ViewGroup.MarginLayoutParams) hero.getLayoutParams();
-                hp.topMargin = header + modes;
-                hero.setLayoutParams(hp);
-            }
-            if (list.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
-                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) list.getLayoutParams();
-                lp.topMargin = header + modes + Math.round(78 * density);
-                list.setLayoutParams(lp);
-            }
-            View pairing = activity.findViewById(R.id.home_pairing_banner);
-            if (pairing != null && pairing.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
-                ViewGroup.MarginLayoutParams pp = (ViewGroup.MarginLayoutParams) pairing.getLayoutParams();
-                pp.topMargin = header + modes;
-                pairing.setLayoutParams(pp);
-            }
-            if (card.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
-                ViewGroup.MarginLayoutParams cp = (ViewGroup.MarginLayoutParams) card.getLayoutParams();
-                cp.topMargin = header + modes;
-                card.setLayoutParams(cp);
-            }
-            list.setPadding(left + listInset, list.getPaddingTop(), right + listInset, list.getPaddingBottom());
-            ViewGroup.MarginLayoutParams row = (ViewGroup.MarginLayoutParams) topRow.getLayoutParams();
-            placeSearch(left, right, top + row.topMargin, capsule, gap, bottom + res.getDimensionPixelSize(R.dimen.space_xl), row.getMarginStart());
-            fitSetupCard();
-            return;
-        }
-        boolean handheld = form == GlassForm.HANDHELD;
-        int rowTop = top + res.getDimensionPixelSize(handheld ? R.dimen.space_m : R.dimen.space_s);
-        topRow.setPadding(left + (handheld ? res.getDimensionPixelSize(R.dimen.space_xl) : edge), rowTop,
-                right + (handheld ? res.getDimensionPixelSize(R.dimen.space_xl) : edge), 0);
-        ViewGroup.MarginLayoutParams loading = (ViewGroup.MarginLayoutParams) activity.findViewById(R.id.console_loading).getLayoutParams();
-        loading.topMargin = top;
-        android.widget.FrameLayout.LayoutParams banner = (android.widget.FrameLayout.LayoutParams) activity.findViewById(R.id.home_pairing_banner).getLayoutParams();
-        if (handheld) {
-            banner.topMargin = rowTop + capsule + gap + modes;
-        } else {
-            // A phone's hero fills the width under the top row: over it, the banner would cover the art. It rests on the bar.
-            banner.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
-            banner.bottomMargin = bottom + res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height) + 2 * gap;
-            restBannerOnHints(gap);
-        }
-        // The set-up card is the page's first content: under the top row, at its edge, with the list starting beneath it.
-        listTop = rowTop + capsule + gap + modes;
-        recoveryLeft = left;
-        recoveryRight = right;
-        recoveryBottom = bottom + (handheld ? 0 : res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height)
-                + res.getDimensionPixelSize(R.dimen.space_s));
-        android.widget.FrameLayout.LayoutParams cardParams = (android.widget.FrameLayout.LayoutParams) card.getLayoutParams();
-        cardParams.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
-        cardParams.width = handheld ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT;
-        cardParams.topMargin = listTop;
-        cardParams.leftMargin = topRow.getPaddingLeft();
-        cardParams.rightMargin = topRow.getPaddingRight();
-        card.setLayoutParams(cardParams);
-        if (!handheld) {
-            View textWrap = card.findViewById(R.id.home_setup_text);
-            if (textWrap != null && textWrap.getLayoutParams() instanceof LinearLayout.LayoutParams) {
-                LinearLayout.LayoutParams tp = (LinearLayout.LayoutParams) textWrap.getLayoutParams();
-                tp.width = 0;
-                tp.weight = 1f;
-                textWrap.setLayoutParams(tp);
-            }
-            TextView setupTitle = card.findViewById(R.id.home_setup_title);
-            TextView setupValues = card.findViewById(R.id.home_setup_values);
-            if (setupTitle != null) setupTitle.setMaxWidth(Integer.MAX_VALUE);
-            if (setupValues != null) setupValues.setMaxWidth(Integer.MAX_VALUE);
-        }
-        bottomRow.setPadding(left + res.getDimensionPixelSize(R.dimen.space_m), 0, right + res.getDimensionPixelSize(R.dimen.space_m),
-                bottom + res.getDimensionPixelSize(R.dimen.space_s));
-        int foot = handheld ? bottom + res.getDimensionPixelSize(R.dimen.space_xl)
-                : bottom + res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height)
-                        + res.getDimensionPixelSize(R.dimen.space_s) + 2 * res.getDimensionPixelSize(R.dimen.space_xl);
-        destinations.place(topRow.getPaddingLeft(), rowTop + capsule + gap, topRow.getPaddingRight(), foot);
-        list.setPadding(left + listInset, listTop, right + listInset, foot);
-        fitSetupCard();
-        // Scrolled, the list fades out under the top row: a bright button never slides whole under the PC capsule.
-        if (list instanceof HomeList) {
-            list.setVerticalFadingEdgeEnabled(true);
-            list.setFadingEdgeLength(listTop);
-        }
-        View fade = activity.findViewById(R.id.home_foot_fade);
-        if (fade != null) {
-            // The bar floats above the safe area, and the fade covers it cleanly above the pill.
-            ViewGroup.LayoutParams params = fade.getLayoutParams();
-            params.height = res.getDimensionPixelSize(R.dimen.home_foot_fade) + bottom;
-            fade.setLayoutParams(params);
-        }
-        placeSearch(left, right, rowTop, capsule, gap, foot, res.getDimensionPixelSize(handheld ? R.dimen.space_xl : R.dimen.glass_edge));
-        placeHints(rowTop, capsule, bottom, handheld);
-    }
-
-    private void placeSearch(int left, int right, int rowTop, int capsule, int gap, int foot, int side) {
-        android.content.res.Resources res = activity.getResources();
-        View barView = activity.findViewById(R.id.home_search_bar);
-        ViewGroup.MarginLayoutParams bar = (ViewGroup.MarginLayoutParams) barView.getLayoutParams();
-        bar.setMargins(left + side, rowTop, right + side, 0);
-        if (search == null) return;
-        // The covers line up under the field: each card stands in its slot by this much on every side.
-        int inset = res.getDimensionPixelSize(R.dimen.space_s);
-        int barHeight = bar.height > 0 ? bar.height
-                : (barView.getHeight() > 0 ? barView.getHeight()
-                        : (barView.getMinimumHeight() > 0 ? barView.getMinimumHeight() : capsule));
-        search.place(left + side - inset, rowTop + barHeight, gap, right + side - inset, foot);
-    }
-
-    private boolean bannerRestsOnHints;
-
-    /** A pad's hints come and go in the same place, above the bar: the banner stands on them while they show. */
-    private void restBannerOnHints(int gap) {
-        if (bannerRestsOnHints) return;
-        bannerRestsOnHints = true;
-        View hints = activity.findViewById(R.id.home_hints);
-        com.limelight.ui.GlassButton banner = activity.findViewById(R.id.home_pairing_banner);
-        hints.getViewTreeObserver().addOnGlobalLayoutListener(() ->
-                banner.setTranslationY(hints.getVisibility() == View.VISIBLE ? -(hints.getHeight() + gap) : 0));
-    }
-
-    /** On a handheld the hints sit in the top row's open middle; on a phone just above the tab bar, on a chip over the art. */
-    private void placeHints(int rowTop, int capsule, int bottom, boolean handheld) {
-        android.content.res.Resources res = activity.getResources();
-        TextView hints = activity.findViewById(R.id.home_hints);
-        android.widget.FrameLayout.LayoutParams params = (android.widget.FrameLayout.LayoutParams) hints.getLayoutParams();
-        params.gravity = (handheld ? android.view.Gravity.TOP : android.view.Gravity.BOTTOM) | android.view.Gravity.CENTER_HORIZONTAL;
-        if (handheld) {
-            params.height = capsule;
-            params.topMargin = rowTop;
-        } else {
-            params.bottomMargin = bottom + res.getDimensionPixelSize(R.dimen.space_s) + res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height)
-                    + res.getDimensionPixelSize(R.dimen.space_s);
-            hints.setBackgroundResource(R.drawable.glass_chip_over_art);
-        }
-        hints.setLayoutParams(params);
-    }
-
-    /** For tests: which tier the host runs. */
-    GlassTier tier() {
-        return host.tier();
+    private void placeSearch() {
+        if (search != null) search.place(left, top, right, bottom);
     }
 }

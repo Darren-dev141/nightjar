@@ -296,7 +296,8 @@ fn split_args(after: &str) -> Vec<&str> {
 
 /// Helpers that translate their text arguments themselves, and how many of the arguments
 /// after the prefix are text: call sites pass the English literal.
-const HELPERS: [(&str, usize); 14] = [
+const HELPERS: [(&str, usize); 15] = [
+    ("plain_button(", 1),
     ("quiet_button(", 1),
     ("danger_button(", 1),
     ("rows.section(", 1),
@@ -387,9 +388,9 @@ fn marked() -> &'static [Marked] {
                     }
                     for arg in helper_args(code, prefix, start).into_iter().take(count) {
                         let arg = arg.trim();
+                        // A row without a name gives an empty one, which says nothing.
                         if arg.starts_with('"')
                             && let Some((text, _)) = literal(arg)
-                            // `""` is a row without a description: nothing is drawn or read out.
                             && !text.is_empty()
                         {
                             found.push(Marked {
@@ -482,11 +483,15 @@ const SAME_IN_ENGLISH: &[&str] = &[
     "Nightjar {}",
     "{} %",
     "Ctrl",
+    "Num Lock",
+    "Print Screen",
+    "Scroll Lock",
     "Shift",
     "Ctrl+F",
     "V-Sync",
     "{} ms",
     "{} fps",
+    "{} Mbps",
     "{} nits",
     "OK",
     "Share / Misc",
@@ -775,10 +780,11 @@ fn no_shown_text_says_experimental_in_any_language() {
             found.join("\n")
         );
     }
-    let shown = |file: &str, text: &str| all_marked.iter().any(|m| m.file == file && m.text == text);
+    let shown =
+        |file: &str, text: &str| all_marked.iter().any(|m| m.file == file && m.text == text);
     for (file, text) in [
-        ("app/control_center/pages.rs", "Send image to PC"),
-        ("app/control_center/pages.rs", "Copy PC image here"),
+        ("stream_menu.rs", "Send image to PC"),
+        ("stream_menu.rs", "Copy PC image here"),
         ("ui/pages.rs", "Shared folders"),
         ("ui/settings/video_sections.rs", "4:4:4 full color"),
         ("ui/pages.rs", "Co-op"),
@@ -1039,7 +1045,10 @@ fn untranslated_sentences(source: &str) -> Vec<(usize, String)> {
 #[test]
 fn the_webos_app_says_nothing_in_english_only() {
     let mut found = Vec::new();
-    for (file, source) in MARKED_ONLY.into_iter().filter(|(file, _)| file.starts_with("webos/")) {
+    for (file, source) in MARKED_ONLY
+        .into_iter()
+        .filter(|(file, _)| file.starts_with("webos/"))
+    {
         for (line, text) in untranslated_sentences(source) {
             if !TV_IN_ENGLISH.contains(&text.as_str()) {
                 found.push(format!("{file}:{line}: {text:?}"));
@@ -1175,9 +1184,8 @@ fn a_translated_text_is_not_used_bare() {
                 continue;
             }
             // Neither does a pattern of a match, nor the name of a folder in a path.
-            let after = literal(&lexed.code[*start..]).map_or("", |(_, end)| {
-                lexed.code[*start + end..].trim_start()
-            });
+            let after = literal(&lexed.code[*start..])
+                .map_or("", |(_, end)| lexed.code[*start + end..].trim_start());
             if after.starts_with("=>")
                 || (after.starts_with('|') && !after.starts_with("||"))
                 || before.ends_with("folder.join(")

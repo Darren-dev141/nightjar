@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every other button: the control fill, no outline. High contrast adds the rim. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <selector>
+            <item android:state_enabled="false"><shape><corners android:radius="@dimen/nj_radius_control" /><solid android:color="?attr/glassControlFill" /></shape></item>
+            <item android:state_pressed="true">
+                <layer-list>
+                    <item><shape><corners android:radius="@dimen/nj_radius_control" /><solid android:color="?attr/glassControlFill" /><stroke android:width="?attr/glassGroupRimWidth" android:color="?attr/nightjarButtonRestStroke" /></shape></item>
+                    <item><shape><corners android:radius="@dimen/nj_radius_control" /><solid android:color="?attr/glassPress" /></shape></item>
+                </layer-list>
+            </item>
+            <item android:state_hovered="true">
+                <layer-list>
+                    <item><shape><corners android:radius="@dimen/nj_radius_control" /><solid android:color="?attr/glassControlFill" /><stroke android:width="?attr/glassGroupRimWidth" android:color="?attr/nightjarButtonRestStroke" /></shape></item>
+                    <item><shape><corners android:radius="@dimen/nj_radius_control" /><solid android:color="?attr/glassHover" /></shape></item>
+                </layer-list>
+            </item>
+            <item><shape><corners android:radius="@dimen/nj_radius_control" /><solid android:color="?attr/glassControlFill" /><stroke android:width="?attr/glassGroupRimWidth" android:color="?attr/nightjarButtonRestStroke" /></shape></item>
+        </selector>
+    </item>
+    <item android:drawable="@drawable/focus_ring_control" />
+</layer-list>

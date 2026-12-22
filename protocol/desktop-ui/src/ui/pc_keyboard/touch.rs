@@ -252,7 +252,11 @@ mod tests {
             kb.open(false);
             kb.opened_by_finger(true);
             let mut screen = Self { ctx, kb, time: 1.0 };
-            assert!(screen.pass(Vec::new()).is_empty());
+            // egui lays a new area out unseen in its first pass, to learn its size; the keyboard is
+            // in its place from the second on.
+            for _ in 0..2 {
+                assert!(screen.pass(Vec::new()).is_empty());
+            }
             screen
         }
 

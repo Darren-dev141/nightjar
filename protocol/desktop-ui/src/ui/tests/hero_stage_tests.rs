@@ -1,5 +1,5 @@
-//! Home's hero stage: its width and place, the one amber control, the focus order, the narrow
-//! window, the states without art and without games, and its screenshots:
+//! Home's stage and the shelves under it: their place in every window, the one ruby control, the focus
+//! order, the states without art and without games, and screenshots:
 //! `NIGHTJAR_SHOTS=<dir> cargo test -p nightjar-desktop-ui --lib hero_stage_screenshots -- --ignored`.
 
 use super::*;
@@ -20,87 +20,110 @@ fn rect_of(f: &Frames, id: Id) -> Rect {
         .rect
 }
 
-fn stage(f: &Frames) -> hero_stage::Placed {
-    hero_stage::placed(&f.ctx).expect("Home drew its hero stage")
+fn placed(f: &Frames) -> stage::Placed {
+    home::placed(&f.ctx).expect("Home drew its stage")
 }
 
-/// The meshes filled with Play's Rubylight Ruby: each is one primary Play CTA.
+/// The meshes filled with Play's ruby: each is one primary action.
 fn primary_controls(f: &Frames) -> usize {
-    let mut found = meshes_holding(&f.shapes, shade::PLAY_FILL_TOP.get());
-    for rect in meshes_holding(&f.shapes, shade::PLAY_FILL_BOTTOM.get()) {
-        if !found.contains(&rect) {
-            found.push(rect);
-        }
-    }
-    found.len()
+    meshes_holding(&f.shapes, *MOON).len()
 }
 
+fn text_rect(f: &Frames, text: &str) -> Rect {
+    f.placed
+        .iter()
+        .find(|(t, ..)| t == text)
+        .unwrap_or_else(|| panic!("{text:?} in {:?}", f.drawn))
+        .1
+}
+
+/// In every window the stage starts at the window's top, its words and buttons clear of the bar, and the
+/// first shelf's covers are in sight without scrolling.
 #[test]
-fn feature_crop_keeps_the_source_aspect_and_excludes_the_upper_title_band() {
-    let destination = vec2(600.0, 216.0);
-    for source in [vec2(400.0, 600.0), vec2(1600.0, 800.0), vec2(2000.0, 300.0)] {
-        let uv = hero_stage::landscape_uv(source, destination);
-        assert!(Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)).contains_rect(uv));
-        let aspect = uv.width() * source.x / (uv.height() * source.y);
-        assert!((aspect - destination.x / destination.y).abs() < 0.001);
-        if source.y > source.x {
-            assert!(uv.center().y > 0.5 && uv.top() > 0.3);
-        }
+fn the_stage_leaves_the_first_shelf_in_sight() {
+    for (width, height, tv) in [
+        (1280.0, 720.0, false),
+        (1280.0, 800.0, false),
+        (1920.0, 1080.0, false),
+        (3840.0, 2160.0, false),
+        (720.0, 600.0, false),
+        (960.0, 540.0, false),
+        (960.0, 540.0, true),
+        (852.0, 393.0, false),
+        (834.0, 1194.0, false),
+        (393.0, 852.0, false),
+    ] {
+        let what = format!("{width}x{height}, tv {tv}");
+        let mut f = demo_frames(vec2(width, height));
+        f.l.tv = tv;
+        f.settle();
+        let at = placed(&f);
+        assert_eq!(at.stage.left_top(), Pos2::ZERO, "{what}: {at:?}");
+        assert_eq!(at.stage.width(), width, "{what}: edge to edge");
+        let band = frame::bar_band(&f.ctx);
+        assert!(at.title.top() > band.max, "{what}: under the bar, {at:?}");
+        let play = rect_of(&f, Id::unique("hero-play"));
+        assert!(
+            at.title.bottom() < play.top() && play.bottom() <= at.stage.bottom() + 0.5,
+            "{what}: {play:?} {at:?}"
+        );
+        assert!(play.height() >= 48.0, "{what}");
+        let head = text_rect(&f, "Recently played");
+        assert!(
+            head.top() >= at.stage.bottom() - 0.5,
+            "{what}: {head:?} under {at:?}"
+        );
+        let foot = height - frame::foot(&f.ctx);
+        assert!(
+            head.bottom() + 60.0 < foot,
+            "{what}: covers show under {head:?}, over {foot}"
+        );
     }
 }
 
+/// A phone's main action takes the width that More leaves it.
 #[test]
-fn phone_art_is_edge_to_edge_and_the_bookmark_never_uses_an_old_running_flag() {
-    let mut f = demo_frames(vec2(393.0, 852.0));
-    let photo = stage(&f).header;
-    assert_eq!((photo.left(), photo.right()), (0.0, f.size.x));
-    let marked = |f: &Frames| {
-        rects_filled(f, crate::theme::obsidian_ruby::RUBY_FILL)
-            .iter()
-            .any(|r| r.top() == photo.top() && r.width() == 34.0 && photo.contains_rect(*r))
-    };
-    assert!(marked(&f));
+fn on_a_phone_play_fills_the_row_beside_more() {
+    let f = demo_frames(vec2(393.0, 852.0));
     let play = rect_of(&f, Id::unique("hero-play"));
-    let menu = rect_of(&f, Id::unique("hero-options"));
-    assert!(play.top() > photo.bottom() && play.right() < menu.left() && play.height() >= 48.0);
+    let more = rect_of(&f, Id::unique("hero-options"));
+    assert_eq!(play.left(), 16.0);
+    assert_eq!(more.right(), 377.0);
+    assert_eq!(more.left() - play.right(), stage::ACTION_GAP);
+    assert!(placed(&f).upright);
+}
+
+/// The stage says a game runs only while its PC says so: never from an old running flag, nor when the game
+/// is another device's.
+#[test]
+fn running_is_said_only_while_the_pc_says_so() {
+    let mut f = demo_frames(vec2(1280.0, 800.0));
+    let words = trf("Running on {}", &[&f.hosts.list[0].display_name()]);
+    assert!(shows(&f, &words), "{:?}", f.drawn);
     let pc = &mut f.hosts.list[0];
     let current = pc.info.as_ref().unwrap().current_game;
     pc.info.as_mut().unwrap().current_game = 0;
     pc.native.library_live = false;
     f.settle();
-    assert!(!marked(&f));
-    // Live, the library marks the PC's game running for every device, while serverinfo names it
-    // to its owner alone: another device's game earns no bookmark here.
+    assert!(!shows(&f, &words));
     f.hosts.list[0].native.library_live = true;
     f.settle();
-    assert!(!marked(&f));
+    assert!(!shows(&f, &words));
     f.hosts.list[0].info.as_mut().unwrap().current_game = current;
     f.settle();
-    assert!(marked(&f));
+    assert!(shows(&f, &words));
     f.hosts.list[0].reach = Reach::Offline;
     f.settle();
-    assert!(!marked(&f));
+    assert!(!shows(&f, &words));
 }
 
+/// Half open, iPhone Duo has the stage above its fold and the shelves below it.
 #[test]
-fn duo_keeps_the_home_actions_and_first_shelf_clear_of_the_fold() {
+fn duo_keeps_the_stages_buttons_clear_of_the_fold() {
     use super::super::safe_area::{Duo, MobileContext, set_mobile_context};
 
     let mut f = demo_frames(vec2(669.0, 951.0));
-    for (y, tabs, below) in [
-        (455.5, false, false),
-        (455.5, true, false),
-        (344.5, true, false),
-        (250.5, true, true),
-        (395.5, true, false),
-    ] {
-        if tabs {
-            let pc = &mut f.hosts.list[0];
-            let native = files::tests::native(r#""workstation.workspaces.v1""#, false, false);
-            crate::hosts::merge_native(pc.info.as_mut().unwrap(), Some(&native));
-            pc.native.work_offered = true;
-            pc.native.capabilities = Some(native);
-        }
+    for y in [455.5, 395.5, 344.5] {
         let fold = Rect::from_min_size(pos2(0.0, y), vec2(f.size.x, 40.0));
         let mobile = MobileContext {
             touch_device: true,
@@ -112,42 +135,21 @@ fn duo_keeps_the_home_actions_and_first_shelf_clear_of_the_fold() {
         };
         set_mobile_context(&f.ctx, mobile.with_rail_room(f.size, false));
         f.settle();
-        assert_eq!(f.ctx.read_response(Id::unique("home-work")).is_some(), tabs);
-        let at = stage(&f);
         let play = rect_of(&f, Id::unique("hero-play"));
-        let menu = rect_of(&f, Id::unique("hero-options"));
-        assert!(at.header.bottom() < play.top() && play.right() < menu.left());
-        for rect in [at.header, play, menu] {
-            assert!(rect.height() >= design_tokens::SIZE_TOUCH_MIN, "{rect:?}");
+        let more = rect_of(&f, Id::unique("hero-options"));
+        assert!(play.right() < more.left());
+        for rect in [play, more] {
             let ring = rect.expand(design_tokens::FOCUS_RING_WIDTH + design_tokens::FOCUS_GAP);
-            if below {
-                assert!(ring.top() >= fold.bottom(), "{ring:?} {fold:?}");
-            } else {
-                assert!(ring.bottom() <= fold.top(), "{ring:?} {fold:?}");
-            }
+            assert!(ring.bottom() <= fold.top(), "{ring:?} {fold:?}");
         }
-        let shelf = f
-            .placed
-            .iter()
-            .find(|(t, ..)| t == "Recently played")
-            .unwrap()
-            .1;
-        assert!(
-            shelf.top() > fold.bottom() && shelf.top() > play.bottom(),
-            "{shelf:?} {fold:?}"
-        );
+        let shelf = text_rect(&f, "Recently played");
+        assert!(shelf.top() > fold.bottom(), "{shelf:?} {fold:?}");
     }
-
-    // Scrolling moves the whole row without growing the crop back into the gap.
-    let before = stage(&f);
-    wheel(&mut f, pos2(550.0, 650.0), -100.0);
-    let after = stage(&f);
-    assert!(after.stage.top() < before.stage.top() - 50.0);
-    assert!((after.header.height() - before.header.height()).abs() < 1.0);
 }
 
+/// An app's own picture stays whole on its PC's card, label and all.
 #[test]
-fn desktop_icon_and_both_lines_of_its_label_fit_home_and_the_pc_screen() {
+fn a_pcs_own_app_picture_stays_whole() {
     let mut f = home_with_games(1);
     f.size = vec2(1280.0, 720.0);
     let mut image = egui::ColorImage::filled([60, 80], Color32::DARK_GRAY);
@@ -157,7 +159,7 @@ fn desktop_icon_and_both_lines_of_its_label_fit_home_and_the_pc_screen() {
     let texture = f
         .ctx
         .load_texture("desktop", image.clone(), egui::TextureOptions::LINEAR);
-    crate::ambient::register_cover(&f.ctx, Some(texture.id()), None, &image);
+    crate::ambient::register_cover(&f.ctx, texture.id(), &image);
     let pc = &mut f.hosts.list[0];
     let lib = Arc::make_mut(pc.native.library.as_mut().unwrap());
     lib.revision = "desktop".into();
@@ -165,131 +167,100 @@ fn desktop_icon_and_both_lines_of_its_label_fit_home_and_the_pc_screen() {
     lib.games[0].running = true;
     pc.info.as_mut().unwrap().current_game = 1000;
     Arc::make_mut(&mut pc.art).insert(1000, Art::Ready(texture.clone()));
-    for screen in [Screen::Home, Screen::Hosts] {
-        f.l.go(screen);
-        f.settle();
-        let meshes = meshes_drawn(&f);
-        let (picture, clip) = meshes
-            .iter()
-            .filter(|(m, _)| m.texture_id == texture.id())
-            .find(|(m, _)| {
-                m.vertices.iter().any(|v| v.uv.x < 0.1) && m.vertices.iter().any(|v| v.uv.x > 0.9)
-            })
-            .expect("app cover");
-        let uv = Rect::from_points(&picture.vertices.iter().map(|v| v.uv).collect::<Vec<_>>());
-        // Desktop, Steam and Virtual Desktop occupy rows 142 through 575 of 800.
-        assert!(uv.top() < 0.16 && uv.bottom() > 0.74, "{uv:?}");
-        assert!(clip.expand(1.0).contains_rect(picture.calc_bounds()));
-    }
-    // A custom poster can also be 3:4. Its bottom caption must survive on the PC.
-    image.pixels[74 * 60 + 10..74 * 60 + 50].fill(Color32::WHITE);
-    let poster = f
-        .ctx
-        .load_texture("poster", image.clone(), egui::TextureOptions::LINEAR);
-    assert!(!crate::ambient::is_app_cover(&f.ctx, &poster));
-    crate::ambient::register_cover(&f.ctx, Some(poster.id()), None, &image);
-    assert!(!crate::ambient::is_app_cover(&f.ctx, &poster));
-    Arc::make_mut(&mut f.hosts.list[0].art).insert(1000, Art::Ready(poster.clone()));
-    f.settle();
-    assert!(
-        meshes_drawn(&f)
-            .iter()
-            .any(|(m, _)| m.texture_id == poster.id() && m.vertices.iter().any(|v| v.uv.y > 0.99))
-    );
-}
-
-#[test]
-fn the_feature_uses_a_landscape_crop_of_the_games_cover_only_when_enabled() {
-    let mut f = demo_frames(vec2(1280.0, 800.0));
-    let host = &f.hosts.list[0];
-    let id = host.id;
-    let Art::Ready(cover) = host.art[&HERO_APP].clone() else {
-        panic!("demo cover")
-    };
-    let Art::Ready(banner) = host.hero_art[&HERO_APP].clone() else {
-        panic!("demo banner")
-    };
-    for enabled in [true, false, true] {
-        f.l.settings.home_artwork = enabled;
-        f.settle();
-        let row = stage(&f);
-        let meshes = meshes_drawn(&f);
-        assert!(row.stage.height() <= 244.0);
-        assert!(meshes.iter().all(|(m, _)| m.texture_id != banner.id()));
-        // The anti-aliased edges include a half-pixel transparent fringe.
-        let shown = meshes.iter().any(|(m, _)| {
-            m.texture_id == cover.id()
-                && row.stage.expand(0.5).contains_rect(m.calc_bounds())
-                && m.calc_bounds().width() > m.calc_bounds().height() * 2.0
-        });
-        assert_eq!(shown, enabled);
-        assert!(
-            meshes
-                .iter()
-                .any(|(m, _)| host_art(&f, m.texture_id)
-                    && m.calc_bounds().top() > row.stage.bottom())
-        );
-    }
-    f.l.open(Screen::Game {
-        host: id,
-        app: HERO_APP as u32,
-    });
+    f.l.go(Screen::Hosts);
     f.settle();
     let meshes = meshes_drawn(&f);
-    assert!(meshes.iter().all(|(m, _)| m.texture_id != banner.id()));
-    assert!(
-        meshes
+    let (picture, clip) = meshes
+        .iter()
+        .filter(|(m, _)| m.texture_id == texture.id())
+        .find(|(m, _)| {
+            m.vertices.iter().any(|v| v.uv.x < 0.1) && m.vertices.iter().any(|v| v.uv.x > 0.9)
+        })
+        .expect("app cover");
+    let uv = Rect::from_points(&picture.vertices.iter().map(|v| v.uv).collect::<Vec<_>>());
+    // Desktop, Steam and Virtual Desktop occupy rows 142 through 575 of 800.
+    assert!(uv.top() < 0.16 && uv.bottom() > 0.74, "{uv:?}");
+    assert!(clip.expand(1.0).contains_rect(picture.calc_bounds()));
+}
+
+/// Wide art fills the stage; with only a cover the cover stands sharp at the end side; a game without any
+/// has its tile there. "Artwork on Home" off leaves the words alone.
+#[test]
+fn the_stage_shows_the_best_art_there_is() {
+    let mut f = demo_frames(vec2(1280.0, 800.0));
+    let art = |f: &Frames, wide: bool| {
+        let host = &f.hosts.list[0];
+        let map = if wide { &host.hero_art } else { &host.art };
+        match map.get(&HERO_APP) {
+            Some(Art::Ready(texture)) => Some(texture.id()),
+            _ => None,
+        }
+    };
+    let on_stage = |f: &Frames, texture: Option<egui::TextureId>| {
+        let Some(texture) = texture else { return false };
+        let stage = placed(f).stage;
+        meshes_drawn(f)
             .iter()
-            .any(|(m, _)| m.texture_id == cover.id() && m.calc_bounds().width() < 110.0)
+            .any(|(m, _)| m.texture_id == texture && stage.contains(m.calc_bounds().center()))
+    };
+    // The stage fades from one picture to the next.
+    let faded = |f: &mut Frames| (0..6).for_each(|_| drop(f.settle()));
+    let (wide, cover) = (art(&f, true), art(&f, false));
+    assert!(on_stage(&f, wide) && !on_stage(&f, cover));
+    assert_eq!(placed(&f).cover, None, "wide art needs no cover beside it");
+
+    Arc::make_mut(&mut f.hosts.list[0].hero_art).insert(HERO_APP, Art::Missing);
+    faded(&mut f);
+    let at = placed(&f);
+    let sharp = at.cover.expect("the cover stands on the stage");
+    assert!(on_stage(&f, cover), "{at:?}");
+    assert!(
+        sharp.right() == 1240.0 && at.title.right() < sharp.left(),
+        "at the end side, clear of the words: {at:?}"
     );
+
+    Arc::make_mut(&mut f.hosts.list[0].art).insert(HERO_APP, Art::Missing);
+    faded(&mut f);
+    assert!(!on_stage(&f, cover) && placed(&f).cover.is_some(), "a tile");
+
+    let mut f = demo_frames(vec2(1280.0, 800.0));
+    let with_art = placed(&f).stage.height();
+    f.l.settings.home_artwork = false;
+    faded(&mut f);
+    assert!(!on_stage(&f, wide) && placed(&f).cover.is_none());
+    assert!(placed(&f).stage.height() < with_art, "as high as its words");
 }
 
-fn host_art(f: &Frames, texture: egui::TextureId) -> bool {
-    f.hosts.list[0]
-        .art
-        .values()
-        .any(|art| matches!(art, Art::Ready(t) if t.id() == texture))
-}
-
-/// The demo with its hero's cover gone: the PC has no art for it.
-fn demo_without_art(size: Vec2) -> Frames {
+/// A demo Home whose first game has a cover and no wide art.
+fn demo_with_a_cover(size: Vec2) -> Frames {
     let mut f = demo_frames(size);
-    let pc = &mut f.hosts.list[0];
-    Arc::make_mut(&mut pc.art).insert(HERO_APP, Art::Missing);
-    Arc::make_mut(&mut pc.hero_art).remove(&HERO_APP);
-    Arc::make_mut(&mut pc.ambient).remove(&HERO_APP);
-    Arc::make_mut(&mut pc.ambient_glow).remove(&HERO_APP);
+    Arc::make_mut(&mut f.hosts.list[0].hero_art).insert(HERO_APP, Art::Missing);
     f.settle();
     f
 }
 
-fn contrast(a: Color32, b: Color32) -> f32 {
-    let (a, b) = (cards::tile_luminance(a), cards::tile_luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+/// The same without any art.
+fn demo_without_art(size: Vec2) -> Frames {
+    let mut f = demo_with_a_cover(size);
+    Arc::make_mut(&mut f.hosts.list[0].art).insert(HERO_APP, Art::Missing);
+    f.settle();
+    f
 }
 
+/// On an ultrawide window the art goes from edge to edge and the words stay with the page in its middle.
 #[test]
-fn on_an_ultrawide_the_stage_keeps_its_width_and_stands_in_the_middle() {
+fn on_an_ultrawide_the_words_stay_with_the_page() {
     let f = demo_frames(vec2(2560.0, 1080.0));
-    let at = stage(&f);
-    assert_eq!(
-        at.stage.width(),
-        design_tokens::LAYOUT_STAGE_MAX_WIDTH,
-        "{at:?}"
-    );
-    assert!(
-        (at.stage.center().x - 1280.0).abs() < 1.0,
-        "centred: {at:?}"
-    );
-    let header = rect_of(&f, Id::unique("hero-cover"));
-    assert!(at.stage.contains_rect(header));
-    assert!(header.right() < rect_of(&f, Id::unique("hero-play")).left());
-    assert_eq!(at.stage.height(), 244.0);
+    let at = placed(&f);
+    let margin = (2560.0 - design_tokens::LAYOUT_STAGE_MAX_WIDTH) / 2.0;
+    assert_eq!(at.stage.width(), 2560.0);
+    assert_eq!(at.title.left(), margin);
+    assert_eq!(text_rect(&f, "Recently played").left(), margin);
 }
 
+/// One ruby per screen: Resume, Play, or none when nothing can be started.
 #[test]
-fn home_has_one_primary_control_whatever_the_heros_state() {
-    // Resume is primary. A separate menu keeps Quit away from an accidental press.
+fn home_has_one_primary_control_whatever_the_state() {
     let mut f = demo_frames(vec2(1280.0, 800.0));
     assert!(
         shows(&f, "Resume")
@@ -302,96 +273,42 @@ fn home_has_one_primary_control_whatever_the_heros_state() {
     f.l.settings.theme = Theme::Light;
     f.settle();
     assert_eq!(primary_controls(&f), 1, "by day");
-    // Idle: Play and the star.
     let f = home_with_games(3);
-    assert!(
-        shows(&f, "Play") && f.ctx.read_response(Id::unique("hero-star")).is_some(),
-        "{:?}",
-        f.drawn
-    );
+    assert!(shows(&f, "Play"), "{:?}", f.drawn);
     assert_eq!(primary_controls(&f), 1, "idle");
-    // Something stops Play: Try again is the one quiet action, never a second amber one.
+    // Something stops Play: Try again is the quiet way on, never a second ruby.
     let mut f = home_with_games(1);
     f.hosts.list[0].apps = Apps::Failed("The PC did not answer".into());
     f.l.refocus();
     f.settle();
-    assert!(
-        shows(&f, "Try again") && f.ctx.read_response(Id::unique("hero-star")).is_none(),
-        "{:?}",
-        f.drawn
-    );
+    assert!(shows(&f, "Try again"), "{:?}", f.drawn);
     assert!(primary_controls(&f) <= 1, "with a problem");
 }
 
+/// The keyboard starts on Play, then goes to More, the title and the first shelf.
 #[test]
-fn the_second_action_is_try_again_then_options_then_the_star() {
-    use hero_stage::{Second, second_action};
-    assert_eq!(second_action(false, true, true, true), Second::Retry);
-    assert_eq!(
-        second_action(true, true, false, true),
-        Second::Star,
-        "away, Play is the way back"
-    );
-    assert_eq!(second_action(false, false, true, true), Second::Options);
-    assert_eq!(second_action(false, false, false, true), Second::Star);
-    assert_eq!(second_action(false, false, false, false), Second::None);
-}
-
-#[test]
-fn play_has_the_focus_first_then_tab_walks_the_second_action_the_header_and_recent_shelf() {
+fn play_has_the_focus_first_then_tab_goes_on_to_the_shelf() {
     let mut f = demo_frames(vec2(1280.0, 800.0));
     f.l.input_source = crate::input_source::InputSource::Keyboard;
     f.settle();
-    assert_eq!(focused(&f), Some(Id::unique("hero-play")), "Play first");
-    f.press(Key::Tab);
-    assert_eq!(
-        focused(&f),
-        Some(Id::unique("hero-options")),
-        "then the one quiet action"
-    );
-    f.press(Key::Tab);
-    assert_eq!(
-        focused(&f),
-        Some(Id::unique("hero-cover")),
-        "then the hero header"
-    );
-    f.press(Key::Tab);
+    for id in ["hero-play", "hero-options", "hero-cover", "heading:recent"] {
+        assert_eq!(focused(&f), Some(Id::unique(id)));
+        f.press(Key::Tab);
+    }
     let at = focused(&f)
         .and_then(|id| f.ctx.read_response(id))
         .expect("focus")
         .rect;
     assert!(
-        at.top() > stage(&f).stage.bottom(),
-        "then the leading Recently played shelf under the hero: {at:?}"
+        at.top() > text_rect(&f, "Recently played").bottom(),
+        "then the shelf's covers: {at:?}"
     );
 }
 
-#[test]
-fn recently_played_flows_directly_beneath_the_hero_without_side_box() {
-    let f = demo_frames(vec2(1280.0, 800.0));
-    let at = stage(&f);
-    assert!(shows(&f, "Recently played"), "{:?}", f.drawn);
-    let head = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "Recently played")
-        .expect("Recently played heading")
-        .1;
-    assert!(
-        head.top() >= at.stage.bottom(),
-        "Recently played sits cleanly below the hero stage: {head:?} vs {at:?}"
-    );
-    assert!(
-        head.bottom() < 800.0,
-        "Recently played heading is well above the fold"
-    );
-}
-
-/// One game highlighted on Home and three more on the same PC. No artwork is required.
-fn recent_games() -> (Frames, Id) {
+/// Four games on one PC, all played before.
+fn recent_games() -> Frames {
     let mut f = home_with_games(4);
     let pc = &mut f.hosts.list[0];
-    let id = Id::unique(("recent-card", pc.id, 1001_u32));
     pc.apps = Apps::Loaded(Arc::new((1000..1004).map(game).collect()));
     f.l.recents = (0..4)
         .map(|i| crate::config::Recent {
@@ -403,34 +320,39 @@ fn recent_games() -> (Frames, Id) {
         })
         .collect();
     f.settle();
-    (f, id)
+    f
 }
 
+/// Down from the stage goes to the first cover of the shelf, sideways to the next, Enter opens its page
+/// and Back comes back to it.
 #[test]
-fn recent_card_opens_the_game_or_plays_it_without_leaving_home() {
-    let (mut f, id) = recent_games();
+fn a_pad_goes_from_the_stage_along_the_shelf_and_back() {
+    let mut f = recent_games();
+    f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
+    f.ctx
+        .memory_mut(|m| m.request_focus(Id::unique("hero-play")));
+    f.settle();
     let pc = f.hosts.list[0].id;
-    let play = rect_of(&f, id.with("play"));
-    let commands = f.click_at(play.center(), egui::PointerButton::Primary);
+    pad_press(&mut f, Key::ArrowDown);
+    f.settle();
+    assert_eq!(f.l.focused_key, Some(format!("recent:{pc}:1000")));
+    pad_press(&mut f, Key::ArrowRight);
+    assert_eq!(f.l.focused_key, Some(format!("recent:{pc}:1001")));
+    let was = focused(&f);
+    pad_press(&mut f, Key::Enter);
+    let page = Screen::Game {
+        host: pc,
+        app: 1001,
+    };
+    assert_eq!(f.l.screen, page);
+    pad_press(&mut f, Key::Escape);
     assert_eq!(f.l.screen, Screen::Home);
-    assert!(
-        commands.iter().any(
-            |c| matches!(c, Command::Launch { host, app: 1001, resume: false } if *host == pc)
-        )
-    );
-    let cover = rect_of(&f, id).left_center() + vec2(36.0, 0.0);
-    f.click_at(cover, egui::PointerButton::Primary);
-    assert_eq!(
-        f.l.screen,
-        Screen::Game {
-            host: pc,
-            app: 1001
-        }
-    );
+    assert_eq!(focused(&f), was);
 }
 
+/// A recent game opens on the PC it was played on, even when another PC has the same one.
 #[test]
-fn recent_card_resumes_the_original_pc_even_with_the_same_game_on_two_pcs() {
+fn a_recent_cover_opens_the_game_on_its_own_pc() {
     let mut f = home_with_games(1);
     let mut hosts = Hosts::without_discovery(
         vec![record("Desk", true, true), record("Den", true, false)],
@@ -447,133 +369,87 @@ fn recent_card_resumes_the_original_pc_even_with_the_same_game_on_two_pcs() {
     f.hosts = hosts;
     f.settle();
     let second = f.hosts.list[1].id;
-    let id = Id::unique(("recent-card", second, 1000_u32));
-    let resume = rect_of(&f, id.with("play"));
-    let commands = f.click_at(resume.center(), egui::PointerButton::Primary);
-    assert!(commands.iter().any(
-        |c| matches!(c, Command::Launch { host, app: 1000, resume: true } if *host == second)
-    ));
+    f.l.restore_key = Some(format!("continue:{second}:1000"));
+    f.settle();
+    let commands = f.press(Key::Enter);
+    assert!(!commands.iter().any(|c| matches!(c, Command::Launch { .. })));
+    let page = Screen::Game {
+        host: second,
+        app: 1000,
+    };
+    assert_eq!(f.l.screen, page);
 }
 
+/// A game opened while its PC is away starts only when the player asks for it: not when the PC comes
+/// back, and not for the press that was meant for what the button said before.
 #[test]
-fn recent_card_play_waits_for_the_app_list_and_launches_once() {
-    let (mut f, id) = recent_games();
+fn a_recent_game_opened_offline_never_starts_when_its_pc_comes_back() {
+    let starts = |commands: &[Command]| {
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Launch { .. } | Command::Wake(_)))
+    };
+    let mut f = recent_games();
     let pc = f.hosts.list[0].id;
-    f.hosts.list[0].apps = Apps::NotLoaded;
-    f.settle();
-    let commands = f.click_at(
-        rect_of(&f, id.with("play")).center(),
-        egui::PointerButton::Primary,
-    );
-    assert!(
-        commands
-            .iter()
-            .any(|c| matches!(c, Command::LoadApps(host) if *host == pc))
-    );
-    assert!(f.l.playing_soon(pc, 1001));
-    f.hosts.list[0].apps = Apps::Loaded(Arc::new(vec![nightjar_policy::http::App {
-        uuid: "install-1".into(),
-        ..game(42)
-    }]));
-    let commands = f.frame(Vec::new());
-    assert!(
-        commands
-            .iter()
-            .any(|c| matches!(c, Command::Launch { host, app: 42, resume: false } if *host == pc))
-    );
-    assert!(
-        !f.frame(Vec::new())
-            .iter()
-            .any(|c| matches!(c, Command::Launch { .. }))
-    );
-}
-
-#[test]
-fn opening_a_recent_games_offline_details_never_starts_it_on_reconnect() {
-    let (mut f, id) = recent_games();
-    let host = f.hosts.list[0].id;
     f.hosts.list[0].reach = Reach::Offline;
+    f.l.restore_key = Some(format!("recent:{pc}:1001"));
     f.settle();
-    f.ctx.memory_mut(|m| m.request_focus(id.with("play")));
+    assert!(!starts(&f.press(Key::Enter)));
+    let page = Screen::Game {
+        host: pc,
+        app: 1001,
+    };
+    assert_eq!(f.l.screen, page, "a cover opens its game's page");
     f.settle();
-    assert!(f.ctx.memory(|m| m.has_focus(id.with("play"))));
+    let play = Id::unique("game-play");
+    f.ctx.memory_mut(|m| m.request_focus(play));
+    f.settle();
+    assert_eq!(focused(&f), Some(play));
+
     f.hosts.list[0].reach = Reach::Online;
     let commands = f.press(Key::Enter);
-    assert!(!commands.iter().any(|c| matches!(c, Command::Launch { .. })));
+    assert!(!starts(&commands), "meant for the PC that was away");
+    for _ in 0..30 {
+        assert!(!starts(&f.settle()), "nothing starts by itself");
+    }
     let commands = f.press(Key::Enter);
     assert!(
         commands
             .iter()
-            .any(|c| matches!(c, Command::Launch { host: id, app: 1001, .. } if *id == host))
+            .any(|c| matches!(c, Command::Launch { host, app: 1001, .. } if *host == pc)),
+        "the player's own press does"
     );
 }
 
+/// The menu of a cover opens for the right button and for the pad's key, and starts nothing.
 #[test]
-fn recent_card_keeps_long_names_clear_of_actions_and_opens_details_offline() {
-    let (mut f, id) = recent_games();
-    let pc = &mut f.hosts.list[0];
-    let host = pc.id;
-    pc.record.name = "Living room computer for the whole family".repeat(4);
-    pc.reach = Reach::Offline;
-    let library = Arc::make_mut(pc.native.library.as_mut().unwrap());
-    library.games[1].title = "Space adventure with a very long title".repeat(4);
-    f.size = vec2(960.0, 600.0);
+fn a_covers_menu_opens_from_the_shelf() {
+    let mut f = recent_games();
+    let pc = f.hosts.list[0].id;
+    f.l.restore_key = Some(format!("recent:{pc}:1001"));
     f.settle();
-    let card = rect_of(&f, id);
-    let action = rect_of(&f, id.with("play"));
-    for prefix in ["Space adventure", "Living room", "Offline"] {
-        let (_, text, _) = f
-            .placed
-            .iter()
-            .find(|(t, r, _)| t.starts_with(prefix) && card.contains(r.center()))
-            .unwrap_or_else(|| panic!("{prefix} on {card:?}: {:?}", f.drawn));
+    let cover = rect_of(&f, focused(&f).expect("the cover"));
+    for by_key in [false, true] {
+        let commands = if by_key {
+            f.press(Key::F2)
+        } else {
+            f.click_at(cover.center(), egui::PointerButton::Secondary)
+        };
         assert!(
-            card.contains_rect(*text) && text.right() < action.left(),
-            "{prefix} at {text:?}"
+            matches!(
+                f.l.dialog,
+                Dialog::GameMenu {
+                    game: GameTarget::Library { app: 1001, .. },
+                    ..
+                }
+            ),
+            "by key {by_key}"
         );
-    }
-    let commands = f.click_at(action.center(), egui::PointerButton::Primary);
-    assert_eq!(f.l.screen, Screen::Game { host, app: 1001 });
-    assert!(!commands.iter().any(|c| matches!(c, Command::Launch { .. })));
-}
-
-#[test]
-fn recent_card_dots_and_secondary_click_open_the_same_menu() {
-    let (mut f, id) = recent_games();
-    for (point, button) in [
-        (
-            rect_of(&f, id.with("options")).center(),
-            egui::PointerButton::Primary,
-        ),
-        (rect_of(&f, id).center(), egui::PointerButton::Secondary),
-    ] {
-        let commands = f.click_at(point, button);
-        assert!(matches!(
-            f.l.dialog,
-            Dialog::GameMenu {
-                game: GameTarget::Library { app: 1001, .. },
-                ..
-            }
-        ));
         assert_eq!(f.l.screen, Screen::Home);
         assert!(!commands.iter().any(|c| matches!(c, Command::Launch { .. })));
         f.press(Key::Escape);
+        assert!(f.no_dialog());
     }
-}
-
-#[test]
-fn recent_card_is_reachable_by_pad_from_the_hero() {
-    let (mut f, id) = recent_games();
-    f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
-    f.ctx
-        .memory_mut(|m| m.request_focus(Id::unique("hero-play")));
-    f.settle();
-    pad_press(&mut f, Key::ArrowDown);
-    assert_eq!(focused(&f), Some(id));
-    pad_press(&mut f, Key::ArrowDown);
-    assert_eq!(focused(&f), Some(id.with("play")));
-    pad_press(&mut f, Key::ArrowRight);
-    assert_eq!(focused(&f), Some(id.with("options")));
 }
 
 #[test]
@@ -595,237 +471,135 @@ fn store_heading_opens_just_its_games_and_back_restores_focus() {
     assert_eq!(focused(&f), Some(id));
 }
 
+/// Every word of the stage stays inside the window and its own clip, in the languages with long words.
 #[test]
-fn recent_card_options_and_play_keep_the_normal_controller_and_replacement_checks() {
-    let (mut f, id) = recent_games();
-    f.hosts.list[0].info = Some(answer(true, 1000));
-    f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
-    f.ctx.memory_mut(|m| m.request_focus(id.with("play")));
-    f.settle();
-    f.press(Key::F2);
-    assert!(matches!(
-        f.l.dialog,
-        Dialog::GameMenu {
-            game: GameTarget::Library { app: 1001, .. },
-            ..
+fn nothing_on_the_stage_is_cut_off() {
+    use crate::config::Language;
+    for language in [Language::English, Language::German] {
+        for size in [vec2(960.0, 600.0), vec2(720.0, 600.0), vec2(393.0, 852.0)] {
+            let mut f = demo_frames(size);
+            f.l.settings.language = language;
+            f.settle();
+            f.settle();
+            let what = format!("{size:?} in {language:?}");
+            let window = Rect::from_min_size(Pos2::ZERO, f.size);
+            let stage = placed(&f).stage;
+            let mut seen = 0;
+            for (text, rect, clip) in f
+                .placed
+                .iter()
+                .filter(|(t, r, _)| !t.trim().is_empty() && stage.contains(r.center()))
+            {
+                seen += 1;
+                assert!(
+                    window.expand(1.0).contains_rect(*rect),
+                    "{what}: {text:?} leaves the window: {rect:?}"
+                );
+                assert!(
+                    rect.left() >= clip.left() - 1.0 && rect.right() <= clip.right() + 1.0,
+                    "{what}: {text:?} runs past its clip: {rect:?} {clip:?}"
+                );
+            }
+            assert!(seen >= 4, "{what}: its words: {:?}", f.placed);
         }
-    ));
-    f.press(Key::Escape);
-    assert_eq!(focused(&f), Some(id.with("play")));
-    let commands = f.press(Key::Enter);
-    assert!(!commands.iter().any(|c| matches!(c, Command::Launch { .. })));
-    assert!(matches!(
-        f.l.dialog,
-        Dialog::ConfirmQuit {
-            start: Some((1001, _)),
-            ..
-        }
-    ));
-}
-
-#[test]
-fn recent_cards_keep_cover_and_controls_in_their_row_at_960_and_wrap_below_it() {
-    let (mut f, id) = recent_games();
-    for (width, wrapped) in [(1280.0, false), (960.0, false), (720.0, true)] {
-        f.size = vec2(width, 800.0);
-        f.settle();
-        let first = rect_of(&f, id);
-        let last = rect_of(
-            &f,
-            Id::unique(("recent-card", f.hosts.list[0].id, 1003_u32)),
-        );
-        assert_eq!(
-            last.top() > first.bottom(),
-            wrapped,
-            "{width}: {first:?}, {last:?}"
-        );
-        let play = rect_of(&f, id.with("play"));
-        let menu = rect_of(&f, id.with("options"));
-        assert!(first.right() < play.left() && play.right() < menu.left());
-        assert!(
-            first.y_range().contains(play.center().y) && first.y_range().contains(menu.center().y)
-        );
-        assert!(play.width() >= 48.0 && menu.width() >= 48.0);
-        assert!(last.right() < width);
     }
 }
 
+/// A long title gets smaller, then takes more rows, and the stage grows with it: it never meets the bar,
+/// the buttons or the cover.
 #[test]
-fn nothing_on_the_stage_is_cut_off_at_960x600() {
-    for language in [
-        crate::config::Language::English,
-        crate::config::Language::German,
+fn a_long_title_stays_between_the_bar_and_the_buttons() {
+    for (size, tv) in [
+        (vec2(1280.0, 720.0), false),
+        (vec2(960.0, 540.0), true),
+        (vec2(960.0, 540.0), false),
+        (vec2(720.0, 600.0), false),
+        (vec2(393.0, 852.0), false),
     ] {
-        let mut f = demo_frames(vec2(960.0, 600.0));
-        f.l.settings.language = language;
+        let mut f = demo_with_a_cover(size);
+        f.l.tv = tv;
+        let pc = &mut f.hosts.list[0];
+        let library = Arc::make_mut(pc.native.library.as_mut().unwrap());
+        library.revision = "long".into();
+        let game = library
+            .games
+            .iter_mut()
+            .find(|g| g.app_id == HERO_APP as u32)
+            .unwrap();
+        game.title = "The Long Road Beyond the Northern Mountains: Anniversary Edition".into();
         f.settle();
-        f.settle();
-        let what = format!("Home at 960x600 in {language:?}");
-        let window = Rect::from_min_size(Pos2::ZERO, f.size);
-        let at = stage(&f);
-        let hero = Rect::from_min_max(
-            pos2(0.0, at.stage.top()),
-            pos2(window.right(), at.stage.bottom()),
-        );
-        let mut seen = 0;
-        for (text, rect, clip) in f
-            .placed
-            .iter()
-            .filter(|(t, r, _)| !t.trim().is_empty() && hero.contains(r.center()))
-        {
-            seen += 1;
-            assert!(
-                rect.left() >= clip.left() - 1.0 && rect.right() <= clip.right() + 1.0,
-                "{what}: {text:?} runs past its clip: {rect:?} {clip:?}"
-            );
-            assert!(
-                rect.left() >= at.stage.left() - 1.0 && rect.right() <= at.stage.right() + 1.0,
-                "{what}: {text:?} leaves the stage: {rect:?} {at:?}"
-            );
-            assert!(
-                rect.bottom() <= window.bottom(),
-                "{what}: {text:?} under the window's foot: {rect:?}"
-            );
-        }
-        assert!(
-            seen >= 4,
-            "{what}: title, facts, and buttons: {:?}",
-            f.placed
-        );
-        for id in ["hero-play", "hero-options", "hero-cover"] {
-            let rect = rect_of(&f, Id::unique(id));
-            assert!(window.contains_rect(rect), "{what}: {id} {rect:?}");
-        }
+        let at = placed(&f);
         let play = rect_of(&f, Id::unique("hero-play"));
-        let end = rect_of(&f, Id::unique("hero-options"));
+        let cover = at.cover.expect("the cover");
         assert!(
-            play.right() < end.left()
-                && end.right() <= at.stage.right()
-                && at.header.right() < play.left(),
-            "{what}: {play:?} {end:?} {at:?}"
+            at.title.top() > frame::bar_band(&f.ctx).max && at.title.bottom() < play.top(),
+            "{size:?}, tv {tv}: {at:?} {play:?}"
         );
         assert!(
-            at.stage.top() >= chrome::PAGE_TOP - 1.0,
-            "{what}: under the chrome"
+            !at.title.intersects(cover),
+            "{size:?}, tv {tv}: {at:?} meets its cover"
         );
+        assert!(at.title.left() >= 16.0 && at.title.right() <= size.x - 16.0);
     }
 }
 
+/// No games: the PC's name, one sentence and the one way on, at the start side under the bar.
 #[test]
-fn a_game_without_art_keeps_its_title_and_actions_without_an_empty_photo() {
-    let f = demo_frames(vec2(1280.0, 800.0));
-    let expected = stage(&f);
-    let f = demo_without_art(vec2(1280.0, 800.0));
-    let placed = stage(&f);
-    assert!(placed.stage.height() < expected.stage.height());
-    assert!(
-        placed
-            .stage
-            .contains_rect(rect_of(&f, Id::unique("hero-play")))
-    );
-    assert!(placed.header.right() < rect_of(&f, Id::unique("hero-play")).left());
-    assert!(shows(&f, "Racing Game"), "its title: {:?}", f.drawn);
-}
-
-#[test]
-fn with_no_games_home_is_the_dark_stage_and_one_line() {
-    let line =
-        "No games to show yet. They appear here once a PC that shares its game library is online.";
+fn with_no_games_home_says_so_and_what_to_do() {
+    let line = "No games here yet. Add them on the PC, then refresh.";
     let f = home_with_stores(&[]);
-    assert!(hero_stage::placed(&f.ctx).is_none(), "no hero");
-    assert!(shows(&f, line), "{:?}", f.drawn);
-    assert_eq!(primary_controls(&f), 0, "nothing to play");
-    let words = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == line)
-        .map(|p| p.1)
-        .expect("the line");
-    let way = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "Go to PCs")
-        .map(|p| p.1)
-        .expect("the way to games");
-    let middle = f.size.x / 2.0;
-    assert!(
-        (words.center().x - middle).abs() < 2.0 && (way.center().x - middle).abs() < 2.0,
-        "centred: {words:?} {way:?}"
-    );
-    assert!(
-        words.bottom() + 12.0 <= way.top(),
-        "the way under the line, apart: {words:?} {way:?}"
-    );
-    // The stage keeps the compact hero's height: the PCs' shelf starts under it, not under the button.
-    let pcs = f
-        .placed
-        .iter()
-        .filter(|(t, ..)| t == "PCs")
-        .map(|p| p.1)
-        .find(|r| r.top() > way.bottom())
-        .expect("the PCs' shelf");
-    assert!(
-        pcs.top() >= chrome::PAGE_TOP + 156.0,
-        "under the compact stage: {pcs:?}, the way {way:?}"
-    );
+    let at = placed(&f);
+    assert!(at.cover.is_none() && f.ctx.read_response(Id::unique("hero-play")).is_none());
     assert_eq!(
         f.drawn.iter().filter(|t| *t == line).count(),
         1,
         "said once: {:?}",
         f.drawn
     );
+    let (words, way) = (text_rect(&f, line), text_rect(&f, "Refresh"));
+    assert_eq!(words.left(), 40.0);
+    assert!(at.title.bottom() < words.top() && words.bottom() < way.top());
+    assert!(at.stage.height() < 400.0, "as high as its words: {at:?}");
 }
 
+/// The words over art read at 4.5:1 whatever the art is: white behind them at night, black by day. High
+/// contrast keeps 7:1.
 #[test]
-fn compact_hero_puts_continue_and_first_shelf_above_the_fold_at_720p() {
-    let f = demo_frames(vec2(1280.0, 720.0));
-    let at = stage(&f);
-    let foot = at.stage.bottom();
-    assert!(
-        foot <= 310.0,
-        "compact hero finishes well above half of 720p: foot={foot} ({at:?})"
-    );
-    // At least one library shelf heading sits visibly above the 720p fold.
-    let shelf = f
-        .placed
-        .iter()
-        .filter(|(t, r, _)| r.top() > foot && r.bottom() < 720.0 && !t.trim().is_empty())
-        .count();
-    assert!(
-        shelf > 0,
-        "first library shelf sits above the 720p fold under foot={foot}"
-    );
-}
-
-#[test]
-fn the_compact_row_reads_on_every_surface() {
+fn the_scrim_makes_the_words_readable_over_any_art() {
+    let mix = |canvas: Color32, art: u8, alpha: f32| {
+        let one = |c: u8| (f32::from(c) * alpha + f32::from(art) * (1.0 - alpha)).round() as u8;
+        Color32::from_rgb(one(canvas.r()), one(canvas.g()), one(canvas.b()))
+    };
+    let contrast = |a: Color32, b: Color32| {
+        let (a, b) = (cards::tile_luminance(a), cards::tile_luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    };
     for look in [Look::Night, Look::Day, Look::Oled, Look::HighContrast] {
         crate::theme::own_look(look);
-        let minimum = if look == Look::HighContrast { 7.0 } else { 4.5 };
-        for ink in [*ON_SURFACE, hero_stage::facts_ink()] {
-            assert!(contrast(ink, *SURFACE) >= minimum, "{look:?} {ink:?}");
+        let worst = if look == Look::Day { 0 } else { 255 };
+        let ground = mix(*NIGHT, worst, stage::words_scrim());
+        let least = if look == Look::HighContrast { 7.0 } else { 4.5 };
+        for ink in [*ON_SURFACE, *ON_SURFACE_VARIANT] {
+            let ratio = contrast(ink, ground);
+            assert!(ratio >= least, "{look:?}: {ink:?} is {ratio:.2}:1");
         }
     }
-    crate::theme::own_look(Look::Day);
-    assert_eq!(
-        hero_stage::facts_ink(),
-        *ON_SURFACE,
-        "by day the facts take the full label colour"
-    );
-    crate::theme::own_look(Look::Night);
-    assert_eq!(hero_stage::facts_ink(), *ON_SURFACE_VARIANT);
     crate::theme::own_palette();
 }
 
-/// Home's hero in each look and window, with art, without it, and with no games at all.
+/// Home in each look and window, with wide art, with a cover, without art, and with no games at all.
 #[test]
 #[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
 fn hero_stage_screenshots() {
-    const WINDOWS: [(&str, [f32; 2]); 4] = [
-        ("1280x800", [1280.0, 800.0]),
-        ("1920x1080", [1920.0, 1080.0]),
-        ("2560x1080", [2560.0, 1080.0]),
-        ("960x600", [960.0, 600.0]),
+    const WINDOWS: [(&str, [f32; 2], f32, bool); 8] = [
+        ("1280x800", [1280.0, 800.0], 1.5, false),
+        ("1920x1080", [1920.0, 1080.0], 1.0, false),
+        ("2560x1080", [2560.0, 1080.0], 1.0, false),
+        ("720x600", [720.0, 600.0], 1.5, false),
+        ("tv", [960.0, 540.0], 2.0, true),
+        ("handheld", [960.0, 540.0], 2.0, false),
+        ("tablet", [834.0, 1194.0], 1.0, false),
+        ("phone", [393.0, 852.0], 2.0, false),
     ];
     const LOOKS: [(&str, Theme, bool); 4] = [
         ("night", Theme::Dark, false),
@@ -839,24 +613,24 @@ fn hero_stage_screenshots() {
     std::fs::create_dir_all(&dir).expect("the folder for the screenshots");
     let only = std::env::var("NIGHTJAR_SHOTS_ONLY").unwrap_or_default();
     for (look_name, theme, high) in LOOKS {
-        for (window_name, size) in WINDOWS {
-            let want = |state: &str| {
+        for (window_name, size, ppp, tv) in WINDOWS {
+            for state in ["art", "cover", "no-art", "no-games"] {
                 let name = format!("hero-{state}-{look_name}-{window_name}");
-                only.is_empty() || only.split(',').any(|p| name.contains(p))
-            };
-            if !["art", "cover", "no-art", "no-games"].into_iter().any(want) {
-                continue;
-            }
-            let size = Vec2::from(size);
-            let mut empty = home_with_stores(&[]);
-            empty.size = size;
-            for (state, mut f) in [
-                ("art", demo_frames(size)),
-                ("no-art", demo_without_art(size)),
-                ("no-games", empty),
-            ] {
-                if !want(state) {
+                if !(only.is_empty() || only.split(',').any(|p| name.contains(p))) {
                     continue;
+                }
+                let size = Vec2::from(size);
+                let mut f = match state {
+                    "art" => demo_frames(size),
+                    "cover" => demo_with_a_cover(size),
+                    "no-art" => demo_without_art(size),
+                    _ => home_with_stores(&[]),
+                };
+                f.size = size;
+                f.native_ppp = ppp;
+                f.l.tv = tv;
+                if tv {
+                    f.l.input_source = crate::input_source::InputSource::Remote;
                 }
                 f.l.settings.theme = theme;
                 f.l.settings.high_contrast = high;
@@ -864,7 +638,7 @@ fn hero_stage_screenshots() {
                 for _ in 0..6 {
                     f.settle();
                 }
-                f.shoot(&dir, &format!("hero-{state}-{look_name}-{window_name}"));
+                f.shoot(&dir, &name);
             }
         }
     }

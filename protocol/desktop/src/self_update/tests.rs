@@ -420,14 +420,14 @@ fn shell(script: &str) -> (PathBuf, Vec<String>) {
     (program.into(), vec![flag.to_owned(), script.to_owned()])
 }
 
-/// A program that keeps running for about a second, then leaves the file `marker` behind as it
+/// A program that keeps running for about three seconds, then leaves the file `marker` behind as it
 /// ends. The name has no path and no spaces: it lands in the test process's own working
 /// directory, which keeps the shell line free of any quoting.
 fn slow_shell(marker: &str) -> (PathBuf, Vec<String>) {
     let script = if cfg!(windows) {
-        format!("ping -n 2 127.0.0.1 >nul & echo done>{marker}")
+        format!("ping -n 4 127.0.0.1 >nul & echo done>{marker}")
     } else {
-        format!("sleep 1; touch {marker}")
+        format!("sleep 3; touch {marker}")
     };
     shell(&script)
 }
@@ -472,12 +472,12 @@ fn a_program_that_keeps_running_is_left_running() {
     let marker = Path::new("nj-self-update-left-running.finished");
     let _ = std::fs::remove_file(marker);
     let (program, arguments) = slow_shell("nj-self-update-left-running.finished");
-    let started = Instant::now();
     assert_eq!(
         start_watched(&program, &arguments, Duration::from_millis(200), || false),
         Ok(())
     );
-    assert!(started.elapsed() < Duration::from_secs(2));
+    // Not by the clock: on a busy PC the start alone can take longer than the watch.
+    assert!(!marker.exists(), "left while it still runs");
     wait_for_marker(marker);
     let _ = std::fs::remove_file(marker);
 }
@@ -496,15 +496,11 @@ fn a_setup_is_watched_until_it_holds_its_mutex() {
     let marker = Path::new("nj-self-update-setup-settled.finished");
     let _ = std::fs::remove_file(marker);
     let (program, arguments) = slow_shell("nj-self-update-setup-settled.finished");
-    let started = Instant::now();
     assert_eq!(
         start_watched(&program, &arguments, SETUP_STARTING, || true),
         Ok(())
     );
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "it holds the mutex: it runs"
-    );
+    assert!(!marker.exists(), "it holds the mutex: it is left running");
     wait_for_marker(marker);
     let _ = std::fs::remove_file(marker);
 }

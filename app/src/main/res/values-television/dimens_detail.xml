@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- The TV game page's compact 2:3 poster is 176 x 264 dp so Play and stream profile sit cleanly above the fold. -->
-    <dimen name="detail_cover_width">176dp</dimen>
-    <dimen name="detail_cover_height">264dp</dimen>
-    <!-- The game page's rows line up with the text inside its stream settings panel. -->
-    <dimen name="detail_row_padding">20dp</dimen>
-</resources>

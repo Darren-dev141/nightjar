@@ -1022,7 +1022,7 @@ public class WorkSessionControllerTest {
         assertFalse(controller.state().sendClipboardFile("out.txt", 3, sha,
                 afterPicker.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
         assertFalse(afterPicker.exists());
-        assertTrue(controller.state().lastError().contains("Clipboard write"));
+        assertTrue(controller.state().lastError().contains("“Write clipboard”"));
         assertTrue(bridge.copiedClipboardFiles.isEmpty());
         assertTrue(bridge.clipboardFileBegins.isEmpty());
 
@@ -1042,7 +1042,7 @@ public class WorkSessionControllerTest {
         assertFalse(pending.exists());
         assertTrue(host.errors.size() > errorsBefore);
         assertEquals("clipboard upload", host.errors.get(host.errors.size() - 1)[0]);
-        assertTrue(controller.state().lastError().contains("Files write"));
+        assertTrue(controller.state().lastError().contains("“Write files”"));
         assertTrue(bridge.copiedClipboardFiles.isEmpty());
         assertTrue(bridge.clipboardFileBegins.isEmpty());
 

@@ -1,0 +1,175 @@
+//! The destinations where the bar has no room for them: across the bottom of a phone, and in iPhone Duo's rail.
+
+use super::*;
+
+impl Launcher {
+    /// A phone's destinations across the bottom, down to the window's edge: a home indicator stands on them.
+    pub(in crate::ui) fn bottom_bar(
+        &mut self,
+        page: &Ui,
+        blocked: bool,
+        commands: &mut Vec<Command>,
+    ) {
+        const PILL: Vec2 = vec2(58.0, 32.0);
+        const ICON: f32 = 23.0;
+        const SIDE: f32 = 8.0;
+        let ctx = page.ctx();
+        let screen = ctx.content_rect();
+        let bar = screen.with_min_y(screen.bottom() - frame::foot(ctx));
+        let safe = safe_area::safe_area(ctx);
+        let places = self.places();
+        let place = self.place();
+        egui::Area::new(Id::unique("bottom-bar"))
+            .accessibility_parent(page.unique_id())
+            .order(egui::Order::Middle)
+            .fixed_pos(bar.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                ui.set_min_size(bar.size());
+                ui.painter().rect_filled(bar, 0.0, frame::canvas(ctx));
+                let line = Stroke::new(1.0, shade::TINT_SEPARATOR.get());
+                ui.painter().hline(bar.x_range(), bar.top() + 0.5, line);
+                let row = Rect::from_min_max(
+                    pos2(bar.left() + safe.left + SIDE, bar.top()),
+                    pos2(
+                        bar.right() - safe.right - SIDE,
+                        bar.top() + t::SIZE_TAB_BAR_HEIGHT,
+                    ),
+                );
+                let width = row.width() / places.len().max(1) as f32;
+                let cell = |n: usize| {
+                    Rect::from_min_size(
+                        pos2(row.left() + width * n as f32, row.top()),
+                        vec2(width, row.height()),
+                    )
+                };
+                let height = PILL.y + 3.0 + t::TYPE_TAB_LINE;
+                let pill = |cell: Rect| {
+                    let top = cell.center().y - height / 2.0;
+                    Rect::from_min_size(pos2(cell.center().x - PILL.x / 2.0, top), PILL)
+                };
+                if let Some(n) = places.iter().position(|p| Some(*p) == place) {
+                    let key = Id::unique(("bottom-mark", places.len()));
+                    paint_mark(ui, key, pill(cell(n)), t::RADIUS_CONTROL);
+                }
+                for (n, place_here) in places.iter().enumerate() {
+                    let on = place == Some(*place_here);
+                    let cell = cell(n);
+                    let pill = pill(cell);
+                    let ink = if on { *ON_SURFACE } else { *ON_SURFACE_VARIANT };
+                    let word = tab_word(ui, tr(place_here.name()), width - 4.0, on, ink);
+                    let response =
+                        self.destination(ui, *place_here, cell, pill, on, blocked, |ui, _| {
+                            let icon = Rect::from_center_size(pill.center(), Vec2::splat(ICON));
+                            icons::paint(ui.painter(), place_here.icon(), icon, ink);
+                            let at = pos2(
+                                cell.center().x - word.size().x / 2.0,
+                                pill.bottom() + 3.0 + (t::TYPE_TAB_LINE - word.size().y) / 2.0,
+                            );
+                            ui.painter().galley(at, word.clone(), ink);
+                        });
+                    // Around what it shows, so the ring stays clear of the window's edge.
+                    let shown = Rect::from_center_size(
+                        pill.center_top() + vec2(0.0, height / 2.0),
+                        vec2(word.size().x.max(PILL.x), height),
+                    );
+                    focus_ring(ui, shown, &response, radius::CONTROL);
+                    if response.clicked() {
+                        self.go_place(ui, *place_here, commands);
+                    }
+                }
+            });
+    }
+
+    /// iPhone Duo's destinations, in a rail at the side (`safe_area::nav_rail_rect`).
+    pub(in crate::ui) fn side_rail(
+        &mut self,
+        page: &Ui,
+        duo: safe_area::Duo,
+        blocked: bool,
+        commands: &mut Vec<Command>,
+    ) {
+        const ICON: f32 = 23.0;
+        const PAD: f32 = 4.0;
+        let ctx = page.ctx();
+        let places = self.places();
+        let place = self.place();
+        let screen = ctx.content_rect();
+        let rail = safe_area::nav_rail_rect(screen, safe_area::safe_area(ctx), duo, places.len());
+        egui::Area::new(Id::unique("duo-side-rail"))
+            .accessibility_parent(page.unique_id())
+            .order(egui::Order::Middle)
+            .fixed_pos(rail.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                ui.set_min_size(rail.size());
+                let mut out = Vec::new();
+                glass::group(&mut out, ctx, rail, t::RADIUS_GROUP, group_fill());
+                ui.painter().extend(out);
+                let inner = rail.shrink(PAD);
+                let height = inner.height() / places.len().max(1) as f32;
+                let tab = |n: usize| {
+                    Rect::from_min_size(
+                        pos2(inner.left(), inner.top() + height * n as f32),
+                        vec2(inner.width(), height),
+                    )
+                };
+                if let Some(n) = places.iter().position(|p| Some(*p) == place) {
+                    let key = Id::unique(("rail-mark", places.len()));
+                    paint_mark(ui, key, tab(n), t::RADIUS_CONTROL);
+                }
+                for (n, place_here) in places.iter().enumerate() {
+                    let on = place == Some(*place_here);
+                    let tab = tab(n);
+                    let ink = if on { *ON_SURFACE } else { *ON_SURFACE_VARIANT };
+                    let word = tab_word(ui, tr(place_here.name()), tab.width() - 4.0, on, ink);
+                    let touch = safe_area::rail_touch_rect(screen, rail, tab);
+                    let response =
+                        self.destination(ui, *place_here, touch, tab, on, blocked, |ui, _| {
+                            let icon = Rect::from_center_size(
+                                tab.center() - vec2(0.0, 9.0),
+                                Vec2::splat(ICON),
+                            );
+                            icons::paint(ui.painter(), place_here.icon(), icon, ink);
+                            let at = pos2(
+                                tab.center().x - word.size().x / 2.0,
+                                tab.bottom() - 14.0 - word.size().y / 2.0,
+                            );
+                            ui.painter().galley(at, word, ink);
+                        });
+                    if response.has_focus() {
+                        focus_ring_inside(ui.painter(), tab, radius::CONTROL);
+                    }
+                    if response.clicked() {
+                        self.go_place(ui, *place_here, commands);
+                    }
+                }
+            });
+    }
+}
+
+/// A destination's word under its icon. A long one in another language gets smaller, not cut.
+fn tab_word(
+    ui: &Ui,
+    word: &str,
+    room: f32,
+    on: bool,
+    ink: Color32,
+) -> std::sync::Arc<egui::Galley> {
+    let font = |size: f32| {
+        if on && high_contrast() {
+            bold(size)
+        } else {
+            semibold(size)
+        }
+    };
+    let size = t::TYPE_TAB_SIZE;
+    let wide = measure(ui, word, font(size));
+    let size = if wide > room {
+        (size * room / wide).max(8.0)
+    } else {
+        size
+    };
+    ui.painter()
+        .layout_no_wrap(word.to_owned(), font(size), ink)
+}

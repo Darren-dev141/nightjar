@@ -103,6 +103,7 @@ public class SettingsKeysTest {
             com.limelight.ui.AppTheme.THEME,
             com.limelight.ui.AppTheme.HIGH_CONTRAST,
             com.limelight.ui.AppTheme.HOME_ARTWORK,
+            com.limelight.tips.TipBook.SETTING,
             com.limelight.binding.input.GyroDiagnosticOverlay.PREF_SHOW_DIAGNOSTICS,
             com.limelight.ui.AppTheme.UI_SCALE,
             com.limelight.ui.AppTheme.CONTROL_CENTER_SCALE,

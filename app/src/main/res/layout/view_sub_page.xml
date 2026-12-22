@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A page's head, with its name and the way back, over one content area. -->
+<com.limelight.ui.ContentFrame xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:clipChildren="false" android:clipToPadding="false">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:clipChildren="false">
+        <include android:id="@+id/page_toolbar" layout="@layout/view_page_head" />
+        <FrameLayout android:id="@+id/page_content" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+    </LinearLayout>
+</com.limelight.ui.ContentFrame>

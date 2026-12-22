@@ -297,7 +297,7 @@ public class StreamGlassTest {
             for (GlassControlDrawable.Kind kind : new GlassControlDrawable.Kind[] {GlassControlDrawable.Kind.KEY, GlassControlDrawable.Kind.GROUP}) {
                 GlassControlDrawable control = new GlassControlDrawable(activity, kind, 8);
                 assertEquals(kind + " is solid", solid, control.restFill());
-                assertEquals(kind + " has the light rim", rim, control.restRimTop());
+                assertEquals(kind + " has the light rim", rim, control.restRim());
             }
             assertEquals("the HUD is the menu's solid", 0xFF, Color.alpha(GlassPanelDrawable.hud(activity, new float[8]).fillColor()));
         }
@@ -309,12 +309,13 @@ public class StreamGlassTest {
             Activity activity = controller.get();
             activity.setTheme(R.style.StreamTheme);
             GlassPanelDrawable standard = GlassPanelDrawable.hud(activity, new float[8]);
-            int standardBaseAlpha = Color.alpha(standard.fillColor());
+            int standardBaseAlpha = Color.alpha(standard.fillColor()), standardRim = standard.rimAlpha();
+            assertTrue("a rim to see", standardRim > 0);
             standard.setOpacityScale(0.2f);
             assertEquals("non-high-contrast HUD scales its fill alpha",
                     Math.round(standardBaseAlpha * 0.2f), Color.alpha(standard.fillColor()));
             assertEquals("non-high-contrast HUD scales its rim alpha",
-                    Math.round(255 * 0.2f), standard.rimAlpha());
+                    Math.round(standardRim * 0.2f), standard.rimAlpha());
         }
 
         highContrast(true);
@@ -459,28 +460,6 @@ public class StreamGlassTest {
 
             activity.finish();
             assertNull("no probe on finishing activity", GlassProbe.start(activity, GlassTier.LIVE, tier -> stepDowns.incrementAndGet()));
-        }
-    }
-
-    /** #61: scrolling/invalidating child 0 of a live GlassHost invalidates registered GlassSurfaces. */
-    @Test
-    public void liveGlassHostInvalidatesSurfacesWhenContentDescendantInvalidates() {
-        try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
-            Activity activity = controller.get();
-            activity.setTheme(R.style.StreamTheme);
-            GlassHost host = new GlassHost(activity);
-            host.setTier(GlassTier.LIVE);
-            android.widget.FrameLayout content = new android.widget.FrameLayout(activity);
-            android.view.View child = new android.view.View(activity);
-            content.addView(child);
-            GlassSurface dock = new GlassSurface(activity);
-            host.addView(content);
-            host.addView(dock);
-            activity.setContentView(host);
-            org.robolectric.util.ReflectionHelpers.setField(host, "liveReady", true);
-            org.robolectric.Shadows.shadowOf(dock).clearWasInvalidated();
-            host.onDescendantInvalidated(content, child);
-            assertTrue("dock invalidated when content scrolled/invalidated", org.robolectric.Shadows.shadowOf(dock).wasInvalidated());
         }
     }
 

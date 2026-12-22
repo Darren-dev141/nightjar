@@ -6,6 +6,7 @@ import android.view.WindowManager;
 
 import com.limelight.binding.video.DisplayFrameRatePolicy;
 import com.limelight.computers.HostCapabilityCache;
+import com.limelight.grid.assets.ArtMemory;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.NvApp;
@@ -133,10 +134,26 @@ public final class DemoFixtures {
         }
         // Every game of the native library has its own cover, which carries its title. A JPEG under the
         // cache's .png name: the box art loader reads whatever format the file holds.
+        if (noArt) ArtMemory.trim(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND);
         for (int i = 0; i < DemoConsole.LIBRARY.length; i++) {
             NvApp app = new NvApp(DemoConsole.LIBRARY[i][0], i + 1, true);
-            if (noArt) continue;
+            if (noArt) {
+                // An earlier start of the demo may have left it.
+                CacheHelper.deleteCacheFile(context.getCacheDir(), "boxart", PC_UUID, app.getAssetCacheKey() + ".png");
+                continue;
+            }
             try (InputStream input = context.getAssets().open("demo/art/" + (i + 1) + ".jpg");
+                 OutputStream output = CacheHelper.openCacheFileForOutput(context.getCacheDir(),
+                         "boxart", PC_UUID, app.getAssetCacheKey() + ".png")) {
+                byte[] buffer = new byte[8192];
+                for (int count; (count = input.read(buffer)) != -1;) output.write(buffer, 0, count);
+            }
+        }
+        // A big library repeats the covers, each game with a file of its own; written once, a start reads what is there.
+        for (int i = 0; i < DemoConsole.more && !noArt; i++) {
+            NvApp app = new NvApp(DemoConsole.moreTitle(i), DemoConsole.MORE_ID + i, true);
+            if (CacheHelper.cacheFileExists(context.getCacheDir(), "boxart", PC_UUID, app.getAssetCacheKey() + ".png")) continue;
+            try (InputStream input = context.getAssets().open("demo/art/" + (i % DemoConsole.LIBRARY.length + 1) + ".jpg");
                  OutputStream output = CacheHelper.openCacheFileForOutput(context.getCacheDir(),
                          "boxart", PC_UUID, app.getAssetCacheKey() + ".png")) {
                 byte[] buffer = new byte[8192];

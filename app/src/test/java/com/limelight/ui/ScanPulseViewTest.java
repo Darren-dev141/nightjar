@@ -10,6 +10,9 @@ import android.graphics.Canvas;
 import android.preference.PreferenceManager;
 import android.view.View;
 
+import com.google.android.material.color.MaterialColors;
+import com.limelight.R;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -19,96 +22,112 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowLooper;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * First run's scan pulse: three rings a third of a loop apart, each out of nothing and gone at the rim; still rings when it
- * does not run, one plain ring in high contrast, and no motion unless it is asked for, shown and allowed.
+ * First run's scan: still rings around the bird, each fainter than the one inside it, and a ruby one that runs outwards only
+ * while the search runs, the view is shown and motion is allowed; a green dot for each PC found; one plain ring in high contrast.
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = 34, application = Application.class, qualifiers = "w412dp-h915dp-port-night-mdpi")
 public class ScanPulseViewTest {
-    private static final int SIZE = 240;
+    private static final int SIZE = 400;
+    private static final int STEP = 18;
 
     private static Bitmap drawn(ScanPulseView pulse) {
         pulse.measure(View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY));
         pulse.layout(0, 0, SIZE, SIZE);
+        pulse.place(SIZE / 2f, SIZE / 2f, STEP);
         Bitmap out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
         pulse.draw(new Canvas(out));
         return out;
     }
 
-    /** How many separate rings a line from outside the mark to the right edge crosses, and their strongest alpha. */
-    private static int[] crossed(Bitmap picture) {
-        int rings = 0;
+    /** The strongest alpha of each ring that a line straight down from the bird crosses. */
+    private static List<Integer> crossed(Bitmap picture) {
+        List<Integer> rings = new ArrayList<>();
         int most = 0;
-        boolean inside = false;
-        for (int x = SIZE * 3 / 4; x < SIZE; x++) {
-            int alpha = picture.getPixel(x, SIZE / 2) >>> 24;
-            most = Math.max(most, alpha);
-            if (alpha > 8 && !inside) rings++;
-            inside = alpha > 8;
+        for (int y = SIZE / 2 + STEP - 3; y < SIZE; y++) {
+            int alpha = picture.getPixel(SIZE / 2, y) >>> 24;
+            if (alpha > 2) {
+                most = Math.max(most, alpha);
+            } else if (most > 0) {
+                rings.add(most);
+                most = 0;
+            }
         }
-        return new int[] {rings, most};
+        return rings;
+    }
+
+    private static int green(ScanPulseView pulse, Bitmap picture) {
+        int color = MaterialColors.getColor(pulse, R.attr.glassOk);
+        int count = 0;
+        for (int x = 0; x < SIZE; x++) {
+            for (int y = 0; y < SIZE; y++) if (picture.getPixel(x, y) == color) count++;
+        }
+        return count;
     }
 
     @Test
-    public void theRingsLeaveAThirdOfALoopApart() {
-        assertEquals(0f, ScanPulseView.phase(0f, 0), 0f);
-        assertEquals(1f / 3f, ScanPulseView.phase(0f, 1), 1e-6f);
-        assertEquals(2f / 3f, ScanPulseView.phase(0f, 2), 1e-6f);
-        assertEquals("the loop wraps", .1f, ScanPulseView.phase(.767f, 1), 1e-3f);
-        assertEquals("slow: one ring's way takes 2.4 s", 2400, ScanPulseView.LOOP_MS);
-        for (float time = 0f; time < 1f; time += .01f) {
-            float first = ScanPulseView.phase(time, 0);
-            float second = ScanPulseView.phase(time, 1);
-            float apart = Math.abs(first - second);
-            assertEquals(1f / 3f, Math.min(apart, 1f - apart), 1e-4f);
-        }
-    }
-
-    @Test
-    public void aRingGrowsFromThePointToTheRimAndNeverPastIt() {
-        assertEquals(0f, ScanPulseView.radius(0f, 100f), 0f);
-        assertEquals(100f, ScanPulseView.radius(1f, 100f), 0f);
-        float before = 0f;
+    public void theRubyRingLeavesTheBirdsOwnRingAndEndsAtTheLast() {
+        assertEquals(40f, ScanPulseView.sweep(0f, 40f), 0f);
+        assertEquals(400f, ScanPulseView.sweep(1f, 40f), 1e-3f);
         for (int i = 1; i <= 100; i++) {
-            float at = ScanPulseView.radius(i / 100f, 100f);
-            assertTrue("only outward", at > before);
-            assertTrue(at <= 100f);
-            before = at;
+            assertTrue("only outward", ScanPulseView.sweep(i / 100f, 40f) > ScanPulseView.sweep((i - 1) / 100f, 40f));
         }
-        assertTrue("faster out of the point than toward the rim",
-                ScanPulseView.radius(.2f, 100f) - ScanPulseView.radius(.1f, 100f) > ScanPulseView.radius(.9f, 100f) - ScanPulseView.radius(.8f, 100f));
-        assertEquals("the stroke stays inside the view", 118f, ScanPulseView.rim(240, 300, 2f), 0f);
-        assertEquals(0f, ScanPulseView.rim(0, 0, 2f), 0f);
+        assertEquals("slow: its way takes 4.2 s", 4200, ScanPulseView.LOOP_MS);
     }
 
     @Test
-    public void aRingComesOutOfNothingAndIsGoneAtTheRim() {
-        assertEquals(0f, ScanPulseView.strength(0f), 0f);
+    public void ringsGetFainterTowardsTheEdge() {
+        assertEquals(1f, ScanPulseView.strength(0f), 0f);
         assertEquals(0f, ScanPulseView.strength(1f), 0f);
-        float most = 0f;
-        float before = 0f;
-        for (int i = 1; i < 100; i++) {
-            float at = ScanPulseView.strength(i / 100f);
-            assertTrue("no jump: a ring neither pops in nor out", Math.abs(at - before) < .03f);
-            most = Math.max(most, at);
-            before = at;
+        for (int i = 1; i <= 100; i++) {
+            assertTrue(ScanPulseView.strength(i / 100f) < ScanPulseView.strength((i - 1) / 100f));
         }
-        assertEquals(ScanPulseView.PEAK, most, .005f);
-        assertTrue("the last step to nothing is small too", before < .03f);
     }
 
     @Test
-    public void atRestThreeRingsStandStill() {
+    public void atRestTheRingsStandAroundTheBird() {
         try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup()) {
             ScanPulseView pulse = new ScanPulseView(controller.get());
-            Bitmap image = drawn(pulse);
-            assertEquals("the centre of the mark is solid", 255, image.getPixel(SIZE / 2, SIZE / 2) >>> 24);
-            int[] crossed = crossed(image);
-            assertEquals(3, crossed[0]);
-            assertTrue("thin and faint: " + crossed[1], crossed[1] > 30 && crossed[1] <= Math.round(255 * ScanPulseView.PEAK) + 2);
+            Bitmap picture = drawn(pulse);
+            assertEquals("the bird is solid", 255, picture.getPixel(SIZE / 2, SIZE / 2) >>> 24);
+            List<Integer> rings = crossed(picture);
+            assertTrue("the last may be too faint to count: " + rings, rings.size() >= ScanPulseView.RINGS - 1);
+            assertTrue("fainter outwards: " + rings, rings.get(0) > rings.get(rings.size() - 1));
             assertFalse(pulse.isPulsing());
+        }
+    }
+
+    @Test
+    public void aPageWithoutRoomForItStaysEmpty() {
+        try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup()) {
+            ScanPulseView pulse = new ScanPulseView(controller.get());
+            drawn(pulse);
+            pulse.place(SIZE / 2f, SIZE / 2f, 0f);
+            Bitmap out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
+            pulse.draw(new Canvas(out));
+            assertEquals(0, out.getPixel(SIZE / 2, SIZE / 2));
+        }
+    }
+
+    @Test
+    public void eachFoundPcIsAGreenDot() {
+        try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup()) {
+            ScanPulseView pulse = new ScanPulseView(controller.get());
+            assertEquals(0, green(pulse, drawn(pulse)));
+            int before = 0;
+            for (int found = 1; found <= 3; found++) {
+                pulse.setFound(found);
+                int now = green(pulse, drawn(pulse));
+                assertTrue("one more dot with PC " + found, now > before + 50);
+                before = now;
+            }
+            pulse.setFound(12);
+            assertEquals("a long list adds no more", before, green(pulse, drawn(pulse)));
         }
     }
 
@@ -122,9 +141,9 @@ public class ScanPulseViewTest {
             pulse.setScanning(true);
             ShadowLooper.idleMainLooper();
             assertFalse("and it does not move", pulse.isPulsing());
-            int[] crossed = crossed(drawn(pulse));
-            assertEquals(1, crossed[0]);
-            assertTrue(crossed[1] > 200);
+            List<Integer> rings = crossed(drawn(pulse));
+            assertEquals(1, rings.size());
+            assertTrue(rings.get(0) > 200);
         }
     }
 
@@ -156,16 +175,9 @@ public class ScanPulseViewTest {
             pulse.setScanning(true);
             ShadowLooper.idleMainLooper();
             assertFalse(pulse.isPulsing());
-            assertEquals("the three rings are there, at rest", 3, crossed(drawn(pulse))[0]);
+            int still = crossed(drawn(pulse)).size();
+            pulse.setScanning(false);
+            assertEquals("the ruby ring stands among the others while the search runs", crossed(drawn(pulse)).size() + 1, still);
         }
-    }
-
-    @Test
-    public void thePulseTakesTheRoomItIsGivenUpToItsSizeOrNone() {
-        assertEquals("room to spare", 464, ScanPulseView.side(760, 900, 464, 192));
-        assertEquals("the height decides", 300, ScanPulseView.side(760, 300, 464, 192));
-        assertEquals("the width decides", 250, ScanPulseView.side(250, 900, 464, 192));
-        assertEquals("too small to read as a search", 0, ScanPulseView.side(760, 191, 464, 192));
-        assertEquals(0, ScanPulseView.side(760, -40, 464, 192));
     }
 }

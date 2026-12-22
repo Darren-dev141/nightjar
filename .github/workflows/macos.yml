@@ -32,9 +32,9 @@ on:
   workflow_dispatch:
     inputs:
       include_intel:
-        description: Also run native Intel (macos-15-intel) runner
+        description: Also start and test the app on an Intel Mac (macos-15-intel)
         type: boolean
-        default: false
+        default: true
 
 concurrency:
   group: macos-${{ github.ref }}
@@ -51,8 +51,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Universal packaging covers Intel on every run. Native Intel tests are optional.
-        runner: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.include_intel) && '["macos-26","macos-15-intel"]' || '["macos-26"]') }}
+        # Every run builds the Intel app, but an Apple silicon Mac can't start it. A run by hand does that
+        # on an Intel Mac.
+        runner: ${{ fromJSON(inputs.include_intel && '["macos-26","macos-15-intel"]' || '["macos-26"]') }}
     env:
       MEDIA_ARCH: ${{ matrix.runner == 'macos-26' && 'arm64' || 'x86_64' }}
       MACOSX_DEPLOYMENT_TARGET: '13.0'
@@ -112,7 +113,9 @@ jobs:
         run: |
           native_prefix=$(desktop-media/macos-deps.sh "$PWD/target/macos-native")
           export NIGHTJAR_FFMPEG_DIR="$native_prefix" PKG_CONFIG_PATH="$native_prefix/lib/pkgconfig" PKG_CONFIG_LIBDIR="$native_prefix/lib/pkgconfig"
-          cargo clippy --workspace --all-targets --features nightjar-desktop/demo-library --keep-going --locked -- -D warnings
+          cargo clippy --workspace --exclude rubylight-protocol-ffi --all-targets --features nightjar-desktop/demo-library --keep-going --locked -- -D warnings
+          # It has no std, so it cannot unwind.
+          CARGO_PROFILE_DEV_PANIC=abort cargo clippy -p rubylight-protocol-ffi --all-targets --locked -- -D warnings
           # OS-independent crates (nightjar-core, nightjar-policy, rubylight-protocol) are already
           # tested on Linux in android.yml; run desktop/Apple crate tests here.
           # The mouse-pace loopback test measures wall-clock gaps for an idle machine; the shared

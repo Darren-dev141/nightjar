@@ -437,9 +437,7 @@ pub enum Event {
         app: i32,
         version: String,
         image: Option<egui::ColorImage>,
-        ambient: Option<egui::ColorImage>,
-        /// Worker-computed `HERO_SIZE` thumbnail & blurred hero wash so the UI thread never clones
-        /// or blurs the cover on registration.
+        /// What a stage and an app's card draw beside it, made on the worker.
         prepared: Option<crate::ambient::PreparedCover>,
         /// The pixels per point `image` was made smaller for, None when it is at its own size.
         sized: Option<f32>,
@@ -472,6 +470,8 @@ pub enum Event {
         app: i32,
         version: String,
         image: Option<egui::ColorImage>,
+        /// What a stage draws beside it, made on the worker.
+        prepared: Option<crate::ambient::PreparedCover>,
     },
     /// Wide hero key art was not on disk while the PC was away; clear loading without a retry penalty.
     HeroArtAway {
@@ -1337,13 +1337,12 @@ impl Hosts {
         }
     }
 
-    /// A new renderer (Linux's switch to the GPU renderer): the covers and ambients went with the
-    /// old one and load again from the art cache as they are asked for ([`Self::request_art`]).
+    /// A new renderer (Linux's switch to the GPU renderer): the covers went with the old
+    /// one and load again from the art cache as they are asked for ([`Self::request_art`]).
     pub fn renderer_changed(&mut self) {
         for host in &mut self.list {
             Arc::make_mut(&mut host.art).retain(|_, art| !matches!(art, Art::Ready(_)));
             Arc::make_mut(&mut host.hero_art).retain(|_, art| !matches!(art, Art::Ready(_)));
-            Arc::make_mut(&mut host.ambient).clear();
             Arc::make_mut(&mut host.art_sized).clear();
         }
         self.art_used.clear();
@@ -1361,10 +1360,6 @@ impl Hosts {
                 image: Some(egui::ColorImage::filled(
                     [30, 40],
                     egui::Color32::from_rgb(20, 200, 20),
-                )),
-                ambient: Some(egui::ColorImage::filled(
-                    [16, 16],
-                    egui::Color32::from_rgb(10, 40, 20),
                 )),
                 prepared: None,
                 sized: Some(1.0),

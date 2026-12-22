@@ -317,6 +317,27 @@ pub fn needs_fallback(lang: Lang) -> bool {
     fallback_ahead(lang).is_some()
 }
 
+/// How far under the middle of its row a face's letters stand, as a part of the font's size.
+fn line_of(data: &FontData) -> Option<f32> {
+    use skrifa::MetadataProvider;
+    let face = skrifa::FontRef::from_index(data.bytes(), data.index).ok()?;
+    let all = face.metrics(
+        skrifa::instance::Size::unscaled(),
+        skrifa::instance::LocationRef::default(),
+    );
+    Some(0.5 * (all.ascent + all.descent - all.leading) / f32::from(all.units_per_em))
+}
+
+/// Puts a system face on Figtree's line. egui centres a second face's row on the first one's, so
+/// a face that leaves more room under its rows (Yu Gothic, Hiragino) would stand up to a third of
+/// the font's size too high beside Figtree, and alone in a button.
+fn on_figtrees_line(mut data: FontData) -> FontData {
+    if let (Some(ours), Some(theirs)) = (line_of(&FontData::from_static(FIGTREE)), line_of(&data)) {
+        data.tweak.y_offset_factor = ours - theirs;
+    }
+    data
+}
+
 pub fn definitions(system: SystemFonts) -> FontDefinitions {
     definitions_with_extras(system, &[])
 }
@@ -354,7 +375,8 @@ pub fn definitions_with_extras(system: SystemFonts, extras: &[SystemFonts]) -> F
             ok
         })
     };
-    let (regular, semibold) = (usable(system.regular), usable(system.semibold));
+    let letters = |data| usable(data).map(on_figtrees_line);
+    let (regular, semibold) = (letters(system.regular), letters(system.semibold));
     let emoji = usable(system.emoji)
         .or_else(|| extras.iter().find_map(|extra| usable(extra.emoji.clone())))
         .map(|data| {
@@ -377,8 +399,8 @@ pub fn definitions_with_extras(system: SystemFonts, extras: &[SystemFonts]) -> F
     let mut extra_regular = Vec::new();
     let mut extra_semibold = Vec::new();
     for (idx, extra) in extras.iter().enumerate() {
-        let reg = usable(extra.regular.clone());
-        let semi = usable(extra.semibold.clone()).or_else(|| reg.clone());
+        let reg = letters(extra.regular.clone());
+        let semi = letters(extra.semibold.clone()).or_else(|| reg.clone());
         if let Some(data) = reg {
             let name = format!("system-extra-{idx}");
             fonts.font_data.insert(name.clone(), Arc::new(data));

@@ -1,4 +1,4 @@
-/** Per-PC Games and Work navigation shared by Home and the PC library. */
+/** Per-PC Games and Work, the bar's first two destinations, shared by Home and the PC library. */
 package com.limelight.console;
 
 import android.app.Activity;
@@ -6,7 +6,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ScrollView;
 
@@ -17,6 +16,7 @@ import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.jni.NightjarJni;
 import com.limelight.ui.Motion;
+import com.limelight.ui.ShellBar;
 import com.limelight.ui.ShellFocus;
 import com.limelight.workstation.WorkFilePickerFragment;
 import com.limelight.workstation.WorkHostState;
@@ -66,16 +66,16 @@ public final class HomeDestinations {
         }
 
         @Override public void bindWorkState(WorkHostState state) {
-            if (screen != null) screen.workView.bindHostState(state);
+            if (screen != null) screen.workView().bindHostState(state);
         }
         @Override public WorkToolbar toolbar() {
-            return screen == null ? null : screen.workView.workToolbar();
+            return screen == null ? null : screen.workView().workToolbar();
         }
         @Override public WorkWindowSwitcher windowSwitcher() {
-            return screen == null ? null : screen.workView.windowSwitcher();
+            return screen == null ? null : screen.workView().windowSwitcher();
         }
         @Override public WorkSurfaceHost primarySurfaceHost() {
-            return screen == null ? null : screen.workView.primarySurfaceHost();
+            return screen == null ? null : screen.workView().primarySurfaceHost();
         }
         @Override public Context context() {
             return screen == null ? null : screen.activity;
@@ -87,10 +87,11 @@ public final class HomeDestinations {
     private final Supplier<ComputerDetails> current;
     private final Runnable changed;
     private final Actions actions;
-    private final HomeTabBar tabs;
+    private final View tabs;
     private final View games, work;
     private final FrameLayout area;
-    private final WorkDestinationView workView;
+    /** Work's page, built when it is first opened: most starts of the app never show it. */
+    private WorkDestinationView workPage;
     private final KnownCapabilities.Listener observer;
     private BindingFactory bindingFactory = WorkspaceBinding::new;
     private SessionFactory sessionFactory;
@@ -103,6 +104,8 @@ public final class HomeDestinations {
     private boolean available;
     private boolean showingWork;
     private boolean preferGames;
+    /** The bar's Work was pressed on another page: open it as soon as the PC offers it. */
+    private boolean preferWork;
     private WorkspaceBinding binding;
     private long panelHandle;
 
@@ -118,38 +121,16 @@ public final class HomeDestinations {
         kept = KeptWorkSession.of(activity);
         // Kept out of settings, sync, saved instance state and the host's data.
         choices = activity.getSharedPreferences("home_destinations", Context.MODE_PRIVATE);
-        tabs = activity.findViewById(R.id.home_destinations);
-        games = activity.findViewById(R.id.home_games);
-        work = activity.findViewById(R.id.home_work);
+        tabs = activity.findViewById(R.id.shell_bar_items);
+        games = activity.findViewById(R.id.shell_home);
+        work = activity.findViewById(R.id.shell_work);
+        work.setVisibility(View.GONE);
         area = activity.findViewById(R.id.home_work_area);
-        ScrollView status = activity.findViewById(R.id.home_work_status);
-        workView = new WorkDestinationView(activity, area, status, new WorkDestinationView.Callbacks() {
-            @Override public void onDetails() {
-                ComputerDetails pc = activeWorkPc();
-                if (pc != null && HomeDestinations.this.actions.canOpenDetails(pc)) {
-                    HomeDestinations.this.actions.openDetails(pc);
-                }
-            }
-            @Override public void onRefresh() {
-                ComputerDetails pc = activeWorkPc();
-                if (pc == null) return;
-                refresh();
-                if (showingWork && Objects.equals(uuid, pc.uuid)) {
-                    HomeDestinations.this.actions.recheck(pc);
-                    workView.announceRechecked();
-                }
-            }
-            @Override public void onGames() {
-                choose(false);
-            }
-            @Override public void onPcs() {
-                ComputerDetails pc = activeWorkPc();
-                if (pc != null && HomeDestinations.this.actions.canOpenPcs()) {
-                    HomeDestinations.this.actions.openPcs(pc);
-                }
-            }
+        games.setOnClickListener(v -> {
+            // Games is where Games leads already: a press goes back to the top of it.
+            if (showingWork) choose(false);
+            else toTop.run();
         });
-        games.setOnClickListener(v -> choose(false));
         work.setOnClickListener(v -> choose(true));
         observer = id -> activity.runOnUiThread(() -> {
             if (listening && id.equals(uuid)) refresh();
@@ -166,7 +147,43 @@ public final class HomeDestinations {
     }
 
     WorkDestinationView workView() {
-        return workView;
+        if (workPage == null) workPage = buildWorkPage();
+        return workPage;
+    }
+
+    private WorkDestinationView buildWorkPage() {
+        ScrollView status = activity.findViewById(R.id.home_work_status);
+        return new WorkDestinationView(activity, area, status, new WorkDestinationView.Callbacks() {
+            @Override public void onDetails() {
+                ComputerDetails pc = activeWorkPc();
+                if (pc != null && HomeDestinations.this.actions.canOpenDetails(pc)) {
+                    HomeDestinations.this.actions.openDetails(pc);
+                }
+            }
+            @Override public void onRefresh() {
+                ComputerDetails pc = activeWorkPc();
+                if (pc == null) return;
+                refresh();
+                if (showingWork && Objects.equals(uuid, pc.uuid)) {
+                    HomeDestinations.this.actions.recheck(pc);
+                    workView().announceRechecked();
+                }
+            }
+            @Override public void onGames() {
+                choose(false);
+            }
+            @Override public void onPcs() {
+                ComputerDetails pc = activeWorkPc();
+                if (pc != null && HomeDestinations.this.actions.canOpenPcs()) {
+                    HomeDestinations.this.actions.openPcs(pc);
+                }
+            }
+        });
+    }
+
+    /** Lets go of the page's session; a page never opened has none. */
+    private void unbindWork() {
+        if (workPage != null && workPage.hostState() != null) workPage.bindHostState(null);
     }
 
     WorkSessionController sessionController() {
@@ -174,7 +191,12 @@ public final class HomeDestinations {
     }
 
     public void resume(boolean explicitGames) {
+        resume(explicitGames, false);
+    }
+
+    public void resume(boolean explicitGames, boolean explicitWork) {
         preferGames = explicitGames;
+        preferWork = explicitWork && !explicitGames;
         listening = true;
         KnownCapabilities.observe(observer);
         kept.screenResumed();
@@ -204,12 +226,12 @@ public final class HomeDestinations {
         if (picker != null) picker.clearPendingOperation();
         clearPanel();
         releaseSessionController();
-        if (workView.hostState() != null) workView.bindHostState(null);
+        unbindWork();
     }
 
     /** Whether Android's question for a permission is in front, also one that the screen before this one asked. */
     private boolean askingForPermission() {
-        WorkSubViews subViews = workView.workSubViews();
+        WorkSubViews subViews = workPage == null ? null : workPage.workSubViews();
         return kept.isAnswerDue() || subViews != null && subViews.isAskingForPermission();
     }
 
@@ -221,7 +243,7 @@ public final class HomeDestinations {
         if (activity.isChangingConfigurations()) keepSession();
         clearPanel();
         releaseSessionController();
-        if (workView.hostState() != null) workView.bindHostState(null);
+        unbindWork();
     }
 
     static boolean offered(ComputerDetails pc) {
@@ -301,12 +323,14 @@ public final class HomeDestinations {
             // before a poll can make the new PC's actions available in the same slot.
             if (area.hasFocus() && !area.isInTouchMode()) work.requestFocus();
             clearPanel();
-            if (showingWork) workView.clear();
+            if (showingWork) workView().clear();
         }
         uuid = next;
         boolean eligible = offered(pc);
-        if (!workspacesOffered(pc)) {
-            clearPanel();
+        if (!workspacesOffered(pc)) retirePanel();
+        if (preferWork && eligible) {
+            preferWork = false;
+            choices.edit().putBoolean(uuid, true).apply();
         }
         boolean lastWork = eligible && !preferGames && choices.getBoolean(uuid, false);
         display(eligible, NightjarJni.openWorkHome(eligible, lastWork), pc);
@@ -316,6 +340,7 @@ public final class HomeDestinations {
     /** Search is a deliberate navigation to Games, including while capabilities are still arriving. */
     public void searchGames() {
         preferGames = true;
+        preferWork = false;
         if (available) choose(false);
     }
 
@@ -337,6 +362,7 @@ public final class HomeDestinations {
         }
         preferGames = false;
         if (!selectWork) kept.end();
+        preferWork = false;
         choices.edit().putBoolean(uuid, selectWork).apply();
         display(true, selectWork, pc);
         syncSession(pc, selectWork);
@@ -355,7 +381,7 @@ public final class HomeDestinations {
                 controller.setAgentControlAllowed(false);
             }
             releaseSessionController();
-            if (workView.hostState() != null) workView.bindHostState(null);
+            unbindWork();
             return;
         }
         if (controller != null && !Objects.equals(controllerUuid, pc.uuid)) {
@@ -372,7 +398,7 @@ public final class HomeDestinations {
                 }
             }
             if (controller == null) {
-                workView.bindHostState(null);
+                unbindWork();
                 return;
             }
             final String hostUuid = pc.uuid;
@@ -403,7 +429,7 @@ public final class HomeDestinations {
         sessionHost.screen = null;
         controller = null;
         controllerUuid = null;
-        workView.bindHostState(null);
+        if (workPage != null) workPage.bindHostState(null);
         return true;
     }
 
@@ -415,7 +441,7 @@ public final class HomeDestinations {
         controllerUuid = pc.uuid;
         sessionHost = session.host;
         sessionHost.screen = this;
-        workView.bindHostState(controller.state());
+        workView().bindHostState(controller.state());
         controller.onHostRecreated();
         if (sessionFactory != null) sessionFactory.moved(controller, pc);
         controller.onResume();
@@ -430,16 +456,26 @@ public final class HomeDestinations {
         released.release();
     }
 
+    /** A press on Games while Games is shown. */
+    private Runnable toTop = () -> { };
+
+    /** What a press on the current Games does: back to the top of the page. */
+    public void setToTop(Runnable toTop) {
+        this.toTop = toTop;
+    }
+
     private void display(boolean eligible, boolean selected, ComputerDetails pc) {
+        ShellPc.publishWork(uuid, eligible);
         if (eligible == available && showingWork == selected) {
             if (selected && pc != null) {
-                if (!workspacesOffered(pc)) clearPanel();
+                if (!workspacesOffered(pc)) retirePanel();
                 bindWorkView(pc);
             }
             return;
         }
         boolean switching = available && eligible && showingWork != selected;
-        boolean restoreFocus = tabs.hasFocus() || area.hasFocus();
+        // PCs and Settings share the row with these two and keep their focus.
+        boolean restoreFocus = games.isFocused() || work.isFocused() || area.hasFocus();
         boolean usingController = !tabs.isInTouchMode();
         available = eligible;
         showingWork = selected;
@@ -447,15 +483,13 @@ public final class HomeDestinations {
         if (eligible && !selected && restoreFocus && usingController) games.requestFocus();
         if (!selected) {
             clearPanel();
-            workView.clear();
+            if (workPage != null) workPage.clear();
         } else if (pc != null) {
             if (!workspacesOffered(pc)) clearPanel();
             bindWorkView(pc);
         }
-        tabs.setVisibility(eligible ? View.VISIBLE : View.GONE);
-        games.setSelected(!selected);
-        work.setSelected(selected);
-        tabs.select(selected, switching);
+        work.setVisibility(eligible ? View.VISIBLE : View.GONE);
+        ShellBar.select(activity, selected ? ShellBar.Destination.WORK : ShellBar.Destination.HOME);
         area.setVisibility(selected ? View.VISIBLE : View.GONE);
         changed.run();
         if (switching) {
@@ -467,16 +501,12 @@ public final class HomeDestinations {
         if (eligible && (selected || restoreFocus) && usingController) {
             (selected ? work : games).requestFocus();
         }
-        if (!eligible && restoreFocus) {
-            View host = activity.findViewById(R.id.home_pc);
-            if (host == null) host = activity.findViewById(R.id.library_options);
-            if (host != null && host.isShown()) host.requestFocus();
-        }
+        if (!eligible && restoreFocus && usingController) games.requestFocus();
     }
 
     private void bindWorkView(ComputerDetails pc) {
         String name = pc.displayName();
-        workView.bind(name == null ? "" : name,
+        workView().bind(name == null ? "" : name,
                 actions.canOpenDetails(pc), actions.canSwitchPc(), actions.canOpenPcs());
     }
 
@@ -490,7 +520,7 @@ public final class HomeDestinations {
             return;
         }
         if (handle != panelHandle) {
-            boolean hadFocus = workView.contentSlot().hasFocus();
+            boolean hadFocus = workView().contentSlot().hasFocus();
             clearPanel();
             if (handle > 0) {
                 panelHandle = handle;
@@ -498,7 +528,7 @@ public final class HomeDestinations {
                 binding.setProjectionListener(this::projectionChanged);
                 projectionChanged(binding, hadFocus);
             } else if (hadFocus && !tabs.isInTouchMode()) {
-                workView.refreshButton().requestFocus();
+                workView().refreshButton().requestFocus();
             }
         } else if (binding != null) {
             binding.refresh();
@@ -510,13 +540,20 @@ public final class HomeDestinations {
         ComputerDetails pc = activeWorkPc();
         if (source != binding || pc == null) return;
         if (!workspacesOffered(pc) || source.panel().getVisibility() != View.VISIBLE) clearPanel();
-        else workView.attachPanel(source.panel());
-        if (hadFocus && !tabs.isInTouchMode() && !workView.contentSlot().hasFocus()) {
-            View control = workView.firstContentControl();
-            if ((control == null || !control.requestFocus()) && !workView.detailsButton().requestFocus()) {
+        else workView().attachPanel(source.panel());
+        if (hadFocus && !tabs.isInTouchMode() && !workView().contentSlot().hasFocus()) {
+            View control = workView().firstContentControl();
+            if ((control == null || !control.requestFocus()) && !workView().detailsButton().requestFocus()) {
                 work.requestFocus();
             }
         }
+    }
+
+    /** Drops the panel of a PC that offers no workspaces now. The keys stay on the page they were on, not on what stands next to it. */
+    private void retirePanel() {
+        boolean hadFocus = workPage != null && workPage.contentSlot().hasFocus();
+        clearPanel();
+        if (hadFocus && !tabs.isInTouchMode()) workPage.refreshButton().requestFocus();
     }
 
     private void clearPanel() {
@@ -525,42 +562,33 @@ public final class HomeDestinations {
             binding = null;
             panelHandle = 0;
         }
-        workView.detachPanel();
+        if (workPage != null) workPage.detachPanel();
     }
 
     public boolean available() { return available; }
     public boolean showingWork() { return showingWork; }
     public View tabs() { return tabs; }
 
-    /** Keep the selection close to the PC, with enough space for two translated labels. */
+    /** Work fills the page between the frame's bars, inside these margins. */
     public void place(int left, int top, int right, int bottom) {
-        float density = tabs.getResources().getDisplayMetrics().density;
-        int max = Math.round(192 * density * Math.max(1f, activity.getResources().getConfiguration().fontScale));
-        int width = Math.round(activity.getResources().getConfiguration().screenWidthDp * density);
-        tabs.setPaddingRelative(left, 0, Math.max(right, width - left - max), 0);
-        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) tabs.getLayoutParams();
-        params.topMargin = params instanceof FrameLayout.LayoutParams ? top : 0;
-        tabs.setLayoutParams(params);
-        area.setPadding(left, top + params.height, right, bottom);
+        area.setPadding(left, top, right, bottom);
     }
 
     /** Forwards runtime permission results (such as Work microphone access) to the active Work sub-views. */
     public boolean onRequestPermissionsResult(int requestCode, String[] permissions,
                                               int[] grantResults) {
         if (requestCode == WorkSubViews.REQUEST_MICROPHONE_PERMISSION) kept.answered();
-        WorkSubViews subViews = workView.workSubViews();
+        WorkSubViews subViews = workPage == null ? null : workPage.workSubViews();
         return subViews != null
                 && subViews.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     public boolean downFromHeader(KeyEvent event, View header) {
-        if (!available || event.getAction() != KeyEvent.ACTION_DOWN || event.getKeyCode() != KeyEvent.KEYCODE_DPAD_DOWN) {
+        if (!showingWork || event.getAction() != KeyEvent.ACTION_DOWN || event.getKeyCode() != KeyEvent.KEYCODE_DPAD_DOWN) {
             return false;
         }
-        if (ShellFocus.downFromTopRow(event, header, showingWork ? work : games)) return true;
-        if (!showingWork) return false;
-        if (tabs.hasFocus()) return ShellFocus.downFromTopRow(event, tabs, workView.firstFocusable(), area);
-        return workView.detailsButton().hasFocus()
-                && ShellFocus.downFromTopRow(event, workView.detailsButton(), workView.firstContentControl());
+        return ShellFocus.downFromTopRow(event, header, workView().firstFocusable(), area)
+                || workView().detailsButton().hasFocus()
+                && ShellFocus.downFromTopRow(event, workView().detailsButton(), workView().firstContentControl());
     }
 }

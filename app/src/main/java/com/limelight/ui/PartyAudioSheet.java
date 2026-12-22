@@ -400,21 +400,9 @@ public final class PartyAudioSheet {
         return null;
     }
 
-    private LinearLayout addRowGroupInRoot() {
-        LinearLayout group = new LinearLayout(sheet.getContext());
-        group.setOrientation(LinearLayout.VERTICAL);
-        ActionSheet.styleRowGroup(group);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        int sp = sheet.spacing();
-        params.setMargins(sp, sp / 2, sp, sp / 2);
-        root.addView(group, params);
-        return group;
-    }
-
     private void buildOwnMixSection(ViewBindings target, boolean editable) {
         OwnMix mix = state.ownMix;
-        LinearLayout group = addRowGroupInRoot();
+        LinearLayout group = sheet.addRowGroup(root);
         target.ownGameVolume = addPercentSlider(group, context.getString(R.string.party_audio_game_volume),
                 mix.gameVolumePct, 100, editable, (pct, continuous) -> {
                     OwnMix next = new OwnMix(pct, state.ownMix.voiceVolumePct, state.ownMix.ducking, state.ownMix.muted);
@@ -501,7 +489,7 @@ public final class PartyAudioSheet {
             });
             target.focusables.put(slotMuteKey(slotId), muteSlot);
 
-            LinearLayout slotGroup = addRowGroupInRoot();
+            LinearLayout slotGroup = sheet.addRowGroup(root);
             boolean sliderEnabled = editable && !slot.mutedForMe;
             SliderBinding volBinding = addPercentSlider(slotGroup, context.getString(R.string.party_audio_voice_volume),
                     slot.volumePct, 200, sliderEnabled, (pct, continuous) -> {

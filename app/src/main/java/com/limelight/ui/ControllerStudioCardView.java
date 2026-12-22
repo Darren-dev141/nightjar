@@ -629,8 +629,7 @@ public final class ControllerStudioCardView extends FrameLayout {
         dashedPaint.setStyle(Paint.Style.STROKE);
         dashedPaint.setStrokeCap(Paint.Cap.ROUND);
         dashedPaint.setPathEffect(new android.graphics.DashPathEffect(new float[] {4f * dp, 3f * dp}, 0f));
-        textPaint.setTypeface(AppTheme.uiTypeface(context, true,
-                android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)));
+        textPaint.setTypeface(AppTheme.strongFace(context));
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
 
         rumbleButton = new MaterialButton(context, null, R.attr.nightjarButtonTonalStyle);
@@ -643,6 +642,9 @@ public final class ControllerStudioCardView extends FrameLayout {
         rumbleButton.setMinHeight(minTouch);
         rumbleButton.setMinimumHeight(minTouch);
         rumbleButton.setOnClickListener(v -> triggerRumblePreview());
+        // Its focus ring stands outside it.
+        setClipChildren(false);
+        setClipToPadding(false);
         addView(rumbleButton, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
         resolveThemeColors();
@@ -826,7 +828,8 @@ public final class ControllerStudioCardView extends FrameLayout {
                 faces, stickDeadzonePercent, triggerDeadzonePercent);
         if (stickOuterDeadzonePercent > 0) {
             summary += ", " + getResources().getString(R.string.title_seekbar_stick_outer_deadzone)
-                    + " " + stickOuterDeadzonePercent + "%";
+                    + " " + java.text.NumberFormat.getPercentInstance(
+                            getResources().getConfiguration().locale).format(stickOuterDeadzonePercent / 100.0);
         }
         setContentDescription(caption + ". " + summary);
     }
