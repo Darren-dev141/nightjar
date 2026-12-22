@@ -792,7 +792,7 @@ final class MediaCodecSession {
         // Clock sync for the timing CSV only. With Real VRR the PyroWave presenter shows frames
         // at the PC's frame times from a clock of its own (FramePacingPolicy.pyroWaveMode).
         r.hostFrameClock.start(0, false, hostAnnouncesClockSync());
-        if (FramePacingPolicy.usesPyroWaveDisplayClock(r.prefs.framePacing, r.prefs.vrr, r.outputVsyncAvailable)) {
+        if (r.usesPyroWaveDisplayClock()) {
             r.vsyncPacer.startChoreographerThread();
         }
     }

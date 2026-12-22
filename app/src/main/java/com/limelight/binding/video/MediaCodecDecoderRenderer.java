@@ -65,6 +65,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     // it is never reused — the reference is dropped in cleanup and the next configure creates a
     // fresh instance — and the flag says so until the next successful configure.
     volatile boolean decoderAbandoned;
+    /** PyroWave follows the PC's frame times above the refresh rate Android reports (FramePacingPolicy.pyroWaveMode). */
+    private volatile boolean pyroWaveOffRefresh;
     Thread rendererThread;
     boolean adaptivePlayback, refFrameInvalidationHevc, refFrameInvalidationHevc10, refFrameInvalidationAv110, refFrameInvalidationActive, coveringRefused, wantVulkan, vulkanHdr10Plus, vulkanHandedBack, restartRecreates, refreshSlotsEnabled, directHdr10Plus, directHdr10PlusProfileSupported, directHdr10PlusParamRefused, hdr10PlusProfileRefused;
     volatile boolean outputHasArrSupport, directHdr10PlusParamApplied, directHdr10PlusOutputConfirmed;
@@ -342,8 +344,12 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         synchronized (vsyncMonitor) {
             adaptive = adaptiveInUse();
         }
-        int pyroWavePacing = FramePacingPolicy.pyroWaveMode(prefs.framePacing, prefs.vrr, prefs.vrr, adaptive);
-        float topRefreshRate = pyroWavePacing == FramePacingPolicy.PYROWAVE_HOST_TIMES ? maxDisplayRefreshRate() : 0;
+        boolean unlocked = unlockedAboveRefresh(fps * 1000, width, height);
+        pyroWaveOffRefresh = FramePacingPolicy.pacesOffReportedRefresh(prefs.framePacing, prefs.vrr, unlocked);
+        int pyroWavePacing = FramePacingPolicy.pyroWaveMode(prefs.framePacing, prefs.vrr, prefs.vrr, adaptive, unlocked);
+        // Above the reported rate frames may come as close as the stream's.
+        float topRefreshRate = pyroWavePacing != FramePacingPolicy.PYROWAVE_HOST_TIMES ? 0 :
+                pyroWaveOffRefresh ? Math.max(maxDisplayRefreshRate(), fps) : maxDisplayRefreshRate();
         codecSelector.pyroWaveHdrFailure = 0;
         int choice = firstPyroWaveFormat(formats, candidate -> {
             if (stopping) return false;
@@ -722,11 +728,25 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.hostFrameTimes = hostFrameTimes;
     }
 
-    private float reportedDisplayMaxRefreshRate() {
+    private float reportedDisplayMaxRefreshRate() { return reportedDisplayMaxRefreshRate(initialWidth, initialHeight); }
+
+    private float reportedDisplayMaxRefreshRate(int width, int height) {
         Display display = outputDisplay;
         if (display == null) return 0f;
-        float maxHz = DisplayFrameRatePolicy.maxRefreshRate(display, initialWidth, initialHeight);
+        float maxHz = DisplayFrameRatePolicy.maxRefreshRate(display, width, height);
         return Math.max(maxHz, display.getRefreshRate());
+    }
+
+    /** Whether the player unlocked a frame rate above any this screen reports for the size (nightjar#231). */
+    boolean unlockedAboveRefresh(int fpsMilliHz, int width, int height) {
+        return DisplayFrameRatePolicy.unlockedExceedsDisplayRefresh(
+                prefs.unlockFps, fpsMilliHz, reportedDisplayMaxRefreshRate(width, height));
+    }
+
+    /** Whether PyroWave paces on this screen's vsync callbacks. */
+    boolean usesPyroWaveDisplayClock() {
+        return FramePacingPolicy.usesPyroWaveDisplayClock(
+                prefs.framePacing, prefs.vrr || pyroWaveOffRefresh, outputVsyncAvailable);
     }
 
     private static boolean hostAnnouncesClockSync() { return MediaCodecSession.hostAnnouncesClockSync(); }
@@ -947,7 +967,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 enqueueTimeNs, receiveTimeNs, presentationTimeUs);
         if (ptsUs < 0) return MoonBridge.DR_OK;
         PyroWaveDisplayClock.Snapshot displayClock =
-                FramePacingPolicy.usesPyroWaveDisplayClock(prefs.framePacing, prefs.vrr, outputVsyncAvailable) ?
+                usesPyroWaveDisplayClock() ?
                         pyroWaveDisplayClock.snapshot() : PyroWaveDisplayClock.Snapshot.UNAVAILABLE;
         long submissionResult = decodeLoop.rawInputPtr != 0 ?
                 pyroWaveRenderer.submitRawFrame(decodeLoop.rawInputPtr, decodeUnitLength, ptsUs, frameNumber,
