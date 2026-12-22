@@ -2,7 +2,7 @@
 //! (`desktop-media/src/gamepad.rs`, which drives SDL3; this is SDL2's controller API): each
 //! controller's state goes through its saved mapping and the Controller settings
 //! (`nightjar_desktop_config::gamepad_types`) on its way to the PC. Holding Guide or pressing Back
-//! (as the settings choose) opens the Control Center, Start+Back opens it too, the quit combo
+//! (as the settings choose) opens the Control Center, Start+Back (+LB+RB) opens it too, the quit combo
 //! leaves the stream, holding Start switches the controller mouse, and the PC's rumble is shaped by
 //! the Vibration setting. Motion and the touchpad reach the PC where SDL reports them.
 
@@ -15,7 +15,7 @@ use nightjar_core::input::packets::{button, capability, motion_type, mouse_butto
 use nightjar_desktop_config::config::{AnalogScrolling, Settings};
 use nightjar_desktop_config::gamepad_types::{
     CTYPE_NINTENDO, CTYPE_PS, CTYPE_UNKNOWN, CTYPE_XBOX, MAX_PADS, Mapping, PadSettings, Report,
-    arrival_capabilities_for, clickpad, drops_motion_and_touchpad_for, host_buttons, quit_mask,
+    arrival_capabilities_for, clickpad, drops_motion_and_touchpad_for, host_buttons, menu_also_mask, quit_mask,
 };
 use nightjar_desktop_config::pads_view::{PadBrand, PadEntry, PadsView};
 use nightjar_desktop_config::strings::{tr, trf};
@@ -371,6 +371,8 @@ pub struct Pads {
     settings: PadSettings,
     controllers: Controllers,
     quit: u32,
+    /// Start+Back+LB+RB, which open the Control Center like Start+Back unless they leave.
+    menu_also: u32,
     back_opens_menu: bool,
     guide_hold: Option<Duration>,
     mouse_emulation: bool,
@@ -392,6 +394,7 @@ impl Default for Pads {
             settings: PadSettings::default(),
             controllers: Controllers::PlayerEach,
             quit: 0,
+            menu_also: 0,
             back_opens_menu: false,
             guide_hold: None,
             mouse_emulation: true,
@@ -412,6 +415,7 @@ impl Pads {
         self.settings = PadSettings::from(settings);
         self.controllers = Controllers::from_saved(settings.controllers, settings.multi_controller);
         self.quit = quit_mask(settings.gamepad_quit_combo);
+        self.menu_also = menu_also_mask(Default::default(), settings.gamepad_quit_combo);
         self.back_opens_menu = settings.back_opens_menu;
         self.guide_hold = (settings.guide_hold_ms > 0).then(|| Duration::from_millis(u64::from(settings.guide_hold_ms)));
         self.mouse_emulation = settings.controller_mouse;
@@ -763,6 +767,7 @@ impl Pads {
         let (guide_hold, quit, back_opens_menu) = (self.guide_hold, self.quit, self.back_opens_menu);
         let (mouse_emulation, precision) = (self.mouse_emulation, self.precision);
         let menu = nightjar_desktop_config::shortcuts::stream_controls_mask();
+        let menu_also = self.menu_also;
         let pad = self.pads.get_mut(&instance_id)?;
         if b >= 21 {
             return None;
@@ -821,8 +826,8 @@ impl Pads {
                 return std::mem::take(&mut pad.back_waiting).then_some(Action::Menu);
             }
             let held = pad.raw_buttons | flag;
-            if held != quit && held != menu {
-                pad.back_waiting = pad.raw_buttons != 0 && held & !quit == 0;
+            if held != quit && held != menu && held != menu_also {
+                pad.back_waiting = pad.raw_buttons != 0 && (held & !quit == 0 || held & !menu_also == 0);
                 return (!pad.back_waiting).then_some(Action::Menu);
             }
             pad.back_waiting = true;
@@ -832,7 +837,7 @@ impl Pads {
             pad.raw_buttons &= !flag;
         }
         let held = pad.raw_buttons | if pad.back_waiting { 1 << pad::BACK } else { 0 };
-        if down && (held == quit || held == menu) {
+        if down && (held == quit || held == menu || held == menu_also) {
             let action = if held == quit { Action::Quit } else { Action::Menu };
             pad.raw_buttons = 0;
             pad.back_waiting = false;
@@ -1281,6 +1286,43 @@ mod tests {
         pads.button(&mut queue, 2, pad::B, true);
         let reports = drain_controller_reports(&mut queue);
         assert_eq!(reports.last().map(|r| r.2), Some(button::B as u16));
+    }
+
+    #[test]
+    fn start_back_and_both_shoulders_open_the_control_center_unless_they_leave() {
+        use nightjar_desktop_config::config::GamepadQuitCombo;
+        let mut queue = InputQueue::new(&HostCapabilities {
+            app_version: [7, 1, 431, -1],
+            feature_flags: 0x03,
+            ..Default::default()
+        });
+        let four = [pad::LEFTSHOULDER, pad::RIGHTSHOULDER, pad::START, pad::BACK];
+        let mut hold = |quit: GamepadQuitCombo, back_opens_menu: bool, buttons: [u8; 4]| {
+            let mut pads = Pads::default();
+            pads.configure(&Settings {
+                gamepad_quit_combo: quit,
+                back_opens_menu,
+                ..Settings::default()
+            });
+            pads.pads.insert(1, test_pad(1, 0, 0));
+            buttons.map(|b| pads.button(&mut queue, 1, b, true))
+        };
+        let last = [four[0], four[1], four[3], four[2]];
+        assert_eq!(Settings::default().gamepad_quit_combo, GamepadQuitCombo::Off);
+        for back_opens in [false, true] {
+            for order in [four, last] {
+                let by_default = hold(GamepadQuitCombo::Off, back_opens, order);
+                assert!(
+                    matches!(by_default, [None, None, None, Some(Action::Menu)]),
+                    "{order:?}, Back opens it: {back_opens}"
+                );
+                let chosen = hold(GamepadQuitCombo::StartSelectLbRb, back_opens, order);
+                assert!(
+                    matches!(chosen, [None, None, None, Some(Action::Quit)]),
+                    "{order:?}, Back opens it: {back_opens}"
+                );
+            }
+        }
     }
 
     #[test]

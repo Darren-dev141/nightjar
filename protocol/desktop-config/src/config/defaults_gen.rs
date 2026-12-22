@@ -393,7 +393,7 @@ pub(super) fn default_settings() -> Settings {
         back_opens_menu: false,
         back_as_guide: false,
         guide_hold_ms: 1000,
-        gamepad_quit_combo: GamepadQuitCombo::StartSelectLbRb,
+        gamepad_quit_combo: GamepadQuitCombo::Off,
         gamepad_menu_combo: GamepadMenuCombo::StartSelect,
         stream_menu_buttons: Default::default(),
         controller_mouse: true,

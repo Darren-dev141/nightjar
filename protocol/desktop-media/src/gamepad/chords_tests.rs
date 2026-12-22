@@ -566,6 +566,46 @@ fn the_chosen_menu_combo_shows_and_hides_the_menu() {
             action
         };
         pads.quit_combo = GamepadQuitCombo::StartSelectLbRb;
+        // With nothing chosen to leave, all four open the menu, whichever goes down last, and a
+        // shoulder that follows Start+Select is the chord's, not the open menu's.
+        let leave = std::mem::take(&mut pads.quit_combo);
+        assert_eq!(pads.quit_combo, GamepadQuitCombo::Off);
+        for back_opens in [false, true] {
+            pads.back_opens_menu = back_opens;
+            let (lb, rb) = (
+                SDL_GAMEPAD_BUTTON_LEFT_SHOULDER.0,
+                SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER.0,
+            );
+            let (start, back) = (SDL_GAMEPAD_BUTTON_START.0, SDL_GAMEPAD_BUTTON_BACK.0);
+            for held in [[lb, rb, start, back], [lb, rb, back, start]] {
+                let actions = held.map(|b| press(&mut pads, &mut queue, b, true));
+                assert_eq!(
+                    actions,
+                    [None, None, None, Some(Action::Menu)],
+                    "{held:?}, Back opens it: {back_opens}"
+                );
+                assert!(
+                    held.iter()
+                        .all(|&b| press(&mut pads, &mut queue, b, false).is_none())
+                );
+            }
+        }
+        pads.back_opens_menu = false;
+        let joystick = SDL_GetGamepadJoystick(pads.pads[0].handle);
+        let shoulder = SDL_GAMEPAD_BUTTON_LEFT_SHOULDER.0 as u8;
+        assert!(!pads.finishes_menu_chord(id, shoulder), "nothing is held");
+        for button in [SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK] {
+            assert!(SDL_SetJoystickVirtualButton(joystick, button.0, true));
+        }
+        SDL_UpdateGamepads();
+        assert!(pads.finishes_menu_chord(id, shoulder));
+        assert!(!pads.finishes_menu_chord(id, SDL_GAMEPAD_BUTTON_SOUTH.0 as u8));
+        for button in [SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK] {
+            assert!(SDL_SetJoystickVirtualButton(joystick, button.0, false));
+        }
+        SDL_UpdateGamepads();
+        assert!(!pads.finishes_menu_chord(id, shoulder));
+        pads.quit_combo = leave;
         // Start+Select by default, as before the setting: it opens the menu and, again, closes it.
         assert_eq!(pads.menu_combo, GamepadMenuCombo::StartSelect);
         assert_eq!(start_back(&mut pads, &mut queue), Some(Action::Menu));

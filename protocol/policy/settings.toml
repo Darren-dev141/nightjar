@@ -2912,7 +2912,7 @@ kind = "list"
 xml_default = "start_select_lb_rb"
 scope = "global"
 desktop_key = "gamepad_menu_combo"
-advice = "Start+Select+LB+RB by default, as before (Start+Select on desktop). Choose another combination, such as Start+Select, to open the Control Center from the controller in its place, and hold it again to close it, or Unset for none; the combination that leaves the stream can't be picked. While another is chosen, its buttons act in the Control Center when let go instead of when pressed."
+advice = "Start+Select+LB+RB by default (on desktop Start+Select, or all four). Choose another combination, such as Start+Select, to open the Control Center from the controller in its place, and hold it again to close it, or Unset for none; the combination that leaves the stream can't be picked. While another is chosen, its buttons act in the Control Center when let go instead of when pressed."
 
 [[android_setting]]
 key = "list_control_center_scale"
@@ -4747,7 +4747,7 @@ android_key = "list_guide_menu_hold"
 [[desktop_setting]]
 key = "gamepad_quit_combo"
 rust_type = "GamepadQuitCombo"
-default_expr = "GamepadQuitCombo::StartSelectLbRb"
+default_expr = "GamepadQuitCombo::Off"
 scope = "layer"
 override_allowed = true
 android_key = "list_gamepad_quit_combo"
