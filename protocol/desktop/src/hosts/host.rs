@@ -134,6 +134,7 @@ impl Host {
     pub(super) fn invalidate_identity(&mut self) {
         self.native_epoch += 1;
         std::mem::take(&mut self.internet_polls).cancel();
+        nightjar_core::internet::end_beside(&self.record.unique_id);
     }
 
     pub(super) fn reset_hub_state(&mut self) {

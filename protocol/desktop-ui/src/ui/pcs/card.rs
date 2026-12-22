@@ -150,7 +150,7 @@ fn lead(out: &mut Vec<Shape>, at: Pos2, line: &PcLine) {
             return;
         }
         PcLine::Running(_) | PcLine::Online | PcLine::Away(_) => *OK,
-        PcLine::Offline | PcLine::Checking => shade::COLOR_OFFLINE.get(),
+        PcLine::Offline | PcLine::Looking | PcLine::Checking => shade::COLOR_OFFLINE.get(),
     };
     let middle = at + vec2(DOT / 2.0, 0.0);
     out.push(Shape::circle_filled(middle, DOT / 2.0, ink));

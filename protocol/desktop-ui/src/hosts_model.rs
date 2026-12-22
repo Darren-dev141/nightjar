@@ -878,7 +878,7 @@ pub fn invite_error(error: &str, failure: PathFailure) -> String {
             PathFailure::NetworkBlocks => Some(en(
                 "No direct connection to your friend’s PC is possible from this network. Try another network or a phone’s hotspot, then open the invite again. It hasn’t been used up.",
             )),
-            PathFailure::Unknown => None,
+            PathFailure::Unknown | PathFailure::Looking => None,
         })
         .map_or_else(|| error.to_owned(), |known| tr(known).to_owned())
 }

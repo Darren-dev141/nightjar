@@ -1,6 +1,6 @@
 //! Pure host reachability polling policies, cadence constants, candidate slot precedence,
-//! port reuse rules, internet punch triggers, and unpair certificate clearing decisions shared
-//! across Nightjar Android and Desktop.
+//! port reuse rules, when the path over the internet starts ([`path_plan`]), and unpair
+//! certificate clearing decisions shared across Nightjar Android and Desktop.
 
 use std::net::{IpAddr, Ipv6Addr};
 
@@ -52,6 +52,10 @@ pub struct PollTupleState {
     /// can tell a host that just missed a few polls from one that has failed for a while.
     #[serde(default)]
     pub consecutive_poll_failures: u32,
+    /// Failed polls in a row since polling began anew or the network changed, for [`path_plan`]:
+    /// what failed before says nothing about this start.
+    #[serde(default)]
+    pub failed_rounds: u32,
     pub consecutive_empty_applist: u32,
     pub removed: bool,
 }
@@ -66,6 +70,7 @@ impl PollTupleState {
     pub fn enforce_ttl(&mut self, now_ms: u64) {
         if self.is_ttl_expired(now_ms) {
             self.state = HostReachState::Unknown;
+            self.failed_rounds = 0;
         }
     }
 
@@ -86,6 +91,7 @@ impl PollTupleState {
         self.has_polled_successfully = true;
         self.offline_count = 0;
         self.consecutive_poll_failures = 0;
+        self.failed_rounds = 0;
     }
 
     /// Records a failed poll. Returns `true` when the failure threshold has been reached and the
@@ -96,6 +102,7 @@ impl PollTupleState {
     /// returns `true`.
     pub fn record_poll_failure(&mut self, initial: bool) -> bool {
         self.consecutive_poll_failures = self.consecutive_poll_failures.saturating_add(1);
+        self.failed_rounds = self.failed_rounds.saturating_add(1);
         let tries = if initial {
             INITIAL_POLL_TRIES
         } else {
@@ -375,10 +382,55 @@ pub fn filter_probe_plan_for_vpn_with_failures(
     plan
 }
 
-/// Whether a poll whose direct paths failed tries the punched path now: once the PC reads as
-/// offline/away, or while a punched tunnel address is already active.
-pub fn punches_now(_has_local: bool, offline: bool, active_is_tunnel: bool) -> bool {
-    offline || active_is_tunnel
+/// Where this device is, as far as its own network interfaces tell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Whereabouts {
+    /// No network leads anywhere: nothing is looked for over the internet yet.
+    NoNetwork,
+    /// On the PC's network, or on one that looks like it, or nothing is known of the PC's.
+    #[default]
+    MaybeHome,
+    /// On another network than the PC's.
+    Away,
+}
+
+/// What a round of polls does about the punched path over the internet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PathPlan {
+    /// Starts it beside the PC's own addresses, which get [`PATH_HEAD_START_MS`] first. The round
+    /// does not wait for it, so a PC that is off reads as offline as soon as one without it.
+    pub beside: bool,
+    /// Starts it, or joins the one on its way, once every address failed, and waits for it.
+    pub waits: bool,
+}
+
+/// How long the PC's own addresses get to answer before the path over the internet starts beside
+/// them. The first answer at any of them ends the path, whatever the others do. A PC that answers
+/// within this time, directly, through a VPN or at a forwarded port, is reached without a word to
+/// any server on the internet. One that takes longer is not: the servers are asked then.
+pub const PATH_HEAD_START_MS: u64 = 1_000;
+
+/// What the round does that starts now: `state` and `failed_rounds` (in a row) are those before it.
+/// A PC that reads as offline, or is reached through the path already, is worth the wait for it.
+/// Before that the path only runs beside: from the first round away from home, and from the second
+/// where the network does not tell (many homes use the same few address ranges). `whereabouts` is
+/// asked only where it decides.
+pub fn path_plan(
+    state: HostReachState,
+    failed_rounds: u32,
+    active_is_tunnel: bool,
+    whereabouts: impl FnOnce() -> Whereabouts,
+) -> PathPlan {
+    let waits = state == HostReachState::Offline || active_is_tunnel;
+    let beside = !waits
+        && match (state, failed_rounds) {
+            (HostReachState::Unknown, 0) => whereabouts() == Whereabouts::Away,
+            (HostReachState::Unknown, _) => whereabouts() != Whereabouts::NoNetwork,
+            // One lost answer at home is no reason to look elsewhere.
+            (HostReachState::Online, 1..) => whereabouts() == Whereabouts::Away,
+            (HostReachState::Online, 0) | (HostReachState::Offline, _) => false,
+        };
+    PathPlan { beside, waits }
 }
 
 /// Whether a host's pinned certificate should be cleared when `serverinfo` reports not paired.
