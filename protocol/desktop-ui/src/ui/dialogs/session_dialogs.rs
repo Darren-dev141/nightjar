@@ -377,6 +377,8 @@ impl Launcher {
                 });
             }
             Dialog::AddHost { text, error } => {
+                // A TV app has no clipboard to read.
+                let can_paste = crate::device::HAS_CLIPBOARD && !self.tv;
                 modal(ctx, "add-host", |ui| {
                     pairing_panel::fit_width(ui, 420.0);
                     name_dialog(ui.heading(RichText::new(tr("Add a PC")).font(bold(text::TITLE))));
@@ -401,7 +403,7 @@ impl Launcher {
                     if let Some(e) = error {
                         ui.label(RichText::new(e.as_str()).color(ERROR));
                     }
-                    let separate_paste = pairing_panel::separate_paste(ui);
+                    let separate_paste = can_paste && pairing_panel::separate_paste(ui);
                     if keys_on_screen {
                         ui.memory_mut(|m| {
                             m.set_focus_lock_filter(edit.id, egui::EventFilter::default())
@@ -452,7 +454,7 @@ impl Launcher {
                                 }
                             }
                         }
-                        if crate::device::HAS_CLIPBOARD
+                        if can_paste
                             && !separate_paste
                             && pairing_panel::form_button(ui, tr("Paste link"), Tone::Quiet, true)
                                 .clicked()

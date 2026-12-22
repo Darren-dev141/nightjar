@@ -52,7 +52,7 @@ pub(super) fn separate_paste(ui: &Ui) -> bool {
         .into_iter()
         .map(|label| chrome::measure(ui, label, semibold(BUTTON.font)) + 2.0 * BUTTON.pad)
         .sum();
-    crate::device::HAS_CLIPBOARD && buttons + 2.0 * space::M > ui.available_width()
+    buttons + 2.0 * space::M > ui.available_width()
 }
 
 pub(super) fn paste_row(ui: &mut Ui) -> Response {

@@ -890,6 +890,22 @@ fn add_pc_takes_a_pasted_pairing_link_or_one_from_the_clipboard() {
 }
 
 #[test]
+fn a_tv_offers_no_paste_link_it_could_not_read() {
+    let mut f = Frames::new(record("PC", true, false), Reach::Online);
+    for tv in [false, true] {
+        f.l.tv = tv;
+        f.l.ask(Dialog::AddHost {
+            text: String::new(),
+            error: None,
+        });
+        f.settle();
+        assert!(shows(&f, "Cancel"));
+        assert_eq!(shows(&f, "Paste link"), !tv);
+        f.press(Key::Escape);
+    }
+}
+
+#[test]
 fn an_address_typed_before_paste_link_is_kept_when_there_is_no_link() {
     let mut f = Frames::new(record("PC", true, false), Reach::Online);
     let paste = |f: &mut Frames, typed: &str| {
