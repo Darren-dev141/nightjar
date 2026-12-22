@@ -60,8 +60,8 @@ pub(super) fn device_decodes(node: Option<u32>, codec: Codec) -> bool {
     })
 }
 
-/// Whether that driver also decodes the pictures of a short clip right.
-pub(super) fn device_decodes_right(node: Option<u32>, codec: Codec) -> bool {
+/// Whether that driver also decodes the pictures of a short clip right, or why not.
+pub(super) fn device_decodes_right(node: Option<u32>, codec: Codec) -> Result<(), String> {
     native_check::passed(LABEL, node, codec, |samples| {
         let mut decoder = Standalone::new(node, codec);
         let mut last = None;

@@ -2984,3 +2984,4 @@
 ["Raise the bitrate. If that makes the stream stutter, the network can’t carry more: connect the PC by cable, or use 5 or 6 GHz Wi-Fi.", "비트레이트를 높이세요. 그러면 스트림이 끊기는 경우 네트워크가 더 감당하지 못하는 것입니다. PC를 유선으로 연결하거나 5GHz 또는 6GHz Wi-Fi를 사용하세요."]
 ["Slow controls on a TV", "TV에서 조작이 느림"]
 ["Turn on the TV’s game mode. Without it, the TV shows every picture later.", "TV의 게임 모드를 켜세요. 켜지 않으면 TV가 모든 화면을 늦게 표시합니다."]
+["The native decoder cannot decode this stream. Now decoding with FFmpeg.", "네이티브 디코더로 이 스트림을 디코딩할 수 없습니다. 이제 FFmpeg로 디코딩합니다."]

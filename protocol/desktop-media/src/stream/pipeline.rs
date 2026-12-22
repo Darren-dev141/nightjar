@@ -558,10 +558,11 @@ impl Decoder {
         // nothing to notice.
         let shown = self.shared.counters.decoded.load(Ordering::Relaxed) > 0;
         if shown && decoder.hardware != Hardware::None {
-            self.shared.notify(Notice::DecoderFallback(trf(
-                "{} cannot decode this stream. Now decoding with {}.",
-                &[&label, &decoder.hardware.label()],
-            )));
+            let notice = crate::strings::tr(
+                "The native decoder cannot decode this stream. Now decoding with FFmpeg.",
+            );
+            self.shared
+                .notify(Notice::DecoderFallback(notice.to_owned()));
         }
     }
 
@@ -1255,7 +1256,7 @@ impl Decoder {
                 eprintln!(
                     "nightjar: native VA-API: the device has no VA driver that decodes {codec:?}"
                 );
-            } else if vaapi_direct::device_decodes_right(node, codec) {
+            } else if vaapi_direct::device_decodes_right(node, codec).is_ok() {
                 self.install_native(vaapi_direct::decoder_name(codec));
                 self.vaapi_direct = Some(vaapi_direct::VaapiDirect::new(
                     *setup,

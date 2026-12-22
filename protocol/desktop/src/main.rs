@@ -551,7 +551,11 @@ fn main() {
         match args.next().as_deref().and_then(|flag| flag.to_str()) {
             Some("--check-pyrowave") => Some(stream::pyrowave_mode::package_check),
             #[cfg(target_os = "linux")]
-            Some("--check-decoders") => Some(stream::pipeline::check_decoders),
+            Some("--check-decoders") => Some(|report| {
+                // Before Mesa loads, as for a stream, whose decode times these are.
+                amd_decode::request();
+                stream::pipeline::check_decoders(report)
+            }),
             _ => None,
         };
     if let Some(check) = check {

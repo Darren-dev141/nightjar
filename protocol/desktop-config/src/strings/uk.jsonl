@@ -2984,3 +2984,4 @@
 ["Raise the bitrate. If that makes the stream stutter, the network can’t carry more: connect the PC by cable, or use 5 or 6 GHz Wi-Fi.", "Збільште бітрейт. Якщо трансляція почне пригальмовувати, мережа не витримує більше: під’єднайте ПК кабелем або використовуйте Wi-Fi 5 чи 6 ГГц."]
 ["Slow controls on a TV", "Запізніле керування на телевізорі"]
 ["Turn on the TV’s game mode. Without it, the TV shows every picture later.", "Увімкніть у телевізорі ігровий режим. Без нього телевізор показує кожен кадр пізніше."]
+["The native decoder cannot decode this stream. Now decoding with FFmpeg.", "Нативний декодер не може декодувати цей потік. Тепер декодує FFmpeg."]

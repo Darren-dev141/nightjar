@@ -2984,3 +2984,4 @@
 ["Raise the bitrate. If that makes the stream stutter, the network can’t carry more: connect the PC by cable, or use 5 or 6 GHz Wi-Fi.", "Bit hızını artırın. Yayın o zaman takılırsa ağ daha fazlasını taşıyamıyor demektir: Bilgisayarı kabloyla bağlayın veya 5 ya da 6 GHz Wi-Fi kullanın."]
 ["Slow controls on a TV", "TV’de geç tepki veren kontroller"]
 ["Turn on the TV’s game mode. Without it, the TV shows every picture later.", "TV’nin oyun modunu açın. Bu mod kapalıyken TV her görüntüyü daha geç gösterir."]
+["The native decoder cannot decode this stream. Now decoding with FFmpeg.", "Yerel çözücü bu yayını çözemiyor. Artık FFmpeg ile çözülüyor."]

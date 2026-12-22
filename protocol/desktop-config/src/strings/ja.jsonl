@@ -2984,3 +2984,4 @@
 ["Raise the bitrate. If that makes the stream stutter, the network can’t carry more: connect the PC by cable, or use 5 or 6 GHz Wi-Fi.", "ビットレートを上げてください。それでカクつく場合は、ネットワークの限界です。PCを有線で接続するか、5 GHzまたは6 GHzのWi-Fiを使用してください。"]
 ["Slow controls on a TV", "テレビで操作が遅れる"]
 ["Turn on the TV’s game mode. Without it, the TV shows every picture later.", "テレビのゲームモードをオンにしてください。オフのままだと、テレビは映像を遅れて表示します。"]
+["The native decoder cannot decode this stream. Now decoding with FFmpeg.", "ネイティブデコーダーではこのストリームをデコードできません。FFmpegでデコードします。"]

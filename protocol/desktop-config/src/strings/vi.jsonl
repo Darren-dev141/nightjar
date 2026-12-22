@@ -2984,3 +2984,4 @@
 ["Raise the bitrate. If that makes the stream stutter, the network can’t carry more: connect the PC by cable, or use 5 or 6 GHz Wi-Fi.", "Tăng tốc độ bit. Nếu sau đó luồng bị giật, mạng không tải thêm được: hãy nối PC bằng cáp hoặc dùng Wi-Fi 5 hay 6 GHz."]
 ["Slow controls on a TV", "Điều khiển chậm trên TV"]
 ["Turn on the TV’s game mode. Without it, the TV shows every picture later.", "Bật chế độ chơi game của TV. Nếu không, TV sẽ hiển thị mỗi hình trễ hơn."]
+["The native decoder cannot decode this stream. Now decoding with FFmpeg.", "Bộ giải mã gốc không thể giải mã luồng này. Hiện giải mã bằng FFmpeg."]

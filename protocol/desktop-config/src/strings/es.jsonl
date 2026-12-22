@@ -2984,3 +2984,4 @@
 ["Raise the bitrate. If that makes the stream stutter, the network can’t carry more: connect the PC by cable, or use 5 or 6 GHz Wi-Fi.", "Sube la tasa de bits. Si entonces la transmisión se entrecorta, la red no da más de sí: conecta el PC por cable o usa Wi-Fi de 5 o 6 GHz."]
 ["Slow controls on a TV", "Controles lentos en un televisor"]
 ["Turn on the TV’s game mode. Without it, the TV shows every picture later.", "Activa el modo juego del televisor. Sin él, el televisor muestra cada imagen más tarde."]
+["The native decoder cannot decode this stream. Now decoding with FFmpeg.", "El decodificador nativo no puede decodificar esta transmisión. Ahora decodifica FFmpeg."]

@@ -2984,3 +2984,4 @@
 ["Raise the bitrate. If that makes the stream stutter, the network can’t carry more: connect the PC by cable, or use 5 or 6 GHz Wi-Fi.", "提高码率。如果之后串流卡顿，说明网络承载不了更多：请用网线连接电脑，或使用 5 GHz 或 6 GHz 的 Wi-Fi。"]
 ["Slow controls on a TV", "电视上操作有延迟"]
 ["Turn on the TV’s game mode. Without it, the TV shows every picture later.", "打开电视的游戏模式。不打开时，电视会更晚显示每帧画面。"]
+["The native decoder cannot decode this stream. Now decoding with FFmpeg.", "原生解码器无法解码此串流。现在使用 FFmpeg 解码。"]

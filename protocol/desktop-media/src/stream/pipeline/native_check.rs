@@ -32,21 +32,21 @@ fn hash(bytes: &[u8]) -> u64 {
     })
 }
 
-/// Whether the native decoder `label` gets `codec` right on `device`. `decode` takes the clip's
-/// first access units and returns the last picture's [`SIZE`] as tight NV12. Asked once: the
-/// streams after the first get the same answer.
+/// Whether the native decoder `label` gets `codec` right on `device`, or why not. `decode` takes
+/// the clip's first access units and returns the last picture's [`SIZE`] as tight NV12. Asked
+/// once: the streams after the first get the same answer.
 pub(super) fn passed(
     label: &'static str,
     device: Option<u32>,
     codec: Codec,
     decode: impl FnOnce(&[Vec<u8>]) -> Result<Vec<u8>, String>,
-) -> bool {
-    type Known = Vec<((&'static str, Option<u32>, Codec), bool)>;
+) -> Result<(), String> {
+    type Known = Vec<((&'static str, Option<u32>, Codec), Result<(), String>)>;
     static KNOWN: Mutex<Known> = Mutex::new(Vec::new());
     let mut known = KNOWN.lock().unwrap_or_else(|error| error.into_inner());
     let key = (label, device, codec);
-    if let Some(&(_, passed)) = known.iter().find(|(asked, _)| *asked == key) {
-        return passed;
+    if let Some((_, outcome)) = known.iter().find(|(asked, _)| *asked == key) {
+        return outcome.clone();
     }
     let started = session::now_us();
     let (clip, expected) = clip_of(codec);
@@ -68,8 +68,8 @@ pub(super) fn passed(
             eprintln!("nightjar: {label}: FFmpeg decodes {codec:?} here, the check failed: {why}");
         }
     }
-    known.push((key, outcome.is_ok()));
-    outcome.is_ok()
+    known.push((key, outcome.clone()));
+    outcome
 }
 
 #[cfg(test)]
@@ -117,17 +117,18 @@ mod tests {
             (Codec::Av1, media::Codec::Av1),
         ] {
             let right = |samples: &[Vec<u8>]| Ok(software(ffmpeg, samples));
-            assert!(passed("software", None, codec, right), "{codec:?}");
+            assert_eq!(passed("software", None, codec, right), Ok(()), "{codec:?}");
             let wrong = |samples: &[Vec<u8>]| {
                 let mut picture = software(ffmpeg, samples);
                 picture[0] ^= 1;
                 Ok(picture)
             };
-            assert!(!passed("one wrong sample", None, codec, wrong));
-            assert!(!passed("none", None, codec, |_| Err("no device".into())));
+            assert!(passed("one wrong sample", None, codec, wrong).is_err());
+            let none = passed("none", None, codec, |_| Err("no device".into()));
+            assert_eq!(none, Err("no device".into()));
             // The first answer stands.
             let right = |samples: &[Vec<u8>]| Ok(software(ffmpeg, samples));
-            assert!(!passed("one wrong sample", None, codec, right));
+            assert!(passed("one wrong sample", None, codec, right).is_err());
         }
     }
 }
