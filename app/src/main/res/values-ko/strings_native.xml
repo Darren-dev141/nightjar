@@ -31,8 +31,8 @@
     <string name="native_row_unsupported">이 GPU 또는 드라이버에서 지원하지 않음</string>
     <string name="native_row_unavailable">지금은 사용할 수 없음</string>
     <string name="native_row_external">드라이버 제어판에서 한 번 설정해야 함</string>
-    <string name="native_on">켬</string>
-    <string name="native_off">끔</string>
+    <string name="native_on">사용</string>
+    <string name="native_off">사용 안함</string>
     <string name="native_restore_hint">세션을 종료하면 %1$s(으)로 돌아갑니다</string>
     <string name="native_applying">적용 중…</string>
     <string name="native_error_invalid_value">PC가 이 값을 받아들이지 않습니다.</string>

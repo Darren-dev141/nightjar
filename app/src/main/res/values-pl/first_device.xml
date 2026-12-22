@@ -48,8 +48,8 @@
     <string name="perf_overlay_thermal_warm_holding">podwyższona, bez zwiększania szybkości transmisji</string>
     <string name="perf_overlay_thermal_hot_easing">wysoka, zmniejszanie obciążenia</string>
     <string name="connection_test_title">Test połączenia</string>
-    <string name="connection_test_intro">Przetestuj szybkość i opóźnienie do komputera.\nZużywa do 32 MiB, także z danych mobilnych.</string>
-    <string name="connection_test_running">Testowanie… Kliknij Anuluj, aby zatrzymać.</string>
+    <string name="connection_test_intro">Przetestuj szybkość i opóźnienie do komputera.\nZużywa do 32 MiB, także danych komórkowych.</string>
+    <string name="connection_test_running">Testowanie… Dotknij „Anuluj”, aby zatrzymać.</string>
     <string name="connection_test_stats">Ping %1$s · Jitter %2$s · Utrata %3$s</string>
     <string name="connection_test_unavailable">–</string>
     <string name="connection_test_failed">Szybkość niezmierzona: test się nie powiódł</string>

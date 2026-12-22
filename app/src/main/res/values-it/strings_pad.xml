@@ -37,7 +37,7 @@
     <string name="pad_menu">Menu</string>
     <string name="pad_home">Home</string>
     <string name="pad_touchpad">Touchpad</string>
-    <string name="pad_wasd">Levetta WASD</string>
+    <string name="pad_wasd">Stick WASD</string>
     <string name="pad_left_trackpad">Trackpad sinistro</string>
     <string name="pad_right_trackpad">Trackpad destro</string>
     <string name="pad_left_grip">Impugnatura sinistra</string>
@@ -74,7 +74,7 @@
     <string name="pad_edit_zone_look_stick">Visuale (stick)</string>
     <string name="pad_zone_preset_50_50">Divisione 50/50</string>
     <string name="pad_zone_preset_40_60">Divisione 40/60</string>
-    <string name="pad_zone_preset_right_cam">Visuale destra</string>
+    <string name="pad_zone_preset_right_cam">Visuale a destra</string>
     <string name="pad_zone_preset_custom">Area personalizzata</string>
     <string name="pad_zone_auto_sprint">Sprint automatico</string>
     <string name="pad_zone_deadzone">Zona morta</string>
@@ -126,7 +126,7 @@
     <string name="pad_picker_no_matches">Nessun tasto corrispondente</string>
     <string name="pad_picker_gamepad">Pulsanti gamepad</string>
     <string name="pad_edit_auto_hide_desktop">Nascondi automaticamente nelle sessioni Desktop</string>
-    <string name="pad_haptic_title">Feedback tattile</string>
+    <string name="pad_haptic_title">Feedback aptico</string>
     <string name="pad_haptic_inherit">Predefinito</string>
     <string name="pad_haptic_off">Disattivato</string>
     <string name="pad_haptic_light">Leggero</string>
@@ -158,7 +158,7 @@
     <string name="pad_kbm_secondary_clear">Cancella</string>
     <string name="pad_kbm_secondary_none">Nessuna</string>
     <string name="pad_picker_switch_preset">Cambia preset touch</string>
-    <string name="pad_picker_switch_preset_empty">Salva prima un preset per associare il cambio preset.</string>
+    <string name="pad_picker_switch_preset_empty">Salva prima un preset per assegnare il cambio di preset.</string>
     <string name="pad_picker_switch_summary">Preset: %1$s</string>
     <string name="pad_picker_switch_toggle_back">Torna indietro al secondo tocco</string>
     <string name="pad_preset_apply">Applica</string>
@@ -175,15 +175,15 @@
     <string name="pad_preset_switch_default">Layout predefinito / del gioco</string>
     <string name="pad_preset_switch_title">Cambia preset touch</string>
     <string name="pad_preset_unbind_game">Scollega</string>
-    <string name="pad_preset_use_for_game">Usa per gioco</string>
+    <string name="pad_preset_use_for_game">Usa per il gioco</string>
     <string name="pad_zone_box_opacity">Opacità riquadro zona</string>
     <string name="pad_zone_indicator_match">Uguale alla zona</string>
     <string name="pad_zone_indicator_match_value">Uguale (%1$d%%)</string>
     <string name="pad_zone_indicator_opacity">Opacità stick</string>
     <string name="pad_preset_overwrite">Sovrascrivi</string>
-    <string name="pad_preset_overwrite_title">Sovrascrivi preimpostazione</string>
+    <string name="pad_preset_overwrite_title">Sovrascrivi preset</string>
     <string name="pad_preset_overwrite_confirm">Sostituire \"%1$s\" con il layout attuale? La versione precedente rimane nella cronologia.</string>
-    <string name="pad_preset_overwrite_exists">Esiste già una preimpostazione chiamata \"%1$s\". Sostituirla con il layout attuale? La versione precedente rimane nella cronologia.</string>
+    <string name="pad_preset_overwrite_exists">Esiste già un preset chiamato «%1$s». Sostituirlo con il layout attuale? La versione precedente rimane nella cronologia.</string>
     <string name="pad_preset_save_as_new">Salva come nuovo</string>
     <string name="pad_preset_history">Cronologia (%1$d)</string>
     <string name="pad_preset_history_title">Ripristina versione precedente</string>

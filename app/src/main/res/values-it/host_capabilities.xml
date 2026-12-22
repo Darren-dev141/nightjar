@@ -6,7 +6,7 @@
     <string name="host_feature_server_commands">Comandi server</string>
     <string name="host_feature_virtual_display">Display virtuale</string>
     <string name="host_feature_virtual_display_hdr">Display virtuale HDR</string>
-    <string name="host_feature_display_modes">Modalità display del PC</string>
+    <string name="host_feature_display_modes">Modalità schermo del PC</string>
     <string name="host_feature_display_scale">Ridimensionamento dello schermo del PC</string>
     <string name="host_feature_fractional_refresh">Frequenze di aggiornamento frazionarie</string>
     <string name="host_feature_vrr">VRR sul PC</string>
@@ -15,7 +15,7 @@
     <string name="host_feature_speed_test">Test della velocità di connessione</string>
     <string name="host_feature_hardware_metrics">Letture CPU e GPU del PC</string>
     <string name="host_feature_network_path">Verifica del percorso di rete</string>
-    <string name="host_feature_frame_limiter">Stato del limitatore di frame</string>
+    <string name="host_feature_frame_limiter">Stato del limitatore FPS</string>
     <string name="host_feature_controller_preparation">Riconnessione dei controller</string>
     <string name="host_feature_remote_sessions">Remote Monitor e solo input</string>
     <string name="host_feature_web_ui">Interfaccia web</string>
@@ -42,9 +42,9 @@
     <string name="host_details_features_unknown">Connettiti una volta a questo PC per vedere cosa supporta.</string>
     <string name="host_details_features_none">Nessuna funzionalità aggiuntiva segnalata</string>
     <string name="host_pyrowave_unavailable">Questo PC non può trasmettere in PyroWave, quindi usa %1$s.</string>
-    <string name="stream_pyrowave_device_unavailable">Questo dispositivo non può usare PyroWave, quindi lo streaming usa %1$s.\n%2$s</string>
-    <string name="stream_pyrowave_full_chroma">PyroWave non funziona con «%2$s» attivo, quindi lo streaming usa %1$s.</string>
-    <string name="stream_pyrowave_no_hdr_on_pc">Questo PC non ha PyroWave HDR, quindi lo streaming HDR usa %1$s.</string>
+    <string name="stream_pyrowave_device_unavailable">Questo dispositivo non può usare PyroWave, quindi lo stream usa %1$s.\n%2$s</string>
+    <string name="stream_pyrowave_full_chroma">PyroWave non funziona con «%2$s» attivo, quindi lo stream usa %1$s.</string>
+    <string name="stream_pyrowave_no_hdr_on_pc">Questo PC non ha PyroWave HDR, quindi lo stream HDR usa %1$s.</string>
     <string name="connection_test_intro_delay">Testa il ritardo verso il PC.</string>
     <string name="host_feature_cursor_shape">Forme del cursore</string>
     <string name="host_feature_automatic_mouse">Modalità mouse automatica</string>

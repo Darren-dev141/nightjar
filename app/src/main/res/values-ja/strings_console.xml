@@ -64,7 +64,7 @@
     <string name="console_filter_only_pc">ホームにこの PC だけを表示</string>
     <string name="console_filter_all_pcs">ホームにすべての PC を表示</string>
     <string name="console_empty_wake_pc">ウェイク</string>
-    <string name="console_pc_off_body">PC がスリープ状態でなく、ネットワークに接続され、配信アプリが起動していることを確認してください。</string>
+    <string name="console_pc_off_body">PC がスリープ状態でなく、ネットワークに接続され、ストリーミングアプリが起動していることを確認してください。</string>
     <string name="console_pc_off_title">PC に接続できません</string>
     <string name="console_host_cached_games">保存済みのゲーム：%1$d</string>
 </resources>

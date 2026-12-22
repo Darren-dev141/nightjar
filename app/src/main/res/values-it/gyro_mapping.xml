@@ -19,7 +19,7 @@
     <string name="gyro_profile_delete_message">I controller che usano %1$s tornano a Standard.</string>
     <string name="gyro_profile_create_title">Nuovo profilo del giroscopio</string>
     <string name="gyro_profile_edit_title">Modifica profilo del giroscopio</string>
-    <string name="gyro_profile_help">Per ogni direzione letta da un gioco, scegli l’asse del controller che la guida e invertilo se va nel verso sbagliato. Usa ogni asse una volta. Le sensibilità accelerano o rallentano la mira col movimento.</string>
+    <string name="gyro_profile_help">Per ogni direzione letta da un gioco, scegli l’asse del controller che la guida e invertilo se va nel verso sbagliato. Usa ogni asse una volta. Le sensibilità accelerano o rallentano la mira con sensore di movimento.</string>
     <string name="gyro_profile_name">Nome del profilo</string>
     <string name="gyro_profile_name_required">Inserisci un nome</string>
     <string name="gyro_profile_axes_unique">Usa X, Y e Z una volta ciascuno.</string>
@@ -37,7 +37,7 @@
     <string name="gyro_diag_title">Letture di movimento</string>
     <string name="gyro_diag_waiting">In attesa del movimento del controller…</string>
     <string name="gyro_diag_record">Registra</string>
-    <string name="gyro_diag_stop">Ferma</string>
+    <string name="gyro_diag_stop">Interrompi</string>
     <string name="gyro_diag_recording">Registrazione</string>
     <string name="gyro_diag_mapping_settings">Mappatura: impostazioni</string>
     <string name="gyro_diag_mapping_flydigi">Mappatura: Flydigi</string>

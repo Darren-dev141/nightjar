@@ -15,7 +15,7 @@
     <string name="stream_overlay_menu">Lớp phủ</string>
     <string name="stream_bitrate_manual">Đặt tốc độ bit</string>
     <string-array name="stream_preset_names">
-        <item>Gốc (khuyên dùng)</item>
+        <item>Gốc (đề xuất)</item>
         <item>Hiệu năng tối đa</item>
         <item>TV mượt</item>
         <item>Wi-Fi / Đi xa</item>

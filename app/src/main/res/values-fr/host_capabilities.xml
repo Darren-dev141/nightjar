@@ -21,7 +21,7 @@
     <string name="host_feature_web_ui">Interface Web</string>
     <string name="host_feature_reason_update">Mettez à jour l’application de streaming du PC</string>
     <string name="host_feature_reason_pair">Associez d’abord ce PC</string>
-    <string name="host_feature_reason_view_permission">Autorisez cet appareil à regarder les streams du PC</string>
+    <string name="host_feature_reason_view_permission">Autorisez la visualisation des streams pour cet appareil sur le PC</string>
     <string name="host_feature_reason_clipboard_permission">Autorisez le presse-papiers pour cet appareil sur le PC</string>
     <string name="host_feature_reason_command_permission">Autorisez les commandes serveur pour cet appareil sur le PC</string>
     <string name="host_feature_reason_no_commands">Ajoutez des commandes dans l’interface Web du PC</string>

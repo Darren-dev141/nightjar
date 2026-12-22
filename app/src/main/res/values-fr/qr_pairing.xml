@@ -6,7 +6,7 @@
     <string name="addpc_qr_invalid">Ce n’est pas un code d’association valide. Affichez un nouveau code QR sur le PC et scannez-le à nouveau.</string>
     <string name="addpc_link_ended">Android a redémarré cet écran avant la fin. Si le PC n’est pas dans votre liste, ouvrez à nouveau le lien ou scannez un nouveau code QR.</string>
     <string name="pair_link_address">Adresse : %1$s</string>
-    <string name="addpc_qr_camera_denied">Le scan nécessite la caméra. Autorisez-la dans les réglages Android de cette application, ou saisissez l’adresse du PC.</string>
+    <string name="addpc_qr_camera_denied">Il faut l’appareil photo pour scanner. Autorisez-le dans les paramètres Android de cette application, ou saisissez l’adresse du PC.</string>
     <string name="addpc_qr_paired">PC ajouté et associé</string>
     <string name="qr_scan_title">Scanner le code QR du PC</string>
     <string name="qr_scan_help">Pointez l’appareil photo vers le code QR de la page « Appareils » du PC.</string>

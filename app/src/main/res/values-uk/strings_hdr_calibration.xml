@@ -5,7 +5,7 @@
     <string name="hdr_calibration_not_calibrated">Не відкалібровано</string>
     <string name="hdr_calibration_step_badge">Крок %1$d з 3</string>
     <string name="hdr_calibration_step_min_title">Мінімальна яскравість (рівень чорного)</string>
-    <string name="hdr_calibration_step_min_hint">Зменшуйте, доки внутрішній квадрат ледь не розчиниться в чорній ділянці.</string>
+    <string name="hdr_calibration_step_min_hint">Зменшуйте, доки внутрішній квадрат не стане майже невидимим на чорному.</string>
     <string name="hdr_calibration_step_peak_title">Пікова яскравість (вікно 10%)</string>
     <string name="hdr_calibration_step_peak_hint">Збільшуйте, доки внутрішній квадрат не стане майже невидимим на яскравому.</string>
     <string name="hdr_calibration_step_fall_title">Тривала яскравість усього екрана</string>
@@ -29,7 +29,7 @@
     <string name="hdr_calibration_enter_values_title">Ввести значення яскравості</string>
     <string name="hdr_calibration_enter_min_label">Рівень чорного (0,000–0,500 ніт)</string>
     <string name="hdr_calibration_enter_peak_label">Пікова яскравість (200–4000 ніт)</string>
-    <string name="hdr_calibration_enter_fall_label">Постійна яскравість усього екрана (100–2000 ніт)</string>
+    <string name="hdr_calibration_enter_fall_label">Тривала яскравість усього екрана (100–2000 ніт)</string>
     <string name="hdr_calibration_enter_apply">Застосувати</string>
     <string name="hdr_calibration_enter_invalid">Введіть коректні значення яскравості в нітах.</string>
 </resources>

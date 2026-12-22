@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="help_connect_title">Połącz komputer</string>
+    <string name="help_connect_title">Połącz się z komputerem</string>
     <string name="help_connect_body">Nightjar strumieniuje z dowolnej aplikacji do strumieniowania zgodnej z Moonlight działającej na komputerze. Uruchom ją i trzymaj oba urządzenia w tej samej sieci, a komputer pojawi się na liście. Jeśli tak się nie stanie, kliknij Dodaj komputer i wpisz adres IP komputera. Jeśli nadal nie można się połączyć, zezwól na aplikację do strumieniowania w zaporze komputera.</string>
     <string name="help_connect_link">Poradnik konfiguracji</string>
     <string name="help_pairing_title">Parowanie</string>
@@ -12,6 +12,6 @@
     <string name="help_problems_title">Rozwiązywanie typowych problemów</string>
     <string name="help_problems_body"><b>Brak obrazu:</b> spróbuj H.264 w 720p z wyłączonym HDR i skalowaniem.\n\n<b>Przycięcia:</b> zmniejsz szybkość transmisji, podłącz komputer kablem lub podejdź bliżej routera. Używaj Wi-Fi 5 lub 6 GHz zamiast 2,4 GHz. Jeśli obraz przycina się co kilka minut, otwórz „Dlaczego strumień się przycinał?” w Centrum sterowania: wykrywa rytm skanowania Wi-Fi w tle.\n\n<b>Nieostry obraz:</b> zwiększ szybkość transmisji. Jeśli strumień zacznie się wtedy przycinać, sieć nie uniesie więcej: podłącz komputer kablem albo użyj Wi-Fi 5 lub 6 GHz.\n\n<b>Opóźnienie sterowania:</b> włącz nakładkę wydajności, aby zobaczyć, skąd bierze się opóźnienie.\n\n<b>Opóźnione sterowanie na telewizorze:</b> włącz w telewizorze tryb gry. Bez niego telewizor pokazuje każdy obraz później.\n\n<b>Brak dźwięku:</b> podczas strumienia otwórz Centrum sterowania: pierwsza strona mówi, co jest nie tak, jeśli komputer lub to urządzenie to wie. Jeśli nic tam nie ma, wybierz Stereo, sprawdź wyjście audio komputera, potem połącz ponownie.\n\n<b>Kontroler, klawiatura lub mysz nie działa:</b> podczas strumienia otwórz Centrum sterowania: pierwsza strona mówi, czy komputer ignoruje to urządzenie lub czy nie działa jego sterownik kontrolera. Sprawdź też, czy Kontrolery nie są wyłączone w Ustawieniach.</string>
     <string name="help_problems_link">Rozwiązywanie problemów</string>
-    <string name="help_report_body">Udostępnij dziennik bez danych osobowych. Nic nie zostanie wysłane, dopóki nie wybierzesz aplikacji do udostępnienia.</string>
+    <string name="help_report_body">Udostępnij log bez danych osobowych. Nic nie zostanie wysłane, dopóki nie wybierzesz aplikacji do udostępnienia.</string>
     <string name="help_report_link">Co dołączyć</string>
 </resources>

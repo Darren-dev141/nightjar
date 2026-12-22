@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="report_problem">Sorun bildir</string>
-    <string name="report_problem_summary">Kişisel ayrıntıları temizlenmiş bir tanılama raporu paylaşın.</string>
+    <string name="report_problem_summary">Kişisel bilgileri kaldırılmış bir tanılama raporu paylaşın.</string>
     <string name="report_problem_details">Kişisel bilgileri kaldırılmış bir rapor paylaşın.\nNereye gönderileceğini siz seçersiniz.</string>
     <string name="report_problem_share">Sorun raporunu paylaş</string>
     <string name="report_problem_failed">Rapor paylaşılamadı.\nDepolama alanını kontrol edin ve bir dosya paylaşım uygulaması yükleyin.</string>
     <string name="crash_report_title">%1$s beklenmedik şekilde kapandı</string>
-    <string name="crash_report_details">Nedeni bulmaya yardımcı olmak için kilitlenme ayrıntıları paylaşılsın mı?\nHiçbir şey otomatik olarak gönderilmez.</string>
+    <string name="crash_report_details">Nedeni bulmaya yardımcı olmak için çökme ayrıntıları paylaşılsın mı?\nHiçbir şey otomatik olarak gönderilmez.</string>
     <string name="crash_report_share">Raporu paylaş</string>
     <string name="crash_report_not_now">Şimdi değil</string>
     <string name="stream_restore_help">Yayın kesildi.\nSürdürmek için bilgisayarınızın uygulama listesini açın.</string>
@@ -37,7 +37,7 @@
     <string name="perf_overlay_low_latency_android">Android</string>
     <string name="perf_overlay_low_latency_vendor">yonga üreticisi</string>
     <string name="perf_overlay_low_latency_off">kapalı</string>
-    <string name="perf_overlay_low_latency_requested">istendi, çözücü doğrulamıyor</string>
+    <string name="perf_overlay_low_latency_requested">istendi, kod çözücü doğrulamıyor</string>
     <string name="perf_overlay_low_latency_keys">Kabul edilen kod çözücü ayarları: %1$s</string>
     <string name="perf_overlay_low_latency_unconfirmed">Onaylanmayan kod çözücü ayarları: %1$s</string>
     <string name="perf_overlay_phone_hints">Telefon performans ipuçları: %1$s</string>

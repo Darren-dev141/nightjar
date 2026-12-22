@@ -5,7 +5,7 @@
     <string name="radial_wheel_control_center">제어\n센터</string>
     <string name="radial_wheel_mouse">마우스</string>
     <string name="radial_wheel_keyboard">키보드</string>
-    <string name="radial_wheel_hud">HUD</string>
+    <string name="radial_wheel_hud">오버레이</string>
     <string name="radial_wheel_win_key">Win</string>
     <string name="radial_wheel_game_bar">Game Bar</string>
     <string name="radial_wheel_mic_mute">마이크 음소거</string>
@@ -16,9 +16,9 @@
     <string name="radial_wheel_release_to_run">Start에서 손을 떼세요</string>
     <string name="radial_wheel_flick_hint">스틱이나 방향 패드를 미세요</string>
     <string name="radial_wheel_disconnect_cancel_hint">취소하려면 B를 누르거나 탭하세요</string>
-    <string name="hud_customize_title">성능 HUD 사용자 지정</string>
-    <string name="hud_customize_summary">미니/표준/상세/클래식 스타일 선택, 항목 표시 전환, HDR 대비 강화 또는 드래그 위치 재설정</string>
-    <string name="hud_style_heading">HUD 스타일</string>
+    <string name="hud_customize_title">성능 오버레이 사용자 지정</string>
+    <string name="hud_customize_summary">미니/표준/상세/클래식 스타일 선택, 항목 표시 전환, HDR 대비 강화 또는 드래그한 위치 초기화</string>
+    <string name="hud_style_heading">오버레이 스타일</string>
     <string name="hud_style_mini">미니</string>
     <string name="hud_style_standard">표준</string>
     <string name="hud_style_detailed">상세</string>
@@ -32,7 +32,7 @@
     <string name="hud_metric_host_hw">호스트 CPU 및 GPU</string>
     <string name="hud_hdr_contrast">HDR 대비 강화</string>
     <string name="hud_drag_hint">스트리밍 중 화면에서 오버레이를 드래그해 원하는 위치로 옮길 수 있으며, 가장자리와 중앙에서는 안내선에 맞춰집니다.</string>
-    <string name="hud_reset_position">드래그한 위치 재설정</string>
+    <string name="hud_reset_position">드래그한 위치 초기화</string>
     <string name="stick_calibration_title">아날로그 스틱 보정</string>
     <string name="stick_calibration_summary">컨트롤러별 중립 중심점과 전체 원형 외곽 범위를 측정해 스틱 드리프트를 제거합니다</string>
     <string name="stick_calibration_waiting">연결된 컨트롤러의 스틱을 움직여 시작하세요</string>
@@ -42,10 +42,10 @@
     <string name="stick_calibration_step_range_help">양쪽 스틱을 바깥 테두리를 따라 천천히 한 바퀴 이상 돌린 뒤 보정 저장을 선택하세요.</string>
     <string name="stick_calibration_capture_center">중심점 기록</string>
     <string name="stick_calibration_save">보정 저장</string>
-    <string name="stick_calibration_reset">보정 재설정</string>
+    <string name="stick_calibration_reset">보정 초기화</string>
     <string name="stick_calibration_close">닫기</string>
     <string name="stick_calibration_saved">스틱 보정이 저장되었습니다</string>
-    <string name="stick_calibration_reset_done">스틱 보정이 재설정되었습니다</string>
+    <string name="stick_calibration_reset_done">스틱 보정을 초기화했습니다</string>
     <string name="stick_calibration_left_stick">왼쪽 스틱</string>
     <string name="stick_calibration_right_stick">오른쪽 스틱</string>
     <string name="radial_wheel_screenshot">스크린샷</string>

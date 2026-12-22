@@ -18,6 +18,6 @@
     <string name="picture_position_title">Vị trí hình</string>
     <string name="picture_position_horizontal">Trái / phải</string>
     <string name="picture_position_vertical">Lên / xuống</string>
-    <string name="picture_position_center">Căn giữa</string>
+    <string name="picture_position_center">Giữa</string>
     <string name="summary_picture_position">Dịch video để tránh vùng khuyết camera hoặc cạnh cong (lưu riêng cho từng màn hình). Để ở giữa trừ khi một phần hình bị che.</string>
 </resources>

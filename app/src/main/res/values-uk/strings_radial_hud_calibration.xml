@@ -11,7 +11,7 @@
     <string name="radial_wheel_mic_mute">Вимк. мікр.</string>
     <string name="radial_wheel_mic_unmute">Увімк.\nмікр.</string>
     <string name="radial_wheel_save_clip">Зберегти кліп</string>
-    <string name="radial_wheel_disconnect">Відключити</string>
+    <string name="radial_wheel_disconnect">Відключитися</string>
     <string name="radial_wheel_cancel">Скасувати</string>
     <string name="radial_wheel_release_to_run">Відпустіть Start</string>
     <string name="radial_wheel_flick_hint">Зсуньте стік або хрестовину</string>
@@ -28,7 +28,7 @@
     <string name="hud_metric_decode">Час декодування (мс)</string>
     <string name="hud_metric_capture_latency">Затримка захоплення</string>
     <string name="hud_metric_bitrate">Бітрейт</string>
-    <string name="hud_metric_rtt_loss">RTT і втрата кадрів</string>
+    <string name="hud_metric_rtt_loss">RTT і втрати кадрів</string>
     <string name="hud_metric_host_hw">CPU та GPU хоста</string>
     <string name="hud_hdr_contrast">Підсилення контрасту HDR</string>
     <string name="hud_drag_hint">Перетягуйте HUD по екрану під час трансляції з напрямними прив\'язки до країв і центру.</string>

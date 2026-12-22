@@ -20,7 +20,7 @@
     <string name="overlay_health_poor">Stream scarso</string>
     <string name="overlay_health_unknown">Avvio dello stream</string>
     <string name="stream_section_input">Input</string>
-    <string name="stream_section_display">Display</string>
+    <string name="stream_section_display">Schermo</string>
     <string name="stream_section_quality">Qualità</string>
     <string name="stream_section_host">PC</string>
     <string name="stream_microphone">Microfono</string>
@@ -114,8 +114,8 @@
     <string name="stream_switch_display_done">Passato a %1$s</string>
     <string name="stream_switch_display_failed">Impossibile cambiare schermo: %1$s</string>
     <string name="stream_screenshot">Screenshot</string>
-    <string name="stream_screenshot_saved">Schermata salvata in Pictures/Nightjar</string>
-    <string name="stream_screenshot_failed">Impossibile salvare la schermata.</string>
+    <string name="stream_screenshot_saved">Screenshot salvato in Pictures/Nightjar</string>
+    <string name="stream_screenshot_failed">Impossibile salvare lo screenshot.</string>
     <string name="dvr_clips_title">Clip salvate</string>
     <string name="dvr_clips_on_pc">Clip su %1$s</string>
     <string name="dvr_clips_quota">%1$s di %2$s usati</string>
@@ -144,6 +144,6 @@
     <string name="dvr_clips_cancelling">Annullamento…</string>
     <string name="dvr_clips_download_cancelled">Download annullato</string>
     <string name="stream_menu_hint_connecting">Nel gioco: %1$s</string>
-    <string name="stream_no_controller">Nessun controller collegato. La maggior parte dei giochi ne richiede uno: collegalo via cavo o associalo nelle impostazioni Bluetooth del televisore.</string>
+    <string name="stream_no_controller">Nessun controller collegato. La maggior parte dei giochi ne richiede uno: collegalo via cavo o accoppialo nelle impostazioni Bluetooth del televisore.</string>
     <string name="stream_controller_lost">Il controller si è scollegato. Controlla la batteria e riaccendilo, oppure collegane un altro.</string>
 </resources>

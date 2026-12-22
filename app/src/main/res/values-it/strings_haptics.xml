@@ -37,11 +37,11 @@
     <string name="waveform_haptics_status_association">In attesa dello slot controller</string>
     <string name="waveform_haptics_status_busy">In uso dall\'inoltro USB</string>
     <string name="waveform_haptics_status_unsupported">Layout USB o versione Android non supportati</string>
-    <string name="waveform_haptics_status_failed">Impossibile aprire l\'interfaccia aptica USB</string>
+    <string name="waveform_haptics_status_failed">Impossibile aprire l’interfaccia USB del feedback aptico</string>
     <string name="waveform_haptics_player_slot">Giocatore %1$d</string>
     <string name="waveform_haptics_grant_permission">Consenti accesso USB</string>
     <string name="waveform_haptics_test_pulse">Impulso test (S → D)</string>
-    <string name="waveform_haptics_stop_test">Ferma impulso test</string>
+    <string name="waveform_haptics_stop_test">Interrompi impulso test</string>
     <string name="waveform_haptics_fallback_section">Vibrazione standard sostitutiva</string>
     <string name="waveform_haptics_fallback_note">Converte i segnali a forma d’onda del DualSense in vibrazione fluida a due motori sui controller senza hardware dedicato. Riproduce anche la vibrazione dall’audio dell’host, che sul controller ha la precedenza su quella di questo dispositivo. Riconnettiti se il feedback aptico a forma d’onda non è stato negoziato all’avvio dello stream.</string>
 </resources>

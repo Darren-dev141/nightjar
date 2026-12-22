@@ -45,7 +45,7 @@
     <string name="hint_host_audio">Odtwarzaj dźwięk z gry na głośnikach komputera równocześnie z tym urządzeniem.</string>
     <string name="hint_overlay_position">Róg ekranu dla nakładki wydajności.</string>
     <string name="summary_reset_all">Przywróć wszystkie ustawienia do domyślnych. Sparowane komputery, gry, profile i język zostaną zachowane.</string>
-    <string name="stream_controllers_off">Kontrolery są wyłączone w Ustawieniach, więc żaden kontroler nie trafia do PC.</string>
+    <string name="stream_controllers_off">Kontrolery są wyłączone w Ustawieniach, więc żaden kontroler nie trafia do komputera.</string>
     <string name="title_compact_overlay_device_info">Bateria i zegar w kompaktowej nakładce</string>
     <string name="summary_compact_overlay_device_info">Wyświetla procent baterii i lokalną godzinę w kompaktowej nakładce wydajności.</string>
 </resources>

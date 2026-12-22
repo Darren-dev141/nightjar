@@ -21,7 +21,7 @@
     <string name="guest_full">このゲームにはこれ以上ゲストが参加できません。誰かが抜けてから、もう一度お試しください。</string>
     <string name="guest_game_ended">ゲームが終了しました。この PC で誰かがプレイしているときに、また参加できます。</string>
     <string name="guest_blocked">プレイ中の人が、このゲームでこのデバイスをブロックしました。別のゲームが始まったら、また参加を申し込めます。</string>
-    <string name="guest_removed">プレイ中の人があなたをゲームから外しました。もう一度参加する前に、本人に確認してください。</string>
+    <string name="guest_removed">プレイ中の人によってゲームから退出させられました。もう一度参加する前に、本人に確認してください。</string>
     <string name="guest_time_ended">ゲストとしての時間が終了しました。プレイ中の人に、もう一度参加を許可してもらってください。</string>
     <string name="guest_nothing_to_join">参加できるのは、この PC で誰かがプレイ中のゲームだけです。ゲームを始めてもらってから、ここで選んでください。</string>
     <string name="guest_waiting">プレイ中の人が参加を許可するのを待っています…</string>

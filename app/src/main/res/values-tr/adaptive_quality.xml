@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_adaptive_quality">Uyarlanabilir kalite</string>
-    <string name="summary_adaptive_quality">Ağ tıkanıklığı, yavaş kod çözme veya ısınma sırasında çözünürlüğü ya da FPS’yi otomatik düşürür, sonra geri yükseltir. Ana cihaz desteği gerekir; PyroWave ile kullanılamaz.</string>
+    <string name="summary_adaptive_quality">Ağ tıkanıklığı, yavaş kod çözme veya ısınma sırasında çözünürlüğü ya da FPS’yi otomatik düşürür, sonra geri yükseltir. Bilgisayar desteği gerekir; PyroWave ile kullanılamaz.</string>
     <string name="title_adaptive_quality_min_resolution">En düşük çözünürlük</string>
     <string name="summary_adaptive_quality_min_resolution">Uyarlanabilir kalitenin düşebileceği en düşük çözünürlük.</string>
     <string name="title_adaptive_quality_min_fps">En düşük kare hızı</string>

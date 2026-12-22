@@ -41,7 +41,7 @@
     <string name="stream_menu_hint_swipe">画面の端から内側にスワイプして戻る</string>
     <string name="stream_menu_hint_buttons">下から上にスワイプして [戻る] をタップ</string>
     <string name="stream_menu_hint_back">[戻る] を押す</string>
-    <string name="stream_menu_hint_controller">コントローラで %1$s を押す</string>
+    <string name="stream_menu_hint_controller">コントローラーで %1$s を押す</string>
     <string name="stream_menu_hint_keyboard">%1$s を押す</string>
     <string name="stream_menu_hint_or">%1$s、または %2$s</string>
     <string name="stream_menu_hint_list">%1$s、%2$s</string>
@@ -68,7 +68,7 @@
     <string name="stream_tile_shortcuts">ショートカット</string>
     <string name="stream_tile_microphone">マイク</string>
     <string name="stream_tile_touch_mode">タッチモード</string>
-    <string name="stream_tile_onscreen_controls">画面コントロール</string>
+    <string name="stream_tile_onscreen_controls">オンスクリーンコントロール</string>
     <string name="stream_tile_quality">画質</string>
     <string name="stream_tile_video_output">映像出力</string>
     <string name="stream_tile_zoom">ズーム</string>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="touch_layout_title">Điều khiển cho trò chơi này</string>
+    <string name="touch_layout_title">Nút điều khiển cho trò chơi này</string>
     <string name="touch_layout_show">Hiện nút trò chơi</string>
     <string name="touch_layout_hide">Ẩn nút trò chơi</string>
     <string name="touch_layout_add">Thêm điều khiển</string>

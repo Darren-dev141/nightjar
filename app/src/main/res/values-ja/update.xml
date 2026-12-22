@@ -21,7 +21,7 @@
     <string name="update_downloading">ダウンロードを開始しています…</string>
     <string name="update_progress">%1$s / %2$s</string>
     <string name="update_error_title">アップデートに失敗しました</string>
-    <string name="update_error_no_apk">このリリースには、この端末向けのダウンロードがありません。</string>
+    <string name="update_error_no_apk">このリリースには、このデバイス向けのダウンロードがありません。</string>
     <string name="update_error_no_checksums">このリリースにはチェックサムファイルがないため、ダウンロードを検証できません。何もインストールされていません。</string>
     <string name="update_error_checksum_missing">チェックサムファイルにこのダウンロードが記載されていません。何もインストールされていません。</string>
     <string name="update_error_checksum_mismatch">ダウンロードがチェックサムと一致しないため削除しました。何もインストールされていません。</string>

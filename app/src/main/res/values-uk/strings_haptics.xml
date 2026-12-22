@@ -18,13 +18,13 @@
     <string name="summary_seekbar_audio_haptics_noise_gate">Ігнорує тихий фоновий звук нижче цього порога, щоб діалоги й оточення не спричиняли вібрацію.</string>
     <string name="stream_audio_haptics_menu">Аудіо-вібрація</string>
     <string name="audio_haptics_sheet_toggle">Увімкнути аудіо-вібрацію</string>
-    <string name="audio_haptics_sheet_scene">Режим сцени</string>
+    <string name="audio_haptics_sheet_scene">Режим</string>
     <string name="audio_haptics_sheet_detected">Автовизначення зараз налаштовано на: %1$s</string>
     <string name="audio_haptics_sheet_target">Ціль виводу</string>
     <string name="audio_haptics_sheet_tuning">Сила й поріг</string>
     <string name="audio_haptics_sheet_intensity">Сила</string>
     <string name="audio_haptics_sheet_noise_gate">Поріг шуму</string>
-    <string name="audio_haptics_sheet_priority_note">Ігрова вібрація та апаратна хвильова тактильна віддача завжди мають пріоритет над аудіо-вібрацією.</string>
+    <string name="audio_haptics_sheet_priority_note">Ігрова вібрація та апаратна хвильова віддача завжди мають пріоритет над аудіовібрацією.</string>
     <string name="title_waveform_rumble_fallback">Перетворення хвильової віддачі на вібрацію</string>
     <string name="summary_waveform_rumble_fallback">Перетворює хвильову віддачу DualSense на плавну звичайну вібрацію для контролерів, які її не підтримують. Також відтворює аудіовібрацію хоста; на контролері вона має пріоритет над аудіовібрацією цього пристрою.</string>
     <string name="stream_waveform_haptics_menu">Хвильова віддача</string>
@@ -34,7 +34,7 @@
     <string name="waveform_haptics_status_active">Відтворення хвилі</string>
     <string name="waveform_haptics_status_initializing">Ініціалізація</string>
     <string name="waveform_haptics_status_permission">Потрібен дозвіл на USB</string>
-    <string name="waveform_haptics_status_association">Очікування слота контролера</string>
+    <string name="waveform_haptics_status_association">Очікування місця контролера</string>
     <string name="waveform_haptics_status_busy">Зайнято перенаправленням USB</string>
     <string name="waveform_haptics_status_unsupported">Непідтримувана конфігурація USB або версія Android</string>
     <string name="waveform_haptics_status_failed">Не вдалося відкрити USB-інтерфейс віддачі</string>

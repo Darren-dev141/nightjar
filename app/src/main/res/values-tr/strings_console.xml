@@ -59,10 +59,10 @@
     <string name="console_detail_installed">Yüklü</string>
     <string name="console_wake_and_play">Bilgisayarı uyandır ve oyna</string>
     <string name="console_wake_waiting">%1$s uyanana kadar bekleniyor…</string>
-    <string name="console_wake_timeout">%1$s zamanında uyanmadı. Wake-on-LAN’ın kurulu olduğunu denetleyip yeniden deneyin.</string>
+    <string name="console_wake_timeout">%1$s zamanında uyanmadı. Wake-on-LAN’ın ayarlandığını kontrol edip tekrar deneyin.</string>
     <string name="console_choose_pc">Hangi bilgisayarda oynansın?</string>
     <string name="pc_status_online">Çevrimiçi</string>
-    <string name="pc_status_not_paired">Eşlenmedi</string>
+    <string name="pc_status_not_paired">Eşleştirilmedi</string>
     <string name="pc_action_wake">Uyandır</string>
     <string name="console_filter_only_pc">Ana sayfada yalnızca bu bilgisayarı göster</string>
     <string name="console_filter_all_pcs">Ana sayfada tüm bilgisayarları göster</string>

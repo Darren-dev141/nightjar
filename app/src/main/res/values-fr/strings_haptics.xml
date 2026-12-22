@@ -13,7 +13,7 @@
     <string name="audio_haptics_target_controller">Manette</string>
     <string name="audio_haptics_target_both">Les deux</string>
     <string name="title_seekbar_audio_haptics_intensity">Intensité audio vers haptique</string>
-    <string name="summary_seekbar_audio_haptics_intensity" formatted="false">Règle la force de vibration de 10 % à 200 %.</string>
+    <string name="summary_seekbar_audio_haptics_intensity" formatted="false">Règle l’intensité des vibrations de 10 % à 200 %.</string>
     <string name="title_seekbar_audio_haptics_noise_gate">Son en vibrations : seuil de bruit</string>
     <string name="summary_seekbar_audio_haptics_noise_gate">Ignore les sons d\'arrière-plan faibles sous ce seuil pour que les dialogues et l\'ambiance restent calmes.</string>
     <string name="stream_audio_haptics_menu">Son en vibrations</string>
@@ -27,7 +27,7 @@
     <string name="audio_haptics_sheet_priority_note">Les vibrations du jeu et l\'haptique à forme d\'onde matérielle ont toujours la priorité sur l\'audio vers haptique.</string>
     <string name="title_waveform_rumble_fallback">Convertir la forme d’onde en vibrations</string>
     <string name="summary_waveform_rumble_fallback">Convertit le retour haptique par forme d’onde de la DualSense en vibrations standard fluides sur les manettes sans prise en charge matérielle. Joue aussi la conversion du son en vibrations de l’hôte, qui passe avant celle de cet appareil sur la manette.</string>
-    <string name="stream_waveform_haptics_menu">Haptique à forme d\'onde</string>
+    <string name="stream_waveform_haptics_menu">Retour haptique par forme d’onde</string>
     <string name="waveform_haptics_sheet_routes">Manettes USB à forme d\'onde</string>
     <string name="waveform_haptics_sheet_none">Aucune manette USB DualSense ou Razer Kishi Sensa HD détectée. Connectez-la en USB pour l\'haptique à forme d\'onde matérielle.</string>
     <string name="waveform_haptics_status_ready">Prêt</string>

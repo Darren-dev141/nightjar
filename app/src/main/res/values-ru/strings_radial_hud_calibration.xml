@@ -11,7 +11,7 @@
     <string name="radial_wheel_mic_mute">Выкл. микр.</string>
     <string name="radial_wheel_mic_unmute">Вкл.\nмикр.</string>
     <string name="radial_wheel_save_clip">Сохранить клип</string>
-    <string name="radial_wheel_disconnect">Отключить</string>
+    <string name="radial_wheel_disconnect">Отключиться</string>
     <string name="radial_wheel_cancel">Отмена</string>
     <string name="radial_wheel_release_to_run">Отпустите Start</string>
     <string name="radial_wheel_flick_hint">Сдвиньте стик или крестовину</string>
@@ -35,7 +35,7 @@
     <string name="hud_reset_position">Сбросить положение</string>
     <string name="stick_calibration_title">Калибровка аналоговых стиков</string>
     <string name="stick_calibration_summary">Замер центра покоя и полного кругового хода для каждого геймпада для устранения дрифта</string>
-    <string name="stick_calibration_waiting">Сдвиньте стик подключённого геймпада, чтобы начать</string>
+    <string name="stick_calibration_waiting">Сдвиньте стик подключённого контроллера, чтобы начать</string>
     <string name="stick_calibration_step_center_badge">Шаг 1 из 2 · Центр покоя</string>
     <string name="stick_calibration_step_center_help">Оставьте оба стика в покое, не касаясь их, затем выберите Зафиксировать центр.</string>
     <string name="stick_calibration_step_range_badge">Шаг 2 из 2 · Внешний ход</string>

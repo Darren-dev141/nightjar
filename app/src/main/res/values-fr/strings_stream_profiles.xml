@@ -56,7 +56,7 @@
     <string name="profiles_home_type_summary">Le reconnaître au début d’un stream nécessite quand même l’accès à la position.</string>
     <string name="profiles_home_name">Nom du Wi-Fi</string>
     <string name="profiles_location_title">Autoriser l’accès à la position ?</string>
-    <string name="profiles_location_message">Android ne montre le nom du Wi-Fi qu’aux applis ayant accès à la position. Il ne sert qu’à une chose : distinguer votre Wi-Fi domestique des autres Wi-Fi au début d’un stream. Aucune position n’est lue, et le nom du Wi-Fi reste sur cet appareil : il n’est jamais envoyé ni journalisé. Sans cet accès, tout Wi-Fi compte comme autre Wi-Fi.</string>
+    <string name="profiles_location_message">Android ne montre le nom du Wi-Fi qu’aux applications ayant accès à la position. Il ne sert qu’à une chose : distinguer votre Wi-Fi domestique des autres Wi-Fi au début d’un stream. Aucune position n’est lue, et le nom du Wi-Fi reste sur cet appareil : il n’est jamais envoyé ni journalisé. Sans cet accès, tout Wi-Fi compte comme autre Wi-Fi.</string>
     <string name="profiles_location_continue">Continuer</string>
     <string name="profiles_location_denied">Pas d’accès à la position : tout Wi-Fi compte comme autre Wi-Fi. Vous pourrez l’autoriser plus tard dans les paramètres de l’appli Android.</string>
     <string name="profiles_wifi_unreadable">Impossible de lire le nom du Wi-Fi. Vérifiez que cet appareil est connecté au Wi-Fi et que la localisation est activée, ou saisissez le nom.</string>
@@ -103,7 +103,7 @@
     <string name="layers_part_pc">ce PC</string>
     <string name="layers_part_game">ce jeu</string>
     <string name="layers_part_mobile_limit">limite données mobiles</string>
-    <string name="layers_problem_profile_missing">Le profil utilisé n’existe plus, les paramètres principaux s’appliquent donc.</string>
+    <string name="layers_problem_profile_missing">Le profil actif n’existe plus, les paramètres principaux s’appliquent donc.</string>
     <string name="layers_problem_profile_missing_network">Le profil choisi pour %1$s n’existe plus, les paramètres principaux s’appliquent donc.</string>
     <string name="layers_problem_profile_invalid">Le profil %1$s contient une valeur que cette version ne peut pas lire, les paramètres principaux s’appliquent donc. Ouvrez-le dans Profils pour le corriger.</string>
     <string name="layers_problem_pc_invalid">Les paramètres de stream propres à ce PC sont illisibles et sont donc ignorés. Ouvrez les paramètres du PC pour les corriger.</string>

@@ -43,7 +43,7 @@
     <string name="desktop_controls_shortcut_down">Descendre</string>
     <string name="desktop_controls_reset">Réinitialiser le panneau</string>
     <string name="desktop_controls_reset_title">Réinitialiser les commandes du bureau ?</string>
-    <string name="desktop_controls_reset_message">Rétablit la taille, l’apparence et les commandes d’origine du panneau. Les raccourcis clavier enregistrés et les paramètres de streaming sont conservés.</string>
+    <string name="desktop_controls_reset_message">Rétablit la taille, l’apparence et les commandes d’origine du panneau. Vos raccourcis clavier enregistrés et vos paramètres de stream sont conservés.</string>
     <string name="desktop_controls_apply">Appliquer</string>
     <string name="desktop_controls_no_shortcuts">Ajoutez un raccourci ci-dessous. Les raccourcis enregistrés sont partagés avec les paramètres des raccourcis clavier.</string>
     <string name="desktop_controls_space">Espace</string>

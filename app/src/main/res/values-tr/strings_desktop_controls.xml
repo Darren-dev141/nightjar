@@ -4,7 +4,7 @@
     <string name="desktop_controls_open">Klavye ve fare</string>
     <string name="desktop_controls_close">Klavye ve fareyi gizle</string>
     <string name="desktop_controls_keyboard">Klavye</string>
-    <string name="desktop_controls_trackpad">Dokunmatik yüzey</string>
+    <string name="desktop_controls_trackpad">Trackpad</string>
     <string name="desktop_controls_combined">Birlikte</string>
     <string name="desktop_controls_customize">Masaüstü kontrollerini özelleştir</string>
     <string name="desktop_controls_hide">Masaüstü kontrollerini gizle</string>
@@ -26,7 +26,7 @@
     <string name="desktop_controls_panel_height">Panel yüksekliği: %1$d dp</string>
     <string name="desktop_controls_opacity">Arka plan opaklığı: %1$d%%</string>
     <string name="desktop_controls_speed">İmleç hızı: %%%1$d</string>
-    <string name="desktop_controls_left_handed">Geniş düzenlerde dokunmatik yüzey solda</string>
+    <string name="desktop_controls_left_handed">Geniş düzenlerde trackpad solda</string>
     <string name="desktop_controls_natural_scroll">Doğal kaydırma</string>
     <string name="desktop_controls_tap_to_click">Dokunarak tıklama</string>
     <string name="desktop_controls_mouse_buttons">Fare düğmelerini göster</string>

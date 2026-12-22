@@ -31,8 +31,8 @@
     <string name="update_error_install_blocked">Android kurulum ekranını açmadı. Güncellemeyi yeniden deneyin.</string>
     <string name="host_update_pill">%1$s sürümüne güncelle</string>
     <string name="host_update_pill_a11y">%1$s üzerindeki yayın uygulamasını %2$s sürümüne güncelle</string>
-    <string name="host_update_stream_notice_in_app">Rubylight %1$s kullanılabilir. Denetim Merkezi’nden veya PC kartından güncelleyin.</string>
+    <string name="host_update_stream_notice_in_app">Rubylight %1$s kullanılabilir. Kontrol Merkezinden veya bilgisayar kartından güncelleyin.</string>
     <string name="host_update_stream_action">Ana bilgisayarı %1$s sürümüne güncelle</string>
-    <string name="host_update_stream_detail">Yayını sonlandırır ve PC’deki yayın uygulamasını yeniden başlatır</string>
-    <string name="host_update_stream_confirm">Bu işlem yayınınızı sonlandırır ve %1$s sürümünü yüklemek için PC’deki yayın uygulamasını yeniden başlatır.</string>
+    <string name="host_update_stream_detail">Yayını sonlandırır ve bilgisayardaki yayın uygulamasını yeniden başlatır</string>
+    <string name="host_update_stream_confirm">Bu işlem yayınınızı sonlandırır ve %1$s sürümünü yüklemek için bilgisayardaki yayın uygulamasını yeniden başlatır.</string>
 </resources>

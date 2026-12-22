@@ -15,7 +15,7 @@
     <string name="stream_overlay_menu">オーバーレイ</string>
     <string name="stream_bitrate_manual">ビットレートを設定</string>
     <string-array name="stream_preset_names">
-        <item>ネイティブ（推奨）</item>
+        <item>ネイティブ（おすすめ）</item>
         <item>エンスージアスト</item>
         <item>なめらか TV</item>
         <item>Wi-Fi / 外出先</item>

@@ -26,14 +26,14 @@
         <item>Reprendre mon dernier jeu</item>
         <item>Un jeu choisi</item>
     </string-array>
-    <string name="summary_pace_calibration_row">Mesure et enregistre la cadence de paquets PyroWave la plus rapide et fiable pour votre réseau (utile sur docks USB Ethernet). Prend 1 à 3 minutes.</string>
+    <string name="summary_pace_calibration_row">Mesure et enregistre la cadence d’envoi PyroWave la plus rapide et fiable pour votre réseau (utile pour les docks USB Ethernet). Prend de 1 à 3 minutes.</string>
     <string name="summary_network_tests">Teste la latence réseau, la gigue, la perte de paquets et le débit descendant vers votre PC.</string>
     <string name="settings_category_touch_mouse">Tactile et souris</string>
     <string name="settings_category_connection">Connexion</string>
     <string name="sharp_color_unavailable_pc">La couleur complète 4:4:4 n’est pas prise en charge par ce PC.</string>
     <string name="sharp_color_unavailable_device">La couleur complète 4:4:4 n’est pas prise en charge sur cet appareil.</string>
     <string name="sharp_color_stopped">La couleur complète 4:4:4 s’est arrêtée. Reconnexion en couleur standard.</string>
-    <string name="sharp_color_hdr_dropped">Diffusion en SDR car ce PC ne prend pas en charge le HDR avec la couleur complète 4:4:4.</string>
+    <string name="sharp_color_hdr_dropped">Stream en SDR, car ce PC ne prend pas en charge le HDR avec la couleur complète 4:4:4.</string>
     <string name="hint_show_onscreen_controls">Affiche une manette tactile pour jouer sans manette physique. Baissez l’Opacité pour mieux voir le jeu.</string>
     <string name="hint_mouse_speed">Vitesse du curseur pour une souris physique. Les modes tactiles ont leurs propres réglages de vitesse.</string>
     <string name="hint_trackpad_speed">Vitesse du pointeur et de la caméra dans les modes tactiles Pavé tactile et sur le pavé tactile à l’écran. Une valeur élevée va plus vite mais perd en précision.</string>

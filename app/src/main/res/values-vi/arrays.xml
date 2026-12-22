@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string-array name="host_permission_names">
-        <item>Đầu vào tay cầm điều khiển</item>
+        <item>Đầu vào tay cầm</item>
         <item>Đầu vào cảm ứng</item>
         <item>Đầu vào bút</item>
         <item>Đầu vào chuột</item>
@@ -14,7 +14,7 @@
         <item>Mở và thoát ứng dụng</item>
     </string-array>
     <string-array name="language_names">
-        <item>Mặc định của hệ thống</item>
+        <item>Mặc định hệ thống</item>
         <item>English</item>
         <item>Deutsch</item>
         <item>Español</item>

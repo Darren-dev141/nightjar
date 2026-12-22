@@ -29,13 +29,13 @@
     <string name="desktop_zoom_disable">Вимкнути масштабування й панорамування</string>
     <string name="desktop_zoom_reset">Скинути масштаб</string>
     <string name="desktop_zoom_help">Зводьте або розводьте два пальці, щоб масштабувати від 0,5× до 4×; перетягуйте двома пальцями, щоб вільно переміщувати зображення, зокрема на чорні поля. Один палець працює у вибраному сенсорному режимі. Поки масштабування ввімкнено, воно замінює прокручування двома пальцями.</string>
-    <string name="desktop_output">Відеовихід (перепідключає трансляцію)</string>
+    <string name="desktop_output">Вивід відео (трансляція підключиться знову)</string>
     <string name="desktop_output_device">Цей пристрій</string>
     <string name="desktop_touchpad_help">Відео виводиться на зовнішній дисплей. Використовуйте цей екран як тачпад. Клавіатура, ігрові кнопки та Центр керування залишаються доступними тут.</string>
     <string name="desktop_pacing_fallback">Зовнішній дисплей: кадри показуються одразу після надходження.</string>
     <string name="desktop_display_unavailable">Жоден зовнішній дисплей не може показати трансляцію, тому вона залишається на цьому пристрої.</string>
-    <string name="controller_axes_title">Стіки, тригери та D-pad</string>
-    <string name="controller_axes_configured">Власне призначення осей або D-pad; діє з наступної трансляції</string>
+    <string name="controller_axes_title">Стіки, тригери та хрестовина</string>
+    <string name="controller_axes_configured">Власне призначення осей або хрестовини; діє з наступної трансляції</string>
     <string name="controller_axes_source">Що керує: %1$s</string>
     <string name="controller_axes_inverted">%1$s (інвертовано)</string>
     <string-array name="controller_axes">
@@ -45,17 +45,17 @@
         <item>Правий стік по вертикалі</item>
         <item>Лівий тригер</item>
         <item>Правий тригер</item>
-        <item>D-pad вгору</item>
-        <item>D-pad вниз</item>
-        <item>D-pad вліво</item>
-        <item>D-pad вправо</item>
+        <item>Хрестовина вгору</item>
+        <item>Хрестовина вниз</item>
+        <item>Хрестовина вліво</item>
+        <item>Хрестовина вправо</item>
     </string-array>
     <string-array name="controller_dpad_targets">
         <item>Нічого</item>
-        <item>D-pad вгору</item>
-        <item>D-pad вниз</item>
-        <item>D-pad вліво</item>
-        <item>D-pad вправо</item>
+        <item>Хрестовина вгору</item>
+        <item>Хрестовина вниз</item>
+        <item>Хрестовина вліво</item>
+        <item>Хрестовина вправо</item>
         <item>A</item>
         <item>B</item>
         <item>X</item>

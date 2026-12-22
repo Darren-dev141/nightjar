@@ -38,7 +38,7 @@
     <string name="profiles_auto_summary_on">Увімкнено: під час запуску трансляції профіль вибирається за мережею, як указано нижче. Ethernet і мережі без вибраного профілю використовують поточний профіль.</string>
     <string name="profiles_auto_summary_off">Вимкнено: усі трансляції використовують поточний профіль.</string>
     <string name="profiles_rule_default">Поточний профіль</string>
-    <string name="profiles_network_mobile">Мобільний інтернет</string>
+    <string name="profiles_network_mobile">Мобільні дані</string>
     <string name="profiles_network_home_wifi">Домашня мережа Wi-Fi</string>
     <string name="profiles_network_wifi">Інша мережа Wi-Fi</string>
     <string name="profiles_network_other">Ethernet або інша</string>
@@ -58,10 +58,10 @@
     <string name="profiles_home_type_summary">Щоб розпізнати її під час запуску трансляції, однаково потрібен доступ до геоданих.</string>
     <string name="profiles_home_name">Назва мережі Wi-Fi</string>
     <string name="profiles_location_title">Дозволити доступ до геоданих?</string>
-    <string name="profiles_location_message">Android показує назву мережі Wi-Fi лише додаткам із доступом до геоданих. Він потрібен лише для одного: відрізняти домашню мережу Wi-Fi від інших під час запуску трансляції. Місцезнаходження не зчитується, а назва мережі Wi-Fi залишається на цьому пристрої: вона ніколи не надсилається й не записується в журнали. Без доступу будь-яка мережа Wi-Fi вважається іншою мережею Wi-Fi.</string>
+    <string name="profiles_location_message">Android показує назву мережі Wi-Fi лише застосункам із доступом до геоданих. Він потрібен лише для одного: відрізняти домашню мережу Wi-Fi від інших під час запуску трансляції. Місцезнаходження не зчитується, а назва мережі Wi-Fi залишається на цьому пристрої: вона ніколи не надсилається й не записується в журнали. Без доступу будь-яка мережа Wi-Fi вважається іншою мережею Wi-Fi.</string>
     <string name="profiles_location_continue">Продовжити</string>
-    <string name="profiles_location_denied">Немає доступу до геоданих: будь-яка мережа Wi-Fi вважається іншою мережею Wi-Fi. Дозволити доступ можна пізніше в налаштуваннях додатка Android.</string>
-    <string name="profiles_wifi_unreadable">Не вдається прочитати назву мережі Wi-Fi. Переконайтеся, що пристрій підключено до Wi-Fi і геолокацію ввімкнено, або введіть назву вручну.</string>
+    <string name="profiles_location_denied">Немає доступу до геоданих: будь-яка мережа Wi-Fi вважається іншою мережею Wi-Fi. Дозволити доступ можна пізніше в налаштуваннях застосунку в Android.</string>
+    <string name="profiles_wifi_unreadable">Не вдається прочитати назву мережі Wi-Fi. Переконайтеся, що пристрій підключено до Wi-Fi і геодані ввімкнено, або введіть назву вручну.</string>
     <string name="profiles_order">Налаштування застосовуються в порядку: гра, ПК, профіль, потім основні налаштування. У мобільній мережі бітрейт обмежує «Ліміт бітрейту в мобільній мережі». Зміни застосуються з наступної трансляції.</string>
     <string name="profiles_order_no_mobile">Під час запуску трансляції кожне значення береться з першого джерела, де його задано: ця гра, цей ПК, профіль, потім основні налаштування. Зміни ніколи не застосовуються до вже запущеної трансляції.</string>
     <string name="profiles_privacy">Назви домашніх мереж Wi-Fi залишаються на цьому пристрої: вони не надсилаються й не записуються в журнали.</string>
@@ -77,7 +77,7 @@
     <string name="game_settings_subtitle">На ПК %1$s</string>
     <string name="game_settings_explanation">Задані тут значення діють лише для цієї гри на цьому ПК. Усе незадане береться по черзі з налаштувань цього ПК, профілю та основних налаштувань.</string>
     <string name="game_settings_action">Налаштування трансляції для цієї гри</string>
-    <string name="game_settings_note_none">Використовуються налаштування цього ПК</string>
+    <string name="game_settings_note_none">Діють налаштування цього ПК</string>
     <plurals name="game_settings_note_own">
         <item quantity="one">Для цієї гри задано %d значення</item>
         <item quantity="few">Для цієї гри задано %d значення</item>
@@ -97,7 +97,7 @@
     <string name="layers_from_profile">з профілю %1$s</string>
     <string name="layers_from_pc">задано для цього ПК</string>
     <string name="layers_from_game">задано для цієї гри</string>
-    <string name="layers_from_mobile_limit">ліміт для мобільного інтернету</string>
+    <string name="layers_from_mobile_limit">ліміт для мобільних даних</string>
     <string name="layers_pacing_vrr">Змінна частота оновлення ввімкнена, тому трансляція використовує режим «Найменша затримка».</string>
 
     <!-- In the stream -->
@@ -106,10 +106,10 @@
     <string name="layers_part_profile_network">профіль %1$s, вибраний для: %2$s</string>
     <string name="layers_part_pc">цей ПК</string>
     <string name="layers_part_game">ця гра</string>
-    <string name="layers_part_mobile_limit">ліміт для мобільного інтернету</string>
+    <string name="layers_part_mobile_limit">ліміт для мобільних даних</string>
     <string name="layers_problem_profile_missing">Поточного профілю більше не існує, тому застосовуються основні налаштування.</string>
     <string name="layers_problem_profile_missing_network">Профілю, вибраного для: %1$s, більше не існує, тому застосовуються основні налаштування.</string>
-    <string name="layers_problem_profile_invalid">Профіль %1$s містить значення, яке ця версія не може прочитати, тому застосовуються основні налаштування. Відкрийте його в розділі «Профілі», щоб виправити.</string>
+    <string name="layers_problem_profile_invalid">Профіль %1$s містить значення, яке ця версія не може прочитати, тому діють основні налаштування. Відкрийте його в розділі «Профілі», щоб виправити.</string>
     <string name="layers_problem_pc_invalid">Власні налаштування трансляції цього ПК не вдається прочитати, тому їх пропущено. Відкрийте налаштування ПК, щоб виправити їх.</string>
     <string name="layers_problem_game_invalid">Налаштування трансляції цієї гри не вдається прочитати, тому їх пропущено. Відкрийте їх із меню гри, щоб виправити.</string>
     <string name="layers_problem_home_wifi_unknown">Без доступу до геоданих домашню мережу Wi-Fi неможливо розпізнати, тому ця мережа Wi-Fi вважається іншою мережею Wi-Fi.</string>

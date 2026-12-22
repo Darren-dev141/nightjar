@@ -11,7 +11,7 @@
     <string name="files_transfers">転送</string>
     <string name="files_on_pc">PC 上</string>
     <string name="files_folder">%1$s · 空き %2$s</string>
-    <string name="files_empty">PC のフォルダにはまだファイルがありません。</string>
+    <string name="files_empty">PC のフォルダーにはまだファイルがありません。</string>
     <string name="files_entry">%1$s · %2$s</string>
     <string name="files_download">ダウンロード</string>
     <string name="files_retry">再試行</string>

@@ -3,7 +3,7 @@
     <string name="touch_layout_kind_button">鍵盤或滑鼠按鈕</string>
     <string name="touch_layout_kind_gamepad">控制器按鈕</string>
     <string name="touch_layout_kind_stick">類比搖桿</string>
-    <string name="touch_layout_kind_trigger">類比扳機鍵</string>
+    <string name="touch_layout_kind_trigger">類比扳機</string>
     <string name="touch_layout_kind_dpad">方向鍵</string>
     <string name="touch_layout_kind_wasd">WASD 搖桿 (傳送按鍵)</string>
     <string name="touch_layout_side">左右側</string>

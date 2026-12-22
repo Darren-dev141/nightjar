@@ -25,7 +25,7 @@
     <string name="stream_hotkey_action_stream_menu">控制中心</string>
     <string name="stream_hotkey_action_cursor">顯示或隱藏游標</string>
     <string name="stream_hotkey_action_mouse_mode">切換滑鼠模式</string>
-    <string name="stream_hotkey_action_mouse_mode_lock">鎖定或解鎖滑鼠模式</string>
+    <string name="stream_hotkey_action_mouse_mode_lock">鎖定或解除鎖定滑鼠模式</string>
     <string name="stream_hotkey_moved">%1$s 現在是 %2$s</string>
     <string name="stream_hotkeys_unavailable">串流快速鍵無法使用：%1$s</string>
 </resources>

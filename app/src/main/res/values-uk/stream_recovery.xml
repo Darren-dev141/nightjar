@@ -14,6 +14,6 @@
         <item quantity="many">ПК не відповів на запуск за %1$d с. Спробуйте ще раз або перевірте, чим зайнятий ПК.</item>
         <item quantity="other">ПК не відповів на запуск за %1$d с. Спробуйте ще раз або перевірте, чим зайнятий ПК.</item>
     </plurals>
-    <string name="stream_recovery_stopped">Автоматичне перепідключення зупинено. Гру не закрито; перевірте з’єднання й спробуйте ще раз.</string>
+    <string name="stream_recovery_stopped">Автоматичне повторне підключення зупинено. Гру не закрито; перевірте з’єднання й спробуйте ще раз.</string>
     <string name="stream_recovery_unreachable">Не вдалося зв’язатися з ПК.</string>
 </resources>

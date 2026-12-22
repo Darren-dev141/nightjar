@@ -13,12 +13,12 @@
     <string name="startup_hdr_unavailable">PC とこのデバイスに共通の HDR コーデックがないため、SDR でストリーミングします。</string>
     <string name="startup_pyrowave_hdr_unavailable">このデバイスでは PyroWave HDR を利用できないため（%1$s）、HDR には別のコーデックを使用します。</string>
     <string name="startup_resume_failed">セッションを再開できませんでした。PC 上のアプリを確認して、もう一度お試しください。</string>
-    <string name="startup_session_owner">このセッションは別のデバイスが使用しています。そのデバイスか PC でセッションを終了してから、もう一度お試しください。</string>
+    <string name="startup_session_owner">このセッションは別のデバイスが所有しています。そのデバイスか PC でセッションを終了してから、もう一度お試しください。</string>
     <string name="startup_app_minimized">アプリが最小化されています。PC でアプリを元に戻すか、セッションを終了して再起動してください。</string>
     <string name="startup_quit_failed">前のセッションを終了できませんでした。PC でセッションを終了してから、もう一度お試しください。</string>
     <string name="startup_launch_failed">アプリを起動できませんでした。PC でアプリが開くことを確認してから、もう一度お試しください。</string>
     <string name="applist_permission_required">PC のストリーミングアプリで、このデバイスにアプリ一覧の表示を許可してから、ここで更新してください。</string>
-    <string name="applist_load_failed">ライブラリを読み込めません。PC の配信アプリと接続を確認して、もう一度お試しください。</string>
+    <string name="applist_load_failed">ライブラリを読み込めません。PC のストリーミングアプリと接続を確認して、もう一度お試しください。</string>
     <string name="host_profile_unsaved_title">ストリーミング設定を保存しますか？</string>
     <string name="host_profile_unsaved_message">この PC のストリーミング設定の変更は保存されていません。専用ダイアログで確定した表示モードは別途保存されます。</string>
     <string name="host_profile_discard">変更を破棄</string>

@@ -20,7 +20,7 @@
     <string name="title_seekbar_mic_gain">麥克風增益</string>
     <string name="summary_seekbar_mic_gain">調整傳送到電腦前的麥克風音量。</string>
     <string name="title_checkbox_mic_button">麥克風按鈕</string>
-    <string name="summary_checkbox_mic_button">在串流畫面上顯示可拖曳的浮動按鈕，輕點一下即可靜音或取消靜音麥克風。</string>
+    <string name="summary_checkbox_mic_button">在串流畫面上顯示可拖曳的浮動按鈕，輕觸一下即可將麥克風靜音或取消靜音。</string>
     <string name="mic_button_mute">將麥克風靜音</string>
     <string name="mic_button_unmute">取消麥克風靜音</string>
     <string name="stream_mic_button_show">顯示麥克風按鈕</string>

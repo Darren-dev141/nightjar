@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="title_list_gamepad_quit_combo">Сочетание выхода из потока</string>
-    <string name="summary_list_gamepad_quit_combo">Удерживайте эту комбинацию для выхода из потока без открытия Центра управления. Выберите сочетание, не занятое играми.</string>
+    <string name="title_list_gamepad_quit_combo">Сочетание для выхода из трансляции</string>
+    <string name="summary_list_gamepad_quit_combo">Удерживайте это сочетание, чтобы выйти из трансляции, не открывая Центр управления. Выберите сочетание, которое не используют ваши игры.</string>
     <string name="gamepad_quit_combo_off">Выкл.</string>
     <string name="stream_controller_mouse">Мышь с контроллера</string>
     <string name="title_list_guide_menu_hold">Удержание Guide для Центра управления</string>

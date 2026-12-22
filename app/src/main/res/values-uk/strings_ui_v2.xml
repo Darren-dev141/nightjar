@@ -17,7 +17,7 @@
     <string-array name="stream_preset_names">
         <item>Нативний (рекомендовано)</item>
         <item>Ентузіаст</item>
-        <item>Плавний ТБ</item>
+        <item>Плавно на телевізорі</item>
         <item>Wi-Fi / Поза домом</item>
         <item>Економія заряду</item>
     </string-array>

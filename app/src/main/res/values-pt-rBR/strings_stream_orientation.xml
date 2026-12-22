@@ -5,9 +5,9 @@
     <string-array name="stream_orientation_names">
         <item>Automática</item>
         <item>Paisagem</item>
-        <item>Vertical</item>
+        <item>Retrato</item>
         <item>Girar com o dispositivo</item>
-        <item>Horizontal invertido</item>
+        <item>Paisagem invertida</item>
         <item>Paisagem (ambos os lados)</item>
     </string-array>
     <string name="stream_orientation_scaled">Este PC mantém o formato da transmissão enquanto ela dura, então a imagem é ajustada à tela girada.</string>

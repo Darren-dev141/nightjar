@@ -7,7 +7,7 @@
     <string name="coop_none">沒有進行中的合作遊戲工作階段。從遊戲庫啟動「&lt;遊戲&gt; (Co-op)」，其他裝置就能在這裡加入。</string>
     <string name="coop_status">狀態</string>
     <string name="coop_phase_starting">啟動中</string>
-    <string name="coop_phase_running">進行中</string>
+    <string name="coop_phase_running">執行中</string>
     <string name="coop_phase_ended">已結束</string>
     <string name="coop_phase_unknown">未知</string>
     <string name="coop_player">玩家 %1$d</string>

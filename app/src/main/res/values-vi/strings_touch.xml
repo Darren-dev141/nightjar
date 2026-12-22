@@ -3,14 +3,14 @@
     <string name="stream_touch_off_help">Cảm ứng đang tắt. Vuốt quay lại hoặc nhấn Quay lại để mở Trung tâm điều khiển.</string>
     <string name="title_local_cursor_speed">Tốc độ con trỏ cục bộ</string>
     <string name="title_trackpad_acceleration">Gia tốc bàn di chuột</string>
-    <string name="summary_trackpad_acceleration">Vuốt chậm để ngắm chính xác trong khi vuốt nhanh đi xa hơn. Tắt để di chuyển 1:1; áp dụng ở luồng tiếp theo.</string>
+    <string name="summary_trackpad_acceleration">Vuốt chậm để ngắm chính xác trong khi vuốt nhanh đi xa hơn. Tắt để di chuyển 1:1; áp dụng ở stream tiếp theo.</string>
     <string-array name="trackpad_acceleration_curve_names">
         <item>@string/settings_choice_off</item>
         <item>Nhẹ</item>
         <item>Vừa</item>
         <item>Mạnh</item>
     </string-array>
-    <string name="title_trackpad_momentum">Quán tính vẩy bàn di chuột</string>
+    <string name="title_trackpad_momentum">Quán tính vuốt của bàn di chuột</string>
     <string name="summary_trackpad_momentum">Cho con trỏ trượt nhẹ sau cú vẩy nhanh; chạm lại để dừng ngay. Áp dụng cho chế độ Bàn di chuột và Con trỏ cục bộ.</string>
     <string-array name="trackpad_momentum_glide_names">
         <item>@string/settings_choice_off</item>

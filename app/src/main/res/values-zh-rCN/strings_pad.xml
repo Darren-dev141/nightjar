@@ -15,8 +15,8 @@
     <string name="pad_edit_hide">隐藏</string>
     <string name="pad_edit_show">显示</string>
     <string name="pad_edit_reset">重置</string>
-    <string name="title_osc_auto_hide">自动隐藏屏幕控制</string>
-    <string name="summary_osc_auto_hide">连接实体手柄时自动隐藏触控按钮，断开后自动重新显示。</string>
+    <string name="title_osc_auto_hide">自动隐藏虚拟手柄</string>
+    <string name="summary_osc_auto_hide">连接实体手柄时自动隐藏虚拟手柄，断开后重新显示。</string>
     <string name="pad_edit_preset">预设</string>
     <string name="pad_edit_glyphs">按键图标</string>
     <string name="pad_pointer_touchpad">指针触控板</string>
@@ -36,7 +36,7 @@
     <string name="pad_view">View</string>
     <string name="pad_menu">Menu</string>
     <string name="pad_home">Home</string>
-    <string name="pad_touchpad">触控板</string>
+    <string name="pad_touchpad">触摸板</string>
     <string name="pad_wasd">WASD 摇杆</string>
     <string name="pad_left_trackpad">左触控板</string>
     <string name="pad_right_trackpad">右触控板</string>
@@ -84,9 +84,9 @@
     <string name="pad_zone_accel_gentle">曲线：平缓</string>
     <string name="pad_zone_accel_medium">曲线：中等</string>
     <string name="pad_zone_accel_strong">曲线：强</string>
-    <string name="pad_zone_tap_none">轻触：无</string>
-    <string name="pad_zone_tap_left">轻触：左键点击</string>
-    <string name="pad_zone_tap_right">轻触：右键点击</string>
+    <string name="pad_zone_tap_none">轻点：无</string>
+    <string name="pad_zone_tap_left">轻点：左键点击</string>
+    <string name="pad_zone_tap_right">轻点：右键点击</string>
     <string name="pad_kbm_change_key">按键 / 动作</string>
     <string name="pad_kbm_shape_round">圆形</string>
     <string name="pad_kbm_shape_pill">胶囊形</string>
@@ -138,7 +138,7 @@
     <string name="pad_icon_title">图标</string>
     <string name="pad_icon_none">无</string>
     <string name="pad_icon_fire">开火</string>
-    <string name="pad_icon_scope">瞄准</string>
+    <string name="pad_icon_scope">开镜</string>
     <string name="pad_icon_crouch">蹲下</string>
     <string name="pad_icon_jump">跳跃</string>
     <string name="pad_icon_reload">换弹</string>

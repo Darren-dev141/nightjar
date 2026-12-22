@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="title_lower_bitrate">Adaptacyjna przepływność</string>
+    <string name="title_lower_bitrate">Adaptacyjna szybkość transmisji</string>
     <string name="lower_bitrate_pc">Domyślne ustawienie komputera</string>
     <string name="lower_bitrate_lost">Agresywna</string>
-    <string name="lower_bitrate_keep">Wyłączone (stała przepływność)</string>
-    <string name="summary_lower_bitrate">Wyłączone (stała przepływność) może zamrażać obraz w słabej sieci. Domyślne ustawienie komputera obniża przepływność przy utracie pakietów; Agresywna obniża ją wcześniej, aby zapobiec zacięciom.</string>
+    <string name="lower_bitrate_keep">Wyłączone (stała szybkość transmisji)</string>
+    <string name="summary_lower_bitrate">Wyłączone (stała szybkość transmisji) może zamrażać obraz w słabej sieci. Domyślne ustawienie komputera obniża szybkość transmisji przy utracie pakietów; Agresywna obniża ją wcześniej, aby zapobiec zacięciom.</string>
     <string name="title_back_button">Przycisk Wstecz</string>
     <string name="back_button_back">Wstecz</string>
     <string name="back_button_menu">Centrum sterowania</string>

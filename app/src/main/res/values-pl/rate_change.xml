@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_rate_change">Zmień szybkość transmisji / liczbę klatek</string>
-    <string name="stream_rate_change_help">Przepływność i liczba klatek dotyczą tylko tej sesji. Wartość pozostawiona bez zmian zostaje.</string>
+    <string name="stream_rate_change_help">Szybkość transmisji i liczba klatek dotyczą tylko tej sesji. Wartość pozostawiona bez zmian zostaje.</string>
     <string name="stream_rate_change_fps">Liczba klatek (fps)</string>
     <string name="stream_rate_change_fps_invalid">Wpisz liczbę klatek od 10 do 500 fps</string>
     <string name="stream_rate_change_nothing">Najpierw zmień szybkość transmisji lub liczbę klatek</string>
@@ -15,7 +15,7 @@
     <string name="stream_rate_change_fps_refused">Liczba klatek bez zmian, nadal %1$s fps. %2$s</string>
     <string name="stream_rate_change_reason_invalid">Komputer nie przyjął tej wartości.</string>
     <string name="stream_rate_change_reason_disabled">Komputer ma wyłączone takie zmiany.</string>
-    <string name="stream_rate_change_reason_codec">Format wideo tego strumienia nie pozwala na zmianę podczas transmisji.</string>
+    <string name="stream_rate_change_reason_codec">Format wideo tego strumienia nie pozwala na zmianę podczas strumieniowania.</string>
     <string name="stream_rate_change_reason_host_limit">To najwięcej, na ile pozwala komputer lub to urządzenie.</string>
     <string name="stream_rate_change_reason_encoder_limit">To najwięcej, ile koder komputera obsługuje przy tej rozdzielczości.</string>
     <string name="stream_rate_change_reason_encoder_failed">Koder komputera nie mógł działać z tą wartością, więc strumień pozostał bez zmian.</string>

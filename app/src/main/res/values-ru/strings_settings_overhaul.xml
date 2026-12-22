@@ -15,6 +15,6 @@
     <string name="settings_reset_overrides">Сбросить отдельные настройки</string>
     <string name="settings_categories">По категориям</string>
     <string name="game_uses_defaults">Используются настройки по умолчанию</string>
-    <string name="game_uses_overrides">Особые настройки для этой игры</string>
+    <string name="game_uses_overrides">Отдельные настройки для этой игры</string>
     <string name="game_uses_pc">Используются настройки этого ПК</string>
 </resources>

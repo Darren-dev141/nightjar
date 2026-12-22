@@ -24,7 +24,7 @@
     <string name="audio_haptics_sheet_tuning">Сила и порог</string>
     <string name="audio_haptics_sheet_intensity">Сила</string>
     <string name="audio_haptics_sheet_noise_gate">Порог шума</string>
-    <string name="audio_haptics_sheet_priority_note">Игровая вибрация и аппаратная волновая тактильная отдача всегда имеют приоритет над аудио-вибрацией.</string>
+    <string name="audio_haptics_sheet_priority_note">Вибрация игры и аппаратная волновая отдача всегда имеют приоритет над аудио-вибрацией.</string>
     <string name="title_waveform_rumble_fallback">Преобразование волновой отдачи в вибрацию</string>
     <string name="summary_waveform_rumble_fallback">Преобразует входящую волновую отдачу DualSense в плавную обычную вибрацию на контроллерах без аппаратной поддержки. Также воспроизводит аудио-вибрацию хоста и на контроллере имеет приоритет над аудио-вибрацией этого устройства.</string>
     <string name="stream_waveform_haptics_menu">Волновая отдача</string>

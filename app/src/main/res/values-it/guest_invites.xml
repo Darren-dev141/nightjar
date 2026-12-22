@@ -14,7 +14,7 @@
     <string name="invite_accepted_title">Invito accettato</string>
     <string name="invite_accepted">%1$s è ora nel tuo elenco. Unisciti a una partita in corso su quel PC; chi gioca ti farà entrare.</string>
     <string name="invite_title">Invita un amico via internet</string>
-    <string name="invite_made">Invia questo invito a una sola persona. Associa il suo Nightjar come ospite una volta e vale per un giorno.</string>
+    <string name="invite_made">Invia questo invito a una sola persona. Accoppia il suo Nightjar come ospite una sola volta e vale per un giorno.</string>
     <string name="invite_copy">Copia invito</string>
     <string name="invite_copied">Invito copiato</string>
     <string name="invite_share_text">Unisciti alla mia partita con Nightjar: apri questo link in Nightjar, oppure copialo e incollalo in «Aggiungi PC».\n%1$s</string>

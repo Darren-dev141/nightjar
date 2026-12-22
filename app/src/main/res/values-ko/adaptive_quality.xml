@@ -13,7 +13,7 @@
     <string name="quality_use_settings">앱 설정 사용</string>
     <string name="quality_about">작동 방식</string>
     <string name="quality_stream_help">이 PC에 저장됩니다. ‘움직임 우선’은 해상도를 먼저 낮추고, ‘디테일 우선’은 FPS를 먼저 낮춥니다. ‘배터리 수명 연장’은 최소 제한 안에서 최대 60 FPS, 짧은 변 1080픽셀까지 작업량을 점차 줄입니다. 코덱, HDR, 디스플레이 선택은 연결할 때 정해진 대로 유지됩니다.</string>
-    <string name="quality_unavailable">적응형 화질 꺼짐: 이 PC 또는 기기는 스트림 도중 해상도와 프레임 레이트를 변경할 수 없습니다.</string>
+    <string name="quality_unavailable">적응형 화질이 꺼져 있습니다. 이 PC 또는 기기는 스트림 도중 해상도와 프레임 속도를 바꿀 수 없습니다.</string>
     <string name="quality_request_failed">적응형 화질 중지됨: PC가 새 해상도를 적용하지 못했습니다. 제어 센터에서 다른 모드를 선택하세요.</string>
     <string name="quality_status">적응형 화질: %1$s · %2$d × %3$d · 목표 %4$d FPS</string>
 </resources>

@@ -15,7 +15,7 @@
         <item>Środek</item>
         <item>Góra</item>
     </string-array>
-    <string name="picture_position_title">Położenie obrazu</string>
+    <string name="picture_position_title">Pozycja obrazu</string>
     <string name="picture_position_horizontal">Lewo / prawo</string>
     <string name="picture_position_vertical">Góra / dół</string>
     <string name="picture_position_center">Wyśrodkuj</string>

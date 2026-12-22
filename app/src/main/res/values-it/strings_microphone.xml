@@ -20,7 +20,7 @@
     <string name="title_seekbar_mic_gain">Guadagno del microfono</string>
     <string name="summary_seekbar_mic_gain">Regola il volume del microfono prima di inviarlo al PC.</string>
     <string name="title_checkbox_mic_button">Pulsante del microfono</string>
-    <string name="summary_checkbox_mic_button">Mostra un pulsante mobile trascinabile sullo stream per silenziare o riattivare il microfono con un tocco.</string>
+    <string name="summary_checkbox_mic_button">Mostra un pulsante flottante trascinabile sullo stream per silenziare o riattivare il microfono con un tocco.</string>
     <string name="mic_button_mute">Silenzia microfono</string>
     <string name="mic_button_unmute">Riattiva microfono</string>
     <string name="stream_mic_button_show">Mostra pulsante del microfono</string>

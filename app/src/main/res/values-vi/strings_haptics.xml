@@ -24,7 +24,7 @@
     <string name="audio_haptics_sheet_tuning">Cường độ và ngưỡng</string>
     <string name="audio_haptics_sheet_intensity">Cường độ</string>
     <string name="audio_haptics_sheet_noise_gate">Ngưỡng lọc nhiễu</string>
-    <string name="audio_haptics_sheet_priority_note">Rung gốc từ game và rung dạng sóng phần cứng luôn được ưu tiên hơn rung theo âm thanh.</string>
+    <string name="audio_haptics_sheet_priority_note">Rung gốc của trò chơi và rung dạng sóng phần cứng luôn được ưu tiên hơn rung theo âm thanh.</string>
     <string name="title_waveform_rumble_fallback">Chuyển rung dạng sóng sang rung thường</string>
     <string name="summary_waveform_rumble_fallback">Chuyển rung dạng sóng DualSense thành rung thường mượt mà trên tay cầm không hỗ trợ rung dạng sóng. Cũng phát rung theo âm thanh của PC và được ưu tiên hơn rung theo âm thanh của thiết bị này trên tay cầm.</string>
     <string name="stream_waveform_haptics_menu">Rung dạng sóng</string>

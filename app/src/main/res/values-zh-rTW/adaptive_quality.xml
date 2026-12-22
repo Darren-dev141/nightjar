@@ -5,7 +5,7 @@
     <string name="title_adaptive_quality_min_resolution">最低解析度</string>
     <string name="summary_adaptive_quality_min_resolution">自適應畫質會降到的最低解析度。</string>
     <string name="title_adaptive_quality_min_fps">最低影格率</string>
-    <string name="summary_adaptive_quality_min_fps">自適應畫質會降到的最低影格速率。</string>
+    <string name="summary_adaptive_quality_min_fps">自適應畫質會降到的最低影格率。</string>
     <string name="quality_off">關閉</string>
     <string name="quality_motion">保留流暢度</string>
     <string name="quality_detail">保留細節</string>

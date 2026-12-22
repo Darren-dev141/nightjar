@@ -51,7 +51,7 @@
 
     <!-- USB Switch Pro driver -->
     <string name="title_usb_switch_pro">USB Switch Pro 드라이버</string>
-    <string name="summary_usb_switch_pro">유선 Switch Pro의 자이로, 진동, Home, 캡처 버튼에 Nightjar USB 드라이버를 사용합니다. 블루투스는 기본 Android 입력을 사용합니다.</string>
+    <string name="summary_usb_switch_pro">유선 Switch Pro의 자이로, 진동, Home, 캡처 버튼에 Nightjar USB 드라이버를 사용합니다. Bluetooth는 기본 Android 입력을 사용합니다.</string>
     <string name="usb_switch_pro_denied">USB 접근 권한이 없어 Switch Pro Controller는 Android 입력을 사용합니다.\n다시 시도하려면 케이블을 다시 연결하세요.</string>
     <string name="title_seekbar_mouse_emulation_sensitivity">컨트롤러 마우스 감도</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">컨트롤러 마우스 모드의 커서 속도입니다. 낮추면 세밀한 조준이 쉬워집니다.</string>

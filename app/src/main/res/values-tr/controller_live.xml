@@ -6,6 +6,6 @@
     <string name="controller_live_end">Testi bitir</string>
     <string name="controller_live_capture">Gezinme duraklatıldı. Testi bitirmek için B tuşunu bir saniye basılı tutun veya Geri tuşuna basın.</string>
     <string name="controller_live_tune">Ölü bölgeleri ayarla</string>
-    <string name="controller_live_tune_hint">Değişiklikleri burada deneyin. Kaydettiğinizde tüm kontrolcülere uygulanır.</string>
+    <string name="controller_live_tune_hint">Değişiklikleri burada deneyin. Kaydettiğinizde tüm kumandalara uygulanır.</string>
     <string name="controller_live_save">Kaydet</string>
 </resources>

@@ -17,7 +17,7 @@
     <string name="pad_edit_reset">Réinitialiser</string>
     <string name="title_osc_auto_hide">Masquer automatiquement les commandes à l’écran</string>
     <string name="summary_osc_auto_hide">Masque les commandes tactiles lorsqu’une manette physique est connectée et les réaffiche dès qu’elle est déconnectée.</string>
-    <string name="pad_edit_preset">Modèle</string>
+    <string name="pad_edit_preset">Préréglage</string>
     <string name="pad_edit_glyphs">Symboles des boutons</string>
     <string name="pad_pointer_touchpad">Pavé tactile du pointeur</string>
     <string name="pad_touchpad_mouse">Souris</string>

@@ -30,10 +30,10 @@
     <string name="ws_autosave">Düzeni otomatik kaydet</string>
     <string name="ws_autosave_stop">Otomatik kaydı durdur</string>
     <string name="ws_confirm_autosave">Bağlantı kesilene kadar bu cihazdaki düzen değişiklikleri bu çalışma alanına kaydedilsin mi?</string>
-    <string name="ws_no_active_session">Etkin çalışma oturumu yok</string>
-    <string name="ws_session_connected">Çalışma oturumuna bağlanıldı</string>
+    <string name="ws_no_active_session">Etkin iş istasyonu oturumu yok</string>
+    <string name="ws_session_connected">İş istasyonu oturumuna bağlanıldı</string>
     <string name="ws_check_device">%1$s üzerinde “İş istasyonları → Cihaz erişimi” bölümünü açıp bu cihazın erişim iznini kontrol edin.</string>
-    <string name="ws_cannot_start">Nightjar’ın bu sürümü çalışma oturumu başlatamıyor.</string>
+    <string name="ws_cannot_start">Nightjar’ın bu sürümü iş istasyonu oturumu başlatamıyor.</string>
     <string name="title_work_shortcut_mode">İş istasyonu kısayolları</string>
     <string name="summary_work_shortcut_mode">“Akıllı”, Ctrl+C ve Alt+Tab gibi kısayolları uzak bilgisayara gönderir, pencere ve Nightjar kısayollarını bu cihazda tutar. Neredeyse her şeyi bilgisayara göndermek için “Uzak”, masaüstü kısayollarını bu cihazda tutmak için “Yerel”i seçin.</string>
     <string name="work_shortcut_mode_smart">Akıllı</string>

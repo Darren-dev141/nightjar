@@ -20,7 +20,7 @@
     <string name="title_seekbar_mic_gain">Mức tăng micrô</string>
     <string name="summary_seekbar_mic_gain">Điều chỉnh âm lượng micrô trước khi gửi tới PC.</string>
     <string name="title_checkbox_mic_button">Nút micrô</string>
-    <string name="summary_checkbox_mic_button">Hiển thị nút nổi có thể kéo trên luồng để bật hoặc tắt tiếng micrô bằng một chạm.</string>
+    <string name="summary_checkbox_mic_button">Hiển thị nút nổi có thể kéo trên stream để bật hoặc tắt tiếng micrô bằng một chạm.</string>
     <string name="mic_button_mute">Tắt micrô</string>
     <string name="mic_button_unmute">Bật lại micrô</string>
     <string name="stream_mic_button_show">Hiện nút micrô</string>
@@ -43,5 +43,5 @@
     <string name="mic_input_sheet_a2dp_protected">Tai nghe Bluetooth cổ điển được giữ ở chế độ stereo (đang dùng micrô tích hợp).</string>
     <string name="mic_input_sheet_bt_sco_active">Micrô tai nghe Bluetooth cổ điển đang hoạt động (âm thanh game dùng chế độ rảnh tay mono).</string>
     <string name="mic_input_sheet_bt_blocked">Bật \"Cho phép micrô tai nghe Bluetooth\" bên dưới để thu âm từ tai nghe Bluetooth cổ điển.</string>
-    <string name="mic_input_sheet_bt_tradeoff">Bật tùy chọn này cho phép thu âm từ tai nghe Bluetooth cổ điển, nhưng âm thanh Bluetooth cổ điển sẽ chuyển từ stereo (A2DP) sang mono (HFP) khi bật mic. LE Audio vẫn giữ stereo.</string>
+    <string name="mic_input_sheet_bt_tradeoff">Tùy chọn này cho phép thu âm từ tai nghe Bluetooth cổ điển, nhưng khi micrô đang bật, âm thanh Bluetooth cổ điển chuyển từ stereo (A2DP) sang mono (HFP). LE Audio vẫn giữ stereo.</string>
 </resources>

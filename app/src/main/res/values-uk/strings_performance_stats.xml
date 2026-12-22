@@ -21,7 +21,7 @@
     <string name="hardware_gpu_clocks">Навантаження: %1$s%% · Частота GPU: %2$s МГц · Частота пам’яті: %3$s МГц</string>
     <string name="hardware_gpu_temperatures">GPU: %1$s °C · Гаряча точка: %2$s °C · Пам’ять: %3$s °C</string>
     <string name="hardware_gpu_fan_voltage">Напруга: %1$s мВ · Вентилятор: %2$s об/хв (%3$s%%)</string>
-    <string name="hardware_gpu_power">Потужність GPU: %1$s Вт · Потужність плати: %2$s Вт</string>
+    <string name="hardware_gpu_power">Потужність GPU: %1$s Вт · Потужність відеокарти: %2$s Вт</string>
     <string name="hardware_gpu_memory">VRAM: %1$s МБ (%2$s%%)</string>
     <string name="hardware_gpu_encoder_summary">Кодувальник %1$s%%</string>
     <string name="hardware_gpu_encoder">Відеокодувальник: %1$s%%</string>

@@ -16,7 +16,7 @@
     <string name="host_feature_hardware_metrics">PC の CPU と GPU の測定値</string>
     <string name="host_feature_network_path">ネットワーク経路のチェック</string>
     <string name="host_feature_frame_limiter">フレームリミッターの状態</string>
-    <string name="host_feature_controller_preparation">コントローラの再接続</string>
+    <string name="host_feature_controller_preparation">コントローラーの再接続</string>
     <string name="host_feature_remote_sessions">リモートモニターと入力専用</string>
     <string name="host_feature_web_ui">ウェブ UI</string>
     <string name="host_feature_reason_update">使用するには PC のストリーミングアプリを更新してください</string>
@@ -26,7 +26,7 @@
     <string name="host_feature_reason_command_permission">PC でこのデバイスにサーバーコマンドを許可してください</string>
     <string name="host_feature_reason_no_commands">PC のウェブ UI でコマンドを追加してください</string>
     <string name="host_feature_reason_virtual_display_off">PC のウェブ UI で仮想ディスプレイをオンにしてください</string>
-    <string name="host_feature_reason_virtual_display_driver">PC の仮想ディスプレイ ドライバの準備ができていません</string>
+    <string name="host_feature_reason_virtual_display_driver">PC の仮想ディスプレイドライバーの準備ができていません</string>
     <string name="host_feature_reason_hardware_metrics_off">PC のウェブ UI でハードウェア測定値をオンにしてください</string>
     <string name="host_feature_reason_sleep_permission">このデバイスには PC をスリープさせる権限がありません</string>
     <string name="host_feature_reason_restart_shutdown_permission">このデバイスは PC の再起動やシャットダウンを許可されていません</string>

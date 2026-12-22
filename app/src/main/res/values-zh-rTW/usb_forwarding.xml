@@ -8,10 +8,10 @@
     <string name="usb_forwarding_auto_title">插入時一律轉送</string>
     <string name="usb_forwarding_none">沒有可轉送的 USB 裝置。集線器和本應用程式自行驅動的控制器不會列出。</string>
     <string name="usb_forwarding_detach">中斷 %1$s 的連線</string>
-    <string name="usb_forwarding_asking">正在要求電腦連線 %1$s…</string>
-    <string name="usb_forwarding_attached">%1$s 已連線到電腦</string>
-    <string name="usb_forwarding_detached">%1$s 已與電腦中斷連線</string>
-    <string name="usb_forwarding_unplugged">%1$s 已拔除，並已與電腦中斷連線</string>
+    <string name="usb_forwarding_asking">正在要求電腦連接 %1$s…</string>
+    <string name="usb_forwarding_attached">%1$s 已連接到電腦</string>
+    <string name="usb_forwarding_detached">%1$s 已與電腦中斷連接</string>
+    <string name="usb_forwarding_unplugged">%1$s 已拔除，並已與電腦中斷連接</string>
     <string name="usb_forwarding_refused">電腦拒絕了 %1$s：%2$s</string>
     <string name="usb_forwarding_failed">轉送 %1$s 失敗：%2$s</string>
     <string name="usb_forwarding_permission_denied">沒有使用 %1$s 的權限</string>

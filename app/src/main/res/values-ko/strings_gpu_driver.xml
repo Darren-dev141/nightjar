@@ -13,7 +13,7 @@
     <string name="gpu_driver_working">드라이버 확인 중…</string>
     <string name="gpu_driver_error">드라이버 작업 실패: %1$s</string>
     <string name="gpu_driver_failed_open">사용자 지정 드라이버 실패: Android에서 Nightjar가 드라이버를 불러오도록 허용하지 않았습니다. 시스템 GPU 드라이버를 사용합니다.</string>
-    <string name="gpu_driver_failed_load">사용자 지정 드라이버 실패: 이 휴대폰에서 라이브러리를 불러오지 못했습니다. 이 Android 버전에 없는 라이브러리가 필요한 경우가 많습니다. 시스템 GPU 드라이버를 사용합니다.</string>
+    <string name="gpu_driver_failed_load">사용자 지정 드라이버 실패: 이 휴대전화에서 라이브러리를 불러오지 못했습니다. 이 Android 버전에 없는 라이브러리가 필요한 경우가 많습니다. 시스템 GPU 드라이버를 사용합니다.</string>
     <string name="gpu_driver_failed_start">사용자 지정 드라이버 실패: 불러오기는 되었지만 이 휴대폰에서 Vulkan을 시작하지 못했습니다. 시스템 GPU 드라이버를 사용합니다.</string>
     <string name="gpu_driver_failed_no_gpu">사용자 지정 드라이버 실패: 불러오기는 되었지만 이 휴대폰에서 지원하는 GPU를 찾지 못했습니다. 시스템 GPU 드라이버를 사용합니다.</string>
     <string name="gpu_driver_failed_not_vulkan">사용자 지정 드라이버 실패: 라이브러리가 Android용 Vulkan 드라이버가 아니며 다른 시스템용으로 빌드되었을 수 있습니다. 시스템 GPU 드라이버를 사용합니다.</string>

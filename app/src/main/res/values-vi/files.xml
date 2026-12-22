@@ -4,7 +4,7 @@
     <string name="files_menu">Tệp</string>
     <string name="files_share_label">Gửi tới PC</string>
     <string name="files_open">Mở</string>
-    <string name="files_stream_leaves">Tệp mở màn hình riêng và rời khỏi luồng; trò chơi vẫn tiếp tục chạy trên PC.</string>
+    <string name="files_stream_leaves">Tệp mở màn hình riêng và rời khỏi stream; trò chơi vẫn tiếp tục chạy trên PC.</string>
     <string name="files_send">Gửi tệp</string>
     <string name="files_refresh">Kiểm tra lại</string>
     <string name="files_clear_finished">Xóa mục đã xong</string>
@@ -52,7 +52,7 @@
     <string name="files_problem_network">Kết nối tới PC thất bại.</string>
     <string name="files_problem_local">Không thể đọc hoặc ghi tệp trên thiết bị này.</string>
     <string name="files_problem_host">PC đã trả lời bằng một lỗi.</string>
-    <string name="files_save_lost">Bản tải xuống bị mất khi hộp thoại lưu đang mở, nên không có gì được lưu. Hãy chạm Tải xuống lần nữa.</string>
+    <string name="files_save_lost">Tệp tải xuống bị mất khi hộp thoại lưu đang mở nên chưa có gì được lưu. Hãy nhấn Tải xuống lần nữa.</string>
     <string name="files_partial_left">Không thể xóa một bản tải xuống chưa xong: %1$s vẫn nằm ở nơi bạn đã lưu và không phải là tệp hoàn chỉnh. Hãy xóa nó ở đó.</string>
     <string name="files_running">Đang truyền tệp: %1$d</string>
     <string name="files_busy_other_pc">Tệp vẫn đang được truyền với một PC khác. Hãy chờ xong, hoặc hủy chúng trong trang Tệp của PC đó, rồi thử lại.</string>

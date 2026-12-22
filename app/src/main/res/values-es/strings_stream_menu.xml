@@ -88,7 +88,7 @@
     <string name="stream_tile_quit_game">Cerrar juego</string>
     <string name="stream_shortcut_key_unsupported">%1$s no puede formar parte de un atajo: tócalo para quitarlo.</string>
     <string name="stream_shortcut_no_keyboard">Atajo no enviado: este dispositivo no puede enviar entradas de teclado al PC.</string>
-    <string name="stream_shortcut_not_sent">Atajo no enviado: el stream no acepta entradas ahora mismo.</string>
+    <string name="stream_shortcut_not_sent">Atajo no enviado: la transmisión no acepta entradas ahora mismo.</string>
     <string name="stream_diagnostics">Diagnóstico de transmisión y dispositivo</string>
     <string name="diagnostics_copy">Copiar diagnóstico</string>
     <string name="diagnostics_copied">Diagnóstico copiado</string>
@@ -102,7 +102,7 @@
     <string name="stream_privacy_curtain_changed">Cortina de privacidad: %1$s</string>
     <string name="stream_privacy_curtain_unavailable">La cortina de privacidad no se puede cambiar ahora mismo.</string>
     <string name="stream_privacy_curtain_failed">No se pudo actualizar la cortina de privacidad: %1$s</string>
-    <string name="stream_audio_volume">Volumen del stream</string>
+    <string name="stream_audio_volume">Volumen de la transmisión</string>
     <string name="stream_audio_mute">Silenciar audio</string>
     <string name="stream_audio_muted">Silenciado</string>
     <string name="stream_audio_volume_percent">%1$d %%</string>

@@ -4,7 +4,7 @@
     <string name="shell_current_page">現在のページ</string>
     <string name="host_menu_rename">名前を変更</string>
     <string name="host_rename_field">名前</string>
-    <string name="host_rename_help">この端末にだけ表示されます。空にすると PC 本来の名前を使います。</string>
+    <string name="host_rename_help">このデバイスにだけ表示されます。空欄にすると PC 本来の名前を使います。</string>
     <string name="host_rename_save">保存</string>
     <string name="host_rename_title">PC の名前を変更</string>
     <string name="host_unpair_title">%1$s のペアリングを解除しますか？</string>
@@ -17,7 +17,7 @@
     <string name="host_sleep_accepted">PC がスリープ状態になります</string>
     <string name="host_sleep_unsupported">この PC はスリープできません。</string>
     <string name="host_sleep_permission_help">許可するには、PC のウェブ UI でこのデバイスの設定を開き、PC のスリープをオンにしてください。</string>
-    <string name="host_sleep_busy">PC は今スリープできません。PC のゲームとストリームを終了してから、もう一度お試しください。</string>
+    <string name="host_sleep_busy">PC は現在スリープできません。PC のゲームとストリームを終了してから、もう一度お試しください。</string>
     <string name="host_sleep_refused">PC がスリープを拒否しました (HTTP %1$d)。</string>
     <string name="host_sleep_failed">PC に接続できませんでした。</string>
     <string name="host_sleep_error">PC に問い合わせできませんでした: %1$s</string>
@@ -43,7 +43,7 @@
     <string name="host_shutdown_action">シャットダウン</string>
     <string name="host_restart_accepted">%1$s を再起動しています</string>
     <string name="host_shutdown_accepted">%1$s をシャットダウンしています</string>
-    <string name="host_power_busy">PC は今これを実行できません。</string>
+    <string name="host_power_busy">PC は現在これを実行できません。</string>
     <string name="host_update_title">%1$s のストリーミングアプリを %2$s に更新しますか？</string>
     <string name="host_update_message">ストリーミングアプリはインストールのために再起動し、このデバイスのストリームは終了します。</string>
     <string name="host_update_action">更新</string>

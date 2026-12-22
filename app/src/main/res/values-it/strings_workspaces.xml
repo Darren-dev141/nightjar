@@ -42,8 +42,8 @@
     <string name="ws_toolbar_agent_active">AGENTE IA ATTIVO</string>
     <string name="ws_toolbar_agent_active_hotkey">AGENTE IA ATTIVO · %1$s</string>
     <string name="ws_toolbar_agent_paused">AGENTE IA IN PAUSA</string>
-    <string name="ws_toolbar_agent_take_over">Prendi controllo</string>
-    <string name="ws_toolbar_agent_take_over_desc">Rilascia l’input locale della workstation</string>
+    <string name="ws_toolbar_agent_take_over">Prendi il controllo</string>
+    <string name="ws_toolbar_agent_take_over_desc">Rilascia l’input locale della postazione</string>
     <string name="ws_toolbar_agent_actions">Azioni</string>
     <string name="ws_toolbar_agent_actions_desc">Mostra o nascondi le azioni recenti dell’agente IA</string>
     <string name="ws_toolbar_agent_feed_empty">Nessuna azione recente dell’agente</string>

@@ -3,14 +3,14 @@
     <string name="stream_touch_off_help">Сенсор выключен. Смахните назад или нажмите «Назад», чтобы открыть Центр управления.</string>
     <string name="title_local_cursor_speed">Скорость локального курсора</string>
     <string name="title_trackpad_acceleration">Ускорение трекпада</string>
-    <string name="summary_trackpad_acceleration">Медленные движения целятся точно, а быстрые проходят дальше. Выключите для движения 1:1; применится со следующего потока.</string>
+    <string name="summary_trackpad_acceleration">Медленные движения помогают точно прицелиться, а быстрые сдвигают курсор дальше. Выключите для движения 1:1; применится со следующей трансляции.</string>
     <string-array name="trackpad_acceleration_curve_names">
         <item>@string/settings_choice_off</item>
         <item>Слабая</item>
         <item>Средняя</item>
         <item>Сильная</item>
     </string-array>
-    <string name="title_trackpad_momentum">Инерция взмаха на трекпаде</string>
+    <string name="title_trackpad_momentum">Инерция смахивания на трекпаде</string>
     <string name="summary_trackpad_momentum">Курсор ещё немного скользит после быстрого смахивания; коснитесь экрана, чтобы сразу его остановить. Работает в режимах «Трекпад» и «Локальный курсор».</string>
     <string-array name="trackpad_momentum_glide_names">
         <item>@string/settings_choice_off</item>
@@ -31,7 +31,7 @@
     <string name="summary_three_finger_tap">Действие на быстрое касание тремя пальцами: клавиатура Android, клавиатура ПК (с F-клавишами/Ctrl/Win), панель Клавиатура и мышь, средний клик или Выкл.</string>
     <string-array name="three_finger_tap_names">
         <item>@string/desktop_controls_system_keyboard</item>
-        <item>Средний щелчок</item>
+        <item>Средний клик</item>
         <item>@string/desktop_controls_open</item>
         <item>@string/stream_disabled</item>
         <item>@string/pc_keyboard_title</item>

@@ -119,7 +119,7 @@
     <string name="pad_picker_tab">Счёт (Tab)</string>
     <string name="pad_picker_esc">Меню (Esc)</string>
     <string name="pad_zone_section_kind">Тип зоны</string>
-    <string name="pad_zone_section_preset">Быстрый макет</string>
+    <string name="pad_zone_section_preset">Быстрая раскладка</string>
     <string name="pad_zone_section_curve">Ускорение</string>
     <string name="pad_zone_section_tap">Действие по касанию</string>
     <string name="pad_kbm_section_shape">Форма кнопки</string>

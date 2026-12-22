@@ -4,7 +4,7 @@
     <string name="report_problem_summary">Partage un rapport de diagnostic sans données personnelles.</string>
     <string name="report_problem_details">Partager un rapport sans données personnelles.\nVous choisissez où l’envoyer.</string>
     <string name="report_problem_share">Partager le rapport de problème</string>
-    <string name="report_problem_failed">Impossible de partager le rapport.\nVérifiez le stockage et installez une appli de partage de fichiers.</string>
+    <string name="report_problem_failed">Impossible de partager le rapport.\nVérifiez le stockage et installez une application de partage de fichiers.</string>
     <string name="crash_report_title">%1$s s’est fermé de manière inattendue</string>
     <string name="crash_report_details">Partager les détails du plantage pour aider à en trouver la cause ?\nRien n’est envoyé automatiquement.</string>
     <string name="crash_report_share">Partager le rapport</string>
@@ -27,10 +27,10 @@
     <string name="perf_overlay_onscreenfps">Présentées : %1$s</string>
     <string name="perf_overlay_shownfps">Rendues : %1$s</string>
     <string name="perf_overlay_presentdrops">Images perdues à l’affichage (estimation) : %1$s (sur 2 s, jusqu’à il y a 5 s)</string>
-    <string name="perf_overlay_frame_pacing">Cadence des images : %1$s ms · gigue %2$s ms · saccades %3$s%%</string>
-    <string name="perf_overlay_frame_pacing_release">Cadence des images (à la libération) : %1$s ms · gigue %2$s ms · saccades %3$s%%</string>
-    <string name="perf_overlay_frame_pacing_fast">Cadence des images : %1$s ms · gigue %2$s ms · saccades non mesurées : flux plus rapide que l’écran</string>
-    <string name="perf_overlay_frame_pacing_release_fast">Cadence des images (à la libération) : %1$s ms · gigue %2$s ms · saccades non mesurées : flux plus rapide que l’écran</string>
+    <string name="perf_overlay_frame_pacing">Frame pacing : %1$s ms · gigue %2$s ms · saccades %3$s %%</string>
+    <string name="perf_overlay_frame_pacing_release">Frame pacing (à la libération) : %1$s ms · gigue %2$s ms · saccades %3$s %%</string>
+    <string name="perf_overlay_frame_pacing_fast">Frame pacing : %1$s ms · gigue %2$s ms · saccades non mesurées : stream plus rapide que l’écran</string>
+    <string name="perf_overlay_frame_pacing_release_fast">Frame pacing (à la libération) : %1$s ms · gigue %2$s ms · saccades non mesurées : stream plus rapide que l’écran</string>
     <string name="perf_overlay_vsyncs_per_frame">VSyncs par image : %1$s</string>
     <string name="perf_overlay_low_latency">Mode faible latence : %1$s</string>
     <string name="perf_overlay_low_latency_android_vendor">Android + fabricant de la puce</string>

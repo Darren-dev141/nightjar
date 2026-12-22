@@ -4,7 +4,7 @@
     <string name="touch_layout_kind_gamepad">Кнопка геймпада</string>
     <string name="touch_layout_kind_stick">Аналоговий стік</string>
     <string name="touch_layout_kind_trigger">Аналоговий тригер</string>
-    <string name="touch_layout_kind_dpad">D-pad</string>
+    <string name="touch_layout_kind_dpad">Хрестовина</string>
     <string name="touch_layout_kind_wasd">Стік WASD (надсилає клавіші)</string>
     <string name="touch_layout_side">Бік</string>
     <string name="touch_layout_side_left">Лівий</string>

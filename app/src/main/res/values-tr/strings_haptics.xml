@@ -24,17 +24,17 @@
     <string name="audio_haptics_sheet_tuning">Şiddet ve eşik</string>
     <string name="audio_haptics_sheet_intensity">Şiddet</string>
     <string name="audio_haptics_sheet_noise_gate">Gürültü eşiği</string>
-    <string name="audio_haptics_sheet_priority_note">Oyunun kendi titreşimi ve donanım dalga formu dokunsal geri bildirimi her zaman sesten titreşimden önceliklidir.</string>
-    <string name="title_waveform_rumble_fallback">Dalga formundan titreşime geçiş</string>
+    <string name="audio_haptics_sheet_priority_note">Oyunun kendi titreşimi ve donanımın dalga biçimli dokunsal geri bildirimi her zaman sesten titreşimden önceliklidir.</string>
+    <string name="title_waveform_rumble_fallback">Dalga biçimi yerine titreşim</string>
     <string name="summary_waveform_rumble_fallback">Dalga biçimini desteklemeyen kumandalarda gelen DualSense dalga biçimli dokunsal geri bildirimini yumuşak standart titreşime dönüştürür. Bilgisayarın sesten titreşimini de çalar ve kumandada bu cihazın sesten titreşiminden önceliklidir.</string>
     <string name="stream_waveform_haptics_menu">Dalga biçimli dokunsal geri bildirim</string>
-    <string name="waveform_haptics_sheet_routes">USB dalga formu kumandaları</string>
-    <string name="waveform_haptics_sheet_none">USB DualSense veya Razer Kishi Sensa HD kumanda algılanmadı. Donanım dalga formu geri bildirimi için USB ile bağlayın.</string>
+    <string name="waveform_haptics_sheet_routes">USB dalga biçimi kumandaları</string>
+    <string name="waveform_haptics_sheet_none">USB ile bağlı DualSense veya Razer Kishi Sensa HD kumanda algılanmadı. Donanımın dalga biçimli dokunsal geri bildirimi için USB ile bağlayın.</string>
     <string name="waveform_haptics_status_ready">Hazır</string>
-    <string name="waveform_haptics_status_active">Dalga formu oynatılıyor</string>
+    <string name="waveform_haptics_status_active">Dalga biçimi oynatılıyor</string>
     <string name="waveform_haptics_status_initializing">Başlatılıyor</string>
     <string name="waveform_haptics_status_permission">USB izni gerekiyor</string>
-    <string name="waveform_haptics_status_association">Kumanda yuvası bekleniyor</string>
+    <string name="waveform_haptics_status_association">Kumanda için oyuncu yeri bekleniyor</string>
     <string name="waveform_haptics_status_busy">USB yönlendirme tarafından kullanılıyor</string>
     <string name="waveform_haptics_status_unsupported">Desteklenmeyen USB düzeni veya Android sürümü</string>
     <string name="waveform_haptics_status_failed">USB dokunsal geri bildirim arabirimi açılamadı</string>
@@ -42,6 +42,6 @@
     <string name="waveform_haptics_grant_permission">USB erişimine izin ver</string>
     <string name="waveform_haptics_test_pulse">Test darbesi (Sol → Sağ)</string>
     <string name="waveform_haptics_stop_test">Test darbesini durdur</string>
-    <string name="waveform_haptics_fallback_section">Standart titreşim geçişi</string>
+    <string name="waveform_haptics_fallback_section">Yerine standart titreşim</string>
     <string name="waveform_haptics_fallback_note">Dalga biçimini desteklemeyen kumandalarda DualSense dalga biçimi paketlerini yumuşak, çift motorlu titreşime dönüştürür. Bilgisayarın sesten titreşimini de çalar ve kumandada bu cihazın sesten titreşiminden önceliklidir. Yayın başında dalga biçimli geri bildirim için anlaşma sağlanmadıysa yeniden bağlanın.</string>
 </resources>

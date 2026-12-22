@@ -6,7 +6,7 @@
     <string name="settings_debug_summary">문제 해결 및 진단</string>
     <string name="settings_custom">사용자 지정</string>
     <string name="setting_help">%1$s 정보</string>
-    <string name="stream_presets_help_title">사전 설정 정보</string>
+    <string name="stream_presets_help_title">프리셋 정보</string>
     <string name="settings_version">버전 %1$s</string>
     <string name="settings_source">소스 및 라이선스</string>
     <string name="settings_support_development">개발 후원</string>
@@ -15,7 +15,7 @@
     <string name="stream_overlay_menu">오버레이</string>
     <string name="stream_bitrate_manual">비트레이트 설정</string>
     <string-array name="stream_preset_names">
-        <item>기본 해상도(권장)</item>
+        <item>기본 해상도(추천)</item>
         <item>매니아</item>
         <item>부드러운 TV</item>
         <item>Wi-Fi / 외부</item>

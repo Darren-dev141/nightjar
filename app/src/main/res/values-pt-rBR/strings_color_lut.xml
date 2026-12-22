@@ -3,7 +3,7 @@
     <string name="color_lut_title">Calibração de cores (LUT 3D)</string>
     <string name="color_lut_summary">Importar LUTs 3D Adobe .cube por tela para calibração de cores SDR e HDR10</string>
     <string name="color_lut_off">Desativado</string>
-    <string name="color_lut_disabled">Desabilitado</string>
+    <string name="color_lut_disabled">Desativado</string>
     <string name="color_lut_display_header">Tela: %1$s</string>
     <string name="color_lut_explanation">Importe arquivos LUT 3D Adobe .cube separados (até 65×65×65) para SDR e HDR10 nesta tela. Aplicado após o mapeamento de tons, redimensionamento e Frame Warp; as sobreposições permanecem intactas.</string>
     <string name="color_lut_inherited_note">Usando a calibração genérica da tela integrada até que você importe uma LUT para esta tela específica.</string>

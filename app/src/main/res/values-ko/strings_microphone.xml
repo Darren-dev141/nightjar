@@ -11,8 +11,8 @@
     <string name="title_list_mic_echo_cancel">에코 제거</string>
     <string name="summary_list_mic_echo_cancel">스트림 소리가 마이크로 다시 울려 들어가는 현상을 방지합니다. ‘자동’은 헤드폰을 쓰면 꺼지며, 에코가 계속 들리면 ‘사용’을 선택하세요.</string>
     <string name="mic_echo_auto">자동</string>
-    <string name="mic_echo_on">켜기</string>
-    <string name="mic_echo_off">끄기</string>
+    <string name="mic_echo_on">사용</string>
+    <string name="mic_echo_off">사용 안함</string>
     <string name="title_checkbox_mic_noise_suppression">소음 억제</string>
     <string name="summary_checkbox_mic_noise_suppression">마이크에서 팬 소음 같은 일정한 배경 잡음을 줄입니다.</string>
     <string name="title_checkbox_mic_auto_gain">자동 게인</string>

@@ -10,8 +10,8 @@
     <string name="native_info_resolution">Résolution</string>
     <string name="native_info_bitrate">Débit</string>
     <string name="native_info_link">Liaison</string>
-    <string name="native_info_resolution_value">%1$d × %2$d à %3$d i/s</string>
-    <string name="native_info_bitrate_value">%1$s Mbps</string>
+    <string name="native_info_resolution_value">%1$d × %2$d à %3$d FPS</string>
+    <string name="native_info_bitrate_value">%1$s Mbit/s</string>
     <string name="native_link_wifi">Wi-Fi</string>
     <string name="native_link_ethernet">Ethernet</string>
     <string name="native_link_cellular">Données mobiles</string>

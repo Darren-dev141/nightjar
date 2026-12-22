@@ -13,7 +13,7 @@
 
     <!-- Controller test page -->
     <string name="controller_test_title">Проверка контроллера</string>
-    <string name="controller_test_summary">Проверьте в реальном времени кнопки, стики, курки, вибрацию, подсветку и датчики движения.</string>
+    <string name="controller_test_summary">Проверьте в реальном времени кнопки, стики, триггеры, вибрацию, подсветку и датчики движения.</string>
     <string name="controller_test_open">Проверить контроллер</string>
     <string name="controller_test_hint">Нажимайте кнопки и двигайте стики. Крестовина и A тоже перемещают по этой странице; чтобы выйти, удерживайте B или Back одну секунду.</string>
     <string name="controller_test_waiting">Подключите контроллер и нажмите любую кнопку.</string>

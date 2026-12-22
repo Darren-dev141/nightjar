@@ -33,7 +33,7 @@
     <string name="host_feature_reason_pairing_approve_permission">Requiere «Aprobar dispositivos nuevos» en «Dispositivos» en el PC</string>
     <string name="host_feature_reason_file_permission">Sin acceso a archivos: actívalo en la interfaz web del PC</string>
     <string name="host_feature_reason_usb_permission">Sin acceso USB: actívalo en la interfaz web del PC</string>
-    <string name="host_feature_reason_folder_permission">Sin carpetas compartidas: actívalas en la web del servidor</string>
+    <string name="host_feature_reason_folder_permission">Sin acceso a carpetas: actívalo en la interfaz web</string>
     <string name="host_feature_unknown">Se aplica si el PC lo admite</string>
     <string name="host_details_software_apollo">Aplicación de transmisión compatible con Apollo</string>
     <string name="host_details_software_vibepollo">Aplicación de transmisión compatible con Vibepollo</string>

@@ -8,5 +8,5 @@
     <string name="audio_passthrough_ac3">Chỉ Dolby Digital (AC3)</string>
     <string name="audio_passthrough_eac3">Chỉ Dolby Digital Plus (E-AC3)</string>
     <string name="audio_passthrough_output_fallback">Đầu ra hoặc cách bố trí loa này không hỗ trợ %1$s. Đang dùng Opus.</string>
-    <string name="audio_passthrough_host_fallback">Máy tính không xác nhận %1$s. Đang dùng Opus.</string>
+    <string name="audio_passthrough_host_fallback">PC không xác nhận %1$s. Đang dùng Opus.</string>
 </resources>

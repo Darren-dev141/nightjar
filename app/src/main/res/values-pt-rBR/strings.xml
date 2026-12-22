@@ -35,7 +35,7 @@
     <string name="pair_pc_offline">Desperte o PC e inicie o app de transmissão dele.\nUse a mesma rede e tente novamente.</string>
     <string name="pair_pc_ingame">Pare a transmissão do PC e pareie novamente.</string>
     <string name="pair_pairing_title">Parear com o PC</string>
-    <string name="pair_pairing_help">No PC, abra a interface web do aplicativo de streaming e procure a solicitação de pareamento.</string>
+    <string name="pair_pairing_help">No PC, abra a interface web do app de transmissão e procure a solicitação de pareamento.</string>
     <string name="pair_incorrect_pin">PIN recusado. Reinicie o pareamento e digite o novo PIN no PC.</string>
     <string name="pair_fail">O PC encerrou o pareamento, por exemplo porque o PIN não foi inserido a tempo. Inicie o pareamento de novo e insira o novo PIN no PC.</string>
     <string name="pair_already_in_progress">Há outra solicitação de pareamento pendente. Conclua o pareamento no PC ou aguarde a solicitação expirar e tente novamente.</string>
@@ -63,7 +63,7 @@
     <string name="early_stop_error">O PC encerrou a transmissão antes da primeira imagem.\nO jogo pode ter fechado. Inicie-o de novo.</string>
     <string name="host_failure_reason">O PC informou: %1$s</string>
     <string name="frame_conversion_error">Falha na codificação do vídeo no PC.\nDesative o HDR ou mude a resolução.</string>
-    <string name="check_ports_msg">Portas a liberar no firewall do PC e a redirecionar no roteador se você joga pela internet:</string>
+    <string name="check_ports_msg">Portas a liberar no firewall do PC e a encaminhar no roteador se você joga pela internet:</string>
     <string name="conn_establishing_title">Conectando</string>
     <string name="conn_establishing_msg">Iniciando a conexão</string>
     <string name="conn_metered">Esta rede pode cobrar pelos dados, e a transmissão consome muitos dados.</string>
@@ -137,7 +137,7 @@
     <string name="title_seekbar_deadzone">Zona morta do analógico</string>
     <string name="summary_seekbar_deadzone">Ignora pequenos movimentos perto do centro do analógico. Aumente para corrigir drift; jogos ainda podem aplicar sua própria zona morta.</string>
     <string name="suffix_seekbar_deadzone">%</string>
-    <string name="title_seekbar_trigger_deadzone">Zona morta dos gatilhos</string>
+    <string name="title_seekbar_trigger_deadzone">Zona morta do gatilho</string>
     <string name="summary_seekbar_trigger_deadzone" formatted="false">Ignora toques leves acidentais nos gatilhos. Aumente se os gatilhos acionarem sozinhos.</string>
     <string name="title_checkbox_xb1_driver">Driver de controle USB</string>
     <string name="summary_checkbox_xb1_driver">Usa o driver USB integrado do Nightjar para controles Xbox não suportados nativamente pelo Android. O Android pedirá permissão USB quando necessário.</string>
@@ -226,7 +226,7 @@
     <string name="pyrowave_check_failed">Não suportado: falha na verificação da GPU</string>
     <string name="title_enable_hdr">HDR</string>
     <string name="summary_enable_hdr">Ativa o HDR para realces mais brilhantes e cores mais amplas. Requer tela HDR e HDR ativado no PC.</string>
-    <string name="title_full_range">Faixa de cor completa</string>
+    <string name="title_full_range">Faixa de cores completa</string>
     <string name="summary_full_range">Solicita a faixa de cores completa (0-255). Deixe desativado, a menos que o PC e a tela usem a faixa completa; caso contrário, pretos e realces podem perder detalhes.</string>
     <string name="toast_controller_type_changed">Os controles de movimento podem mudar o tipo de controle.</string>
     <string name="resolution_360p">360p</string>
@@ -430,7 +430,7 @@
     <string name="title_stream_menu_button_rb">RB na Central de controle</string>
     <string name="summary_stream_menu_button">Ação de atalho deste botão com a Central de controle aberta. Ações que saem da transmissão pedem confirmação antes.</string>
     <string name="stream_menu_button_default">Padrão</string>
-    <string name="stream_menu_button_none">Desligado</string>
+    <string name="stream_menu_button_none">Desativado</string>
     <string name="title_lower_refresh">Taxa de atualização para economizar bateria</string>
     <string name="summary_lower_refresh">Reduz os Hz da tela para poupar bateria em vez de mantê-los no máximo. “Ajustado ao jogo” acompanha os FPS do jogo (requer suporte do PC); “Desativado” dá a menor latência.</string>
     <string-array name="lower_refresh_choice_names">
@@ -514,7 +514,7 @@
     <string name="full_range_vulkan_unavailable">Faixa completa ignorada e sem Vulkan: os pretos podem sair errados. Desative “Faixa de cores completa”.</string>
     <string name="launch_warning_virtual_display_unavailable">A tela virtual do PC não está disponível, então esta transmissão mostra a tela física.</string>
     <string name="launch_warning_virtual_display_disabled_by_client">Este dispositivo pediu a tela do próprio PC, então a transmissão não usa uma tela virtual.</string>
-    <string name="frame_warp_update_host">Frame Warp está desligado: precisa da versão atual do Nightjar e do app de streaming do PC.</string>
+    <string name="frame_warp_update_host">Frame Warp está desativado: precisa da versão atual do Nightjar e do app de transmissão do PC.</string>
     <string name="frame_warp_overlay_update_host">Frame Warp: precisa da versão atual no PC</string>
     <string name="frame_warp_overlay_confidence">%1$s, confiança %2$s%%</string>
     <string name="frame_warp_overlay_confidence_gyro">%1$s, confiança %2$s%%, giroscópio calibrado</string>
@@ -693,7 +693,7 @@
     <string name="webui_back">Voltar</string>
     <string name="webui_refresh">Atualizar</string>
     <string name="webui_open_in_browser">Abrir no navegador</string>
-    <string name="webui_unavailable">O endereço do console web do host não está disponível.</string>
+    <string name="webui_unavailable">O endereço da interface web do PC não está disponível.</string>
     <string name="webui_ssl_blocked_title">Certificado incompatível bloqueado</string>
     <string name="webui_ssl_mismatch_blocked">O host apresentou um certificado TLS que não corresponde à impressão digital pareada. Conexão bloqueada por segurança.</string>
     <string name="webui_ssl_no_pinned_cert">Nenhum certificado pareado do host está disponível para verificar esta conexão. Pareie o PC novamente ou abra no navegador.</string>
@@ -724,7 +724,7 @@
     <string name="backup_restore_failed_generic">O backup não pôde ser restaurado. Verifique o arquivo de backup e a senha e tente novamente.</string>
     <string name="backup_sync_failed_generic">O backup não pôde ser salvo na pasta. Verifique se a pasta ainda está disponível e tente novamente.</string>
     <string name="mic_only_notifications_hint">Só microfone está em execução, mas suas notificações estão desativadas, então seu status e o botão Parar não serão exibidos.</string>
-    <string name="webui_load_failed_body">Verifique se o PC está ligado, se o app de streaming dele está em execução e se este dispositivo está na mesma rede. Em seguida, tente novamente.</string>
+    <string name="webui_load_failed_body">Verifique se o PC está ligado, se o app de transmissão dele está em execução e se este dispositivo está na mesma rede. Em seguida, tente novamente.</string>
     <string name="webui_load_failed_title">Não foi possível carregar a interface web do PC</string>
     <string name="title_decoder_cpu_warmup">Pré-aquecimento da CPU para decodificação</string>
     <string name="summary_decoder_cpu_warmup">Tente “Leve” se a decodificação ficar mais lenta quando a CPU estiver ociosa. Níveis mais altos gastam mais bateria e geram mais calor, por isso o pré-aquecimento é pausado se o dispositivo esquentar muito ou a economia de bateria estiver ativada.</string>
@@ -833,7 +833,7 @@
     <string name="ws_toolbar_not_recording">Não gravando</string>
     <string name="ws_toolbar_mic_recording_desc">Gravação de microfone ativa</string>
     <string name="ws_toolbar_recording_desc">Gravação ativa</string>
-    <string name="ws_toolbar_mic_off_desc">Microfone desativado</string>
+    <string name="ws_toolbar_mic_off_desc">Microfone desligado</string>
     <string name="ws_toolbar_sharing_count">Compartilhando · %1$d</string>
     <string name="ws_toolbar_not_sharing">Não compartilhando</string>
     <string name="ws_toolbar_audience_count">Espectadores %1$d</string>
@@ -865,11 +865,11 @@
     <string name="ws_apps_multi_app_suffix"> · Vários apps</string>
     <string name="ws_presentation_controller_only">Apenas o controlador da estação de trabalho pode alterar o modo de apresentação.</string>
     <string name="ws_tablet_unavailable">Este host não anuncia entrada por caneta.</string>
-    <string name="ws_err_display_refresh_required">Atualize as telas antes de aplicar um layout de exibição.</string>
+    <string name="ws_err_display_refresh_required">Atualize as telas antes de aplicar um layout de tela.</string>
     <string name="ws_displays_none_loaded">Nenhum layout de tela carregado. Atualize as telas para ler a topologia da estação de trabalho.</string>
     <string name="ws_peripheral_playback">Reprodução</string>
     <string name="ws_peripheral_microphone">Microfone</string>
-    <string name="ws_peripheral_webcam">Webcam</string>
+    <string name="ws_peripheral_webcam">Câmera</string>
     <string name="ws_peripheral_printer">Impressora</string>
     <string name="ws_peripheral_usb">Dispositivos USB</string>
     <string name="ws_peripheral_tablet">Mesa digitalizadora</string>
@@ -1130,7 +1130,7 @@
     <string name="continue_here_explains_join">“Continuar aqui” traz o jogo para este dispositivo e encerra a transmissão em %1$s. “Entrar” mostra o jogo nos dois dispositivos; talvez seja preciso primeiro deixar você entrar em %1$s.</string>
     <string name="launch_confirm_played_elsewhere">%1$s está sendo jogado em %2$s. Essa transmissão será encerrada e o progresso não salvo será perdido.</string>
     <string name="title_av1_low_latency">Opções de baixa latência AV1</string>
-    <string name="summary_av1_low_latency">Controla sinalizadores de baixa latência para decodificadores AV1. Automático os omite depois que um decodificador travou com eles; escolha Desativado se AV1 tiver som, mas não imagem.</string>
+    <string name="summary_av1_low_latency">Controla as opções de baixa latência dos decodificadores AV1. “Automático” as deixa de fora depois que um decodificador travou com elas; escolha “Desativado” se o AV1 tiver som, mas não imagem.</string>
     <string name="applist_quit_screen_left">Você saiu da tela antes de o PC responder, então %1$s não foi encerrado.</string>
     <string name="away_ready_address_chosen">Ainda não está pronto: o Nightjar só tenta o endereço que você escolheu para este PC, e ele só funciona em casa. Defina “Endereço de conexão” como “Automático”.</string>
     <string name="conn_metered_cap">“%1$s” nas Configurações limita o consumo.</string>

@@ -31,8 +31,8 @@
     <string name="update_error_install_blocked">Android nie otworzył ekranu instalacji. Spróbuj ponownie.</string>
     <string name="host_update_pill">Aktualizuj do %1$s</string>
     <string name="host_update_pill_a11y">Zaktualizuj aplikację do strumieniowania na %1$s do %2$s</string>
-    <string name="host_update_stream_notice_in_app">Dostępna jest wersja Rubylight %1$s. Zaktualizuj w Centrum sterowania lub na karcie PC.</string>
+    <string name="host_update_stream_notice_in_app">Dostępna jest wersja Rubylight %1$s. Zaktualizuj ją w Centrum sterowania lub na karcie komputera.</string>
     <string name="host_update_stream_action">Zaktualizuj hosta do %1$s</string>
-    <string name="host_update_stream_detail">Kończy strumień i uruchamia ponownie aplikację do strumieniowania na PC</string>
-    <string name="host_update_stream_confirm">Zakończy to strumień i ponownie uruchomi aplikację do strumieniowania na PC, aby zainstalować wersję %1$s.</string>
+    <string name="host_update_stream_detail">Kończy strumień i uruchamia ponownie aplikację do strumieniowania na komputerze</string>
+    <string name="host_update_stream_confirm">Zakończy to strumień i ponownie uruchomi aplikację do strumieniowania na komputerze, aby zainstalować wersję %1$s.</string>
 </resources>

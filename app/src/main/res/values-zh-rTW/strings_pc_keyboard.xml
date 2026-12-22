@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pc_keyboard_title">PC 鍵盤</string>
+    <string name="pc_keyboard_title">電腦鍵盤</string>
     <string name="pc_keyboard_close">關閉鍵盤</string>
     <string name="pc_keyboard_layout_auto">自動</string>
     <string name="pc_keyboard_layout_us">英文（美國）</string>

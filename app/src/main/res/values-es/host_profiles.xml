@@ -5,7 +5,7 @@
     <string name="host_profile_width">Ancho</string>
     <string name="host_profile_height">Alto</string>
     <string name="host_profile_native">Tamaño de pantalla (sigue a esta pantalla)</string>
-    <string name="host_profile_refresh">Velocidad de fotogramas (FPS)</string>
+    <string name="host_profile_refresh">Tasa de fotogramas (FPS)</string>
     <string name="host_profile_bitrate">Tasa de bits (Mbps)</string>
     <string name="host_profile_scale">Resolución de renderizado del PC (%)</string>
     <string name="host_profile_hdr">HDR</string>

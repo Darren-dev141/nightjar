@@ -22,9 +22,9 @@
     <string name="usb_forwarding_reason_driver">USB-драйвер ПК отсутствует или дал сбой</string>
     <string name="usb_forwarding_reason_timeout">время ожидания соединения для устройства истекло</string>
     <string name="usb_forwarding_reason_device">устройство перестало отвечать</string>
-    <string name="usb_forwarding_reason_session">стрим завершён</string>
+    <string name="usb_forwarding_reason_session">трансляция завершена</string>
     <string name="usb_forwarding_reason_unknown">неизвестная причина</string>
-    <string name="usb_forwarding_code_no_stream">стрим не запущен</string>
+    <string name="usb_forwarding_code_no_stream">трансляция не запущена</string>
     <string name="usb_forwarding_code_busy">оно уже подключено</string>
     <string name="usb_forwarding_code_unsupported">ПК не поддерживает проброс USB</string>
     <string name="usb_forwarding_code_device">это устройство не смогло его открыть</string>

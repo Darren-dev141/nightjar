@@ -25,11 +25,11 @@
     <string name="ws_confirm_restore">Восстановить расположение окон и открыть недостающие приложения?</string>
     <string name="ws_confirm_delete">Удалить это рабочее пространство на всех устройствах?</string>
     <string name="ws_apps">Приложения</string>
-    <string name="ws_displays">Экраны</string>
+    <string name="ws_displays">Дисплеи</string>
     <string name="ws_invalid_name">Введите имя длиной до 128 байт в UTF-8 без управляющих символов.</string>
-    <string name="ws_autosave">Автосохранение раскладки</string>
+    <string name="ws_autosave">Автосохранение расположения</string>
     <string name="ws_autosave_stop">Остановить автосохранение</string>
-    <string name="ws_confirm_autosave">Сохранять последующие изменения раскладки в этом рабочем пространстве для этого устройства до отключения?</string>
+    <string name="ws_confirm_autosave">Сохранять последующие изменения расположения окон в этом рабочем пространстве для этого устройства до отключения?</string>
     <string name="ws_no_active_session">Нет активного рабочего сеанса</string>
     <string name="ws_session_connected">Рабочий сеанс подключён</string>
     <string name="ws_check_device">На компьютере %1$s откройте «Рабочие станции → Доступ устройств» и проверьте доступ для этого устройства.</string>

@@ -27,7 +27,7 @@
     <string name="profiles_delete">删除</string>
     <string name="profiles_copy_name">%1$s 副本</string>
     <string name="profiles_delete_title">要删除 %1$s 吗？</string>
-    <string name="profiles_delete_message">使用此配置的串流将改用主设置。此操作无法撤消。</string>
+    <string name="profiles_delete_message">使用此配置的串流将改用主设置。此操作无法撤销。</string>
     <string name="profiles_in_use">正在使用的配置</string>
     <string name="profiles_none">无（主设置）</string>
     <string name="profiles_main_settings">主设置</string>

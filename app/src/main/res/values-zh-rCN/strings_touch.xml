@@ -31,7 +31,7 @@
     <string name="summary_three_finger_tap">三指轻点操作：Android 键盘、电脑键盘（含功能键/Ctrl/Win）、键鼠面板、中键点击或关闭。</string>
     <string-array name="three_finger_tap_names">
         <item>@string/desktop_controls_system_keyboard</item>
-        <item>中键单击</item>
+        <item>中键点击</item>
         <item>@string/desktop_controls_open</item>
         <item>@string/stream_disabled</item>
         <item>@string/pc_keyboard_title</item>

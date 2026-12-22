@@ -25,7 +25,7 @@
     <string name="native_notice_unsupported">Estas configurações não são compatíveis com esta GPU ou este driver.</string>
     <string name="native_notice_unavailable">As configurações não estão disponíveis agora. Tentando de novo.</string>
     <string name="native_notice_adlx">O PC não conseguiu carregar a interface do driver gráfico.</string>
-    <string name="native_notice_external">Algumas configurações exigem uma configuração única no painel de controle do driver gráfico no PC.</string>
+    <string name="native_notice_external">Algumas configurações exigem um ajuste inicial, feito uma só vez, no painel de controle do driver gráfico no PC.</string>
     <string name="native_notice_host_control">Ative “Controle do host” para este dispositivo na interface web do PC para alterar estas configurações.</string>
     <string name="native_notice_session">Você pode alterar estas configurações enquanto este dispositivo for dono da sessão.</string>
     <string name="native_row_unsupported">Não compatível com esta GPU ou este driver</string>

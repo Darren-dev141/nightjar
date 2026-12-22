@@ -26,14 +26,14 @@
         <item>Продолжить последнюю игру</item>
         <item>Выбранная игра</item>
     </string-array>
-    <string name="summary_pace_calibration_row">Измеряет и сохраняет максимальный безопасный темп пакетов PyroWave для вашей сети (полезно для USB Ethernet-доков). Занимает 1-3 минуты.</string>
+    <string name="summary_pace_calibration_row">Измеряет и сохраняет максимальный безопасный темп пакетов PyroWave для вашей сети (полезно для док-станций с USB Ethernet). Занимает 1–3 минуты.</string>
     <string name="summary_network_tests">Проверяет задержку сети, джиттер, потери пакетов и скорость загрузки с ПК.</string>
     <string name="settings_category_touch_mouse">Сенсор и мышь</string>
     <string name="settings_category_connection">Подключение</string>
     <string name="sharp_color_unavailable_pc">Этот ПК не поддерживает полный цвет 4:4:4.</string>
     <string name="sharp_color_unavailable_device">Это устройство не поддерживает полный цвет 4:4:4.</string>
     <string name="sharp_color_stopped">Полный цвет 4:4:4 остановлен. Переподключение в обычном цвете.</string>
-    <string name="sharp_color_hdr_dropped">Поток идёт в SDR, так как этот ПК не поддерживает HDR с полным цветом 4:4:4.</string>
+    <string name="sharp_color_hdr_dropped">Трансляция идёт в SDR, так как этот ПК не поддерживает HDR с полным цветом 4:4:4.</string>
     <string name="hint_show_onscreen_controls">Показать сенсорный геймпад поверх экрана для игры без физического контроллера. Снизьте Непрозрачность, чтобы лучше видеть игру.</string>
     <string name="hint_mouse_speed">Скорость курсора физической мыши. Для сенсорных режимов действуют отдельные настройки скорости.</string>
     <string name="hint_trackpad_speed">Скорость указателя и камеры в сенсорных режимах трекпада и на экранном тачпаде. Выше — быстрее движение, но меньше точность.</string>

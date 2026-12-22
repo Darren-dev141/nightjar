@@ -121,7 +121,7 @@
     <string name="game_preset_custom_summary">Tus propios valores, ajustados abajo.</string>
     <string name="profiles_screen">Perfil para esta pantalla</string>
     <string name="profiles_screen_none">Ningún perfil para esta pantalla</string>
-    <string name="profiles_screen_summary">Nightjar está en %1$s. Un stream iniciado allí usa este perfil, por delante de la red y del perfil en uso.</string>
+    <string name="profiles_screen_summary">Nightjar está en %1$s. Una transmisión iniciada allí usa este perfil, por delante de la red y del perfil en uso.</string>
     <string name="profiles_screen_built_in">Pantalla de este dispositivo</string>
     <string name="profiles_marker_screen">Guardado para %1$s</string>
     <string name="profiles_screen_forget">Olvidar pantalla</string>

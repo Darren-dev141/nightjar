@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="stream_rate_change">Cambia bitrate / frequenza fotogrammi</string>
+    <string name="stream_rate_change">Cambia bitrate / frequenza dei fotogrammi</string>
     <string name="stream_rate_change_help">Bitrate e frequenza dei fotogrammi valgono solo per questa sessione. Un valore lasciato invariato resta com’è.</string>
-    <string name="stream_rate_change_fps">Frequenza fotogrammi (fps)</string>
-    <string name="stream_rate_change_fps_invalid">Inserisci una frequenza fotogrammi da 10 a 500 fps</string>
-    <string name="stream_rate_change_nothing">Cambia prima il bitrate o la frequenza fotogrammi</string>
+    <string name="stream_rate_change_fps">Frequenza dei fotogrammi (fps)</string>
+    <string name="stream_rate_change_fps_invalid">Inserisci una frequenza dei fotogrammi da 10 a 500 fps</string>
+    <string name="stream_rate_change_nothing">Cambia prima il bitrate o la frequenza dei fotogrammi</string>
     <string name="stream_rate_change_not_sent">Non è stato possibile inviare la modifica al PC.</string>
     <string name="stream_rate_change_stream_ended">Lo stream è terminato prima dell’invio della modifica. Non è stato modificato nulla.</string>
-    <string name="stream_rate_change_bitrate_applied">Bitrate applicato: %1$.1f Mbps</string>
-    <string name="stream_rate_change_bitrate_clamped">Bitrate: %1$.1f Mbps, meno del richiesto. %2$s</string>
-    <string name="stream_rate_change_bitrate_refused">Bitrate non modificato, ancora %1$.1f Mbps. %2$s</string>
-    <string name="stream_rate_change_fps_applied">Frequenza fotogrammi: %1$s fps</string>
-    <string name="stream_rate_change_fps_clamped">Frequenza fotogrammi: %1$s fps, meno del richiesto. %2$s</string>
-    <string name="stream_rate_change_fps_refused">Frequenza fotogrammi non modificata, ancora %1$s fps. %2$s</string>
+    <string name="stream_rate_change_bitrate_applied">Bitrate: %1$.1f Mbps</string>
+    <string name="stream_rate_change_bitrate_clamped">Bitrate: %1$.1f Mbps, meno di quanto richiesto. %2$s</string>
+    <string name="stream_rate_change_bitrate_refused">Bitrate non modificato, resta a %1$.1f Mbps. %2$s</string>
+    <string name="stream_rate_change_fps_applied">Frequenza dei fotogrammi: %1$s fps</string>
+    <string name="stream_rate_change_fps_clamped">Frequenza dei fotogrammi: %1$s fps, meno di quanto richiesto. %2$s</string>
+    <string name="stream_rate_change_fps_refused">Frequenza dei fotogrammi non modificata, resta a %1$s fps. %2$s</string>
     <string name="stream_rate_change_reason_invalid">Il PC non ha accettato il valore.</string>
     <string name="stream_rate_change_reason_disabled">Il PC ha disattivato queste modifiche.</string>
     <string name="stream_rate_change_reason_codec">Il formato video di questo stream non consente di modificarlo durante lo streaming.</string>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pin_lock_title">Блокування PIN-кодом</string>
-    <string name="pin_lock_summary">Вимагати PIN-код для відкриття Nightjar або запуску потоку.</string>
+    <string name="pin_lock_summary">Вимагати PIN-код, щоб відкрити Nightjar або почати трансляцію.</string>
     <string name="pin_set">Задати PIN-код</string>
     <string name="pin_change">Змінити PIN-код</string>
     <string name="pin_remove">Видалити PIN-код</string>

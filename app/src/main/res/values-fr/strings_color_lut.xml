@@ -26,10 +26,10 @@
     <string name="color_lut_unavailable_hdr">La LUT 3D HDR10 nécessite le moteur de rendu Vulkan</string>
     <string name="color_lut_missing_file_notice">Fichier LUT 3D enregistré manquant ; réimportez-le dans les Paramètres</string>
     <string name="color_lut_corrupt_notice">Impossible de charger le fichier LUT 3D enregistré ; réimportez-le dans les Paramètres</string>
-    <string name="color_lut_reconnect_required">Reconnectez le flux pour appliquer la LUT 3D de cet écran</string>
-    <string name="stream_color_lut">LUT couleur</string>
+    <string name="color_lut_reconnect_required">Reconnectez le stream pour appliquer la LUT 3D de cet écran</string>
+    <string name="stream_color_lut">LUT de couleur</string>
     <string name="color_lut_gpu_failed_notice">Impossible d\'appliquer l\'étalonnage LUT 3D sur ce GPU</string>
     <string name="color_lut_direct_fallback_notice">Étalonnage LUT 3D mis en pause après passage en sortie directe</string>
     <string name="color_lut_unknown_display">Identité de l\'écran externe indisponible ; l\'étalonnage LUT est désactivé sur cet écran.</string>
-    <string name="color_lut_save_failed">Impossible d\'enregistrer les paramètres de LUT couleur</string>
+    <string name="color_lut_save_failed">Impossible d’enregistrer les paramètres de LUT de couleur</string>
 </resources>

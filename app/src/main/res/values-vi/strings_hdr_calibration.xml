@@ -8,7 +8,7 @@
     <string name="hdr_calibration_step_min_hint">Giảm cho đến khi ô vuông bên trong vừa biến mất vào vùng đen.</string>
     <string name="hdr_calibration_step_peak_title">Độ sáng đỉnh (vùng sáng 10%)</string>
     <string name="hdr_calibration_step_peak_hint">Tăng cho đến khi ô vuông bên trong vừa biến mất vào vùng sáng.</string>
-    <string name="hdr_calibration_step_fall_title">Độ sáng duy trì toàn khung hình</string>
+    <string name="hdr_calibration_step_fall_title">Độ sáng duy trì toàn màn hình</string>
     <string name="hdr_calibration_step_fall_hint">Tăng cho đến khi ô vuông bên trong vừa biến mất vào nền toàn màn hình.</string>
     <string name="hdr_calibration_sdr_preview">Chế độ xem trước SDR — hãy bật HDR trên màn hình này để hiệu chỉnh chính xác.</string>
     <string name="hdr_calibration_nits_fine">%1$.3f nits</string>
@@ -27,7 +27,7 @@
     <string name="hdr_calibration_coarse_up_cd">Tăng nhiều</string>
     <string name="hdr_calibration_enter_values">Nhập giá trị</string>
     <string name="hdr_calibration_enter_values_title">Nhập giá trị độ sáng</string>
-    <string name="hdr_calibration_enter_min_label">Mức đen tối thiểu (0,000–0,500 nits)</string>
+    <string name="hdr_calibration_enter_min_label">Mức đen (0,000–0,500 nits)</string>
     <string name="hdr_calibration_enter_peak_label">Độ sáng đỉnh (200–4000 nits)</string>
     <string name="hdr_calibration_enter_fall_label">Độ sáng duy trì toàn màn hình (100–2000 nits)</string>
     <string name="hdr_calibration_enter_apply">Áp dụng</string>

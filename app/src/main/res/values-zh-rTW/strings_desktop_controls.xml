@@ -15,8 +15,8 @@
     <string name="desktop_controls_shortcuts">快速鍵</string>
     <string name="desktop_controls_system_keyboard">系統鍵盤</string>
     <string name="desktop_controls_pad_hint">移動 · 輕觸即點選\n雙指捲動或按右鍵</string>
-    <string name="desktop_controls_pad_no_tap">移動 · 雙指捲動\n使用滑鼠按鈕點按</string>
-    <string name="desktop_controls_pad_accessibility">觸控板。單指移動可移動游標。雙指移動可捲動。雙指輕點可按滑鼠右鍵。</string>
+    <string name="desktop_controls_pad_no_tap">移動 · 雙指捲動\n使用滑鼠按鈕點選</string>
+    <string name="desktop_controls_pad_accessibility">觸控板。單指移動可移動指標。雙指移動可捲動。雙指輕觸可按滑鼠右鍵。</string>
     <string name="desktop_controls_left_button">按左鍵</string>
     <string name="desktop_controls_right_button">按右鍵</string>
     <string name="desktop_controls_middle_button">按中鍵</string>
@@ -25,7 +25,7 @@
     <string name="desktop_controls_key_height">按鍵高度：%1$d dp</string>
     <string name="desktop_controls_panel_height">面板高度：%1$d dp</string>
     <string name="desktop_controls_opacity">背景不透明度：%1$d%%</string>
-    <string name="desktop_controls_speed">游標速度：%1$d%%</string>
+    <string name="desktop_controls_speed">指標速度：%1$d%%</string>
     <string name="desktop_controls_left_handed">在寬版配置中將觸控板放在左側</string>
     <string name="desktop_controls_natural_scroll">自然捲動</string>
     <string name="desktop_controls_tap_to_click">輕觸即點選</string>
@@ -54,7 +54,7 @@
     <string name="desktop_controls_shortcut_select_all">全選</string>
     <string name="desktop_controls_shortcut_desktop">顯示桌面</string>
     <string name="desktop_controls_selected_modifier">已選取 %1$s</string>
-    <string name="desktop_controls_modifier_action">%1$s。輕點可與面板按鍵組合；長按可單獨傳送此鍵。</string>
+    <string name="desktop_controls_modifier_action">%1$s。輕觸可與面板上的按鍵組合；按住可單獨傳送此鍵。</string>
     <string name="desktop_controls_choose_mode">切換模式：%1$s</string>
     <string name="desktop_controls_choose_bank">切換按鍵組：%1$s</string>
     <string name="system_keyboard_hidden_by_android">連接實體鍵盤時，Android 會隱藏自己的鍵盤。請在 Android 設定的「實體鍵盤」中開啟「使用螢幕小鍵盤」。</string>

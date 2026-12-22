@@ -15,7 +15,7 @@
     <string name="stream_rate_change_fps_refused">フレームレートは変更されず、%1$s fps のままです。%2$s</string>
     <string name="stream_rate_change_reason_invalid">PC はこの値を受け付けませんでした。</string>
     <string name="stream_rate_change_reason_disabled">PC でこれらの変更がオフになっています。</string>
-    <string name="stream_rate_change_reason_codec">このストリームのビデオ形式では、ストリーミング中に変更できません。</string>
+    <string name="stream_rate_change_reason_codec">このストリームの映像形式では、ストリーミング中に変更できません。</string>
     <string name="stream_rate_change_reason_host_limit">これが PC またはこのデバイスで許可される上限です。</string>
     <string name="stream_rate_change_reason_encoder_limit">これがこの解像度で PC のエンコーダーが対応できる上限です。</string>
     <string name="stream_rate_change_reason_encoder_failed">PC のエンコーダーがこの値で動作できなかったため、ストリームは元のままです。</string>

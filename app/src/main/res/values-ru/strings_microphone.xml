@@ -20,7 +20,7 @@
     <string name="title_seekbar_mic_gain">Усиление микрофона</string>
     <string name="summary_seekbar_mic_gain">Регулирует громкость микрофона перед отправкой на ПК.</string>
     <string name="title_checkbox_mic_button">Кнопка микрофона</string>
-    <string name="summary_checkbox_mic_button">Показывать перемещаемую кнопку поверх потока для быстрого включения и отключения микрофона в одно касание.</string>
+    <string name="summary_checkbox_mic_button">Показывает поверх трансляции перемещаемую кнопку, которая включает и выключает микрофон одним касанием.</string>
     <string name="mic_button_mute">Выключить микрофон</string>
     <string name="mic_button_unmute">Включить микрофон</string>
     <string name="stream_mic_button_show">Показать кнопку микрофона</string>

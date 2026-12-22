@@ -38,7 +38,7 @@
     <string name="profiles_auto_summary_on">Wł.: przy starcie strumienia sieć wybiera profil poniżej. Ethernet i sieci bez wybranego profilu używają profilu w użyciu.</string>
     <string name="profiles_auto_summary_off">Wył.: każdy strumień używa profilu w użyciu.</string>
     <string name="profiles_rule_default">Profil w użyciu</string>
-    <string name="profiles_network_mobile">Dane mobilne</string>
+    <string name="profiles_network_mobile">Dane komórkowe</string>
     <string name="profiles_network_home_wifi">Domowa sieć Wi-Fi</string>
     <string name="profiles_network_wifi">Inna sieć Wi-Fi</string>
     <string name="profiles_network_other">Ethernet lub inna</string>
@@ -67,8 +67,8 @@
     <string name="profiles_privacy">Nazwy domowych sieci Wi-Fi pozostają na tym urządzeniu i nigdy nie są wysyłane ani zapisywane w logach.</string>
 
     <!-- Bitrate on mobile data (Settings → Video) -->
-    <string name="title_mobile_bitrate">Limit przepływności na danych komórkowych</string>
-    <string name="summary_mobile_bitrate">Maksymalna przepływność w sieci komórkowej lub przez hotspot taryfowy, by oszczędzać dane. Wyłączone używa zwykłej przepływności we wszystkich sieciach.</string>
+    <string name="title_mobile_bitrate">Limit szybkości transmisji dla danych komórkowych</string>
+    <string name="summary_mobile_bitrate">Maksymalna szybkość transmisji przy korzystaniu z danych komórkowych lub hotspotu z limitem danych. „Wyłączone” używa zwykłej szybkości transmisji we wszystkich sieciach.</string>
     <string name="mobile_bitrate_off">Wył.</string>
 
     <!-- Stream values of a profile or a game (the PC settings screen in another mode) -->
@@ -97,7 +97,7 @@
     <string name="layers_from_profile">z profilu %1$s</string>
     <string name="layers_from_pc">ustawione dla tego komputera</string>
     <string name="layers_from_game">ustawione dla tej gry</string>
-    <string name="layers_from_mobile_limit">limit dla danych mobilnych</string>
+    <string name="layers_from_mobile_limit">limit dla danych komórkowych</string>
     <string name="layers_pacing_vrr">„Zmienna częstotliwość odświeżania” jest włączona, więc strumień używa trybu „Najniższe opóźnienie”.</string>
 
     <!-- In the stream -->
@@ -106,7 +106,7 @@
     <string name="layers_part_profile_network">profil %1$s, wybrany dla: %2$s</string>
     <string name="layers_part_pc">ten komputer</string>
     <string name="layers_part_game">ta gra</string>
-    <string name="layers_part_mobile_limit">limit dla danych mobilnych</string>
+    <string name="layers_part_mobile_limit">limit dla danych komórkowych</string>
     <string name="layers_problem_profile_missing">Profil w użyciu już nie istnieje, więc obowiązują ustawienia główne.</string>
     <string name="layers_problem_profile_missing_network">Profil wybrany dla: %1$s już nie istnieje, więc obowiązują ustawienia główne.</string>
     <string name="layers_problem_profile_invalid">Profil %1$s ma wartość, której ta wersja nie potrafi odczytać, więc obowiązują ustawienia główne. Otwórz go w sekcji Profile, aby to naprawić.</string>
@@ -114,7 +114,7 @@
     <string name="layers_problem_game_invalid">Nie można odczytać ustawień strumienia tej gry, więc zostały pominięte. Otwórz je z menu gry, aby to naprawić.</string>
     <string name="layers_problem_home_wifi_unknown">Bez dostępu do lokalizacji nie da się rozpoznać domowej sieci Wi-Fi, więc ta sieć Wi-Fi jest traktowana jako inna sieć Wi-Fi.</string>
     <!-- Presets for one game's stream settings -->
-    <string name="game_preset_title">Ustawienie wstępne</string>
+    <string name="game_preset_title">Szablon</string>
     <string name="game_preset_competitive">Rywalizacja</string>
     <string name="game_preset_competitive_summary">Ustawia tempo klatek na najniższe opóźnienie. Nic więcej się nie zmienia.</string>
     <string name="game_preset_smoothness">Płynność</string>

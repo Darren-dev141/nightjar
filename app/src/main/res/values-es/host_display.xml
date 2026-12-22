@@ -15,5 +15,5 @@
     <string name="host_administration_menu">Abrir la interfaz web del PC</string>
     <string name="host_administration_help">Gestiona las aplicaciones, los dispositivos vinculados y los ajustes de transmisión del PC en su interfaz web. Inicia sesión con la cuenta propia de la interfaz web; la vinculación no inicia sesión por ti. El acceso remoto requiere que el puerto de la interfaz web sea accesible.\n\n%1$s</string>
     <string name="host_administration_open">Abrir en el navegador</string>
-    <string name="host_administration_no_browser">Ningún navegador ha podido abrir la interfaz web del PC. Copia su dirección y ábrela en otro dispositivo.</string>
+    <string name="host_administration_no_browser">Ningún navegador pudo abrir la interfaz web del PC. Copia su dirección y ábrela en otro dispositivo.</string>
 </resources>

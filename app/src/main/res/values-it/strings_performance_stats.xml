@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="stats_decode_submission">Invio CPU: %1$s ms · Attesa visualizzazione: %2$s ms</string>
+    <string name="stats_decode_submission">Invio CPU: %1$s ms · Attesa display: %2$s ms</string>
     <string name="perf_overlay_pyrowave_submit">Tempo di invio CPU: %1$s ms</string>
     <string name="latency_pyrowave_completed_decode">Decodifica completata</string>
     <string name="stats_waiting">In attesa delle statistiche dello stream…</string>

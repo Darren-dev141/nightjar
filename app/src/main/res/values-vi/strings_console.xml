@@ -24,7 +24,7 @@
     <string name="console_empty_title">Chưa có PC</string>
     <string name="console_empty_body">Ghép đôi Nightjar với một PC để xem các trò chơi của PC tại đây.</string>
     <string name="console_empty_open_hosts">Đến mục PC</string>
-    <string name="console_detail_profile">Cài đặt luồng</string>
+    <string name="console_detail_profile">Cài đặt stream</string>
     <string name="console_detail_replaces">%1$s đang chạy. Nếu bạn chơi trò chơi này, trò chơi kia sẽ bị đóng.</string>
     <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <string name="console_profile_main">Cài đặt chính</string>

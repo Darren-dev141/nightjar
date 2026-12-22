@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_stream_orientation">Orientation</string>
-    <string name="summary_stream_orientation">Contrôle la rotation de l’écran pendant le flux. Automatique verrouille les téléphones en paysage et laisse pivoter les tablettes.</string>
+    <string name="summary_stream_orientation">Contrôle la rotation de l’écran pendant le stream. Automatique verrouille les téléphones en paysage et laisse pivoter les tablettes.</string>
     <string-array name="stream_orientation_names">
         <item>Automatique</item>
         <item>Paysage</item>

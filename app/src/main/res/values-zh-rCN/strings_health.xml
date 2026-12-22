@@ -38,10 +38,10 @@
     <plurals name="doctor_key_late">
         <item quantity="other">最近 %2$d 秒中有 %1$d 秒画面帧成批到达</item>
     </plurals>
-    <string name="doctor_key_host_lost">%2$d 帧画面中有 %1$d 帧延迟离开电脑 · %3$s：损失 %4$.0f 毫秒</string>
-    <string name="doctor_key_host_p95">电脑每帧最多耗时 %1$.1f 毫秒；一帧时长为 %2$.1f 毫秒</string>
-    <string name="doctor_key_decode">解码最多耗时 %1$.1f 毫秒；一帧时长为 %2$.1f 毫秒</string>
-    <string name="doctor_key_display">画面帧最多等待 %1$.1f 毫秒才显示；一帧时长为 %2$.1f 毫秒</string>
+    <string name="doctor_key_host_lost">%2$d 帧画面中有 %1$d 帧延迟离开电脑 · %3$s：损失 %4$.0f ms</string>
+    <string name="doctor_key_host_p95">电脑每帧最多耗时 %1$.1f ms；一帧时长为 %2$.1f ms</string>
+    <string name="doctor_key_decode">解码最多耗时 %1$.1f ms；一帧时长为 %2$.1f ms</string>
+    <string name="doctor_key_display">画面帧最多等待 %1$.1f ms 才显示；一帧时长为 %2$.1f ms</string>
     <string name="doctor_key_receive_buffer">系统只分配了请求的 %2$d KiB 接收缓冲区中的 %1$d KiB</string>
     <string name="doctor_stage_capture">采集</string>
     <string name="doctor_stage_convert">色彩转换</string>
@@ -69,7 +69,7 @@
     <string name="doctor_upscaler_off">画面放大在这里得不偿失：开启后屏幕或解码器跟不上。下次串流时请将其关闭。</string>
     <string name="doctor_technical_show">显示技术测量数据</string>
     <string name="doctor_technical_hide">隐藏技术测量数据</string>
-    <string name="doctor_technical_host">电脑：%2$d 帧画面中有 %1$d 帧延迟\n损失时间（毫秒）：采集 %3$s，色彩转换 %4$s，编码 %5$s，打包 %6$s，发送 %7$s\n编码器：%8$s</string>
+    <string name="doctor_technical_host">电脑：%2$d 帧画面中有 %1$d 帧延迟\n损失时间（ms）：采集 %3$s，色彩转换 %4$s，编码 %5$s，打包 %6$s，发送 %7$s\n编码器：%8$s</string>
     <string name="doctor_remedy_wifi_keepawake">保持 Wi-Fi 唤醒（本次串流）</string>
     <string name="doctor_undo_wifi_keepawake">撤销保持 Wi-Fi 唤醒</string>
     <string name="doctor_advice_wifi_keepawake">如果 Wi-Fi 省电机制仍持续将画面攒批发送，请在设置中开启“保持 Wi-Fi 唤醒”。</string>

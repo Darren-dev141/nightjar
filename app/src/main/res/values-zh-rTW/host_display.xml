@@ -4,7 +4,7 @@
     <string name="host_display_controls_virtual">由電腦顯示模式控制：%1$s</string>
     <string name="host_display_title">%1$s 上的顯示設定</string>
     <string name="host_display_default">使用電腦設定</string>
-    <string name="host_display_exclusive">獨佔 — 僅虛擬顯示器 (關閉電腦螢幕)</string>
+    <string name="host_display_exclusive">獨佔 — 僅虛擬顯示器（關閉電腦的實體顯示器）</string>
     <string name="host_display_extended_primary">延伸 — 將虛擬顯示器設為主要顯示器</string>
     <string name="host_display_extended">延伸 — 保留電腦顯示器為主要顯示器</string>
     <string name="host_display_extended_isolated">延伸並分隔 — 電腦維持為主要顯示器</string>

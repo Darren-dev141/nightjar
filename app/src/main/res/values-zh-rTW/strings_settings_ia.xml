@@ -5,7 +5,7 @@
     <string name="settings_display_no_upscaling">不升頻</string>
     <string name="settings_section_audio">音訊</string>
     <string name="settings_section_streaming">串流</string>
-    <string name="settings_section_streaming_summary">疊加層、子母畫面與網路復原</string>
+    <string name="settings_section_streaming_summary">覆蓋層、子母畫面與網路恢復</string>
     <string name="settings_category_refresh">更新率</string>
     <string name="settings_category_image">影像</string>
     <string name="settings_category_pc_display">電腦顯示器</string>

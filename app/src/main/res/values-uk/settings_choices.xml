@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_lower_bitrate">Адаптивний бітрейт</string>
-    <string name="lower_bitrate_pc">За замовчуванням ПК</string>
+    <string name="lower_bitrate_pc">Як на ПК</string>
     <string name="lower_bitrate_lost">Агресивний</string>
     <string name="lower_bitrate_keep">Вимкнено (фіксований бітрейт)</string>
     <string name="summary_lower_bitrate">З «Вимкнено (фіксований бітрейт)» зображення у слабкій мережі може завмирати. «Як на ПК» знижує бітрейт, коли губляться пакети; «Агресивний» знижує його раніше, щоб не було ривків.</string>

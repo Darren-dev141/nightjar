@@ -17,7 +17,7 @@
     <string name="pad_edit_reset">Скинути</string>
     <string name="title_osc_auto_hide">Автоприховування екранного керування</string>
     <string name="summary_osc_auto_hide">Автоматично ховати сенсорні кнопки при під’єднанні фізичного контролера й показувати знову при від’єднанні.</string>
-    <string name="pad_edit_preset">Шаблон</string>
+    <string name="pad_edit_preset">Набір</string>
     <string name="pad_edit_glyphs">Символи кнопок</string>
     <string name="pad_pointer_touchpad">Тачпад вказівника</string>
     <string name="pad_touchpad_mouse">Миша</string>
@@ -31,7 +31,7 @@
     <string name="pad_edit_done">Готово</string>
     <string name="pad_left_stick">Лівий стік</string>
     <string name="pad_right_stick">Правий стік</string>
-    <string name="pad_dpad">D-pad</string>
+    <string name="pad_dpad">Хрестовина</string>
     <string name="pad_face">Основні кнопки</string>
     <string name="pad_view">View</string>
     <string name="pad_menu">Menu</string>
@@ -53,7 +53,7 @@
     <string name="pad_edit_add">Додати</string>
     <string name="pad_edit_add_control">Додати: %1$s</string>
     <string name="pad_edit_group_gamepad">Геймпад</string>
-    <string name="pad_edit_group_keyboard_mouse">Клавіатура та миша</string>
+    <string name="pad_edit_group_keyboard_mouse">Клавіатура й миша</string>
     <string name="pad_edit_group_extras">Додатково</string>
     <string name="pad_face_button">Кнопка %1$s</string>
     <string name="pad_dpad_up">Хрестовина вгору</string>
@@ -119,16 +119,16 @@
     <string name="pad_picker_tab">Рахунок (Tab)</string>
     <string name="pad_picker_esc">Меню (Esc)</string>
     <string name="pad_zone_section_kind">Тип зони</string>
-    <string name="pad_zone_section_preset">Швидкий макет</string>
+    <string name="pad_zone_section_preset">Швидка розкладка</string>
     <string name="pad_zone_section_curve">Прискорення</string>
-    <string name="pad_zone_section_tap">Дія за торканням</string>
+    <string name="pad_zone_section_tap">Дія дотику</string>
     <string name="pad_kbm_section_shape">Форма кнопки</string>
     <string name="pad_picker_no_matches">Відповідних клавіш не знайдено</string>
     <string name="pad_picker_gamepad">Кнопки геймпада</string>
     <string name="pad_edit_auto_hide_desktop">Автоприховування під час трансляції робочого столу</string>
     <string name="pad_haptic_title">Вібровідгук</string>
     <string name="pad_haptic_inherit">За замовчуванням</string>
-    <string name="pad_haptic_off">Вимк.</string>
+    <string name="pad_haptic_off">Вимкнено</string>
     <string name="pad_haptic_light">Легкий</string>
     <string name="pad_haptic_medium">Середній</string>
     <string name="pad_haptic_heavy">Сильний</string>
@@ -142,7 +142,7 @@
     <string name="pad_icon_crouch">Присісти</string>
     <string name="pad_icon_jump">Стрибок</string>
     <string name="pad_icon_reload">Перезарядка</string>
-    <string name="pad_icon_sprint">Біг</string>
+    <string name="pad_icon_sprint">Спринт</string>
     <string name="pad_icon_melee">Ближній бій</string>
     <string name="pad_icon_interact">Взаємодія</string>
     <string name="pad_icon_vehicle">Транспорт</string>
@@ -181,9 +181,9 @@
     <string name="pad_zone_indicator_match_value">Як область (%1$d%%)</string>
     <string name="pad_zone_indicator_opacity">Непрозорість стіка</string>
     <string name="pad_preset_overwrite">Перезаписати</string>
-    <string name="pad_preset_overwrite_title">Перезаписати пресет</string>
+    <string name="pad_preset_overwrite_title">Перезаписати набір</string>
     <string name="pad_preset_overwrite_confirm">Замінити «%1$s» поточною розкладкою? Попередня версія залишиться в історії.</string>
-    <string name="pad_preset_overwrite_exists">Пресет із назвою «%1$s» уже існує. Замінити його поточною розкладкою? Попередня версія залишиться в історії.</string>
+    <string name="pad_preset_overwrite_exists">Набір із назвою «%1$s» уже існує. Замінити його поточною розкладкою? Попередня версія залишиться в історії.</string>
     <string name="pad_preset_save_as_new">Зберегти як новий</string>
     <string name="pad_preset_history">Історія (%1$d)</string>
     <string name="pad_preset_history_title">Відновити попередню версію</string>

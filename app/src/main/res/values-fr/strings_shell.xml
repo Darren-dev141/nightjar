@@ -37,7 +37,7 @@
     <string name="pairing_none_waiting">Sur le nouvel appareil, sélectionnez %1$s dans Nightjar ou Moonlight.</string>
     <string name="host_restart_title">Redémarrer %1$s ?</string>
     <string name="host_shutdown_title">Éteindre %1$s ?</string>
-    <string name="host_power_message">Les apps avec du travail non enregistré sur le PC peuvent l’empêcher.</string>
+    <string name="host_power_message">Les applications avec du travail non enregistré sur le PC peuvent l’empêcher.</string>
     <string name="host_shutdown_no_wake">Une fois éteint, ce PC ne redémarrera peut-être qu’avec son bouton d’alimentation.</string>
     <string name="host_restart_action">Redémarrer</string>
     <string name="host_shutdown_action">Éteindre</string>
@@ -63,7 +63,7 @@
     <string name="host_update_old_version">Le PC est revenu en version %1$s ; la mise à jour ne s’est pas installée.</string>
     <string name="settings_category_accessibility">Accessibilité</string>
     <string name="title_ui_scale">Échelle de l’interface</string>
-    <string name="summary_ui_scale">Redimensionne le texte et les boutons des menus sans toucher à la vidéo du flux.</string>
+    <string name="summary_ui_scale">Redimensionne le texte et les boutons des menus sans toucher à la vidéo du stream.</string>
     <string name="title_high_contrast">Contraste élevé</string>
     <string name="summary_high_contrast">Arrière-plans noir pur, contraste du texte accru et contours de focus plus épais.</string>
     <string name="title_reduce_motion">Réduire les animations</string>

@@ -7,10 +7,10 @@
     <string name="health_network">Ağ: tekrarlayan kare kaybı veya gidiş-dönüş süresi dalgalanması. Daha düşük bir bit hızı, kabloyla bağlı bir bilgisayar veya daha az yoğun bir Wi-Fi bağlantısı deneyin.</string>
     <string name="health_decoder">Kod çözme: çıkış tekrar tekrar en az bir kare aralığı kadar sürdü. Daha düşük bir çözünürlük veya kare hızı deneyin; yalnızca bit hızını düşürmek yardımcı olmayabilir.</string>
     <string name="health_host">Ana bilgisayar: bilgisayarın yavaş kareleri kare aralığından uzun sürdü. Bilgisayar zamanlama raporları gönderdiğinde bu süre, karenin oluşmasından son paketinin gönderilmesine kadar ölçülür; yani yalnızca kodlamayı değil, beklemeyi ve gönderimi de içerir. Oyun/GPU yükünü kontrol edin ve oyunda daha düşük bir kare sınırı deneyin.</string>
-    <string name="health_presentation">Sunum: kareler gösterildiklerinden daha hızlı bırakıldı ve ekrana geç ulaştı. Kare zamanlama modlarını ve ekran yenileme hızını karşılaştırın.</string>
+    <string name="health_presentation">Gösterim: kareler gösterildiklerinden daha hızlı bırakıldı ve ekrana geç ulaştı. Kare zamanlama modlarını ve ekran yenileme hızını karşılaştırın.</string>
     <string name="health_heat">Sıcaklık: Android yüksek termal baskı bildirdi. Kare hızını/çözünürlüğü düşürün veya maliyetli istemci işlemlerini devre dışı bırakın; cihazın soğumasını bekleyin.</string>
-    <string name="health_evidence">Gözlenen en yüksek değerler:\nKare kaybı: %%%1$s\nKod çözme: %2$s ms\nAna bilgisayar işleme p95: %3$s ms\nGörüntüleme bekleme p95: %4$s ms\nBu aşamaların toplamı girişten ekrana gecikmeyi vermez.</string>
-    <string name="health_evidence_send">Gözlenen en yüksek değerler:\nKare kaybı: %%%1$s\nKod çözme: %2$s ms\nAna bilgisayardan ağa p95: %3$s ms\nGörüntüleme bekleme p95: %4$s ms\nBu aşamaların toplamı girişten ekrana gecikmeyi vermez.</string>
+    <string name="health_evidence">Gözlenen en yüksek değerler:\nKare kaybı: %%%1$s\nKod çözme: %2$s ms\nAna bilgisayar işleme p95: %3$s ms\nGösterimi bekleme p95: %4$s ms\nBu aşamaların toplamı girişten ekrana gecikmeyi vermez.</string>
+    <string name="health_evidence_send">Gözlenen en yüksek değerler:\nKare kaybı: %%%1$s\nKod çözme: %2$s ms\nAna bilgisayardan ağa p95: %3$s ms\nGösterimi bekleme p95: %4$s ms\nBu aşamaların toplamı girişten ekrana gecikmeyi vermez.</string>
     <string name="health_bitrate_unavailable">Bilgisayar mevcut kodlayıcı bit hızını bildirmedi. Deneme uygulanmadı.</string>
     <string name="health_trial_replaced">Bilgisayarın bit hızı denemeden bu yana değişti. Bu değişikliği korumak için geri alma iptal edildi.</string>
     <string name="health_bitrate_minimum">Kodlayıcı zaten en düşük deneme bit hızında. Değişiklik yapılmadı.</string>
@@ -58,7 +58,7 @@
     <string name="doctor_resize_not_sent">Yayın %1$d×%2$d çözünürlüğe geçemedi. Hiçbir şey değiştirilmedi.</string>
     <string name="doctor_resize_kept">Bilgisayar, %1$d×%2$d yerine yayının boyutunu korudu. Hiçbir şey değiştirilmedi.</string>
     <string name="doctor_host_unread">Bilgisayarın kendi ölçümleri okunamadı: %1$s</string>
-    <string name="doctor_advice_wifi">Kablo veya daha az kalabalık bir 5 ya da 6 GHz Wi-Fi kanalı kullanın.</string>
+    <string name="doctor_advice_wifi">Kablo veya daha az yoğun bir 5 ya da 6 GHz Wi-Fi kanalı kullanın.</string>
     <string name="doctor_advice_scans">Takılmalar yaklaşık %1$s arayla geldi: bu cihazdaki veya bilgisayardaki arka plan Wi-Fi taramaları böyle bir ritme neden olur.</string>
     <string name="doctor_advice_receive_buffer">Biraz daha düşük bir bit hızı, veri yığınlarını bu cihazın izin verdiği arabellek içinde tutar.</string>
     <string name="doctor_advice_ease_pc">Bilgisayardaki diğer işleri kapatın veya oyunun kare hızını sınırlayın.</string>
@@ -72,7 +72,7 @@
     <string name="doctor_technical_show">Teknik ölçümleri göster</string>
     <string name="doctor_technical_hide">Teknik ölçümleri gizle</string>
     <string name="doctor_technical_host">Bilgisayar: %2$d görüntüden %1$d tanesi geç\nKaybedilen süre (ms): yakalama %3$s, renk dönüştürme %4$s, kodlama %5$s, paketleme %6$s, gönderme %7$s\nKodlayıcı: %8$s</string>
-    <string name="doctor_remedy_wifi_keepawake">Wi-Fi’yi uyanık tut (bu yayın)</string>
-    <string name="doctor_undo_wifi_keepawake">Wi-Fi’yi uyanık tutmayı geri al</string>
-    <string name="doctor_advice_wifi_keepawake">Wi-Fi güç tasarrufu kareleri biriktirmeye devam ederse Ayarlar’dan “Wi-Fi’yi uyanık tut” seçeneğini açın.</string>
+    <string name="doctor_remedy_wifi_keepawake">Wi-Fi’ı uyanık tut (bu yayın)</string>
+    <string name="doctor_undo_wifi_keepawake">Wi-Fi’ı uyanık tutmayı geri al</string>
+    <string name="doctor_advice_wifi_keepawake">Wi-Fi güç tasarrufu kareleri biriktirmeye devam ederse Ayarlar’dan “Wi-Fi’ı uyanık tut” seçeneğini açın.</string>
 </resources>

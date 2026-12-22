@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="title_checkbox_audio_haptics">オーディオ連動ハプティクス</string>
+    <string name="title_checkbox_audio_haptics">音声連動ハプティクス</string>
     <string name="summary_checkbox_audio_haptics">デコードしたストリームの音声を、このデバイスや接続中のコントローラーの振動にリアルタイムで変換します。このデバイス側で動作し、ホストの音声連動ハプティクスとは別の機能です。ゲーム本来の振動が常に優先されます。</string>
     <string name="title_list_audio_haptics_scene">オーディオハプティクスシーン</string>
     <string name="summary_list_audio_haptics_scene">ゲームは持続的な低音や衝撃を重視し、音楽はリズムのビートを際立たせます。自動検出はその両方を滑らかに切り替えます。</string>
@@ -16,7 +16,7 @@
     <string name="summary_seekbar_audio_haptics_intensity" formatted="false">振動の強さを10%〜200%の範囲で調整します。</string>
     <string name="title_seekbar_audio_haptics_noise_gate">オーディオハプティクス ノイズゲート</string>
     <string name="summary_seekbar_audio_haptics_noise_gate">このしきい値未満の静かな背景音を無視し、会話や環境音で振動し続けないようにします。</string>
-    <string name="stream_audio_haptics_menu">オーディオ連動ハプティクス</string>
+    <string name="stream_audio_haptics_menu">音声連動ハプティクス</string>
     <string name="audio_haptics_sheet_toggle">オーディオ連動ハプティクスを有効化</string>
     <string name="audio_haptics_sheet_scene">シーンモード</string>
     <string name="audio_haptics_sheet_detected">自動検出の現在の調整先: %1$s</string>

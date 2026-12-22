@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_hotkeys_title">Гарячі клавіші трансляції</string>
-    <string name="stream_hotkeys_summary">Локальні гарячі клавіші Nightjar під час потоку (наприклад, відкриття Центру керування). Змініть будь-яку комбінацію, що конфліктує з грою.</string>
+    <string name="stream_hotkeys_summary">Локальні комбінації клавіш Nightjar під час трансляції (наприклад, щоб відкрити Центр керування). Змініть ту, що конфліктує з грою.</string>
     <string name="stream_hotkey_change">Змінити</string>
     <string name="stream_hotkey_off">Вимкнено</string>
     <string name="stream_hotkey_reset">Скинути</string>
@@ -10,8 +10,8 @@
     <string name="stream_hotkey_length">Використайте від 2 до 4 клавіш.</string>
     <string name="stream_hotkey_modifier">Використайте Ctrl, Alt або Shift без клавіші Windows.</string>
     <string name="stream_hotkey_one_key">Використайте одну клавішу, крім Ctrl, Alt і Shift.</string>
-    <string name="stream_hotkey_reserved">Це сполучення зайняте Windows.</string>
-    <string name="stream_hotkey_typing">Це поєднання потрібне для набору тексту.</string>
+    <string name="stream_hotkey_reserved">Цю комбінацію використовує Windows.</string>
+    <string name="stream_hotkey_typing">Ця комбінація потрібна для набору тексту.</string>
     <!-- Key names in a chord, as desktop Nightjar's tables say them (a desktop test compares them). -->
     <string name="key_cap_ctrl">Ctrl</string>
     <string name="key_cap_shift">Shift</string>

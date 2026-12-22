@@ -30,13 +30,13 @@
     <string name="doctor_body_healthy">Không có gì lặp lại trong 30 giây qua. Một đợt tăng vọt ngắn vẫn có thể thỉnh thoảng gây giật.</string>
     <string name="doctor_body_network">Wi-Fi hoặc mạng của bạn gửi khung hình theo từng đợt không đều hoặc làm mất một số, gây ra giật ngắn. Tốc độ bit thấp hơn một chút thường giúp mượt hơn.</string>
     <string name="doctor_body_host_send">PC đã gửi các khung hình hoàn chỉnh muộn, nên chúng đến thiết bị này không đều. Đóng các tác vụ khác trên PC hoặc giảm nhẹ tốc độ bit thường giúp ích.</string>
-    <string name="doctor_body_host">GPU hoặc bộ mã hóa của PC không theo kịp tốc độ khung hình của trò chơi. Độ phân giải stream thấp hơn giảm tải cho PC.</string>
-    <string name="doctor_body_decode">Bộ giải mã video của thiết bị này mất hơn một khung hình để hoàn tất một hình ảnh. Độ phân giải hoặc tốc độ khung hình stream thấp hơn giữ chuyển động mượt mà.</string>
+    <string name="doctor_body_host">GPU hoặc bộ mã hóa của PC không theo kịp tốc độ khung hình của trò chơi. Độ phân giải stream thấp hơn sẽ giảm tải cho PC.</string>
+    <string name="doctor_body_decode">Bộ giải mã video của thiết bị này cần hơn thời lượng một khung hình để xử lý xong một hình ảnh. Độ phân giải hoặc tốc độ khung hình stream thấp hơn giúp chuyển động mượt mà.</string>
     <string name="doctor_body_display">Khung hình đến và được giải mã đúng lúc, nhưng màn hình hiển thị chúng trễ. Một chế độ nhịp độ khung hình khác hoặc tần số quét của màn hình thường khắc phục được.</string>
     <string name="doctor_body_receive_buffer">Thiết bị này giới hạn bộ đệm nhận mạng thấp hơn mức mà video có tốc độ bit cao cần, nên mất gói khi dữ liệu đến dồn dập. Giảm tốc độ bit một chút sẽ hết mất gói.</string>
     <string name="doctor_key_loss">Mất tới %1$.1f%% khung hình</string>
     <plurals name="doctor_key_late">
-        <item quantity="other">Khung hình đến dồn cục trong %1$d trên %2$d giây gần nhất</item>
+        <item quantity="other">Khung hình đến dồn dập trong %1$d trên %2$d giây gần nhất</item>
     </plurals>
     <string name="doctor_key_host_lost">%1$d trên %2$d hình ảnh rời PC trễ · %3$s: mất %4$.0f ms</string>
     <string name="doctor_key_host_p95">PC mất tới %1$.1f ms mỗi khung hình; một khung hình kéo dài %2$.1f ms</string>

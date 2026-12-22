@@ -3,7 +3,7 @@
     <string name="title_lower_bitrate">적응형 비트레이트</string>
     <string name="lower_bitrate_pc">PC 기본값</string>
     <string name="lower_bitrate_lost">적극적</string>
-    <string name="lower_bitrate_keep">끄기 (고정 비트레이트)</string>
+    <string name="lower_bitrate_keep">사용 안함(고정 비트레이트)</string>
     <string name="summary_lower_bitrate">끄기 (고정 비트레이트)는 네트워크가 약할 때 화면이 멈출 수 있습니다. PC 기본값은 패킷 손실 시 비트레이트를 낮추며, 적극적은 끊김을 막기 위해 더 일찍 낮춥니다.</string>
     <string name="title_back_button">뒤로 버튼</string>
     <string name="back_button_back">뒤로</string>

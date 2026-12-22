@@ -18,8 +18,8 @@
     <string name="folders_on_pc">%1$s がこのデバイスと共有しているフォルダー</string>
     <string name="folders_loading">読み込み中…</string>
     <string name="folders_pair_first">先にこの PC とペアリングしてください。</string>
-    <string name="folders_disabled">この PC はフォルダーを共有していません。PC の Web UI でフォルダーを共有し、このデバイスにアクセスを許可してください。</string>
-    <string name="folders_no_grant">この PC はこのデバイスとフォルダーを共有していません。PC の Web UI でアクセスを許可してください。</string>
+    <string name="folders_disabled">この PC はフォルダーを共有していません。PC のウェブ UI でフォルダーを共有し、このデバイスにアクセスを許可してください。</string>
+    <string name="folders_no_grant">この PC はこのデバイスとフォルダーを共有していません。PC のウェブ UI でアクセスを許可してください。</string>
     <string name="folders_read_only">読み取り専用</string>
     <string name="folders_read_write">読み取りと書き込み</string>
     <string name="folders_all">すべてのフォルダー</string>

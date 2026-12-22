@@ -63,7 +63,7 @@
     <string name="doctor_advice_receive_buffer">Uma taxa de bits um pouco menor mantém as rajadas dentro do buffer que este dispositivo permite.</string>
     <string name="doctor_advice_ease_pc">Feche outras tarefas no PC ou limite a taxa de quadros do jogo.</string>
     <string name="doctor_advice_frame_rate">Reduza a taxa de quadros da transmissão em Configurações para a próxima transmissão.</string>
-    <string name="doctor_advice_cool">Deixe este dispositivo esfriar: ele relatou alta carga térmica.</string>
+    <string name="doctor_advice_cool">Deixe este dispositivo esfriar: ele relatou alta pressão térmica.</string>
     <string name="doctor_advice_pacing">Compare os modos de ritmo de quadros e a taxa de atualização da tela em Configurações.</string>
     <string name="doctor_advice_upscaler">Para a próxima transmissão: uma resolução menor com upscaling %1$s mantém a imagem nítida.</string>
     <string name="doctor_upscaler_not_needed">O upscaling custa mais do que oferece aqui: a transmissão já é do tamanho da tela.</string>

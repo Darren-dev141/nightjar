@@ -8,7 +8,7 @@
     <string name="settings_section_streaming_summary">Superposition, picture-in-picture et reprise réseau</string>
     <string name="settings_category_refresh">Fréquence de rafraîchissement</string>
     <string name="settings_category_image">Image</string>
-    <string name="settings_category_pc_display">Affichage du PC</string>
+    <string name="settings_category_pc_display">Écran du PC</string>
     <string name="settings_category_usb">USB</string>
     <string name="settings_category_keyboard">Clavier</string>
     <string name="settings_category_diagnostics">Diagnostics</string>

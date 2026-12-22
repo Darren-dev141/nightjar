@@ -4,7 +4,7 @@
     <string name="frontend_export_roms_title">Виберіть папку ROM</string>
     <string name="frontend_export_roms_message">Додати ярлики ігор у цю папку для ES-DE або іншого фронтенду.</string>
     <string name="frontend_export_esde_title">Виберіть папку ES-DE</string>
-    <string name="frontend_export_esde_message">Додати %1$s і обкладинки ігор в ES-DE?\nПропустіть для інших фронтендів.</string>
+    <string name="frontend_export_esde_message">Додати %1$s і обкладинки ігор в ES-DE?\nПропустіть для інших лаунчерів.</string>
     <string name="frontend_export_pick">Вибрати папку</string>
     <string name="frontend_export_skip">Пропустити</string>
     <string name="frontend_export_no_apps">Спершу відкрийте ігри цього ПК, потім спробуйте ще раз.</string>
@@ -30,7 +30,7 @@
     <string name="frontend_sync_summary">Оновлюється автоматично: %1$s</string>
     <string name="frontend_sync_note">%1$s оновлює цю папку, коли змінюються ігри на ПК.</string>
     <string name="frontend_sync_failed">Ігри %1$s для %2$s більше не синхронізуються: папка недоступна. Виберіть її знову в налаштуваннях ПК.</string>
-    <string name="frontend_sync_failed_message">Папка недоступна, тому ці ігри більше не синхронізуються. Виберіть її знову або зупиніть синхронізацію.</string>
+    <string name="frontend_sync_failed_message">Папка недоступна, тому ці ігри більше не синхронізуються. Виберіть її знову або припиніть синхронізацію.</string>
     <string name="frontend_sync_failed_summary">Синхронізацію зупинено, папка недоступна: %1$s</string>
-    <string name="frontend_sync_unavailable">%1$s не може синхронізувати цю папку: доступ до неї дозволено лише цього разу. Виберіть папку на пристрої або SD-картці, щоб вона залишалася актуальною.</string>
+    <string name="frontend_sync_unavailable">%1$s не може синхронізувати цю папку, бо доступ до неї надано лише на один раз. Виберіть папку в пам’яті пристрою або на SD-карті, щоб вона оновлювалася.</string>
 </resources>

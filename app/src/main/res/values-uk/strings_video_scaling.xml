@@ -15,7 +15,7 @@
         <item>По центру</item>
         <item>Угорі</item>
     </string-array>
-    <string name="picture_position_title">Положення картинки</string>
+    <string name="picture_position_title">Положення зображення</string>
     <string name="picture_position_horizontal">Ліворуч / праворуч</string>
     <string name="picture_position_vertical">Вгору / вниз</string>
     <string name="picture_position_center">По центру</string>

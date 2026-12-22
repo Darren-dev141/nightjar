@@ -11,8 +11,8 @@
     <string name="controller_mapping_default">%1$s (predefinito)</string>
     <string name="controller_mapping_disabled">Niente</string>
     <string name="controller_mapping_reset">Ripristina questo controller</string>
-    <string name="controller_button_left_stick">Pressione levetta sinistra</string>
-    <string name="controller_button_right_stick">Pressione levetta destra</string>
+    <string name="controller_button_left_stick">Pressione stick sinistro</string>
+    <string name="controller_button_right_stick">Pressione stick destro</string>
     <string name="controller_button_start">Start</string>
     <string name="controller_button_select">Back</string>
     <string name="controller_button_guide">Guide</string>

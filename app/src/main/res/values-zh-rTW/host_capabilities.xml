@@ -33,8 +33,8 @@
     <string name="host_feature_reason_pairing_approve_permission">需要在電腦的「裝置」頁面開啟「核准新裝置」</string>
     <string name="host_feature_reason_file_permission">此裝置沒有檔案權限，請在電腦的網頁 UI 中允許</string>
     <string name="host_feature_reason_usb_permission">此裝置沒有 USB 權限，請在電腦的網頁 UI 中允許</string>
-    <string name="host_feature_reason_folder_permission">此裝置沒有共用資料夾權限，請在主機的網頁 UI 中允許</string>
-    <string name="host_feature_unknown">電腦支援時才會套用</string>
+    <string name="host_feature_reason_folder_permission">此裝置沒有共用資料夾權限，請在電腦的網頁 UI 中允許</string>
+    <string name="host_feature_unknown">電腦支援時才會生效</string>
     <string name="host_details_software_apollo">與 Apollo 相容的串流應用程式</string>
     <string name="host_details_software_vibepollo">與 Vibepollo 相容的串流應用程式</string>
     <string name="host_details_software_unknown">與 Moonlight 相容的串流應用程式</string>
