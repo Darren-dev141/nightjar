@@ -1,9 +1,18 @@
-//! The launcher's building blocks: buttons, switches, chips, the focus ring, scroll areas,
-//! section headings and rows.
+//! The launcher's building blocks: switches, the focus ring, dialogs, scroll areas, section headings
+//! and rows. Buttons and segments are in [`buttons`].
 
 use super::*;
+use std::sync::Arc;
 
-/// A switch in the brand colours; returns whether it changed.
+mod buttons;
+pub use buttons::Tone;
+pub(crate) use buttons::{
+    Face, Size, button, button_at_least, button_in, button_with, danger_button, pin_key,
+    primary_button, quiet_button, round_button, round_button_working, segments,
+};
+pub(super) use buttons::{contextual_icon, link_button, quiet_icon, text_button};
+
+/// A switch, ruby when on; returns whether it changed.
 pub(crate) fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
     let size = vec2(design_tokens::SIZE_SWITCH_W, design_tokens::SIZE_SWITCH_H);
     let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
@@ -18,52 +27,53 @@ pub(crate) fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
     // A switch with its state for screen readers; the row names it (name_for_readers).
     response
         .widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), *on, ""));
-    let t = ui.ctx().animate_bool_responsive(response.id, *on);
-    let enabled = ui.is_enabled();
-    let round = rect.height() / 2.0;
-    let track = if *on {
-        *MOON
-    } else if high_contrast() {
-        *SURFACE_HIGHEST
-    } else {
-        shade::TINT_TRACK_FILL.get()
-    };
-    let track = if enabled {
-        track
-    } else {
-        track.gamma_multiply(0.4)
-    };
+    let along = ui.ctx().animate_bool_responsive(response.id, *on);
     let mut shapes = Vec::new();
-    glass::solid(&mut shapes, ui.ctx(), rect, round, track);
-    if high_contrast() {
-        glass::rim(&mut shapes, ui.ctx(), rect, round, 1.5, &|_| {
-            design_tokens::HC_COLOR_RIM
-        });
-    } else if !*on {
-        // Off-state track border keeps the pill silhouette distinct over Smoked Obsidian dark panels.
-        let rim = crate::theme::OUTLINE.gamma_multiply(if enabled { 0.72 } else { 0.36 });
-        glass::rim(&mut shapes, ui.ctx(), rect, round, 1.25, &|_| rim);
-    }
-    let thumb = round - 3.0;
-    let knob_x = egui::lerp(rect.left() + round..=rect.right() - round, t);
-    let knob_fill = if enabled {
-        knob()
-    } else {
-        knob().gamma_multiply(0.6)
-    };
-    shapes.push(egui::Shape::circle_filled(
-        Pos2::new(knob_x, rect.center().y),
-        thumb,
-        knob_fill,
-    ));
+    switch_shapes(&mut shapes, ui.ctx(), rect, along);
     ui.painter().extend(shapes);
-    focus_ring(ui, rect, &response, round as u8);
+    focus_ring(ui, rect, &response, (rect.height() / 2.0) as u8);
     response
 }
 
-/// The focus language of every page: a dark gap, an amber ring and a warm halo outside the element,
-/// at its own rounding. Only focus draws it (hover lifts the fill instead), and it sits outside the
-/// element, so nothing resizes or moves when focus arrives.
+/// A switch on `rect`, `along` its way from off (0) to on (1). Off is a quiet track with a grey
+/// knob, on is ruby with a white one, so the two differ in more than hue. High contrast draws the
+/// empty track's edge.
+pub(crate) fn switch_shapes(
+    out: &mut Vec<egui::Shape>,
+    ctx: &egui::Context,
+    rect: Rect,
+    along: f32,
+) {
+    let along = along.clamp(0.0, 1.0);
+    let round = rect.height() / 2.0;
+    let high = high_contrast();
+    let (off_track, off_knob): (Color32, Color32) = if high {
+        (*SURFACE_LOWEST, *ON_SURFACE)
+    } else {
+        (shade::TINT_TRACK_FILL.get(), *OUTLINE)
+    };
+    // The off track lets its ground through, so the two mix as they are blended: premultiplied.
+    let mix = |off: Color32, on: Color32| off.lerp_to_gamma(on, along);
+    glass::solid(out, ctx, rect, round, mix(off_track, *MOON));
+    if high && along < 1.0 {
+        glass::rim(out, ctx, rect, round, 2.0, &|_| {
+            design_tokens::HC_COLOR_RIM.gamma_multiply(1.0 - along)
+        });
+    }
+    let knob_x = egui::lerp(rect.left() + round..=rect.right() - round, along);
+    out.push(egui::Shape::circle_filled(
+        Pos2::new(knob_x, rect.center().y),
+        round - SWITCH_MARGIN,
+        mix(off_knob, *ON_MOON),
+    ));
+}
+
+/// Between a switch's knob and its track's edge.
+const SWITCH_MARGIN: f32 = 4.0;
+
+/// The focus language of every page: a gap and a ring outside the element, at its own rounding. Only
+/// focus draws it (hover lifts the fill instead), and it sits outside the element, so nothing
+/// resizes or moves when focus arrives.
 pub(crate) fn focus_ring(ui: &Ui, rect: Rect, response: &Response, radius: u8) {
     if let Some(bounds) = focus_bounds(ui.ctx(), rect, response) {
         paint_focus_ring(ui.painter(), bounds, radius);
@@ -86,6 +96,21 @@ pub(crate) fn focus_ring_around(ui: &Ui, rect: Rect, radius: u8) {
 pub(crate) fn paint_focus_ring(painter: &egui::Painter, rect: Rect, radius: u8) {
     let mut shapes = Vec::new();
     glass::focus(&mut shapes, painter.ctx(), rect, f32::from(radius), false);
+    painter.extend(shapes);
+}
+
+/// The ring of a row in a list, whose neighbours and edge leave no room around it: on the row's own
+/// edge, with the gap inside.
+pub(crate) fn focus_ring_inside(painter: &egui::Painter, rect: Rect, radius: u8) {
+    let inset = glass::focus_reach();
+    let mut shapes = Vec::new();
+    glass::focus(
+        &mut shapes,
+        painter.ctx(),
+        rect.shrink(inset),
+        (f32::from(radius) - inset).max(4.0),
+        false,
+    );
     painter.extend(shapes);
 }
 
@@ -128,354 +153,17 @@ pub(super) fn paint_lift(
     glass::solid(out, ctx, rect, r, fill);
 }
 
-/// Whether the widget about to be added was hovered (or focused) and pressed last frame: how a
-/// control picks its fill before egui knows this frame's answer.
-pub(super) fn last_state(ui: &Ui) -> (bool, bool) {
-    let id = ui.next_auto_id();
-    ui.ctx().read_response(id).map_or((false, false), |r| {
-        (r.hovered() || r.has_focus(), r.is_pointer_button_down_on())
-    })
-}
-
-/// What a button is filled with, and so how it reacts.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Tone {
-    /// The one main action: amber.
-    Primary,
-    /// A second choice beside it (Cancel).
-    Quiet,
-    /// A page action in the header (Add PC, Refresh).
-    Raised,
-    /// No fill until pointed at: back links, menu rows.
-    Plain,
-    /// A small pill (filters, section jumps).
-    Chip,
-    /// A chip that is the current choice.
-    Selected,
-    /// The top bar's destination of the page shown: raised, its icon amber.
-    Current,
-    /// The action that can't be taken back (Remove PC, Quit game): the one red control.
-    Danger,
-}
-
-impl Tone {
-    /// Fill and text colour for the state.
-    pub(crate) fn colors(self, hovered: bool, pressed: bool) -> (Color32, Color32) {
-        let surface = |base: Role, text: Role| (*state_fill(base, hovered, pressed), *text);
-        match self {
-            Tone::Primary => {
-                let fill = if pressed {
-                    tint(*MOON, Color32::BLACK, 0.12)
-                } else if hovered {
-                    tint(*MOON, Color32::WHITE, 0.16)
-                } else {
-                    *MOON
-                };
-                // The amber it is painted in is the same in every look, and so is the ink on it.
-                (fill, glass::on_play())
-            }
-            Tone::Quiet | Tone::Current | Tone::Raised => surface(SURFACE_HIGH, ON_SURFACE),
-            Tone::Chip => surface(SURFACE, ON_SURFACE),
-            Tone::Plain => {
-                let fill = if pressed {
-                    *SURFACE_HIGHEST
-                } else if hovered {
-                    *SURFACE_HIGH
-                } else {
-                    Color32::TRANSPARENT
-                };
-                (
-                    fill,
-                    if hovered || pressed {
-                        *ON_SURFACE
-                    } else {
-                        *ON_SURFACE_VARIANT
-                    },
-                )
-            }
-            Tone::Selected => {
-                let fill = if hovered || pressed {
-                    tint(*MOON_CONTAINER, *MOON, 0.14)
-                } else {
-                    *MOON_CONTAINER
-                };
-                (fill, *ON_MOON_CONTAINER)
-            }
-            Tone::Danger if high_contrast() => (*SURFACE_LOWEST, *ERROR),
-            Tone::Danger => (
-                shade::COLOR_DANGER_FILL.get(),
-                shade::COLOR_ON_DANGER_FILL.get(),
-            ),
-        }
-    }
-}
-
-/// A button's size: its height, side padding, rounding and type.
-#[derive(Clone, Copy)]
-pub(crate) struct Size {
-    pub height: f32,
-    pub pad: f32,
-    pub radius: u8,
-    pub font: f32,
-}
-
-impl Size {
-    pub(crate) const CONTROL: Size = Size {
-        height: CONTROL_HEIGHT,
-        pad: 16.0,
-        radius: 22,
-        font: text::LABEL,
-    };
-    pub(crate) const CHIP: Size = Size {
-        height: 34.0,
-        pad: 14.0,
-        radius: 17,
-        font: text::LABEL,
-    };
-    /// iPhone Duo's section chips, a size down, so more of the one line they stand on shows.
-    pub(crate) const DUO_CHIP: Size = Size {
-        height: 32.0,
-        pad: 11.0,
-        radius: 16,
-        font: text::CAPTION,
-    };
-}
-
-/// A button drawn the launcher's way: solid amber for the one main action, a tinted capsule with its
-/// rim for the rest, a lift on hover and press, the focus ring outside it, an optional icon before
-/// the words.
-/// The words are shown as given (translate them first).
-pub(crate) fn button(
-    ui: &mut Ui,
-    icon: Option<Icon>,
-    words: &str,
-    tone: Tone,
-    size: Size,
-) -> Response {
-    button_with(ui, None, icon, words, None, tone, size)
-}
-
-/// [`button`] with a count after the words, in a quieter colour (a filter chip's games). With an
-/// `id` the button is that one wherever it lands in its row, so the focus stays on it when the
-/// buttons before it change; without, it is known by its place.
-pub(crate) fn button_with(
-    ui: &mut Ui,
-    id: Option<egui::Id>,
-    icon: Option<Icon>,
-    words: &str,
-    count: Option<usize>,
-    tone: Tone,
-    size: Size,
-) -> Response {
-    button_at_least(ui, id, icon, words, count, tone, size, 0.0)
-}
-
-/// [`button_with`] at least `min_width` wide, its content in the middle: the keys of a pad line up.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn button_at_least(
-    ui: &mut Ui,
-    id: Option<egui::Id>,
-    icon: Option<Icon>,
-    words: &str,
-    count: Option<usize>,
-    tone: Tone,
-    size: Size,
-    min_width: f32,
-) -> Response {
-    let (hovered, pressed) = match id {
-        Some(id) => ui.ctx().read_response(id).map_or((false, false), |r| {
-            (r.hovered() || r.has_focus(), r.is_pointer_button_down_on())
-        }),
-        None => last_state(ui),
-    };
-    let enabled = ui.is_enabled();
-    // A switched-off primary action (Play for a game the PC lacks) goes grey, so faded amber
-    // never reads as something to press. Red the same.
-    let tone = if enabled || !matches!(tone, Tone::Primary | Tone::Danger) {
-        tone
-    } else {
-        Tone::Raised
-    };
-    let (fill, ink) = tone.colors(hovered && enabled, pressed && enabled);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(words.to_owned(), semibold(size.font), ink);
-    let count = count.map(|n| {
-        ui.painter()
-            .layout_no_wrap(n.to_string(), regular(size.font), ink.gamma_multiply(0.72))
-    });
-    let icon_w = if icon.is_some() {
-        18.0 + if words.is_empty() { 0.0 } else { 8.0 }
-    } else {
-        0.0
-    };
-    let count_w = count.as_ref().map_or(0.0, |c| 6.0 + c.size().x);
-    let pad = if words.is_empty() {
-        (size.height - 18.0) / 2.0
-    } else {
-        size.pad
-    };
-    let content = icon_w + galley.size().x + count_w;
-    let width = (pad * 2.0 + content).max(min_width);
-    let (rect, response) = match id {
-        Some(id) => {
-            let (_, rect) = ui.allocate_space(vec2(width, size.height));
-            (rect, ui.interact(rect, id, Sense::click()))
-        }
-        None => ui.allocate_exact_size(vec2(width, size.height), Sense::click()),
-    };
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, words));
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        let r = f32::from(size.radius.min(radius::CONTROL));
-        let mut shapes = Vec::new();
-        let ctx = ui.ctx();
-        match tone {
-            Tone::Primary => {
-                glass::play(&mut shapes, ctx, rect, r);
-                lift_shapes(
-                    &mut shapes,
-                    ctx,
-                    rect,
-                    r,
-                    hovered && enabled,
-                    pressed && enabled,
-                );
-            }
-            Tone::Quiet | Tone::Raised | Tone::Current | Tone::Chip => {
-                glass::control(&mut shapes, ctx, rect, r);
-                lift_shapes(
-                    &mut shapes,
-                    ctx,
-                    rect,
-                    r,
-                    hovered && enabled,
-                    pressed && enabled,
-                );
-            }
-            Tone::Selected => {
-                if high_contrast() {
-                    glass::solid(&mut shapes, ctx, rect, r, fill);
-                    glass::rim(&mut shapes, ctx, rect, r, 1.5, &|_| {
-                        crate::theme::obsidian_ruby::HC_RIM
-                    });
-                } else {
-                    glass::solid(&mut shapes, ctx, rect, r, shade::TINT_SELECTED_FILL.get());
-                    let hairline = shade::TINT_SELECTED_RIM_TOP.get();
-                    glass::rim(&mut shapes, ctx, rect, r, 1.0, &|_| hairline);
-                }
-                lift_shapes(
-                    &mut shapes,
-                    ctx,
-                    rect,
-                    r,
-                    hovered && enabled,
-                    pressed && enabled,
-                );
-            }
-            // No fill until pointed at.
-            Tone::Plain => lift_shapes(
-                &mut shapes,
-                ctx,
-                rect,
-                r,
-                hovered && enabled,
-                pressed && enabled,
-            ),
-            Tone::Danger => {
-                // Visually isolated outlined soft-danger style for Quit game / Delete / Unpair / Remove PC.
-                if high_contrast() {
-                    glass::solid(&mut shapes, ctx, rect, r, *SURFACE_LOWEST);
-                    glass::rim(&mut shapes, ctx, rect, r, 2.0, &|_| *ERROR);
-                } else {
-                    glass::solid(&mut shapes, ctx, rect, r, fill);
-                    let line = shade::COLOR_DANGER_LINE.get();
-                    glass::rim(&mut shapes, ctx, rect, r, 1.0, &|_| line);
-                }
-                lift_shapes(
-                    &mut shapes,
-                    ctx,
-                    rect,
-                    r,
-                    hovered && enabled,
-                    pressed && enabled,
-                );
-            }
-        }
-        painter.extend(shapes);
-        let mut x = rect.center().x - content / 2.0;
-        if let Some(icon) = icon {
-            let icon_ink = if tone == Tone::Current {
-                *ACCENT_TEXT
-            } else {
-                ink
-            };
-            icons::paint(
-                painter,
-                icon,
-                Rect::from_center_size(Pos2::new(x + 9.0, rect.center().y), Vec2::splat(18.0)),
-                icon_ink,
-            );
-            x += icon_w;
-        }
-        let words_w = galley.size().x;
-        painter.galley(
-            Pos2::new(x, rect.center().y - galley.size().y / 2.0),
-            galley,
-            ink,
-        );
-        if let Some(count) = count {
-            x += words_w + 6.0;
-            painter.galley(
-                Pos2::new(x, rect.center().y - count.size().y / 2.0),
-                count,
-                ink,
-            );
-        }
-    }
-    if let Some(bounds) = focus_bounds(ui.ctx(), rect, &response) {
-        let mut shapes = Vec::new();
-        glass::focus(
-            &mut shapes,
-            ui.ctx(),
-            bounds,
-            f32::from(size.radius.min(radius::CONTROL)),
-            tone == Tone::Primary,
-        );
-        ui.painter().extend(shapes);
-    }
-    if response.clicked() {
-        super::feedback_hook::report(
-            ui.ctx(),
-            nightjar_policy::ui_feedback_contract::Event::Confirm,
-        );
-    }
-    response
-}
-
-pub(crate) fn primary_button(ui: &mut Ui, text: &str) -> Response {
-    button(ui, None, tr(text), Tone::Primary, Size::CONTROL)
-}
-
-pub(crate) fn quiet_button(ui: &mut Ui, text: &str) -> Response {
-    button(ui, None, tr(text), Tone::Quiet, Size::CONTROL)
-}
-
-pub(crate) fn danger_button(ui: &mut Ui, text: &str) -> Response {
-    button(ui, None, tr(text), Tone::Danger, Size::CONTROL)
-}
-
-/// A dialog's frame: the panel's glass behind `add`, as wide as `add` makes it, with its margin.
-/// Over a stream its menu has its own ([`crate::menu_style`]).
-pub(crate) const DIALOG_MARGIN: f32 = 28.0;
+/// The margin around what a dialog holds. Over a stream its menu has its own ([`crate::menu_style`]).
+pub(crate) const DIALOG_MARGIN: f32 = 24.0;
 
 /// What the page under a dialog is dimmed by.
-pub(crate) const DIALOG_SCRIM: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 150);
+pub(crate) fn dialog_scrim() -> Color32 {
+    shade::COLOR_PAGE_DIM.get()
+}
 
-/// A dialog: centred on a dimmed page, on the panel's glass. Everything that interrupts the page
-/// comes through here, so they are one surface. On the live tier the page under the bar and the
-/// dim is blurred too (`glass::page_behind`); elsewhere, and over a stream, the dim is all there is.
+/// A dialog: centred on a dimmed page, one surface with corner 24. Everything that interrupts the
+/// page comes through here. On the live tier the page under the bar and the dim is blurred too
+/// (`glass::page_behind`); elsewhere, and over a stream, the dim is all there is.
 pub(crate) fn modal(ctx: &egui::Context, name: &str, add: impl FnOnce(&mut Ui)) {
     let id = egui::Id::unique(name);
     let mut dialog = egui::Modal::new(id);
@@ -491,13 +179,13 @@ pub(crate) fn modal(ctx: &egui::Context, name: &str, add: impl FnOnce(&mut Ui)) 
     }
     dialog
         .frame(egui::Frame::new().inner_margin(egui::Margin::same(DIALOG_MARGIN as i8)))
-        .backdrop_color(DIALOG_SCRIM)
+        .backdrop_color(dialog_scrim())
         .show(ctx, |ui| {
             glass::page_behind(ui.ctx(), ui.opacity());
             glass_behind(
                 ui,
                 glass::Material::Panel,
-                design_tokens::RADIUS_PANEL,
+                design_tokens::RADIUS_SHEET,
                 DIALOG_MARGIN,
                 add,
             )
@@ -515,7 +203,7 @@ pub(crate) fn dialog_width(ui: &mut Ui, width: f32) {
     ui.set_width(width);
 }
 
-/// Draws `add` with a glass `material` under it, sized to what it drew, `margin` around that.
+/// Draws `add` on a surface of `material`, sized to what it drew, `margin` around that.
 pub(crate) fn glass_behind<R>(
     ui: &mut Ui,
     material: glass::Material,
@@ -559,7 +247,7 @@ pub(crate) fn pin_slots(
     let (row, response) = ui.allocate_exact_size(vec2(room, size.y), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, said));
     let left = row.center().x - (width * count as f32 + gaps) / 2.0;
-    let r = 20.0 * scale;
+    let r = f32::from(radius::CONTROL);
     let mut out = Vec::new();
     let ctx = ui.ctx();
     for n in 0..count {
@@ -578,11 +266,9 @@ pub(crate) fn pin_slots(
                 *ON_SURFACE,
             )),
             Some(digit) => {
-                let galley = ui.painter().layout_no_wrap(
-                    digit.to_string(),
-                    semibold(36.0 * scale),
-                    *ON_SURFACE,
-                );
+                let galley =
+                    ui.painter()
+                        .layout_no_wrap(digit.to_string(), bold(36.0 * scale), *ON_SURFACE);
                 out.push(egui::Shape::galley(
                     slot.center() - galley.size() / 2.0,
                     galley,
@@ -593,28 +279,6 @@ pub(crate) fn pin_slots(
         }
     }
     ui.painter().extend(out);
-}
-
-/// A key of a PIN's pad: a tinted capsule, an icon or a digit in its middle, known to a screen
-/// reader by `said`.
-pub(crate) fn pin_key(
-    ui: &mut Ui,
-    icon: Option<Icon>,
-    words: &str,
-    said: &str,
-    tone: Tone,
-    size: Vec2,
-) -> Response {
-    let radius = (size.y / 2.0) as u8;
-    let look = Size {
-        height: size.y,
-        pad: 0.0,
-        radius,
-        font: 24.0,
-    };
-    let response = button_at_least(ui, None, icon, words, None, tone, look, size.x);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), said));
-    response
 }
 
 /// A small keyboard on screen, for a controller where the system shows none: digits, letters with
@@ -705,73 +369,6 @@ pub(super) fn text_pad(ui: &mut Ui, text: &mut String, limit: Option<usize>) -> 
     first.expect("the pad has keys")
 }
 
-/// A round icon button in a corner of a surface (a sheet's close): `rect` is its place.
-pub(crate) fn round_button(ui: &mut Ui, rect: Rect, icon: Icon, said: &str) -> Response {
-    round_button_working(ui, rect, icon, said, false)
-}
-
-/// [`round_button`] with a spinner for its icon while what it does is `working`.
-pub(crate) fn round_button_working(
-    ui: &mut Ui,
-    rect: Rect,
-    icon: Icon,
-    said: &str,
-    working: bool,
-) -> Response {
-    const SPIN: f32 = 9.0;
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::left_to_right(Align::Center)),
-    );
-    let response = pin_key(
-        &mut child,
-        (!working).then_some(icon),
-        "",
-        said,
-        Tone::Quiet,
-        rect.size(),
-    )
-    .on_hover_text(said);
-    if working {
-        let spin = Rect::from_center_size(rect.center(), Vec2::splat(SPIN * 2.0));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(spin), |ui| {
-            spinner(ui, SPIN)
-        });
-    }
-    response
-}
-
-pub(super) fn text_button(ui: &mut Ui, text: &str) -> Response {
-    button(
-        ui,
-        None,
-        tr(text),
-        Tone::Plain,
-        Size {
-            height: 36.0,
-            pad: 12.0,
-            ..Size::CONTROL
-        },
-    )
-}
-
-/// A link in running text (How to connect): ruby text accent, underlined while pointed at.
-pub(super) fn link_button(ui: &mut Ui, text: &str) -> Response {
-    let words = RichText::new(tr(text))
-        .color(ACCENT_TEXT)
-        .font(semibold(text::LABEL));
-    let hovered = last_state(ui).0;
-    let button = egui::Button::new(if hovered { words.underline() } else { words })
-        .frame(false)
-        .min_size(vec2(0.0, 32.0));
-    let response = ui
-        .add(button)
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    focus_ring(ui, response.rect, &response, radius::CONTROL);
-    response
-}
-
 /// How to connect: the pairing guide Android's help opens, wherever PCs are still to find.
 pub(super) fn how_to_connect(ui: &mut Ui, commands: &mut Vec<Command>) -> Response {
     let help = link_button(ui, "How to connect");
@@ -799,9 +396,8 @@ pub(super) fn spinner(ui: &mut Ui, radius: f32) {
             center + radius * 0.8 * vec2(a.cos(), a.sin())
         })
         .collect();
-    let ring = if high_contrast() { *ACCENT_TEXT } else { *MOON };
     ui.painter()
-        .add(egui::Shape::line(points, Stroke::new(2.5, ring)));
+        .add(egui::Shape::line(points, Stroke::new(2.5, *ON_SURFACE)));
     if !still {
         ui.ctx().request_repaint();
     }
@@ -917,56 +513,6 @@ pub(super) fn hint(text: &str, font: egui::FontId) -> egui::text::LayoutJob {
     job
 }
 
-/// A button without a persistent box. Its hit area stays at least a touch target.
-pub(super) fn quiet_icon(
-    ui: &mut Ui,
-    rect: Rect,
-    id: Id,
-    glyph: Icon,
-    label: &str,
-    enabled: bool,
-) -> Response {
-    contextual_icon(ui, rect, id, glyph, label, enabled, true)
-}
-
-/// A contextual action remains in the tab order and accessibility tree while
-/// its parent is at rest. Pointer, touch and keyboard always reveal the target.
-pub(super) fn contextual_icon(
-    ui: &mut Ui,
-    rect: Rect,
-    id: Id,
-    glyph: Icon,
-    label: &str,
-    enabled: bool,
-    active: bool,
-) -> Response {
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let response = ui
-        .interact(rect, id, sense)
-        .on_hover_text(label)
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
-    if response.hovered() || response.has_focus() {
-        ui.painter()
-            .rect_filled(rect, radius::CONTROL, *SURFACE_HIGH);
-    } else if !active && !super::safe_area::is_touch_device(ui.ctx()) {
-        return response;
-    }
-    let ink = if enabled { *ON_SURFACE } else { *OUTLINE };
-    icons::paint(
-        ui.painter(),
-        glyph,
-        Rect::from_center_size(rect.center(), Vec2::splat(21.0)),
-        ink,
-    );
-    focus_ring(ui, rect, &response, radius::CONTROL);
-    response
-}
-
 /// A column of rows `width` wide in a page that scrolls whole.
 pub(crate) fn column(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
     ui.vertical(|ui| {
@@ -1070,7 +616,8 @@ pub(crate) fn section(ui: &mut Ui, title: &str) {
     section_at(ui, title, &mut None);
 }
 
-/// A section heading, white as every label (amber is the action's); scrolls itself to the top when `jump` names it (a section chip was used).
+/// A section heading, a group's distance from what stands above it; scrolls itself to the top when
+/// `jump` names it (a section chip was used).
 pub(super) fn section_at(ui: &mut Ui, title: &str, jump: &mut Option<&'static str>) {
     let below = chrome::page_top(ui.ctx());
     section_below(ui, title, jump, below);
@@ -1079,7 +626,7 @@ pub(super) fn section_at(ui: &mut Ui, title: &str, jump: &mut Option<&'static st
 /// [`section_at`] for a page that keeps `below` of the window's top over its rows (the chrome, and
 /// what the page pins under it): a jump lands the heading there.
 pub(super) fn section_below(ui: &mut Ui, title: &str, jump: &mut Option<&'static str>, below: f32) {
-    ui.add_space(space::M);
+    ui.add_space(space::XL);
     if jump.is_some_and(|j| j == title) {
         // It lands below the chrome, not beneath it.
         let at = ui.cursor().top() - below;
@@ -1091,26 +638,18 @@ pub(super) fn section_below(ui: &mut Ui, title: &str, jump: &mut Option<&'static
     }
     ui.label(
         RichText::new(tr(title))
-            .font(semibold(text::SECTION))
+            .font(bold(text::SECTION))
             .color(ON_SURFACE),
     );
     ui.add_space(space::XS);
 }
 
-/// Opaque cards and grouped rows stay the same color on every page (crisp white in Day mode).
+/// The fill of a surface: a group of rows, a card.
 pub(super) fn group_fill() -> Color32 {
-    if !high_contrast() && look() == Look::Day {
+    if high_contrast() {
         *SURFACE_LOWEST
     } else {
-        *SURFACE
-    }
-}
-
-pub(super) fn rows_fill() -> Color32 {
-    if !high_contrast() && look() == Look::Day {
-        *SURFACE_LOWEST
-    } else {
-        *SURFACE_LOW
+        shade::TINT_GROUP_FILL.get()
     }
 }
 
@@ -1145,7 +684,7 @@ fn paint_row_run(ctx: &egui::Context, run: RowRun) {
         ctx,
         group,
         f32::from(radius::PANEL),
-        rows_fill(),
+        group_fill(),
     );
     ctx.layer_painter(run.layer)
         .with_clip_rect(run.clip_rect)
@@ -1166,8 +705,8 @@ pub(crate) fn flush_group_run(ctx: &egui::Context) {
     }
 }
 
-/// Tightened height for single-line settings and PC details rows (36 px inner + 2×6 px padding).
-pub(crate) const GROUP_ROW_H: f32 = 48.0;
+/// The least height of a row in a group.
+pub(crate) const GROUP_ROW_H: f32 = design_tokens::SIZE_ROW_HEIGHT;
 
 /// A settings row's inner margin, across and down. On an Apple TV every control is reached by
 /// focus, and its ring stands 6 out from the control (gap and ring): the row leaves it clear of the
@@ -1175,7 +714,7 @@ pub(crate) const GROUP_ROW_H: f32 = 48.0;
 const ROW_MARGIN: (i8, i8) = if cfg!(target_os = "tvos") {
     (28, 12)
 } else {
-    (16, 6)
+    (18, 10)
 };
 
 /// One row of a settings group, as wide as the column up to [`SETTINGS_W`]. A row placed right
@@ -1216,10 +755,10 @@ pub(crate) fn group_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Rect {
         Some(run) => {
             ui.add_space(-gap);
             let line = Rect::from_min_max(
-                Pos2::new(run.left + f32::from(ROW_MARGIN.0) + 2.0, run.bottom - 0.5),
+                Pos2::new(run.left + f32::from(ROW_MARGIN.0), run.bottom - 0.5),
                 Pos2::new(run.right, run.bottom + 0.5),
             );
-            painter.rect_filled(line, CornerRadius::ZERO, shade::TINT_SEPARATOR.get());
+            painter.rect_filled(line, CornerRadius::ZERO, *OUTLINE_VARIANT);
             run
         }
         None => RowRun {
@@ -1246,7 +785,7 @@ pub(crate) fn group_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Rect {
         .show(ui, |ui| {
             // The frame's margin comes on top of the width set inside it.
             ui.set_width(width - 2.0 * f32::from(ROW_MARGIN.0));
-            ui.set_min_height(36.0);
+            ui.set_min_height(GROUP_ROW_H - 2.0 * f32::from(ROW_MARGIN.1));
             add(ui);
         })
         .response
@@ -1259,17 +798,19 @@ pub(crate) fn group_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Rect {
     rect
 }
 
-/// A list choice in a row: egui's combo box as a tinted capsule with a chevron, in the focus
+/// A list choice in a row: egui's combo box as a filled control with a chevron, in the focus
 /// language of every other control. What it opens is egui's own list, in the launcher's style.
 pub struct Combo<'a>(egui::ComboBox<'a>);
 
 impl<'a> Combo<'a> {
     pub fn from_id_salt(id: impl egui::AsIdSalt) -> Self {
         Self(
-            egui::ComboBox::from_id_salt(id).icon(|ui, rect, visuals, _open| {
-                let at = Rect::from_center_size(rect.center(), Vec2::splat(16.0));
-                icons::paint(ui.painter(), Icon::Down, at, visuals.fg_stroke.color);
-            }),
+            egui::ComboBox::from_id_salt(id)
+                .height(COMBO_LIST_HEIGHT)
+                .icon(|ui, rect, _, _| {
+                    let at = Rect::from_center_size(rect.center(), Vec2::splat(17.0));
+                    icons::paint(ui.painter(), Icon::Down, at, *ON_SURFACE_VARIANT);
+                }),
         )
     }
 
@@ -1296,6 +837,10 @@ impl<'a> Combo<'a> {
         let mut first_option = None;
         let shown = ui.scope(|ui| {
             ui.spacing_mut().interact_size.y = COMBO_HEIGHT;
+            ui.spacing_mut().button_padding = vec2(14.0, 8.0);
+            ui.style_mut()
+                .text_styles
+                .insert(egui::TextStyle::Button, semibold(text::CONTROL));
             let widgets = &mut ui.visuals_mut().widgets;
             for look in [
                 &mut widgets.inactive,
@@ -1309,6 +854,7 @@ impl<'a> Combo<'a> {
             // A list taller than the screen (Resolution on a TV at 200 %) scrolls to the entry the
             // arrow keys or a controller moved to, as the pages and menus do.
             self.0.show_ui(ui, |ui| {
+                combo_list_style(ui);
                 first_option = Some(ui.next_auto_id());
                 // egui treats Left in a menu as "return to the parent menu". A combo has
                 // no parent menu. Keep the option focused while the list is still open.
@@ -1317,16 +863,18 @@ impl<'a> Combo<'a> {
                 }
                 crate::gui::follow_focus_under(ui, "combo-list", 0.0);
                 let contents = add(ui);
-                // Space also picks an option. Close only when it was pressed inside the list,
-                // so Space on the button can still open it.
-                if ui.input(|i| i.key_pressed(Key::Space))
-                    && let Some(id) = ui.memory(|m| m.focused())
-                    && ui
-                        .ctx()
+                let focused = ui.memory(|m| m.focused()).and_then(|id| {
+                    ui.ctx()
                         .read_response(id)
-                        .is_some_and(|r| r.layer_id == ui.layer_id() && r.clicked())
-                {
-                    ui.close();
+                        .filter(|r| r.layer_id == ui.layer_id())
+                });
+                if let Some(option) = focused {
+                    focus_ring_inside(ui.painter(), option.rect, radius::CONTROL);
+                    // Space also picks an option. Close only when it was pressed inside the list,
+                    // so Space on the button can still open it.
+                    if ui.input(|i| i.key_pressed(Key::Space)) && option.clicked() {
+                        ui.close();
+                    }
                 }
                 contents
             })
@@ -1347,21 +895,38 @@ impl<'a> Combo<'a> {
                     ui.allocate_exact_size(screen.size(), Sense::click());
                 });
         }
-        let (rect, round) = (response.rect, response.rect.height() / 2.0);
+        let round = f32::from(radius::CONTROL);
         let mut shapes = Vec::new();
-        glass::control(&mut shapes, ui.ctx(), rect, round);
-        let lifted = response.hovered() || response.has_focus();
-        lift_shapes(
-            &mut shapes,
-            ui.ctx(),
-            rect,
-            round,
-            lifted && ui.is_enabled(),
-            response.is_pointer_button_down_on(),
-        );
+        glass::control(&mut shapes, ui.ctx(), response.rect, round);
+        let feel = glass::feel(ui.ctx(), response, 1.0, 1.0);
+        let lift = if egui::ComboBox::is_open(ui.ctx(), response.id) {
+            feel.lift.max(1.0)
+        } else {
+            feel.lift
+        };
+        paint_lift(&mut shapes, ui.ctx(), response.rect, round, lift);
         ui.painter().set(under, egui::Shape::Vec(shapes));
-        focus_ring(ui, rect, response, round as u8);
+        focus_ring(ui, response.rect, response, radius::CONTROL);
         shown.inner
+    }
+}
+
+/// egui's options in a drop-down's list as rows of the menu: tall enough for a finger, the current
+/// one on the neutral selected fill.
+fn combo_list_style(ui: &mut Ui) {
+    let menu = super::popover::PopoverPalette::current();
+    let style = ui.style_mut();
+    style.spacing.button_padding = vec2(12.0, 8.0);
+    style.spacing.interact_size.y = MENU_ROW_H;
+    style.spacing.item_spacing.y = 2.0;
+    let v = &mut style.visuals;
+    // The current option has an ink of its own in high contrast.
+    v.override_text_color = None;
+    v.selection.bg_fill = menu.selected_fill;
+    v.selection.stroke = Stroke::new(1.0, menu.selected_ink);
+    for look in [&mut v.widgets.hovered, &mut v.widgets.active] {
+        look.weak_bg_fill = menu.hover_fill;
+        look.bg_stroke = Stroke::NONE;
     }
 }
 
@@ -1393,7 +958,10 @@ fn combo_focus(ui: &Ui, button: &Response, first_option: Option<egui::Id>) {
     }
 }
 
-pub(super) const COMBO_HEIGHT: f32 = 36.0;
+pub(super) const COMBO_HEIGHT: f32 = 40.0;
+/// How much of a drop-down's list shows before it scrolls, and the height of a row in any menu.
+const COMBO_LIST_HEIGHT: f32 = 380.0;
+pub(super) const MENU_ROW_H: f32 = 44.0;
 
 /// Buttons side by side, which go on in a second line where iPhone Duo's closed screen has no room.
 pub(super) fn button_line<R>(
@@ -1443,7 +1011,7 @@ pub(crate) fn row(
                 if !description.is_empty() {
                     ui.label(
                         RichText::new(tr(description))
-                            .font(regular(text::CAPTION))
+                            .font(regular(text::LABEL))
                             .color(ON_SURFACE_VARIANT),
                     );
                 }
@@ -1461,7 +1029,7 @@ pub(crate) fn row(
             let control_width = 240.0;
             if description.is_empty() {
                 // A label alone stands in the middle of the row, beside its control.
-                ui.set_min_height(36.0);
+                ui.set_min_height(GROUP_ROW_H - 2.0 * f32::from(ROW_MARGIN.1));
                 ui.label(
                     RichText::new(tr(label))
                         .font(semibold(text::BODY))
@@ -1478,7 +1046,7 @@ pub(crate) fn row(
                     );
                     ui.label(
                         RichText::new(tr(description))
-                            .font(regular(text::CAPTION))
+                            .font(regular(text::LABEL))
                             .color(ON_SURFACE_VARIANT),
                     );
                 });
@@ -1706,7 +1274,7 @@ mod tests {
                         None,
                         "Right",
                         None,
-                        Tone::Chip,
+                        Tone::Quiet,
                         Size::CONTROL,
                         120.0,
                     );

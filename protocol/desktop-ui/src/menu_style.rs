@@ -69,42 +69,25 @@ pub fn group<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     });
     let rect = shown.response.rect;
     let mut shapes = Vec::new();
-    if high_contrast() {
-        glass::solid(
-            &mut shapes,
-            ui.ctx(),
-            rect,
-            GROUP_CORNER,
-            crate::theme::obsidian_ruby::GLASS_SOLID_FILL,
-        );
-        glass::rim(&mut shapes, ui.ctx(), rect, GROUP_CORNER, 2.0, &|_| {
-            crate::theme::obsidian_ruby::GLASS_SOLID_RIM
-        });
-    } else {
-        glass::solid(
-            &mut shapes,
-            ui.ctx(),
-            rect,
-            GROUP_CORNER,
-            crate::theme::obsidian_ruby::DRAWER_CARD_FILL,
-        );
-        let rim_grad = glass::gradient(
-            rect,
-            180.0,
-            &[
-                (0.0, crate::theme::obsidian_ruby::DRAWER_PANEL_RIM_TOP),
-                (0.35, crate::theme::obsidian_ruby::DRAWER_CARD_RIM),
-                (1.0, crate::theme::obsidian_ruby::DRAWER_CARD_RIM),
-            ],
-        );
-        glass::rim(&mut shapes, ui.ctx(), rect, GROUP_CORNER, 1.0, &rim_grad);
-    }
+    card(&mut shapes, ui.ctx(), rect, GROUP_CORNER);
     ui.painter().set(place, Shape::Vec(shapes));
     shown.inner
 }
 
-const GROUP_CORNER: f32 = 14.0;
-const FOOTER_CORNER: f32 = 12.0;
+/// What a group, a tile or a neutral way out of the stream menu stands on: one flat step over its
+/// panel, or black with an edge in high contrast.
+fn card(shapes: &mut Vec<Shape>, ctx: &egui::Context, rect: Rect, r: f32) {
+    use crate::theme::obsidian_ruby as ob;
+    if high_contrast() {
+        glass::solid(shapes, ctx, rect, r, ob::GLASS_SOLID_FILL);
+        glass::rim(shapes, ctx, rect, r, 2.0, &|_| ob::GLASS_SOLID_RIM);
+    } else {
+        glass::solid(shapes, ctx, rect, r, ob::DRAWER_CARD_FILL);
+    }
+}
+
+const GROUP_CORNER: f32 = t::RADIUS_CONTROL;
+const FOOTER_CORNER: f32 = t::RADIUS_CONTROL;
 
 /// A row's fill for its state: none at rest, a tint on hover, a stronger one while pressed.
 fn fill(ui: &Ui, response: &Response) -> Color32 {
@@ -306,8 +289,8 @@ pub fn exit_button(
     exit_button_inked(ui, width, glyph, label, keys, tone, None)
 }
 
-/// [`exit_button`] for a way out that can't be taken back beside an everyday one: visually isolated
-/// outlined soft-danger pill (`#331416` fill, 1 px `#66282B` hairline, `#FF7070` ink).
+/// [`exit_button`] for a way out that can't be taken back beside an everyday one: its own soft
+/// danger fill and ink.
 pub fn quiet_danger_exit_button(
     ui: &mut Ui,
     width: f32,
@@ -328,8 +311,7 @@ fn exit_button_inked(
     ink: Option<Color32>,
 ) -> Response {
     let enabled = ui.is_enabled();
-    let (hovered, pressed) = (false, false);
-    let base_ink = ink.unwrap_or(tone.colors(hovered, pressed).1);
+    let base_ink = ink.unwrap_or(tone.ink(false));
     let ink = if enabled {
         base_ink
     } else {
@@ -347,50 +329,10 @@ fn exit_button_inked(
     let (rect, mut response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let r = FOOTER_CORNER;
     let mut shapes = Vec::new();
-    if matches!(tone, Tone::Danger) {
-        if high_contrast() {
-            glass::solid(&mut shapes, ui.ctx(), rect, r, *SURFACE_LOWEST);
-            glass::rim(&mut shapes, ui.ctx(), rect, r, 2.0, &|_| *ERROR);
-        } else {
-            glass::solid(
-                &mut shapes,
-                ui.ctx(),
-                rect,
-                r,
-                shade::COLOR_DANGER_FILL.get(),
-            );
-            let line = shade::COLOR_DANGER_LINE.get();
-            glass::rim(&mut shapes, ui.ctx(), rect, r, 1.0, &|_| line);
-        }
-    } else if high_contrast() {
-        glass::solid(
-            &mut shapes,
-            ui.ctx(),
-            rect,
-            r,
-            crate::theme::obsidian_ruby::GLASS_SOLID_FILL,
-        );
-        glass::rim(&mut shapes, ui.ctx(), rect, r, 2.0, &|_| {
-            crate::theme::obsidian_ruby::GLASS_SOLID_RIM
-        });
+    if tone == Tone::Danger {
+        tone.paint(&mut shapes, ui.ctx(), rect, r);
     } else {
-        glass::solid(
-            &mut shapes,
-            ui.ctx(),
-            rect,
-            r,
-            crate::theme::obsidian_ruby::DRAWER_CARD_FILL,
-        );
-        let rim_grad = glass::gradient(
-            rect,
-            180.0,
-            &[
-                (0.0, crate::theme::obsidian_ruby::DRAWER_PANEL_RIM_TOP),
-                (0.4, crate::theme::obsidian_ruby::DRAWER_CARD_RIM),
-                (1.0, crate::theme::obsidian_ruby::DRAWER_CARD_RIM),
-            ],
-        );
-        glass::rim(&mut shapes, ui.ctx(), rect, r, 1.0, &rim_grad);
+        card(&mut shapes, ui.ctx(), rect, r);
     }
     lift_shapes(
         &mut shapes,
@@ -563,9 +505,9 @@ pub fn switch(ui: &mut Ui, glyph: Icon, label: &str, on: &mut bool) -> Response 
     .inner
 }
 
-/// The menu's one main action, across its width in amber (Return to stream), with its key right.
-/// Disabled (Resume while End or Close game runs), it loses its amber for a tinted capsule's look
-/// and takes no hover.
+/// The menu's one main action, across its width in ruby (Return to stream), with its key right.
+/// Disabled (Resume while End or Close game runs), it loses its ruby for a neutral fill and takes no
+/// hover.
 pub fn primary(ui: &mut Ui, label: &str, keys: Option<&str>) -> Response {
     let (rect, mut response) =
         ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
@@ -573,24 +515,7 @@ pub fn primary(ui: &mut Ui, label: &str, keys: Option<&str>) -> Response {
     let r = FOOTER_CORNER;
     let mut shapes = Vec::new();
     if enabled {
-        glass::solid(&mut shapes, ui.ctx(), rect, r, *crate::theme::MOON);
-        if high_contrast() {
-            glass::rim(&mut shapes, ui.ctx(), rect, r, 1.5, &|_| {
-                crate::theme::obsidian_ruby::HC_RIM
-            });
-        } else {
-            let bevel = glass::gradient(
-                rect,
-                180.0,
-                &[
-                    (0.0, crate::theme::obsidian_ruby::PLAY_RIM_TOP),
-                    (0.32, Color32::TRANSPARENT),
-                    (0.75, Color32::TRANSPARENT),
-                    (1.0, crate::theme::obsidian_ruby::NIGHT_PLAY_RIM_BOTTOM),
-                ],
-            );
-            glass::rim(&mut shapes, ui.ctx(), rect, r, 1.0, &bevel);
-        }
+        glass::play(&mut shapes, ui.ctx(), rect, r);
         lift_shapes(
             &mut shapes,
             ui.ctx(),
@@ -599,28 +524,8 @@ pub fn primary(ui: &mut Ui, label: &str, keys: Option<&str>) -> Response {
             response.hovered(),
             response.is_pointer_button_down_on(),
         );
-    } else if high_contrast() {
-        glass::solid(
-            &mut shapes,
-            ui.ctx(),
-            rect,
-            r,
-            crate::theme::obsidian_ruby::GLASS_SOLID_FILL,
-        );
-        glass::rim(&mut shapes, ui.ctx(), rect, r, 2.0, &|_| {
-            crate::theme::obsidian_ruby::GLASS_SOLID_RIM
-        });
     } else {
-        glass::solid(
-            &mut shapes,
-            ui.ctx(),
-            rect,
-            r,
-            crate::theme::obsidian_ruby::DRAWER_CARD_FILL,
-        );
-        glass::rim(&mut shapes, ui.ctx(), rect, r, 1.0, &|_| {
-            crate::theme::obsidian_ruby::DRAWER_CARD_RIM
-        });
+        card(&mut shapes, ui.ctx(), rect, r);
     }
     ui.painter().extend(shapes);
     let ink = if enabled {
@@ -685,11 +590,11 @@ pub const TILE: f32 = 76.0;
 /// The gap between tiles.
 pub const TILE_GAP: f32 = 8.0;
 /// A tile's corner.
-const TILE_CORNER: f32 = 20.0;
+const TILE_CORNER: f32 = t::RADIUS_CONTROL;
 
 /// A tile of the stream menu's grid: its icon over its label, a quieter line under that (a
 /// shortcut's keys), and the controller button that runs it in the top left. On, the tile takes the
-/// selected tint and its icon the moon.
+/// soft ruby and its icon the ruby ink.
 pub fn tile(
     ui: &mut Ui,
     width: f32,
@@ -709,23 +614,16 @@ pub fn tile(
             ui.ctx(),
             rect,
             TILE_CORNER,
-            t::SOLID_CONTROL_FILL,
+            crate::theme::obsidian_ruby::GLASS_SOLID_FILL,
         );
-        glass::rim(&mut shapes, ui.ctx(), rect, TILE_CORNER, 2.0, &|_| {
+        glass::rim(&mut shapes, ui.ctx(), rect, TILE_CORNER, 3.0, &|_| {
             *ACCENT_TEXT
         });
     } else if lit {
-        glass::solid(
-            &mut shapes,
-            ui.ctx(),
-            rect,
-            TILE_CORNER,
-            shade::TINT_SELECTED_FILL.get(),
-        );
-        let line = shade::TINT_SELECTED_RIM_TOP.get();
-        glass::rim(&mut shapes, ui.ctx(), rect, TILE_CORNER, 1.0, &|_| line);
+        let fill = crate::theme::obsidian_ruby::DRAWER_CARD_ACTIVE_FILL;
+        glass::solid(&mut shapes, ui.ctx(), rect, TILE_CORNER, fill);
     } else {
-        glass::control(&mut shapes, ui.ctx(), rect, TILE_CORNER);
+        card(&mut shapes, ui.ctx(), rect, TILE_CORNER);
     }
     lift_shapes(
         &mut shapes,

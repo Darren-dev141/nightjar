@@ -7,6 +7,7 @@ mod color_lut;
 pub mod control_center;
 pub mod control_center_cards;
 mod controller_studio;
+mod covers;
 #[cfg(any(feature = "demo-library", test))]
 pub mod demo;
 #[allow(
@@ -77,6 +78,7 @@ use crate::theme::*;
 pub use about::SOURCE as ABOUT_SOURCE;
 use cards::*;
 pub(crate) use chrome::{BACK_SIZE, PAGE_TITLE};
+use covers::*;
 use dialogs::*;
 pub use hdr_calibration::{HdrCalibrationNotice, calibration_notice};
 pub use launch_scene::{Failure, settings_line};
@@ -89,9 +91,9 @@ pub use settings::{DISPLAY_CHOICES, pick_display_choice};
 use widgets::*;
 pub use widgets::{Combo, Tone};
 pub(crate) use widgets::{
-    DIALOG_MARGIN, ToTop, column, focus_ring, focus_ring_around, glass_behind, group_row,
-    lift_shapes, name_for_readers, page_scroll_from, pin_key, pin_slots, primary_button,
-    quiet_button, round_button, row, section, toggle,
+    DIALOG_MARGIN, Face, Size, ToTop, button_in, column, focus_ring, focus_ring_around,
+    glass_behind, group_row, lift_shapes, name_for_readers, page_scroll_from, pin_key, pin_slots,
+    primary_button, quiet_button, round_button, row, section, switch_shapes, toggle,
 };
 /// The TV's warning for a stream above what its decoder is known to keep up with.
 pub mod tv_stream {

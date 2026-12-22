@@ -178,36 +178,6 @@ fn long_switch_labels_wrap_without_overlapping_the_toggle() {
     }
 }
 
-/// An off switch in dark mode paints a visible rim around its track pill so it stays distinct on
-/// Smoked Obsidian panels (issue #217), instead of blending into the dark background.
-#[test]
-fn off_switch_track_draws_a_visible_rim_in_dark_mode() {
-    crate::theme::own_palette();
-    let ctx = egui::Context::default();
-    crate::theme::apply(&ctx);
-    let mut on = false;
-    let mut off_rect = Rect::NOTHING;
-    let mut shapes = Vec::new();
-    for _ in 0..3 {
-        let output = run(&ctx, Vec::new(), |ui| {
-            off_rect = switch(ui, Icon::Speaker, "Night mode", &mut on).rect;
-        });
-        shapes = output.shapes;
-    }
-    let expected_rim = crate::theme::OUTLINE.gamma_multiply(0.72);
-    let has_rim = shapes.iter().any(|s| match &s.shape {
-        egui::Shape::Mesh(m) if off_rect.expand(1.5).contains_rect(m.calc_bounds()) => m
-            .vertices
-            .iter()
-            .any(|v| v.color.a() > 0 && same_colour(v.color, expected_rim)),
-        _ => false,
-    });
-    assert!(
-        has_rim,
-        "off switch paints a visible track rim around {off_rect:?}"
-    );
-}
-
 /// The primary Return-to-stream capsule truncates its label before the trailing shortcut badge
 /// instead of painting Spanish/German labels underneath "Start + Select".
 #[test]
@@ -377,10 +347,6 @@ fn a_row_lightens_on_hover_and_focus_does_not_move_it() {
     assert!(
         around(shade::FOCUS_RING_COLOR.get()),
         "focus is the luminous ring around the row"
-    );
-    assert!(
-        around(shade::FOCUS_HALO_COLOR.get()),
-        "with its subtle halo"
     );
 }
 

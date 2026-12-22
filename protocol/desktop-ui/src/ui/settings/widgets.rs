@@ -1351,8 +1351,93 @@ pub(super) fn section_icon(name: &str) -> Icon {
     }
 }
 
-/// An entry in the list beside the rows (a section, or Profiles above them): flat surface with a
-/// ruby left indicator bar and soft ruby tint when selected. `role` is what a screen reader calls it.
+/// What a badge adds to a section's name for a screen reader.
+fn badge_said(words: &str, badge: Badge) -> String {
+    match badge {
+        Badge::Found(n) => trf("{}, {} found", &[&words, &n]),
+        Badge::Set(n) if n > 0 => trf("{}, {} set here", &[&words, &n]),
+        Badge::None | Badge::Set(_) => words.to_owned(),
+    }
+}
+
+/// The number a badge shows, if it has one to show.
+fn badge_count(badge: Badge) -> Option<usize> {
+    match badge {
+        Badge::Found(n) | Badge::Set(n) if n > 0 => Some(n),
+        _ => None,
+    }
+}
+
+/// A line of the list beside the rows: an icon, a name and a count at its end. The current one stands on
+/// the neutral selected fill.
+fn list_item(
+    ui: &mut Ui,
+    icon: Icon,
+    words: &str,
+    current: bool,
+    ink: Color32,
+    count: Option<usize>,
+) -> Response {
+    const PAD: f32 = 14.0;
+    const ICON: f32 = 20.0;
+    const GAP: f32 = 12.0;
+    let width = ui.max_rect().width() - 2.0 * SIDE_INSET;
+    let (_, slot) = ui.allocate_space(vec2(ui.available_width(), SIDE_ITEM_H));
+    let rect = Rect::from_min_size(
+        Pos2::new(ui.max_rect().left() + SIDE_INSET, slot.top()),
+        vec2(width, SIDE_ITEM_H),
+    );
+    let response = ui
+        .interact(rect, ui.next_auto_id(), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    ui.skip_ahead_auto_ids(1);
+    let ctx = ui.ctx();
+    let feel = glass::feel(ctx, &response, 1.0, 1.0);
+    let lit = current || feel.hovered || feel.focused;
+    let ink = if lit { *ON_SURFACE } else { ink };
+    let r = f32::from(radius::CONTROL);
+    let mut shapes = Vec::new();
+    if current {
+        Tone::Selected.paint(&mut shapes, ctx, rect, r);
+    } else {
+        paint_lift(&mut shapes, ctx, rect, r, feel.lift);
+    }
+    let y = rect.center().y;
+    let glyph = Rect::from_min_size(
+        Pos2::new(rect.left() + PAD, y - ICON / 2.0),
+        Vec2::splat(ICON),
+    );
+    shapes.extend(icons::shapes(icon, glyph, ink));
+    let mut right = rect.right() - PAD;
+    if let Some(count) = count {
+        let count = ui.painter().layout_no_wrap(
+            count.to_string(),
+            regular(text::LABEL),
+            *ON_SURFACE_VARIANT,
+        );
+        right -= count.size().x;
+        let at = Pos2::new(right, y - count.size().y / 2.0);
+        shapes.push(egui::Shape::galley(at, count, *ON_SURFACE_VARIANT));
+        right -= GAP;
+    }
+    let left = glyph.right() + GAP;
+    let font = if current && high_contrast() {
+        bold(text::CONTROL)
+    } else {
+        semibold(text::CONTROL)
+    };
+    let mut job = egui::text::LayoutJob::simple_singleline(words.to_owned(), font, ink);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((right - left).max(1.0));
+    let name = ui.painter().layout_job(job);
+    let at = Pos2::new(left, y - name.size().y / 2.0);
+    shapes.push(egui::Shape::galley(at, name, ink));
+    ui.painter().extend(shapes);
+    focus_ring(ui, rect, &response, radius::CONTROL);
+    response
+}
+
+/// An entry in the list beside the rows (a section, or Profiles). `role` is what a screen reader calls it.
+/// While searching, one without a hit steps back.
 pub(super) fn section_item(
     ui: &mut Ui,
     name: &str,
@@ -1360,164 +1445,36 @@ pub(super) fn section_item(
     badge: Badge,
     role: egui::Role,
 ) -> Response {
-    let width = ui.max_rect().width() - 2.0 * SIDE_INSET;
-    let (_, slot) = ui.allocate_space(vec2(ui.available_width(), SIDE_ITEM_H));
-    let rect = Rect::from_min_size(
-        Pos2::new(ui.max_rect().left() + SIDE_INSET, slot.top()),
-        vec2(width, SIDE_ITEM_H),
-    );
-    let response = ui
-        .interact(rect, ui.next_auto_id(), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    ui.skip_ahead_auto_ids(1);
     let words = tr(name);
-    let spoken = match badge {
-        Badge::Found(n) => trf("{}, {} found", &[&words, &n]),
-        Badge::Set(n) if n > 0 => trf("{}, {} set here", &[&words, &n]),
-        _ => words.to_owned(),
+    let ink = match badge {
+        Badge::Found(0) => *OUTLINE,
+        Badge::Found(_) => *ON_SURFACE,
+        Badge::None | Badge::Set(_) => *ON_SURFACE_VARIANT,
     };
-    response.widget_info(|| egui::WidgetInfo::selected(role, true, current, &spoken));
-    let pressed = response.is_pointer_button_down_on();
-    let hovered = super::safe_area::shows_hover(ui.ctx(), response.hovered());
-    let round = CornerRadius::same(radius::CONTROL);
-    let painter = ui.painter();
-    if current {
-        painter.rect_filled(rect, round, *MOON_CONTAINER);
-        if high_contrast() {
-            painter.rect_stroke(
-                rect,
-                round,
-                Stroke::new(1.5, crate::theme::obsidian_ruby::HC_RIM),
-                StrokeKind::Inside,
-            );
-        } else {
-            let accent = Rect::from_min_size(
-                Pos2::new(rect.left() + 3.0, rect.top() + 9.0),
-                vec2(3.0, rect.height() - 18.0),
-            );
-            painter.rect_filled(accent, CornerRadius::same(2), *MOON);
-        }
-    } else if pressed {
-        painter.rect_filled(rect, round, *SURFACE_HIGHEST);
-    } else if hovered {
-        painter.rect_filled(rect, round, *SURFACE_HIGH);
-    }
-    // While searching, a section with rows found stands out; one without stays muted, with no count.
-    let found = matches!(badge, Badge::Found(n) if n > 0);
-    let zero_search = matches!(badge, Badge::Found(0));
-    let color = if current {
-        *ON_MOON_CONTAINER
-    } else if found {
-        *ON_SURFACE
-    } else if zero_search {
-        *OUTLINE
-    } else {
-        *ON_SURFACE_VARIANT
-    };
-    let font = if current {
-        semibold(text::BODY)
-    } else {
-        regular(text::BODY)
-    };
-    icons::paint(
-        painter,
-        section_icon(name),
-        Rect::from_center_size(
-            Pos2::new(rect.left() + 22.0, rect.center().y),
-            Vec2::splat(20.0),
-        ),
-        color,
-    );
-    let galley = painter.layout_no_wrap(words.to_owned(), font, color);
-    painter.galley(
-        Pos2::new(rect.left() + 44.0, rect.center().y - galley.size().y / 2.0),
-        galley,
-        color,
-    );
-    let count = match badge {
-        Badge::Found(n) if n > 0 => Some((n.to_string(), *ON_SURFACE, Some(*SURFACE_HIGH))),
-        Badge::Set(n) if n > 0 => Some((n.to_string(), *ON_MOON_CONTAINER, Some(*MOON_CONTAINER))),
-        _ => None,
-    };
-    if let Some((count, color, pill)) = count {
-        let galley = painter.layout_no_wrap(count, semibold(text::CAPTION), color);
-        let size = vec2((galley.size().x + 12.0).max(22.0), 20.0);
-        let spot = Rect::from_center_size(
-            Pos2::new(rect.right() - 10.0 - size.x / 2.0, rect.center().y),
-            size,
-        );
-        if let Some(pill) = pill {
-            if high_contrast() {
-                painter.rect_stroke(
-                    spot,
-                    CornerRadius::same(10),
-                    Stroke::new(1.0, color),
-                    StrokeKind::Inside,
-                );
-            } else {
-                painter.rect_filled(spot, CornerRadius::same(10), pill);
-            }
-        }
-        painter.galley(spot.center() - galley.size() / 2.0, galley, color);
-    }
-    focus_ring(ui, rect, &response, radius::CONTROL);
+    let count = badge_count(badge);
+    let response = list_item(ui, section_icon(name), words, current, ink, count);
+    let said = badge_said(words, badge);
+    response.widget_info(|| egui::WidgetInfo::selected(role, true, current, &said));
     response
 }
 
 /// "More settings" in the list beside the rows: an entry without a page, with a chevron where a
 /// section has its icon, down to unfold Profiles and the sections of detail and up to fold them.
 pub(super) fn rail_fold_item(ui: &mut Ui, open: bool) -> Response {
-    let width = ui.max_rect().width() - 2.0 * SIDE_INSET;
-    let (_, slot) = ui.allocate_space(vec2(ui.available_width(), SIDE_ITEM_H));
-    let rect = Rect::from_min_size(
-        Pos2::new(ui.max_rect().left() + SIDE_INSET, slot.top()),
-        vec2(width, SIDE_ITEM_H),
-    );
-    let response = ui
-        .interact(rect, ui.next_auto_id(), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    ui.skip_ahead_auto_ids(1);
     let words = tr("More settings");
+    let icon = if open { Icon::Up } else { Icon::Down };
+    let response = list_item(ui, icon, words, false, *ON_SURFACE_VARIANT, None);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, words));
-    let round = CornerRadius::same(radius::CONTROL);
-    let painter = ui.painter();
-    if response.is_pointer_button_down_on() {
-        painter.rect_filled(rect, round, *SURFACE_HIGHEST);
-    } else if super::safe_area::shows_hover(ui.ctx(), response.hovered()) {
-        painter.rect_filled(rect, round, *SURFACE_HIGH);
-    }
-    let color = if open {
-        *ON_SURFACE
-    } else {
-        *ON_SURFACE_VARIANT
-    };
-    let c = Pos2::new(rect.left() + 22.0, rect.center().y);
-    let (tip, wing) = if open { (-3.5, 3.5) } else { (3.5, -3.5) };
-    painter.add(egui::Shape::line(
-        vec![
-            c + vec2(-5.5, wing),
-            c + vec2(0.0, tip),
-            c + vec2(5.5, wing),
-        ],
-        Stroke::new(1.8, color),
-    ));
-    let galley = painter.layout_no_wrap(words.to_owned(), regular(text::BODY), color);
-    painter.galley(
-        Pos2::new(rect.left() + 44.0, rect.center().y - galley.size().y / 2.0),
-        galley,
-        color,
-    );
-    focus_ring(ui, rect, &response, radius::CONTROL);
     response
 }
 
-/// A flat neutral chip for narrow section tabs and presets: solid neutral surface with subtle 1px
-/// hairline border, or ruby-tinted surface with ruby hairline when selected (high-contrast rim in HC).
+/// A section, preset or other choice of several in a line, where there is no room for the list beside the
+/// rows: the current one is a stronger neutral.
 pub(super) fn section_chip(ui: &mut Ui, name: &str, current: bool, size: Size) -> Response {
     section_chip_with(ui, name, current, Badge::None, None, size)
 }
 
-/// Like [`section_chip`], with an optional override/match count badge or fold chevron.
+/// [`section_chip`] with a count, or a chevron when it unfolds more of them.
 pub(super) fn section_chip_with(
     ui: &mut Ui,
     name: &str,
@@ -1527,123 +1484,11 @@ pub(super) fn section_chip_with(
     size: Size,
 ) -> Response {
     let words = tr(name);
-    let zero_search = matches!(badge, Badge::Found(0));
-    let count_badge = match badge {
-        Badge::Found(n) if n > 0 => Some((n.to_string(), false)),
-        Badge::Set(n) if n > 0 => Some((n.to_string(), true)),
-        _ => None,
-    };
-    let ink = if current {
-        *ON_MOON_CONTAINER
-    } else if zero_search {
-        *OUTLINE
-    } else {
-        *ON_SURFACE
-    };
-    let font = semibold(size.font);
-    let galley = ui.painter().layout_no_wrap(words.to_owned(), font, ink);
-    let count_g = count_badge.as_ref().map(|(text, ruby)| {
-        let c = if *ruby {
-            *ON_MOON_CONTAINER
-        } else {
-            *ON_SURFACE
-        };
-        (
-            ui.painter()
-                .layout_no_wrap(text.clone(), semibold(text::CAPTION), c),
-            *ruby,
-            c,
-        )
-    });
-    let count_w = count_g
-        .as_ref()
-        .map_or(0.0, |(g, ..)| 6.0 + (g.size().x + 10.0).max(18.0));
-    let chevron_w = if chevron.is_some() { 14.0 } else { 0.0 };
-    let width = size.pad * 2.0 + galley.size().x + count_w + chevron_w;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, size.height), Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let spoken = match badge {
-        Badge::Found(n) => trf("{}, {} found", &[&words, &n]),
-        Badge::Set(n) if n > 0 => trf("{}, {} set here", &[&words, &n]),
-        _ => words.to_owned(),
-    };
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, current, &spoken));
-    if ui.is_rect_visible(rect) {
-        let hovered =
-            super::safe_area::shows_hover(ui.ctx(), response.hovered() || response.has_focus());
-        let pressed = response.is_pointer_button_down_on();
-        let round = CornerRadius::same(size.radius.min(radius::CONTROL));
-        let (fill, border) = if high_contrast() {
-            (
-                if current {
-                    *MOON_CONTAINER
-                } else {
-                    *SURFACE_LOWEST
-                },
-                Stroke::new(1.5, crate::theme::obsidian_ruby::HC_RIM),
-            )
-        } else if current {
-            (
-                if hovered || pressed {
-                    tint(*MOON_CONTAINER, *MOON, 0.14)
-                } else {
-                    *MOON_CONTAINER
-                },
-                Stroke::new(1.0, shade::TINT_SELECTED_RIM_TOP.get()),
-            )
-        } else {
-            let base = if pressed {
-                *SURFACE_HIGHEST
-            } else if hovered {
-                *SURFACE_HIGH
-            } else {
-                *SURFACE_LOW
-            };
-            (base, Stroke::new(1.0, *OUTLINE_VARIANT))
-        };
-        let painter = ui.painter();
-        painter.rect(rect, round, fill, border, StrokeKind::Inside);
-        let x = rect.left() + size.pad;
-        painter.galley(
-            Pos2::new(x, rect.center().y - galley.size().y / 2.0),
-            galley.clone(),
-            ink,
-        );
-        let mut right = x + galley.size().x;
-        if let Some((cg, ruby, cc)) = count_g {
-            let pill_w = (cg.size().x + 10.0).max(18.0);
-            let pill = Rect::from_center_size(
-                Pos2::new(right + 6.0 + pill_w / 2.0, rect.center().y),
-                vec2(pill_w, 18.0),
-            );
-            if high_contrast() {
-                painter.rect_stroke(
-                    pill,
-                    CornerRadius::same(9),
-                    Stroke::new(1.0, cc),
-                    StrokeKind::Inside,
-                );
-            } else {
-                let bg = if ruby { *MOON_CONTAINER } else { *SURFACE_HIGH };
-                painter.rect_filled(pill, CornerRadius::same(9), bg);
-            }
-            painter.galley(pill.center() - cg.size() / 2.0, cg, cc);
-            right = pill.right();
-        }
-        if let Some(open) = chevron {
-            let c = Pos2::new(right + 9.0, rect.center().y);
-            let (tip, wing) = if open { (-2.5, 2.5) } else { (2.5, -2.5) };
-            painter.add(egui::Shape::line(
-                vec![
-                    c + vec2(-4.0, wing),
-                    c + vec2(0.0, tip),
-                    c + vec2(4.0, wing),
-                ],
-                Stroke::new(1.6, *ON_SURFACE_VARIANT),
-            ));
-        }
-    }
-    focus_ring(ui, rect, &response, size.radius.min(radius::CONTROL));
+    let tone = if current { Tone::Selected } else { Tone::Quiet };
+    let icon = chevron.map(|open| if open { Icon::Up } else { Icon::Down });
+    let response = button_with(ui, None, icon, words, badge_count(badge), tone, size);
+    let said = badge_said(words, badge);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, current, &said));
     response
 }
 
