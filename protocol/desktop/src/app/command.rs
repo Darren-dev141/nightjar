@@ -958,7 +958,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
             }
             Command::CancelPair => self.hosts.cancel_pairing(),
             Command::AddHost(text) => self.add_entry(&text),
-            Command::FromMoonlight => self.from_moonlight(None),
+            Command::FromMoonlight => self.read_moonlight(None),
             Command::ChooseMoonlightFile => self.choose_moonlight_file(),
             Command::PairLink(link) => self.pair_link(*link),
             Command::RedeemInvite(link) => self.redeem_invite(*link),
