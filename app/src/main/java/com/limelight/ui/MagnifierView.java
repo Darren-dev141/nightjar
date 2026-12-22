@@ -91,8 +91,22 @@ public final class MagnifierView extends View {
         invalidate();
     }
 
-    /** Whether an event on its way to the stream belongs to a button that was pressed on the lens. */
+    /**
+     * Whether an event on its way to the stream is the lens's: a button that was pressed on it, or a press or a
+     * turn of the wheel over it that Android did not bring here. Android 14 looks for the view under those two
+     * with the horizontal position twice (ViewGroup.dispatchGenericPointerEvent) and mostly finds another.
+     */
     public boolean takes(MotionEvent event) {
+        int action = event.getActionMasked();
+        if ((action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_SCROLL) && placement != null &&
+                event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
+            // Whose coordinates the event has depends on where it was handled, its place on the screen does not.
+            int[] parent = new int[2];
+            ((View) getParent()).getLocationOnScreen(parent);
+            float x = event.getRawX() - parent[0], y = event.getRawY() - parent[1];
+            if (x >= getX() && y >= getY() && x < getX() + getWidth() && y < getY() + getHeight() &&
+                    pointerOverLens(event, x, y)) return true;
+        }
         return buttons.overStream(event);
     }
 
@@ -205,10 +219,14 @@ public final class MagnifierView extends View {
     @Override
     public boolean onGenericMotionEvent(MotionEvent event) {
         if (placement == null || (event.getSource() & InputDevice.SOURCE_CLASS_POINTER) == 0) return false;
+        return pointerOverLens(event, event.getX() + getX(), event.getY() + getY());
+    }
+
+    /** A wheel or a button over the lens, with its position in the parent. */
+    private boolean pointerOverLens(MotionEvent event, float x, float y) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_SCROLL:
-                if (!model.wheel(event.getX() + getX(), event.getY() + getY(),
-                        event.getAxisValue(MotionEvent.AXIS_VSCROLL))) return false;
+                if (!model.wheel(x, y, event.getAxisValue(MotionEvent.AXIS_VSCROLL))) return false;
                 host.changed();
                 host.settled();
                 return true;
