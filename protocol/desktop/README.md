@@ -361,6 +361,10 @@ PyroWave GPU decoding (`pyrowave_decoder = Gpu`, the default; see [PyroWave deco
 
 `nightjar --check-pyrowave <file>` (no window; the packaging scripts run it on the unpacked package) writes whether the SDK library loads (`load:`) and whether a decoder can be created on this PC's GPU (`probe:`), and exits with 0, 2 (loaded, no usable GPU) or 1 (did not load).
 
+### Native decoders
+
+On Linux `nightjar --check-decoders <file>` (no window, about a minute) decodes the bundled 1080p60 clips with the native VA-API decoder and with FFmpeg's in turn, at the pace of a stream. It writes the driver and, for each codec, whether the native decoder got it right and the p50, p95 and p99 decode time of both, and exits with 0, 1 (a codec came out wrong or failed) or 2 (no VA-API device).
+
 ### Tests
 
 The crate is a member of the `protocol/` workspace but not a default member, so `cargo test` there and `build-android.sh` cover only the engine. Test the desktop client with `cargo test -p nightjar-desktop` and `cargo clippy -p nightjar-desktop --all-targets`.

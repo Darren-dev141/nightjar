@@ -34,6 +34,8 @@ mod macos_vt_direct;
 #[cfg(target_os = "linux")]
 mod native_check;
 mod native_common;
+#[cfg(target_os = "linux")]
+mod native_report;
 mod shared;
 mod v4l2_direct;
 #[cfg(target_os = "linux")]
@@ -50,6 +52,8 @@ pub use audio::{
 pub use audio_list::{GuardedList, Lockable};
 pub use ffmpeg::MAC_CPU_INSTEAD;
 pub(super) use ffmpeg::{Attempt, backends_after, map_to_vulkan};
+#[cfg(target_os = "linux")]
+pub use native_report::check_decoders;
 pub use shared::{Counters, DecodeWindow, Decoded, Events, GpuDevice, Notice, Shared};
 #[cfg(all(target_os = "linux", test))]
 pub(super) use vk_direct::shared_device as vk_shared_device;

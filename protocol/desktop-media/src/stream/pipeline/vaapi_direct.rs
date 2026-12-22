@@ -63,29 +63,58 @@ pub(super) fn device_decodes(node: Option<u32>, codec: Codec) -> bool {
 /// Whether that driver also decodes the pictures of a short clip right.
 pub(super) fn device_decodes_right(node: Option<u32>, codec: Codec) -> bool {
     native_check::passed(LABEL, node, codec, |samples| {
+        let mut decoder = Standalone::new(node, codec);
+        let mut last = None;
+        for data in samples {
+            last = decoder.decode(data)?.or(last);
+        }
+        let lease = last.ok_or("it showed no picture")?;
+        read_nv12(&lease, native_check::SIZE.0, native_check::SIZE.1)
+    })
+}
+
+/// The decoder without a stream, for the checks.
+pub(super) struct Standalone {
+    node: Option<u32>,
+    codec: Codec,
+    parsers: AllCodecParsers,
+    session: Option<VaapiSession>,
+}
+
+impl Standalone {
+    pub(super) fn new(node: Option<u32>, codec: Codec) -> Self {
+        Self {
+            node,
+            codec,
+            parsers: AllCodecParsers::new(),
+            session: None,
+        }
+    }
+
+    /// Decodes an access unit and returns the picture it shows once the GPU has finished it.
+    pub(super) fn decode(&mut self, data: &[u8]) -> Result<Option<VaapiOutputLease>, String> {
         fn text(error: impl std::fmt::Display) -> String {
             error.to_string()
         }
-        let mut parsers = AllCodecParsers::new();
-        let mut session = None;
-        let mut last = None;
-        for data in samples {
-            for parsed in &parsers.parse_access_unit(codec, data).map_err(text)? {
-                if session.is_none() {
-                    let params = session_params(parsed).map_err(text)?;
-                    session = Some(VaapiSession::open_node(node, params, 2).map_err(text)?);
-                }
-                let session = session.as_mut().expect("opened above");
-                let lease = decode(session, data, parsed).map_err(text)?;
-                if is_shown(parsed) {
-                    last = Some(lease);
-                }
+        let mut shown = None;
+        for parsed in &self
+            .parsers
+            .parse_access_unit(self.codec, data)
+            .map_err(text)?
+        {
+            if self.session.is_none() {
+                let params = session_params(parsed).map_err(text)?;
+                self.session = Some(VaapiSession::open_node(self.node, params, 2).map_err(text)?);
+            }
+            let session = self.session.as_mut().expect("opened above");
+            let lease = decode(session, data, parsed).map_err(text)?;
+            lease.finish().map_err(ExportError::into_message)?;
+            if is_shown(parsed) {
+                shown = Some(lease);
             }
         }
-        let lease = last.ok_or("it showed no picture")?;
-        lease.finish().map_err(ExportError::into_message)?;
-        read_nv12(&lease, native_check::SIZE.0, native_check::SIZE.1)
-    })
+        Ok(shown)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

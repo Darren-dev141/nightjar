@@ -17,7 +17,7 @@ const PICTURES: usize = 6;
 pub(super) const SIZE: (usize, usize) = (1920, 1080);
 
 /// The clip of `codec`, and what its picture number `PICTURES` hashes to as tight NV12.
-fn clip_of(codec: Codec) -> (&'static [u8], u64) {
+pub(super) fn clip_of(codec: Codec) -> (&'static [u8], u64) {
     match codec {
         Codec::H264 => (H264_CLIP, 0x8ef9_a370_b126_2221),
         Codec::Hevc => (HEVC_CLIP, 0xd552_2ab7_8189_6ada),
