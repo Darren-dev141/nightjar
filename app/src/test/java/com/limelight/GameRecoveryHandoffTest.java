@@ -215,6 +215,66 @@ public class GameRecoveryHandoffTest {
         }
     }
 
+    // What the route check found while the last frame was held is what the reconnect screen says when the hold ends.
+    @Test public void aHoldThatRunsOutHandsTheRouteChecksWordToTheReconnectScreen() throws Exception {
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10));
+        Game game = establishedGame();
+        AtomicInteger checks = new AtomicInteger();
+        java.util.concurrent.atomic.AtomicBoolean answer = new java.util.concurrent.atomic.AtomicBoolean();
+        Game.RouteProbe probe = (host, port) -> {
+            checks.incrementAndGet();
+            return answer.get() ? null : NightjarJni.ROUTE_SILENT;
+        };
+        ReflectionHelpers.setField(game.streamRecovery, "routeProbe", probe);
+        ReflectionHelpers.setField(game, "notificationOverlayView", new android.widget.TextView(game));
+        game.setIntent(new Intent().putExtra(Game.EXTRA_HOST, "pc.test"));
+        try {
+            assertTrue(game.streamRecovery.tryAutomaticRecovery());
+            assertTrue(RecoveryHold.active());
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(HANG_GUARD_MS);
+            while (checks.get() < 2) {
+                if (System.nanoTime() > deadline) fail("the recovery never checked the route");
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                Thread.sleep(5);
+            }
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertNull("still holding", game.spinner);
+            ReflectionHelpers.callInstanceMethod(game.streamRecovery, "holdExpired");
+            assertFalse(RecoveryHold.active());
+            assertEquals(game.getString(R.string.party_audio_waiting),
+                    game.spinner.dialog().<android.widget.TextView>findViewById(R.id.conn_word).getText().toString());
+        } finally {
+            answer.set(true);
+            cleanupRecovery(game);
+        }
+    }
+
+    // A drop after video holds the last frame under a banner instead of the reconnect screen
+    // (RecoveryHold); the retry is queued all the same.
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aDropAfterVideoHoldsTheLastFrameUnderABannerInsteadOfTheReconnectScreen() throws Exception {
+        Game game = establishedGame();
+        android.widget.TextView overlay = new android.widget.TextView(game);
+        ReflectionHelpers.setField(game, "notificationOverlayView", overlay);
+        try {
+            assertTrue(game.streamRecovery.tryAutomaticRecovery());
+            assertNotNull(game.pendingRecovery);
+            assertNull("no reconnect screen while the hold runs", game.spinner);
+            assertTrue(RecoveryHold.active());
+            assertEquals(game.getString(R.string.stream_recovery_hold), overlay.getText().toString());
+            assertEquals(android.view.View.VISIBLE, overlay.getVisibility());
+            // The hold lasts the Network dropout timeout, 10 s when it is Off.
+            assertTrue(RecoveryHold.remainingMs() > 9000 && RecoveryHold.remainingMs() <= 10000);
+            // A recovery that gives up ends it.
+            game.streamRecovery.showReconnectDialog(R.string.conn_terminated_title, "gave up");
+            assertFalse(RecoveryHold.active());
+            assertEquals(android.view.View.GONE, overlay.getVisibility());
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
     /** The connecting screen's word once the second route check from now began: the first one's word is posted. */
     private static String wordAfterTwoChecks(Game game, AtomicInteger checks) throws InterruptedException {
         int from = checks.get();
@@ -232,6 +292,9 @@ public class GameRecoveryHandoffTest {
     @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void cancellationStopsAQueuedRetryBeforeTheNextActivityCanStart() throws Exception {
         Game game = establishedGame();
+        // No video yet: the reconnect screen, with Cancel, shows at once (a drop after video holds
+        // the last frame first, aDropAfterVideoHoldsTheLastFrameUnderABannerInsteadOfTheReconnectScreen).
+        ReflectionHelpers.setField(ReflectionHelpers.getField(game, "decoderRenderer"), "lastVideoFrameTimeMs", 0L);
         try {
             assertTrue(game.streamRecovery.tryAutomaticRecovery());
             assertNotNull(game.pendingRecovery);
