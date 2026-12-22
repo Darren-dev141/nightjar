@@ -2819,8 +2819,6 @@
 ["Pause agent input after you move the mouse or press a key (500 to 60000 ms). Higher values give you more time before control can resume.", "Приостанавливает ввод агента после движения мыши или нажатия клавиши (500–60000 мс). Большие значения дают больше времени до возобновления."]
 ["Max agent actions per second", "Макс. действий агента в секунду"]
 ["Cap how many mouse or keyboard actions an MCP agent can send each second (1 to 60). Lower values make runaway scripts easier to interrupt.", "Ограничивает число действий мыши и клавиатуры агента MCP в секунду (1–60). Меньшие значения упрощают остановку сбоев."]
-["Use spectator virtual display", "Использовать изолированный виртуальный экран"]
-["Prefer an isolated virtual display when an MCP agent takes control of a session. Leave on to keep your main desktop separate from agent input.", "Предпочитает изолированный виртуальный экран при передаче управления агенту MCP. Оставляйте включённым, чтобы отделить основной рабочий стол."]
 ["Waiting to pair", "Ожидание сопряжения"]
 ["Work active", "Работа активна"]
 ["SW decode", "ПО-декодирование"]

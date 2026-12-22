@@ -253,7 +253,6 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["mcp_require_session_approval"],
         &["mcp_human_takeover_cooldown_ms"],
         &["mcp_max_actions_per_sec"],
-        &["mcp_spectator_virtual_display"],
     ],
     &[
         &["error_correction"],

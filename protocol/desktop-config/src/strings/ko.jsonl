@@ -2819,8 +2819,6 @@
 ["Pause agent input after you move the mouse or press a key (500 to 60000 ms). Higher values give you more time before control can resume.", "마우스를 움직이거나 키를 누른 뒤 에이전트 입력을 일시 중지합니다(500~60000 ms). 값이 클수록 재개 전 여유가 늘어납니다."]
 ["Max agent actions per second", "초당 최대 에이전트 작업 수"]
 ["Cap how many mouse or keyboard actions an MCP agent can send each second (1 to 60). Lower values make runaway scripts easier to interrupt.", "MCP 에이전트가 초당 보낼 수 있는 마우스 또는 키보드 작업을 제한합니다(1~60). 값이 낮을수록 중단하기 쉽습니다."]
-["Use spectator virtual display", "분리된 가상 디스플레이 사용"]
-["Prefer an isolated virtual display when an MCP agent takes control of a session. Leave on to keep your main desktop separate from agent input.", "MCP 에이전트가 제어할 때 분리된 가상 디스플레이를 우선 사용합니다. 기본 데스크톱과 분리하려면 켜 두세요."]
 ["Waiting to pair", "페어링 대기 중"]
 ["Work active", "작업 활성"]
 ["SW decode", "SW 디코딩"]

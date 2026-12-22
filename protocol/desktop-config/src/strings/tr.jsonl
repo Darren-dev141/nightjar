@@ -2819,8 +2819,6 @@
 ["Pause agent input after you move the mouse or press a key (500 to 60000 ms). Higher values give you more time before control can resume.", "Fareyi hareket ettirdikten veya bir tuşa bastıktan sonra aracı girişini duraklatır (500–60000 ms). Yüksek değerler devam etmeden önce daha fazla süre tanır."]
 ["Max agent actions per second", "Saniyede maks. aracı eylemi"]
 ["Cap how many mouse or keyboard actions an MCP agent can send each second (1 to 60). Lower values make runaway scripts easier to interrupt.", "MCP aracısının saniyede gönderebileceği fare veya klavye eylemlerini sınırlar (1–60). Düşük değerler hatalı betikleri durdurmayı kolaylaştırır."]
-["Use spectator virtual display", "İzole sanal ekran kullan"]
-["Prefer an isolated virtual display when an MCP agent takes control of a session. Leave on to keep your main desktop separate from agent input.", "MCP aracısı kontrolü aldığında izole bir sanal ekranı tercih eder. Ana masaüstünüzü ayırmak için açık bırakın."]
 ["Waiting to pair", "Eşleştirme bekleniyor"]
 ["Work active", "Çalışma etkin"]
 ["SW decode", "SW kod çözme"]

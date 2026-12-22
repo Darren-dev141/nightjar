@@ -2819,8 +2819,6 @@
 ["Pause agent input after you move the mouse or press a key (500 to 60000 ms). Higher values give you more time before control can resume.", "Tạm dừng thao tác của tác nhân sau khi bạn di chuột hoặc nhấn phím (500 đến 60000 ms). Giá trị cao hơn cho bạn thêm thời gian trước khi tiếp tục."]
 ["Max agent actions per second", "Số thao tác tối đa mỗi giây của tác nhân"]
 ["Cap how many mouse or keyboard actions an MCP agent can send each second (1 to 60). Lower values make runaway scripts easier to interrupt.", "Giới hạn số thao tác chuột hoặc bàn phím mà tác nhân MCP có thể gửi mỗi giây (1 đến 60). Giá trị thấp hơn giúp dễ ngắt hơn."]
-["Use spectator virtual display", "Dùng màn hình ảo tách biệt"]
-["Prefer an isolated virtual display when an MCP agent takes control of a session. Leave on to keep your main desktop separate from agent input.", "Ưu tiên màn hình ảo tách biệt khi tác nhân MCP kiểm soát phiên. Giữ bật để tách riêng màn hình chính của bạn."]
 ["Waiting to pair", "Đang chờ ghép nối"]
 ["Work active", "Đang làm việc"]
 ["SW decode", "Giải mã SW"]

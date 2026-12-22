@@ -210,25 +210,6 @@ pub(super) fn draw_advanced_sections(
                 .inner
             },
         );
-        rows.unused(mcp_on, || {
-            trf("Not used without {}", &[&tr("Enable MCP computer use")])
-        });
-        setting_row(
-            ui,
-            s,
-            rows,
-            &["mcp_spectator_virtual_display"],
-            en("Use spectator virtual display"),
-            en(
-                "Prefer an isolated virtual display when an MCP agent takes control of a session. Leave on to keep your main desktop separate from agent input.",
-            ),
-            |ui, s| {
-                ui.add_enabled_ui(mcp_on, |ui| {
-                    toggle(ui, &mut s.mcp_spectator_virtual_display)
-                })
-                .inner
-            },
-        );
     }
     // The player's own keys for SteamGridDB and IGDB, for the whole app: kept apart from the
     // settings (`crate::game_info`), taken in when a field is left.

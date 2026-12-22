@@ -452,7 +452,8 @@ pub struct Settings {
     /// Desktop-only: sliding 1-second cap on MCP agent input actions (1..=60).
     #[serde(deserialize_with = "migrate::mcp_max_actions_per_sec")]
     pub mcp_max_actions_per_sec: u32,
-    /// Desktop-only: prefer an isolated spectator virtual display during MCP agent control.
+    /// Read by nothing here and without a row: an agent works in the stream's own window, and only
+    /// the host can give it a display of its own. Kept so that settings files keep their value.
     pub mcp_spectator_virtual_display: bool,
 }
 

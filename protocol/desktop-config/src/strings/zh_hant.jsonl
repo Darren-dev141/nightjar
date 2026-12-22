@@ -2819,8 +2819,6 @@
 ["Pause agent input after you move the mouse or press a key (500 to 60000 ms). Higher values give you more time before control can resume.", "移動滑鼠或按鍵後暫停代理程式輸入（500 至 60000 毫秒）。數值越大，恢復控制前的緩衝時間越長。"]
 ["Max agent actions per second", "每秒最大代理程式操作數"]
 ["Cap how many mouse or keyboard actions an MCP agent can send each second (1 to 60). Lower values make runaway scripts easier to interrupt.", "限制 MCP 代理程式每秒可傳送的滑鼠或鍵盤操作次數（1 至 60）。數值越低越容易中斷異常指令碼。"]
-["Use spectator virtual display", "使用獨立虛擬顯示器"]
-["Prefer an isolated virtual display when an MCP agent takes control of a session. Leave on to keep your main desktop separate from agent input.", "MCP 代理程式接管工作階段時優先使用獨立虛擬顯示器。保持開啟以將主桌面與代理程式輸入隔離開。"]
 ["Waiting to pair", "等待配對"]
 ["Work active", "工作中"]
 ["SW decode", "軟體解碼"]

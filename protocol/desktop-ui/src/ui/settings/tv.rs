@@ -108,7 +108,6 @@ const HIDDEN: &[&str] = &[
     "mcp_require_session_approval",
     "mcp_human_takeover_cooldown_ms",
     "mcp_max_actions_per_sec",
-    "mcp_spectator_virtual_display",
     "steamgriddb_key",
     "igdb_client_id",
     "igdb_client_secret",

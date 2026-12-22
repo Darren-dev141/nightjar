@@ -1942,7 +1942,8 @@ fn mcp_computer_use_subsection_warns_when_enabled_and_disables_subcontrols_when_
     assert!(shows(&f, "Require session approval"), "{:?}", f.drawn);
     assert!(shows(&f, "Human takeover cooldown"), "{:?}", f.drawn);
     assert!(shows(&f, "Max agent actions per second"), "{:?}", f.drawn);
-    assert!(shows(&f, "Use spectator virtual display"), "{:?}", f.drawn);
+    // The agent sees and controls the stream's own window: there is no second display to offer.
+    assert!(!shows(&f, "Use spectator virtual display"), "{:?}", f.drawn);
     assert!(!shows(
         &f,
         "Local AI agents can view frames and send input while enabled. Press Ctrl+Alt+Esc to stop immediately."

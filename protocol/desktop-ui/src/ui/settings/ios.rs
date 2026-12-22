@@ -47,7 +47,6 @@ const HIDDEN: &[&str] = &[
     "mcp_require_session_approval",
     "mcp_human_takeover_cooldown_ms",
     "mcp_max_actions_per_sec",
-    "mcp_spectator_virtual_display",
     // Debug: PyroWave GPU SDK and desktop latency benchmark tools.
     "pyrowave_decoder",
     "latency_benchmark",

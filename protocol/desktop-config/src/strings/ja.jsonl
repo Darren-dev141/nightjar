@@ -2819,8 +2819,6 @@
 ["Pause agent input after you move the mouse or press a key (500 to 60000 ms). Higher values give you more time before control can resume.", "マウス移動やキー操作の後、エージェント入力を一時停止します（500〜60000 ms）。大きいほど再開までの猶予が増えます。"]
 ["Max agent actions per second", "エージェントの最大操作数（秒間）"]
 ["Cap how many mouse or keyboard actions an MCP agent can send each second (1 to 60). Lower values make runaway scripts easier to interrupt.", "MCP エージェントが 1 秒に送れるマウス・キーボード操作数を制限します（1〜60）。小さいほど暴走時に止めやすくなります。"]
-["Use spectator virtual display", "専用仮想ディスプレイを使う"]
-["Prefer an isolated virtual display when an MCP agent takes control of a session. Leave on to keep your main desktop separate from agent input.", "MCP エージェントの操作時に独立した仮想ディスプレイを優先します。メインデスクトップと分けるためオンのままにしてください。"]
 ["Waiting to pair", "ペアリング待機中"]
 ["Work active", "作業中"]
 ["SW decode", "SW デコード"]
