@@ -31,6 +31,7 @@ mod live_glass;
 mod logfile;
 mod logpipe;
 mod mcp_bridge;
+mod metered_notice;
 mod move_watch;
 mod network_test;
 #[cfg(any(target_os = "ios", target_os = "tvos", test))]

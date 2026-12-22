@@ -630,11 +630,18 @@ fn log_pyrowave_probe_error(ten_bit: bool, reason: &str) {
 
 /// Converts Unix UTC seconds to the local calendar day index since 1970-01-01.
 pub(crate) fn local_day(secs: u64) -> i64 {
+    i64::try_from(secs)
+        .unwrap_or(0)
+        .saturating_add(utc_offset(secs))
+        .div_euclid(86_400)
+}
+
+/// How far the local time is ahead of UTC at `secs` (Unix), in seconds; 0 where the system cannot say.
+pub(crate) fn utc_offset(secs: u64) -> i64 {
     #[cfg(windows)]
     {
-        use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+        use windows::Win32::Foundation::FILETIME;
         use windows::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
-        use windows::Win32::System::Time::FileTimeToSystemTime;
         let ticks = secs
             .saturating_mul(10_000_000)
             .saturating_add(116_444_736_000_000_000);
@@ -642,36 +649,25 @@ pub(crate) fn local_day(secs: u64) -> i64 {
             dwLowDateTime: ticks as u32,
             dwHighDateTime: (ticks >> 32) as u32,
         };
-        let (mut local_ft, mut st) = (FILETIME::default(), SYSTEMTIME::default());
+        let mut local = FILETIME::default();
         // SAFETY: valid pointers to local structs filled by Win32 time conversion.
-        if unsafe {
-            FileTimeToLocalFileTime(&ft, &mut local_ft).is_ok()
-                && FileTimeToSystemTime(&local_ft, &mut st).is_ok()
-        } {
-            return platform_hooks::days_from_civil(
-                i64::from(st.wYear),
-                u32::from(st.wMonth),
-                u32::from(st.wDay),
-            );
+        if unsafe { FileTimeToLocalFileTime(&ft, &mut local) }.is_ok() {
+            let local = (u64::from(local.dwHighDateTime) << 32) | u64::from(local.dwLowDateTime);
+            return (local as i64).wrapping_sub(ticks as i64) / 10_000_000;
         }
     }
-    // Unix (Linux and macOS): convert UTC seconds to local calendar day via `localtime_r`.
+    // Unix (Linux and Apple systems): `localtime_r` says the offset with the local time.
     #[cfg(unix)]
     {
         if let Ok(t) = libc::time_t::try_from(secs) {
             // SAFETY: zeroed `libc::tm` written by thread-safe POSIX `localtime_r`.
             let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-            let out = unsafe { libc::localtime_r(&t, &mut tm) };
-            if !out.is_null() {
-                return platform_hooks::days_from_civil(
-                    i64::from(tm.tm_year) + 1900,
-                    (tm.tm_mon + 1).max(1) as u32,
-                    tm.tm_mday.max(1) as u32,
-                );
+            if !unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+                return i64::from(tm.tm_gmtoff);
             }
         }
     }
-    (secs / 86_400) as i64
+    0
 }
 
 /// tvOS can empty Library/Caches. The pairing key and the hosts' Internet Play rendezvous

@@ -429,6 +429,16 @@ impl App {
         {
             streaming.show_toast(toast);
         }
+        // It is about the player's money: said also where the start's notices are hidden.
+        if let Some(metered) = crate::metered_notice::take(
+            self.store.dir(),
+            &self.launcher.network,
+            settings
+                .mobile_bitrate_kbps
+                .max(self.launcher.profiles.mobile_limit_kbps),
+        ) {
+            streaming.add_toast(metered);
+        }
         // Controllers this PC has no player slot for: said below the start's own notice.
         if !settings.hide_connection_warnings
             && let Some(refused) = self.pads.refused_notice()

@@ -3093,3 +3093,5 @@
 ["Video is back on this device.", "影像已回到這部裝置。"]
 ["Video is on your external display. Use this screen as a touchpad. Keyboard, game buttons and the Control Center remain available here.", "影像會顯示在你的外接顯示器上。請將這個螢幕當作觸控板使用。鍵盤、遊戲按鈕和控制中心仍可在這裡使用。"]
 ["Video output", "視訊輸出"]
+["This network may charge for data, and streaming uses a lot of it.", "這個網路可能會依數據用量計費，而串流會使用大量數據。"]
+["“{}” in Settings limits how much.", "設定中的「{}」可限制用量。"]

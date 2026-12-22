@@ -3093,3 +3093,5 @@
 ["Video is back on this device.", "映像はこのデバイスに戻りました。"]
 ["Video is on your external display. Use this screen as a touchpad. Keyboard, game buttons and the Control Center remain available here.", "映像は外部ディスプレイに表示されています。この画面はタッチパッドとして使用できます。キーボード、ゲームボタン、コントロールセンターは引き続きここで使用できます。"]
 ["Video output", "映像出力"]
+["This network may charge for data, and streaming uses a lot of it.", "このネットワークではデータ通信料がかかる場合があります。ストリーミングは大量のデータを使用します。"]
+["“{}” in Settings limits how much.", "設定の「{}」で使用量を抑えられます。"]
