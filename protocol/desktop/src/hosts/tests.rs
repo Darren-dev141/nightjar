@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod away_path;
 mod classic_and_links;
 mod covers;
 mod found;
