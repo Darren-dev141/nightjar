@@ -1261,6 +1261,7 @@ impl Launcher {
         let focus_first = focus_first || self.settings_view.focus_rows;
         let mut rows = Rows {
             layer: layered.then_some((inherited, overrides)),
+            screen: self.screen,
             layer_id: Id::unique((
                 "settings-layer",
                 self.screen,

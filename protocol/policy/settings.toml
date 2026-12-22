@@ -4381,8 +4381,8 @@ android_key = "checkbox_mute_audio"
 key = "mute_on_focus_loss"
 rust_type = "bool"
 default_expr = "false"
-scope = "global"
-override_allowed = false
+scope = "layer"
+override_allowed = true
 android_key = "checkbox_mute_on_focus_loss"
 
 [[desktop_setting]]
@@ -4918,16 +4918,16 @@ override_allowed = false
 key = "internet_play"
 rust_type = "bool"
 default_expr = "true"
-scope = "global"
-override_allowed = false
+scope = "layer"
+override_allowed = true
 android_key = "checkbox_internet_play"
 
 [[desktop_setting]]
 key = "wake_on_lan"
 rust_type = "bool"
 default_expr = "true"
-scope = "global"
-override_allowed = false
+scope = "layer"
+override_allowed = true
 android_key = "checkbox_wake_on_lan"
 
 [[desktop_setting]]

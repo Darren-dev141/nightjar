@@ -78,7 +78,11 @@ impl Launcher {
         };
         // The rows set here, and the settings set here that have no row (e.g. from a newer build
         // or the stream menu): Clear all clears those too.
-        let rows = SECTION_KEYS.iter().flat_map(|keys| keys.iter());
+        let screen = self.screen;
+        let rows = SECTION_KEYS
+            .iter()
+            .flat_map(|keys| keys.iter())
+            .filter(move |keys| super::rows::page_offers(screen, keys[0]));
         let in_rows = rows
             .clone()
             .filter(|keys| self.edit_overrides.has(keys))
