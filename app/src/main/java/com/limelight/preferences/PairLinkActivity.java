@@ -12,18 +12,31 @@ import androidx.appcompat.app.AlertDialog;
 
 import com.limelight.PcView;
 import com.limelight.R;
+import com.limelight.computers.ComputerDatabaseManager;
+import com.limelight.computers.HostCapabilityCache;
 import com.limelight.computers.Invites;
+import com.limelight.console.GameDetailActivity;
+import com.limelight.console.HomeSettings;
+import com.limelight.nativeapi.CachedAppListSource;
+import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.InviteLink;
+import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.PairingLink;
+import com.limelight.nvstream.http.PlayLink;
 import com.limelight.pin.PinGate;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.ui.NightjarActivity;
 import com.limelight.utils.UiHelper;
 
+import java.util.List;
+
 /**
  * Takes a rubylight://pair link, or a rubylight://invite link to play on a friend's PC over the internet, from a
  * browser, a QR reader or any other app. Any web page can open one, so nothing is added or paired until the user says
  * so; the scanner and the address field in {@link AddComputerManually} go straight to pairing.
+ *
+ * <p>A rubylight://play link names a game on a paired PC. It starts and wakes nothing: it opens the game's page, where
+ * the player presses Play.
  *
  * <p>This screen is a window with only the question in it, in a task of its own that leaves no trace in Recents.
  * While the gate is held ({@link LinkGate}) it ends before it is ever shown: a stream under it does not stop, because
@@ -79,6 +92,10 @@ public class PairLinkActivity extends NightjarActivity {
         } else {
             String text = LinkGate.take();
             asked = text;
+            if (PlayLink.looksLikeLink(text)) {
+                openPlay(text);
+                return;
+            }
             if (InviteLink.looksLikeLink(text)) {
                 InviteLink invite = InviteLink.parse(text);
                 if (invite == null) {
@@ -95,6 +112,74 @@ public class PairLinkActivity extends NightjarActivity {
                 confirm(link);
             }
         }
+    }
+
+    private void openPlay(String text) {
+        PlayLink link = PlayLink.parse(text);
+        if (link == null) {
+            // Home, or the list of PCs where that is the first screen.
+            say(PlayLink.fromNewer(text) ? R.string.play_link_newer : R.string.play_link_invalid,
+                    android.R.string.ok, new Intent(this, PcView.class));
+            return;
+        }
+        ComputerDetails pc;
+        ComputerDatabaseManager saved = new ComputerDatabaseManager(this);
+        try {
+            pc = saved.getComputerByUUID(link.pc);
+        } finally {
+            saved.close();
+        }
+        NvApp game = null;
+        if (pc != null) {
+            pc.caps = HostCapabilityCache.load(this, pc.uuid);
+            game = find(new CachedAppListSource(getCacheDir()).apps(pc), link);
+        }
+        PlayLink.Pc known = pc == null ? PlayLink.Pc.UNKNOWN
+                : pc.serverCert == null ? PlayLink.Pc.NOT_PAIRED : PlayLink.Pc.PAIRED;
+        switch (PlayLink.action(known, game != null)) {
+            case GAME:
+                // In place of a page that is there already: a web page opening links in a loop piles up nothing.
+                go(GameDetailActivity.fromLink(this, pc, game).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                break;
+            case NOT_PAIRED:
+                say(R.string.play_link_not_paired, R.string.console_empty_open_hosts, HomeSettings.pcList(this));
+                break;
+            case ADD_PC:
+                say(R.string.play_link_no_pc, R.string.title_add_pc, new Intent(this, AddComputerManually.class));
+                break;
+            default:
+                say(R.string.play_link_no_game, android.R.string.ok, new Intent(this, PcView.class));
+                break;
+        }
+    }
+
+    private static NvApp find(List<NvApp> games, PlayLink link) {
+        if (games == null) return null;
+        for (NvApp game : games) {
+            if (link.app.equalsIgnoreCase(game.getAppUuid())
+                    || link.appNumber != 0 && link.appNumber == game.getAppId()) {
+                return game;
+            }
+        }
+        return null;
+    }
+
+    /** On top of the app as it is: what the player had open there is one press of Back away. */
+    private void go(Intent next) {
+        question = null;
+        startActivity(next.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        finish();
+    }
+
+    /** Says why a link to a game leads nowhere; the button goes to the nearest page there is. */
+    private void say(int message, int button, Intent next) {
+        question = new NavigationDialogBuilder(this)
+                .setTitle(R.string.play_link_failed)
+                .setMessage(message)
+                .setPositiveButton(button, (ignored, which) -> go(next))
+                .setOnCancelListener(ignored -> askNext())
+                .create();
+        question.show();
     }
 
     private void refuse(int message) {

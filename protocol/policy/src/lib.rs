@@ -48,6 +48,7 @@ pub mod panel_follow;
 pub mod party_audio;
 pub mod permissions;
 pub mod pin;
+pub mod play_link;
 pub mod power;
 pub mod presets;
 pub mod pyrowave;

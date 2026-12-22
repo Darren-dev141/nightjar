@@ -76,4 +76,13 @@
     <string name="console_pc_off_body">Убедитесь, что ПК не в спящем режиме, подключён к сети и на нём запущена программа для трансляции.</string>
     <string name="console_pc_off_title">ПК недоступен</string>
     <string name="console_host_cached_games">Сохранённых игр: %1$d</string>
+    <string name="game_update_waiting">Ожидает обновления</string>
+    <string name="game_update_waiting_size">Ожидает обновления, %1$s</string>
+    <string name="game_update_running_percent">Обновление, %1$d%%</string>
+    <string name="game_update_running">Обновление…</string>
+    <string name="game_update_paused">Обновление приостановлено</string>
+    <string name="game_update_paused_percent">Обновление приостановлено, %1$d%%</string>
+    <string name="game_update_now">Обновить сейчас</string>
+    <string name="game_update_asked">Запрос отправлен в %1$s: обновить %2$s</string>
+    <string name="game_update_failed">Не удалось обновить: %1$s</string>
 </resources>

@@ -42,6 +42,7 @@ impl Launcher {
         source: &Source<'_>,
         game: &rubylight_native_api::library::Game,
         state: &PlayState,
+        update: Option<console::UpdateLine>,
         sources: &[Source<'_>],
     ) -> Vec<ArtRow> {
         use nightjar_policy::launch::{self, InputOnlyBlocker};
@@ -107,6 +108,26 @@ impl Launcher {
             enabled: classic.is_some(),
             act: classic.map_or(RowAct::Nothing, |app| RowAct::Settings(app.clone())),
         }];
+        // First, beside Play: the line over it says what waits.
+        if update.is_some_and(console::UpdateLine::can_start)
+            && host.info.as_ref().is_some_and(|info| {
+                info.capabilities
+                    .has(nightjar_policy::http::Feature::GameUpdates)
+            })
+        {
+            rows.insert(
+                0,
+                ArtRow {
+                    key: "update".into(),
+                    label: tr("Update now").to_owned(),
+                    sub: None,
+                    said: update.map(super::super::cards::update_words),
+                    wrap: false,
+                    enabled: true,
+                    act: RowAct::Update { app: game.app_id },
+                },
+            );
+        }
         if !self.profiles.entries.is_empty() {
             // A profile kept for this screen decides as a network choice does.
             let decided = self.profiles.for_screen().is_some()
@@ -186,6 +207,56 @@ impl Launcher {
                     games: hide_keys_of(host, target, sources),
                     on,
                 },
+            });
+        }
+        if self.play_links
+            && host.paired()
+            && let Some(chosen) = open_game_of(
+                host,
+                GameTarget::Library {
+                    app: game.app_id,
+                    favourite: false,
+                },
+                &self.favourites,
+            )
+        {
+            let note = if cfg!(target_os = "ios") {
+                tr(
+                    "Opens this game’s page in Nightjar. For an icon on the Home Screen, paste it into Open URLs in the Shortcuts app and choose Add to Home Screen.",
+                )
+            } else {
+                tr(
+                    "Opens this game’s page in Nightjar, from a note or another app. One press on Play then starts it.",
+                )
+            };
+            rows.push(ArtRow {
+                key: "copy-link".into(),
+                label: tr("Copy link").to_owned(),
+                sub: Some((note.to_owned(), *ON_SURFACE_VARIANT)),
+                said: None,
+                wrap: true,
+                enabled: true,
+                act: RowAct::CopyLink(chosen),
+            });
+        }
+        if self.game_shortcuts
+            && host.paired()
+            && !host.record.unique_id.is_empty()
+            && let Some(app) = classic
+        {
+            let note = if cfg!(windows) {
+                tr("On your desktop. It wakes the PC first if needed.")
+            } else {
+                tr("In your app menu. It wakes the PC first if needed.")
+            };
+            rows.push(ArtRow {
+                key: "shortcut".into(),
+                label: tr("Create shortcut").to_owned(),
+                sub: Some((note.to_owned(), *ON_SURFACE_VARIANT)),
+                said: None,
+                wrap: true,
+                enabled: true,
+                act: RowAct::Shortcut(app.clone()),
             });
         }
         if let Some(app) = classic
@@ -513,6 +584,11 @@ impl Launcher {
                         host: host.id,
                         app: app.clone(),
                     }),
+                    RowAct::CopyLink(game) => commands.push(Command::CopyPlayLink(game.clone())),
+                    RowAct::Shortcut(app) => commands.push(Command::CreateShortcut {
+                        host: host.id,
+                        app: app.clone(),
+                    }),
                     RowAct::QuitOnLeave { uuid, id, on } => {
                         commands.push(Command::SetQuitOnLeave {
                             host: host.id,
@@ -539,6 +615,10 @@ impl Launcher {
                             self.open(Screen::Profiles);
                         }
                     }
+                    RowAct::Update { app } => commands.push(Command::UpdateGame {
+                        host: host.id,
+                        app: *app,
+                    }),
                     RowAct::ControllerEditor => self.open_settings_section(en("Controller")),
                     RowAct::Nothing => {}
                 }

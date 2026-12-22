@@ -76,4 +76,13 @@
     <string name="console_pc_off_body">Sprawdź, czy komputer jest wybudzony i połączony z siecią oraz czy działa na nim aplikacja do strumieniowania.</string>
     <string name="console_pc_off_title">Komputer niedostępny</string>
     <string name="console_host_cached_games">Zapisane gry: %1$d</string>
+    <string name="game_update_waiting">Aktualizacja czeka</string>
+    <string name="game_update_waiting_size">Aktualizacja czeka, %1$s</string>
+    <string name="game_update_running_percent">Aktualizowanie, %1$d%%</string>
+    <string name="game_update_running">Aktualizowanie…</string>
+    <string name="game_update_paused">Aktualizacja wstrzymana</string>
+    <string name="game_update_paused_percent">Aktualizacja wstrzymana, %1$d%%</string>
+    <string name="game_update_now">Aktualizuj teraz</string>
+    <string name="game_update_asked">Wysłano do %1$s prośbę o aktualizację: %2$s</string>
+    <string name="game_update_failed">Nie udało się zaktualizować: %1$s</string>
 </resources>

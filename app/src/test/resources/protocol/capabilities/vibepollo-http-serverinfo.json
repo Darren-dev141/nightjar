@@ -83,6 +83,7 @@
     "privacy_curtain": "unsupported",
     "monitor_switch": "unsupported",
     "dvr_download": "unsupported",
-    "workstation_agent": "unsupported"
+    "workstation_agent": "unsupported",
+    "game_updates": "unsupported"
   }
 }

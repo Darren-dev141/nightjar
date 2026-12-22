@@ -422,6 +422,15 @@ public final class ConsoleRepository {
         }
     }
 
+    /** Asks the game's store on the PC to update it ({@link NativeApiClient#updateGame}); blocks on the network. */
+    public boolean updateGame(ComputerDetails computer, String installId) throws NativeApiException {
+        HostEndpoint endpoint = endpoints.endpoint(computer);
+        if (endpoint == null) {
+            throw new NativeApiException(NativeApiException.Kind.UNAVAILABLE, computer.name + " has no address");
+        }
+        return new NativeApiClient(transport, endpoint).updateGame(installId);
+    }
+
     public ConsoleSnapshot.AddedGame addToLibrary(ComputerDetails computer, String gameId) throws NativeApiException {
         HostEndpoint endpoint = endpoints.endpoint(computer);
         if (endpoint == null) {

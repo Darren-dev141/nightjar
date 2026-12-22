@@ -138,6 +138,19 @@ public final class NativeApiClient {
         }
     }
 
+    /**
+     * Asks the game's store on the PC to update it, without a stream. Returns whether the store was asked: not for a
+     * game that is up to date or updating by now. Only for a host that advertises
+     * {@link NativeCapabilities#LIBRARY_UPDATES}.
+     */
+    public boolean updateGame(String installId) throws NativeApiException {
+        try {
+            return call("library_update", Json.obj().put("install_id", installId).toString()).getBoolean("asked");
+        } catch (Json.SyntaxException e) {
+            throw malformed("library_update", e);
+        }
+    }
+
     public NativeSession session() throws NativeApiException {
         return parseSession(call("session", ""));
     }

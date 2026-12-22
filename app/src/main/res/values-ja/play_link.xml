@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_link_copy">リンクをコピー</string>
+    <string name="play_link_copy_note">メモやほかのアプリから、Nightjar のこのゲームのページを開きます。あとは「プレイ」を押すだけで始まります。</string>
+    <string name="play_link_copied">リンクをコピーしました</string>
+    <string name="play_link_copy_failed">リンクをコピーできませんでした</string>
+    <string name="play_link_failed">リンクを開けませんでした</string>
+    <string name="play_link_newer">このリンクは新しいバージョンのNightjarで作られました。Nightjarをアップデートしてから、もう一度開いてください。</string>
+    <string name="play_link_invalid">このゲームへのリンクは壊れています。ゲームのページからもう一度コピーしてください。</string>
+    <string name="play_link_not_paired">このリンクのPCはペアリングされていません。ペアリングしてから、もう一度開いてください。</string>
+    <string name="play_link_no_pc">このリンクのPCはこのデバイスにありません。追加してから、もう一度開いてください。</string>
+    <string name="play_link_no_game">Nightjar はその PC のこのゲームを知りません。Nightjar で一度 PC を開いてから、もう一度リンクを開いてください。</string>
+</resources>

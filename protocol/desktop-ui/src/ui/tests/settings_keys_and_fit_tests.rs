@@ -60,6 +60,10 @@ fn at_150_percent_in_german_a_1280x720_window_clips_no_button() {
         assert_fits(&f, &format!("PCs, {}", state.name), false);
         // Every dialog a PC can open, at the busiest state.
         let id = f.hosts.list[0].id;
+        f.l.from_moonlight = Some(crate::ui::FromMoonlight {
+            found: true,
+            folder: None,
+        });
         let approving = |name: &str, busy: bool| Dialog::ApprovePairing {
             host: id,
             request: "a1".into(),
@@ -82,6 +86,7 @@ fn at_150_percent_in_german_a_1280x720_window_clips_no_button() {
                 error: None,
             },
             Dialog::PairingHelp,
+            Dialog::FromMoonlight,
             Dialog::Rename {
                 host: id,
                 text: String::new(),

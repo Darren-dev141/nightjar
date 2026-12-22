@@ -6,6 +6,7 @@
 
 use super::*;
 
+pub(crate) mod backup;
 mod command;
 mod control;
 mod control_center;
@@ -493,6 +494,14 @@ impl App {
         if self.launch_pending() || !self.launcher.can_open_link() {
             return;
         }
+        // A link to a game leaves the page, and with it what the player has under way there.
+        if self
+            .links
+            .waits_with(rubylight_protocol::play_uri::PlayUri::is_link)
+            && self.busy_for_play_link()
+        {
+            return;
+        }
         let Some(link) = self.links.take() else {
             return;
         };
@@ -504,7 +513,11 @@ impl App {
             }
             SDL_RaiseWindow(self.window);
         }
-        self.launcher.open_link(&link);
+        if rubylight_protocol::play_uri::PlayUri::is_link(&link) {
+            self.open_play_link(&link);
+        } else {
+            self.launcher.open_link(&link);
+        }
     }
 
     /// Add PC's camera closed with something: a pairing code pairs at once, as Add PC's pasted link

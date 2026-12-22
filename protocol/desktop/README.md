@@ -203,14 +203,14 @@ The `.deb` and `.rpm` install the program in `/opt/nightjar`, `nightjar` in `/us
 
 Every Linux package also comes for ARM handhelds and boards, with `aarch64` in place of `x86_64` in its name.
 
-Settings, paired PCs, controller layouts, app lists, cover art, logs, screenshots and exported statistics are stored in `%APPDATA%\Nightjar\config` on Windows, `~/.config/nightjar` on Linux or `~/Library/Application Support/Nightjar` on macOS, outside every install folder. There is no backup export yet: copy that folder by hand to back up Nightjar or move its settings and paired PCs to another computer. Updates never touch them, and uninstalling keeps them, except that the Windows uninstaller offers **Remove them too** (off unless ticked; `unins000.exe /VERYSILENT /REMOVESETTINGS` does the same silently). That option removes everything except the `screenshots` and `statistics` folders. On Linux, delete `~/.config/nightjar` by hand.
+Settings, paired PCs, controller layouts, app lists, cover art, logs, screenshots and exported statistics are stored in `%APPDATA%\Nightjar\config` on Windows, `~/.config/nightjar` on Linux or `~/Library/Application Support/Nightjar` on macOS, outside every install folder. **Settings → App → Save a backup** puts the settings and PCs into one file with a password, and **Restore a backup** brings them back, also on another computer. Updates never touch them, and uninstalling keeps them, except that the Windows uninstaller offers **Remove them too** (off unless ticked; `unins000.exe /VERYSILENT /REMOVESETTINGS` does the same silently). That option removes everything except the `screenshots` and `statistics` folders. On Linux, delete `~/.config/nightjar` by hand.
 
 `nightjar --version` prints the version and exits without opening a window; on Windows it prints into the Command Prompt or PowerShell window it was started from.
 
 ## Using Nightjar
 
 1. Start Nightjar on the same network as the PC. PCs found on the network appear automatically; otherwise choose **Add PC** and enter the address (`host`, `host:port` or an IPv6 address), or paste the pairing link from a Rubylight PC's QR code to add and pair it in one step.
-2. Select the PC, choose **Pair** and enter the PIN that Nightjar shows in the host's web UI.
+2. Select the PC, choose **Pair** and enter the PIN that Nightjar shows in the host's web UI. With Moonlight on this computer, [its PCs can come over already paired](../../docs/pairing.md#from-moonlight).
 3. Choose a game. **Ctrl+Alt+Shift+Tab**, or **Start+Back** on a controller, opens the [Control Center](../../docs/controls.md#the-control-center), a dock at the right edge whose modules the triggers or **Ctrl+Tab** step through; **Ctrl+Alt+Shift+Q**, or **Start+Select+LB+RB**, leaves the stream.
 
 <table>
@@ -480,7 +480,8 @@ All are off unless set, but for the A/B switches that say otherwise.
 | --- | --- |
 | `src/main.rs` | SDL setup, the main loop, switching between launcher and stream, the overlay |
 | `src/cli.rs` | `--host`, `--app` and `--quit-on-exit` for game frontends, and a pairing link as the only argument |
-| `src/link_channel.rs` | Hands a pairing link to the open window (named pipe, Unix socket in `XDG_RUNTIME_DIR`) |
+| `src/play_link.rs` | **Copy link** and what an opened link to a game does |
+| `src/link_channel.rs` | Hands a link to the open window (named pipe, Unix socket in `XDG_RUNTIME_DIR`) |
 | `src/gui.rs`, `src/a11y.rs` | egui input from SDL events and painting with `SDL_RenderGeometryRaw`; screen reader access |
 | `src/theme.rs` | Palette, Figtree type, the brand mark rasterized from its vector path |
 | `src/ui.rs` | The launcher: screens, navigation and focus, the header |

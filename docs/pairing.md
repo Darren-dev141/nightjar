@@ -10,6 +10,7 @@ Pair Nightjar once on each device. If you're at the PC, start with the [four-dig
 | [One-time PIN](#host-generated-one-time-pin) | Hosts with one-time PINs, such as Apollo, Vibepollo and Rubylight | The host shows a PIN and passphrase; you enter them in Nightjar |
 | [QR code or pairing link](#pair-with-a-qr-code) | Hosts with QR pairing (Rubylight 3.0) | You scan the host's code, or open or paste its link |
 | [From a paired device](#approve-from-a-paired-device) | Rubylight with `pairing.approve` | The new device shows a PIN; you enter it on a paired device with Approve new devices |
+| [From Moonlight](#from-moonlight) | Every host paired with Moonlight on the same Windows, macOS or Linux computer | Nothing: one click takes the pairing over |
 
 ## Find the PC
 
@@ -33,6 +34,17 @@ Discovery does not cross guest networks, VLANs or VPNs. Add the PC by its addres
 **Still waiting for confirmation?** Leave Nightjar open and use **Check again** on the PC. If Nightjar reports a rejected or expired PIN, cancel the pending attempt and start again on that device. Use only the new digits. If the PC refuses pairing during a stream, wait until that stream ends.
 
 Rubylight lists approved devices in **Devices**. Review the permissions there if a game or an action is missing. **Workstations → Device access** controls Work access separately. Saving that permission alone does not start a workstation or make an unsupported PC ready.
+
+## From Moonlight
+
+If Moonlight is on the same Windows, macOS or Linux computer, Nightjar can use its PCs without pairing again. The first start offers it, and later it is under **Add PC → From Moonlight**. Nightjar reads Moonlight's settings only after you choose **Use its PCs**, and never changes them.
+
+- **One device, one set of permissions.** Nightjar takes over Moonlight's pairing key, so each PC sees both apps as the same device. Unpairing one unpairs both.
+- **If a PC is already paired in Nightjar**, Nightjar keeps its own key. Moonlight's other PCs are added with their addresses and wake addresses, and you pair each of them once. The same happens when Moonlight's key is damaged or not an RSA key.
+- **In the Flatpak** Nightjar can't see Moonlight's folder. Choose the file `Moonlight.conf` yourself. Flathub's Moonlight keeps it in `~/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project`, other packages in `~/.config/Moonlight Game Streaming Project`. File dialogs hide folders that start with a dot until you show hidden files.
+- **A portable Moonlight** keeps its PCs in `Moonlight Game Streaming Project/Moonlight.ini` beside `portable.dat`. Use **Choose file…**.
+
+Nightjar keeps its earlier key as `identity.json.before-moonlight` in its [settings folder](../protocol/desktop/README.md). Phones, tablets and TVs don't let one app read another's data, so this works on computers only.
 
 ## Approve from a paired device
 
@@ -69,7 +81,7 @@ Scanned in Nightjar or pasted there, Nightjar adds the PC at the code's address 
 
 Android, and the Windows installer and the Linux packages (including the Flatpak), make Nightjar the handler of `rubylight:` links. The portable Windows zip and a Linux archive or AppImage that was not integrated into the desktop do not register it; paste the link there.
 
-Any web page can open a link, so a link opened from outside Nightjar never pairs on its own. Nightjar first asks, naming the PC and its address, with **Pair** and **Cancel**; focus starts on **Cancel**, and a controller reaches both. **Pair** stays off for a second after the question appears or changes, so a click meant for something else cannot land on it. Nothing is added or paired before **Pair**, and the certificate check above still applies. A name in a link is the link's claim, so check the address. A link that is not valid, including one of another version or a very long one, is refused like a pasted one.
+Any web page can open a link, so a link opened from outside Nightjar never pairs on its own. Nightjar first asks, naming the PC and its address, with **Pair** and **Cancel**; focus starts on **Cancel**, and a controller reaches both. **Pair** stays off for a second after the question appears or changes, so a click meant for something else cannot land on it. Nothing is added or paired before **Pair**, and the certificate check above still applies. A name in a link is the link's claim, so check the address. A link that is not valid, including one of another version or a very long one, is refused like a pasted one. A `rubylight://play` link is about a game, not about pairing: see [links to a game](FRONTENDS.md#links-to-a-game).
 
 A link cannot replace a saved pairing with a different certificate. A PC's own link can still find it at a new address. A separate service running alongside it on the same PC gets its own entry and pairing.
 
@@ -121,6 +133,8 @@ During a stream, **Permissions and frame limits** on the Control Center's PC pag
 ## Identity, updates and removal
 
 Updates of the same installation keep its pairing. Android backups and device transfers exclude the client certificate, private key and installation identity, so a restored installation pairs again.
+
+To move from one computer to another, **Settings → App → Save a backup** can take the pairings along. Only do that for a computer that replaces this one: the PCs can't tell the two apart. The file is encrypted (AES-256-GCM) with a key made from your password, and Nightjar keeps neither. A lost password can't be recovered; save a new backup. If somebody else may have the file and its password, remove this device in the host's web UI on every PC and pair it again. After a restore the replaced pairing stays beside the new one as `identity.json.before-restore`; delete it when all is well, since it holds a private key.
 
 **Remove PC** clears the PC's saved entry, per-PC settings, cached library and artwork, and hidden-app choices. Other PCs and this installation's identity are unaffected. To revoke the device's access, remove it in the host's web UI. Clearing app storage or uninstalling removes the installation's identity. Launcher entries exported to a folder are separate files and remain after a PC is removed.
 
