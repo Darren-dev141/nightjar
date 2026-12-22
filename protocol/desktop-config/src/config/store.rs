@@ -2,10 +2,17 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use nightjar_policy::http::NativeLibrary;
+use nightjar_policy::onscreen_pad::PadLayout;
 use serde::{Deserialize, Serialize};
 
+use super::files::{Files, Kind};
+use super::kinds::{
+    COLOR_LUTS, CONTROLLERS, FAVOURITES, HDR_CALIBRATIONS, HIDDEN_GAMES, HOSTS, HOTKEYS,
+    OSC_LANDSCAPE, OSC_PORTRAIT, PROFILES, RECENTS, SETTINGS, SHORTCUTS,
+};
 use super::{HostRecord, Identity, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
 pub use crate::{downloads_dir, register_internet_hook};
@@ -14,14 +21,17 @@ pub use nightjar_policy::console::{
     RECENT_LIMIT, Recent, parse_favourites, remember, set_hidden, toggle_favourite,
 };
 
+/// The config files as one window has them. Another window may write the same files, so a save of
+/// a shared one (`files.rs`) writes what changed since this store last read or saved it: what a read
+/// returns is what the window goes on with. To only look, open another store. Clones are the same
+/// window.
+#[derive(Clone)]
 pub struct Store {
     dir: PathBuf,
+    files: Arc<Files>,
     /// The second screen's process (`second_screen.rs`) reads the files and leaves them as the
     /// first screen's process writes them.
     read_only: bool,
-    /// Files a read failed on for a reason other than "there is none": they are left as they are
-    /// this run, so a default that stood in for their contents never replaces them.
-    unreadable: std::sync::Mutex<std::collections::BTreeSet<PathBuf>>,
 }
 
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
@@ -63,6 +73,16 @@ fn keep_readable_settings(values: &mut serde_json::Value) {
 
 /// profiles.json with each profile's unreadable settings left out.
 fn keep_readable_profiles(profiles: &mut serde_json::Value) {
+    each_profiles_settings(profiles, keep_readable_settings);
+}
+
+/// How long a `.njlut` file no list has named yet stays: another window may be importing it.
+const UNNAMED_LUT_KEPT: std::time::Duration = std::time::Duration::from_secs(3600);
+
+pub(super) fn each_profiles_settings(
+    profiles: &mut serde_json::Value,
+    change: fn(&mut serde_json::Value),
+) {
     let entries = profiles
         .get_mut("entries")
         .and_then(serde_json::Value::as_array_mut);
@@ -71,7 +91,7 @@ fn keep_readable_profiles(profiles: &mut serde_json::Value) {
         .flatten()
         .filter_map(|profile| profile.get_mut("settings"))
     {
-        keep_readable_settings(settings);
+        change(settings);
     }
 }
 
@@ -109,22 +129,23 @@ pub(super) const HOTKEYS_FILE: &str = "stream_hotkeys.json";
 /// stream_hotkeys.json's format: `{"version": 1, "bindings": {"quit": "CTRL+F9", "overlay": "off"}}`.
 const HOTKEYS_VERSION: u64 = 1;
 
-/// stream_hotkeys.json as read: the bindings this version reads, and the entries it doesn't (not a
-/// string), kept for the next save.
+/// stream_hotkeys.json as read: the bindings this version reads, and the IDs of the entries it
+/// doesn't (not a string), which the next save keeps.
 struct HotkeysFile {
     version: u64,
     bindings: nightjar_policy::shortcuts::HotkeyBindings,
-    kept: serde_json::Map<String, serde_json::Value>,
+    unread: Vec<String>,
 }
 
-/// None for a missing file; an error for one that can't be read or isn't the format's shape.
-fn read_hotkeys(path: &Path) -> Result<Option<HotkeysFile>, String> {
-    let text = match std::fs::read_to_string(path) {
+/// The file's contents as read: none for a missing file; an error for one that can't be read or
+/// isn't the format's shape.
+fn read_hotkeys(text: &std::io::Result<String>) -> Result<Option<HotkeysFile>, String> {
+    let text = match text {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.to_string()),
     };
-    let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let version = value
         .get("version")
         .and_then(serde_json::Value::as_u64)
@@ -136,7 +157,7 @@ fn read_hotkeys(path: &Path) -> Result<Option<HotkeysFile>, String> {
     let mut file = HotkeysFile {
         version,
         bindings: Default::default(),
-        kept: serde_json::Map::new(),
+        unread: Vec::new(),
     };
     for (id, entry) in entries {
         match entry.as_str() {
@@ -144,11 +165,15 @@ fn read_hotkeys(path: &Path) -> Result<Option<HotkeysFile>, String> {
                 file.bindings.insert(id.clone(), text.to_string());
             }
             None => {
-                file.kept.insert(id.clone(), entry.clone());
+                file.unread.push(id.clone());
             }
         }
     }
     Ok(Some(file))
+}
+
+fn hotkeys_to_save(bindings: &nightjar_policy::shortcuts::HotkeyBindings) -> serde_json::Value {
+    serde_json::json!({"version": HOTKEYS_VERSION, "bindings": bindings})
 }
 
 /// Copies `path` to `<path>.<suffix>` (`.<suffix>.2` and on beside earlier, different copies),
@@ -355,9 +380,9 @@ impl Store {
         std::fs::create_dir_all(&dir)?;
         restore_backups(&dir)?;
         Ok(Self {
+            files: Arc::new(Files::new(dir.clone())),
             dir,
             read_only: false,
-            unreadable: std::sync::Mutex::new(std::collections::BTreeSet::new()),
         })
     }
 
@@ -377,12 +402,7 @@ impl Store {
         if self.read_only {
             return Ok(());
         }
-        if self.left_as_it_is(path) {
-            return Err(std::io::Error::other(format!(
-                "{} could not be read, so it is left as it is to keep what it holds",
-                path.display()
-            )));
-        }
+        self.files.check_writable(path)?;
         let text = serde_json::to_string_pretty(value).map_err(std::io::Error::other)?;
         write_private(path, text.as_bytes())?;
         back_up_copy(path, text.as_bytes())
@@ -390,21 +410,38 @@ impl Store {
 
     /// Records that `path` could not be read and must not be replaced.
     fn leave_as_it_is(&self, path: &Path) {
-        self.unreadable
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(path.to_owned());
+        self.files.leave_as_it_is(path);
     }
 
-    fn left_as_it_is(&self, path: &Path) -> bool {
-        self.unreadable
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains(path)
+    /// Saves this window's changes to a shared file.
+    fn save(&self, kind: &'static Kind, now: &impl Serialize) -> std::io::Result<()> {
+        if self.read_only {
+            return Ok(());
+        }
+        let now = serde_json::to_value(now).map_err(std::io::Error::other)?;
+        self.files.save(kind, now)
+    }
+
+    /// Writes the saves that waited for another window's to end. Call it before the process ends,
+    /// or hands over to one that reads the files.
+    pub fn finish_saves(&self) {
+        self.files.finish();
     }
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// Reads a file other windows write too, like [`Self::read_or_keep_readable`].
+    fn read_shared<T: Default + Serialize + for<'de> Deserialize<'de>>(
+        &self,
+        kind: &'static Kind,
+        keep_readable: fn(&mut serde_json::Value),
+    ) -> T {
+        let text = std::fs::read_to_string(self.dir.join(kind.name));
+        let value = self.readable(kind.name, &text, keep_readable);
+        self.files.has_read(kind, &value, text.ok());
+        value
     }
 
     /// Reads `name`, or the default when there is none. A file this version can't read whole is
@@ -415,8 +452,19 @@ impl Store {
         name: &str,
         keep_readable: fn(&mut serde_json::Value),
     ) -> T {
+        let text = std::fs::read_to_string(self.dir.join(name));
+        self.readable(name, &text, keep_readable)
+    }
+
+    /// `text`, the contents of `name`, as [`Self::read_or_keep_readable`] reads them.
+    fn readable<T: Default + for<'de> Deserialize<'de>>(
+        &self,
+        name: &str,
+        text: &std::io::Result<String>,
+        keep_readable: fn(&mut serde_json::Value),
+    ) -> T {
         let path = self.dir.join(name);
-        let text = match std::fs::read_to_string(&path) {
+        let text = match text {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return T::default(),
             // Not an empty file: something is there that this run cannot read. Keep it as it is,
@@ -430,7 +478,7 @@ impl Store {
                 return T::default();
             }
         };
-        let error = match serde_json::from_str(&text) {
+        let error = match serde_json::from_str(text) {
             Ok(value) => return value,
             Err(error) => error,
         };
@@ -438,9 +486,14 @@ impl Store {
         if !self.read_only
             && let Err(e) = back_up(&path, "bad")
         {
-            eprintln!("nightjar: could not keep a copy of {}: {e}", path.display());
+            // Without the copy the next save would cost what this version can't read.
+            eprintln!(
+                "nightjar: could not keep a copy of {}, so it is left as it is: {e}",
+                path.display()
+            );
+            self.leave_as_it_is(&path);
         }
-        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(text) else {
             return T::default();
         };
         keep_readable(&mut value);
@@ -457,8 +510,9 @@ impl Store {
 
     pub fn settings(&self) -> Settings {
         let path = self.dir.join("settings.json");
-        let mut settings = match std::fs::read_to_string(&path) {
-            Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+        let text = std::fs::read_to_string(&path);
+        let mut settings = match text.as_deref() {
+            Ok(text) => match serde_json::from_str::<serde_json::Value>(text) {
                 Ok(mut value) => {
                     if let Some(map) = value.as_object_mut() {
                         super::migrate::migrate_raw_settings(map);
@@ -504,6 +558,7 @@ impl Store {
             }
         };
         settings.migrate();
+        self.files.has_read(&SETTINGS, &settings, text.ok());
         notify_internet_enabled(settings.internet_play);
         settings
     }
@@ -511,72 +566,45 @@ impl Store {
     pub fn save_settings(&self, settings: &Settings) -> std::io::Result<()> {
         // Every change of the settings passes here: the tunnels follow Play over the internet.
         notify_internet_enabled(settings.internet_play);
-        let path = self.dir.join("settings.json");
-        let mut value = serde_json::to_value(settings).map_err(std::io::Error::other)?;
-        // Downgrade retention, as the stream hotkeys keep unread entries
-        // (`save_hotkeys`): keys a newer Nightjar wrote that this version's
-        // `Settings` does not know are carried through the save instead of
-        // being dropped, and a newer `settings_version` is kept. Retired
-        // keys are not carried: `migrate_raw_settings` already folds or
-        // drops them at load.
-        if let Ok(text) = std::fs::read_to_string(&path)
-            && let Ok(raw) = serde_json::from_str::<serde_json::Value>(&text)
-            && let (Some(map), Some(raw_map)) = (value.as_object_mut(), raw.as_object())
-        {
-            let retired: std::collections::BTreeSet<&str> =
-                nightjar_policy::settings_catalog_gen::DESKTOP_RETIRED_KEYS
-                    .iter()
-                    .map(|entry| entry.key)
-                    .collect();
-            for (key, entry) in raw_map {
-                if !map.contains_key(key) && !retired.contains(key.as_str()) {
-                    map.insert(key.clone(), entry.clone());
-                }
-            }
-            let kept_version = raw_map
-                .get("settings_version")
-                .and_then(serde_json::Value::as_u64);
-            let written_version = map
-                .get("settings_version")
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(0);
-            if let Some(kept) = kept_version.filter(|kept| *kept > written_version) {
-                map.insert("settings_version".into(), kept.into());
-            }
-        }
-        self.write(&path, &value)
+        self.save(&SETTINGS, settings)
     }
 
-    /// Notes that the Control Center was opened once and leaves the other settings as the file has
-    /// them: another Nightjar may have changed them since this one read them.
-    pub fn note_control_center_opened(&self) -> std::io::Result<()> {
-        let path = self.dir.join("settings.json");
-        let mut saved = match std::fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str::<serde_json::Value>(&text)?,
-            // Nothing was saved yet: the defaults, with their version.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                serde_json::to_value(Settings::default())?
+    /// Takes a change that another program writes to the settings into what this window has, beside
+    /// the settings it goes on with. Its next save would count it as its own otherwise, and write it
+    /// over whatever a third one saves until then.
+    pub fn take_over_settings(&self, change: impl FnOnce(&mut Settings)) {
+        self.files.takes_over(&SETTINGS, |seen| {
+            if let Ok(mut settings) = serde_json::from_value::<Settings>(seen.clone()) {
+                change(&mut settings);
+                if let Ok(changed) = serde_json::to_value(settings) {
+                    *seen = changed;
+                }
             }
-            Err(e) => return Err(e),
-        };
-        let Some(map) = saved.as_object_mut() else {
-            return Err(std::io::ErrorKind::InvalidData.into());
-        };
-        map.insert("control_center_opened".into(), true.into());
-        self.write(&path, &saved)
+        });
     }
 
     pub fn profiles(&self) -> Profiles {
-        self.read_or_keep_readable("profiles.json", keep_readable_profiles)
+        self.read_shared(&PROFILES, keep_readable_profiles)
     }
 
     pub fn save_profiles(&self, profiles: &Profiles) -> std::io::Result<()> {
-        self.write(&self.dir.join("profiles.json"), profiles)
+        self.save(&PROFILES, profiles)
     }
 
     pub fn hdr_calibrations(&self) -> nightjar_policy::hdr_calibration::CalibrationStore {
-        let path = self.dir.join("hdr-calibration.json");
-        let text = match std::fs::read_to_string(&path) {
+        let text = std::fs::read_to_string(self.dir.join(HDR_CALIBRATIONS.name));
+        let calibrations = self.readable_hdr_calibrations(&text);
+        self.files
+            .has_read(&HDR_CALIBRATIONS, &calibrations, text.ok());
+        calibrations
+    }
+
+    fn readable_hdr_calibrations(
+        &self,
+        text: &std::io::Result<String>,
+    ) -> nightjar_policy::hdr_calibration::CalibrationStore {
+        let path = self.dir.join(HDR_CALIBRATIONS.name);
+        let text = match text {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return nightjar_policy::hdr_calibration::CalibrationStore::default();
@@ -590,7 +618,7 @@ impl Store {
                 return nightjar_policy::hdr_calibration::CalibrationStore::default();
             }
         };
-        match nightjar_policy::hdr_calibration::CalibrationStore::from_json(&text) {
+        match nightjar_policy::hdr_calibration::CalibrationStore::from_json(text) {
             Some(store) => store,
             None => {
                 eprintln!(
@@ -607,7 +635,7 @@ impl Store {
         &self,
         calibrations: &nightjar_policy::hdr_calibration::CalibrationStore,
     ) -> std::io::Result<()> {
-        self.write(&self.dir.join("hdr-calibration.json"), calibrations)
+        self.save(&HDR_CALIBRATIONS, calibrations)
     }
 
     /// Directory holding immutable binary `<file_id>.njlut` 3D LUT assets alongside
@@ -631,8 +659,18 @@ impl Store {
     /// Loads `color-luts.json` from the config directory. Unreadable files are left untouched so
     /// defaults never overwrite user data.
     pub fn color_luts(&self) -> nightjar_policy::color_lut::ColorLutStore {
-        let path = self.dir.join("color-luts.json");
-        let text = match std::fs::read_to_string(&path) {
+        let text = std::fs::read_to_string(self.dir.join(COLOR_LUTS.name));
+        let luts = self.readable_color_luts(&text);
+        self.files.has_read(&COLOR_LUTS, &luts, text.ok());
+        luts
+    }
+
+    fn readable_color_luts(
+        &self,
+        text: &std::io::Result<String>,
+    ) -> nightjar_policy::color_lut::ColorLutStore {
+        let path = self.dir.join(COLOR_LUTS.name);
+        let text = match text {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return nightjar_policy::color_lut::ColorLutStore::default();
@@ -646,7 +684,7 @@ impl Store {
                 return nightjar_policy::color_lut::ColorLutStore::default();
             }
         };
-        match nightjar_policy::color_lut::ColorLutStore::from_json(&text) {
+        match nightjar_policy::color_lut::ColorLutStore::from_json(text) {
             Some(store) => store,
             None => {
                 eprintln!(
@@ -671,9 +709,19 @@ impl Store {
                 "config store is read-only",
             ));
         }
-        self.write(&self.dir.join("color-luts.json"), luts)?;
-        self.gc_color_lut_assets(luts);
+        let named_before = self.saved_lut_files().unwrap_or_default();
+        self.save(&COLOR_LUTS, luts)?;
+        self.gc_color_lut_assets(luts, &named_before);
         Ok(())
+    }
+
+    /// The `.njlut` files the saved list names, with another window's in it; None when it can't be
+    /// read.
+    fn saved_lut_files(&self) -> Option<std::collections::BTreeSet<String>> {
+        let text = std::fs::read_to_string(self.dir.join(COLOR_LUTS.name)).ok()?;
+        let luts = nightjar_policy::color_lut::ColorLutStore::from_json(&text)?;
+        let files = luts.referenced_file_ids().into_iter();
+        Some(files.map(str::to_owned).collect())
     }
 
     /// Atomically writes `<config_dir>/color-luts/<file_id>.njlut` (`temp + sync_all + rename`).
@@ -708,11 +756,17 @@ impl Store {
         load_color_lut_asset_from_dir(&self.color_luts_dir(), file_id)
     }
 
-    /// Removes any `.njlut` files inside `color-luts/` that are no longer referenced by `luts`.
-    pub fn gc_color_lut_assets(&self, luts: &nightjar_policy::color_lut::ColorLutStore) {
-        if self.read_only {
+    /// Removes the `.njlut` files inside `color-luts/` that neither `luts` nor the saved list names
+    /// any longer. One that was not in the list before either may be another window's import, whose
+    /// list is saved next.
+    fn gc_color_lut_assets(
+        &self,
+        luts: &nightjar_policy::color_lut::ColorLutStore,
+        named_before: &std::collections::BTreeSet<String>,
+    ) {
+        let Some(saved) = self.saved_lut_files() else {
             return;
-        }
+        };
         let dir = self.color_luts_dir();
         let Ok(entries) = std::fs::read_dir(&dir) else {
             return;
@@ -725,7 +779,17 @@ impl Store {
                 continue;
             }
             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-            if nightjar_policy::color_lut::is_valid_file_id(stem) && !referenced.contains(stem) {
+            if !nightjar_policy::color_lut::is_valid_file_id(stem)
+                || referenced.contains(stem)
+                || saved.contains(stem)
+            {
+                continue;
+            }
+            let written = entry.metadata().and_then(|meta| meta.modified()).ok();
+            let old = written
+                .and_then(|at| at.elapsed().ok())
+                .is_some_and(|age| age >= UNNAMED_LUT_KEPT);
+            if old || named_before.contains(stem) {
                 let _ = std::fs::remove_file(&path);
             }
         }
@@ -777,16 +841,66 @@ impl Store {
         Ok(slot)
     }
 
+    /// Where the on-screen controls are in landscape and in portrait, the default places until the
+    /// player moved them.
+    pub fn osc_layouts(&self) -> (PadLayout, PadLayout) {
+        (
+            self.osc_layout(&OSC_LANDSCAPE, PadLayout::default_landscape),
+            self.osc_layout(&OSC_PORTRAIT, PadLayout::default_portrait),
+        )
+    }
+
+    fn osc_layout(&self, kind: &'static Kind, default: fn() -> PadLayout) -> PadLayout {
+        let path = self.dir.join(kind.name);
+        let text = std::fs::read_to_string(&path);
+        let layout = match text.as_deref().map(serde_json::from_str::<PadLayout>) {
+            Ok(Ok(layout)) => layout,
+            Ok(Err(e)) => {
+                eprintln!("nightjar: {} can't be read: {e}", path.display());
+                if !self.read_only
+                    && let Err(e) = back_up(&path, "bad")
+                {
+                    eprintln!("nightjar: could not keep a copy of {}: {e}", path.display());
+                }
+                default()
+            }
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    self.leave_as_it_is(&path);
+                }
+                default()
+            }
+        };
+        self.files.has_read(kind, &layout, text.ok());
+        layout
+    }
+
+    pub fn save_osc_layouts(
+        &self,
+        landscape: &PadLayout,
+        portrait: &PadLayout,
+    ) -> std::io::Result<()> {
+        self.save(&OSC_LANDSCAPE, landscape)?;
+        self.save(&OSC_PORTRAIT, portrait)
+    }
+
     pub fn controller_mappings(&self) -> BTreeMap<String, crate::gamepad_types::Mapping> {
         let mut mappings: BTreeMap<String, crate::gamepad_types::Mapping> =
-            self.read_or_keep_readable("controllers.json", keep_readable_controller_mappings);
+            self.read_shared(&CONTROLLERS, keep_readable_controller_mappings);
         mappings.retain(|_, mapping| mapping.valid());
         mappings
     }
 
     pub fn shortcuts(&self) -> crate::shortcuts::Shortcuts {
+        let mut text = None;
+        let shortcuts = self.read_shortcuts(&mut text);
+        self.files.has_read(&SHORTCUTS, &shortcuts, text);
+        shortcuts
+    }
+
+    fn read_shortcuts(&self, contents: &mut Option<String>) -> crate::shortcuts::Shortcuts {
         use std::io::Read as _;
-        let path = self.dir.join("shortcuts.json");
+        let path = self.dir.join(SHORTCUTS.name);
         let file = match std::fs::File::open(&path) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -813,7 +927,9 @@ impl Store {
             self.leave_as_it_is(&path);
             return crate::shortcuts::Shortcuts::default();
         }
-        match crate::shortcuts::parse(&text) {
+        let parsed = crate::shortcuts::parse(&text);
+        *contents = Some(text);
+        match parsed {
             Ok(shortcuts) => shortcuts,
             Err(e) => {
                 eprintln!("nightjar: {} can't be read whole: {e}", path.display());
@@ -842,7 +958,7 @@ impl Store {
     }
 
     pub fn save_shortcuts(&self, shortcuts: &crate::shortcuts::Shortcuts) -> std::io::Result<()> {
-        self.write(&self.dir.join("shortcuts.json"), shortcuts)
+        self.save(&SHORTCUTS, shortcuts)
     }
 
     /// The controller combos of the saved shortcuts; none when there is no file or it doesn't read.
@@ -882,7 +998,8 @@ impl Store {
     /// missing file, or one that doesn't read at all (logged), leaves every hotkey at its default.
     pub fn hotkeys(&self) -> nightjar_policy::shortcuts::HotkeyBindings {
         let path = self.dir.join(HOTKEYS_FILE);
-        match read_hotkeys(&path) {
+        let text = std::fs::read_to_string(&path);
+        let bindings = match read_hotkeys(&text) {
             Ok(Some(file)) => {
                 if file.version > HOTKEYS_VERSION {
                     eprintln!(
@@ -891,7 +1008,7 @@ impl Store {
                         file.version
                     );
                 }
-                for id in file.kept.keys() {
+                for id in &file.unread {
                     eprintln!(
                         "nightjar: keeping {id} in {} unread: not a chord this version reads",
                         path.display()
@@ -907,7 +1024,10 @@ impl Store {
                 );
                 Default::default()
             }
-        }
+        };
+        let file = hotkeys_to_save(&bindings);
+        self.files.has_read(&HOTKEYS, &file, text.ok());
+        bindings
     }
 
     /// Saves the stream hotkeys over stream_hotkeys.json, keeping the entries it holds that this
@@ -917,35 +1037,24 @@ impl Store {
         &self,
         bindings: &nightjar_policy::shortcuts::HotkeyBindings,
     ) -> std::io::Result<()> {
-        let path = self.dir.join(HOTKEYS_FILE);
-        let (version, mut entries) = match read_hotkeys(&path) {
-            Ok(Some(file)) => {
-                if file.version > HOTKEYS_VERSION && !self.read_only {
+        if !self.read_only {
+            let path = self.dir.join(HOTKEYS_FILE);
+            match read_hotkeys(&std::fs::read_to_string(&path)) {
+                Ok(Some(file)) if file.version > HOTKEYS_VERSION => {
                     back_up(&path, &format!("v{}", file.version))?;
                 }
-                (file.version.max(HOTKEYS_VERSION), file.kept)
+                Ok(_) => {}
+                Err(_) => back_up(&path, "unreadable")?,
             }
-            Ok(None) => (HOTKEYS_VERSION, serde_json::Map::new()),
-            Err(_) if self.read_only => (HOTKEYS_VERSION, serde_json::Map::new()),
-            Err(_) => {
-                back_up(&path, "unreadable")?;
-                (HOTKEYS_VERSION, serde_json::Map::new())
-            }
-        };
-        for (id, text) in bindings {
-            entries.insert(id.clone(), serde_json::Value::String(text.clone()));
         }
-        self.write(
-            &path,
-            &serde_json::json!({"version": version, "bindings": entries}),
-        )
+        self.save(&HOTKEYS, &hotkeys_to_save(bindings))
     }
 
     pub fn save_controller_mappings(
         &self,
         mappings: &BTreeMap<String, crate::gamepad_types::Mapping>,
     ) -> std::io::Result<()> {
-        self.write(&self.dir.join("controllers.json"), mappings)
+        self.save(&CONTROLLERS, mappings)
     }
 
     /// The saved identity: `Ok(None)` only when there is no `identity.json`. A file that cannot be
@@ -983,19 +1092,19 @@ impl Store {
     }
 
     pub fn hosts(&self) -> Vec<HostRecord> {
-        self.read_or_keep_readable("hosts.json", keep_readable_hosts)
+        self.read_shared(&HOSTS, keep_readable_hosts)
     }
 
     pub fn save_hosts(&self, hosts: &[HostRecord]) -> std::io::Result<()> {
-        self.write(&self.dir.join("hosts.json"), &hosts)
+        self.save(&HOSTS, &hosts)
     }
 
     pub fn recents(&self) -> Vec<Recent> {
-        self.read_or_keep_readable("recent.json", keep_readable_array::<Recent>)
+        self.read_shared(&RECENTS, keep_readable_array::<Recent>)
     }
 
     pub fn save_recents(&self, recents: &[Recent]) -> std::io::Result<()> {
-        self.write(&self.dir.join("recent.json"), &recents)
+        self.save(&RECENTS, &recents)
     }
 
     pub fn open_play(&self) -> OpenPlayState {
@@ -1031,9 +1140,16 @@ impl Store {
         self.save_scan_untrusted(&ScanUntrusted { displays })
     }
 
-    fn read_favourites_file(&self, name: &str) -> Vec<Favourite> {
+    fn read_games(&self, kind: &'static Kind) -> Vec<Favourite> {
+        let text = std::fs::read_to_string(self.dir.join(kind.name));
+        let games = self.readable_games(kind.name, &text);
+        self.files.has_read(kind, &games, text.ok());
+        games
+    }
+
+    fn readable_games(&self, name: &str, text: &std::io::Result<String>) -> Vec<Favourite> {
         let path = self.dir.join(name);
-        let text = match std::fs::read_to_string(&path) {
+        let text = match text {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
             Err(e) => {
@@ -1045,7 +1161,7 @@ impl Store {
                 return Vec::new();
             }
         };
-        let (list, damaged) = parse_favourites(&text);
+        let (list, damaged) = parse_favourites(text);
         if damaged {
             // Keep the list as it was, so a bad entry (or a file the next save would replace) is not lost.
             eprintln!("nightjar: {name} has entries that could not be read; kept as {name}.bak");
@@ -1059,20 +1175,20 @@ impl Store {
     }
 
     pub fn favourites(&self) -> Vec<Favourite> {
-        self.read_favourites_file("favourites.json")
+        self.read_games(&FAVOURITES)
     }
 
     pub fn save_favourites(&self, favourites: &[Favourite]) -> std::io::Result<()> {
-        self.write(&self.dir.join("favourites.json"), &favourites)
+        self.save(&FAVOURITES, &favourites)
     }
 
     /// The games hidden on this device, like the favourites' file; no other device reads it.
     pub fn hidden_games(&self) -> Vec<Favourite> {
-        self.read_favourites_file("hidden-games.json")
+        self.read_games(&HIDDEN_GAMES)
     }
 
     pub fn save_hidden_games(&self, games: &[Favourite]) -> std::io::Result<()> {
-        self.write(&self.dir.join("hidden-games.json"), &games)
+        self.save(&HIDDEN_GAMES, &games)
     }
 
     /// Box art cache: `art/<host>/<app>.img`, or `<app>-<version>.img` for a cover the host

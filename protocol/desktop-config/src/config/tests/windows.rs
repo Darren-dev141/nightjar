@@ -1,0 +1,508 @@
+//! Two Nightjar windows on one config folder: each has a store of its own, as two processes do, and
+//! neither loses what the other saved.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::config::files::LOCK_FILE;
+
+/// A new folder with the stores of two windows.
+fn windows(name: &str) -> (PathBuf, Store, Store) {
+    let dir = std::env::temp_dir().join(format!("nightjar-windows-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let open = || Store::at(dir.clone()).unwrap();
+    (dir.clone(), open(), open())
+}
+
+fn read(dir: &std::path::Path, name: &str) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap()
+}
+
+#[test]
+fn a_setting_changed_in_one_window_survives_a_save_in_the_other() {
+    let (dir, launcher, stream) = windows("settings");
+    let (mut ours, mut theirs) = (launcher.settings(), stream.settings());
+    ours.fps = 90;
+    launcher.save_settings(&ours).unwrap();
+    theirs.overlay_opacity = 40;
+    stream.save_settings(&theirs).unwrap();
+    // Both go on with what they have; a change back to the old value is a change too.
+    ours.hdr = !ours.hdr;
+    launcher.save_settings(&ours).unwrap();
+    theirs.overlay_opacity = Settings::default().overlay_opacity;
+    theirs.mute_audio = true;
+    stream.save_settings(&theirs).unwrap();
+
+    let saved = Store::at(dir.clone()).unwrap().settings();
+    let expected = Settings {
+        fps: 90,
+        hdr: ours.hdr,
+        mute_audio: true,
+        ..Settings::default()
+    };
+    assert_eq!(saved, expected);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// `nightjar json` tells the open windows its change and writes the file itself.
+#[test]
+fn a_setting_taken_over_from_another_program_is_no_change_of_this_window() {
+    let (dir, launcher, stream) = windows("taken-over");
+    let (mut ours, mut theirs) = (launcher.settings(), stream.settings());
+    ours.fps = 90;
+    launcher.take_over_settings(|seen| seen.fps = 90);
+    let program = Store::at(dir.clone()).unwrap();
+    let mut settings = program.settings();
+    settings.fps = 90;
+    program.save_settings(&settings).unwrap();
+    // Another window chooses a frame rate after that; then this one saves something else.
+    theirs.fps = 120;
+    stream.save_settings(&theirs).unwrap();
+    ours.mute_audio = true;
+    launcher.save_settings(&ours).unwrap();
+    let saved = Store::at(dir.clone()).unwrap().settings();
+    assert_eq!((saved.fps, saved.mute_audio), (120, true));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn an_unreadable_or_newer_settings_file_is_not_replaced() {
+    let (dir, old, newer) = windows("newer");
+    let path = dir.join("settings.json");
+    let mut settings = old.settings();
+    old.save_settings(&settings).unwrap();
+    // An update runs beside the window from before it, with a value and a key that one cannot read.
+    let mut file = read(&dir, "settings.json");
+    file["settings_version"] = json!(99);
+    file["codec"] = json!("a newer version's codec");
+    file["from_a_newer_version"] = json!(1);
+    std::fs::write(&path, file.to_string()).unwrap();
+    settings.fps = 90;
+    old.save_settings(&settings).unwrap();
+    file["fps"] = json!(90);
+    assert_eq!(read(&dir, "settings.json"), file);
+
+    // Not readable at all: the save says so, in a window that has not read the file yet as well.
+    for (store, bytes) in [(&old, [0xff, 0xfe]), (&newer, [0xfe, 0xff])] {
+        std::fs::write(&path, bytes).unwrap();
+        assert!(store.save_settings(&settings).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+    // No JSON any more: what it held is kept beside it.
+    std::fs::write(&path, "{ cut off").unwrap();
+    old.save_settings(&settings).unwrap();
+    let copy = std::fs::read_to_string(dir.join("settings.json.bad")).unwrap();
+    assert_eq!(copy, "{ cut off");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A window in the middle of a write holds the lock; the other's save neither waits for it for long
+/// nor is lost.
+#[test]
+fn a_save_that_waits_for_another_window_is_written_later() {
+    let (dir, launcher, stream) = windows("lock");
+    let mut settings = stream.settings();
+    launcher.save_settings(&Settings::default()).unwrap();
+    let hold = || {
+        let lock = std::fs::File::options()
+            .write(true)
+            .open(dir.join(LOCK_FILE))
+            .unwrap();
+        lock.lock().unwrap();
+        lock
+    };
+
+    let held = hold();
+    settings.fps = 30;
+    stream.save_settings(&settings).unwrap();
+    settings.fps = 90;
+    stream.save_settings(&settings).unwrap();
+    assert_eq!(read(&dir, "settings.json")["fps"], 0, "not written yet");
+    // The one that has the lock saves meanwhile.
+    let mut file = read(&dir, "settings.json");
+    file["overlay_opacity"] = json!(40);
+    std::fs::write(dir.join("settings.json"), file.to_string()).unwrap();
+    drop(held);
+    let until = Instant::now() + Duration::from_secs(20);
+    while read(&dir, "settings.json")["fps"] != 90 {
+        assert!(Instant::now() < until, "the waiting save is written");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(read(&dir, "settings.json")["overlay_opacity"], 40);
+
+    // The end of Nightjar does not lose it either, even if the other window never lets go.
+    let held = hold();
+    settings.fps = 120;
+    stream.save_settings(&settings).unwrap();
+    stream.finish_saves();
+    assert_eq!(read(&dir, "settings.json")["fps"], 120);
+    drop(held);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn windows_that_save_at_the_same_time_lose_nothing() {
+    let (dir, launcher, stream) = windows("same-time");
+    let (mut ours, mut theirs) = (launcher.settings(), stream.settings());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for fps in 31..=50 {
+                ours.fps = fps;
+                launcher.save_settings(&ours).unwrap();
+            }
+        });
+        scope.spawn(|| {
+            for opacity in 31..=50 {
+                theirs.overlay_opacity = opacity;
+                stream.save_settings(&theirs).unwrap();
+            }
+        });
+    });
+    launcher.finish_saves();
+    stream.finish_saves();
+    let saved = Store::at(dir.clone()).unwrap().settings();
+    assert_eq!((saved.fps, saved.overlay_opacity), (50, 50));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+fn layer(text: &str) -> Overrides {
+    serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn profiles_made_and_changed_in_two_windows_are_all_kept() {
+    let (dir, launcher, stream) = windows("profiles");
+    let mut ours = launcher.profiles();
+    let couch = ours.create("Couch", layer(r#"{"fps":60}"#)).unwrap();
+    let desk = ours.create("Desk", layer("{}")).unwrap();
+    launcher.save_profiles(&ours).unwrap();
+
+    let mut theirs = stream.profiles();
+    assert_eq!(theirs, ours);
+    // Here a new profile, one that goes and the one in use; there a new one and the bitrate a
+    // stream started to keep in the profile in use.
+    let travel = ours.create("Travel", layer(r#"{"hdr":false}"#)).unwrap();
+    ours.delete(desk);
+    ours.active = Some(couch);
+    launcher.save_profiles(&ours).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    let guest = theirs.create("Guest", layer("{}")).unwrap();
+    theirs.entries[0].settings = layer(r#"{"fps":60,"bitrate_kbps":5000}"#);
+    stream.save_profiles(&theirs).unwrap();
+
+    let saved = Store::at(dir.clone()).unwrap().profiles();
+    let ids: Vec<u64> = saved.entries.iter().map(|profile| profile.id).collect();
+    assert_eq!(ids, [couch, guest, travel]);
+    assert_eq!(saved.active, Some(couch));
+    assert_eq!(saved.entries[0].settings, theirs.entries[0].settings);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+fn pc(id: &str, certificate: Option<&str>) -> HostRecord {
+    HostRecord {
+        unique_id: id.into(),
+        name: id.into(),
+        address: format!("{id}.example"),
+        server_certificate: certificate.map(Into::into),
+        ..HostRecord::default()
+    }
+}
+
+#[test]
+fn the_pc_list_keeps_what_both_windows_did_to_it() {
+    let (dir, launcher, stream) = windows("hosts");
+    let first = [
+        pc("den", Some("den's")),
+        pc("attic", Some("attic's")),
+        // Added by its address; nothing has answered there yet.
+        HostRecord {
+            manual: true,
+            ..pc("", None)
+        },
+    ];
+    launcher.save_hosts(&first).unwrap();
+    let (mut ours, mut theirs) = (launcher.hosts(), stream.hosts());
+
+    // Here one PC gets a name and a game setting, one is removed and one is paired.
+    ours[0].alias = Some("Living room".into());
+    ours[0].quit_on_leave.insert("id:1".into());
+    let game = ours[0].app_settings.entry("id:1".into()).or_default();
+    *game = layer(r#"{"fps":60}"#);
+    ours.remove(1);
+    ours.push(pc("new", Some("new's")));
+    launcher.save_hosts(&ours).unwrap();
+    // There a stream writes what its poll brought, a setting of the same PC and of another game.
+    theirs[0].address = "den.other.example".into();
+    theirs[0].settings = Some(layer(r#"{"hdr":false}"#));
+    theirs[0].quit_on_leave.insert("id:2".into());
+    let game = theirs[0].app_settings.entry("id:2".into()).or_default();
+    *game = layer(r#"{"fps":30}"#);
+    theirs[1].address = "attic.other.example".into();
+    theirs[2].unique_id = "found".into();
+    stream.save_hosts(&theirs).unwrap();
+
+    let saved = Store::at(dir.clone()).unwrap().hosts();
+    let ids: Vec<&str> = saved.iter().map(|pc| pc.unique_id.as_str()).collect();
+    assert_eq!(ids, ["den", "found", "new"], "the removed PC stays away");
+    let expected = HostRecord {
+        address: "den.other.example".into(),
+        settings: theirs[0].settings.clone(),
+        quit_on_leave: BTreeSet::from(["id:1".to_owned(), "id:2".to_owned()]),
+        app_settings: BTreeMap::from([
+            ("id:1".to_owned(), layer(r#"{"fps":60}"#)),
+            ("id:2".to_owned(), layer(r#"{"fps":30}"#)),
+        ]),
+        ..ours[0].clone()
+    };
+    assert_eq!(saved[0], expected);
+
+    // Pairing the removed PC again in the window that still lists it brings it back.
+    theirs[1].server_certificate = Some("attic's new one".into());
+    stream.save_hosts(&theirs).unwrap();
+    let saved = Store::at(dir.clone()).unwrap().hosts();
+    assert!(saved.contains(&theirs[1]));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn shortcuts_added_in_two_windows_are_all_kept_up_to_the_limit() {
+    use crate::shortcuts::save;
+    let (dir, launcher, stream) = windows("shortcuts");
+    let mut ours = launcher.shortcuts();
+    save(&mut ours, None, "Tasks", "CTRL + SHIFT + ESC").unwrap();
+    save(&mut ours, None, "Desktop", "WIN + D").unwrap();
+    launcher.save_shortcuts(&ours).unwrap();
+
+    // The settings page sorts and adds; the stream menu of the other window deletes and adds.
+    let mut theirs = stream.shortcuts();
+    let (tasks, desktop) = (ours.data[0].id.clone(), ours.data[1].id.clone());
+    ours.move_to(&desktop, 0).unwrap();
+    save(&mut ours, None, "Capture", "PRINTSCREEN").unwrap();
+    launcher.save_shortcuts(&ours).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    theirs.remove(&tasks).unwrap();
+    save(&mut theirs, None, "Close", "ALT + F4").unwrap();
+    save(&mut theirs, None, "Lock", "WIN + L").unwrap();
+    stream.save_shortcuts(&theirs).unwrap();
+    let names = |store: &Store| -> Vec<String> {
+        let saved = store.shortcuts().data.into_iter();
+        saved.map(|shortcut| shortcut.name).collect()
+    };
+    let restarted = Store::at(dir.clone()).unwrap();
+    assert_eq!(names(&restarted), ["Desktop", "Close", "Lock", "Capture"]);
+
+    // Together they may be more than the file takes: the save says so and the file stays.
+    for n in 0..29 {
+        save(&mut ours, None, &format!("Mine {n}"), "F1").unwrap();
+    }
+    assert!(launcher.save_shortcuts(&ours).is_err());
+    assert_eq!(names(&restarted), ["Desktop", "Close", "Lock", "Capture"]);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn stream_hotkeys_changed_in_two_windows_are_all_kept() {
+    let (dir, launcher, stream) = windows("hotkeys");
+    let bindings = |list: &[(&str, &str)]| -> nightjar_policy::shortcuts::HotkeyBindings {
+        let all = list.iter();
+        all.map(|(id, keys)| (id.to_string(), keys.to_string()))
+            .collect()
+    };
+    let first = bindings(&[("quit", "CTRL+F9"), ("overlay", "off")]);
+    launcher.save_hotkeys(&first).unwrap();
+    assert_eq!(launcher.hotkeys(), stream.hotkeys());
+
+    let ours = bindings(&[("quit", "CTRL+F10"), ("overlay", "off")]);
+    launcher.save_hotkeys(&ours).unwrap();
+    let theirs = bindings(&[("quit", "CTRL+F9"), ("capture", "CTRL+F8")]);
+    stream.save_hotkeys(&theirs).unwrap();
+    let expected = bindings(&[("quit", "CTRL+F10"), ("capture", "CTRL+F8")]);
+    assert_eq!(Store::at(dir.clone()).unwrap().hotkeys(), expected);
+
+    // A newer version wrote the file since: its version and what only it reads stay.
+    let newer = json!({"version": 2, "bindings": {"quit": "CTRL+F10", "overlay": {"keys": []}}});
+    std::fs::write(dir.join(HOTKEYS_FILE), newer.to_string()).unwrap();
+    launcher.save_hotkeys(&first).unwrap();
+    let saved = json!({"version": 2, "bindings": {"quit": "CTRL+F9", "overlay": {"keys": []}}});
+    assert_eq!(read(&dir, HOTKEYS_FILE), saved);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn controllers_mapped_in_two_windows_are_all_kept() {
+    use crate::gamepad_types::Mapping;
+    let (dir, launcher, stream) = windows("controllers");
+    let mapping = |deadzone| Mapping {
+        name: "Pad".into(),
+        deadzone,
+        ..Mapping::default()
+    };
+    let mut ours = launcher.controller_mappings();
+    ours.insert("usb:1234:0001".into(), mapping(5));
+    ours.insert("usb:1234:0002".into(), mapping(5));
+    launcher.save_controller_mappings(&ours).unwrap();
+
+    let mut theirs = stream.controller_mappings();
+    ours.insert("usb:1234:0001".into(), mapping(9));
+    launcher.save_controller_mappings(&ours).unwrap();
+    theirs.remove("usb:1234:0002");
+    theirs.insert("usb:1234:0003".into(), mapping(7));
+    stream.save_controller_mappings(&theirs).unwrap();
+    let expected = BTreeMap::from([
+        ("usb:1234:0001".to_owned(), mapping(9)),
+        ("usb:1234:0003".to_owned(), mapping(7)),
+    ]);
+    let restarted = Store::at(dir.clone()).unwrap();
+    assert_eq!(restarted.controller_mappings(), expected);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn games_starred_and_hidden_in_two_windows_are_all_kept() {
+    let (dir, launcher, stream) = windows("games");
+    let titles = |games: Vec<Favourite>| -> Vec<String> {
+        games.into_iter().map(|game| game.install_id).collect()
+    };
+    type Read = fn(&Store) -> Vec<Favourite>;
+    type Save = fn(&Store, &[Favourite]) -> std::io::Result<()>;
+    let lists: [(Read, Save); 2] = [
+        (Store::favourites, Store::save_favourites),
+        (Store::hidden_games, Store::save_hidden_games),
+    ];
+    for (games, save) in lists {
+        let first = [star("pc", "A", 1), star("pc", "B", 2), star("pc", "C", 3)];
+        save(&launcher, &first).unwrap();
+        let (mut ours, mut theirs) = (games(&launcher), games(&stream));
+        // A new one goes first; both windows also take one off.
+        toggle_favourite(&mut ours, star("pc", "D", 4));
+        toggle_favourite(&mut ours, star("pc", "b", 2));
+        save(&launcher, &ours).unwrap();
+        toggle_favourite(&mut theirs, star("other", "A", 1));
+        toggle_favourite(&mut theirs, star("pc", "C", 3));
+        save(&stream, &theirs).unwrap();
+        let restarted = Store::at(dir.clone()).unwrap();
+        assert_eq!(titles(games(&restarted)), ["A", "D", "A"]);
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn games_played_in_two_windows_are_all_recent_the_latest_first() {
+    let (dir, launcher, stream) = windows("recents");
+    let mut ours = launcher.recents();
+    for n in 1..=11 {
+        remember(&mut ours, recent("pc", &format!("G{n}"), n, u64::from(n)));
+    }
+    launcher.save_recents(&ours).unwrap();
+    let mut theirs = stream.recents();
+    remember(&mut ours, recent("pc", "Here", 90, 30));
+    launcher.save_recents(&ours).unwrap();
+    // One game both know, played again there, and one more.
+    remember(&mut theirs, recent("pc", "g5", 5, 40));
+    remember(&mut theirs, recent("pc", "There", 91, 20));
+    stream.save_recents(&theirs).unwrap();
+
+    let saved = Store::at(dir.clone()).unwrap().recents();
+    let played: Vec<u64> = saved.iter().map(|recent| recent.at).collect();
+    assert_eq!(played, [40, 30, 20, 11, 10, 9, 8, 7, 6, 4, 3, 2]);
+    assert_eq!(played.len(), RECENT_LIMIT);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn displays_calibrated_in_two_windows_are_all_kept() {
+    use nightjar_policy::hdr_calibration::HdrCalibrationVolume;
+    let (dir, launcher, stream) = windows("hdr");
+    let volume = |peak_nits| HdrCalibrationVolume {
+        peak_nits,
+        ..HdrCalibrationVolume::default()
+    };
+    let (mut ours, mut theirs) = (launcher.hdr_calibrations(), stream.hdr_calibrations());
+    assert!(ours.set("tv", "TV", volume(800)));
+    launcher.save_hdr_calibrations(&ours).unwrap();
+    assert!(theirs.set("desk", "Desk", volume(600)));
+    stream.save_hdr_calibrations(&theirs).unwrap();
+    let saved = Store::at(dir.clone()).unwrap().hdr_calibrations();
+    assert!(ours.set("desk", "Desk", volume(600)));
+    assert_eq!(saved, ours);
+
+    // A newer version's file is left as it is.
+    let newer = r#"{"version": 99, "displays": {}}"#;
+    std::fs::write(dir.join("hdr-calibration.json"), newer).unwrap();
+    assert!(launcher.save_hdr_calibrations(&ours).is_err());
+    let kept = std::fs::read_to_string(dir.join("hdr-calibration.json")).unwrap();
+    assert_eq!(kept, newer);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn color_luts_imported_in_two_windows_keep_their_files() {
+    use nightjar_policy::color_lut::{LutKind, parse_cube_bytes};
+    let (dir, launcher, stream) = windows("luts");
+    let cube = |name: &str| {
+        let mut text = format!("TITLE \"{name}\"\nLUT_3D_SIZE 2\n");
+        for n in 0..8 {
+            text += &format!("{}.0 {}.0 {}.0\n", n & 1, (n >> 1) & 1, n >> 2);
+        }
+        let path = dir.join(format!("{name}.cube"));
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let import = |store: &Store, luts: &mut _, display: &str, kind, name: &str| {
+        store
+            .import_color_lut(display, display, kind, &cube(name), luts)
+            .unwrap()
+    };
+    let (mut ours, mut theirs) = (launcher.color_luts(), stream.color_luts());
+    let tv = import(&launcher, &mut ours, "tv", LutKind::Sdr, "One");
+    // The other window has written the file of an import whose list it saves next.
+    let parsed = parse_cube_bytes(&std::fs::read(cube("Next")).unwrap()).unwrap();
+    let next = "0123456789abcdef0123456789abcdef";
+    stream.write_color_lut_asset(next, &parsed).unwrap();
+    let hdr = import(&stream, &mut theirs, "tv", LutKind::Hdr, "Two");
+    let desk = import(&launcher, &mut ours, "desk", LutKind::Sdr, "Three");
+    let named = [&tv, &hdr, &desk].map(|slot| slot.file_id.as_str());
+    for file in named.into_iter().chain([next]) {
+        assert!(stream.color_lut_asset_exists(file), "{file}");
+    }
+
+    // One turns the LUT off that the other replaces: the new file stays, turned off.
+    let (mut ours, mut theirs) = (launcher.color_luts(), stream.color_luts());
+    let new = import(&stream, &mut theirs, "tv", LutKind::Hdr, "Four");
+    assert!(ours.set_enabled("tv", LutKind::Hdr, false));
+    launcher.save_color_luts(&ours).unwrap();
+    let saved = Store::at(dir.clone()).unwrap().color_luts();
+    let entry = saved.get_exact("tv").unwrap();
+    assert_eq!(entry.sdr.as_ref(), Some(&tv));
+    let slot = entry.hdr.as_ref().unwrap();
+    assert_eq!((&slot.file_id, slot.enabled), (&new.file_id, false));
+    assert!(launcher.color_lut_asset_exists(&new.file_id));
+    assert!(!launcher.color_lut_asset_exists(&hdr.file_id));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn on_screen_controls_moved_in_two_windows_all_stay_moved() {
+    use nightjar_policy::onscreen_pad::{ControlId, PadLayout};
+    let (dir, launcher, stream) = windows("osc");
+    let (mut ours, portrait) = launcher.osc_layouts();
+    let (mut theirs, mut theirs_upright) = stream.osc_layouts();
+    assert_eq!(ours, PadLayout::default_landscape());
+    let place = |layout: &mut PadLayout, id: ControlId, cx: f32| {
+        layout.controls.get_mut(&id).unwrap().cx = cx;
+    };
+    place(&mut ours, ControlId::Dpad, 0.4);
+    launcher.save_osc_layouts(&ours, &portrait).unwrap();
+    place(&mut theirs, ControlId::L3, 0.3);
+    place(&mut theirs_upright, ControlId::R3, 0.6);
+    stream.save_osc_layouts(&theirs, &theirs_upright).unwrap();
+
+    place(&mut ours, ControlId::L3, 0.3);
+    let restarted = Store::at(dir.clone()).unwrap();
+    assert_eq!(restarted.osc_layouts(), (ours, theirs_upright));
+    std::fs::remove_dir_all(dir).ok();
+}

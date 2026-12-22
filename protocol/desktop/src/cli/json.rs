@@ -797,6 +797,7 @@ fn settings(
         if let Err(e) = store.save_settings(&settings) {
             return refuse("failed", format!("the settings could not be saved: {e}"));
         }
+        store.finish_saves();
     }
     Ok(json!({ "settings": {
         "width": settings.width,

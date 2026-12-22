@@ -6,7 +6,10 @@ mod art;
 pub mod backup;
 mod defaults_gen;
 mod enums;
+mod files;
 mod host;
+mod kinds;
+mod merge;
 mod migrate;
 mod override_fields;
 mod profiles;
@@ -32,6 +35,7 @@ pub use defaults_gen::{
 };
 pub use enums::*;
 pub use host::*;
+pub use kinds::SETTINGS_TOGETHER;
 pub use profiles::*;
 pub use start_bitrate::*;
 #[cfg(test)]
