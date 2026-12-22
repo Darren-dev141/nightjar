@@ -468,7 +468,7 @@ fn power_update_and_pairing_approve_follow_native_permissions() {
 fn motion_cover_follows_its_serverinfo_version() {
     let caps = |field: &str| {
         let xml = format!(
-            "<root status_code=\"200\"><appversion>7.1.431.-1</appversion>\
+            "<root status_code=\"200\"><appversion>7.1.431.-1</appversion><uniqueid>u</uniqueid>\
              <RustHostVersion>8.0.2</RustHostVersion>{field}</root>"
         );
         super::super::serverinfo::ServerInfo::parse(&xml, 47989)

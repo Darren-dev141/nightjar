@@ -356,7 +356,7 @@ fn motion_cover_runs_with_frame_warp_or_without_it() {
         nightjar_core::http::ServerInfo::parse(
             &format!(
                 "<root status_code=\"200\"><appversion>7.1.431.-1</appversion>\
-                 <RustHostVersion>8.0.2</RustHostVersion>{fields}</root>"
+                 <uniqueid>u</uniqueid><RustHostVersion>8.0.2</RustHostVersion>{fields}</root>"
             ),
             47989,
         )

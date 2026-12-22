@@ -140,7 +140,8 @@ enum Entry {
         by_player: bool,
     },
     RelativeMouse,
-    AbsoluteMouse,
+    /// The latest x, y, width and height since the mouse event queued before it.
+    AbsoluteMouse((i16, i16, i16, i16)),
     Motion {
         number: u8,
         kind: u8,
@@ -210,8 +211,6 @@ pub struct InputQueue {
     controller_batch: [Option<u64>; MAX_CONTROLLERS as usize],
     relative: (i32, i32),
     relative_dirty: bool,
-    absolute: (i16, i16, i16, i16),
-    absolute_dirty: bool,
     sensors: [[SensorState; MAX_MOTION_TYPES]; MAX_CONTROLLERS as usize],
     pen_buttons: u8,
     touchpad_buttons: u8,
@@ -224,7 +223,7 @@ pub struct InputQueue {
     position: (f32, f32),
     last_mouse: Option<Instant>,
     /// True once `poll_inner` armed a sub-interval wait timer for a coalesced mouse entry so
-    /// subsequent high-rate mouse reports merge into `self.relative`/`self.absolute` without
+    /// subsequent high-rate mouse reports merge into the waiting entry without
     /// spuriously waking the control thread on every report.
     mouse_timer_armed: bool,
     last_pen: Option<Instant>,
@@ -267,8 +266,6 @@ impl InputQueue {
             controller_batch: [None; MAX_CONTROLLERS as usize],
             relative: (0, 0),
             relative_dirty: false,
-            absolute: (0, 0, 0, 0),
-            absolute_dirty: false,
             sensors: [[SensorState::default(); MAX_MOTION_TYPES]; MAX_CONTROLLERS as usize],
             pen_buttons: 0,
             touchpad_buttons: 0,
@@ -310,7 +307,7 @@ impl InputQueue {
         self.entries.iter().any(|entry| {
             is_mouse_entry(entry)
                 && !(allow_relative && matches!(entry, Entry::RelativeMouse))
-                && !(!allow_relative && matches!(entry, Entry::AbsoluteMouse))
+                && !(!allow_relative && matches!(entry, Entry::AbsoluteMouse(_)))
         })
     }
 
@@ -539,7 +536,7 @@ impl InputQueue {
 }
 
 fn is_mouse_entry(entry: &Entry) -> bool {
-    matches!(entry, Entry::RelativeMouse | Entry::AbsoluteMouse)
+    matches!(entry, Entry::RelativeMouse | Entry::AbsoluteMouse(_))
         || matches!(
             entry,
             Entry::Event(Pending {
@@ -557,7 +554,7 @@ fn entry_channel(entry: &Entry) -> u8 {
     match entry {
         Entry::Event(pending) => pending.channel,
         Entry::Controller { state, .. } => state.channel,
-        Entry::RelativeMouse | Entry::AbsoluteMouse => crate::control::wire::channel::MOUSE,
+        Entry::RelativeMouse | Entry::AbsoluteMouse(_) => crate::control::wire::channel::MOUSE,
         Entry::Motion { number, .. } => crate::control::wire::channel::SENSOR_BASE + *number,
         Entry::Text(_) => crate::control::wire::channel::UTF8,
     }
