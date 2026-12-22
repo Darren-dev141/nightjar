@@ -79,6 +79,25 @@ fn renderer_adapter(device: *mut c_void) -> Option<Adapter> {
     }
 }
 
+/// Whether a test that needs a graphics card must skip, which it prints: without one, as on
+/// GitHub's runners, Windows gives a software adapter for the hardware one, without a video decoder.
+#[cfg(test)]
+pub(crate) fn skips_without_a_gpu(device: &ID3D11Device) -> bool {
+    // SAFETY: Plain DXGI queries on a live device.
+    let desc = unsafe {
+        let adapter = device.cast::<IDXGIDevice>().unwrap().GetAdapter().unwrap();
+        adapter.cast::<IDXGIAdapter1>().unwrap().GetDesc1().unwrap()
+    };
+    let (name, flags) = (name_of(&desc.Description), desc.Flags);
+    let software = Gpu::of(&desc).is_none();
+    if software {
+        eprintln!("SKIPPED, no graphics card here: {name} is a software adapter (flags {flags:#x})");
+    } else {
+        eprintln!("on the graphics card {name} (flags {flags:#x})");
+    }
+    software
+}
+
 /// The name of the GPU the renderer draws and D3D11VA decodes on, for the log.
 pub fn renderer_gpu(device: *mut c_void) -> Option<String> {
     renderer_adapter(device).map(|adapter| adapter.name)

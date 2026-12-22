@@ -929,8 +929,11 @@ pub(crate) mod os {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use windows::Win32::Security::Authorization::ConvertSecurityDescriptorToStringSecurityDescriptorW;
-        use windows::Win32::Security::DACL_SECURITY_INFORMATION;
+        use windows::Win32::Security::{
+            ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, GetAce,
+            GetSecurityDescriptorControl, SE_DACL_PROTECTED,
+        };
+        use windows::Win32::Storage::FileSystem::FILE_ALL_ACCESS;
 
         fn address(tag: &str) -> String {
             format!(
@@ -939,47 +942,48 @@ pub(crate) mod os {
             )
         }
 
-        /// Who may do what with the pipe, as the system holds it.
-        fn rules_of(pipe: HANDLE) -> String {
-            let mut descriptor = PSECURITY_DESCRIPTOR::default();
-            let wanted = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
-            let mut text = PWSTR::null();
-            // SAFETY: a valid pipe; the strings are freed once copied.
-            unsafe {
-                assert!(
-                    GetSecurityInfo(
-                        pipe,
-                        SE_KERNEL_OBJECT,
-                        wanted,
-                        None,
-                        None,
-                        None,
-                        None,
-                        Some(&mut descriptor)
-                    )
-                    .is_ok()
-                );
-                ConvertSecurityDescriptorToStringSecurityDescriptorW(
-                    descriptor,
-                    SDDL_REVISION_1,
-                    wanted,
-                    &mut text,
-                    None,
-                )
-                .unwrap();
-                let rules = text.to_string().unwrap();
-                let _ = LocalFree(Some(HLOCAL(text.0.cast())));
-                let _ = LocalFree(Some(HLOCAL(descriptor.0)));
-                rules
-            }
-        }
-
+        /// The accounts themselves are compared: as text the system shortens some of them, such as
+        /// the built-in Administrator (LA), whom GitHub's runners use.
         #[test]
         fn the_pipe_is_this_users_alone() {
             let name = address("rules");
             let pipe = create(&name).unwrap();
-            let sid = User::current().unwrap().text().unwrap();
-            assert_eq!(rules_of(pipe.0), format!("O:{sid}D:P(A;;FA;;;{sid})"));
+            let user = User::current().unwrap();
+            assert!(user.owns(pipe.0), "this user owns the pipe");
+
+            let mut rules: *mut ACL = std::ptr::null_mut();
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            // SAFETY: a valid pipe; the rules and the entry point into the descriptor, freed last.
+            unsafe {
+                GetSecurityInfo(
+                    pipe.0,
+                    SE_KERNEL_OBJECT,
+                    DACL_SECURITY_INFORMATION,
+                    None,
+                    None,
+                    Some(&mut rules),
+                    None,
+                    Some(&mut descriptor),
+                )
+                .ok()
+                .unwrap();
+                let (mut control, mut revision) = (0, 0);
+                GetSecurityDescriptorControl(descriptor, &mut control, &mut revision).unwrap();
+                assert_ne!(control & SE_DACL_PROTECTED.0, 0, "nothing is inherited");
+                assert!(!rules.is_null(), "without rules everyone may open it");
+                assert_eq!((*rules).AceCount, 1, "one entry and no other");
+
+                let mut entry = std::ptr::null_mut();
+                GetAce(rules, 0, &mut entry).unwrap();
+                let entry = entry.cast::<ACCESS_ALLOWED_ACE>();
+                let header = (*entry).Header;
+                // Type 0 allows (ACCESS_ALLOWED_ACE_TYPE), and no flag limits the entry.
+                assert_eq!((header.AceType, header.AceFlags), (0, 0));
+                assert_eq!((*entry).Mask, FILE_ALL_ACCESS.0);
+                let allowed = PSID((&raw mut (*entry).SidStart).cast());
+                assert!(EqualSid(allowed, user.sid()).is_ok(), "it is this user's");
+                let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+            }
         }
 
         #[test]

@@ -4,6 +4,7 @@
 use super::*;
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 
+/// Fails for a hardware device where this machine has no graphics card.
 fn make_device(
     driver: windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE,
 ) -> windows::core::Result<(ID3D11Device, ID3D11DeviceContext)> {
@@ -23,7 +24,11 @@ fn make_device(
             Some(&mut context),
         )?;
     }
-    Ok((device.unwrap(), context.unwrap()))
+    let device: ID3D11Device = device.unwrap();
+    if driver == D3D_DRIVER_TYPE_HARDWARE && crate::gpu_adapters::skips_without_a_gpu(&device) {
+        return Err(windows::Win32::Graphics::Dxgi::DXGI_ERROR_UNSUPPORTED.into());
+    }
+    Ok((device, context.unwrap()))
 }
 
 /// Tier 2.3: `CopySubresourceRegion1(..., D3D11_COPY_DISCARD)` copies pixel-exact NV12 data
