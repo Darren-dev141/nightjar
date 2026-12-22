@@ -100,7 +100,7 @@ public abstract class SettingsRootFragment extends PreferenceFragment {
         essentials.setOrder(-1);
         essentials.setOnPreferenceClickListener(row -> {
             ListView list = getView().findViewById(android.R.id.list);
-            ((StreamSettings) getActivity()).activateSection(SettingsEssentials.SECTION, list.hasFocus());
+            ((StreamSettings) getActivity()).activateSection(SettingsEssentials.SECTION, onKeys(list));
             return true;
         });
         getPreferenceScreen().addPreference(essentials);
@@ -124,7 +124,7 @@ public abstract class SettingsRootFragment extends PreferenceFragment {
             row.setIcon(SettingsRail.iconOf(key));
             row.setOnPreferenceClickListener(preference -> {
                 ListView list = (ListView) getView().findViewById(android.R.id.list);
-                ((StreamSettings) getActivity()).activateSection(key, list.hasFocus());
+                ((StreamSettings) getActivity()).activateSection(key, onKeys(list));
                 return true;
             });
         }
@@ -136,6 +136,11 @@ public abstract class SettingsRootFragment extends PreferenceFragment {
             startActivity(new Intent(getActivity(), StreamProfilesActivity.class));
             return true;
         });
+    }
+
+    /** Whether a click on the list came from the keys: it keeps their focus under a finger too, whose tap only shows the section. */
+    private static boolean onKeys(ListView list) {
+        return list.hasFocus() && !list.isInTouchMode();
     }
 
     @Override
