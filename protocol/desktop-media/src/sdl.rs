@@ -442,8 +442,8 @@ fn compatible_fullscreen_geometry(
     !scale.is_finite() || scale <= 1.0
 }
 
-/// Returns whether applying `chosen` via `SDL_SetWindowFullscreenMode` actually changes the
-/// active display mode, rather than being a redundant switch that should stay borderless.
+/// Returns whether applying `chosen` via `SDL_SetWindowFullscreenMode` brings the stream (its
+/// pixels and refresh in `target`) anything, rather than being a switch that should stay borderless.
 ///
 /// Non-macOS platforms always apply `chosen` (on Windows, exclusive fullscreen also changes DWM
 /// composition bypass and presentation timing even when the mode matches the desktop).
@@ -451,10 +451,15 @@ fn compatible_fullscreen_geometry(
 /// equality (`mode == display->current_mode`), which is always false between
 /// `SDL_GetFullscreenDisplayModes` entries and `&display->desktop_mode`. Passing an already-active
 /// mode still runs `CGDisplayFade` and `CGDisplaySetDisplayMode` on stream start and exit.
+/// Every switch also sets up the link to an external display again. In the report of nightjar#355
+/// that happened three seconds into the stream, the display coprocessor stopped answering within a
+/// minute, and macOS restarted the Mac. So a display keeps a mode that already shows all of the
+/// stream, and switches only for more of its pixels or for a refresh it lacks.
 fn needs_display_mode_switch(
     macos: bool,
     current: Option<FullscreenModeCandidate>,
     chosen: FullscreenModeCandidate,
+    target: (i32, i32, f32),
 ) -> bool {
     if !macos {
         return true;
@@ -468,17 +473,13 @@ fn needs_display_mode_switch(
     if cur.pixel_density.is_finite() && cur.pixel_density > 1.0 {
         return false;
     }
-    let same_size = cur.w == chosen.w && cur.h == chosen.h;
-    let same_density = if cur.pixel_density.is_finite() && chosen.pixel_density.is_finite() {
-        (cur.pixel_density - chosen.pixel_density).abs() <= 1e-3
-    } else {
-        true
-    };
-    let same_refresh = (cur.refresh_rate.is_finite()
-        && chosen.refresh_rate.is_finite()
-        && (cur.refresh_rate - chosen.refresh_rate).abs() <= 0.5)
-        || (cur.refresh_rate <= 0.0 && chosen.refresh_rate <= 0.0);
-    !(same_size && same_density && same_refresh)
+    let (width, height, refresh_hz) = target;
+    let more_pixels = chosen.w.min(width) > cur.w || chosen.h.min(height) > cur.h;
+    // A display that does not tell its refresh (0) is left alone.
+    let faster = cur.refresh_rate > 0.0
+        && cur.refresh_rate + 0.5 < refresh_hz
+        && cur.refresh_rate + 0.5 < chosen.refresh_rate;
+    more_pixels || faster
 }
 
 /// Returns whether a fullscreen window's logical position and size cover `display_bounds`
@@ -666,7 +667,12 @@ pub unsafe fn enter_exclusive_fullscreen(
                 ) {
                     let chosen_ptr = mode_ptrs[idx];
                     let chosen = candidates[idx];
-                    if needs_display_mode_switch(cfg!(target_os = "macos"), current, chosen) {
+                    if needs_display_mode_switch(
+                        cfg!(target_os = "macos"),
+                        current,
+                        chosen,
+                        (target_w_px, target_h_px, target_refresh_hz),
+                    ) {
                         if SDL_SetWindowFullscreenMode(window, chosen_ptr) {
                             applied_exclusive = true;
                         } else {
@@ -707,7 +713,14 @@ pub unsafe fn enter_exclusive_fullscreen(
         }
         let is_fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
         // A Wayland compositor need not expose the window's screen position.
-        let misplaced = cfg!(target_os = "macos") && window_covers_display(window) == Some(false);
+        let macos = cfg!(target_os = "macos");
+        let mut misplaced = macos && window_covers_display(window) == Some(false);
+        if misplaced && synced && is_fullscreen {
+            // SDL placed the window by the height the display had before the switch. The same mode
+            // again only places it anew; going back would switch the display a second time at once.
+            SDL_SetWindowFullscreenMode(window, SDL_GetWindowFullscreenMode(window));
+            misplaced = window_covers_display(window) == Some(false);
+        }
         if !entered || !synced || !is_fullscreen || misplaced {
             eprintln!(
                 "nightjar: exclusive fullscreen did not cover the display; retrying borderless fullscreen"
