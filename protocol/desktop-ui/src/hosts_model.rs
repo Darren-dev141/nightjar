@@ -767,7 +767,9 @@ pub fn launch_app(apps: &Apps, app_id: i32) -> LaunchApp {
     }
 }
 
-/// What a launch starts on this PC.
+/// What a launch starts on this PC. A resume names the running session and needs no entry of the
+/// list: the stream start asks for the id and UUID the PC reports, and checks them against a fresh
+/// read. A tile that happens to carry the running id is never its action.
 pub fn launch_target(host: &Host, app_id: i32, resume: bool) -> LaunchApp {
     let listed = launch_app(&host.apps, app_id);
     if !resume {

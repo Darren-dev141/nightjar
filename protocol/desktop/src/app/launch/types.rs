@@ -420,48 +420,13 @@ pub(crate) fn launch_line(from: LaunchFrom, app_id: i32, resume: bool, busy: boo
     )
 }
 
-/// What a launch can do with a PC's app list as it is now.
-pub(crate) enum LaunchApp {
-    Ready(nightjar_core::http::App),
-    /// The list is being read; the launch waits for it.
-    Wait,
-    /// No list was read yet.
-    Gone,
-    /// The list could not be read; the reason is shown.
-    Failed(String),
-    /// The list has no such app.
-    Missing,
-}
+pub(crate) use crate::hosts_model::LaunchApp;
+#[cfg(test)]
+pub(crate) use crate::hosts_model::launch_app;
 
-pub(crate) fn launch_app(apps: &Apps, app_id: i32) -> LaunchApp {
-    match apps {
-        Apps::Loading => LaunchApp::Wait,
-        Apps::Loaded(apps) => apps
-            .iter()
-            .find(|app| app.id == app_id)
-            .cloned()
-            .map_or(LaunchApp::Missing, LaunchApp::Ready),
-        Apps::NotLoaded => LaunchApp::Gone,
-        Apps::Failed(why) => LaunchApp::Failed(why.clone()),
-    }
-}
-
-/// What a launch starts on this PC. A resume names the running session and needs no entry of the
-/// list: the stream start asks for the id and UUID the PC reports, and checks them against a fresh
-/// read. A tile that happens to carry the running id is never its action.
+/// What a launch starts on this PC (`hosts_model::launch_target`).
 pub(crate) fn launch_target(host: &hosts::Host, app_id: i32, resume: bool) -> LaunchApp {
-    let listed = launch_app(&host.apps, app_id);
-    if !resume {
-        return listed;
-    }
-    let running = host.running_app() == Some(app_id);
-    match listed {
-        LaunchApp::Wait => LaunchApp::Wait,
-        LaunchApp::Ready(app) if !app.is_control_action() => LaunchApp::Ready(app),
-        _ if running => LaunchApp::Ready(running_app_unlisted(host, app_id)),
-        LaunchApp::Ready(_) => LaunchApp::Missing,
-        other => other,
-    }
+    crate::hosts_model::launch_target(&host.ui_view(), app_id, resume)
 }
 
 /// A failed read would otherwise keep failing immediately from the cache. Only reread on
@@ -475,24 +440,6 @@ pub(crate) fn retry_needs_apps(
     matches!(kind, LaunchKind::Stream | LaunchKind::SmallInputOnly)
         && matches!(host.apps, Apps::Failed(_))
         && matches!(launch_target(host, app, resume), LaunchApp::Failed(_))
-}
-
-/// The session the PC runs, for a resume its list has no entry for.
-fn running_app_unlisted(host: &hosts::Host, app_id: i32) -> nightjar_core::http::App {
-    nightjar_core::http::App {
-        name: ui::at_sentence_start(&ui::running_name(&host.ui_view())),
-        id: app_id,
-        hdr_supported: false,
-        uuid: host
-            .info
-            .as_ref()
-            .and_then(|info| info.current_game_uuid.clone())
-            .unwrap_or_default(),
-        host_index: None,
-        art_version: String::new(),
-        control: nightjar_core::http::AppControl::None,
-        monitor_resume: false,
-    }
 }
 
 /// Starts reading the list a launch waits for; false when no read could start.
