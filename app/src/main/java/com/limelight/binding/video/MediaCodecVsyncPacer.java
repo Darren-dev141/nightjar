@@ -77,6 +77,11 @@ final class MediaCodecVsyncPacer {
     /** What it added to the last frame; -1 for one it did not time. Decoder thread. */
     private long externalHoldNs = -1;
     private boolean externalHoldLogged;
+    /** Whether the game's own rhythm ({@link SourceBeat}) was asked for the last picture. Decoder thread. */
+    private boolean beatAsked;
+    private boolean beatLogged;
+    // The time stamp of the last picture beatDisplayNs placed, until Lowest latency's own rule took over from it.
+    private long beatTargetNs;
 
     // Immutable cached FramePacingPolicy snapshots so Decoder, Choreographer, and Main threads never
     // tear 64-bit longs or read mismatched key/value pairs.
@@ -275,6 +280,7 @@ final class MediaCodecVsyncPacer {
         missedDueVsync = false;
         ExternalHold hold = externalHold;
         if (hold != null) hold.reset();
+        r.sourceBeat.reset();
         if (r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY) resetLatencyRecovery();
     }
 
@@ -328,6 +334,51 @@ final class MediaCodecVsyncPacer {
     boolean willHoldForExternalDisplay(int fps, float displayHz) {
         return holdsForExternalDisplay() && !r.prefs.vulkanRender && fps > 0 && displayHz > 0f &&
                 cachedRefreshSlotsApplies(cachedFrameIntervalNs(fps * 1000), (long) (1000000000.0 / displayHz));
+    }
+
+    /**
+     * A game that runs steadily below the screen's rate, 30 fps on 60 Hz for one: the time to release this picture with
+     * so that it stays as long as the game meant it to ({@link SourceBeat}), or 0 where the pacing mode's own rule
+     * applies. Asked once for every picture, before that rule. Decoder thread.
+     */
+    long beatDisplayNs(long ptsUs, long releaseNs) {
+        boolean lowestLatency = r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
+        long vsyncNs, intervalNs, leadNs;
+        boolean grid;
+        synchronized (r.vsyncMonitor) {
+            grid = r.sourceBeatEnabled && r.outputVsyncAvailable && r.vsyncTimeNs > 0 && r.vsyncIntervalNs > 0 &&
+                    !r.prefs.vrr && !adaptiveInUse() && !r.hostFrameTimes && r.upscaler == null &&
+                    r.vulkanRenderer == null && (liveDeadline || !lowestLatency);
+            vsyncNs = r.vsyncTimeNs;
+            intervalNs = r.vsyncIntervalNs;
+            // 1% of a turn for the codec handoff, as in latencyDisplayNs.
+            leadNs = r.vsyncPresentationDeadlineNs + intervalNs / 100;
+        }
+        int fpsMilliHz = r.streamFrameRateMilliHz;
+        long hostUs = grid ? r.hostFrameClock.hostUsFor(ptsUs) : -1;
+        if (hostUs < 0 || fpsMilliHz < 1000 || fpsMilliHz > 1_000_000 || AvSyncOffset.appliedOffsetMs() != 0) {
+            if (beatAsked) r.sourceBeat.reset();
+            beatAsked = false;
+            return 0;
+        }
+        beatAsked = true;
+        long previousTargetNs = refreshSlot.vsyncNs != 0 ? refreshSlot.targetNs : 0;
+        if (!r.sourceBeat.plan(r.refreshSlots, hostUs * 1000, releaseNs, cachedFrameIntervalNs(fpsMilliHz), vsyncNs,
+                intervalNs, leadNs, lowestLatency, refreshSlot)) {
+            return 0;
+        }
+        if (holdStampActive) holdStampNs(releaseNs, 1, false);
+        // Never before the picture that still waits for its refresh.
+        refreshSlot.targetNs = Math.max(refreshSlot.targetNs, previousTargetNs + 1);
+        beatTargetNs = refreshSlot.targetNs;
+        refreshSlotsActive = true;
+        previousTargetStamped = true;
+        if (!beatLogged) {
+            beatLogged = true;
+            LimeLog.info(String.format(Locale.US, "Frame pacing: the game runs steadily below the screen's %.2f Hz, its" +
+                    " pictures keep the game's own rhythm and wait one refresh at most for it", 1e9 / intervalNs));
+        }
+        return refreshSlot.targetNs;
     }
 
     /** Lowest latency's release time, or on an external display Balanced's. Decoder thread. */
@@ -896,7 +947,13 @@ final class MediaCodecVsyncPacer {
         // Intentional exit from fixed-grid recovery (stale timeline, VRR on, or disabled):
         // drop the slot and return immediate releaseNs (covered by MediaCodecPhaseReportTest).
         forgetDecoderSlot();
-        return r.hostPhaseLock ? heldDisplayNs(releaseNs) : releaseNs;
+        long displayAtNs = r.hostPhaseLock ? heldDisplayNs(releaseNs) : releaseNs;
+        // A slower game that speeds up can leave its last picture waiting for the very refresh this one reaches. They
+        // share it and the newer one is shown: at the screen's full rate no refresh is free to work the wait off, so
+        // moving this picture too would only skip a later one and delay all until then. It never overtakes, though.
+        long heldUntilNs = beatTargetNs;
+        beatTargetNs = 0;
+        return Math.max(displayAtNs, heldUntilNs + 1);
     }
 
     private long fastDisplayNs(long releaseNs, long vsyncNs, long intervalNs, long leadNs, boolean restart) {
