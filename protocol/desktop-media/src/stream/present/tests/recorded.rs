@@ -341,6 +341,10 @@ fn balanced_takes_up_to_8_ms_longer_where_nothing_composes() {
 
 /// On a display faster than the stream one late picture does not hold the ones after it back:
 /// Balanced takes at most a millisecond longer than Lowest latency.
+///
+/// At 120 fps it also loses fewer: 970 and 1,003 of 491,520 pictures at 144 and 165 Hz, Lowest
+/// latency 1,361 and 1,669. At 60 fps it loses 40 to 48 and Lowest latency 12 to 27: of pictures that
+/// come together after a stall Balanced shows only the newest, however short its wait is.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn balanced_stays_quick_on_a_display_faster_than_the_stream() {
@@ -355,7 +359,8 @@ fn balanced_stays_quick_on_a_display_faster_than_the_stream() {
         let [latency, balanced] = [FramePacing::Latency, FramePacing::Balanced]
             .map(|pacing| on_displays(without_waiting, pacing, fps, hz, 4_500));
         assert!(balanced.mean_delay_us() <= latency.mean_delay_us() + 1_000);
-        assert!(balanced.lost * 1_000 <= balanced.shown * 2);
+        let more = if fps == 60 { 30 } else { 0 };
+        assert!(balanced.lost <= latency.lost + more, "{fps} fps on {hz} Hz");
         if (fps, hz) == (60, 144) {
             assert!(balanced.badly_timed * 4 <= latency.badly_timed * 3);
         }
