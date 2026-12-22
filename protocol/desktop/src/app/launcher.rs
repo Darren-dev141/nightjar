@@ -9,9 +9,8 @@ use nightjar_desktop_media::shortcuts_runtime::ButtonSdlExt;
 mod helpers;
 pub(crate) use helpers::{
     FolderPick, StickNav, TriggerNav, animations_seen, controllers_focused,
-    effective_launcher_window_mode, launcher_gamepad_input_allowed, pointer_input,
-    sc26_stream_local_routing_allowed, ui_gamepad_navigation_allowed, window_input_focused,
-    window_shown,
+    effective_launcher_window_mode, launcher_focus_after_stream, launcher_gamepad_input_allowed,
+    pointer_input, sc26_stream_local_routing_allowed, ui_gamepad_navigation_allowed, window_shown,
 };
 use helpers::{decodes_on_device, synth_sc26_mouse_button, synth_sc26_mouse_motion};
 
@@ -444,7 +443,7 @@ impl App {
                                     let flags = SDL_GetWindowFlags(self.window);
                                     eprintln!(
                                         "nightjar: Gamescope launcher D-pad: source={source}, input_focus={}, keyboard_focus={}, occluded={}, overlay_watch={}",
-                                        window_input_focused(flags),
+                                        helpers::window_input_focused(flags),
                                         SDL_GetKeyboardFocus() == self.window,
                                         flags & SDL_WINDOW_OCCLUDED != 0,
                                         handheld::overlay::watching(),

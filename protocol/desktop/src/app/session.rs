@@ -859,9 +859,9 @@ impl App {
         }
         // Gameplay can consume focus changes without sending them to egui.
         // SAFETY: the launcher owns the same live SDL window on the main thread.
-        let flags = unsafe { SDL_GetWindowFlags(self.window) };
+        let (flags, has_keyboard) = unsafe { (SDL_GetWindowFlags(self.window), SDL_HasKeyboard()) };
         self.gui
-            .set_launcher_focus(launcher::window_input_focused(flags));
+            .set_launcher_focus(launcher::launcher_focus_after_stream(flags, has_keyboard));
         self.launcher.refocus();
     }
 

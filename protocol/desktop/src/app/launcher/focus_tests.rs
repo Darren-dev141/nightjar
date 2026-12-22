@@ -1,6 +1,7 @@
 //! Focus changes between the SDL event pump and the next launcher frame.
 
-use super::{dispatch_launcher_focus, launcher_gamepad_input_allowed, window_input_focused};
+use super::helpers::window_input_focused;
+use super::{dispatch_launcher_focus, launcher_focus_after_stream, launcher_gamepad_input_allowed};
 use crate::gui::{self, Gui, Scale};
 use egui::{Key, Pos2, Rect, Vec2};
 use sdl3_sys::everything::*;
@@ -132,6 +133,22 @@ fn launcher_focus_after_stream_follows_the_window_without_another_gain_event() {
         );
         assert!(events.contains(&egui::Event::WindowFocused(focused)));
     }
+}
+
+/// A Wayland seat without a keyboard never focuses the window, and never says so either.
+#[test]
+fn a_touch_screen_without_a_keyboard_still_works_the_launcher_after_a_stream() {
+    let away = SDL_WindowFlags(0);
+    assert!(!launcher_focus_after_stream(away, true));
+    assert!(launcher_focus_after_stream(SDL_WINDOW_INPUT_FOCUS, true));
+    let mut gui = Gui::new();
+    gui.set_launcher_focus(launcher_focus_after_stream(away, false));
+    dispatch(&mut gui, SDL_EVENT_MOUSE_BUTTON_DOWN);
+    assert!(
+        gui.take_events()
+            .iter()
+            .any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. }))
+    );
 }
 
 fn frame(gui: &mut Gui, ui: impl FnMut(&mut egui::Ui)) {
