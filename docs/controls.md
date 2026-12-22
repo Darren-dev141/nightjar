@@ -62,6 +62,12 @@ Open **Sticks, triggers and D-pad** after selecting a controller. Each output st
 
 Does your controller have no motion sensors? Turn on **Settings → Controller → More settings → Use device motion sensors** (off by default; **Use device motion sensor** on iPhone and iPad). Nightjar then sends the phone's or tablet's own gyroscope and accelerometer for Player 1, so clip the device to the controller and aim by moving both. **Motion controls** must be on as well; fresh installations on Android 12 start with it off. The PC may treat the controller as a PlayStation controller, and the game has to read motion, directly or through Steam Input.
 
+### Aim with the gyro while you hold a button
+
+**Settings → Controller → Gyro button** lets the gyro through only while you hold a button, such as **Hold L2 (LT)**, the one many games aim with. **L3 turns it on and off** and the same for R3 switch it with a click; it starts off in every stream. **Always**, the default, sends the gyro whenever the game asks for it.
+
+It works for a phone with a clip-on controller (turn on **Use device motion sensors**), for an iPhone or iPad, for a Steam Deck and for a controller with a gyro of its own. Each controller follows its own button, and the button still does its job in the game. The game has to read a controller's gyro, or Steam Input on the PC has to turn it into aiming. A touch zone's own gyro aiming keeps its own buttons.
+
 ### Gyroscope mapping
 
 **Settings → Controller → Gyroscope mapping** lists the connected controllers with the mapping each uses. **Standard**, the default, sends the gyroscope as Android reports it. **Flydigi Apex 4 and Vader 4 Pro (Switch mode)** remaps those pads' axes, from measurements on them, for when their motion aiming turns on the wrong axes. A **custom profile** chooses which controller axis drives up and down (X), left and right (Y) and tilt (Z), inverts any of them, and scales left and right and up and down from 0.10× to 3.00×; tilt is never scaled and the accelerometer is sent as it is. Profiles have names and can be edited, duplicated or deleted under **Custom profiles**; a controller whose profile is deleted goes back to Standard. The choice is stored per controller, so two pads of one model (Flydigi pads in Switch mode both report as Pro Controller) can differ; a pad that Nightjar's USB driver owns uses the choice last made for its model. It applies from the next stream. The device's own motion sensors, used as a fallback, are never remapped.

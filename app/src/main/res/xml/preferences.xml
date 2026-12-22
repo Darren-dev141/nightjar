@@ -691,6 +691,13 @@
             android:title="@string/title_checkbox_gamepad_motion_fallback"
             android:dialogMessage="@string/summary_checkbox_gamepad_motion_fallback"
             android:defaultValue="false" />
+        <ListPreference
+            android:key="list_gyro_button"
+            android:title="@string/title_list_gyro_button"
+            android:dialogMessage="@string/summary_list_gyro_button"
+            android:entries="@array/gyro_button_names"
+            android:entryValues="@array/gyro_button_values"
+            android:defaultValue="always" />
         <!-- Opens each connected controller's gyroscope mapping (GyroProfileEditor); stores nothing here. -->
         <Preference
             android:key="gyro_mapping_profiles"

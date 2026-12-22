@@ -771,6 +771,7 @@ fn the_controller_editor_keeps_every_key_and_default() {
             "emulated_controller",
             "stick_outer_deadzone",
             "controller_motion",
+            "gyro_button",
             "swap_face_buttons",
             "gamepad_quit_combo",
             "controller_mouse",
@@ -821,6 +822,10 @@ fn the_controller_editor_keeps_every_key_and_default() {
             && !d.usb_forwarding
     );
     assert_eq!(d.rumble_feel, nightjar_policy::rumble::RumbleFeel::Standard);
+    assert_eq!(
+        d.gyro_button,
+        nightjar_policy::controller::gyro_button::GyroButton::Always
+    );
     assert_eq!(
         d.gamepad_quit_combo,
         crate::config::GamepadQuitCombo::StartSelectLbRb

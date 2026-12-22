@@ -252,6 +252,7 @@ settings_fields!(
     plain stick_outer_deadzone,
     plain trigger_deadzone,
     plain rumble_feel,
+    plain gyro_button,
     plain decoder,
     plain pyrowave_decoder,
     plain renderer,

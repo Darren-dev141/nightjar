@@ -327,6 +327,7 @@ public class SettingsKeysTest {
         reads.put("checkbox_gamepad_touchpad_as_mouse", new Read(false, true, c -> c.gamepadTouchpadAsMouse));
         reads.put("checkbox_gamepad_motion_sensors", new Read(true, false, c -> c.gamepadMotionSensors));
         reads.put("checkbox_gamepad_motion_fallback", new Read(false, true, c -> c.gamepadMotionSensorsFallbackToDevice));
+        reads.put("list_gyro_button", new Read("always", "hold_l2", c -> c.gyroButton));
         reads.put("checkbox_report_device_battery", new Read(false, true, c -> c.reportDeviceBattery));
         reads.put("checkbox_vibrate_fallback", new Read(false, true, c -> c.vibrateFallbackToDevice));
         reads.put("seekbar_vibrate_fallback_strength", new Read(100, 150, c -> c.vibrateFallbackToDeviceStrength));

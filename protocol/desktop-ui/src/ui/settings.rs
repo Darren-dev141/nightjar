@@ -154,6 +154,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["emulated_controller"],
         &["stick_outer_deadzone"],
         &["controller_motion"],
+        &["gyro_button"],
         &["swap_face_buttons"],
         &["gamepad_quit_combo"],
         &["controller_mouse"],
@@ -386,9 +387,9 @@ use choices::{
     vrr_choice_name, window_name,
 };
 use rows::{
-    audio_name, drawable_language_name, guide_hold_name, menu_combo_name, mobile_bitrate_name,
-    network_grace_name, offline, reduce_motion_name, start_screen_name, stream_menu_button,
-    test_pc_choice,
+    audio_name, drawable_language_name, guide_hold_name, gyro_button_name, menu_combo_name,
+    mobile_bitrate_name, network_grace_name, offline, reduce_motion_name, start_screen_name,
+    stream_menu_button, test_pc_choice,
 };
 #[cfg(test)]
 use rows::{stream_menu_button_choice, stream_menu_button_name};

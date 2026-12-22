@@ -123,6 +123,9 @@ public final class NightjarJni {
             boolean receiveCoalescing, int decodeQueueBound,
             boolean wifiKeepAwakeRequested);
 
+    /** {@code list_gyro_button} for the streams started from now on. */
+    public static native void setGyroButton(String button);
+
     public static native void stopConnection();
 
     public static native void interruptConnection();

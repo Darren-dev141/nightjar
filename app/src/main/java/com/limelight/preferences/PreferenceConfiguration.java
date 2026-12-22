@@ -250,6 +250,8 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public boolean gamepadMotionSensors;
     public boolean gamepadTouchpadAsMouse;
     public boolean gamepadMotionSensorsFallbackToDevice;
+    /** The controller button that lets the gyro through ({@code list_gyro_button}); "always" needs none. */
+    public String gyroButton = DEFAULT_GYRO_BUTTON;
     public boolean reportDeviceBattery;
     /** The HEVC low-latency mode is Off; reference-frame invalidation for HEVC goes with it. */
     public boolean disableHevcLowLatency;

@@ -16,6 +16,8 @@ use repeat::Repeat;
 pub use watch::{InputKind, LATE_INPUT};
 use watch::{entry_kind, Entries, InputWatch, Miss};
 
+use nightjar_policy::controller::gyro_button::{GyroButton, GyroGate};
+
 use super::packets::{touch_event, InputEvent, MAX_CONTROLLERS};
 use crate::control::negotiation::HostCapabilities;
 use crate::control::wire::{Delivery, ptype};
@@ -275,6 +277,8 @@ pub struct InputQueue {
     controller_direct_state: [Option<(u16, u32, u8)>; MAX_CONTROLLERS as usize],
     /// The slots whose last state had a button, stick or trigger in use.
     controllers_in_use: u16,
+    /// The player's "Gyro button": which gyro samples leave.
+    gyro: GyroGate,
 }
 
 impl InputQueue {
@@ -316,6 +320,7 @@ impl InputQueue {
             repeat: caps.repeats_input().then(|| Box::new(Repeat::new())),
             controller_direct_state: [None; MAX_CONTROLLERS as usize],
             controllers_in_use: 0,
+            gyro: GyroGate::default(),
         };
         let _ = queue.offer(Entry::Event(Pending::new(InputEvent::EnableHaptics)));
         queue
@@ -438,6 +443,12 @@ impl InputQueue {
     /// from a host without identities itself, as the desktop does).
     pub fn set_controller_identity(&mut self, offered: bool) {
         self.controller_identity = offered;
+    }
+
+    /// Lets a controller's gyro through only by this button ("Gyro button"). Set it before the
+    /// first controller state; the button itself still reaches the PC.
+    pub fn set_gyro_button(&mut self, button: GyroButton) {
+        self.gyro = GyroGate::new(button);
     }
 
     /// Whether [`Self::send_controller_identity`] reaches the host. An app that

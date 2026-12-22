@@ -357,6 +357,28 @@ pub(super) fn draw_controller_section(
         "Sends controller gyro and accelerometer data for motion aiming. Turn off if games switch to wrong PlayStation button prompts.",
         |ui, s| toggle(ui, &mut s.controller_motion),
     );
+    rows.when(s.controller_motion);
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["gyro_button"],
+        "Gyro button",
+        "Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game.",
+        |ui, s| {
+            Combo::from_id_salt("gyro-button")
+                .selected_text(gyro_button_name(s.gyro_button))
+                .height(480.0)
+                .show_ui(ui, |ui| {
+                    for each in nightjar_policy::controller::gyro_button::GyroButton::ALL {
+                        ui.selectable_value(&mut s.gyro_button, each, gyro_button_name(each));
+                    }
+                })
+                .response
+        },
+    );
+    rows.always();
+    rows.when(s.controllers);
     setting_row(
         ui,
         s,

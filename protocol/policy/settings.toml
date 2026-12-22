@@ -1505,6 +1505,12 @@ type = "String"
 value = "checkbox_gamepad_motion_fallback"
 
 [[android_const]]
+name = "GYRO_BUTTON_PREF_STRING"
+vis = "package"
+type = "String"
+value = "list_gyro_button"
+
+[[android_const]]
 name = "REPORT_DEVICE_BATTERY_PREF_STRING"
 vis = "package"
 type = "String"
@@ -2001,6 +2007,12 @@ name = "DEFAULT_GAMEPAD_MOTION_FALLBACK"
 vis = "package"
 type = "boolean"
 value = false
+
+[[android_const]]
+name = "DEFAULT_GYRO_BUTTON"
+vis = "public"
+type = "String"
+value = "always"
 
 [[android_const]]
 name = "DEFAULT_REPORT_DEVICE_BATTERY"
@@ -2723,6 +2735,16 @@ kind = "bool"
 xml_default = "false"
 scope = "global"
 advice = "Enable to use this device's motion sensors when a controller lacks them. Player 1 also switches to them when the controller's gyroscope reports only zeros for a second. Hidden if the device has neither gyro nor accelerometer."
+
+[[android_setting]]
+key = "list_gyro_button"
+desktop_key = "gyro_button"
+category = "category_gamepad_settings"
+tier = "more"
+kind = "list"
+xml_default = "always"
+scope = "global"
+advice = "Always sends the gyro whenever the game asks for it. Hold a button to aim with it only while you hold, or choose a stick click that turns it on and off; it starts off. The button still does its job in the game, so L2 suits games where it aims. Works for this device's own motion sensors and for a controller's gyro, and needs a game that reads the gyro, or Steam Input on the PC. The accelerometer keeps going. On-screen Look zones have their own setting. Hidden where nothing here has a gyro to send. Applies from the next stream."
 
 [[android_setting]]
 key = "gyro_mapping_profiles"
@@ -4624,6 +4646,14 @@ default_expr = "true"
 scope = "layer"
 override_allowed = true
 android_key = "checkbox_gamepad_motion_sensors"
+
+[[desktop_setting]]
+key = "gyro_button"
+rust_type = "nightjar_policy::controller::gyro_button::GyroButton"
+default_expr = "nightjar_policy::controller::gyro_button::GyroButton::Always"
+scope = "layer"
+override_allowed = true
+android_key = "list_gyro_button"
 
 [[desktop_setting]]
 key = "controller_audio"

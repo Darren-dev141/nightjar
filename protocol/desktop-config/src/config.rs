@@ -156,6 +156,8 @@ pub struct Settings {
     /// Nintendo layout: swap A/B and X/Y.
     pub swap_face_buttons: bool,
     pub controller_motion: bool,
+    /// "Gyro button": the button that lets a gyro through (Android's `list_gyro_button`).
+    pub gyro_button: nightjar_policy::controller::gyro_button::GyroButton,
     pub controller_audio: bool,
     pub back_opens_menu: bool,
     /// "Back button as Guide": the controller's Back (Select, View) sends Guide to the PC (Android's
