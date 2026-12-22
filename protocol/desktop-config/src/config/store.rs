@@ -8,7 +8,7 @@ use nightjar_policy::http::NativeLibrary;
 use serde::{Deserialize, Serialize};
 
 use super::files::{Files, Kind};
-use super::kinds::{HOSTS, PROFILES, SETTINGS, SHORTCUTS};
+use super::kinds::{HOSTS, HOTKEYS, PROFILES, SETTINGS, SHORTCUTS};
 use super::{HostRecord, Identity, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
 pub use crate::{downloads_dir, register_internet_hook};
@@ -122,22 +122,23 @@ pub(super) const HOTKEYS_FILE: &str = "stream_hotkeys.json";
 /// stream_hotkeys.json's format: `{"version": 1, "bindings": {"quit": "CTRL+F9", "overlay": "off"}}`.
 const HOTKEYS_VERSION: u64 = 1;
 
-/// stream_hotkeys.json as read: the bindings this version reads, and the entries it doesn't (not a
-/// string), kept for the next save.
+/// stream_hotkeys.json as read: the bindings this version reads, and the IDs of the entries it
+/// doesn't (not a string), which the next save keeps.
 struct HotkeysFile {
     version: u64,
     bindings: nightjar_policy::shortcuts::HotkeyBindings,
-    kept: serde_json::Map<String, serde_json::Value>,
+    unread: Vec<String>,
 }
 
-/// None for a missing file; an error for one that can't be read or isn't the format's shape.
-fn read_hotkeys(path: &Path) -> Result<Option<HotkeysFile>, String> {
-    let text = match std::fs::read_to_string(path) {
+/// The file's contents as read: none for a missing file; an error for one that can't be read or
+/// isn't the format's shape.
+fn read_hotkeys(text: &std::io::Result<String>) -> Result<Option<HotkeysFile>, String> {
+    let text = match text {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.to_string()),
     };
-    let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let version = value
         .get("version")
         .and_then(serde_json::Value::as_u64)
@@ -149,7 +150,7 @@ fn read_hotkeys(path: &Path) -> Result<Option<HotkeysFile>, String> {
     let mut file = HotkeysFile {
         version,
         bindings: Default::default(),
-        kept: serde_json::Map::new(),
+        unread: Vec::new(),
     };
     for (id, entry) in entries {
         match entry.as_str() {
@@ -157,11 +158,15 @@ fn read_hotkeys(path: &Path) -> Result<Option<HotkeysFile>, String> {
                 file.bindings.insert(id.clone(), text.to_string());
             }
             None => {
-                file.kept.insert(id.clone(), entry.clone());
+                file.unread.push(id.clone());
             }
         }
     }
     Ok(Some(file))
+}
+
+fn hotkeys_to_save(bindings: &nightjar_policy::shortcuts::HotkeyBindings) -> serde_json::Value {
+    serde_json::json!({"version": HOTKEYS_VERSION, "bindings": bindings})
 }
 
 /// Copies `path` to `<path>.<suffix>` (`.<suffix>.2` and on beside earlier, different copies),
@@ -827,7 +832,8 @@ impl Store {
     /// missing file, or one that doesn't read at all (logged), leaves every hotkey at its default.
     pub fn hotkeys(&self) -> nightjar_policy::shortcuts::HotkeyBindings {
         let path = self.dir.join(HOTKEYS_FILE);
-        match read_hotkeys(&path) {
+        let text = std::fs::read_to_string(&path);
+        let bindings = match read_hotkeys(&text) {
             Ok(Some(file)) => {
                 if file.version > HOTKEYS_VERSION {
                     eprintln!(
@@ -836,7 +842,7 @@ impl Store {
                         file.version
                     );
                 }
-                for id in file.kept.keys() {
+                for id in &file.unread {
                     eprintln!(
                         "nightjar: keeping {id} in {} unread: not a chord this version reads",
                         path.display()
@@ -852,7 +858,10 @@ impl Store {
                 );
                 Default::default()
             }
-        }
+        };
+        let file = hotkeys_to_save(&bindings);
+        self.files.has_read(&HOTKEYS, &file, text.ok());
+        bindings
     }
 
     /// Saves the stream hotkeys over stream_hotkeys.json, keeping the entries it holds that this
@@ -862,28 +871,17 @@ impl Store {
         &self,
         bindings: &nightjar_policy::shortcuts::HotkeyBindings,
     ) -> std::io::Result<()> {
-        let path = self.dir.join(HOTKEYS_FILE);
-        let (version, mut entries) = match read_hotkeys(&path) {
-            Ok(Some(file)) => {
-                if file.version > HOTKEYS_VERSION && !self.read_only {
+        if !self.read_only {
+            let path = self.dir.join(HOTKEYS_FILE);
+            match read_hotkeys(&std::fs::read_to_string(&path)) {
+                Ok(Some(file)) if file.version > HOTKEYS_VERSION => {
                     back_up(&path, &format!("v{}", file.version))?;
                 }
-                (file.version.max(HOTKEYS_VERSION), file.kept)
+                Ok(_) => {}
+                Err(_) => back_up(&path, "unreadable")?,
             }
-            Ok(None) => (HOTKEYS_VERSION, serde_json::Map::new()),
-            Err(_) if self.read_only => (HOTKEYS_VERSION, serde_json::Map::new()),
-            Err(_) => {
-                back_up(&path, "unreadable")?;
-                (HOTKEYS_VERSION, serde_json::Map::new())
-            }
-        };
-        for (id, text) in bindings {
-            entries.insert(id.clone(), serde_json::Value::String(text.clone()));
         }
-        self.write(
-            &path,
-            &serde_json::json!({"version": version, "bindings": entries}),
-        )
+        self.save(&HOTKEYS, &hotkeys_to_save(bindings))
     }
 
     pub fn save_controller_mappings(

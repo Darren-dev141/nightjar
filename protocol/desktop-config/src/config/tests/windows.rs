@@ -282,3 +282,31 @@ fn shortcuts_added_in_two_windows_are_all_kept_up_to_the_limit() {
     assert_eq!(names(&restarted), ["Desktop", "Close", "Lock", "Capture"]);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn stream_hotkeys_changed_in_two_windows_are_all_kept() {
+    let (dir, launcher, stream) = windows("hotkeys");
+    let bindings = |list: &[(&str, &str)]| -> nightjar_policy::shortcuts::HotkeyBindings {
+        let all = list.iter();
+        all.map(|(id, keys)| (id.to_string(), keys.to_string()))
+            .collect()
+    };
+    let first = bindings(&[("quit", "CTRL+F9"), ("overlay", "off")]);
+    launcher.save_hotkeys(&first).unwrap();
+    assert_eq!(launcher.hotkeys(), stream.hotkeys());
+
+    let ours = bindings(&[("quit", "CTRL+F10"), ("overlay", "off")]);
+    launcher.save_hotkeys(&ours).unwrap();
+    let theirs = bindings(&[("quit", "CTRL+F9"), ("capture", "CTRL+F8")]);
+    stream.save_hotkeys(&theirs).unwrap();
+    let expected = bindings(&[("quit", "CTRL+F10"), ("capture", "CTRL+F8")]);
+    assert_eq!(Store::at(dir.clone()).unwrap().hotkeys(), expected);
+
+    // A newer version wrote the file since: its version and what only it reads stay.
+    let newer = json!({"version": 2, "bindings": {"quit": "CTRL+F10", "overlay": {"keys": []}}});
+    std::fs::write(dir.join(HOTKEYS_FILE), newer.to_string()).unwrap();
+    launcher.save_hotkeys(&first).unwrap();
+    let saved = json!({"version": 2, "bindings": {"quit": "CTRL+F9", "overlay": {"keys": []}}});
+    assert_eq!(read(&dir, HOTKEYS_FILE), saved);
+    std::fs::remove_dir_all(dir).ok();
+}

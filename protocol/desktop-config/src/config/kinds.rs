@@ -6,7 +6,7 @@ use serde_json::Value;
 use super::files::Kind;
 use super::merge::Rule;
 use super::migrate::{tidy_layer, tidy_settings};
-use super::store::each_profiles_settings;
+use super::store::{HOTKEYS_FILE, each_profiles_settings};
 
 /// Settings that one choice writes together, which two windows' changes must not mix. The rows of
 /// the settings page with several keys are all here (a test in `settings.rs` holds them to it).
@@ -112,6 +112,23 @@ pub(super) static SHORTCUTS: Kind = Kind {
     check: Some(|merged| crate::shortcuts::parse(&merged.to_string()).map(drop)),
 };
 
+pub(super) static HOTKEYS: Kind = Kind {
+    name: HOTKEYS_FILE,
+    rule: Rule::Fields {
+        named: &[("bindings", FIELDS)],
+        together: &[],
+    },
+    tidy: None,
+    keep: Some(keep_unread_hotkeys),
+    check: Some(check_hotkeys),
+};
+
+/// Every field a choice of its own.
+const FIELDS: Rule = Rule::Fields {
+    named: &[],
+    together: &[],
+};
+
 /// A list of names, each there or not.
 const NAMES: Rule = Rule::Entries {
     id: |name| name.to_string(),
@@ -176,4 +193,26 @@ fn pc_id(pc: &Value) -> String {
 fn paired_again(was: &Value, now: &Value) -> bool {
     let certificate = &now["server_certificate"];
     certificate.is_string() && *certificate != was["server_certificate"]
+}
+
+/// The entries that are no chord this version reads, and the newer version that wrote them.
+fn keep_unread_hotkeys(saved: &Value, now: &mut Value) {
+    if saved["version"].as_u64() > now["version"].as_u64() {
+        now["version"] = saved["version"].clone();
+    }
+    let kept = saved["bindings"].as_object().into_iter().flatten();
+    for (id, entry) in kept.filter(|(_, entry)| !entry.is_string()) {
+        if now["bindings"].get(id).is_none() {
+            now["bindings"][id] = entry.clone();
+        }
+    }
+}
+
+fn check_hotkeys(merged: &mut Value) -> Result<(), String> {
+    if merged["version"].is_u64() && merged["bindings"].is_object() {
+        return Ok(());
+    }
+    Err(format!(
+        "{HOTKEYS_FILE} is not in a form this version reads"
+    ))
 }
