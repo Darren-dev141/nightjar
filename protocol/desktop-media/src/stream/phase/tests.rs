@@ -1186,23 +1186,27 @@ fn function<'a>(source: &'a str, from: &str) -> &'a str {
 }
 
 #[test]
-fn the_answers_are_polled_before_the_hold_and_the_present() {
+fn the_answers_are_read_before_the_pacing_the_hold_and_the_present() {
     let present = function(include_str!("../render.rs"), "pub fn present(");
-    let poll = present
-        .find("self.glass.poll(")
-        .expect("present polls the answers");
+    let reads: Vec<usize> = present
+        .match_indices("self.take_glass_answers(")
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(reads.len(), 2);
+    let before = |call| present.find(call).unwrap();
     assert!(
-        poll < present.find("self.hold_for_turn_lending(").unwrap(),
+        reads[0] < before("self.sync_vrr("),
+        "a pause leaves the last picture's answer unread, and it asks whether answers still come"
+    );
+    assert!(
+        reads[1] < before("self.hold_for_turn_lending("),
         "before the hold with Frame Warp"
     );
     assert!(
-        poll < present.find("self.kms_flip(").unwrap(),
+        reads[1] < before("self.kms_flip("),
         "before the present and its hold"
     );
-    assert!(
-        present.find("self.held_clock.presented(").unwrap()
-            > present.find("self.kms_flip(").unwrap()
-    );
+    assert!(before("self.held_clock.presented(") > before("self.kms_flip("));
 }
 
 fn compact_ws(source: &str) -> String {

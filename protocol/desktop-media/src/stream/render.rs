@@ -852,6 +852,33 @@ impl Streaming {
         }
     }
 
+    /// The pictures the compositor answered for since the last look: the doctor's display time runs
+    /// to the glass, and the next held picture's turn counts from there.
+    #[cfg(target_os = "linux")]
+    fn take_glass_answers(&mut self) {
+        for shown in self.glass.poll(session::now_us()) {
+            if self.vrr.check
+                && self.vrr.fallback == PacingMode::Vsync
+                && self.pacer.mode == PacingMode::HostTimes
+                && self.settings.fractional_vsync
+                && let Some(probe) = self.race_probe.as_mut()
+                && let Some(hz) = self.plan.display.reported_refresh_hz()
+            {
+                probe.observe_wayland(shown, hz, self.shared.fps_millihz.load(Ordering::Relaxed));
+            }
+            let Some(answer) = crate::timing_csv::Glass::presented(shown) else {
+                continue;
+            };
+            if let Some(glass_us) = answer.at_us {
+                self.doctor.shown(0, shown.ready_us, glass_us);
+                self.held_clock.shown(shown.frame, glass_us);
+                self.capture_latency
+                    .record_display(u64::from(shown.frame), glass_us, 0);
+            }
+            self.glass_row = answer;
+        }
+    }
+
     /// Shows the due picture, if any. Returns whether something was drawn.
     pub fn present(
         &mut self,
@@ -894,6 +921,10 @@ impl Streaming {
                 self.needs_redraw |= crate::sdl::stream_white(renderer, lost);
             }
         }
+        // After a pause the last picture's answer has long been there: read before `sync_vrr` asks
+        // whether the display still tells its times.
+        #[cfg(target_os = "linux")]
+        self.take_glass_answers();
         self.sync_vrr(renderer, false);
         if !self.phase_lock_enabled() {
             self.phase.reset();
@@ -1188,39 +1219,13 @@ impl Streaming {
             self.glass
                 .next_picture(p.decoded.number, p.decoded.ready_us);
         }
-        // The pictures the compositor answered for: the doctor's display time runs to the glass.
-        // Before the present and its hold, which count the turn from the last picture's answer:
-        // it comes at that picture's refresh, after the poll that followed its own present.
+        // Again before the present and its hold, which count the turn from the last picture's answer:
+        // it comes at that picture's refresh, which may only just have been.
         #[cfg(target_os = "linux")]
         let (glass_row, to_glass) = {
-            let now = session::now_us();
-            let mut row = crate::timing_csv::Glass::default();
-            for shown in self.glass.poll(now) {
-                if self.vrr.check
-                    && self.vrr.fallback == PacingMode::Vsync
-                    && self.pacer.mode == PacingMode::HostTimes
-                    && self.settings.fractional_vsync
-                    && let Some(probe) = self.race_probe.as_mut()
-                    && let Some(hz) = self.plan.display.reported_refresh_hz()
-                {
-                    probe.observe_wayland(
-                        shown,
-                        hz,
-                        self.shared.fps_millihz.load(Ordering::Relaxed),
-                    );
-                }
-                let Some(answer) = crate::timing_csv::Glass::presented(shown) else {
-                    continue;
-                };
-                if let Some(glass_us) = answer.at_us {
-                    self.doctor.shown(0, shown.ready_us, glass_us);
-                    self.held_clock.shown(shown.frame, glass_us);
-                    self.capture_latency
-                        .record_display(u64::from(shown.frame), glass_us, 0);
-                }
-                row = answer;
-            }
-            (row, self.glass.timing(now))
+            self.take_glass_answers();
+            let row = std::mem::take(&mut self.glass_row);
+            (row, self.glass.timing(session::now_us()))
         };
         #[cfg(not(target_os = "linux"))]
         let (glass_row, to_glass) = (crate::timing_csv::Glass::default(), false);

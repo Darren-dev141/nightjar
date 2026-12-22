@@ -673,6 +673,9 @@ pub struct Streaming {
     /// What reached the glass: wp_presentation feedback of each picture (Wayland).
     #[cfg(target_os = "linux")]
     glass: wl_presentation::Glass,
+    /// The last picture that did, for the timing CSV's next row.
+    #[cfg(target_os = "linux")]
+    glass_row: crate::timing_csv::Glass,
     /// The stream's presents, and how many the GPU renderer drew straight into the swapchain.
     #[cfg(target_os = "linux")]
     window_target: WindowTargetCount,

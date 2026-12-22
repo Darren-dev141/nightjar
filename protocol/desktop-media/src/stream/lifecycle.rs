@@ -519,6 +519,8 @@ impl Streaming {
             #[cfg(target_os = "linux")]
             glass: wl_presentation::Glass::default(),
             #[cfg(target_os = "linux")]
+            glass_row: crate::timing_csv::Glass::default(),
+            #[cfg(target_os = "linux")]
             window_target: WindowTargetCount::default(),
             #[cfg(target_os = "linux")]
             swapchain_hdr_metadata: None,
