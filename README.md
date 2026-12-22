@@ -1,14 +1,14 @@
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/wordmark-dark.png">
-    <img src="docs/assets/readme/wordmark-light.png" width="276" alt="Nightjar 8.0">
+    <img src="docs/assets/readme/wordmark-light.png" width="221" alt="Nightjar">
   </picture>
 </h1>
 <a id="download"></a>
 <p align="center">
-  <strong>Your PC games — and your Windows workspace — on every screen in your hands.</strong><br>
-  A console-grade, ultra-low-latency Moonlight client with native hardware decoding, a zero-latency local cursor, automatic mouse mode, Real VRR, Frame Warp 2 and true HDR — across Android, Windows, Linux, SteamOS, macOS, iOS, Apple TV and LG webOS.<br>
-  100% free, open-source GPL-3.0. No Nightjar account, no ads, no tracking.
+  <strong>Play your PC games, or work on your PC, from the screen in front of you.</strong><br>
+  A Moonlight client for Android, Windows, Linux, SteamOS, macOS, iOS, Apple TV and LG webOS.<br>
+  Free and open source (GPL-3.0). No Nightjar account, no ads, no tracking.
 </p>
 <p align="center">
   <a href="https://github.com/RamazanKara/nightjar/releases/latest"><img src="docs/assets/readme/download.svg" width="204" height="44" alt="Download Nightjar"></a>
@@ -24,283 +24,181 @@
   <a href="docs/webos.md">LG webOS</a>
 </p>
 <p align="center">
-  <a href="#see-nightjar-80-in-action"><picture>
+  <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/showcase-light.webp">
-    <img src="docs/assets/readme/showcase.webp" width="960" alt="Nightjar 8.0 on Desktop and Android showing Redline ready to resume alongside the zero-blur Control Center over a sample stream.">
-  </picture></a><br>
-  <sub><b>DEMO</b> · Nightjar 8.0 across Desktop, Handheld and Phone · Adapts automatically to Dark &amp; Light themes · Original sample library</sub>
+    <img src="docs/assets/readme/showcase.webp" width="960" alt="Nightjar’s Home on a computer and on a phone. Racing Game is running, its art fills the screen, with a Resume button and the recently played games below.">
+  </picture><br>
+  <sub><b>DEMO</b> · Every picture on this page shows a sample library with original art, and simulated readings</sub>
 </p>
 <p align="center">
-  <a href="#see-nightjar-80-in-action">Watch Tour</a> ·
-  <a href="#console-quality-everywhere">Every Screen</a> ·
-  <a href="#interactive-controller-studio-and-live-visual-settings">Studio &amp; Previews</a> ·
-  <a href="#zero-interruption-in-stream-controls">In-Stream Controls</a> ·
-  <a href="#frame-warp-v2-444-hdr10-and-ultra-low-latency">Engine &amp; Latency</a> ·
-  <a href="#workstation-mode-and-live-ai-agent-supervision">Work &amp; MCP</a> ·
+  <a href="#new-in-81">New in 8.1</a> ·
+  <a href="#your-games-on-every-screen">Games</a> ·
+  <a href="#settings-and-controllers">Settings &amp; controllers</a> ·
+  <a href="#during-a-stream">During a stream</a> ·
+  <a href="#picture-and-latency">Picture &amp; latency</a> ·
+  <a href="#work-and-ai-agents">Work &amp; AI agents</a> ·
+  <a href="#get-started-in-three-steps">Get started</a> ·
   <a href="#install">Install</a>
 </p>
 
-## See Nightjar 8.0 in action
+Your PC runs the game and sends its picture and sound to a phone, tablet, handheld, TV or another computer. Nightjar works with **Rubylight**, **Apollo**, **Vibepollo**, **Sunshine** and any other Moonlight-compatible PC. What only some hosts can do appears when your PC offers it, whichever host it is.
 
-One shared Rust streaming engine. Zero stream-time blur. Nightjar 8.0 turns any phone, handheld, TV or computer into a first-class console for your PC — and switches into an isolated Windows **Workstation** when it's time to get work done.
+## New in 8.1
 
-<p align="center">
-  <a href="docs/assets/readme/nightjar-tour.mp4"><picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-home-day.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/desktop-home.webp">
-    <img src="docs/assets/readme/nightjar-tour.webp" width="920" alt="Animated demo tour of Nightjar 8.0 across Console Home (Night &amp; Alabaster Day), live HDR split-loupe preview, Interactive Controller Studio with live stick &amp; rumble waves, Zero-Blur Control Center 8.0 tabs, 8-sector Radial Quick Wheel, Tactile Virtual Keyboard, Workstation Mode, and Android layouts.">
-  </picture></a><br>
-  <sub><b>DEMO</b> · <a href="docs/assets/readme/nightjar-tour.mp4">Watch full 1280×800 MP4 tour</a> · Real Nightjar 8.0 frames over the sample library and simulated telemetry</sub>
-</p>
+- **A new look on every device.** Home opens with the game you played last, its art fills the screen, and one button resumes or starts it. Every game has its own page. Touch, controller, keyboard and TV remote all work the same way.
+- **A clearer Control Center.** Eight sections with large tiles over the running game. What is on is red.
+- **Steadier buttons and sticks on poor Wi-Fi.** The next packet, a few milliseconds later, brings along what a lost one held. Needs Rubylight 8.1 on the PC.
+- **Shortcuts from your controller.** Give a keyboard shortcut a combo such as **Select + X**, and choose what sits in each place of the quick wheel.
+- **Magnifier.** A small window over the stream shows a minimap larger.
+- **Coming from Moonlight?** Nightjar on a computer can [take over its PCs](docs/pairing.md#from-moonlight), already paired.
 
-- **Zero-latency local cursor &amp; automatic mouse mode:** Renders your PC’s real cursor locally at native display refresh on desktop (including Captured mode and Wayland HiDPI) and Android — and flips instantly between captured FPS mouse-look and desktop pointer with zero timers.
-- **Zero stream-time blur:** While you play, overlays add zero backdrop blur, zero extra compositor layers and zero GPU frame overhead.
-- **Native to your input:** Dynamic Xbox, PlayStation, Nintendo, Keyboard and TV Remote glyphs follow the last device you touched — with zero cluttered hints for touch or mouse.
-- **Host-neutral by design:** Works out of the box with **Rubylight**, **Apollo**, **Vibepollo**, **Sunshine** and any Moonlight-compatible PC. Extras are strictly capability-gated — never locked to one host.
+[Everything new](https://github.com/RamazanKara/nightjar/releases/latest)
 
----
+## Your games on every screen
 
-## Console-quality everywhere
-
-Whether you pick up a phone on the couch, dock a Steam Deck to an OLED TV, unfold a tablet or launch Nightjar at your desk, every screen shares one cohesive design language in **Obsidian Night**, **Alabaster Day**, **OLED Black** and **WCAG AAA High Contrast**.
+Home shows what is running and what you played last. Every game has a page with its stream settings, its controls and, where the PC sends them, ratings and playing times.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-home-day.webp">
-    <img src="docs/assets/readme/desktop-home.webp" width="49%" alt="Nightjar 8.0 Console Home on Desktop with Redline running on Studio PC, Recently played row, and Steam shelf.">
-  </picture>
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-game-light.webp">
-    <img src="docs/assets/readme/desktop-game.webp" width="49%" alt="Game Detail page for Open World with Play CTA, stream profile summary, and IGDB critic &amp; member rating rings.">
+    <img src="docs/assets/readme/desktop-game.webp" width="920" alt="The page of a game on a computer, with its art across the window, the button to play it and the stream settings it will use.">
   </picture>
 </p>
+
+- **One library for all your PCs and stores.** Resume or start a game from Home, wake a sleeping PC from **PCs** (or from away through a wake relay), or start from the PC widget on an Android home screen. **Create shortcut** puts a game on the Android home screen, the Windows desktop or in the Linux app menu. With a Rubylight PC, **Host Hub Sync** keeps covers and per-game profiles the same on all your devices. A **backup** with a password takes settings, PCs and profiles to another device: between Android devices, or between Windows, Linux and Mac computers.
+- **Layouts for phones, tablets, foldables, handhelds, TVs and computers.** That includes camera cutouts (**Safe fit** and manual centering), 4K TVs (Android TV, Apple TV 4K, LG webOS), fold-aware screens on **iPhone Duo**, a Space of its own on macOS, the system tray and a guard for Windows input methods.
+- **Night, day, OLED black and high contrast.** Button hints follow the device you touched last: Xbox, PlayStation, Nintendo, keyboard or TV remote. With touch or a mouse there are none.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-pcs-light.webp">
-    <img src="docs/assets/readme/desktop-pcs.webp" width="49%" alt="PCs overview showing a running stream, an online PC, an offline PC with Wake up, and an unpaired PC.">
+    <img src="docs/assets/readme/desktop-pcs.webp" width="920" alt="Four PCs: one runs a game and offers Resume, the others can be opened, woken up or paired.">
   </picture>
-  <img src="docs/assets/readme/desktop-settings.webp" width="49%" alt="Desktop Settings applying resolution, frame rate, bitrate, HDR, controllers and audio across every PC and game.">
 </p>
 <p align="center">
-  <sub><b>DEMO</b> · Multi-PC unified library, ruby running bookmarks, Wake-on-LAN, IGDB metadata rings and defaults with per-PC / per-game overrides</sub>
+  <img src="docs/assets/readme/handheld-home.webp" width="49%" alt="Home on an Android handheld with Racing Game running and a row of recently played games.">
+  <img src="docs/assets/readme/tv-home.webp" width="49%" alt="Home on Android TV, with the remote on Resume.">
 </p>
 
-- **One library across every PC &amp; store.** Resume or launch recent games straight from Home, wake a sleeping PC from **PCs** (or from away through a wake relay), launch from Android home-screen PC widgets, and sync covers and per-game profiles across devices with **Host Hub Sync** (plus encrypted SAF backup and TLS-pinned host WebUI on Android).
-- **Phone, Handheld, TV, Desktop &amp; Foldable ready.** Dedicated layouts adapt to upright phones, camera cutouts (**Safe fit** &amp; manual centering), landscape handhelds, 4K living-room TVs (Android TV, Apple TV 4K, LG webOS), wide tablets, **iPhone Duo** fold-aware screens, and desktop **macOS Own Space**, **system tray**, and **Windows IME guard**.
-- **Steam Deck &amp; desktop-free Linux.** Install from the GPG-signed Flatpak repository for automatic Discover updates, host Gamescope WSI HDR/VRR, raw Deck gyro/trackpads/back-grips via `hidraw`, opt-in BenQ GR10 dock VRR recovery, and Nightjar’s native **Decky Loader** Quick Access plugin — or run straight to Linux **DRM/KMS** with HDR10, VRR and `evdev` input with no desktop session required.
+- **Steam Deck and Linux without a desktop.** The signed Flatpak repository brings updates through Discover. Nightjar uses Gamescope's HDR and VRR, reads the Deck's gyro, trackpads and back grips directly through `hidraw` and has an opt-in VRR recovery for the BenQ GR10 dock. The **Decky Loader** plugin shows your PCs' games in the Quick Access menu, puts them into your Steam library and shows live numbers during a stream. It also runs straight on Linux **DRM/KMS** with HDR10, VRR and `evdev` input, with no desktop session.
 
-<p align="center">
-  <img src="docs/assets/readme/phone-home.webp" width="30%" alt="Nightjar 8.0 Phone Home with Redline ready to resume and Games/Work switcher.">
-  <img src="docs/assets/readme/phone-game.webp" width="30%" alt="Nightjar 8.0 Phone Game Detail with Play CTA and per-game stream settings.">
-  <img src="docs/assets/readme/phone-work.webp" width="30%" alt="Nightjar 8.0 Phone Work tab connected to a saved Editing suite workspace.">
-</p>
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/handheld-home.webp">
-    <img src="docs/assets/readme/handheld-light.webp" width="49%" alt="Nightjar 8.0 Handheld layout with Games and Work switcher and Steam cover shelf.">
-  </picture>
-  <img src="docs/assets/readme/tv-home.webp" width="49%" alt="Nightjar 8.0 Android TV layout with Bright Water focused and remote OK / Hold OK hints.">
-</p>
-<p align="center">
-  <img src="docs/assets/readme/tablet-home.webp" width="840" alt="Nightjar 8.0 Tablet layout displaying the active game hero, full Steam shelf and Studio PC card side by side.">
-</p>
+[Library &amp; Home guide](docs/console.md) · [Steam Deck &amp; Game Mode](docs/steam-deck.md) · [Launcher integrations](docs/FRONTENDS.md) · [Desktop shortcuts &amp; scaling](protocol/desktop/README.md#using-nightjar)
 
-[Library &amp; Console guide](docs/console.md) · [Steam Deck &amp; Game Mode](docs/steam-deck.md) · [Launcher integrations](docs/FRONTENDS.md) · [Desktop shortcuts &amp; scaling](protocol/desktop/README.md#using-nightjar)
+## Settings and controllers
 
----
-
-## Interactive Controller Studio and live visual settings
-
-Stop guessing what a slider does. Nightjar 8.0 turns video and controller tuning into **live interactive studio instruments** right inside Settings — sweep a Before/After split-loupe, watch a real-time frame-pacing oscilloscope react, and test sticks, triggers and hardware rumble before you launch a game.
-
-<p align="center">
-  <a href="docs/assets/readme/studio-and-previews.mp4"><picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-preview-hdr-light.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/desktop-preview-hdr-dark.webp">
-    <img src="docs/assets/readme/studio-and-previews.webp" width="920" alt="Live interactive demo sweeping the Alpine Sunset HDR split-loupe, running the Motion-Target Runway &amp; calibrated frame-pacing oscilloscope across Balanced and Lowest latency, sweeping the FSR 1 optical split-lens upscaler, and testing live DualSense stick deflection, response curve and Rumble Test waves in Controller Studio.">
-  </picture></a><br>
-  <sub><b>DEMO</b> · <a href="docs/assets/readme/studio-and-previews.mp4">Watch full 1280×800 MP4 clip</a> · Real Nightjar 8.0 interactive settings visualizers and Controller Studio</sub>
-</p>
-
-### Live visual settings previews
+Search finds a setting by everyday words too, such as "input lag" or "second monitor". **Essentials** holds what most people change. A setting applies to every PC and game until you give one PC, game or profile its own value. **Recommended** has presets if you'd rather not choose: **Native**, **Enthusiast**, **Smooth TV**, **Wi-Fi / Away** and **Battery saver**.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-preview-hdr-light.webp">
-    <img src="docs/assets/readme/desktop-preview-hdr-dark.webp" width="49%" alt="Alpine Sunset HDR split-loupe preview with live PiP tone curve, HDR display calibration and 3D LUT color calibration rows.">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-preview-pacing-light.webp">
-    <img src="docs/assets/readme/desktop-preview-pacing-dark.webp" width="49%" alt="Anodized display bezel Video scaling preview paired with the calibrated Motion-Target Runway and Frame pacing oscilloscope.">
-  </picture>
-</p>
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-preview-upscaling-light.webp">
-    <img src="docs/assets/readme/desktop-preview-upscaling.webp" width="760" alt="Optical micro-detail split-lens comparator previewing FSR 1 upscaling and sharpness over enlarged stream pixels.">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-settings-light.webp">
+    <img src="docs/assets/readme/desktop-settings.webp" width="920" alt="Settings on a computer, open at Essentials, with the sections on the left and a search.">
   </picture>
 </p>
 
-- **Alpine Sunset HDR split-loupe &amp; calibration:** Drag `< >` to compare clipped SDR against full HDR headroom alongside a live PiP tone curve — then run per-display **HDR calibration** or import custom **`.cube` 3D LUTs** (up to 65³, SDR &amp; HDR10 slots, with an instant in-stream A/B toggle).
-- **Oscilloscope pacing &amp; anodized bezel scaling:** Watch arriving frames, refresh intervals and motion smoothness update live as you switch between **Lowest latency**, **Balanced**, **Smoothest video** and **Fit / Fill / Stretch**, or pick one-click presets (**Native**, **Enthusiast**, **Smooth TV**, **Wi-Fi / Away**, **Battery saver**).
-- **Optical split-lens upscaling:** Inspect raw stream pixels side by side with **FSR 1**, **Snapdragon GSR (SGSR 1)**, **MetalFX** (macOS/iOS) or **Windows GPU AI enhancement**.
+- **Previews show what a picture setting does** before you start a game: SDR against HDR with its tone curve, frame pacing from **Lowest latency** over **Balanced** to **Smoothest video**, how the picture fills the screen (**Fit**, **Fill**, **Stretch**), and upscaling with **FSR 1**, **Snapdragon GSR (SGSR 1)**, **MetalFX** (macOS and iOS) or **Windows GPU AI enhancement**.
+- **Colors for your display.** Run the **HDR calibration** once per display, or load a **`.cube` 3D LUT** (up to 65³, one each for SDR and HDR10) and switch it on and off during a stream to compare.
 
-### Interactive Controller Studio
+### Controller Studio
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-controls-light.webp">
-    <img src="docs/assets/readme/desktop-controls.webp" width="49%" alt="Interactive Controller Studio on Desktop displaying live thumbstick vectors, analog trigger meters, pressed buttons and the stick deadzone response curve.">
+    <img src="docs/assets/readme/desktop-controls.webp" width="920" alt="Button remapping for a controller, with the controller test, the controller type the PC sees and the dead zones.">
   </picture>
-  <img src="docs/assets/readme/desktop-controls-rumble.webp" width="49%" alt="Controller Studio triggering a live hardware Rumble Test with expanding dual-motor pulse waves on both grips.">
-</p>
-<p align="center">
-  <img src="docs/assets/readme/android-controller-studio.webp" width="760" alt="Android Interactive Controller Studio card showing live pressed buttons, analog trigger meters, stick coordinates and deadzone response graph.">
-</p>
-<p align="center">
-  <sub><b>DEMO</b> · Live stick telemetry, inner/outer deadzone curve, trigger deadzone and hardware Rumble Test across Desktop and Android</sub>
 </p>
 
-- **Zero-latency local cursor &amp; automatic mouse mode:** **Local cursor** draws your PC’s real cursor shape locally at your display’s native refresh rate across Android and desktop Nightjar — including a synced cursor sprite overlay in desktop **Captured** mouse mode and HiDPI-scaled Wayland OS cursors — eliminating video-round-trip pointer lag. With **Automatic mouse mode** on supporting hosts, Nightjar switches instantly between captured FPS mouse-look in games and a desktop pointer in menus and on Windows with zero timers (plus desktop **pointer lock**, native precision touchpad gestures, and a smooth **250 Hz** desktop controller-emulated mouse).
-- **Every modern controller, first-class:** Live interactive diagram, **stick calibration wizard**, per-game emulated controller overrides, and deadzone curve for **Xbox**, **PlayStation DualSense**, **Nintendo Switch / Switch 2 Pro** and **Steam Deck**, plus native direct-HID/BLE support for **Steam Controller (2026)** (dual capacitive trackpads, back grips, stick touch, gyro &amp; haptics) and Nintendo **Joy-Con L+R** pairing.
-- **DualSense haptics, speaker &amp; Audio-to-Haptics:** Adaptive triggers, lightbar, Edge paddles, waveform haptics and controller speaker over USB (and Bluetooth DualSense speaker/haptics on Windows, Linux &amp; macOS), plus client-side **Audio-to-Haptics** and Razer Kishi Sensa HD support on Android.
-- **Sculpted Android touch &amp; FPS studio:** Drag, resize, split and mirror-lock on-screen controls with grid snapping, named presets, floating WASD/camera **FPS touch zones** with optional **gyro aiming**, aim-while-holding touch buttons, custom keyboard/mouse buttons, **stylus handwriting isolation** (with pressure and tilt), **Android 16.1+ physical keyboard capture**, JSON layout import/export and presets you can move to another device.
+The controller test shows buttons, sticks and triggers as you move them. Set the inner and outer stick dead zones and the trigger dead zone, and test vibration.
+
+- **Gyro.** Aim by moving the controller or the device, all the time or only while you hold a button of your choice.
+- **Controllers.** Xbox, PlayStation DualSense, Nintendo Switch and Switch 2 Pro and Steam Deck, with a calibration wizard for the sticks and a choice per game of the controller the PC sees. **Steam Controller (2026)** works over USB and Bluetooth LE with both trackpads, back grips, stick touch, gyro and haptics, and two **Joy-Con (L+R)** pair as one controller.
+- **DualSense and haptics.** Adaptive triggers, lightbar, Edge paddles, waveform haptics and the controller's speaker over USB, and speaker and haptics over Bluetooth on Windows, Linux and macOS. On Android, **Audio-to-Haptics** makes vibration from the game's sound, and Razer Kishi Sensa HD is supported.
+- **Mouse.** **Local cursor** draws the PC's real cursor on your device at its own refresh rate, so the pointer doesn't wait for the video. That works on Android and on computers, also in **Captured** mouse mode and at Wayland's HiDPI scales. With a host that supports it, **Automatic mouse mode** switches between a captured mouse in games and a free pointer in menus and on the desktop. Computers also have **pointer lock**, native touchpad gestures and a controller mouse at **250 Hz**.
+- **Touch controls on Android.** Drag, resize, split and mirror the controls on a grid and save them as presets. Add touch zones for walking and looking around with optional **gyro aiming**, buttons that aim while you hold them, and keyboard or mouse buttons of your own. Layouts can be exported and imported as JSON. Handwriting with a stylus is kept apart from touch, with pressure and tilt, and **Android 16.1+** captures a physical keyboard.
 
 [Controls &amp; Controller Studio guide](docs/controls.md) · [Settings precedence &amp; profiles](docs/settings.md#which-value-a-stream-uses)
 
----
+## During a stream
 
-## Zero-interruption in-stream controls
-
-Adjust audio, switch PC monitors, blank the PC screen for privacy, grab a screenshot or instant replay, or type a complex PC shortcut — **without ever leaving your game or triggering compositor blur.**
-
-### 8-Sector Hold-Start Radial Quick Wheel &amp; Tactile Desktop Virtual Keyboard
+The **Control Center** opens over the game with **Back** on Android, **Start+Select+LB+RB** on a controller or **Ctrl+Alt+Shift+Tab** on a keyboard. It has eight sections: **Quick**, **Picture**, **Audio**, **Clips**, **PC**, **Controller**, **Guests** and **Power**. **LT** and **RT** change the section, and one with nothing to offer for your stream is left out.
 
 <p align="center">
-  <img src="docs/assets/readme/desktop-radial-wheel.webp" width="49%" alt="8-Sector Hold-Start Radial Quick Wheel floating over Redline with Control Center, Mouse, Keyboard, Stats, Screenshot, Save clip, Mute mic and Disconnect sectors.">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-pc-keyboard-light.webp">
-    <img src="docs/assets/readme/desktop-pc-keyboard-dark.webp" width="49%" alt="Tactile Desktop On-Screen PC Virtual Keyboard over Redline with Esc, F1–F12, sticky/locked Shift and Ctrl modifiers, and controller button hints.">
-  </picture>
+  <img src="docs/assets/readme/desktop-center.webp" width="77%" alt="The Control Center at the right edge of a stream, open at Picture, with its eight sections, the bitrate and the buttons Return to stream, Disconnect and Quit game.">
+  <img src="docs/assets/readme/phone-center.webp" width="21%" alt="The same Control Center on a phone, as a sheet from the bottom of the screen.">
 </p>
 
-- **Unified 8-Sector Radial Quick Wheel:** Turn on **Hold Start radial wheel** in Controller settings (off by default). Then hold **Start** on Android or Desktop to flick straight to **Control Center**, **Mouse**, **Keyboard**, **Stats**, **Screenshot**, **Save clip**, **Mute mic** or a safe 2-second cancelable **Disconnect**, or put your own in any place: Alt+Tab, a saved shortcut, a Control Center tile — zero blur, full High-Contrast AAA legibility.
-- **Tactile PC Virtual Keyboard:** Full 6-row (`Esc`, `F1`–`F12`, arrows, `Del`/`Home`/`End`/`PgUp`/`PgDn`) and large-key **Compact** layouts with sticky &amp; double-tap-locked `Shift`/`Ctrl`/`Alt`/`Win` modifiers, driven smoothly by controller, TV remote, mouse or touch.
+- **Picture.** Change the bitrate, open the **magnifier** for a minimap, switch your `.cube` color LUT on and off, and jump between the PC's physical and virtual monitors (**Ctrl+Alt+Shift+F1** to **F12**) without disconnecting. Guests follow.
+- **Audio.** Set the stream's volume, switch microphones on Android, mute in the background, or let one game also play on the PC's speakers. With **Couch Party Audio** each guest has their own balance of game and voices, and voices can lower the game.
+- **Clips.** Take a screenshot without the overlay. Save the last moments with **Instant Replay**, or record, then browse, download, share and delete clips.
+- **PC.** Blank the PC's monitors with the **privacy curtain**, exchange clipboard text, images and files, and start an update of the host.
+- **Power.** Suspend and resume the game (**Quick Suspend**), also when your device goes to sleep, or put the PC to sleep, hibernate, restart or shut it down.
+- **Continue here** moves a running stream from one device to another, for example from the TV to your phone.
+- **Read as HDR10.** When a game such as Elden Ring looks washed out on a Rubylight PC, the Control Center says so and offers the fix, with Undo.
+- **USB devices** go through to the PC, without a password prompt on Windows (`usbipd-win`), on Linux (polkit) and, after one installation, on macOS.
 
-### Zero-blur Console Control Center 8.0 &amp; built-in DVR Clips
-
-Press **Back** on Android, **Start+Back** on handhelds or **Ctrl+Alt+Shift+Tab** on Desktop (`LT`/`RT` or `LB`/`RB` step tabs). Every tab docks cleanly beside the live frame with zero blur:
+### Quick wheel and PC keyboard
 
 <p align="center">
-  <img src="docs/assets/readme/desktop-center.webp" width="49%" alt="Control Center 8.0 Quick tab over Redline with live 120 FPS / 4.2 ms HEVC HDR telemetry, Mouse, Overlay, Shortcuts, Save clip, Start recording and Screenshot.">
-  <img src="docs/assets/readme/desktop-center-monitors.webp" width="49%" alt="Control Center 8.0 Picture tab showing Live Monitor Switcher between LG UltraGear OLED 2560x1440 and Dell 4K Studio 3840x2160.">
-</p>
-<p align="center">
-  <img src="docs/assets/readme/desktop-center-audio.webp" width="49%" alt="Control Center 8.0 Audio tab showing Microphone toggle, Local Stream Volume slider at 75%, and Mute audio switch.">
-  <img src="docs/assets/readme/desktop-center-privacy.webp" width="49%" alt="Control Center 8.0 Controls &amp; PC tab showing PC keyboard, Session and graphics, and Live Privacy Curtain set to Blank.">
-</p>
-<p align="center">
-  <img src="docs/assets/readme/control-center.webp" width="74%" alt="Android Zero-Blur Control Center over the sample racing stream with Keyboard, Overlay, Shortcuts and Touch mode.">
-  <img src="docs/assets/readme/android-dvr-clips.webp" width="19%" alt="Android Built-In DVR Clips Browser listing saved replays and recordings with Save to Movies, Save &amp; share and Delete actions.">
-</p>
-<p align="center">
-  <sub><b>DEMO</b> · All four Control Center 8.0 tabs (Quick, Picture/Monitors, Audio/Volume, Controls &amp; Privacy Curtain) alongside Android Control Center &amp; DVR Clips Browser</sub>
+  <img src="docs/assets/readme/desktop-radial-wheel.webp" width="49%" alt="The quick wheel over a stream with eight actions. Screenshot is selected.">
+  <img src="docs/assets/readme/desktop-pc-keyboard.webp" width="49%" alt="The PC keyboard over a stream, with Shift held, Ctrl locked and the controller's button hints below the keys.">
 </p>
 
-- **Local Stream Volume, Mute, Mic Switcher &amp; Couch Party Audio:** Adjust local stream volume, toggle **Mute in background** or per-game **Play audio on the PC too**, switch microphone inputs live on Android, and balance game sound against individual guest voices with voice ducking on multi-player hosts.
-- **Live Monitor Switcher (`Ctrl+Alt+Shift+F1`–`F12`) &amp; 3D LUT A/B:** Jump between physical and virtual PC monitors mid-stream without disconnecting (joined guests follow automatically), and toggle per-display **`.cube` 3D LUT** color calibration live on the **Picture** tab.
-- **Live Privacy Curtain &amp; Instant Screenshots:** Blank your PC monitors while streaming in a shared room, capture clean zero-HUD local screenshots, save **Instant Replay** clips or browse, download with live progress/cancel, and share clips from the built-in **DVR Clips Browser**.
-- **Continue here, Quick Suspend, Power &amp; Sharing:** Move a running stream from your TV straight to your phone in one press, suspend/resume PC games manually or automatically on device sleep (**Auto Quick Suspend**), remotely **Sleep / Hibernate / Restart / Shut down** or trigger one-tap host updates, sync text/image/file clipboard bidirectionally, and auto-forward USB devices cleanly (passwordless on Windows `usbipd-win`, Linux polkit, and macOS install-once USB helper).
+- **Quick wheel.** Turn on **Hold Start radial wheel** in the controller settings (off by default). Then hold **Start** and flick to **Control Center**, **Mouse**, **Keyboard**, **Stats**, **Screenshot**, **Save clip**, **Mute mic** or **Disconnect**, which you can cancel for two seconds. Or put your own in any place: Alt+Tab, a saved shortcut, a Control Center tile.
+- **PC keyboard.** All six rows with `Esc`, `F1` to `F12`, arrows and `Del`, `Home`, `End`, `PgUp` and `PgDn`, or a **Compact** layout with larger keys. Tap `Shift`, `Ctrl`, `Alt` or `Win` once to hold it for the next key, twice to lock it. It works with a controller, a TV remote, a mouse or touch.
 
 [Control Center guide](docs/controls.md#the-control-center) · [Clipboard, files &amp; USB device forwarding](docs/sharing.md)
 
----
+## Picture and latency
 
-## Frame Warp v2, 4:4:4 HDR10 and ultra-low-latency
+The same Rust streaming engine runs in every version of Nightjar.
 
-Built from the ground up in Rust for minimal decode-to-photon latency across every GPU and display stack:
-
-| Capability | What you get in Nightjar 8.0 |
+| | What Nightjar does |
 | --- | --- |
-| **Native Decoders &amp; Vulkan Front Buffer** | macOS and iOS decode with **VideoToolbox + Metal** (ProMotion `CADisplayLink`), without FFmpeg. On Windows and Linux, **Native decoders** under Video does the same with **D3D12VA**, **VA-API** or **Vulkan Video**; FFmpeg is the default there and takes over when a stream cannot use them. Android adds per-chip low-latency tuning, opt-in **Vulkan front buffer** (MediaCodec &amp; PyroWave), **Android 16+ ARR pacing**, and opt-in **Decoder CPU warm-up**. |
-| **Local Cursor &amp; Direct-UDP Input** | Hardware-synced **local cursor** at native display refresh plus **Automatic mouse mode** (instant FPS capture ↔ desktop pointer with zero timers), backed by a **Direct-UDP input fast path** so sticks, gyro, mouse, and touchpad never wait behind reliable-queue retransmits. |
-| **Frame Warp v2** | Exact **3×3 rotational homography** projects mouse, right-stick and gyro camera turns onto the very next display refresh with scanout-lead prediction, central crosshair lock and HDR-safe edges ([Frame Warp](docs/protocol/frame-warp.md)). |
-| **True 10-bit HDR &amp; 4:4:4** | Hardware **H.264**, **HEVC** and **AV1** with **HDR10**, **HDR10+**, **HLG**, **Dolby Vision**, **10-bit SDR color** and **YUV 4:4:4** (*Sharper colored text*) — plus 3-step HDR calibration and per-display **`.cube` 3D LUT** color calibration ([Video &amp; latency](docs/video-and-latency.md)). |
-| **PyroWave GPU Decoding** | Ultra-low-latency wavelet streaming up to **8 Gbps** (with early decode) including **4:4:4 HDR**, GPU-decoded via **Vulkan** on Windows, Linux &amp; Android (with custom **Adreno** and **Mali/MediaTek PanVK** Vulkan driver import) and native **Metal** on Apple Silicon ([PyroWave decode](docs/pyrowave-decode.md)). |
-| **Real VRR, Phase Lock &amp; Direct Scanout** | **[Real VRR](docs/real-vrr.md)** follows the game’s true frame rhythm on VRR, ProMotion and Android 16 ARR screens; **Display Phase Lock** aligns host capture to vblank; **Fractional V-Sync** locks 60 fps smoothly on 120/180/240 Hz panels; Linux runs direct **Wayland DMA-BUF explicit sync** or **DRM/KMS**. |
-| **Stream Doctor &amp; Wi-Fi Resilience** | **GF(2<sup>16</sup>) SIMD error correction**, **Keep Wi-Fi awake** synced bidirectionally with the host, **4-style draggable HUD** (*Micro / Compact / Statistics / Debug*), automatic recovery &amp; IPv4/IPv6 roaming, **7.1.4 / Hi-Res PCM / Dolby passthrough**, and **Stream Doctor** with one-tap fixes + undo ([Stream health](docs/stream-health.md)). |
+| **Decoding** | macOS and iOS decode with **VideoToolbox + Metal** (ProMotion `CADisplayLink`), without FFmpeg. On Windows and Linux, **Native decoders** under Video does the same with **D3D12VA**, **VA-API** or **Vulkan Video**; FFmpeg is the default there and takes over when a stream cannot use them. Android adds low-latency settings per chip, and on request a **Vulkan front buffer** (MediaCodec and PyroWave), **Android 16+ ARR pacing** and a **Decoder CPU warm-up**. |
+| **Input** | Sticks, gyro, mouse and touchpad travel over a **Direct-UDP** path of their own, so they never wait behind resent packets. |
+| **Frame Warp 2** | Turns the last frame with your mouse, right stick or gyro for the very next refresh of the screen. It uses an exact **3×3 rotational homography** with scanout-lead prediction, keeps the crosshair in the middle and fills the edges in HDR too ([Frame Warp](docs/protocol/frame-warp.md)). |
+| **HDR and color** | Hardware **H.264**, **HEVC** and **AV1** with **HDR10**, **HDR10+**, **HLG**, **Dolby Vision**, **10-bit SDR color** and **YUV 4:4:4** (*Sharper colored text*), HDR calibration in three steps and a **`.cube` 3D LUT** per display ([Video &amp; latency](docs/video-and-latency.md)). |
+| **PyroWave** | A wavelet codec for very fast networks, up to **8 Gbps** with early decode and **4:4:4 HDR**. The GPU decodes it with **Vulkan** on Windows, Linux and Android (with custom **Adreno** and **Mali/MediaTek PanVK** drivers) and with **Metal** on Apple Silicon ([PyroWave decode](docs/pyrowave-decode.md)). |
+| **VRR and pacing** | **[Real VRR](docs/real-vrr.md)** follows the game's own rhythm on VRR, ProMotion and Android 16 ARR screens. **Display Phase Lock** aligns the PC's capture with your screen, **Fractional V-Sync** keeps 60 fps even on 120, 180 and 240 Hz, and Linux shows frames through **Wayland DMA-BUF explicit sync** or **DRM/KMS**. |
+| **Network and sound** | **GF(2<sup>16</sup>) SIMD error correction**, **Keep Wi-Fi awake** on both sides, automatic recovery and roaming between IPv4 and IPv6, and **7.1.4, Hi-Res PCM and Dolby passthrough**. |
+| **When it stutters** | Stream statistics in four sizes (*Micro*, *Compact*, *Statistics*, *Debug*) that you can drag anywhere, and **Stream Doctor**, which names the likely cause and offers fixes you can undo ([Stream health](docs/stream-health.md)). |
 
 [Performance measurements](docs/measurements.md) · [Android Rust vs C engine comparison](docs/PARITY-MATRIX.md#october-23-rust-engine-against-the-c-engine-on-android-b8) · [Automatic recovery](docs/recovery-and-quality.md)
 
----
-
 <a id="games-and-work"></a>
 
-## Workstation Mode and live AI Agent supervision
+## Work and AI agents
 
-### Workstation Mode 8.0 — your own isolated Windows desktop
+### Work: a Windows desktop of your own
 
-**Workstation Mode in 8.0** opens a separate, verified-isolated Windows desktop while someone else plays at the PC. On any host that offers it, tap **Work** beside **Games** to attach to your workspace — Nightjar remembers your last tab per PC and waits for you to start.
+**Workstation Mode** opens a separate, isolated Windows desktop on the PC while someone else plays there. When your PC offers it, **Work** appears beside **Games**. Nightjar remembers your last view for each PC and starts nothing on its own.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-work-light.webp">
-    <img src="docs/assets/readme/desktop-work.webp" width="900" alt="Nightjar 8.0 Workstation Overview showing Active &amp; Isolation verified badges, Windows 11 Pro AMD AMF status, Disconnect / Restart / End workstation actions, and Full Desktop / App windows presentation controls.">
-  </picture>
-</p>
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-work-toolbar-light.webp">
-    <img src="docs/assets/readme/desktop-work-toolbar.webp" width="900" alt="Nightjar Desktop live Work Toolbar with Release input (Ctrl+Alt+Shift+R), Desktop / App windows switcher, Sharing, Recording, Audio, Mute mic, Files, Clipboard, Audience, Hand off control, Disconnect and Auto-hide.">
+    <img src="docs/assets/readme/desktop-work.webp" width="920" alt="Work on Studio PC with an active workstation, saved workspaces to restore and the choice between the full desktop and app windows.">
   </picture>
 </p>
 
-- **Isolated, mutual-TLS 1.3 security.** Native Work connections use mutual TLS 1.3 with per-device Work grants (pairing for Games alone grants zero Work permissions) and guided setup in the [Rubylight 8.0 Console](https://github.com/RamazanKara/Rubylight/blob/main/docs/workstation-mode.md) on Windows Pro or Enterprise.
-- **Multi-window desktop &amp; pinned Work Toolbar.** Run in **App windows** or **Full Desktop** mode across Nightjar Desktop and Android. Keyboard and pointer stay pinned to Work (`Ctrl+Alt+Shift+R` releases locally); clipboard, file transfers, audio and audience viewers each require explicit permission.
-- **Detach, resume &amp; `/work/` browser access.** Detach and come back later without closing your apps, trigger **Emergency disconnect** locally at the PC, or connect from a scoped browser session via `/work/` with its built-in **Diagnostics** drawer. *(Host session-isolated WebAuthn security key forwarding stays off until physical-key testing completes.)*
+- **Access is separate from games.** Work uses mutual TLS 1.3 and its own permission for each device; pairing for games grants none. You set it up in the [Rubylight console](https://github.com/RamazanKara/Rubylight/blob/main/docs/workstation-mode.md) on Windows Pro or Enterprise (Rubylight 8.0 or newer).
+- **App windows or the full desktop,** on computers and on Android. Keyboard and pointer stay with Work until you release them (**Ctrl+Alt+Shift+R**). The toolbar holds clipboard, files, audio, recording and viewers, and each needs your permission.
+- **Leave and come back.** Your apps stay open when you disconnect. At the PC, **Emergency disconnect** ends every connection. A browser can connect at `/work/` too, with **Diagnostics** built in. *(Host session-isolated WebAuthn security key forwarding stays off until physical-key testing completes.)*
 
-### MCP Remote Computer Use — “Find Redline. I'll take it from here.”
+### Let an AI agent help, and take over any time
 
-Connect an MCP AI assistant to **Nightjar Desktop** or **Rubylight Host** through the standalone **`rubylight-mcp`** server — **off by default, zero-blur, and always subordinate to your hands.**
+An AI assistant that speaks MCP can look at and control **Nightjar on a computer** or a **Rubylight PC** through the separate **`rubylight-mcp`** server. It is off by default, and you always come first.
 
 <p align="center">
-  <a href="docs/assets/readme/mcp-takeover.mp4"><picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-mcp-active-light.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/desktop-mcp-active-dark.webp">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/mcp-takeover-light.webp">
-    <img src="docs/assets/readme/mcp-takeover.webp" width="900" alt="Live demo of an MCP AI agent searching the Games library for Redline under a zero-blur teal AI AGENT ACTIVE border, streaming a 5-row audit feed, and instantly yielding to an amber AI AGENT PAUSED border the moment the human moves the pointer.">
-  </picture></a><br>
-  <sub><b>DEMO</b> · <a href="docs/assets/readme/mcp-takeover.mp4">Watch the MCP takeover demo in MP4</a> · Real Nightjar 8.0 zero-blur agent HUD over simulated agent lease</sub>
+  <img src="docs/assets/readme/desktop-mcp-active.webp" width="920" alt="A stream with a teal border and the bar AI AGENT ACTIVE, with Pause, Take over and the agent's last actions, over a demo game.">
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/desktop-mcp-active-dark.webp">
-    <img src="docs/assets/readme/desktop-mcp-active-light.webp" width="49%" alt="Nightjar Desktop HUD showing the teal AI AGENT ACTIVE border, status indicator, Pause, Take over, and 5 recent actions.">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/desktop-mcp-paused-dark.webp">
-    <img src="docs/assets/readme/desktop-mcp-paused-light.webp" width="49%" alt="Nightjar Desktop HUD immediately after human pointer movement showing the amber AI AGENT PAUSED border and live 5.0s override countdown.">
-  </picture>
-</p>
+- **You approve every session.** Nightjar on a computer listens only while `mcp_computer_use_enabled` is on (or with `--enable-mcp-bridge`) and asks with **Approve session** and **Deny** before it accepts any input.
+- **Your hand wins.** Touch the mouse, keyboard or controller and the agent pauses (for `5000 ms` by default), every key and button it holds is released, and the border turns from **teal** to **amber**. **`Ctrl+Alt+Esc`** stops the agent from anywhere; only you can allow it again, on this device. Nightjar on a computer and on Android show the same border and the agent's last five actions.
+- **A program of its own.** `rubylight-mcp` adds nothing to Nightjar. It offers 9 `computer-use` tools over stdio; **`--dev`** adds 8 diagnostic tools for isolated tests (`dev_process`, `dev_telemetry`, `dev_logs`, `dev_config`, `dev_fault_inject`, `dev_watchdogs`, `dev_wait_for_state`, `dev_assert_frame`).
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/android-mcp-active-dark.webp">
-    <img src="docs/assets/readme/android-mcp-active-light.webp" width="49%" alt="Nightjar Android WorkToolbar showing the teal AI AGENT ACTIVE border, Take over chip, and expanded 5-row action feed.">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/android-mcp-paused-dark.webp">
-    <img src="docs/assets/readme/android-mcp-paused-light.webp" width="49%" alt="Nightjar Android WorkToolbar showing the amber AI AGENT PAUSED border and 5-row action feed after human preemption.">
-  </picture>
-</p>
-<p align="center">
-  <sub><b>DEMO</b> · Matching zero-blur perimeter borders and live 5-row audit feeds on both Nightjar Desktop and Nightjar Android (teal active, amber human-paused)</sub>
-</p>
+To let an assistant only find out why a stream stutters, without seeing or controlling anything, use [AI troubleshooting](https://github.com/RamazanKara/Rubylight/blob/main/docs/ai-troubleshooting.md) (off by default).
 
-- **Opt-in with explicit session approval.** Nightjar Desktop listens only when `mcp_computer_use_enabled` is on (or `--enable-mcp-bridge` is passed) and requires **Approve session** / **Deny** before accepting any input.
-- **Human always wins.** Touching your mouse, keyboard or gamepad immediately pauses the agent (default `5000 ms` cooldown), releases every held key/button, and flips the zero-blur perimeter border from **teal** to **amber**. Hit **`Ctrl+Alt+Esc`** anywhere for the panic kill switch (reset locally only).
-- **Zero dependency bloat + `--dev` harness.** `rubylight-mcp` stays outside Nightjar's binary dependencies. Default stdio registers 9 `computer-use` tools; **`--dev`** adds 8 diagnostic tools for isolated E2E verification (`dev_process`, `dev_telemetry`, `dev_logs`, `dev_config`, `dev_fault_inject`, `dev_watchdogs`, `dev_wait_for_state`, `dev_assert_frame`).
+<details>
+<summary>Set up <code>rubylight-mcp</code> from source</summary>
 
 From a [Rubylight repository](https://github.com/RamazanKara/Rubylight) checkout, build and stage `rubylight-mcp` with `python3 tools/mcp.py build`, then point your MCP client at `tools/mcp.py` (or run `python3 tools/mcp.py print-config` for an absolute staged binary path):
 
@@ -315,17 +213,15 @@ From a [Rubylight repository](https://github.com/RamazanKara/Rubylight) checkout
 }
 ```
 
-To let an assistant only find out why a stream stutters, without seeing or controlling anything, use [AI troubleshooting](https://github.com/RamazanKara/Rubylight/blob/main/docs/ai-troubleshooting.md) (off by default).
+</details>
 
 [MCP Computer Use guide](https://github.com/RamazanKara/Rubylight/blob/main/docs/mcp-computer-use.md) · [`.mcp.json`](https://github.com/RamazanKara/Rubylight/blob/main/.mcp.json)
-
----
 
 ## Get started in three steps
 
 1. **Prepare the PC.** Nightjar works with **Rubylight**, **Apollo**, **Vibepollo**, **Sunshine**, NVIDIA GameStream and other [Moonlight-compatible hosts](#host-compatibility). Need a host? Try [Rubylight](https://github.com/RamazanKara/Rubylight) on Windows or [Sunshine](https://github.com/LizardByte/Sunshine).
-2. **Pair on the same network.** [Install Nightjar](#install), select your PC and enter the PIN in the host's pairing page — or scan a **QR code** on Android / paste a **pairing link** on Desktop with Rubylight. Coming from Moonlight on the same computer? [Bring its PCs along](docs/pairing.md#from-moonlight), already paired.
-3. **Launch and play.** Pick any game or **Desktop**. Open the **Control Center** with **Back** on Android, **Start+Back** on handhelds, or **Ctrl+Alt+Shift+Tab** on Desktop (or hold **Start** for the radial wheel, once you turn it on). By default, **Disconnect** leaves the game running; **Quit game** closes it on the PC.
+2. **Pair on the same network.** [Install Nightjar](#install), select your PC and enter the PIN in the host's pairing page — or with Rubylight scan a **QR code** (Android, iPhone, iPad) or paste a **pairing link** (computer). Coming from Moonlight on the same computer? [Bring its PCs along](docs/pairing.md#from-moonlight), already paired.
+3. **Launch and play.** Pick any game or **Desktop**. Open the **Control Center** with **Back** on Android, **Start+Select+LB+RB** on a controller or **Ctrl+Alt+Shift+Tab** on a computer (or hold **Start** for the quick wheel, once you turn it on). By default, **Disconnect** leaves the game running; **Quit game** closes it on the PC.
 
 [Quick start](docs/quick-start.md) · [Pairing and permissions](docs/pairing.md) · [Play together &amp; away from home](docs/remote-setup.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
@@ -338,14 +234,12 @@ Paths are for Android. On Windows, Linux and macOS, **Touch &amp; keyboard** is 
 - **Aim with your phone.** **Settings → Controller → More settings → Use device motion sensors**, off by default, for a controller without a gyro. Android, iPhone and iPad.
 - **Talk in voice chat.** **Settings → Audio → Microphone forwarding**, off by default. A Rubylight PC needs Steam installed.
 - **A controller only, no picture.** Start the PC's **Remote Input** or **Input-only** entry; on Rubylight turn on **Remote Input app entry** first. On a PC without one, such as Sunshine, turn on **Settings → Streaming → More settings → Input-only on any PC**, then pick **Input-only** in a game's menu. A small video stream still runs.
-- **Start from your Android home screen.** **Create shortcut** in a game's menu, or the **Nightjar PC** widget with wake, library and launch buttons.
+- **Start without opening Nightjar.** **Create shortcut** in a game's menu (Android, Windows, Linux), or the **Nightjar PC** widget with wake, library and launch buttons on Android.
 - **Small targets with a controller.** **Settings → Controller → More settings → Step-based controller mouse**: in controller mouse mode, hold **X** to move in fixed steps.
 - **Less banding in skies and gradients.** **Settings → Video → More settings → 10-bit SDR color**, for streams without HDR.
-- **Zoom in with two fingers.** **Settings → Touch &amp; keyboard → More settings → Pinch to zoom**, off by default.
+- **See a minimap better.** **Magnifier** in the Control Center's **Picture** section. On Android turn on **Render through Vulkan** first. To zoom the whole picture with two fingers: **Settings → Touch &amp; keyboard → More settings → Pinch to zoom**, off by default.
 - **Turn these on at a Rubylight PC.** Launch curtain, instant replay and Quick Suspend are off until you [enable them there](https://github.com/RamazanKara/Rubylight/blob/main/docs/features.md#turned-off-until-you-need-them).
 - **Using MoonDeck on a Steam Deck?** See [MoonDeck](docs/steam-deck.md#moondeck).
-
----
 
 ## Install
 
@@ -382,17 +276,15 @@ Replace `<version>` with the release version from your download:
 
 Release APKs are signed with the Nightjar release key (SHA-256 `312ed322c7c29d1aec4fae4a3979ebcb557af44d821d7f4746c0968548eb630b`). Google Play builds update through Play; sideloaded Android builds check GitHub and prompt before installing. For [Obtainium](https://github.com/ImranR98/Obtainium), add `https://github.com/RamazanKara/nightjar`.
 
-The Windows installer, macOS DMG copy and Linux AppImage check for updates once per launch and preserve settings and paired PCs. See the [desktop installation guide](protocol/desktop/README.md#installing) for uninstall, signing and config locations.
+On computers, Nightjar checks for updates once per launch and keeps your settings and paired PCs. Installed from the `.deb` or `.rpm`, it names the command that updates it. iPhone, iPad and Apple TV say when a new version is out. See the [desktop installation guide](protocol/desktop/README.md#installing) for uninstall, signing and config locations.
 
 </details>
 
----
-
 ## Host compatibility
 
-Nightjar speaks standard Moonlight discovery, PIN pairing, Wake-on-LAN, app lists, video, audio, input, recovery and diagnostics with **any** compatible PC. Extra capabilities unlock cleanly only when the host advertises them — zero host lock-in.
+Nightjar speaks standard Moonlight discovery, PIN pairing, Wake-on-LAN, app lists, video, audio, input, recovery and diagnostics with **any** compatible PC. Extras appear when the host offers them.
 
-| Host capability | Provided by | What Nightjar unlocks |
+| Host capability | Provided by | What Nightjar offers with it |
 | --- | --- | --- |
 | Sunshine protocol extensions | [Sunshine](https://github.com/LizardByte/Sunshine) and forks | DualSense adaptive triggers &amp; lightbar, controller motion &amp; touchpads, native touch and pen |
 | Virtual displays &amp; permissions | [Apollo](https://github.com/ClassicOldSong/Apollo), [Vibepollo](https://github.com/Nonary/Vibepollo), Rubylight | One-time PIN pairing, per-device permissions, virtual display at client resolution &amp; fractional refresh, clipboard transfer and server commands |
@@ -402,8 +294,6 @@ Nightjar speaks standard Moonlight discovery, PIN pairing, Wake-on-LAN, app list
 | Rubylight 8.0 extensions | Rubylight 8.0+ | **Workstation Mode** (isolated Windows sessions over `rubylight-work/1` mutual TLS 1.3 on Windows Pro/Enterprise, per-device Work grants, detach/resume, emergency disconnect, `/work/` web client), **Live Privacy Curtain**, `Workstation` stream preset, bidirectional **Keep Wi-Fi awake**, and opt-in **MCP Remote Computer Use** via standalone `rubylight-mcp` |
 
 Error correction, host-side automatic bitrate, PyroWave and Dolby passthrough also work with any non-Rubylight host that advertises them. When a host lacks a capability, Nightjar hides the option or explains the required host setting/permission. See the full [host feature support matrix](docs/PARITY-MATRIX.md).
-
----
 
 ## Requirements
 

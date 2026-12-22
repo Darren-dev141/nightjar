@@ -34,7 +34,7 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | Host Hub Sync (profiles, ETag covers, override summaries) | Yes | Yes | Yes | Offline-first disk cache with automatic concurrent-edit reconciliation and conflict prompts on hosts advertising Hub Sync (Rubylight 7.0+). |
 | Group Home by collection | Yes | Yes | Yes | Needs a host that sends `collections` (Rubylight 3.7). Shared grouping in `nightjar-policy`. |
 | Hide a game on this device | Yes | Yes | Yes | Per device; a **Hidden** chip in All games shows them again. |
-| Store shelves, All games and the TV layout | Yes | Partial | Partial | The desktop Home has a row per store with an **All N** tile, and All games filters by All, Installed, each store and Other apps, as on Android. It has no **Not added** chip and no per-PC last-played row, because the desktop API does not provide that data, and no separate TV layout. |
+| Store shelves, All games and the TV layout | Yes | Partial | Partial | The desktop Home has a row per store whose heading opens All games, and All games filters by All, Installed, each store and Other apps, as on Android. It has no **Not added** chip and no per-PC last-played row, because the desktop API does not provide that data, and no separate TV layout. |
 | Launch, resume, quit, and quit and start another | Yes | Yes | Yes | |
 | Confirmation before a running game closes | Yes | Yes | Yes | |
 | Launch curtain: the game's cover over the stream while it starts | Yes | Yes | Yes | With a PC that offers it. Android keeps its connecting screen up; the desktop draws the cover over the stream. |
