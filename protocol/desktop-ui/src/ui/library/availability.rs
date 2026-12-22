@@ -223,7 +223,7 @@ impl Launcher {
                 tr("Loading the library…"),
                 LOADING_ROWS,
                 false,
-                self.cover_widest(),
+                self.cover_widest(ui.ctx()),
             );
             return;
         }
@@ -487,7 +487,7 @@ impl Launcher {
         draw_culled_rows(
             ui,
             games.len().div_ceil(columns),
-            slots.height,
+            |_| slots.height,
             &pinned,
             |ui, row| {
                 let start = row * columns;

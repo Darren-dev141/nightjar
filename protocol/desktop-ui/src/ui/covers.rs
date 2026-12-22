@@ -347,29 +347,31 @@ impl Badge {
     }
 }
 
-/// The words under a cover. A whole row keeps the same room for them.
+/// The words under a cover: its name, then how it stands on its PC. A whole row keeps the same room for them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Caption<'a> {
-    /// The name, then a line about the game. None on a TV, where the stage names the focused game.
+pub(super) struct Caption {
+    /// None on a TV, where the stage or the page's heading names the focused game.
     pub lines: u8,
-    /// What the second line says of a game that neither runs nor is missing: its launcher.
-    pub about: Option<&'a str>,
 }
 
-impl Caption<'_> {
+impl Caption {
     /// The name alone.
-    pub(super) const NAME: Caption<'static> = Caption {
-        lines: 1,
-        about: None,
-    };
+    pub(super) const NAME: Caption = Caption { lines: 1 };
 
-    /// Under covers of which some run or are missing (`badges`): a second line for those to say so.
-    pub(super) fn for_row(badges: impl IntoIterator<Item = Badge>) -> Caption<'static> {
+    /// Under a row of covers: a second line where some of them run or are missing (`badges`) and say so.
+    pub(super) fn for_row(tv: bool, badges: impl IntoIterator<Item = Badge>) -> Caption {
+        if tv {
+            return Caption::default();
+        }
         let said = badges.into_iter().any(|badge| badge != Badge::None);
         Caption {
             lines: 1 + u8::from(said),
-            about: None,
         }
+    }
+
+    /// The height of the words and the air over them.
+    pub(super) fn height(self) -> f32 {
+        caption_height(self.lines)
     }
 }
 
@@ -381,11 +383,11 @@ pub(super) fn poster(
     name: &str,
     art: Option<&Art>,
     badge: Badge,
-    caption: Caption<'_>,
+    caption: Caption,
     width: f32,
 ) -> Response {
     let height = cover_height(width);
-    let size = vec2(width, height + caption_height(caption.lines));
+    let size = vec2(width, height + caption.height());
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let response = ui.interact(rect, ui.scope_id().with(("slot", cover_id)), Sense::click());
     let said = badge.said(name);
@@ -424,7 +426,7 @@ pub(super) fn poster(
         caption_name(ui, &response, at, name, width);
     }
     if caption.lines > 1 {
-        if let Some(words) = badge.words().or(caption.about) {
+        if let Some(words) = badge.words() {
             caption_about(ui, at + vec2(0.0, CAPTION_LINE), words, badge.dot(), width);
         }
     }

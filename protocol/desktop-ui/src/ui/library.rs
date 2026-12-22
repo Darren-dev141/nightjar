@@ -361,80 +361,95 @@ impl Launcher {
                 push_pinned_row(&mut pinned, Some(pos / columns));
             }
         }
-        draw_culled_rows(ui, total_rows, slots.height, &pinned, |ui, row| {
-            let start = row * columns;
-            let chunk = &shown[start..(start + columns).min(shown.len())];
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = POSTER_GAP;
-                if slots.compact {
-                    let width = columns as f32 * (slots.width + POSTER_GAP) - POSTER_GAP;
-                    ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
-                }
-                for (i, &idx) in chunk.iter().enumerate() {
-                    let app = &apps[idx];
-                    let is_running = running == Some(app.id);
-                    let art = shown_art(view, id, app.id as u32);
-                    let cover = Id::unique(("cover-in", id, app.id));
-                    let mut action = en("Open");
-                    let (response, dots) = if slots.compact {
-                        let hidden = self.show_hidden_apps
-                            && any_hidden
-                            && console::is_hidden(
-                                &source,
-                                &app.uuid,
-                                app.id as u32,
-                                &self.hidden_games,
-                            );
-                        let status = compact::status(host, app, is_running, hidden);
-                        action = match status {
-                            Some(compact::Status::Play) => en("Play"),
-                            Some(compact::Status::Resume | compact::Status::Running) => {
-                                en("Resume")
-                            }
-                            _ => en("Open"),
-                        };
-                        slots.card(ui, cover, &app.name, art, status, true)
-                    } else {
-                        let badge = if is_running {
-                            Badge::Running
+        draw_culled_rows(
+            ui,
+            total_rows,
+            |_| slots.height,
+            &pinned,
+            |ui, row| {
+                let start = row * columns;
+                let chunk = &shown[start..(start + columns).min(shown.len())];
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = POSTER_GAP;
+                    if slots.compact {
+                        let width = columns as f32 * (slots.width + POSTER_GAP) - POSTER_GAP;
+                        ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
+                    }
+                    for (i, &idx) in chunk.iter().enumerate() {
+                        let app = &apps[idx];
+                        let is_running = running == Some(app.id);
+                        let art = shown_art(view, id, app.id as u32);
+                        let cover = Id::unique(("cover-in", id, app.id));
+                        let mut action = en("Open");
+                        let (response, dots) = if slots.compact {
+                            let hidden = self.show_hidden_apps
+                                && any_hidden
+                                && console::is_hidden(
+                                    &source,
+                                    &app.uuid,
+                                    app.id as u32,
+                                    &self.hidden_games,
+                                );
+                            let status = compact::status(host, app, is_running, hidden);
+                            action = match status {
+                                Some(compact::Status::Play) => en("Play"),
+                                Some(compact::Status::Resume | compact::Status::Running) => {
+                                    en("Resume")
+                                }
+                                _ => en("Open"),
+                            };
+                            slots.card(ui, cover, &app.name, art, status, true)
                         } else {
-                            Badge::None
+                            let badge = if is_running {
+                                Badge::Running
+                            } else {
+                                Badge::None
+                            };
+                            let response = poster(
+                                ui,
+                                cover,
+                                &app.name,
+                                art,
+                                badge,
+                                Caption::NAME,
+                                slots.width,
+                            );
+                            let dots = cover_dots(ui, &response, response.rect);
+                            (response, dots)
                         };
-                        let response =
-                            poster(ui, cover, &app.name, art, badge, Caption::NAME, slots.width);
-                        let dots = cover_dots(ui, &response, response.rect);
-                        (response, dots)
-                    };
-                    request_cover(ui, view, id, app.id as u32, &response, commands);
-                    let first = default == Some(start + i);
-                    let key = format!("app:{}", app.id);
-                    self.focus_card(&response, &key, &key, first);
-                    if clicked_for(
-                        &response,
-                        (
-                            &host.record.unique_id,
-                            &app.name,
-                            &app.uuid,
-                            app.control,
-                            is_running,
-                        ),
-                    ) && let Some(ask) = self.start_app(host, app, commands)
-                    {
-                        self.ask(ask);
+                        request_cover(ui, view, id, app.id as u32, &response, commands);
+                        let first = default == Some(start + i);
+                        let key = format!("app:{}", app.id);
+                        self.focus_card(&response, &key, &key, first);
+                        if clicked_for(
+                            &response,
+                            (
+                                &host.record.unique_id,
+                                &app.name,
+                                &app.uuid,
+                                app.control,
+                                is_running,
+                            ),
+                        ) && let Some(ask) = self.start_app(host, app, commands)
+                        {
+                            self.ask(ask);
+                        }
+                        if let Some(anchor) =
+                            menu_request_going(ui, &response, dots.as_ref(), action)
+                        {
+                            self.open_menu(
+                                Dialog::GameMenu {
+                                    host: id,
+                                    game: GameTarget::Classic { app: app.id },
+                                },
+                                anchor,
+                                key,
+                            );
+                        }
                     }
-                    if let Some(anchor) = menu_request_going(ui, &response, dots.as_ref(), action) {
-                        self.open_menu(
-                            Dialog::GameMenu {
-                                host: id,
-                                game: GameTarget::Classic { app: app.id },
-                            },
-                            anchor,
-                            key,
-                        );
-                    }
-                }
-            });
-        });
+                });
+            },
+        );
         if any_hidden {
             let r = quiet_button(
                 ui,
@@ -948,10 +963,15 @@ impl Launcher {
         self.pop(root);
     }
 
-    /// A cover's widest in a PC's library and All games: Home's card size, which Settings' Use
-    /// small box art sets (Android's `checkbox_small_icon_mode`).
-    pub(super) fn cover_widest(&self) -> f32 {
-        POSTER_MAX_W * self.settings.home_card_size.scale()
+    /// A cover's widest in a grid: Home's card size, which Settings' Use small box art sets
+    /// (Android's `checkbox_small_icon_mode`). A low screen has the smaller covers of its shelves.
+    pub(super) fn cover_widest(&self, ctx: &egui::Context) -> f32 {
+        let widest = if frame::Form::of(ctx).is_low() {
+            home::cover_width(ctx)
+        } else {
+            POSTER_MAX_W
+        };
+        widest * self.settings.home_card_size.scale()
     }
 }
 

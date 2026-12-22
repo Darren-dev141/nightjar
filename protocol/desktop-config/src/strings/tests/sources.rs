@@ -1,7 +1,7 @@
 //! Source inventories for the desktop localization table tests (`SOURCES` and `MARKED_ONLY`).
 
 /// The UI sources, up to their test modules.
-pub(super) const SOURCES: [(&str, &str); 134] = [
+pub(super) const SOURCES: [(&str, &str); 135] = [
     ("strings.rs", include_str!("../../strings.rs")),
     ("app_types.rs", include_str!("../../app_types.rs")),
     ("failure_text.rs", include_str!("../../failure_text.rs")),
@@ -42,6 +42,10 @@ pub(super) const SOURCES: [(&str, &str); 134] = [
     (
         "ui/chrome/back.rs",
         include_str!("../../../../desktop-ui/src/ui/chrome/back.rs"),
+    ),
+    (
+        "ui/chrome/head.rs",
+        include_str!("../../../../desktop-ui/src/ui/chrome/head.rs"),
     ),
     (
         "ui/chrome/hints.rs",
