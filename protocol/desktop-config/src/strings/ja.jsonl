@@ -2922,3 +2922,4 @@
 ["Uses the default settings", "デフォルト設定を使用"]
 ["Couldn’t check for updates. Check your internet connection, or try again later.", "アップデートを確認できませんでした。インターネット接続を確認するか、しばらくしてからもう一度お試しください。"]
 ["The bitrate, frame rate and size you set here are for this session only.", "ここで設定したビットレート、フレームレート、サイズはこのセッションだけに適用されます。"]
+["Can’t find a PC. Allow Nightjar in Settings › Privacy & Security › Local Network, and check that this device and the PC are on the same network.", "PC が見つかりません。「設定」›「プライバシーとセキュリティ」›「ローカルネットワーク」で Nightjar を許可し、このデバイスと PC が同じネットワークにあることを確認してください。"]

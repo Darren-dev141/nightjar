@@ -2922,3 +2922,4 @@
 ["Uses the default settings", "Verwendet die Standardeinstellungen"]
 ["Couldn’t check for updates. Check your internet connection, or try again later.", "Die Suche nach Updates hat nicht geklappt. Prüfe deine Internetverbindung oder versuche es später erneut."]
 ["The bitrate, frame rate and size you set here are for this session only.", "Bitrate, Bildrate und Größe, die du hier einstellst, gelten nur für diese Sitzung."]
+["Can’t find a PC. Allow Nightjar in Settings › Privacy & Security › Local Network, and check that this device and the PC are on the same network.", "Es wurde kein PC gefunden. Erlaube Nightjar unter „Einstellungen“ › „Datenschutz & Sicherheit“ › „Lokales Netzwerk“ und prüfe, ob dieses Gerät und der PC im selben Netzwerk sind."]

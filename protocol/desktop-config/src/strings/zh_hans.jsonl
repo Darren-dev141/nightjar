@@ -2922,3 +2922,4 @@
 ["Uses the default settings", "使用默认设置"]
 ["Couldn’t check for updates. Check your internet connection, or try again later.", "无法检查更新。请检查互联网连接，或稍后再试。"]
 ["The bitrate, frame rate and size you set here are for this session only.", "在此设置的码率、帧率和尺寸仅对本次会话有效。"]
+["Can’t find a PC. Allow Nightjar in Settings › Privacy & Security › Local Network, and check that this device and the PC are on the same network.", "找不到电脑。请在“设置”›“隐私与安全性”›“本地网络”中允许 Nightjar，并确认此设备和电脑在同一网络中。"]

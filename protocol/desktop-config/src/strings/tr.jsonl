@@ -2922,3 +2922,4 @@
 ["Uses the default settings", "Varsayılan ayarları kullanır"]
 ["Couldn’t check for updates. Check your internet connection, or try again later.", "Güncellemeler denetlenemedi. İnternet bağlantınızı kontrol edin veya daha sonra yeniden deneyin."]
 ["The bitrate, frame rate and size you set here are for this session only.", "Burada ayarladığınız bit hızı, kare hızı ve boyut yalnızca bu oturum için geçerlidir."]
+["Can’t find a PC. Allow Nightjar in Settings › Privacy & Security › Local Network, and check that this device and the PC are on the same network.", "Bilgisayar bulunamadı. Ayarlar › Gizlilik ve Güvenlik › Yerel Ağ bölümünde Nightjar’a izin verin ve bu cihazla bilgisayarın aynı ağda olduğunu kontrol edin."]

@@ -2922,3 +2922,4 @@
 ["Uses the default settings", "使用預設設定"]
 ["Couldn’t check for updates. Check your internet connection, or try again later.", "無法檢查更新。請檢查網際網路連線，或稍後再試。"]
 ["The bitrate, frame rate and size you set here are for this session only.", "在此設定的位元速率、畫面更新率和尺寸僅對本次工作階段有效。"]
+["Can’t find a PC. Allow Nightjar in Settings › Privacy & Security › Local Network, and check that this device and the PC are on the same network.", "找不到電腦。請在「設定」›「隱私權與安全性」›「區域網路」中允許 Nightjar，並確認這部裝置和電腦在同一個網路。"]

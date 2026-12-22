@@ -2922,3 +2922,4 @@
 ["Uses the default settings", "Використовуються типові налаштування"]
 ["Couldn’t check for updates. Check your internet connection, or try again later.", "Не вдалося перевірити оновлення. Перевірте з’єднання з інтернетом або спробуйте пізніше."]
 ["The bitrate, frame rate and size you set here are for this session only.", "Задані тут бітрейт, частота кадрів і розмір діють лише в цьому сеансі."]
+["Can’t find a PC. Allow Nightjar in Settings › Privacy & Security › Local Network, and check that this device and the PC are on the same network.", "ПК не знайдено. Дозвольте Nightjar у розділі «Параметри» › «Приватність і безпека» › «Локальна мережа» й перевірте, що цей пристрій і ПК в одній мережі."]

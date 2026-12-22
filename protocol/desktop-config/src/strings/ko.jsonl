@@ -2922,3 +2922,4 @@
 ["Uses the default settings", "기본 설정 사용"]
 ["Couldn’t check for updates. Check your internet connection, or try again later.", "업데이트를 확인하지 못했습니다. 인터넷 연결을 확인하거나 나중에 다시 시도하세요."]
 ["The bitrate, frame rate and size you set here are for this session only.", "여기서 설정한 비트레이트, 프레임 레이트, 크기는 이 세션에만 적용됩니다."]
+["Can’t find a PC. Allow Nightjar in Settings › Privacy & Security › Local Network, and check that this device and the PC are on the same network.", "PC를 찾을 수 없습니다. 설정 › 개인정보 보호 및 보안 › 로컬 네트워크에서 Nightjar를 허용하고, 이 기기와 PC가 같은 네트워크에 있는지 확인하세요."]

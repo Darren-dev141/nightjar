@@ -2922,3 +2922,4 @@
 ["Uses the default settings", "Dùng cài đặt mặc định"]
 ["Couldn’t check for updates. Check your internet connection, or try again later.", "Không thể kiểm tra bản cập nhật. Hãy kiểm tra kết nối Internet hoặc thử lại sau."]
 ["The bitrate, frame rate and size you set here are for this session only.", "Tốc độ bit, tốc độ khung hình và kích thước đặt ở đây chỉ áp dụng cho phiên này."]
+["Can’t find a PC. Allow Nightjar in Settings › Privacy & Security › Local Network, and check that this device and the PC are on the same network.", "Không tìm thấy PC nào. Hãy cho phép Nightjar trong Cài đặt › Quyền riêng tư & Bảo mật › Mạng cục bộ, và kiểm tra thiết bị này cùng PC có ở cùng mạng không."]
