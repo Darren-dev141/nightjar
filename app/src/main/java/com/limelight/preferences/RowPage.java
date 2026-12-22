@@ -12,6 +12,8 @@ import android.widget.TextView;
 
 import androidx.annotation.StringRes;
 import androidx.core.view.ViewCompat;
+import androidx.core.widget.CompoundButtonCompat;
+import androidx.core.widget.TextViewCompat;
 
 import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
@@ -58,7 +60,8 @@ public final class RowPage {
     public RowGroup group(CharSequence title) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         if (title != null) heading(title);
-        else if (content.getChildCount() > 0) params.topMargin = px(R.dimen.settings_group_gap);
+        // The page keeps 8 dp over what is first on it (TopAppBar.addScrollingBody): together they are the distance under a title.
+        else params.topMargin = px(content.getChildCount() > 0 ? R.dimen.settings_group_gap : R.dimen.space_s);
         return add(params);
     }
 
@@ -204,9 +207,27 @@ public final class RowPage {
         RadioButton radio = (RadioButton) inflater.inflate(R.layout.settings_radio, radios, false);
         radio.setId(View.generateViewId());
         radio.setText(name);
+        // A button's own mark stands on the row's edge whatever its padding: as the text's icon it stands on every row's inset.
+        android.graphics.drawable.Drawable mark = CompoundButtonCompat.getButtonDrawable(radio);
+        if (mark != null) {
+            android.content.res.ColorStateList tint = CompoundButtonCompat.getButtonTintList(radio);
+            radio.setButtonDrawable(null);
+            radio.setCompoundDrawablesRelativeWithIntrinsicBounds(mark, null, null, null);
+            if (tint != null) TextViewCompat.setCompoundDrawableTintList(radio, tint);
+        }
         radios.addView(radio);
         if (checked) radios.check(radio.getId());
         return radio;
+    }
+
+    /**
+     * Down from the last row over the buttons goes to the first of them. On its own it went to the one under the row's middle, past
+     * the page's main button. A button that cannot be used takes no focus, so it is not named.
+     */
+    public static void downTo(View row, View button) {
+        if (!button.isEnabled()) return;
+        if (button.getId() == View.NO_ID) button.setId(View.generateViewId());
+        row.setNextFocusDownId(button.getId());
     }
 
     /** Buttons beside each other, on a new line where they do not fit. */

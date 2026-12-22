@@ -108,7 +108,10 @@ public class SmallPagesShotsTest {
         try (ActivityController<? extends Activity> controller = open(app, keys.get("page"))) {
             controller.setup().visible();
             Activity screen = controller.get();
-            if ("widget".equals(keys.get("page"))) showWidget(screen);
+            String page = keys.get("page");
+            if ("widget".equals(page)) showWidget(screen);
+            if (page.startsWith("clips-")) com.limelight.ClipPages.fill((DvrClipsActivity) screen, page.endsWith("full"));
+            if (page.startsWith("files-")) com.limelight.files.FilePages.fill((FileTransferActivity) screen, page.endsWith("full"));
             if ("tv".equals(parts[1])) TvScreensPreviewTest.leaveTouchMode(screen);
             for (int i = 0; i < 10; i++) {
                 ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
@@ -135,6 +138,7 @@ public class SmallPagesShotsTest {
             case "tester": return Robolectric.buildActivity(ControllerTestActivity.class);
             case "stick": return Robolectric.buildActivity(StickCalibrationActivity.class);
             case "profiles":
+                for (String old : StreamProfiles.load(app).names.keySet()) StreamProfiles.delete(app, old);
                 StreamProfiles.setActive(app, StreamProfiles.create(app, "Travel", HostStreamProfile.deserialize("v2;hdr=true;pacing=balanced")));
                 return Robolectric.buildActivity(StreamProfilesActivity.class);
             case "game":
@@ -143,6 +147,8 @@ public class SmallPagesShotsTest {
                         HostStreamSettings.intentForGame(app, PC, "Studio PC", "game", 7, "Hollow Knight"));
             case "clips": return Robolectric.buildActivity(DvrClipsActivity.class,
                     new Intent().putExtra(DvrClipsActivity.EXTRA_PC_UUID, PC).putExtra(DvrClipsActivity.EXTRA_PC_NAME, "Studio PC"));
+            case "clips-full": case "clips-empty": return open(app, "clips");
+            case "files-full": case "files-empty": return open(app, "files");
             case "files": return Robolectric.buildActivity(FileTransferActivity.class, FileTransferActivity.forPc(app, PC));
             case "help": return Robolectric.buildActivity(HelpTopicsActivity.class);
             case "latency": return Robolectric.buildActivity(LatencyBenchmarkActivity.class);

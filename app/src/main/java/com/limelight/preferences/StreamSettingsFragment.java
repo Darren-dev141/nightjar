@@ -267,9 +267,16 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
         target.addPreference(pref);
     }
 
-    /** The groups of the Essentials page, made once. */
+    /**
+     * The groups of the Essentials page, made once. A row takes its preference manager, which reads and stores its value, from the
+     * group it is put into, so the groups get theirs from a screen before they hold any row.
+     */
     List<PreferenceCategory> essentialGroups() {
-        if (essentialGroups == null) essentialGroups = SettingsEssentials.groups(getActivity());
+        if (essentialGroups == null) {
+            essentialGroups = SettingsEssentials.groups(getActivity());
+            PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(getActivity());
+            for (PreferenceCategory group : essentialGroups) screen.addPreference(group);
+        }
         return essentialGroups;
     }
 

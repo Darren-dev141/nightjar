@@ -1,18 +1,22 @@
 package com.limelight.preferences;
 
 import android.content.Intent;
+import android.os.Build;
+import android.text.TextUtils;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.TextView;
 
 import androidx.annotation.LayoutRes;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.ViewCompat;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleEventObserver;
 
 import com.google.android.material.appbar.MaterialToolbar;
-import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 import com.limelight.ui.ContentFrame;
 import com.limelight.ui.GlassForm;
@@ -75,7 +79,7 @@ public final class SubPage {
         // The bar already stands clear of a TV's edges.
         int overscan = !bar && metrics.form == GlassForm.TELEVISION ? metrics.px(TV_OVERSCAN_DP) : 0;
         host.setSafeAreaListener((left, top, right, bottom) -> page.setPadding(left + side,
-                (metrics.phone() ? Math.max(top, over) : top + over) + overscan, right + side, bottom + overscan));
+                (bar && metrics.phone() ? Math.max(top, over) : top + over) + overscan, right + side, bottom + overscan));
     }
 
     private static void fillBar(AppCompatActivity activity, Leaving leaving) {
@@ -104,28 +108,21 @@ public final class SubPage {
         activity.finish();
     }
 
-    /** The bar's toolbar as a page's head: a control for the way back and a large title, on two lines where it needs them. */
-    private static void dress(MaterialToolbar head) {
-        android.content.res.Resources res = head.getResources();
-        int gutter = res.getDimensionPixelSize(R.dimen.screen_gutter);
-        head.setMinimumHeight(res.getDimensionPixelSize(R.dimen.touch_target));
-        head.setPaddingRelative(gutter, 0, gutter, 0);
-        head.setContentInsetStartWithNavigation(0);
-        head.setTitleMargin(res.getDimensionPixelSize(R.dimen.space_m), 0, res.getDimensionPixelSize(R.dimen.space_s), 0);
-        head.setTitleTextAppearance(head.getContext(), R.style.TextAppearance_Nightjar_Glass_LargeTitle);
-        head.setTitleTextColor(MaterialColors.getColor(head, com.google.android.material.R.attr.colorOnSurface));
-        // The way back's focus ring stands outside it.
-        head.setClipChildren(false);
-        head.setClipToPadding(false);
+    /** What view_page_head.xml cannot say itself. Call it again when the head got its tools after it was placed. */
+    static void dress(MaterialToolbar head) {
         for (int i = 0; i < head.getChildCount(); i++) {
             View child = head.getChildAt(i);
-            if (child instanceof android.widget.ImageButton) {
+            if (child instanceof ImageButton) {
                 child.setBackgroundResource(R.drawable.button_control);
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) child.setDefaultFocusHighlightEnabled(false);
-            } else if (child instanceof TextView && android.text.TextUtils.equals(((TextView) child).getText(), head.getTitle())) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) child.setDefaultFocusHighlightEnabled(false);
+            } else if (child instanceof ViewGroup) {
+                // The tools' focus rings stand outside them.
+                ((ViewGroup) child).setClipChildren(false);
+                ((ViewGroup) child).setClipToPadding(false);
+            } else if (child instanceof TextView && TextUtils.equals(((TextView) child).getText(), head.getTitle())) {
                 ((TextView) child).setSingleLine(false);
                 ((TextView) child).setMaxLines(2);
-                androidx.core.view.ViewCompat.setAccessibilityHeading(child, true);
+                ViewCompat.setAccessibilityHeading(child, true);
             }
         }
     }

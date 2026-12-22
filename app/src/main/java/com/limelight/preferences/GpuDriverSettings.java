@@ -106,6 +106,7 @@ public class GpuDriverSettings extends NightjarActivity {
             }
         });
         importButton.setEnabled(supported && !busy);
+        RowPage.downTo(choices.getChildAt(choices.getChildCount() - 1), importButton);
         // Without a driver there is nothing to remove.
         if (!drivers.isEmpty()) {
             GlassButton removeButton = page.button(buttons, R.string.gpu_driver_remove, false, () -> new NavigationDialogBuilder(this)

@@ -104,7 +104,7 @@ public class GpuDriverTvFocusTest {
         assertEquals("System, two drivers, Import, Remove", 5, stops.size());
         assertSame("the first focus is the first choice", stops.get(0), focus(screen));
         for (int i = 1; i < stops.size(); i++) {
-            // The two buttons share a line.
+            // The two buttons share a line, and Down leads to the first of them.
             TvScreensPreviewTest.key(screen, i == stops.size() - 1 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_DOWN);
             TvScreensPreviewTest.settle(screen);
             assertSame("Down " + i, stops.get(i), focus(screen));

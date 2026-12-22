@@ -137,6 +137,18 @@ public class SettingsPanesTest {
         } finally { controller.pause().stop().destroy(); }
     }
 
+    /** The search over the sections is the first thing on the page, but what a remote starts on is a section. */
+    @Test @Config(qualifiers = TV)
+    public void theWindowsOwnFirstFocusIsASectionAndNotTheSearch() {
+        ActivityController<StreamSettings> controller = open();
+        try {
+            StreamSettings screen = controller.get();
+            screen.getWindow().getDecorView().clearFocus();
+            assertTrue(screen.getWindow().getDecorView().restoreDefaultFocus());
+            assertTrue(sections(screen).hasFocus());
+        } finally { controller.pause().stop().destroy(); }
+    }
+
     @Test @Config(qualifiers = WIDE)
     public void focusOnASectionRowShowsItOnTheRight() {
         ActivityController<StreamSettings> controller = open();

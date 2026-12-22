@@ -86,26 +86,16 @@ public class SubPageFocusTest {
 
     @Test public void theLatencyBenchmarkStartsOnItsContent() { check(LatencyBenchmarkActivity.class); }
 
-    /** TV previews: the ring around the benchmark's results was drawn over their first letters. */
-    @Test public void theBenchmarkResultsSitInsideTheirRing() {
-        assertEquals("room for the ring on a TV",
-                12 * 2, resultsPaddingStart());
-    }
-
-    @Test @Config(qualifiers = "w411dp-h891dp-port-xhdpi")
-    public void aPhoneKeepsTheBenchmarkResultsFlush() {
-        assertEquals(0, resultsPaddingStart());
-    }
-
-    private static int resultsPaddingStart() {
+    /** A ring stood around the benchmark's results and cut their first letters, though nothing there can be pressed. */
+    @Test public void theBenchmarkResultsTakeNoFocus() {
         ActivityController<LatencyBenchmarkActivity> controller =
                 Robolectric.buildActivity(LatencyBenchmarkActivity.class).setup().visible();
         try {
             Shadows.shadowOf(Looper.getMainLooper()).idle();
-            View results = controller.get().findViewById(R.id.benchmark_results);
-            assertNotNull(results.getTag(R.id.focus_ring));
-            assertEquals(results.getPaddingStart(), results.getPaddingEnd());
-            return results.getPaddingStart();
+            ViewGroup results = controller.get().findViewById(R.id.benchmark_results);
+            assertTrue(results.getChildCount() > 0);
+            assertFalse(results.hasFocusable());
+            assertNull(results.getTag(R.id.focus_ring));
         } finally {
             controller.pause().stop().destroy();
         }

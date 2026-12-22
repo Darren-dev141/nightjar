@@ -946,6 +946,8 @@ public class HostStreamSettings extends NightjarActivity {
         public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle state) {
             View view = super.onCreateView(inflater, container, state);
             ListView list = GroupedListView.adoptPage(view);
+            // The first group has no heading that would keep it from the page's.
+            list.setPadding(0, getResources().getDimensionPixelSize(R.dimen.settings_first_gap), 0, list.getPaddingBottom());
             list.setNextFocusUpId(R.id.host_profile_back);
             list.setNextFocusDownId(R.id.host_profile_save);
             // A remote need not cross every row to save one change. The opposite direction returns to the list.

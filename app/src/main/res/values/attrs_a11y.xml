@@ -79,6 +79,8 @@
     <attr name="glassPress" format="color" />
     <!-- The track of a switch, slider or progress bar, and the chosen part of a segmented control. -->
     <attr name="glassTrack" format="color" />
+    <!-- The track of a switch that is off: the track, or in high contrast the page behind its outline. -->
+    <attr name="glassSwitchOff" format="color" />
     <attr name="glassSegmentOn" format="color" />
     <attr name="glassSeparator" format="color" />
     <attr name="glassRing" format="color" />
