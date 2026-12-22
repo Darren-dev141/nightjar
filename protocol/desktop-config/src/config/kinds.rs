@@ -198,6 +198,22 @@ pub(super) static COLOR_LUTS: Kind = Kind {
     }),
 };
 
+pub(super) static OSC_LANDSCAPE: Kind = Kind {
+    name: "osc_layout_landscape.json",
+    rule: OSC_LAYOUT,
+    tidy: None,
+    keep: None,
+    check: None,
+};
+
+pub(super) static OSC_PORTRAIT: Kind = Kind {
+    name: "osc_layout_portrait.json",
+    rule: OSC_LAYOUT,
+    tidy: None,
+    keep: None,
+    check: None,
+};
+
 /// Every field a choice of its own.
 const FIELDS: Rule = Rule::Fields {
     named: &[],
@@ -222,6 +238,12 @@ const GAMES: Rule = Rule::Entries {
 const LUT_SLOT: Rule = Rule::Fields {
     named: &[],
     together: &[&["file_id", "label", "size"]],
+};
+
+/// Each on-screen control's place, size and whether it shows are one choice.
+const OSC_LAYOUT: Rule = Rule::Fields {
+    named: &[("controls", FIELDS)],
+    together: &[],
 };
 
 /// Downgrade retention, as the stream hotkeys keep unread entries (`save_hotkeys`): keys a newer

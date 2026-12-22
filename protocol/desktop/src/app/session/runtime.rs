@@ -1,8 +1,6 @@
 //! Stream runtime helpers: Windows timer resolution, pending failure dialogs, Linux start
 //! diagnostics, in-stream settings persistence and stream-menu input routing.
 
-use std::path::Path;
-
 use super::super::*;
 
 #[cfg(windows)]
@@ -576,7 +574,7 @@ impl PendingSave {
 }
 
 type OscLayouts = (
-    PathBuf,
+    Store,
     nightjar_policy::onscreen_pad::PadLayout,
     nightjar_policy::onscreen_pad::PadLayout,
 );
@@ -630,8 +628,10 @@ impl DiskIoWorker {
                         let _ = error_tx.send(e.to_string());
                         waker();
                     }
-                    if let Some((dir, landscape, portrait)) = osc_job {
-                        write_osc_layouts(&dir, &landscape, &portrait);
+                    if let Some((store, landscape, portrait)) = osc_job
+                        && let Err(e) = store.save_osc_layouts(&landscape, &portrait)
+                    {
+                        eprintln!("nightjar: saving the on-screen controls failed: {e}");
                     }
                 }
             })
@@ -651,13 +651,13 @@ impl DiskIoWorker {
 
     fn enqueue_osc(
         &self,
-        dir: PathBuf,
+        store: Store,
         landscape: nightjar_policy::onscreen_pad::PadLayout,
         portrait: nightjar_policy::onscreen_pad::PadLayout,
     ) {
         let (lock, cvar) = &*self.shared;
         let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
-        queue.osc = Some((dir, landscape, portrait));
+        queue.osc = Some((store, landscape, portrait));
         cvar.notify_one();
     }
 
@@ -678,36 +678,6 @@ impl Drop for DiskIoWorker {
     fn drop(&mut self) {
         self.stop_and_join();
     }
-}
-
-fn write_osc_file(path: &Path, layout: &nightjar_policy::onscreen_pad::PadLayout) {
-    let Ok(json) = serde_json::to_vec_pretty(layout) else {
-        return;
-    };
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, &json).is_ok() {
-        if std::fs::rename(&tmp, path).is_err() {
-            let _ = std::fs::remove_file(path);
-            if std::fs::rename(&tmp, path).is_err() {
-                let _ = std::fs::remove_file(&tmp);
-                let _ = std::fs::write(path, &json);
-            }
-        }
-    } else {
-        let _ = std::fs::write(path, &json);
-    }
-}
-
-fn write_osc_layouts(
-    dir: &Path,
-    landscape: &nightjar_policy::onscreen_pad::PadLayout,
-    portrait: &nightjar_policy::onscreen_pad::PadLayout,
-) {
-    write_osc_file(&dir.join("osc_layout_landscape.json"), landscape);
-    write_osc_file(&dir.join("osc_layout_portrait.json"), portrait);
 }
 
 /// Manages non-blocking background disk persistence during an active stream so problem-report
@@ -864,7 +834,7 @@ impl StreamDiskIo {
             if !store.is_read_only() {
                 match self.ensure_worker(waker) {
                     Ok(worker) => worker.enqueue_osc(
-                        store.dir().to_path_buf(),
+                        store.clone(),
                         streaming.mobile.pad_layout_landscape.clone(),
                         streaming.mobile.pad_layout_portrait.clone(),
                     ),
@@ -902,7 +872,7 @@ impl StreamDiskIo {
             {
                 match self.ensure_worker(waker) {
                     Ok(worker) => worker.enqueue_osc(
-                        store.dir().to_path_buf(),
+                        store.clone(),
                         streaming.mobile.pad_layout_landscape.clone(),
                         streaming.mobile.pad_layout_portrait.clone(),
                     ),
@@ -985,7 +955,7 @@ mod disk_io_tests {
         let mut land = PadLayout::default_landscape();
         land.controls.values_mut().for_each(|c| c.scale = 1.25);
         let port = PadLayout::default_portrait();
-        worker.enqueue_osc(dir.clone(), land.clone(), port.clone());
+        worker.enqueue_osc(store.clone(), land.clone(), port.clone());
 
         io.flush_and_join(&settings, &store, None, &waker);
         assert!(io.take_settings_error().is_none());

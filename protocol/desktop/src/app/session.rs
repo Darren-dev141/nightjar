@@ -211,19 +211,10 @@ impl App {
         self.overlay.pending_radial_action = None;
         self.overlay.pending_radial_start_tap = None;
         self.pads.stop_rumble();
-        // Load custom mobile virtual pad layouts if saved in the config folder.
-        let osc_land_path = self.store.dir().join("osc_layout_landscape.json");
-        if let Ok(bytes) = std::fs::read(&osc_land_path)
-            && let Ok(layout) = serde_json::from_slice(&bytes)
-        {
-            streaming.mobile.pad_layout_landscape = layout;
-        }
-        let osc_port_path = self.store.dir().join("osc_layout_portrait.json");
-        if let Ok(bytes) = std::fs::read(&osc_port_path)
-            && let Ok(layout) = serde_json::from_slice(&bytes)
-        {
-            streaming.mobile.pad_layout_portrait = layout;
-        }
+        (
+            streaming.mobile.pad_layout_landscape,
+            streaming.mobile.pad_layout_portrait,
+        ) = self.store.osc_layouts();
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         {
             let ui_win = ios_bridge::uikit_window(self.window);

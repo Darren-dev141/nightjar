@@ -463,3 +463,25 @@ fn color_luts_imported_in_two_windows_keep_their_files() {
     assert!(!launcher.color_lut_asset_exists(&hdr.file_id));
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn on_screen_controls_moved_in_two_windows_all_stay_moved() {
+    use nightjar_policy::onscreen_pad::{ControlId, PadLayout};
+    let (dir, launcher, stream) = windows("osc");
+    let (mut ours, portrait) = launcher.osc_layouts();
+    let (mut theirs, mut theirs_upright) = stream.osc_layouts();
+    assert_eq!(ours, PadLayout::default_landscape());
+    let place = |layout: &mut PadLayout, id: ControlId, cx: f32| {
+        layout.controls.get_mut(&id).unwrap().cx = cx;
+    };
+    place(&mut ours, ControlId::Dpad, 0.4);
+    launcher.save_osc_layouts(&ours, &portrait).unwrap();
+    place(&mut theirs, ControlId::L3, 0.3);
+    place(&mut theirs_upright, ControlId::R3, 0.6);
+    stream.save_osc_layouts(&theirs, &theirs_upright).unwrap();
+
+    place(&mut ours, ControlId::L3, 0.3);
+    let restarted = Store::at(dir.clone()).unwrap();
+    assert_eq!(restarted.osc_layouts(), (ours, theirs_upright));
+    std::fs::remove_dir_all(dir).ok();
+}

@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use nightjar_policy::http::NativeLibrary;
+use nightjar_policy::onscreen_pad::PadLayout;
 use serde::{Deserialize, Serialize};
 
 use super::files::{Files, Kind};
 use super::kinds::{
-    COLOR_LUTS, CONTROLLERS, FAVOURITES, HDR_CALIBRATIONS, HIDDEN_GAMES, HOSTS, HOTKEYS, PROFILES,
-    RECENTS, SETTINGS, SHORTCUTS,
+    COLOR_LUTS, CONTROLLERS, FAVOURITES, HDR_CALIBRATIONS, HIDDEN_GAMES, HOSTS, HOTKEYS,
+    OSC_LANDSCAPE, OSC_PORTRAIT, PROFILES, RECENTS, SETTINGS, SHORTCUTS,
 };
 use super::{HostRecord, Identity, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
@@ -801,6 +802,49 @@ impl Store {
         }
         *store = next;
         Ok(slot)
+    }
+
+    /// Where the on-screen controls are in landscape and in portrait, the default places until the
+    /// player moved them.
+    pub fn osc_layouts(&self) -> (PadLayout, PadLayout) {
+        (
+            self.osc_layout(&OSC_LANDSCAPE, PadLayout::default_landscape),
+            self.osc_layout(&OSC_PORTRAIT, PadLayout::default_portrait),
+        )
+    }
+
+    fn osc_layout(&self, kind: &'static Kind, default: fn() -> PadLayout) -> PadLayout {
+        let path = self.dir.join(kind.name);
+        let text = std::fs::read_to_string(&path);
+        let layout = match text.as_deref().map(serde_json::from_str::<PadLayout>) {
+            Ok(Ok(layout)) => layout,
+            Ok(Err(e)) => {
+                eprintln!("nightjar: {} can't be read: {e}", path.display());
+                if !self.read_only
+                    && let Err(e) = back_up(&path, "bad")
+                {
+                    eprintln!("nightjar: could not keep a copy of {}: {e}", path.display());
+                }
+                default()
+            }
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    self.leave_as_it_is(&path);
+                }
+                default()
+            }
+        };
+        self.files.has_read(kind, &layout, text.ok());
+        layout
+    }
+
+    pub fn save_osc_layouts(
+        &self,
+        landscape: &PadLayout,
+        portrait: &PadLayout,
+    ) -> std::io::Result<()> {
+        self.save(&OSC_LANDSCAPE, landscape)?;
+        self.save(&OSC_PORTRAIT, portrait)
     }
 
     pub fn controller_mappings(&self) -> BTreeMap<String, crate::gamepad_types::Mapping> {
