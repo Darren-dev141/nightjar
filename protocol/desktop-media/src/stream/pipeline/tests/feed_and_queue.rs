@@ -634,6 +634,30 @@ fn pictures_the_presenter_cannot_show_from_software_end_the_stream_saying_why() 
     assert_eq!(shared.present_refused.load(Ordering::Relaxed), 0, "taken");
 }
 
+/// `Notice::DecoderFallback` keeps a badge on the picture and "SW decode" in the statistics for
+/// the rest of the stream, so only a software decoder may send it.
+#[test]
+fn only_a_software_decoder_that_takes_over_is_called_software_decoding() {
+    let gpu = std::ptr::dangling_mut::<c_void>();
+    for hardware in [
+        Hardware::Vaapi,
+        Hardware::Vulkan(gpu),
+        Hardware::D3d11(gpu),
+        Hardware::Cuda,
+        Hardware::V4l2m2m,
+    ] {
+        assert!(
+            matches!(taken_over(hardware, "now".into()), Notice::DecoderChanged(text) if text == "now"),
+            "{}",
+            hardware.label()
+        );
+    }
+    assert!(matches!(
+        taken_over(Hardware::None, "now".into()),
+        Notice::DecoderFallback(text) if text == "now"
+    ));
+}
+
 /// NVDEC pictures that go through memory after all, because CUDA's copy into the renderer's
 /// Vulkan images failed, are said in a toast once, on the frame that shows it.
 // Linux/macOS: fail_cuda_copy is only built on Unix targets.
@@ -662,7 +686,7 @@ fn a_failed_cuda_copy_is_said_once_in_a_toast() {
     decoder.decode_frame(&Frame::default());
     let said = notices(&shared);
     assert!(
-        matches!(said.as_slice(), [Notice::DecoderFallback(text)] if text == crate::strings::tr(CUDA_FALLBACK_TOAST)),
+        matches!(said.as_slice(), [Notice::DecoderChanged(text)] if text == crate::strings::tr(CUDA_FALLBACK_TOAST)),
         "{}",
         said.len()
     );

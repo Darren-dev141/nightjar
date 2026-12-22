@@ -562,7 +562,7 @@ impl Decoder {
                 "The native decoder cannot decode this stream. Now decoding with FFmpeg.",
             );
             self.shared
-                .notify(Notice::DecoderFallback(notice.to_owned()));
+                .notify(taken_over(decoder.hardware, notice.to_owned()));
         }
     }
 
@@ -971,7 +971,7 @@ impl Decoder {
         bump_decoder_generation();
         match opened {
             Ok(decoder) => {
-                self.shared.notify(Notice::DecoderFallback(now));
+                self.shared.notify(taken_over(decoder.hardware, now));
                 self.install(decoder, &setup);
             }
             Err(error) => {
@@ -1006,10 +1006,19 @@ const PICTURES_UNSHOWN: &str = crate::strings::en(
     "This stream’s picture cannot be shown with any decoder on this device. Choose another Video codec or Decoder in Settings, then start the stream again.",
 );
 
+/// The notice that a decoder on `hardware` took the stream over, in the words of `text`.
+fn taken_over(hardware: Hardware, text: String) -> Notice {
+    if hardware == Hardware::None {
+        Notice::DecoderFallback(text)
+    } else {
+        Notice::DecoderChanged(text)
+    }
+}
+
 /// Says once in a toast when `decoder`'s NVDEC pictures went through memory instead of CUDA's copy.
 fn say_cuda_fallback(shared: &Shared, decoder: &mut media::VideoDecoder) {
     if decoder.take_cuda_fallback().is_some() {
-        shared.notify(Notice::DecoderFallback(
+        shared.notify(Notice::DecoderChanged(
             crate::strings::tr(CUDA_FALLBACK_TOAST).to_owned(),
         ));
     }
