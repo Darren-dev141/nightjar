@@ -117,7 +117,7 @@ To aim with the Deck's gyro only while you hold a button, choose it under **Sett
 
 ## Decky Loader plugin
 
-Nightjar includes a native [Decky Loader](../decky/README.md) Quick Access Panel plugin in `client/decky/`. Without leaving Steam Gaming Mode, it reads Nightjar's existing Flatpak or native config (`hosts.json` and `identity.json`), shows live paired PC reachability and running games, sends Wake-on-LAN packets, launches or resumes Nightjar Flatpak into a PC or game with one tap, and checks or installs Nightjar Flatpak updates.
+The [Decky Loader](https://decky.xyz/) plugin puts Nightjar into the Quick Access menu: your PCs with wake, their games with covers, the stream settings, and live numbers with **Disconnect** and **Quit game** while you stream. Press X on a game to give it its own entry with artwork in your Steam library. The plugin also installs and updates Nightjar.
 
 To install it, open Decky's settings in the Quick Access menu, turn on **Developer mode** under **General**, then under **Developer** enter this address at **Install Plugin from URL** when the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) includes `nightjar-decky.zip` (8.0.1 and earlier don't). Decky shows no error if the file is missing:
 
@@ -125,7 +125,7 @@ To install it, open Decky's settings in the Quick Access menu, turn on **Develop
 https://github.com/RamazanKara/nightjar/releases/latest/download/nightjar-decky.zip
 ```
 
-Decky doesn't update a plugin installed this way by itself. Install the same address again to update. See the [plugin's README](../decky/README.md) for building it yourself.
+Decky doesn't update a plugin installed this way by itself. Install the same address again to update. The [plugin's README](../decky/README.md) says what it may do on your device and how to build it.
 
 ## HDR
 

@@ -1,4 +1,4 @@
-/** Decky Loader plugin entrypoint for Nightjar on SteamOS / Steam Deck. */
+/** Decky Loader plugin entrypoint for Nightjar on SteamOS handhelds. */
 
 import { definePlugin } from "@decky/api";
 import { FaTv } from "react-icons/fa";
@@ -13,7 +13,4 @@ export default definePlugin(() => ({
     </PluginErrorBoundary>
   ),
   icon: <FaTv />,
-  onDismount() {
-    // No persistent background listeners to tear down.
-  },
 }));
