@@ -59,6 +59,10 @@ pub(crate) struct ENetOutgoingCommand {
     pub(crate) send_attempts: u16,
     pub(crate) command: ENetProtocol,
     pub(crate) packet: *mut ENetPacket,
+    // Rubylight: when it last went out, and whether as an early resend; see
+    // enet_protocol_early_resend_due.
+    pub(crate) last_sent: u32,
+    pub(crate) resent_early: bool,
 }
 #[derive(Copy, Clone)]
 #[repr(C)]
