@@ -1,19 +1,22 @@
 //! The head of Work's page: what the workstation is doing, the PC's name, one line of facts, what has
 //! to be known first, and the actions that fit the state. It stands above every section. Nothing here
-//! starts a stream on its own.
+//! starts a stream on its own. A PC without a workstation has the same head with other lines.
 
-use egui::{Id, Label, Ui};
+use egui::{Id, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 
 use crate::hosts::Host;
 use crate::strings::{en, tr, trf};
-use crate::theme::{ACCENT_TEXT, ERROR, OK, ON_SURFACE, WARN, bold, regular, space, text};
+use crate::theme::{ACCENT_TEXT, ERROR, OK, ON_SURFACE, ON_SURFACE_VARIANT, WARN, space};
 use crate::ui::Icon;
+use crate::ui::design_tokens as t;
+use crate::ui::frame::Form;
+use crate::ui::stage::{self, Line};
 use crate::ui::widgets::{self, Size, Tone};
 
 use super::WorkUiState;
 use super::dialogs::WorkDialog;
 use super::model::{WorkHostState, WorkIntent, WorkSessionPhase};
-use super::rows::{self, Act, Item, Line};
+use super::rows::{self, Act, Item};
 
 pub const ACTION_START_ID: &str = "work-action-start";
 pub const ACTION_RESUME_ID: &str = "work-action-resume";
@@ -25,8 +28,105 @@ pub const ACTION_END_ID: &str = "work-action-end";
 pub const ACTION_REFRESH_ID: &str = "work-action-refresh";
 pub const ACTION_MORE_ID: &str = "work-action-more";
 
-/// A head this narrow sets the PC's name smaller and gives its main action a line of its own.
-const NARROW: f32 = 600.0;
+/// The PC's own page.
+pub(super) const DETAILS_ID: &str = "work-pc-details";
+/// The PC's name with its state.
+pub(super) const TITLE_ID: &str = "work-pc-title";
+/// The name keeps this much beside the words of Details. With less, Details is its icon.
+const NAME_LEAST: f32 = 280.0;
+/// A note says everything it has to say, but never more than this.
+const NOTE_ROWS: usize = 8;
+
+/// What stands over a page's actions, whatever is the case.
+pub(super) struct Head {
+    pub status: Line,
+    /// It is still under way: a spinner stands for the dot.
+    pub busy: bool,
+    /// Its facts, then what has to be known.
+    pub lines: Vec<Line>,
+}
+
+impl Head {
+    /// Draws the head and answers whether Details was used. The actions come next.
+    pub(super) fn show(self, ui: &mut Ui, pc: &Host) -> bool {
+        let low = Form::of(ui.ctx()).is_low();
+        let (over_title, over_line, over_actions) = if low {
+            (2.0, 4.0, space::L)
+        } else {
+            (6.0, 8.0, space::XL)
+        };
+        show_line(ui, &self.status, self.busy);
+        ui.add_space(over_title);
+        let details = show_name(ui, pc.display_name(), &self.status.words);
+        for line in &self.lines {
+            ui.add_space(over_line);
+            show_line(ui, line, false);
+        }
+        ui.add_space(over_actions);
+        details
+    }
+}
+
+/// Facts in the head: quiet, and whole.
+pub(super) fn note(words: impl Into<String>) -> Line {
+    Line::new(words, *ON_SURFACE_VARIANT).rows(NOTE_ROWS)
+}
+
+fn show_line(ui: &mut Ui, line: &Line, busy: bool) {
+    let room = ui.available_width();
+    let set = stage::line_galley(ui, line, room);
+    let (rect, response) = ui.allocate_exact_size(vec2(room, set.size().y), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &line.words));
+    stage::paint_line(ui, rect.min, line, set);
+    if busy {
+        let dot = Rect::from_center_size(
+            pos2(rect.left() + 4.0, rect.top() + t::TYPE_BODY_LINE / 2.0),
+            egui::Vec2::splat(12.0),
+        );
+        widgets::spinner(&mut ui.new_child(UiBuilder::new().max_rect(dot)), 6.0);
+    }
+}
+
+/// The PC's name as every stage sets its title, with the way to the PC's own page at the end.
+fn show_name(ui: &mut Ui, name: &str, status: &str) -> bool {
+    let room = ui.available_width();
+    let id = Id::unique(DETAILS_ID);
+    let named = Act::new(id, tr("Details"))
+        .icon(Icon::Info)
+        .tone(Tone::Plain);
+    let details = if room - named.width(ui) - space::L >= NAME_LEAST {
+        named
+    } else {
+        Act::lone(id, Icon::Info, tr("Details"))
+    };
+    let details_w = details.width(ui);
+    let title = stage::title(ui, name, room - details_w - space::L);
+    let cut = title.elided;
+    let height = title.size().y.max(t::SIZE_TOUCH_MIN);
+    let (rect, _) = ui.allocate_exact_size(vec2(room, height), Sense::hover());
+    let place = Rect::from_min_size(rect.min, title.size());
+    let response = ui.interact(place, Id::unique(TITLE_ID), Sense::hover());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Heading, true, format!("{name}, {status}"))
+    });
+    ui.painter().galley(rect.min, title, *ON_SURFACE);
+    if cut {
+        let _ = response.on_hover_text(name);
+    }
+    // Beside the first row of the name.
+    let at = pos2(rect.right() - details_w, rect.top() + 2.0);
+    let at = Rect::from_min_size(at, vec2(details_w, t::SIZE_TOUCH_MIN));
+    details.show(ui, at)
+}
+
+/// Where the PC is reached, while no workstation says more.
+pub(super) fn online(pc: &Host) -> Line {
+    let words = pc.path().map_or_else(
+        || tr("Online").to_owned(),
+        |path| trf("Online · {}", &[&tr(crate::ui::pcs::path_words(path))]),
+    );
+    Line::new(words, *ON_SURFACE).dot(*OK)
+}
 
 /// Something the head offers.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,6 +141,7 @@ enum Do {
     More,
 }
 
+/// The head of a PC whose workstation is known, with the actions for its state.
 pub(super) fn show(
     state: &mut WorkUiState,
     ui: &mut Ui,
@@ -48,25 +149,15 @@ pub(super) fn show(
     work: &WorkHostState,
     intents: &mut Vec<WorkIntent>,
 ) {
-    let narrow = ui.available_width() < NARROW;
-    show_status(ui, pc, work);
-    ui.add_space(space::XS);
-    show_name(ui, pc.display_name(), narrow);
-    let facts = facts(work);
-    if !facts.is_empty() {
-        ui.add_space(space::XS);
-        rows::line_in(ui, &Line::facts(facts), regular(text::BODY));
-    }
-    let notes = notes(work);
-    if !notes.is_empty() {
-        ui.add_space(space::S);
-        for note in &notes {
-            ui.add_space(space::XS);
-            rows::line_in(ui, note, regular(text::BODY));
-        }
-    }
-    ui.add_space(space::XL);
-    show_actions(state, ui, work, narrow, intents);
+    let mut lines: Vec<Line> = facts(work).into_iter().collect();
+    lines.extend(notes(work));
+    let head = Head {
+        status: status(pc, work),
+        busy: is_waiting(work.phase),
+        lines,
+    };
+    state.details_asked |= head.show(ui, pc);
+    show_actions(state, ui, work, intents);
 }
 
 fn is_waiting(phase: WorkSessionPhase) -> bool {
@@ -102,47 +193,18 @@ fn summary(work: &WorkHostState) -> &str {
     }
 }
 
-fn show_status(ui: &mut Ui, pc: &Host, work: &WorkHostState) {
-    if is_waiting(work.phase) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = space::S;
-            widgets::spinner(ui, 7.0);
-            rows::line_in(ui, &Line::plain(summary(work)), regular(text::BODY));
-        });
-        return;
+fn status(pc: &Host, work: &WorkHostState) -> Line {
+    if is_idle(work.phase) {
+        return online(pc);
     }
-    let words = if is_idle(work.phase) {
-        pc.path().map_or_else(
-            || tr("Online").to_owned(),
-            |path| trf("Online · {}", &[&tr(crate::ui::pcs::path_words(path))]),
-        )
-    } else {
-        summary(work).to_owned()
-    };
     let dot = match work.phase {
+        // The spinner stands there.
+        WorkSessionPhase::Checking | WorkSessionPhase::Starting => egui::Color32::TRANSPARENT,
         WorkSessionPhase::Blocked => *ERROR,
         WorkSessionPhase::Active if !work.readiness.ready => *WARN,
         _ => *OK,
     };
-    rows::line_in(ui, &Line::plain(words).dot(dot), regular(text::BODY));
-}
-
-/// The PC's name on at most two lines.
-fn show_name(ui: &mut Ui, name: &str, narrow: bool) {
-    let size = if narrow { text::HERO } else { text::DISPLAY };
-    let mut job = egui::text::LayoutJob::single_section(
-        name.to_owned(),
-        egui::TextFormat::simple(bold(size), *ON_SURFACE),
-    );
-    job.wrap.max_width = ui.available_width();
-    job.wrap.max_rows = 2;
-    let galley = ui.painter().layout_job(job);
-    let cut = galley.elided;
-    let response = ui.add(Label::new(galley).selectable(false));
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, name));
-    if cut {
-        let _ = response.on_hover_text(name);
-    }
+    Line::new(summary(work), *ON_SURFACE).dot(dot).rows(2)
 }
 
 fn counted(count: usize, one: &'static str, many: &'static str) -> String {
@@ -154,13 +216,13 @@ fn counted(count: usize, one: &'static str, many: &'static str) -> String {
 }
 
 /// One line of facts under the PC's name.
-fn facts(work: &WorkHostState) -> String {
-    match work.phase {
+fn facts(work: &WorkHostState) -> Option<Line> {
+    let words = match work.phase {
         WorkSessionPhase::Idle | WorkSessionPhase::Ended => summary(work).to_owned(),
         WorkSessionPhase::Checking | WorkSessionPhase::Starting => {
             tr("Verifying workstation boundaries…").to_owned()
         }
-        WorkSessionPhase::Blocked => String::new(),
+        WorkSessionPhase::Blocked => return None,
         WorkSessionPhase::Active | WorkSessionPhase::Detached => {
             let mut parts = Vec::new();
             let apps = work.running_app_names().len();
@@ -176,64 +238,74 @@ fn facts(work: &WorkHostState) -> String {
             }
             parts.join(" · ")
         }
-    }
+    };
+    (!words.is_empty()).then(|| note(words))
 }
 
 /// What has to be known before going on.
 fn notes(work: &WorkHostState) -> Vec<Line> {
     let mut notes = Vec::new();
+    let mut add = |words: &str, ink| notes.push(Line::new(words, ink).rows(NOTE_ROWS));
     if work.phase == WorkSessionPhase::Blocked {
-        notes.push(Line::bad(tr(
-            "Delivery stopped because isolation or authorization changed. Check the PC before resuming.",
-        )));
+        add(
+            tr(
+                "Delivery stopped because isolation or authorization changed. Check the PC before resuming.",
+            ),
+            *ERROR,
+        );
     }
     if let Some(notice) = work.status_notice.as_deref().filter(|s| !s.is_empty()) {
-        notes.push(Line::plain(tr(notice)).ink(*ACCENT_TEXT));
+        add(tr(notice), *ACCENT_TEXT);
     }
+    let quiet = *ON_SURFACE_VARIANT;
     let control = work.grants.can_control();
     if !control && !work.grants.can_watch() {
-        notes.push(Line::facts(tr(
-            "This device does not hold a Work view grant on this PC.",
-        )));
+        add(
+            tr("This device does not hold a Work view grant on this PC."),
+            quiet,
+        );
     } else if !control && is_idle(work.phase) {
-        notes.push(Line::facts(tr(
-            "Waiting for a controller to start a workstation session.",
-        )));
+        add(
+            tr("Waiting for a controller to start a workstation session."),
+            quiet,
+        );
     } else if !control && work.phase == WorkSessionPhase::Detached {
-        notes.push(Line::facts(tr(
-            "Waiting for a controller to resume the workstation session.",
-        )));
+        add(
+            tr("Waiting for a controller to resume the workstation session."),
+            quiet,
+        );
     }
     // Who is in already has been let in.
     let inside = work.phase == WorkSessionPhase::Active
         && (work.self_is_controller() || work.self_is_viewer());
     if !inside && !is_waiting(work.phase) {
         if work.grants.local_auth_required {
-            notes.push(Line::warn(tr(
-                "Local biometric or PIN verification on this device is required before attaching.",
-            )));
+            add(
+                tr(
+                    "Local biometric or PIN verification on this device is required before attaching.",
+                ),
+                *WARN,
+            );
         }
         if work.grants.approval_required {
-            notes.push(Line::warn(tr(
-                "Local approval on the PC is required before starting, resuming, or taking control.",
-            )));
+            add(
+                tr(
+                    "Local approval on the PC is required before starting, resuming, or taking control.",
+                ),
+                *WARN,
+            );
         }
     }
     let lost = work.phase == WorkSessionPhase::Blocked
         || (work.phase == WorkSessionPhase::Active && !work.readiness.ready);
-    let next = work
-        .readiness
-        .next_step
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .map(tr)
-        .or_else(|| {
-            lost.then(|| {
-                tr("Check Rubylight Console -> Workstations on the PC to verify isolation and grants.")
-            })
-        });
+    let next = work.readiness.next_step.as_deref();
+    let next = next.filter(|s| !s.is_empty()).map(tr).or_else(|| {
+        lost.then(|| {
+            tr("Check Rubylight Console -> Workstations on the PC to verify isolation and grants.")
+        })
+    });
     if let Some(next) = next {
-        notes.push(Line::facts(trf("Next step: {}", &[&next])));
+        add(&trf("Next step: {}", &[&next]), quiet);
     }
     notes
 }
@@ -267,7 +339,6 @@ fn show_actions(
     state: &mut WorkUiState,
     ui: &mut Ui,
     work: &WorkHostState,
-    narrow: bool,
     intents: &mut Vec<WorkIntent>,
 ) {
     let ready = work.readiness.ready;
@@ -310,7 +381,7 @@ fn show_actions(
             Do::More => Act::lone(more, Icon::Dots, tr("More")).size(Size::STAGE),
         })
         .collect();
-    let used = rows::acts(ui, &acts, narrow).map(|n| offers[n]);
+    let used = rows::acts(ui, &acts, Form::of(ui.ctx()) == Form::Phone).map(|n| offers[n]);
     match used {
         Some(Do::Start) => intents.push(WorkIntent::Start),
         Some(Do::Resume) => intents.push(WorkIntent::Resume),

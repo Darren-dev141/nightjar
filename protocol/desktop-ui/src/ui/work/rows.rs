@@ -120,13 +120,13 @@ impl Line {
         (galley, indent)
     }
 
-    fn show(&self, ui: &mut Ui, at: Pos2, galley: Arc<Galley>, indent: f32) {
+    fn show(&self, ui: &mut Ui, at: Pos2, galley: Arc<Galley>, indent: f32) -> Response {
         if let Some(dot) = self.dot {
             let middle = galley.rows.first().map_or(0.0, |row| row.rect().center().y);
             ui.painter()
                 .circle_filled(at + vec2(DOT / 2.0, middle), DOT / 2.0, dot);
         }
-        words_at(ui, at + vec2(indent, 0.0), galley);
+        words_at(ui, at + vec2(indent, 0.0), galley)
     }
 }
 
@@ -137,16 +137,16 @@ fn words_at(ui: &mut Ui, at: Pos2, galley: Arc<Galley>) -> Response {
 }
 
 /// A line of words on the page itself.
-pub(crate) fn line(ui: &mut Ui, line: &Line) {
-    line_in(ui, line, regular(text::LABEL));
+pub(crate) fn line(ui: &mut Ui, line: &Line) -> Response {
+    line_in(ui, line, regular(text::LABEL))
 }
 
-pub(crate) fn line_in(ui: &mut Ui, line: &Line, font: egui::FontId) {
+fn line_in(ui: &mut Ui, line: &Line, font: egui::FontId) -> Response {
     let (galley, indent) = line.set(ui, font, ui.available_width());
     let size = galley.size() + vec2(indent, 0.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let mut inner = ui.new_child(UiBuilder::new().max_rect(rect));
-    line.show(&mut inner, rect.min, galley, indent);
+    line.show(&mut inner, rect.min, galley, indent)
 }
 
 /// Something a row, a heading or the page's head offers.
@@ -160,6 +160,8 @@ pub(crate) struct Act<'a> {
     size: Size,
     enabled: bool,
     hint: Option<&'a str>,
+    /// The least width, so other words in the same place move nothing.
+    least: f32,
 }
 
 impl<'a> Act<'a> {
@@ -173,6 +175,7 @@ impl<'a> Act<'a> {
             size: Size::CONTROL,
             enabled: true,
             hint: None,
+            least: 0.0,
         }
     }
 
@@ -213,6 +216,11 @@ impl<'a> Act<'a> {
         self
     }
 
+    pub(crate) fn least(mut self, least: f32) -> Self {
+        self.least = least;
+        self
+    }
+
     pub(crate) fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -226,11 +234,11 @@ impl<'a> Act<'a> {
         }
     }
 
-    fn width(&self, ui: &Ui) -> f32 {
-        self.face().width(ui)
+    pub(crate) fn width(&self, ui: &Ui) -> f32 {
+        self.face().width(ui).max(self.least)
     }
 
-    fn show(&self, ui: &mut Ui, rect: Rect) -> bool {
+    pub(crate) fn show(&self, ui: &mut Ui, rect: Rect) -> bool {
         let mut place = ui.new_child(UiBuilder::new().max_rect(rect));
         if !self.enabled {
             place.disable();
@@ -398,6 +406,24 @@ pub(crate) fn section_gap(ui: &mut Ui) {
     ui.add_space(space::XXL);
 }
 
+fn column_gap(room: f32) -> f32 {
+    // A TV's page is only just wide enough for two.
+    if room < 900.0 {
+        space::XXL
+    } else {
+        space::XXXL
+    }
+}
+
+/// How wide a section is that stands alone on a page: as wide as beside another one.
+pub(crate) fn section_width(room: f32) -> f32 {
+    if room < COLUMNS_FROM {
+        room
+    } else {
+        (room - column_gap(room)) / 2.0
+    }
+}
+
 /// Draws a page's two halves: side by side on a wide page, the second under the first on a narrow one.
 pub(crate) fn columns(ui: &mut Ui, mut add: impl FnMut(&mut Ui, usize)) {
     let room = ui.available_width();
@@ -407,7 +433,7 @@ pub(crate) fn columns(ui: &mut Ui, mut add: impl FnMut(&mut Ui, usize)) {
         add(ui, 1);
         return;
     }
-    let gap = space::XXXL;
+    let gap = column_gap(room);
     let width = (room - gap) / 2.0;
     let top = ui.cursor().min;
     let foot = ui.max_rect().bottom().max(top.y);
@@ -727,12 +753,24 @@ fn choices_in(
     current: Option<usize>,
 ) -> Option<usize> {
     let mut inner = ui.new_child(UiBuilder::new().max_rect(at));
-    if segments_width(ui, labels) <= at.width() + 0.5 {
-        return widgets::segments(&mut inner, id, labels, current, Some(at.width())).0;
+    let picked = if segments_width(ui, labels) <= at.width() + 0.5 {
+        widgets::segments(&mut inner, id, labels, current, Some(at.width())).0
+    } else {
+        let buttons = choice_acts(id, labels, current);
+        let (places, _) = flow(&inner, &buttons, at.width());
+        show_acts(&mut inner, at.min, &places, &buttons)
+    };
+    // One of them is always chosen: a screen reader says which.
+    for (n, words) in labels.iter().enumerate() {
+        inner
+            .ctx()
+            .accesskit_node_builder(choice_id(id, n), |node| {
+                node.set_role(egui::Role::RadioButton);
+                node.set_label(*words);
+                node.set_toggled((current == Some(n)).into());
+            });
     }
-    let buttons = choice_acts(id, labels, current);
-    let (places, _) = flow(&inner, &buttons, at.width());
-    show_acts(&mut inner, at.min, &places, &buttons)
+    picked
 }
 
 fn choice_acts<'a>(id: Id, labels: &[&'a str], current: Option<usize>) -> Vec<Act<'a>> {

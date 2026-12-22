@@ -30,6 +30,7 @@ use crate::hosts::Host;
 use crate::strings::tr;
 use crate::theme::space;
 use crate::ui::design_tokens as t;
+use crate::ui::frame::Form;
 use crate::ui::glass;
 use crate::ui::widgets::{self, Face, Size, Tone, button_in};
 
@@ -61,6 +62,8 @@ pub struct WorkUiState {
     last_webauthn_action: Option<WebAuthnBannerAction>,
     /// A row's menu or a workspace's question is open.
     overlay_open: bool,
+    /// The way to the PC's own page was used.
+    details_asked: bool,
 }
 
 impl WorkUiState {
@@ -83,16 +86,19 @@ impl WorkUiState {
         self.webauthn_state = CeremonyState::Idle;
         self.last_webauthn_action = None;
         self.overlay_open = false;
+        self.details_asked = false;
+    }
+
+    /// Whether the way to the PC's own page was used since the last call.
+    pub(crate) fn take_details(&mut self) -> bool {
+        std::mem::take(&mut self.details_asked)
     }
 
     pub fn webauthn_state(&self) -> &CeremonyState {
         &self.webauthn_state
     }
 
-    pub fn set_webauthn_state(
-        &mut self,
-        state: CeremonyState,
-    ) {
+    pub fn set_webauthn_state(&mut self, state: CeremonyState) {
         self.webauthn_state = state;
     }
 
@@ -205,6 +211,7 @@ impl WorkUiState {
 
         let mut subview_intents = Vec::new();
         ui.spacing_mut().item_spacing.y = 0.0;
+        let low = Form::of(ui.ctx()).is_low();
         head::show(self, ui, pc, work, &mut subview_intents);
         if !matches!(self.webauthn_state, CeremonyState::Idle) {
             ui.add_space(space::XL);
@@ -218,16 +225,17 @@ impl WorkUiState {
             work.phase,
             WorkSessionPhase::Active | WorkSessionPhase::Detached | WorkSessionPhase::Blocked
         ) {
-            ui.add_space(space::XXL);
+            ui.add_space(if low { space::L } else { space::XXL });
             self.show_tabs(ui);
+            ui.add_space(if low { space::S } else { space::XL });
             self.tab
         } else {
+            ui.add_space(if low { space::L } else { space::XXXL });
             WorkTab::Overview
         };
         if tab != WorkTab::Overview {
             self.browser.collapse();
         }
-        ui.add_space(space::XL);
 
         match tab {
             WorkTab::Overview => {
@@ -346,7 +354,7 @@ impl WorkUiState {
         let widths = faces.each_ref().map(|face| face.width(ui));
         let line = widths.iter().sum::<f32>() + GAP * (faces.len() - 1) as f32;
         // The focus ring stands out of its tab: the line keeps room for it on every side.
-        let reach = glass::focus_reach();
+        let reach = glass::focus_reach(ui.ctx());
         let room = ui.available_width();
         let (area, _) = ui.allocate_exact_size(vec2(room, t::SIZE_TOUCH_MIN), Sense::hover());
         let mut strip = ui.new_child(egui::UiBuilder::new().max_rect(area.expand(reach)));
@@ -368,12 +376,7 @@ impl WorkUiState {
                     x += width + GAP;
                     let response = button_in(ui, place, Id::unique(tab.key()), face, true);
                     response.widget_info(|| {
-                        egui::WidgetInfo::selected(
-                            egui::Role::Tab,
-                            true,
-                            selected,
-                            tr(tab.label()),
-                        )
+                        egui::WidgetInfo::selected(egui::Role::Tab, true, selected, tr(tab.label()))
                     });
                     if focus_active && selected {
                         response.request_focus();
