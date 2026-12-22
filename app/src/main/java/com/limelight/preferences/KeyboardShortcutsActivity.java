@@ -27,6 +27,7 @@ import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.KeyboardShortcuts;
 import com.limelight.binding.input.KeyboardShortcuts.Shortcut;
 import com.limelight.binding.input.PadShortcuts;
+import com.limelight.binding.input.WheelSlots;
 import com.limelight.ui.TopAppBar;
 import com.limelight.utils.UiHelper;
 
@@ -78,6 +79,7 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
                     .setMessage(getString(R.string.keyboard_shortcuts_replace, entries.size()))
                     .setPositiveButton(R.string.keyboard_shortcuts_replace_button, (dialog, which) -> {
                         PadShortcuts.clear(this);
+                        WheelSlots.retain(this, entries);
                         KeyboardShortcuts.save(this, entries);
                         work.imported.setValue(null);
                         refresh();

@@ -457,17 +457,28 @@ final class GameMenuActions {
     }
 
     private void onStreamMenuItem(com.limelight.ui.StreamMenu.Item item) {
+        if (switchInPlace(item)) return;
+        // Like every menu action, it runs once the menu has closed and the stream has focus again.
+        game.streamMenuAction = menuAction(item);
+        if (streamMenuSheet != null) streamMenuSheet.sheet().dismiss();
+    }
+
+    /** The quick toggles change in place and leave the menu open; false for every other item. */
+    private boolean switchInPlace(com.limelight.ui.StreamMenu.Item item) {
         switch (item) {
-            // The quick toggles change in place and leave the menu open.
-            case OVERLAY: game.overlays.togglePerformanceOverlay(); return;
-            case COLOR_LUT: if (game.decoderRenderer != null) game.decoderRenderer.toggleColorLutSession(); return;
-            case MICROPHONE: hostActions.toggleMicrophoneMute(); return;
-            case NIGHT_MODE: hostActions.toggleHostAudio(com.limelight.nativeapi.NativeCapabilities.NIGHT_MODE); return;
-            case HEADPHONE_SURROUND: hostActions.toggleHostAudio(com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND); return;
-            case PRIVACY_CURTAIN: hostActions.cyclePrivacyCurtain(); return;
-            case STREAM_MUTE: toggleLocalStreamMute(); return;
-            default: break;
+            case OVERLAY: game.overlays.togglePerformanceOverlay(); return true;
+            case COLOR_LUT: if (game.decoderRenderer != null) game.decoderRenderer.toggleColorLutSession(); return true;
+            case MICROPHONE: hostActions.toggleMicrophoneMute(); return true;
+            case NIGHT_MODE: hostActions.toggleHostAudio(com.limelight.nativeapi.NativeCapabilities.NIGHT_MODE); return true;
+            case HEADPHONE_SURROUND: hostActions.toggleHostAudio(com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND); return true;
+            case PRIVACY_CURTAIN: hostActions.cyclePrivacyCurtain(); return true;
+            case STREAM_MUTE: toggleLocalStreamMute(); return true;
+            default: return false;
         }
+    }
+
+    /** What an item that closes the menu does, or null for one with nothing to do. */
+    private Runnable menuAction(com.limelight.ui.StreamMenu.Item item) {
         Runnable action = null;
         ComputerDetails details = game.conn.getHostDetails();
         switch (item) {
@@ -556,9 +567,34 @@ final class GameMenuActions {
                 break;
             default: break;
         }
-        // Like every menu action, it runs once the menu has closed and the stream has focus again.
-        game.streamMenuAction = action;
-        if (streamMenuSheet != null) streamMenuSheet.sheet().dismiss();
+        return action;
+    }
+
+    /** Says which tiles of the Hold Start wheel the stream offers, as it is at this call. */
+    java.util.function.Predicate<String> offeredWheelTiles() {
+        com.limelight.ui.StreamMenu.Options options = streamMenuOptions();
+        return id -> com.limelight.ui.StreamMenu.offeredTile(game, options, id) != null;
+    }
+
+    /** Runs a Control Center tile from the Hold Start wheel: a page opens in the menu, the rest happens at once. */
+    void runWheelTile(String id) {
+        com.limelight.ui.StreamMenu.Item item = com.limelight.ui.StreamMenu.offeredTile(game, streamMenuOptions(), id);
+        if (item == null) return;
+        com.limelight.ui.StreamMenu.Page page = com.limelight.ui.StreamMenu.pageOf(item);
+        if (page != null) {
+            showStreamMenu(true);
+            if (streamMenuSheet != null) streamMenuSheet.open(page);
+            return;
+        }
+        if (switchInPlace(item)) return;
+        systemKeyboardAtMenu = game.keyboardInput.isSystemKeyboardVisible();
+        Runnable action = menuAction(item);
+        if (action != null) action.run();
+    }
+
+    /** The countdown of Quit game on the Hold Start wheel ran out, which was the question. */
+    void quitGameFromWheel() {
+        if (offeredWheelTiles().test("quit_game")) quitStreamApp();
     }
 
     /**

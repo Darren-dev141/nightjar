@@ -263,6 +263,12 @@ public final class NightjarInputJni {
     /** A combo's name on a controller of this USB vendor: {@code Select+X}. {@code direction} names its D-pad direction. */
     public static native String padShortcutLabel(int combo, int vendor, String direction);
 
+    /**
+     * One JSON request about what sits in the Hold Start wheel's places (nightjar-policy's {@code wheel_slots::json}),
+     * answered with {@code {"ok": …}} or {@code {"error": code}}; {@link com.limelight.binding.input.WheelSlots} asks.
+     */
+    public static native String wheelCall(String request);
+
     public static native int guideHoldStep(int stateBits, int op, long holdMs, boolean repeat);
 
     public static native void usbGuideHoldStep(

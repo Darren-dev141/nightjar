@@ -751,6 +751,10 @@ final class StreamSettingsRowBindings {
             fragment.startActivity(new Intent(fragment.getActivity(), KeyboardShortcutsActivity.class));
             return true;
         });
+        fragment.findPreference("radial_wheel_places").setOnPreferenceClickListener(preference -> {
+            fragment.startActivity(new Intent(fragment.getActivity(), RadialWheelActivity.class));
+            return true;
+        });
         fragment.findPreference("stream_hotkeys").setOnPreferenceClickListener(preference -> {
             fragment.startActivity(new Intent(fragment.getActivity(), StreamHotkeysActivity.class));
             return true;

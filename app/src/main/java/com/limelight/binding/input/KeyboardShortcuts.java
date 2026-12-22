@@ -89,6 +89,7 @@ public final class KeyboardShortcuts {
         SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(context);
         SharedPreferences.Editor editor = preferences.edit().putString(PREF, encode(entries));
         PadShortcuts.keepFitting(preferences, editor, entries);
+        WheelSlots.follow(preferences, editor, load(context), entries);
         editor.apply();
     }
 
