@@ -446,15 +446,15 @@ mod tests {
         let tv = || "Living room TV".to_owned();
         let with = |eligible| colour(&snapshot(&[HdrNeedsRealDisplay], eligible, vec![]));
         let offered = Colour::CanPlayOn(tv());
-        assert_eq!(with(vec![remedy(id, true, None)]), [offered.clone()]);
         assert_eq!(offered.press(), press(id, false));
         assert_eq!(offered.display(), Some("Living room TV"));
+        assert_eq!(with(vec![remedy(id, true, None)]), [offered]);
         let locked = Colour::PlayOnNeedsHostControl(tv());
+        assert_eq!(locked.press(), None);
         assert_eq!(
             with(vec![remedy(id, false, Some("host_control_required"))]),
-            [locked.clone()]
+            [locked]
         );
-        assert_eq!(locked.press(), None);
         assert_eq!(with(vec![]), [Colour::Plain(HdrNeedsRealDisplay)]);
         assert_eq!(
             with(vec![EligibleRemedy {
