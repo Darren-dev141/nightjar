@@ -53,20 +53,11 @@ public class GpuDriverSettings extends NightjarActivity {
         setContentView(R.layout.activity_gpu_driver_settings);
         MaterialToolbar toolbar = TopAppBar.configure(this, R.id.gpu_driver_toolbar, getString(R.string.gpu_driver_title), 0);
         TopAppBar.setUpNavigation(toolbar, R.id.gpu_driver_back, view -> finish());
+        SubPage.place(this, toolbar, Runnable::run);
         work = new ViewModelProvider(this).get(DriverWork.class);
         work.busy.observe(this, ignored -> refresh());
         work.message.observe(this, ignored -> refresh());
         UiHelper.notifyNewRootView(this);
-        View root = findViewById(android.R.id.content);
-        View content = findViewById(R.id.gpu_driver_root);
-        root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (content.getLeft() != view.getPaddingLeft() || content.getTop() != view.getPaddingTop() ||
-                    content.getRight() != view.getWidth() - view.getPaddingRight() ||
-                    content.getBottom() != view.getHeight() - view.getPaddingBottom()) {
-                // AdaptiveLayout can change padding during layout, after the children were positioned.
-                content.post(content::requestLayout);
-            }
-        });
     }
 
     private void refresh() {

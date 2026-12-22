@@ -27,7 +27,6 @@ import com.limelight.preferences.GlPreferences;
 import com.limelight.utils.DeviceResults;
 import com.limelight.utils.HelpLauncher;
 import com.limelight.utils.LatencyBenchmarkStats;
-import com.limelight.ui.TopAppBar;
 import com.limelight.utils.UiHelper;
 
 /**
@@ -61,7 +60,7 @@ public class LatencyBenchmarkActivity extends NightjarActivity implements Choreo
     @Override protected void onCreate(Bundle savedInstanceState) {
         UiHelper.setLocale(this);
         super.onCreate(savedInstanceState);
-        FrameLayout content = TopAppBar.setUpPage(this, R.string.latency_benchmark_title, this::finish);
+        FrameLayout content = com.limelight.preferences.SubPage.alone(this, R.string.latency_benchmark_title, this::finish);
         android.view.View benchmark = getLayoutInflater().inflate(R.layout.latency_benchmark, content, false);
         content.addView(benchmark);
         results = benchmark.findViewById(R.id.benchmark_results);

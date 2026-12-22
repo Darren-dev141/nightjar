@@ -227,13 +227,13 @@ public class HostStreamSettings extends NightjarActivity {
             moreVideo = state.getBoolean(STATE_MORE_VIDEO);
         }
         setContentView(R.layout.activity_host_stream_settings);
-        StreamSettingsChrome.installPlainBackground(this);
         String title = mode == Mode.PROFILE ? profiles.name(profileId) : mode == Mode.GAME ? appName : computer.displayName();
         setTitle(title);
         MaterialToolbar toolbar = TopAppBar.configure(this, R.id.host_profile_toolbar, title, R.menu.host_profile);
         toolbar.setSubtitle(mode == Mode.PROFILE ? getString(R.string.profiles_subtitle) :
                 mode == Mode.GAME ? getString(R.string.game_settings_subtitle, computer.displayName()) : caps.familyLabel(this));
         TopAppBar.setUpNavigation(toolbar, R.id.host_profile_back, v -> leaveSettings());
+        SubPage.place(this, toolbar, this::leaveSettings);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -545,17 +545,22 @@ public class HostStreamSettings extends NightjarActivity {
     }
 
     private void leaveSettings() {
+        leaveSettings(this::finish);
+    }
+
+    /** Goes on with {@code then} at once, or after the question about changes that are not saved. */
+    private void leaveSettings(Runnable then) {
         if (savedProfile.equals(overrides.serialize())) {
-            finish();
+            then.run();
             return;
         }
         UiHelper.showDialog(this, new NavigationDialogBuilder(this).setTitle(R.string.host_profile_unsaved_title)
                 .setMessage(mode == Mode.PC ? R.string.host_profile_unsaved_message : R.string.layers_unsaved_message)
                 .setPositiveButton(R.string.host_profile_save, (dialog, which) -> {
                     saveOwn();
-                    finish();
+                    then.run();
                 })
-                .setNegativeButton(R.string.host_profile_discard, (dialog, which) -> finish())
+                .setNegativeButton(R.string.host_profile_discard, (dialog, which) -> then.run())
                 .setNeutralButton(android.R.string.cancel, null).create());
     }
 

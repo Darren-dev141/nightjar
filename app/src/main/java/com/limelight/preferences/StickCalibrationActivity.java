@@ -122,7 +122,7 @@ public class StickCalibrationActivity extends NightjarActivity
     protected void onCreate(Bundle savedInstanceState) {
         UiHelper.setLocale(this);
         super.onCreate(savedInstanceState);
-        FrameLayout page = TopAppBar.setUpPage(this, R.string.stick_calibration_title, this::finish);
+        FrameLayout page = SubPage.alone(this, R.string.stick_calibration_title, this::finish);
 
         float density = getResources().getDisplayMetrics().density;
         int gap = Math.round(12f * density);

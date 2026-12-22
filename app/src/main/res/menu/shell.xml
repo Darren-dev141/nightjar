@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The top-level destinations, in order. ui/ShellBar builds its buttons from these items and gives each
-     button the item's id; Home is hidden while there is no library to show. -->
+     button the item's id; Games is hidden while there is no library to show, Work while the PC does not offer it. -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
     <!-- The buttons tint their own icons (Widget.Nightjar.ShellItem); iconTint here keeps the menu rule uniform. -->
-    <item android:id="@+id/shell_home" android:title="@string/console_title" android:icon="@drawable/ic_glass_home"
+    <item android:id="@+id/shell_home" android:title="@string/home_games" android:icon="@drawable/ic_glass_home"
+        app:iconTint="?attr/colorOnSurface" />
+    <item android:id="@+id/shell_work" android:title="@string/home_work" android:icon="@drawable/ic_glass_work"
         app:iconTint="?attr/colorOnSurface" />
     <item android:id="@+id/shell_pcs" android:title="@string/library_computers" android:icon="@drawable/ic_glass_pcs"
         app:iconTint="?attr/colorOnSurface" />

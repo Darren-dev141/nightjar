@@ -37,7 +37,6 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.jni.Json;
 import com.limelight.ui.NightjarActivity;
-import com.limelight.ui.TopAppBar;
 import com.limelight.utils.ProblemReport;
 import com.limelight.utils.UiHelper;
 
@@ -123,7 +122,7 @@ public class FileTransferActivity extends NightjarActivity implements FileTransf
     protected void onCreate(Bundle state) {
         UiHelper.setLocale(this);
         super.onCreate(state);
-        FrameLayout content = TopAppBar.setUpPage(this, R.string.files_title, this::finish);
+        FrameLayout content = com.limelight.preferences.SubPage.alone(this, R.string.files_title, this::finish);
         views = new FileTransferViews(this);
         content.addView(views.buildPage(
                 this::launchPicker,

@@ -93,7 +93,7 @@ public class WorkDestinationPreviewTest extends HomeShellCase {
     private HomeDestinations open(HomeShellTest.Home screen, ComputerDetails... pcs) throws Exception {
         for (ComputerDetails pc : pcs) capabilities(pc, true, true);
         showHostsOnHome(screen, temporary.newFolder(), invalidated, pcs);
-        screen.findViewById(R.id.home_work).performClick();
+        screen.findViewById(R.id.shell_work).performClick();
         HomeDestinations destinations = destinationsOf(screen);
         assertTrue(destinations.showingWork());
         assertTrue(screen.findViewById(R.id.home_work_status).isShown());
@@ -272,7 +272,7 @@ public class WorkDestinationPreviewTest extends HomeShellCase {
             ComputerDetails pc = nativeHost("studio", "Studio PC", true);
             HomeDestinations destinations = open(screen, pc);
             ScreenShots.fit(screen, 1920, 1080);
-            assertTrue(screen.findViewById(R.id.home_work).requestFocusFromTouch());
+            assertTrue(screen.findViewById(R.id.shell_work).requestFocusFromTouch());
             WorkDestinationTest.press(screen, KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue(destinations.workView().detailsButton().hasFocus());
             capture(screen, "tv-details-focus");
@@ -280,7 +280,7 @@ public class WorkDestinationPreviewTest extends HomeShellCase {
             assertTrue(destinations.workView().refreshButton().hasFocus());
             capture(screen, "tv-refresh-focus");
             capabilities(pc, false, true);
-            assertTrue(screen.findViewById(R.id.home_pc).hasFocus());
+            assertTrue(screen.findViewById(R.id.shell_home).hasFocus());
             capture(screen, "tv-revoked");
             capabilities(pc, true, true);
             assertTrue(destinations.showingWork());
@@ -304,7 +304,7 @@ public class WorkDestinationPreviewTest extends HomeShellCase {
             assertTrue(destinations.workView().gamesButton().requestFocus());
             WorkDestinationTest.press(screen, KeyEvent.KEYCODE_DPAD_CENTER);
             capture(screen, "tv-games-focus");
-            assertTrue(screen.findViewById(R.id.home_games).hasFocus());
+            assertTrue(screen.findViewById(R.id.shell_home).hasFocus());
         }
     }
 

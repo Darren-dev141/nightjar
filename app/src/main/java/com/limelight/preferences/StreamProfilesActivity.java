@@ -48,8 +48,7 @@ public class StreamProfilesActivity extends NightjarActivity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         UiHelper.setLocale(this);
-        FrameLayout content = TopAppBar.setUpPage(this, R.string.profiles_title, this::finish);
-        StreamSettingsChrome.installPlainBackground(this);
+        FrameLayout content = SubPage.inFrame(this, R.string.profiles_title, this::finish);
         TopAppBar.configure(this, R.id.page_toolbar, getString(R.string.profiles_title), R.menu.host_profile)
                 .setOnMenuItemClickListener(item -> {
                     UiHelper.showDialog(this, new NavigationDialogBuilder(this).setTitle(R.string.profiles_title)

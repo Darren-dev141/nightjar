@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A quiet action beside Play on the stage. -->
+<com.limelight.ui.GlassButton xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Widget.Nightjar.Glass.Control.Big" android:layout_width="wrap_content" android:layout_height="wrap_content"
+    android:maxLines="1" />

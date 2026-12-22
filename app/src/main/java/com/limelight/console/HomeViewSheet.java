@@ -10,7 +10,6 @@ import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
 import com.limelight.ui.ActionSheet;
 import com.limelight.ui.GlassForm;
-import com.limelight.ui.ShellBar;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -20,7 +19,7 @@ import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
 /**
- * The View button and sheet on Home: grid, list or rows, grouping, sort order and card size. Changes apply once the
+ * The View sheet on Home: grid, list or rows, grouping, sort order and card size. Changes apply once the
  * sheet closes so trying several choices costs a single rebuild.
  */
 public final class HomeViewSheet {
@@ -29,19 +28,6 @@ public final class HomeViewSheet {
 
     HomeViewSheet(Activity activity) {
         this.activity = activity;
-    }
-
-    /** Wires the View button in the top row or phone bottom bar, including D-pad links beside it. */
-    static void setUpButton(Activity activity, Runnable onOpen) {
-        View button = activity.findViewById(R.id.console_view);
-        button.setOnClickListener(v -> onOpen.run());
-        GlassForm form = GlassForm.of(activity);
-        if (form != GlassForm.PHONE) {
-            ShellBar.linkTopRow(activity, R.id.home_pc, R.id.console_view, R.id.home_search);
-            return;
-        }
-        button.setNextFocusLeftId(R.id.shell_home);
-        button.setNextFocusRightId(R.id.home_search);
     }
 
     /** Opens the View sheet if not already showing; saves and recreates the activity on close when changed. */
@@ -54,7 +40,7 @@ public final class HomeViewSheet {
             setView.accept(updated);
             updated.save(PreferenceManager.getDefaultSharedPreferences(activity));
         };
-        // Off a phone View sits in the top row: its panel hangs under it, as the PC sheet hangs under the capsule.
+        // Off a phone the panel hangs under its button, at the end of the first heading.
         ActionSheet sheet = GlassForm.of(activity) == GlassForm.PHONE
                 ? new ActionSheet(activity, activity.getString(R.string.home_view))
                 : ActionSheet.under(activity, activity.getString(R.string.home_view),

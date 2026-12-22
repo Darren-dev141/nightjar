@@ -70,4 +70,7 @@
     <string name="console_pc_off_body">Prüfe, ob der PC wach und verbunden ist und die Streaming-App läuft.</string>
     <string name="console_pc_off_title">PC nicht erreichbar</string>
     <string name="console_host_cached_games">Gespeicherte Spiele: %1$d</string>
+    <string name="console_running_on">Läuft auf %1$s</string>
+    <string name="console_suspended_on">Pausiert auf %1$s</string>
+    <string name="console_played_time">%1$s gespielt</string>
 </resources>

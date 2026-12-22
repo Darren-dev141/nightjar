@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A game as a line of the List layout: its cover, its name, its store and when it was last played, and what it is doing. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"
+    android:minHeight="80dp" android:paddingStart="@dimen/cover_inset" android:paddingEnd="@dimen/cover_inset"
+    android:paddingTop="7dp" android:paddingBottom="7dp"
+    android:background="@drawable/row_touch" android:focusable="true" android:clickable="true"
+    android:defaultFocusHighlightEnabled="false" android:descendantFocusability="blocksDescendants">
+    <com.limelight.ui.CoverFrame android:id="@+id/console_cover_frame" android:layout_width="44dp" android:layout_height="66dp" android:background="@drawable/thumb">
+        <com.limelight.ui.PosterImageView android:id="@+id/console_cover" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:scaleType="centerCrop" android:importantForAccessibility="no" />
+        <com.limelight.ui.NoArtTile android:id="@+id/console_cover_text" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:importantForAccessibility="no" />
+    </com.limelight.ui.CoverFrame>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:layout_marginStart="16dp" android:layout_marginEnd="16dp" android:orientation="vertical">
+        <com.limelight.ui.MarqueeLabel android:id="@+id/console_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:maxLines="2" android:ellipsize="end" android:importantForAccessibility="no"
+            android:textAppearance="@style/TextAppearance.Nightjar.RowName" android:textColor="?attr/colorOnSurface" />
+        <TextView android:id="@+id/console_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="1dp" android:maxLines="2" android:ellipsize="end" android:importantForAccessibility="no"
+            android:textAppearance="@style/TextAppearance.Nightjar.Supporting" android:textColor="?attr/colorOnSurfaceVariant" />
+    </LinearLayout>
+    <TextView android:id="@+id/console_badge" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:drawablePadding="6dp" android:gravity="center_vertical" android:maxLines="1" android:visibility="gone" android:importantForAccessibility="no"
+        android:textAppearance="@style/TextAppearance.Nightjar.Supporting" android:textColor="?attr/colorOnSurfaceVariant" />
+</LinearLayout>

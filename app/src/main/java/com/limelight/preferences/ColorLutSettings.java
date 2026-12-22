@@ -71,6 +71,7 @@ public class ColorLutSettings extends NightjarActivity {
         setContentView(R.layout.activity_color_lut_settings);
         MaterialToolbar toolbar = TopAppBar.configure(this, R.id.color_lut_toolbar, getString(R.string.color_lut_title), 0);
         TopAppBar.setUpNavigation(toolbar, R.id.color_lut_back, view -> finish());
+        SubPage.place(this, toolbar, Runnable::run);
         work = new ViewModelProvider(this).get(LutWork.class);
         if (pendingPickerSeq > 0L) {
             work.restorePickerRevision(pendingPickerSeq);
@@ -78,15 +79,6 @@ public class ColorLutSettings extends NightjarActivity {
         work.busy.observe(this, ignored -> refresh());
         work.message.observe(this, ignored -> refresh());
         UiHelper.notifyNewRootView(this);
-        View root = findViewById(android.R.id.content);
-        View content = findViewById(R.id.color_lut_root);
-        root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (content.getLeft() != view.getPaddingLeft() || content.getTop() != view.getPaddingTop() ||
-                    content.getRight() != view.getWidth() - view.getPaddingRight() ||
-                    content.getBottom() != view.getHeight() - view.getPaddingBottom()) {
-                content.post(content::requestLayout);
-            }
-        });
     }
 
     @Override

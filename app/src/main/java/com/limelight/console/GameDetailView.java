@@ -21,10 +21,10 @@ import com.limelight.preferences.StreamProfilePicker;
 import com.limelight.ui.ActionSheet;
 import com.limelight.ui.AppTheme;
 import com.limelight.ui.BackdropView;
-import com.limelight.ui.GlassButton;
 import com.limelight.ui.HeroStageView;
 import com.limelight.ui.Motion;
-import com.limelight.ui.TopAppBar;
+import com.limelight.ui.ShellFocus;
+import com.limelight.ui.ShellFrame;
 
 /**
  * View binding, ambient backdrop, chip line, facts lookup, profile row and quit-on-leave rendering
@@ -33,6 +33,7 @@ import com.limelight.ui.TopAppBar;
 final class GameDetailView {
     private final GameDetailActivity activity;
 
+    private ShellFrame frame;
     private View loading;
     private ImageView cover;
     private TextView coverText;
@@ -47,8 +48,6 @@ final class GameDetailView {
     private MaterialButton end;
     private MaterialButton streamOptions;
     private MaterialButton favourite;
-    private MaterialButton topFavPill;
-    private GlassButton backButton;
     private View heroSpacer;
     private HeroStageView heroStage;
     private boolean keepCompact;
@@ -71,9 +70,6 @@ final class GameDetailView {
     private TextView store;
     private ComputerDetails shownComputer;
     private ActionSheet profileSheet;
-    private Boolean lastPadActive;
-    private int lastPadVendor;
-    private com.limelight.ui.InputSource lastInputSource;
 
     GameDetailView(GameDetailActivity activity) {
         this.activity = activity;
@@ -81,30 +77,20 @@ final class GameDetailView {
 
     void bind(String hostUuid, int appId, String titleExtra, String hostNameExtra,
               Runnable onEnd, Runnable onFavourite) {
-        // The page heads itself with the game's title beside the cover; Phone/Handheld show a clean Back pill, TV has no nav bar.
+        // The page heads itself with the game's title beside the cover; the frame has the way back.
         if (titleExtra != null) activity.setTitle(titleExtra);
-        TopAppBar.setUpNavigation(TopAppBar.configure(activity, R.id.detail_toolbar, "", 0),
-                View.NO_ID, v -> activity.getOnBackPressedDispatcher().onBackPressed());
-        View back = activity.findViewById(R.id.detail_back);
-        if (back != null) {
-            if (back instanceof GlassButton) {
-                backButton = (GlassButton) back;
-                com.limelight.ui.InputSource last = com.limelight.ui.InputSource.last();
-                boolean padActive = last != null ? last == com.limelight.ui.InputSource.PAD
-                        : com.limelight.ui.StreamMenuHint.hasGamepad();
-                updateBackBadge(padActive, 0);
-            }
-            back.setOnClickListener(v -> {
-                v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-                com.limelight.ui.UiSoundscape.play(v.getContext(), com.limelight.ui.Haptics.Event.BACK);
-                activity.getOnBackPressedDispatcher().onBackPressed();
-            });
-        }
-        topFavPill = activity.findViewById(R.id.detail_top_fav_pill);
-        if (topFavPill != null) {
-            topFavPill.setOnClickListener(v -> onFavourite.run());
-        }
         heroSpacer = activity.findViewById(R.id.detail_hero_spacer);
+        frame = activity.findViewById(R.id.glass_host);
+        boolean phone = com.limelight.ui.GlassForm.of(activity) == com.limelight.ui.GlassForm.PHONE;
+        if (phone) activity.findViewById(R.id.home_search).setVisibility(View.GONE);
+        frame.setSafeAreaListener((left, top, right, bottom) -> {
+            View scroll = activity.findViewById(R.id.detail_scroll);
+            // Upright, the room over the title holds the phone's way back as well.
+            int over = heroSpacer != null ? frame.windowTop() : top;
+            if (scroll.getPaddingLeft() == left && scroll.getPaddingTop() == over && scroll.getPaddingRight() == right
+                    && scroll.getPaddingBottom() == bottom) return;
+            scroll.setPadding(left, over, right, bottom);
+        });
         heroStage = activity.findViewById(R.id.detail_hero_stage);
         factsBinder = new GameDetailFactsBinder(activity);
         if (activity.findViewById(R.id.detail_sheet) != null) {
@@ -182,7 +168,6 @@ final class GameDetailView {
     private void clearGameActions() {
         play.setEnabled(false);
         favourite.setEnabled(false);
-        if (topFavPill != null) topFavPill.setEnabled(false);
         end.setVisibility(View.GONE);
         streamOptions.setVisibility(View.GONE);
         streamOptions.setEnabled(false);
@@ -225,11 +210,8 @@ final class GameDetailView {
         // That layout is the sideways one whatever the device, so a phone turned on its side bakes as a handheld does.
         // Held upright the page is the sheet: the ambient is a phone Home's, the art at the top where the cover is.
         boolean sideways = activity.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        if (!tv) HomeChrome.setUpBackdrop(activity, sideways ? com.limelight.ui.GlassForm.HANDHELD : com.limelight.ui.GlassForm.PHONE, backdrop, canvas);
+        if (!tv) bakeBackdrop(sideways, canvas);
         activity.getWindow().setBackgroundDrawable(new ColorDrawable(canvas));
-        ((ViewGroup) activity.findViewById(android.R.id.content)).setClipChildren(false);
-        // The system bars' padding sits on the content view as well: the backdrop reaches under the status bar, as Home's does.
-        if (!tv) ((ViewGroup) activity.findViewById(android.R.id.content)).setClipToPadding(false);
         // Nothing on the page clips its children, so a focus halo and the sheet's foot can draw past their views. Scrolled,
         // the page would then run over the bar above it: the scrolling part is cut at its own top edge, and only there.
         View scroll = activity.findViewById(R.id.detail_scroll);
@@ -261,6 +243,17 @@ final class GameDetailView {
                 fitPortraitHeroSpacer(activity.getResources().getDisplayMetrics().heightPixels);
             }
         }
+    }
+
+    /** How far down the page's ambient stays visible, and how much of it, upright and held sideways. */
+    private static final float[] UPRIGHT_STOPS = {0.42f, 0.63f, 0.78f}, SIDEWAYS_STOPS = {0.32f, 0.62f, 1f};
+    private static final float[] UPRIGHT_ALPHAS = {0f, 0.94f, 1f}, SIDEWAYS_ALPHAS = {0f, 0.92f, 1f}, SOLID_ALPHAS = {1f, 1f, 1f};
+
+    private void bakeBackdrop(boolean sideways, int canvas) {
+        AppTheme.Look look = AppTheme.look(activity);
+        backdrop.setBake(look == AppTheme.Look.DAY, !sideways);
+        backdrop.setFade(canvas, sideways ? SIDEWAYS_STOPS : UPRIGHT_STOPS,
+                look == AppTheme.Look.HIGH_CONTRAST ? SOLID_ALPHAS : sideways ? SIDEWAYS_ALPHAS : UPRIGHT_ALPHAS);
     }
 
     /** A late download must not move Play, Wake or a focused setting under the user's finger. */
@@ -337,39 +330,11 @@ final class GameDetailView {
         }
     }
 
-    /** Shows "Back · B" (or vendor back glyph) only when a gamepad is active; clean circular < on touch-only phones. */
-    void updateBackBadge(boolean padActive, int padVendor) {
-        if (backButton == null) return;
-        int effectiveVendor = padActive ? padVendor : 0;
-        if (lastPadActive != null && lastPadActive == padActive && lastPadVendor == effectiveVendor) {
-            return;
-        }
-        lastPadActive = padActive;
-        lastPadVendor = effectiveVendor;
-        float density = activity.getResources().getDisplayMetrics().density;
-        if (padActive) {
-            String glyph = com.limelight.ui.InputSource.PAD.backKey(activity, effectiveVendor);
-            if (glyph == null || glyph.isEmpty()) glyph = "B";
-            backButton.setText(activity.getString(R.string.sheet_back) + " · " + glyph);
-            int padH = Math.round(14f * density);
-            backButton.setPaddingRelative(padH, 0, padH, 0);
-            backButton.setIconPadding(Math.round(6f * density));
-        } else {
-            backButton.setText("");
-            backButton.setPaddingRelative(0, 0, 0, 0);
-            backButton.setIconPadding(0);
-        }
-        backButton.setContentDescription(activity.getString(R.string.sheet_back));
-    }
-
-    /** Updates the back pill when input switches between touch and gamepad. */
-    void onInput(com.limelight.ui.InputSource source, int vendor) {
-        if (source == null) return;
-        int effectiveVendor = source == com.limelight.ui.InputSource.PAD ? vendor : 0;
-        com.limelight.ui.InputSource.remember(source);
-        if (lastInputSource == source && lastPadVendor == effectiveVendor) return;
-        lastInputSource = source;
-        updateBackBadge(source == com.limelight.ui.InputSource.PAD, effectiveVendor);
+    /** Down from the bar goes to Play, whichever of its items had the focus; Up from the page's first row to Games. */
+    boolean onKeyEvent(android.view.KeyEvent event) {
+        if (frame == null || com.limelight.ui.GlassForm.of(activity) == com.limelight.ui.GlassForm.PHONE) return false;
+        return ShellFocus.downFromTopRow(event, frame.topRow(), play, favourite, activity.findViewById(R.id.detail_scroll))
+                || ShellFocus.upToCurrentTab(activity, event, activity.findViewById(R.id.detail_scroll), frame.topRow());
     }
 
     private static void describeButton(View row) {
@@ -503,7 +468,6 @@ final class GameDetailView {
         }
 
         favourite.setEnabled(true);
-        if (topFavPill != null) topFavPill.setEnabled(true);
         renderFavourite(activity.favouriteCache);
 
         StreamProfileSummary profile = StreamProfileSummary.of(activity, computer,
@@ -726,10 +690,5 @@ final class GameDetailView {
             favourite.setText(favouriteCache ? R.string.console_favourite_remove : R.string.console_favourite_add);
         }
         favourite.setIconResource(favouriteCache ? R.drawable.ic_star_filled : R.drawable.ic_star);
-        if (topFavPill != null) {
-            topFavPill.setIconResource(favouriteCache ? R.drawable.ic_star_filled : R.drawable.ic_star);
-            topFavPill.setContentDescription(activity.getString(
-                    favouriteCache ? R.string.console_favourite_remove : R.string.console_favourite_add));
-        }
     }
 }

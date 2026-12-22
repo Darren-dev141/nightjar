@@ -4,7 +4,6 @@ import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
 import android.preference.Preference;
-import android.preference.PreferenceScreen;
 import android.view.View;
 import android.widget.ListView;
 
@@ -258,12 +257,14 @@ public class SettingsRailFoldTest {
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
-    public void onAPhoneTogglingMoreSettingsKeepsBottomPaddingAboveTheFloatingBar() {
+    public void onAPhoneTogglingMoreSettingsKeepsTheLastRowAboveTheBar() {
         ActivityController<StreamSettings> controller = open(null);
         try {
             StreamSettings screen = controller.get();
-            int minFoot = screen.getResources().getDimensionPixelSize(R.dimen.nj_size_tab_bar_height)
-                    + 3 * screen.getResources().getDimensionPixelSize(R.dimen.space_m);
+            // The page ends over the bar, and the list keeps some room of its own under its last row.
+            int bar = screen.getResources().getDimensionPixelSize(R.dimen.nj_size_tab_bar_height);
+            assertTrue(screen.findViewById(R.id.settings_frame).getPaddingBottom() >= bar);
+            int minFoot = 2 * screen.getResources().getDimensionPixelSize(R.dimen.space_m);
             ListView list = rail(screen).getView().findViewById(android.R.id.list);
             assertTrue("folded bottom padding (" + list.getPaddingBottom() + ") >= " + minFoot,
                     list.getPaddingBottom() >= minFoot);
