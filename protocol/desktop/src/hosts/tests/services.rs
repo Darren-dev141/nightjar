@@ -692,3 +692,41 @@ fn a_moved_pc_that_forgot_this_device_asks_for_a_pin_again() {
         assert_eq!(host.reach, Reach::Online);
     }
 }
+
+#[test]
+fn a_link_pairs_at_its_own_address_when_the_pc_is_listed_under_another() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut record = saved("pc", port);
+    record.server_certificate = None;
+    record.other_addresses.push("127.0.0.1".into());
+    let mut hosts = Hosts::without_discovery(vec![record], Arc::new(|| {}));
+    hosts.set_identity(Arc::new(ClientIdentity::generate().unwrap()));
+    let id = hosts.list[0].id;
+    let link = |host: &str| PairingUri {
+        host: host.into(),
+        port,
+        otp: "4821".into(),
+        passphrase: "hunter2".into(),
+        unique_id: "pc".into(),
+        cert_sha256: [9; 32],
+        name: "PC".into(),
+    };
+    hosts.pair_link(id, link("127.0.0.1"));
+    assert!(hosts.events.try_recv().is_err(), "not refused");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while listener.accept().is_err() {
+        assert!(
+            Instant::now() < deadline,
+            "the link's address was not asked"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // An address this PC was never known by is still not its link.
+    hosts.pair_link(id, link(NEW));
+    assert!(hosts.pairing.is_none());
+    let refused = std::iter::from_fn(|| hosts.events.try_recv().ok())
+        .any(|e| matches!(e, Event::Paired { result: Err(why), .. } if why == PAIR_LINK_MISMATCH));
+    assert!(refused);
+}

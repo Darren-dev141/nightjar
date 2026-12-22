@@ -157,9 +157,12 @@ impl Hosts {
             && let Some((pending, secret)) = self.pending_pair.take()
         {
             let kept = self.canonical_id(id);
-            if self.get(kept).is_some_and(|host| {
-                pending.owns(host.connect_address(), http_port(host.record.http_port))
-            }) {
+            // A link carries its PC's address, ID and certificate, which `begin_pairing` checks.
+            if matches!(secret, Secret::Link(_))
+                || self.get(kept).is_some_and(|host| {
+                    pending.owns(host.connect_address(), http_port(host.record.http_port))
+                })
+            {
                 self.begin_pairing(kept, secret);
             } else {
                 self.refuse_pairing(kept, PAIR_UNVERIFIED);
@@ -201,7 +204,18 @@ impl Hosts {
             return;
         }
         let selected = self.selection(Some(host), host.record.server_id());
-        let record = host.connect_record();
+        let mut record = host.connect_record();
+        // The PC shows a code for each of its addresses. Pair at the link's when this PC is known
+        // to have it, whichever of them answered last.
+        if let Secret::Link(link) = &secret
+            && [&record.address, &host.record.address]
+                .into_iter()
+                .chain(&record.other_addresses)
+                .chain(&record.remote_address)
+                .any(|a| nightjar_core::hosts::siblings::same_address(a, &link.host))
+        {
+            record.address.clone_from(&link.host);
+        }
         if !selected.accepts(&record.address, http_port(record.http_port)) {
             self.refuse_pairing(id, PAIR_UNVERIFIED);
             return;
