@@ -21,8 +21,9 @@ pub const QUIET_MS: u64 = 500;
 pub const ASTRAY_MS: u64 = 2_000;
 /// How long the picture may take to show the new screen's shape.
 pub const PICTURE_MS: u64 = 3_000;
-/// How long the PC may take to answer. After that it is not asked again on this connection.
-pub const ANSWER_MS: u64 = 5_000;
+/// How long the PC may take to answer. After that it is not asked again on this connection, so
+/// it is as long as a slow PC can need. Nothing waits meanwhile: the picture runs, scaled.
+pub const ANSWER_MS: u64 = rubylight_protocol::screen_change::ANSWER_WITHIN_MS as u64;
 
 /// Two sizes have one shape when their aspect ratios are this close.
 const SHAPE_TOLERANCE: f64 = 0.01;

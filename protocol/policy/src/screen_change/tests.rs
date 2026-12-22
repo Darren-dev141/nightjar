@@ -413,9 +413,10 @@ fn only_the_screen_in_use_counts_as_applied() {
 fn silence_or_a_lost_display_ends_it_for_this_connection() {
     let mut silent = asked();
     assert_eq!(silent.wait_ms(1600), Some(ANSWER_MS));
-    assert_eq!(silent.sample(6599, at(INNER)), []);
+    let late = 1600 + ANSWER_MS;
+    assert_eq!(silent.sample(late - 1, at(INNER)), []);
     assert_eq!(
-        silent.sample(6600, at(INNER)),
+        silent.sample(late, at(INNER)),
         [Action::Cancel { sequence: 2 }, Action::Notice]
     );
     let mut lost = asked();
@@ -428,11 +429,34 @@ fn silence_or_a_lost_display_ends_it_for_this_connection() {
     assert_eq!(unsent.not_sent(), []);
     for mut follow in [silent, lost, unsent] {
         assert_eq!(follow.result(1, Reason::Applied, Some(Panel::B)), []);
-        assert_eq!(follow.sample(8000, at(COVER)), []);
-        assert_eq!(follow.sample(9000, at(COVER)), []);
-        assert_eq!(follow.shown(9100, at(COVER), 1972, 1248), []);
-        assert_eq!((follow.held_ms(9100), follow.wait_ms(9100)), (0, None));
+        assert_eq!(follow.sample(late + 1000, at(COVER)), []);
+        assert_eq!(follow.sample(late + 2000, at(COVER)), []);
+        assert_eq!(follow.shown(late + 2100, at(COVER), 1972, 1248), []);
+        assert_eq!(
+            (follow.held_ms(late + 2100), follow.wait_ms(late + 2100)),
+            (0, None)
+        );
     }
+}
+
+/// A slow PC first undoes an earlier change and then fails at this one: its answer comes after
+/// many seconds, and the next fold is followed as ever.
+#[test]
+fn a_slow_answer_does_not_end_the_following() {
+    let mut follow = asked();
+    assert_eq!(follow.sample(1600 + 15_000, at(INNER)), []);
+    assert_eq!(
+        follow.result(1, Reason::CaptureTimeout, Some(Panel::A)),
+        [Action::Notice]
+    );
+    follow.sample(18_000, at(COVER));
+    follow.sample(18_500, at(COVER));
+    follow.sample(20_000, at(INNER));
+    assert_eq!(follow.sample(20_500, at(INNER)), [Action::Picture]);
+    assert_eq!(
+        follow.shown(20_600, at(INNER), 2448, 1848),
+        [select(2, Panel::B, (2448, 1848))]
+    );
 }
 
 #[test]
