@@ -322,6 +322,11 @@ pub enum Command {
     },
     /// Close the running game through the PC's native API.
     CloseGame(u64),
+    /// Ask the game's store on the PC to update it, without starting a stream.
+    UpdateGame {
+        host: u64,
+        app: u32,
+    },
     SaveSettings,
     CancelConnect,
     /// The first run: start looking for PCs on the network again, after it could not start.

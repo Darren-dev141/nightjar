@@ -24,6 +24,74 @@ fn a_games_page_on_an_asleep_or_unpaired_pc_offers_the_way_back() {
     );
 }
 
+/// The PC says a game's store has an update to finish: its page says so beside a Play that still
+/// works, and Update now asks the store without starting anything.
+#[test]
+fn a_games_page_says_its_update_waits_and_asks_the_store_for_it() {
+    use rubylight_native_api::library::{GameUpdate, UpdateState};
+    let mut f = home_with_games(2);
+    let set = |f: &mut Frames, state, total, done| {
+        Arc::make_mut(f.hosts.list[0].native.library.as_mut().unwrap()).games[0].update =
+            Some(GameUpdate {
+                state,
+                bytes_total: total,
+                bytes_done: done,
+            });
+    };
+    let pc = f.hosts.list[0].id;
+    set(&mut f, UpdateState::Updating, Some(1000), Some(400));
+    f.l.go(Screen::Game {
+        host: pc,
+        app: 1000,
+    });
+    f.settle();
+    assert!(shows(&f, "Desk  \u{b7}  Updating, 40 %"), "{:?}", f.drawn);
+    assert!(!shows(&f, "Update now"), "it runs already: {:?}", f.drawn);
+
+    set(&mut f, UpdateState::Waiting, None, None);
+    f.settle();
+    assert!(shows(&f, "Desk  \u{b7}  Update waiting"), "{:?}", f.drawn);
+    assert!(
+        !shows(&f, "Update now"),
+        "a PC that does not take the request: {:?}",
+        f.drawn
+    );
+
+    let native: nightjar_policy::http::NativeCapabilities = serde_json::from_str(
+        r#"{"api_version":1,"host":{"name":"PC","version":"8","unique_id":"pc"},"features":["library","library.updates"],"permissions":{"list":true,"view":true,"launch":true,"host_control":false}}"#,
+    )
+    .unwrap();
+    let info = f.hosts.list[0].info.as_mut().unwrap();
+    info.capabilities = nightjar_policy::http::HostCapabilities::from_server_info_xml(
+        include_str!("../../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml"),
+    )
+    .unwrap()
+    .with_native(&native);
+    f.settle();
+    let place = |f: &Frames, words: &str| {
+        f.placed
+            .iter()
+            .find(|(t, ..)| t == words)
+            .map(|p| p.1.center())
+            .unwrap_or_else(|| panic!("{words} is shown: {:?}", f.drawn))
+    };
+    let at = place(&f, "Update now");
+    let commands = f.click_at(at, egui::PointerButton::Primary);
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::UpdateGame { host, app: 1000 } if *host == pc))
+    );
+    assert!(
+        !commands.iter().any(|c| matches!(c, Command::Launch { .. })),
+        "no stream starts"
+    );
+    // Away, the saved list's update is old news.
+    f.hosts.list[0].reach = Reach::Offline;
+    f.settle();
+    assert!(!shows(&f, "Update now"), "{:?}", f.drawn);
+}
+
 /// Android's game page: a game the PC lists as not installed has Play off and says why, and a
 /// copy on another PC that is not installed says so under "Also on".
 #[test]
@@ -350,6 +418,7 @@ fn the_home_card_of_a_pc_to_pair_fits_its_state() {
         last_played: None,
         playtime_minutes: None,
         collections: Vec::new(),
+        update: None,
     };
     f.hosts.list[0].native.library = Some(Arc::new(Library {
         revision: "r1".into(),

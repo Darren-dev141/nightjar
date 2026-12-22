@@ -117,6 +117,10 @@ enum RowAct {
     Profile {
         decided: bool,
     },
+    /// Asks the game's store on the PC to update it.
+    Update {
+        app: u32,
+    },
     /// Settings' Controller section, the controller editor every game shares.
     ControllerEditor,
     Nothing,
@@ -501,7 +505,9 @@ impl Launcher {
             );
         }
         hy += CHIP_H + 8.0;
-        hy = self.pc_words(ui, host, &state, source.name, h_left, hy, h_room);
+        let update = console::update_line(source, game)
+            .filter(|_| state.detail.state == GameState::Idle && !game.running);
+        hy = self.pc_words(ui, host, &state, source.name, update, h_left, hy, h_room);
 
         // Editorial Action + Open Synopsis band cleanly anchored beneath the mini-cover header.
         let band_top = hy.max(cover.bottom()) + 16.0;
@@ -635,7 +641,7 @@ impl Launcher {
                 ctx.request_repaint();
             }
         }
-        let rows = self.game_rows(host, source, game, &state, &sources);
+        let rows = self.game_rows(host, source, game, &state, update, &sources);
         let rows_width = if split {
             left_w
         } else if has_details {
@@ -700,7 +706,8 @@ impl Launcher {
         ));
     }
 
-    /// The PC the game is on, and what keeps it from playing if something does. Returns its foot.
+    /// The PC the game is on, and what keeps it from playing, or makes Play wait, if something does.
+    /// Returns its foot.
     #[allow(clippy::too_many_arguments)]
     fn pc_words(
         &self,
@@ -708,6 +715,7 @@ impl Launcher {
         host: &Host,
         state: &PlayState,
         name: &str,
+        update: Option<console::UpdateLine>,
         left: f32,
         y: f32,
         room: f32,
@@ -724,6 +732,9 @@ impl Launcher {
             }
             PcLine::Online | PcLine::Running(_) | PcLine::Away(_) => None,
         };
+        let why = why
+            .map(str::to_owned)
+            .or_else(|| update.map(super::cards::update_words));
         let words = why.map_or_else(|| name.to_owned(), |why| format!("{name}  \u{b7}  {why}"));
         let ink = *ON_SURFACE_VARIANT;
         let mut job =

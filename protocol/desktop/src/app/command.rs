@@ -1028,6 +1028,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     .request_hero_art(host, app, &version, &self.store)
             }
             Command::CloseGame(host) => self.hosts.session_action(host, ActionId::CloseGame),
+            Command::UpdateGame { host, app } => self.hosts.update_game(host, app),
             Command::LoadApps(host) => {
                 if matches!(self.hosts.get(host).map(|h| &h.apps), Some(Apps::NotLoaded)) {
                     self.hosts.load_apps(host);
@@ -1152,6 +1153,7 @@ mod tests {
                 last_played: None,
                 playtime_minutes: None,
                 collections: Vec::new(),
+                update: None,
             }],
         }));
         hosts

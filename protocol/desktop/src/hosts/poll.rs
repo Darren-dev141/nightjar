@@ -528,6 +528,13 @@ pub enum Event {
         id: u64,
         result: Result<(), String>,
     },
+    /// Update now was sent for the game `title`; true when its `store` was asked.
+    GameUpdate {
+        id: u64,
+        store: String,
+        title: String,
+        result: Result<bool, String>,
+    },
     Wake {
         id: u64,
         run: u64,

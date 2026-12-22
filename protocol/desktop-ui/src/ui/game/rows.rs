@@ -42,6 +42,7 @@ impl Launcher {
         source: &Source<'_>,
         game: &rubylight_native_api::library::Game,
         state: &PlayState,
+        update: Option<console::UpdateLine>,
         sources: &[Source<'_>],
     ) -> Vec<ArtRow> {
         use nightjar_policy::launch::{self, InputOnlyBlocker};
@@ -107,6 +108,26 @@ impl Launcher {
             enabled: classic.is_some(),
             act: classic.map_or(RowAct::Nothing, |app| RowAct::Settings(app.clone())),
         }];
+        // First, beside Play: the line over it says what waits.
+        if update.is_some_and(console::UpdateLine::can_start)
+            && host.info.as_ref().is_some_and(|info| {
+                info.capabilities
+                    .has(nightjar_policy::http::Feature::GameUpdates)
+            })
+        {
+            rows.insert(
+                0,
+                ArtRow {
+                    key: "update".into(),
+                    label: tr("Update now").to_owned(),
+                    sub: None,
+                    said: update.map(super::super::cards::update_words),
+                    wrap: false,
+                    enabled: true,
+                    act: RowAct::Update { app: game.app_id },
+                },
+            );
+        }
         if !self.profiles.entries.is_empty() {
             // A profile kept for this screen decides as a network choice does.
             let decided = self.profiles.for_screen().is_some()
@@ -594,6 +615,10 @@ impl Launcher {
                             self.open(Screen::Profiles);
                         }
                     }
+                    RowAct::Update { app } => commands.push(Command::UpdateGame {
+                        host: host.id,
+                        app: *app,
+                    }),
                     RowAct::ControllerEditor => self.open_settings_section(en("Controller")),
                     RowAct::Nothing => {}
                 }

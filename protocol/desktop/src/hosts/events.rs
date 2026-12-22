@@ -669,6 +669,11 @@ impl Hosts {
                     self.refresh_after_exit(id);
                     out.push(Event::Quit { id, result });
                 }
+                event @ Event::GameUpdate { id, .. } => {
+                    // The store takes a few seconds: read the library again for a while.
+                    self.refresh_after_exit(id);
+                    out.push(event);
+                }
                 Event::Wake { id, run, result } => {
                     self.poll_one(id);
                     out.push(Event::Wake { id, run, result });

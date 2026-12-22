@@ -1555,6 +1555,19 @@ impl App {
                     };
                     self.launcher.notify(title, e);
                 }
+                HostEvent::GameUpdate {
+                    store,
+                    title,
+                    result,
+                    ..
+                } => match result {
+                    Ok(true) => self
+                        .launcher
+                        .toast(nightjar_desktop_ui::console::update_asked(&store, &title)),
+                    // Up to date or updating by now: the line on the page says so.
+                    Ok(false) => {}
+                    Err(e) => self.launcher.notify(tr("Could not update the game"), e),
+                },
                 // Nothing changed on the PC: the game keeps running and the prompt says why not. No
                 // stream follows to use the PIN's grant.
                 HostEvent::ContinueHere { result: Err(e), .. } => {
