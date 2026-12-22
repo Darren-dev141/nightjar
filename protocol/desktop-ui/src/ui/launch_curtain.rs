@@ -89,6 +89,7 @@ pub fn show(ui: &mut Ui, scene: &Scene<'_>) -> Option<Pressed> {
     let mut pressed = None;
     for ((face, id, hint, press), row) in faces.into_iter().zip(rows) {
         let rect = row.translate(placed.actions.min.to_vec2());
+        let face = face.on_art(placed.over_art);
         let button = button_in(ui, rect, Id::unique(id), face, true);
         if !hint.is_empty() {
             let at = pos2(rect.right() + space::S, rect.center().y);

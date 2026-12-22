@@ -340,7 +340,7 @@ impl Launcher {
             tr("Cancel")
         };
         // As wide as its words on a phone too: the line on the Control Center comes beside it later.
-        let face = Face::new(None, label, Tone::Quiet, Size::STAGE);
+        let face = Face::new(None, label, Tone::Quiet, Size::STAGE).on_art(placed.over_art);
         let width = face.width(ui).min(placed.actions.width());
         let rect = placed.actions.with_max_x(placed.actions.left() + width);
         // A wide screen has a little more room beside the button than the words take over it.

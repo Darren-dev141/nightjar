@@ -48,6 +48,8 @@ pub(in crate::ui) struct Placed {
     pub actions: Rect,
     /// The window is so low that some of the words gave way.
     pub tight: bool,
+    /// The buttons stand over a picture, where a neutral one needs the fill that shows on it by day.
+    pub over_art: bool,
 }
 
 /// The steps of a start: the app, the stream, its connection, video, audio and input.
@@ -200,6 +202,7 @@ impl Words<'_> {
         } else {
             CoverAt::Launch(foot)
         };
+        let over_art = !matches!(under.picture, Picture::Plain) && Form::of(ctx) != Form::Phone;
         stage::backdrop(ui, under.id, under.game, under.picture, screen, cover);
         let left = across.min;
         let painter = ui.painter();
@@ -248,6 +251,7 @@ impl Words<'_> {
             words: Rect::from_x_y_ranges(across, words_top..=y),
             actions,
             tight,
+            over_art,
         }
     }
 }

@@ -460,124 +460,49 @@ fn launch_scene_screenshots() {
     use crate::config::Theme;
     let dir = std::path::PathBuf::from(std::env::var_os("NIGHTJAR_SHOTS").unwrap());
     std::fs::create_dir_all(&dir).unwrap();
+    use Language::{English as En, German as De, Japanese as Ja};
+    use Theme::{Dark, Light, Oled};
     for (name, width, height, scale, theme, language, failure) in [
-        (
-            "start",
-            1280.,
-            800.,
-            1.,
-            Theme::Dark,
-            Language::English,
-            false,
-        ),
-        (
-            "start-tv-de",
-            960.,
-            540.,
-            2.,
-            Theme::Dark,
-            Language::German,
-            false,
-        ),
-        (
-            "start-phone-de",
-            390.,
-            844.,
-            2.,
-            Theme::Dark,
-            Language::German,
-            false,
-        ),
-        (
-            "start-phone-wide-de",
-            844.,
-            390.,
-            2.,
-            Theme::Light,
-            Language::German,
-            false,
-        ),
-        (
-            "start-short-de",
-            720.,
-            300.,
-            1.,
-            Theme::Dark,
-            Language::German,
-            false,
-        ),
-        (
-            "retry",
-            1280.,
-            720.,
-            1.,
-            Theme::Dark,
-            Language::English,
-            false,
-        ),
-        (
-            "retry-de",
-            720.,
-            480.,
-            1.,
-            Theme::Light,
-            Language::German,
-            false,
-        ),
-        (
-            "failed-de",
-            1280.,
-            720.,
-            1.,
-            Theme::Light,
-            Language::German,
-            true,
-        ),
-        (
-            "failed-ja",
-            720.,
-            480.,
-            1.,
-            Theme::Oled,
-            Language::Japanese,
-            true,
-        ),
-        (
-            "failed-4k",
-            1920.,
-            1080.,
-            2.,
-            Theme::Dark,
-            Language::English,
-            true,
-        ),
-        (
-            "failed-hc",
-            840.,
-            480.,
-            1.,
-            Theme::Dark,
-            Language::German,
-            true,
-        ),
-        (
-            "failed-small",
-            390.,
-            695.,
-            1.,
-            Theme::Dark,
-            Language::English,
-            true,
-        ),
+        ("start", 1280., 800., 1., Dark, En, false),
+        ("start-day", 1280., 800., 1., Light, En, false),
+        ("start-hc", 1280., 800., 1., Dark, En, false),
+        ("start-4k", 1920., 1080., 2., Dark, En, false),
+        ("start-ja", 1280., 720., 1., Dark, Ja, false),
+        ("start-tv-de", 960., 540., 2., Dark, De, false),
+        ("start-phone-de", 390., 844., 2., Dark, De, false),
+        ("start-phone-day", 390., 844., 2., Light, En, false),
+        ("start-phone-wide-de", 844., 390., 2., Light, De, false),
+        ("start-short-de", 720., 300., 1., Dark, De, false),
+        ("retry", 1280., 720., 1., Dark, En, false),
+        ("retry-de", 720., 480., 1., Light, De, false),
+        ("error", 1280., 800., 1., Dark, En, true),
+        ("error-day", 1280., 800., 1., Light, En, true),
+        ("error-tv-de", 960., 540., 2., Dark, De, true),
+        ("failed-de", 1280., 720., 1., Light, De, true),
+        ("failed-ja", 720., 480., 1., Oled, Ja, true),
+        ("failed-4k", 1920., 1080., 2., Dark, En, true),
+        ("failed-hc", 840., 480., 1., Dark, De, true),
+        ("failed-small", 390., 695., 1., Dark, En, true),
     ] {
-        let (mut f, mut launch) = launching();
-        f.size = vec2(width, height);
+        // The demo's PC, whose games have art.
+        let mut f = demo_frames(vec2(width, height));
+        let mut launch = ConnectingView {
+            app: "Open World".into(),
+            host: "Living Room PC".into(),
+            stage: String::new(),
+            host_id: f.hosts.list[0].id,
+            app_id: 1002,
+            notice: None,
+            hint: None,
+        };
+        f.shots = true;
+        f.l.tv = name.contains("tv");
         f.native_ppp = scale;
         f.l.settings.ui_zoom = 100;
         f.l.settings.language = language;
         f.l.settings.theme = theme;
         f.l.settings.reduce_motion = ReduceMotion::Reduce;
-        f.l.settings.high_contrast = name == "failed-hc";
+        f.l.settings.high_contrast = name.ends_with("hc");
         f.settle();
         if language == Language::Japanese {
             let Some(path) = std::env::var_os("NIGHTJAR_SHOTS_JA_FONT") else {
@@ -594,8 +519,12 @@ fn launch_scene_screenshots() {
                 }));
         }
         if failure {
-            f.connecting = None;
-            let (body, failure) = if matches!(name, "failed-de" | "failed-small") {
+            let (body, failure) = if name.starts_with("error") {
+                (
+                    tr("The PC did not answer in time.").to_owned(),
+                    Failure::Start,
+                )
+            } else if matches!(name, "failed-de" | "failed-small") {
                 // The longest body: a stream a firewall blocks, with the ports to allow.
                 let body = format!(
                     "{}\n\n{}\nTCP 48010\nUDP 47998\nUDP 47999\nUDP 48000",
@@ -623,16 +552,20 @@ fn launch_scene_screenshots() {
                 Some(settings_line((1920, 1080, 60, 20_000))),
                 failure,
             );
-            if let Dialog::ConnectFailed { test, .. } = &mut f.l.dialog {
+            if let Dialog::ConnectFailed { test, .. } = &mut f.l.dialog
+                && !name.starts_with("error")
+            {
                 *test = CardTest::Done(Outcome::Clear);
             }
         } else {
             f.l.reconnecting = name.starts_with("retry");
-            // The longest of the hints: the TV's with a controller.
-            launch.hint = Some(
+            // The longest of the hints is the TV's with a controller.
+            launch.hint = Some(if name.contains("tv") || name.contains("phone") {
                 "Hold BACK on the remote, or Start + Back on the controller, opens the Control Center."
-                    .into(),
-            );
+                    .into()
+            } else {
+                "Start+Back opens the Control Center".into()
+            });
             launch.stage = if f.l.reconnecting {
                 trf(
                     "Reconnecting · attempt {} of {}",
