@@ -9,7 +9,6 @@
     <string name="console_hint_open">Aç</string>
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">OK basılı tut</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">Favorilere ekle</string>
     <string name="console_favourite_remove">Favorilerden kaldır</string>
     <string name="console_favourite_description">Favori</string>

@@ -9,7 +9,6 @@
     <string name="console_hint_open">Otwórz</string>
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">Przytrzymaj OK</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">Dodaj do ulubionych</string>
     <string name="console_favourite_remove">Usuń z ulubionych</string>
     <string name="console_favourite_description">Ulubiona</string>

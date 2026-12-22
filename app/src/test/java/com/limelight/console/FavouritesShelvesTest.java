@@ -193,8 +193,9 @@ public class FavouritesShelvesTest {
         String open = context.getString(R.string.console_hint_open);
         String options = context.getString(R.string.console_hint_options);
         String remote = HomeHints.line(context, com.limelight.ui.InputSource.REMOTE, 0, open, options).toString();
-        assertEquals(context.getString(R.string.console_hint_line, context.getString(R.string.console_hint_key_ok), open,
-                context.getString(R.string.console_hint_key_hold_ok), options), remote);
+        // A key and its word stay together where a line ends.
+        assertEquals(context.getString(R.string.console_hint_key_ok) + "\u00a0" + open + "    "
+                + context.getString(R.string.console_hint_key_hold_ok) + "\u00a0" + options, remote);
         assertFalse("a game's A opens its page; it does not play", remote.contains("Play"));
 
         String pad = HomeHints.line(context, com.limelight.ui.InputSource.PAD, 0, open, options).toString();

@@ -173,6 +173,11 @@ public final class PerformanceHudDialog {
         toggle.setMinimumHeight(touchMin);
         toggle.setPaddingRelative(gap, gap / 2, gap, gap / 2);
         toggle.setBackground(new GlassControlDrawable(context, GlassControlDrawable.Kind.ROW, res.getDimension(R.dimen.nj_radius_control)));
+        // Switches that are on have a fill: a gap keeps them apart.
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = gap / 2;
+        toggle.setLayoutParams(params);
         return toggle;
     }
 }

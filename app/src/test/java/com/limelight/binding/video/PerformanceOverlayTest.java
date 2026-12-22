@@ -534,7 +534,7 @@ public class PerformanceOverlayTest {
                 PerformanceOverlay.healthColor(context, PerformanceOverlay.Health.GOOD));
         assertEquals(androidx.core.content.ContextCompat.getColor(context, com.limelight.R.color.night_status_warn),
                 PerformanceOverlay.healthColor(context, PerformanceOverlay.Health.FAIR));
-        assertEquals(androidx.core.content.ContextCompat.getColor(context, com.limelight.R.color.night_error),
+        assertEquals(androidx.core.content.ContextCompat.getColor(context, com.limelight.R.color.media_error),
                 PerformanceOverlay.healthColor(context, PerformanceOverlay.Health.POOR));
         assertEquals(androidx.core.content.ContextCompat.getColor(context, com.limelight.R.color.night_on_surface_variant),
                 PerformanceOverlay.healthColor(context, PerformanceOverlay.Health.UNKNOWN));

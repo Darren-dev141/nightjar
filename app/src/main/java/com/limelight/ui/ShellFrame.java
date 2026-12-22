@@ -162,7 +162,8 @@ public final class ShellFrame extends GlassHost {
 
         @Override
         protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-            paint.setShader(h <= fade ? null : new LinearGradient(0, h - fade, 0, h, canvas, canvas & 0x00FFFFFF, Shader.TileMode.CLAMP));
+            // In a window without a status bar all of it is the fade.
+            paint.setShader(h <= 0 ? null : new LinearGradient(0, Math.max(0, h - fade), 0, h, canvas, canvas & 0x00FFFFFF, Shader.TileMode.CLAMP));
         }
 
         @Override

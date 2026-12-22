@@ -28,7 +28,6 @@
     <dimen name="control_center_card_icon_gap">12dp</dimen>
     <dimen name="control_center_card_pad">14dp</dimen>
     <!-- A tile where the window is low: a handheld, and a phone on its side. -->
-    <dimen name="control_center_card_medium">66dp</dimen>
     <dimen name="control_center_card_low">50dp</dimen>
     <!-- The modules: a cell's height, the room around them on their surface, and between two. -->
     <dimen name="control_center_module">48dp</dimen>

@@ -246,10 +246,10 @@ final class ControlCenterCards {
                 : context.getResources().getDimensionPixelSize(R.dimen.control_center_card_icon);
     }
 
-    /** A tile's least height: the design's, or a lower one where the window is low, so two rows of them stay in sight. */
+    /** A tile's least height: the design's, or a lower one where the window is low, so the row under two rows of them stays in sight. */
     static int cardHeight(Context context, int windowHeightDp) {
-        return context.getResources().getDimensionPixelSize(isLowWindow(context, windowHeightDp) ? R.dimen.control_center_card_low
-                : isMediumWindow(context, windowHeightDp) ? R.dimen.control_center_card_medium : R.dimen.nj_size_control_center_card);
+        return context.getResources().getDimensionPixelSize(isMediumWindow(context, windowHeightDp) ? R.dimen.control_center_card_low
+                : R.dimen.nj_size_control_center_card);
     }
 
     /** A tile's name and, under it, its state; also what a screen reader says for it. */

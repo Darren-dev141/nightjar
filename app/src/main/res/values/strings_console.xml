@@ -13,7 +13,6 @@
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">Hold OK</string>
     <string name="console_hint_key_enter" translatable="false">Enter</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">Add to favourites</string>
     <string name="console_favourite_remove">Remove from favourites</string>
     <string name="console_favourite_description">Favourite</string>

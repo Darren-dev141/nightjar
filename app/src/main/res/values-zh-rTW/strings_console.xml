@@ -9,7 +9,6 @@
     <string name="console_hint_open">開啟</string>
     <string name="console_hint_key_ok">確定</string>
     <string name="console_hint_key_hold_ok">長按確定</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">加入我的最愛</string>
     <string name="console_favourite_remove">從我的最愛移除</string>
     <string name="console_favourite_description">我的最愛</string>

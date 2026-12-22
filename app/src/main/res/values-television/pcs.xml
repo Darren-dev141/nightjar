@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Wide windows and TVs: cards stand side by side, with more air inside them. -->
-    <dimen name="pc_card_padding">20dp</dimen>
+    <!-- A TV: cards stand side by side, and two rows of them fit over the keys' line. -->
+    <dimen name="pc_card_padding">@dimen/nj_space_l</dimen>
     <dimen name="pc_card_gap">@dimen/nj_space_l</dimen>
     <dimen name="first_run_found_top">@dimen/nj_space_l</dimen>
     <dimen name="pair_panel_padding">28dp</dimen>

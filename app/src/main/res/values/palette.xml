@@ -26,6 +26,8 @@
     <color name="night_tertiary_container">@color/nj_tint_selected_fill</color>
     <color name="night_on_tertiary_container">@color/nj_color_label</color>
     <color name="night_error">@color/nj_color_error</color>
+    <!-- The same tone where it stands over video: lighter, so it reads on the stats' fill over a white frame too. -->
+    <color name="media_error">#FFA588</color>
     <color name="night_on_error">@color/nj_color_danger_soft_fill</color>
     <color name="night_error_container">@color/nj_color_danger_fill</color>
     <color name="night_on_error_container">@color/nj_color_on_danger_fill</color>

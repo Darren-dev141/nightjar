@@ -450,7 +450,11 @@
         <item name="nightjarPosterGlow">@drawable/tv_focus_glow_none</item>
     </style>
 
+    <style name="MaterialAlertDialog.Nightjar" parent="MaterialAlertDialog.Material3">
+        <item name="listItemLayout">@layout/dialog_list_item</item>
+    </style>
     <style name="ThemeOverlay.Nightjar.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="alertDialogStyle">@style/MaterialAlertDialog.Nightjar</item>
         <!-- Dialog messages are read at arm's length or across a room: Body rather than Supporting. -->
         <item name="textAppearanceBodyMedium">@style/TextAppearance.Nightjar.Body</item>
         <item name="textAppearanceHeadlineSmall">@style/TextAppearance.Nightjar.ScreenTitle</item>

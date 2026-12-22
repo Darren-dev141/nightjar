@@ -421,13 +421,15 @@ public final class RadialQuickWheelView extends View {
         float savedSize = paint.getTextSize();
         try {
             String[] lines = wrapForRadial(text, maxWidth, maxLines, paint);
-            float widest = 0f;
-            for (String line : lines) {
-                widest = Math.max(widest, paint.measureText(line));
-            }
+            float widest = widest(lines, paint);
             if (widest > maxWidth && widest > 0f) {
                 float scaled = Math.max(minTextSizePx, savedSize * (maxWidth / widest));
                 paint.setTextSize(scaled);
+                // Letters are rounded to whole pixels, so the scaled line can still be a little too wide.
+                while (scaled > minTextSizePx && widest(lines, paint) > maxWidth) {
+                    scaled = Math.max(minTextSizePx, scaled - 0.5f);
+                    paint.setTextSize(scaled);
+                }
             }
             float lineHeight = paint.getFontSpacing() * 0.92f;
             float startY = y - (lines.length - 1) * lineHeight * 0.5f;
@@ -440,6 +442,12 @@ public final class RadialQuickWheelView extends View {
         } finally {
             paint.setTextSize(savedSize);
         }
+    }
+
+    private static float widest(String[] lines, Paint paint) {
+        float widest = 0f;
+        for (String line : lines) widest = Math.max(widest, paint.measureText(line));
+        return widest;
     }
 
     private static String[] wrapForRadial(String text, float maxWidth, int maxLines, Paint paint) {

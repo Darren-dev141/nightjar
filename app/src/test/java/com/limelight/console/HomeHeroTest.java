@@ -79,8 +79,8 @@ public class HomeHeroTest {
     public void aLastPlayedTimeIsInTheHostsSeconds() {
         long now = 1_761_300_000L;
         String line = ConsoleHomeListAdapter.listLine(context, null, now - 40 * 86_400, now);
-        assertFalse(line, line.contains("1970"));
-        assertTrue(line, line.contains("2025"));
+        // Read as milliseconds the days would run into the thousands.
+        assertEquals("Played 40 days ago", line);
     }
 
     @Test

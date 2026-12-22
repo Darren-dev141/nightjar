@@ -3,6 +3,7 @@ package com.limelight;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -111,7 +112,7 @@ final class PcViewChrome {
         discoveryMessage = view.findViewById(R.id.discovery_message);
         discoveryHint = view.findViewById(R.id.discovery_hint);
         discoveryAdd = view.findViewById(R.id.discovery_add);
-        if (form != GlassForm.TELEVISION) HomeHints.fade(view.findViewById(R.id.pc_options_hint));
+        HomeHints.fade(view.findViewById(R.id.pc_options_hint));
         // A sentence of its own size in each form; the scan beside it needs the room on a wide window.
         TextViewCompat.setTextAppearance(discoveryMessage, form == GlassForm.PHONE ? R.style.TextAppearance_Nightjar_Stage_Phone
                 : metrics.large ? R.style.TextAppearance_Nightjar_Stage_Handheld : R.style.TextAppearance_Nightjar_PageTitle);
@@ -334,6 +335,9 @@ final class PcViewChrome {
         words.setTranslationY(page == Page.FOUND ? -Math.min(away, words.getHeight()) : 0f);
         pulse.setTranslationY(-Math.min(away, frame.getHeight() + metrics.px(LOW_PHONE_DP)));
         frame.setScroll(away);
+        // A TV's list ends over the keys: rows go out under the fade only where there are more of them.
+        Drawable fade = view.findViewById(R.id.pc_options_hint).getBackground();
+        if (fade != null && form == GlassForm.TELEVISION) fade.setAlpha(pcList != null && pcList.canScrollList(1) ? 255 : 0);
     }
 
     private int scrolledAway() {

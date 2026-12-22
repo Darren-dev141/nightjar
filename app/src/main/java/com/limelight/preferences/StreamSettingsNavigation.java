@@ -428,6 +428,11 @@ final class StreamSettingsNavigation {
     void bindSearchView(SearchView searchView) {
         activity.ui.showSearch(!activity.searchQuery.isEmpty());
         searchView.setIconifiedByDefault(false);
+        android.widget.TextView text = searchView.findViewById(androidx.appcompat.R.id.search_src_text);
+        android.content.res.ColorStateList ink = text.getTextColors(), hint = text.getHintTextColors();
+        androidx.core.widget.TextViewCompat.setTextAppearance(text, R.style.TextAppearance_Nightjar_Body);
+        text.setTextColor(ink);
+        text.setHintTextColor(hint);
         searchView.setQueryHint(activity.getString(R.string.settings_search_hint));
         searchView.setQuery(activity.searchQuery, false);
         searchView.clearFocus();

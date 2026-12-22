@@ -9,7 +9,6 @@
     <string name="console_hint_open">打开</string>
     <string name="console_hint_key_ok">确定</string>
     <string name="console_hint_key_hold_ok">长按确定</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">添加到收藏</string>
     <string name="console_favourite_remove">从收藏中移除</string>
     <string name="console_favourite_description">已收藏</string>

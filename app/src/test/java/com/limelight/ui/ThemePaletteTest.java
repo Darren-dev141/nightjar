@@ -182,7 +182,7 @@ public class ThemePaletteTest {
         assertContrast("media ink", 0xffffffff, scrimOnWhite, TEXT);
         assertContrast("media ok", res(theme, R.color.tv_status_live), scrimOnWhite, TEXT);
         assertContrast("media warn", res(theme, R.color.night_status_warn), scrimOnWhite, TEXT);
-        assertContrast("media danger", res(theme, R.color.night_error), scrimOnWhite, TEXT);
+        assertContrast("media danger", res(theme, R.color.media_error), scrimOnWhite, TEXT);
         // Live dots sit on dark scrims in both themes, so they keep the night ok tone.
         assertEquals(res(theme, R.color.night_status_ok), res(theme, R.color.status_live));
         assertEquals(res(theme, R.color.night_status_ok), res(theme, R.color.tv_status_live));

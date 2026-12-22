@@ -30,7 +30,8 @@ public final class KeyCaps {
             if (pairs[i] == null || pairs[i + 1] == null) continue;
             if (line.length() > 0) add(line, "    ", new GapSpan(Math.round(BETWEEN_DP * density)));
             add(line, pairs[i], new KeyCapSpan(context));
-            add(line, " ", new GapSpan(Math.round(TO_WORD_DP * density)));
+            // A line may end between two keys, never between a key and its word.
+            add(line, "\u00a0", new GapSpan(Math.round(TO_WORD_DP * density)));
             line.append(pairs[i + 1]);
         }
         return line.length() == 0 ? null : line;
