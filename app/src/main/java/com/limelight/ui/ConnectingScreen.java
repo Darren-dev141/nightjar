@@ -11,6 +11,7 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -62,6 +63,9 @@ public final class ConnectingScreen {
     }
 
     private static final long CANCEL_FOCUS_MS = 600;
+    /** After a lost stream OK and Back count once no button came for this long (desktop's QUIET_BEFORE_PRESS). */
+    @androidx.annotation.VisibleForTesting
+    static final long QUIET_BEFORE_PRESS_MS = 1000;
 
     /** Wide art fills the window as it is; a cover is taller than wide. */
     private static final float WIDE_ART = 1.2f;
@@ -103,6 +107,10 @@ public final class ConnectingScreen {
     private boolean backIsAll;
     private boolean testingNetwork;
     private volatile boolean dismissed;
+    /** The stream was lost under a player who may go on pressing: until a quiet second has passed, buttons are the game's. */
+    private boolean forTheGame;
+    private boolean pressedForTheGame;
+    private final Runnable offerCancel = this::offerCancel;
 
     public void setOnMenuListener(Runnable onMenu) {
         this.onMenu = onMenu;
@@ -180,6 +188,10 @@ public final class ConnectingScreen {
                 InputSource source = InputSource.of(event);
                 if (source != null) InputSource.remember(source);
             }
+            if (dropForTheGame(key, event)) {
+                touchShowArmed[0] = false;
+                return true;
+            }
             if (!event.hasNoModifiers()) return false;
             if (key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_ESCAPE) {
                 touchShowArmed[0] = false;
@@ -255,12 +267,54 @@ public final class ConnectingScreen {
     /** The press that started the game can come twice: for a moment Cancel can't be pressed by keys. Back and B work throughout. */
     private void focusCancelSoon() {
         cancel.setFocusable(false);
-        cancel.postDelayed(() -> {
-            if (dismissed || activity.isFinishing() || activity.isDestroyed()) return;
-            cancel.setFocusable(true);
-            // A launch curtain's Show PC screen keeps the keys once it is offered.
-            if (dialog.findViewById(R.id.conn_show_screen).getVisibility() != View.VISIBLE) focusFirst(cancel);
-        }, CANCEL_FOCUS_MS);
+        cancel.postDelayed(offerCancel, CANCEL_FOCUS_MS);
+    }
+
+    private void offerCancel() {
+        forTheGame = false;
+        if (failed || dismissed || activity.isFinishing() || activity.isDestroyed()) return;
+        cancel.setFocusable(true);
+        // A launch curtain's Show PC screen keeps the keys once it is offered.
+        if (dialog.findViewById(R.id.conn_show_screen).getVisibility() != View.VISIBLE) focusFirst(cancel);
+    }
+
+    /**
+     * This screen follows a stream that was lost. A player who still presses the game's buttons must not end the
+     * reconnect with them: OK and Back count after a quiet second, when Cancel takes the focus. Touch, the mouse
+     * and a remote's Back count at once.
+     */
+    public void followsLostStream() {
+        forTheGame = true;
+        waitForQuiet();
+    }
+
+    private void waitForQuiet() {
+        if (!failed) cancel.setFocusable(false);
+        cancel.removeCallbacks(offerCancel);
+        cancel.postDelayed(offerCancel, QUIET_BEFORE_PRESS_MS);
+    }
+
+    /** Whether this OK or Back is still meant for the game that was lost. */
+    private boolean dropForTheGame(int key, KeyEvent event) {
+        if (!forTheGame) return false;
+        boolean pad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK);
+        // A remote's or a phone's Back is never a button of the game.
+        if (key == KeyEvent.KEYCODE_BACK && !pad) return false;
+        boolean earlier = pressedForTheGame;
+        boolean fresh = event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0;
+        if (key == KeyEvent.KEYCODE_ESCAPE && !pad && !earlier) {
+            // A keyboard's first Escape here is a wish to leave; one among other keys is the game's.
+            if (fresh || event.getAction() == KeyEvent.ACTION_UP) return false;
+        }
+        if (fresh) {
+            pressedForTheGame = true;
+            waitForQuiet();
+        }
+        return switch (key) {
+            case KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE,
+                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE -> true;
+            default -> false;
+        };
     }
 
     /** Reads a cover at no more than the size this window can show, off the main thread. Null when there is none or no memory for it. */

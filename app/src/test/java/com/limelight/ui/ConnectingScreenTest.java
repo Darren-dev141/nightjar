@@ -274,6 +274,100 @@ public class ConnectingScreenTest {
         }
     }
 
+    private static void key(ConnectingScreen screen, int action, int key, int source) {
+        long now = android.os.SystemClock.uptimeMillis();
+        screen.dialog().dispatchKeyEvent(new android.view.KeyEvent(now, now, action, key, 0, 0, 1, 0, 0, source));
+    }
+
+    private static void press(ConnectingScreen screen, int key, int source) {
+        key(screen, android.view.KeyEvent.ACTION_DOWN, key, source);
+        key(screen, android.view.KeyEvent.ACTION_UP, key, source);
+        ShadowLooper.idleMainLooper();
+    }
+
+    private static final int PAD = android.view.InputDevice.SOURCE_GAMEPAD;
+    private static final int KEYBOARD = android.view.InputDevice.SOURCE_KEYBOARD;
+
+    private static ConnectingScreen reconnecting(Activity activity, AtomicInteger cancelled) {
+        ConnectingScreen screen = ConnectingScreen.show(activity, "Game", "Desk", "Reconnecting", null, cancelled::incrementAndGet);
+        screen.followsLostStream();
+        return screen;
+    }
+
+    /** A network that stays away for 30 seconds under a player who goes on pressing: the reconnect must live through it. */
+    @Test
+    public void buttonsPressedForTheLostGameDoNotCancelTheReconnect() {
+        InputSource.remember(InputSource.PAD);
+        try (ActivityController<Stream> controller = Robolectric.buildActivity(Stream.class).setup()) {
+            AtomicInteger cancelled = new AtomicInteger();
+            ConnectingScreen screen = reconnecting(controller.get(), cancelled);
+            int[] taps = {android.view.KeyEvent.KEYCODE_BUTTON_A, android.view.KeyEvent.KEYCODE_BUTTON_B,
+                    android.view.KeyEvent.KEYCODE_BUTTON_X, android.view.KeyEvent.KEYCODE_BUTTON_R1, android.view.KeyEvent.KEYCODE_BACK};
+            for (int i = 0; i < 120; i++) {
+                press(screen, taps[i % taps.length], PAD);
+                ShadowLooper.idleMainLooper(250, java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
+            assertFalse(screen.isDismissed());
+            View cancel = screen.dialog().findViewById(R.id.conn_cancel);
+            assertFalse("nothing to press while the buttons are the game's", cancel.isFocused());
+
+            // Whoever lets go finds the focus on Cancel, and has a way out with the controller alone.
+            ShadowLooper.idleMainLooper(ConnectingScreen.QUIET_BEFORE_PRESS_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertTrue(cancel.isFocused());
+            press(screen, android.view.KeyEvent.KEYCODE_BUTTON_B, PAD);
+            assertTrue(screen.isDismissed());
+            assertEquals(1, cancelled.get());
+        }
+    }
+
+    @Test
+    public void aPressThatBeganInTheQuietSecondNeverCounts() {
+        for (int key : new int[]{android.view.KeyEvent.KEYCODE_BUTTON_A, android.view.KeyEvent.KEYCODE_BUTTON_B}) {
+            InputSource.remember(InputSource.PAD);
+            try (ActivityController<Stream> controller = Robolectric.buildActivity(Stream.class).setup()) {
+                AtomicInteger cancelled = new AtomicInteger();
+                ConnectingScreen screen = reconnecting(controller.get(), cancelled);
+                key(screen, android.view.KeyEvent.ACTION_DOWN, key, PAD);
+                ShadowLooper.idleMainLooper(2 * ConnectingScreen.QUIET_BEFORE_PRESS_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+                key(screen, android.view.KeyEvent.ACTION_UP, key, PAD);
+                ShadowLooper.idleMainLooper();
+                assertFalse(screen.isDismissed());
+                assertEquals(0, cancelled.get());
+            }
+        }
+    }
+
+    @Test
+    public void aRemotesBackTouchAndAFirstEscapeLeaveAReconnectAtOnce() {
+        for (int way = 0; way < 3; way++) {
+            try (ActivityController<Stream> controller = Robolectric.buildActivity(Stream.class).setup()) {
+                AtomicInteger cancelled = new AtomicInteger();
+                ConnectingScreen screen = reconnecting(controller.get(), cancelled);
+                if (way == 0) press(screen, android.view.KeyEvent.KEYCODE_BACK, KEYBOARD | android.view.InputDevice.SOURCE_DPAD);
+                if (way == 1) press(screen, android.view.KeyEvent.KEYCODE_ESCAPE, KEYBOARD);
+                if (way == 2) screen.dialog().findViewById(R.id.conn_cancel).performClick();
+                ShadowLooper.idleMainLooper();
+                assertEquals("way " + way, 1, cancelled.get());
+            }
+        }
+    }
+
+    @Test
+    public void escapeAmongTheGamesKeysDoesNotCancelTheReconnect() {
+        try (ActivityController<Stream> controller = Robolectric.buildActivity(Stream.class).setup()) {
+            AtomicInteger cancelled = new AtomicInteger();
+            ConnectingScreen screen = reconnecting(controller.get(), cancelled);
+            press(screen, android.view.KeyEvent.KEYCODE_W, KEYBOARD);
+            press(screen, android.view.KeyEvent.KEYCODE_ESCAPE, KEYBOARD);
+            press(screen, android.view.KeyEvent.KEYCODE_ENTER, KEYBOARD);
+            press(screen, android.view.KeyEvent.KEYCODE_SPACE, KEYBOARD);
+            assertEquals(0, cancelled.get());
+            ShadowLooper.idleMainLooper(ConnectingScreen.QUIET_BEFORE_PRESS_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+            press(screen, android.view.KeyEvent.KEYCODE_ESCAPE, KEYBOARD);
+            assertEquals(1, cancelled.get());
+        }
+    }
+
     /** The panel lets a failed start change what it asked for; a row that opens nothing is not offered. */
     @Test
     public void aFailureOffersTheStreamsSettingsWithTheirValues() {

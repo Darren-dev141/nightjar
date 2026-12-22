@@ -485,6 +485,25 @@ public class GameRecoveryLifecycleTest {
         }
     }
 
+    /** The pad goes on after the connection dropped: a press meant for the game used to close the stream for good. */
+    @Test public void aButtonPressedAsTheStreamIsLostKeepsTheRecovery() throws Exception {
+        Game game = establishedGame();
+        try {
+            assertTrue(game.streamRecovery.tryAutomaticRecovery());
+            com.limelight.ui.ConnectingScreen spinner = ReflectionHelpers.getField(game, "spinner");
+            assertNotNull(spinner);
+            for (int action : new int[] {android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
+                spinner.dialog().dispatchKeyEvent(new android.view.KeyEvent(0, 0, action, android.view.KeyEvent.KEYCODE_BUTTON_B,
+                        0, 0, 1, 0, 0, android.view.InputDevice.SOURCE_GAMEPAD));
+            }
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertFalse(spinner.isDismissed());
+            assertFalse(game.isFinishing());
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
     @Test public void aReconnectOverAnOpenConnectingWindowRemovesTheOldOne() throws Exception {
         Game game = establishedGame();
         try {
