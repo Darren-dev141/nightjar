@@ -10,6 +10,9 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.util.Collections;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 
 import com.limelight.binding.PlatformBinding;
@@ -81,7 +84,25 @@ public class AddComputerManually extends NightjarActivity {
     /** A link holds a PIN or a secret: only memory takes it to the screen Android puts in this one's place. */
     public static final class KeptLink extends ViewModel {
         String text;
+        private String invite;
+        private FutureTask<ComputerDetails> redeem;
+
+        /** An invite works once and a try at it cannot be stopped: whoever asks meanwhile waits for the same answer. */
+        synchronized FutureTask<ComputerDetails> redeem(String invite, Callable<ComputerDetails> ask) {
+            if (redeem == null || !invite.equals(this.invite)) {
+                this.invite = invite;
+                redeem = new FutureTask<>(ask);
+                new Thread(redeem, "Invite").start();
+            }
+            return redeem;
+        }
+
+        /** The player was told: opening the invite again is a new try. */
+        synchronized void told() {
+            redeem = null;
+        }
     }
+    private KeptLink kept;
     // Opened to pair a link the user confirmed in PairLinkActivity: the link stays in memory, and this mark in the
     // intent also tells a screen back from Recents that it leaves to the PC list.
     static final String EXTRA_FROM_LINK = "com.limelight.preferences.FROM_LINK";
@@ -300,28 +321,52 @@ public class AddComputerManually extends NightjarActivity {
                 spinnerMessage, () -> cancelAdd(attempt));
         ComputerDetails added = null;
         String failure = null;
+        Context app = getApplicationContext();
         try {
             if (invite == null) {
                 failure = getString(R.string.invite_not_a_link);
             } else if (invite.expired(System.currentTimeMillis() / 1000)) {
                 failure = getString(R.string.invite_expired);
             } else {
-                added = Invites.redeem(this, invite.text, binder);
+                added = kept.redeem(invite.text, () -> redeem(app, invite.text, binder)).get();
             }
-        } catch (InternetPlay.Unreachable e) {
-            failure = Invites.errorText(this, e.getMessage());
+        } catch (ExecutionException e) {
+            if (!(e.getCause() instanceof InternetPlay.Unreachable)) throw new IllegalStateException(e.getCause());
+            failure = Invites.errorText(this, e.getCause().getMessage());
+        } finally {
+            dialog.dismiss();
         }
-        dialog.dismiss();
         if (Thread.currentThread().isInterrupted() || isFinishing() || isDestroyed()) {
             throw new InterruptedException();
         }
         if (added != null) {
             String shown = added.name == null || added.name.isEmpty() ? name : added.name;
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getString(R.string.invite_accepted_title),
-                    getString(R.string.invite_accepted, shown), true));
+            forAttempt(attempt, () -> {
+                kept.told();
+                Dialog.displayDialog(this, getString(R.string.invite_accepted_title),
+                        getString(R.string.invite_accepted, shown), true);
+            });
         } else {
             String words = failure;
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getString(R.string.invite_failed_title), words, false));
+            forAttempt(attempt, () -> {
+                kept.told();
+                Dialog.displayDialog(this, getString(R.string.invite_failed_title), words, false);
+            });
+        }
+    }
+
+    /** The screen that asked may be gone by the answer. Without the service the PC of a spent invite could not be kept. */
+    private static ComputerDetails redeem(Context app, String invite, ComputerManagerService.ComputerManagerBinder binder)
+            throws InternetPlay.Unreachable {
+        ServiceConnection hold = new ServiceConnection() {
+            @Override public void onServiceConnected(ComponentName name, IBinder service) { }
+            @Override public void onServiceDisconnected(ComponentName name) { }
+        };
+        boolean bound = app.bindService(new Intent(app, ComputerManagerService.class), hold, Service.BIND_AUTO_CREATE);
+        try {
+            return Invites.redeem(app, invite, binder);
+        } finally {
+            if (bound) app.unbindService(hold);
         }
     }
 
@@ -572,6 +617,7 @@ public class AddComputerManually extends NightjarActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        kept = new ViewModelProvider(this).get(KeptLink.class);
         UiHelper.setLocale(this);
         boolean tv = com.limelight.ui.GlassForm.of(this) == com.limelight.ui.GlassForm.TELEVISION;
         if (tv) {
@@ -666,13 +712,11 @@ public class AddComputerManually extends NightjarActivity {
         boolean open = requested != null && (submitting || addedInBackground != null
                 || hostActions.hasPairingPanel() || hostActions.isShowingError());
         state.putBoolean("adding", open && address && requested.equals(entered.trim()));
-        new ViewModelProvider(this).get(KeptLink.class).text =
-                open && parseHostInput(requested) == null ? requested : null;
+        kept.text = open && parseHostInput(requested) == null ? requested : null;
     }
 
     /** Recreated, as when the dark theme comes on, or back after Android closed the app: what was running starts again. */
     private void goOn(Bundle state) {
-        KeptLink kept = new ViewModelProvider(this).get(KeptLink.class);
         String link = kept.text;
         kept.text = null;
         if (link != null) {
@@ -737,6 +781,8 @@ public class AddComputerManually extends NightjarActivity {
     private void setSubmitting(boolean submitting) {
         this.submitting = submitting;
         if (!submitting) {
+            // Answered, perhaps in the background: Android makes the screen again from the state it saved before that.
+            kept.text = null;
             spinnerTitle = null;
             spinnerMessage = null;
         }

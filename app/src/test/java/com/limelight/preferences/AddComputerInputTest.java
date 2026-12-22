@@ -165,6 +165,78 @@ public class AddComputerInputTest {
         LinkGate.reset();
     }
 
+    private static final String INVITE = "rubylight://invite#v=1&k=" + "01".repeat(32) + "&id=0123ABCD-ef&fp="
+            + "ab".repeat(32) + "&name=Wohnzimmer&exp=4102444800&perm=controller&ports=47989,47984,48010,47998,48000,47999,0";
+
+    /** The add thread, with a PC service behind it that nothing should ask here. */
+    private static void work(Screen activity) {
+        ReflectionHelpers.setField(activity, "managerBinder",
+                new com.limelight.computers.ComputerManagerService().new ComputerManagerBinder() { });
+        ReflectionHelpers.callInstanceMethod(activity, "startAddThread");
+    }
+
+    /** Waits for a worker's answer: the connecting message may still be up. */
+    private static void awaitMessage(String expected) throws Exception {
+        long deadline = System.currentTimeMillis() + 5000;
+        while (true) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            TextView text = dialog == null || !dialog.isShowing() ? null : dialog.findViewById(android.R.id.message);
+            String shown = text == null ? null : text.getText().toString();
+            if (expected.equals(shown)) return;
+            if (System.currentTimeMillis() > deadline) assertEquals(expected, shown);
+            Thread.sleep(10);
+        }
+    }
+
+    /** An invite works once: the screen in the old one's place waits for the answer instead of asking the PC again. */
+    @Test public void aRecreatedScreenWaitsForTheInviteAlreadyOnItsWay() throws Exception {
+        LinkGate.reset();
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.CountDownLatch answer = new java.util.concurrent.CountDownLatch(1);
+        try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
+            Screen first = controller.get();
+            AddComputerManually.KeptLink kept = new androidx.lifecycle.ViewModelProvider(first)
+                    .get(AddComputerManually.KeptLink.class);
+            kept.redeem(com.limelight.nvstream.http.InviteLink.parse(INVITE).text, () -> {
+                asked.incrementAndGet();
+                answer.await();
+                return addedPc(com.limelight.nvstream.http.PairingManager.PairState.PAIRED);
+            });
+            work(first);
+            ((TextView) first.findViewById(R.id.hostTextView)).setText(INVITE);
+            first.findViewById(R.id.addPcButton).performClick();
+
+            controller.recreate();
+            Screen second = controller.get();
+            assertNotSame(first, second);
+            assertEquals(INVITE, queue(second).peek());
+            work(second);
+            answer.countDown();
+            awaitMessage(second.getString(R.string.invite_accepted, "Desk"));
+            assertEquals(1, asked.get());
+        }
+        LinkGate.reset();
+    }
+
+    /** Android makes a stopped screen again from what it saved when it stopped, whatever was answered since. */
+    @Test public void anInviteAnsweredInTheBackgroundIsNotSentAgain() {
+        LinkGate.reset();
+        try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
+            Screen activity = controller.get();
+            ((TextView) activity.findViewById(R.id.hostTextView)).setText(INVITE);
+            activity.findViewById(R.id.addPcButton).performClick();
+            controller.saveInstanceState(new android.os.Bundle());
+            AddComputerManually.KeptLink kept = new androidx.lifecycle.ViewModelProvider(activity)
+                    .get(AddComputerManually.KeptLink.class);
+            assertEquals(INVITE, ReflectionHelpers.getField(kept, "text"));
+            ReflectionHelpers.callInstanceMethod(activity, "setSubmitting",
+                    ReflectionHelpers.ClassParameter.from(boolean.class, false));
+            assertNull(ReflectionHelpers.getField(kept, "text"));
+        }
+        LinkGate.reset();
+    }
+
     private static LinkedBlockingQueue<?> queue(Screen activity) {
         return ReflectionHelpers.getField(activity, "computersToAdd");
     }
