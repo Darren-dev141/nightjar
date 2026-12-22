@@ -304,6 +304,7 @@ impl<'a> App<'a> {
         let overlay_on = self.launcher.settings.overlay;
         let mut row_chosen: Option<&'static str> = None;
         let settings_asked = self.overlay.settings_asked;
+        let disconnect_quits = self.disconnect_quits();
         let audio_switches = self.overlay.host_audio.switches();
         let audio_problem = self.overlay.host_audio.problem();
         let mut audio_set: Option<(&'static str, bool)> = None;
@@ -589,7 +590,12 @@ impl<'a> App<'a> {
             },
             |ui| {
                 if page == MenuPage::Grid {
-                    leave = stream_menu::dock_footer(ui, &dock, Some(back_hint.as_str()));
+                    leave = stream_menu::dock_footer_with_policy(
+                        ui,
+                        &dock,
+                        Some(back_hint.as_str()),
+                        disconnect_quits,
+                    );
                 }
             },
         );

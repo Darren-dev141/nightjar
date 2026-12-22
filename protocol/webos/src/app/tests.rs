@@ -11,7 +11,7 @@ use crate::keyboard::Keyboard;
 use super::events::tv_decoder_behind_tick;
 use super::input::{StreamInputMode, apply_text_input, background_after};
 use super::render::{WaitSchedule, duration_to_wait_ms, should_draw_frame};
-use super::session::{server_command_payload, stream_controls_hint};
+use super::session::{leaving_quits, server_command_payload, stream_controls_hint};
 use super::{Event, LaunchSpec, host_record_from_entry};
 use crate::stream::LaunchIntent;
 
@@ -446,6 +446,26 @@ fn resume_goes_back_into_a_running_game_the_pc_does_not_list() {
         assert!(app_to_launch(&host, 42, false).is_none());
         assert!(app_to_launch(&host, 7, true).is_none());
     }
+}
+
+#[test]
+fn leaving_quits_only_the_game_whose_page_says_so() {
+    let mut record = nightjar_desktop_config::config::HostRecord::default();
+    record.set_quit_on_leave("game-uuid", 42, true);
+    let stream = |app, join_running| LaunchSpec {
+        host: 1,
+        app,
+        intent: LaunchIntent {
+            join_running,
+            ..Default::default()
+        },
+    };
+    assert!(leaving_quits(&record, "game-uuid", stream(42, false)));
+    assert!(!leaving_quits(&record, "other-uuid", stream(7, false)));
+    // Another device plays the same game: it is not this TV's to close.
+    assert!(!leaving_quits(&record, "game-uuid", stream(42, true)));
+    record.set_quit_on_leave("game-uuid", 42, false);
+    assert!(!leaving_quits(&record, "game-uuid", stream(42, false)));
 }
 
 #[test]

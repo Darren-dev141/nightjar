@@ -422,7 +422,7 @@ impl<'a> App<'a> {
     fn pad_action(&mut self, action: Option<PadAction>) {
         match action {
             Some(PadAction::Menu) => self.open_menu(),
-            Some(PadAction::Quit) => self.end_stream(false, None),
+            Some(PadAction::Quit) => self.disconnect(),
             Some(PadAction::Mouse(on)) => {
                 let text = self.pads.mouse_toast(on);
                 self.toast(text);

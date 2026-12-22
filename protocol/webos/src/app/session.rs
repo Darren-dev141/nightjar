@@ -188,6 +188,22 @@ impl<'a> App<'a> {
         self.dirty = true;
     }
 
+    /// Whether leaving this stream also quits its game, as Quit game when I leave on its page says.
+    pub(super) fn disconnect_quits(&self) -> bool {
+        let (Some(running), Some(spec)) = (&self.running, self.running_launch) else {
+            return false;
+        };
+        self.model
+            .get(spec.host)
+            .is_some_and(|host| leaving_quits(&host.record, &running.app_uuid, spec))
+    }
+
+    /// The player leaves the stream, from the Control Center or with the quit combo.
+    pub(super) fn disconnect(&mut self) {
+        let quit = self.disconnect_quits();
+        self.end_stream(quit, None);
+    }
+
     pub(super) fn menu_back(&mut self) {
         if self.overlay.page == MenuPage::Grid {
             self.close_menu();
@@ -354,7 +370,7 @@ impl<'a> App<'a> {
                 self.overlay.page = MenuPage::Commands;
                 self.overlay.focus_first = true;
             }
-            Chosen::Tile("disconnect") => self.end_stream(false, None),
+            Chosen::Tile("disconnect") => self.disconnect(),
             Chosen::Tile("picture") => {
                 self.toast("Picture: the TV’s settings key opens its picture settings.".to_owned())
             }
@@ -386,7 +402,7 @@ impl<'a> App<'a> {
     pub(super) fn menu_leave(&mut self, leave: Leave) {
         match leave {
             Leave::Close => self.close_menu(),
-            Leave::Disconnect => self.end_stream(false, None),
+            Leave::Disconnect => self.disconnect(),
             Leave::Exit(exit) => {
                 self.overlay.page = MenuPage::Confirm(exit);
                 self.overlay.focus_first = true;
@@ -528,6 +544,22 @@ impl<'a> App<'a> {
             Err(e) => format!("Could not send the command: {e}"),
         });
     }
+}
+
+/// Leaving quits the game when its page says so, except beside another device's stream: that
+/// device still plays it.
+pub(super) fn leaving_quits(
+    record: &nightjar_desktop_config::config::HostRecord,
+    app_uuid: &str,
+    spec: LaunchSpec,
+) -> bool {
+    !spec.intent.join_running
+        && nightjar_policy::launch::quits_on_leave(
+            record.quits_on_leave(app_uuid, spec.app),
+            nightjar_policy::launch::Role::Stream,
+            true,
+            false,
+        )
 }
 
 /// Onboarding toast text when a stream starts, naming the real Control Center chord
