@@ -1,5 +1,5 @@
 /**
- * Obsidian Ruby 8-sector radial quick wheel overlay rendered over the stream when holding Start.
+ * 8-sector radial quick wheel overlay rendered over the stream when holding Start.
  *
  * <p>Inspired by Moonlight V+'s Start-hold wheel overlay (qiin2333/moonlight-vplus, GPL-3.0).
  */
@@ -27,7 +27,7 @@ import com.limelight.binding.input.StartRadialWheelState;
 import java.util.Locale;
 
 /**
- * Draws the 8-sector radial quick wheel, active Rubylight Ruby sector highlight, center cancel hub,
+ * Draws the 8-sector radial quick wheel, the pointed-at sector, center cancel hub,
  * and 2-second cancelable disconnect confirmation countdown ring.
  */
 public final class RadialQuickWheelView extends View {
@@ -39,6 +39,8 @@ public final class RadialQuickWheelView extends View {
 
     private static final float SWEEP_DEG = 360f / StartRadialWheelState.SECTOR_COUNT;
     private static final float GAP_DEG = 2.6f;
+    /** What cannot be done now stands back this far. */
+    private static final float DISABLED = 0.45f;
 
     private final Paint scrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint sectorFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -164,30 +166,29 @@ public final class RadialQuickWheelView extends View {
             hubTitlePaint.setColor(Color.WHITE);
             hubSubPaint.setColor(Color.WHITE);
         } else {
-            int moon = ContextCompat.getColor(ctx, R.color.nj_color_moon);
+            int ink = ContextCompat.getColor(ctx, R.color.nj_surface_control_center_label);
             int moonInk = ContextCompat.getColor(ctx, R.color.nj_color_moon_ink);
-            scrimPaint.setColor(0x7A090B10);
-            sectorFillPaint.setColor(0xDE161922);
-            sectorDisabledFillPaint.setColor(0x9911131A);
-            sectorSelectedFillPaint.setColor((moon & 0x00FFFFFF) | 0xEB000000);
-            sectorDangerSelectedFillPaint.setColor(0xEBB51936);
-            sectorStrokePaint.setColor(0x7043495E);
-            sectorStrokePaint.setStrokeWidth(Math.max(1f, 1.25f * density));
+            scrimPaint.setColor(ContextCompat.getColor(ctx, R.color.nj_surface_control_center_scrim));
+            sectorFillPaint.setColor(ContextCompat.getColor(ctx, R.color.nj_surface_control_center_fill));
+            sectorDisabledFillPaint.setColor(ContextCompat.getColor(ctx, R.color.nj_surface_control_center_rail_fill));
+            sectorSelectedFillPaint.setColor(ContextCompat.getColor(ctx, R.color.nj_color_moon));
+            sectorDangerSelectedFillPaint.setColor(ContextCompat.getColor(ctx, R.color.nj_color_danger_fill));
+            sectorStrokePaint.setColor(ContextCompat.getColor(ctx, R.color.nj_surface_control_center_rim_top));
+            sectorStrokePaint.setStrokeWidth(Math.max(1f, density));
             sectorAccentArcPaint.setColor(moonInk);
             sectorAccentArcPaint.setStrokeWidth(Math.max(2f, 3f * density));
-            hubFillPaint.setColor(0xEE101219);
-            hubStrokePaint.setColor(0x99F5F7FA);
-            hubStrokePaint.setStrokeWidth(Math.max(1.5f, 1.8f * density));
-            countdownTrackPaint.setColor(0x44FF7596);
+            hubFillPaint.setColor(ContextCompat.getColor(ctx, R.color.nj_surface_control_center_fill));
+            hubStrokePaint.setStrokeWidth(Math.max(1.5f, 2f * density));
+            countdownTrackPaint.setColor(ContextCompat.getColor(ctx, R.color.nj_surface_control_center_card_fill));
             countdownTrackPaint.setStrokeWidth(Math.max(3f, 4.5f * density));
-            countdownArcPaint.setColor(0xFFFF4F73);
+            countdownArcPaint.setColor(moonInk);
             countdownArcPaint.setStrokeWidth(Math.max(3f, 4.5f * density));
-            labelPaint.setColor(0xFFDDE2F0);
-            disabledLabelPaint.setColor(0x7ADDE2F0);
-            selectedLabelPaint.setColor(Color.WHITE);
-            dangerSelectedLabelPaint.setColor(Color.WHITE);
-            hubTitlePaint.setColor(Color.WHITE);
-            hubSubPaint.setColor(0xFFFF9FB6);
+            labelPaint.setColor(ink);
+            disabledLabelPaint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(ink, Math.round(255 * DISABLED)));
+            selectedLabelPaint.setColor(ContextCompat.getColor(ctx, R.color.nj_color_on_moon));
+            dangerSelectedLabelPaint.setColor(ContextCompat.getColor(ctx, R.color.nj_color_on_danger_fill));
+            hubTitlePaint.setColor(ink);
+            hubSubPaint.setColor(ContextCompat.getColor(ctx, R.color.nj_surface_control_center_label_secondary));
         }
     }
 
@@ -384,7 +385,8 @@ public final class RadialQuickWheelView extends View {
                     centerX, centerY + hubSubPaint.getTextSize() * 0.95f, hubTextMaxWidth, 2, hubSubPaint, 8.5f * density);
         } else {
             if (!highContrast) {
-                hubStrokePaint.setColor(selectedSector == StartRadialWheelState.SECTOR_NONE ? 0xCCFF7596 : 0x66F5F7FA);
+                hubStrokePaint.setColor(ContextCompat.getColor(getContext(), selectedSector == StartRadialWheelState.SECTOR_NONE
+                        ? R.color.nj_color_moon_ink : R.color.nj_surface_control_center_card_fill));
             }
             canvas.drawCircle(centerX, centerY, hubRadius, hubStrokePaint);
             String title = selectedSector >= 0 && selectedSector < labels.length

@@ -81,6 +81,16 @@ public class OverlayFitTest {
         assertEquals(0, ((Spanned) OverlayFit.compact("a\n........\n▁▁")).getSpans(0, 13, OverlayFit.PacingGraph.class).length);
     }
 
+    @Test public void theTimelineIsBarsInTheLongLayoutToo() {
+        String text = lines(30);
+        CharSequence shown = OverlayFit.withGraph(text);
+        assertEquals("the same characters", text, shown.toString());
+        assertEquals(1, ((Spanned) shown).getSpans(0, shown.length(), OverlayFit.PacingGraph.class).length);
+        CharSequence compact = OverlayFit.compact(shown);
+        assertEquals("compact keeps the one", 1, ((Spanned) compact).getSpans(0, compact.length(), OverlayFit.PacingGraph.class).length);
+        assertSame("without a timeline the text stays as it is", "Line", OverlayFit.withGraph("Line"));
+    }
+
     @Test public void tooLongForOneColumnGoesCompactBeforeItShrinks() {
         TextView view = view();
         String text = lines(40);
