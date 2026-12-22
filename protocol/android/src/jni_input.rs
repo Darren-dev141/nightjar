@@ -6,7 +6,7 @@ use jni::objects::{JByteArray, JClass, JFloatArray, JIntArray, JShortArray};
 use jni::sys::{JNI_FALSE, jboolean, jbyte, jfloat, jint, jshort};
 
 use nightjar_core::input::InputQueue;
-use nightjar_core::input::queue::InputError;
+use nightjar_core::input::queue::{InputError, InputKind};
 
 use crate::{engine, extras, touchpad};
 
@@ -552,6 +552,36 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_sendControlle
     percentage: jbyte,
 ) -> jint {
     input(|q| q.send_controller_battery(controller as u8, state as u8, percentage as u8))
+}
+
+/// The kinds of `InputArrival`.
+fn input_kind(kind: jbyte) -> Option<InputKind> {
+    Some(match kind {
+        0 => InputKind::Key,
+        1 => InputKind::MouseMove,
+        2 => InputKind::MouseButton,
+        3 => InputKind::Wheel,
+        4 => InputKind::Controller,
+        5 => InputKind::Touch,
+        6 => InputKind::Pen,
+        7 => InputKind::Touchpad,
+        _ => return None,
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_noteInputArrival(
+    _: JNIEnv,
+    _: JClass,
+    kind: jbyte,
+    age_ms: jint,
+) {
+    let (Some(kind), Ok(age)) = (input_kind(kind), u64::try_from(age_ms)) else {
+        return;
+    };
+    engine::with_input((), |q| {
+        q.note_arrival(kind, std::time::Duration::from_millis(age));
+    });
 }
 
 /// `KEY_ACTION_DOWN` (0x03) or `KEY_ACTION_UP` (0x04).

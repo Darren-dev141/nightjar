@@ -211,6 +211,22 @@ impl HostMenuPage {
     }
 }
 
+impl Launcher {
+    /// Files can be picked and saved here: on an LG TV only webOS's own apps do that.
+    pub(super) fn has_files(&self) -> bool {
+        crate::device::HAS_FILES && !self.tv
+    }
+
+    /// The options of `page`, without what a TV has no part for (files, a microphone).
+    pub(super) fn menu_options(&self, page: HostMenuPage, host: &Host) -> Vec<HostOption> {
+        let mut options = page.options(host);
+        if self.tv {
+            options.retain(|o| !matches!(o, HostOption::Files | HostOption::MicOnly));
+        }
+        options
+    }
+}
+
 /// A missing permission is explained once for Sleep/Hibernate and once for
 /// Restart/Shut down. A PC that offers none of these has no Power page.
 fn power_options(host: &Host) -> Vec<HostOption> {
@@ -393,7 +409,7 @@ pub(super) fn now_playing_title(device: &str) -> String {
 
 /// egui gives a modal's area the dialog role. Use its visible title as the accessible
 /// name, leaving the instructions and any pairing PIN as separate readable content.
-fn name_dialog(title: Response) -> Response {
+pub(super) fn name_dialog(title: Response) -> Response {
     title
         .ctx
         .accesskit_node_builder(title.layer_id.id, |dialog| {
@@ -529,8 +545,8 @@ impl Launcher {
         }
     }
 
-    /// Closes the dialog. Those opened from a PC's card give focus back to it, the rest to the
-    /// screen's first item.
+    /// Closes the dialog. Those opened from a PC's card or a page's row give focus back to it, the
+    /// rest to the screen's first item.
     pub(super) fn close_dialog(&mut self) {
         if matches!(self.dialog, Dialog::HostOptions { .. })
             && let Some(opener) = self.host_menu_page.opener()
@@ -539,14 +555,34 @@ impl Launcher {
             self.focus_dialog = true;
             return;
         }
-        if matches!(self.dialog, Dialog::ConfirmStreamReset) && self.screen == Screen::Settings {
+        let settings_row = match self.dialog {
+            Dialog::ConfirmStreamReset => Some(settings::STREAM_RESET_LINK),
+            Dialog::ConfirmPreset(preset) => Some(settings::preset_key(preset)),
+            Dialog::ColorLut => Some(settings::COLOR_LUT_LINK),
+            Dialog::NetworkTest { calibrate, .. } => Some(if calibrate {
+                settings::PACE_TEST_LINK
+            } else {
+                settings::CONNECTION_TEST_LINK
+            }),
+            Dialog::ConnectionTest { .. } => Some(settings::CONNECTION_TEST_LINK),
+            _ => None,
+        };
+        if let Some(key) = settings_row
+            && matches!(
+                self.screen,
+                Screen::Settings
+                    | Screen::HostSettings(_)
+                    | Screen::AppSettings(_)
+                    | Screen::ProfileSettings(_)
+            )
+        {
             // Treat returning from this prompt like a settings subpage. Initial screen focus
             // would clear the search, collapse previews and jump to the first row.
             self.dialog = Dialog::None;
-            self.restore_key = Some(settings::STREAM_RESET_LINK.to_owned());
+            self.restore_key = Some(key.to_owned());
             return;
         }
-        let from_card = matches!(
+        let from_item = matches!(
             self.dialog,
             Dialog::HostOptions { .. }
                 | Dialog::PcSheet { .. }
@@ -569,11 +605,18 @@ impl Launcher {
                 | Dialog::ConfirmExit
                 | Dialog::ConfirmPower(_)
                 | Dialog::HubConflict { .. }
+                | Dialog::WakeAddresses { .. }
+                | Dialog::Shortcut { .. }
+                | Dialog::DeleteShortcut { .. }
+                | Dialog::StreamHotkey { .. }
+                | Dialog::ProfileName { .. }
+                | Dialog::DeleteProfile { .. }
         );
         self.dialog = Dialog::None;
-        match self.focused_key.clone().filter(|_| from_card) {
-            Some(key) => self.restore_key = Some(key),
-            None => self.focus_screen = true,
+        // The first item takes the focus where the one it came from has gone (a deleted profile).
+        self.focus_screen = true;
+        if let Some(key) = self.focused_key.clone().filter(|_| from_item) {
+            self.restore_key = Some(key);
         }
     }
 
@@ -801,7 +844,8 @@ impl Launcher {
         };
         match result {
             Ok(()) => {
-                self.dialog = Dialog::None;
+                // Where the app stays on the page (a TV), the focus goes back to the PC.
+                self.close_dialog();
                 self.paired_notice = Some(host);
                 true
             }
@@ -922,7 +966,7 @@ impl Launcher {
         match result {
             Ok(()) if denied => {}
             Ok(()) => self.toast(trf("{} is paired", &[&name])),
-            Err(reason) => self.message(trf("{} wants to pair", &[&name]), reason),
+            Err(reason) => self.notify(trf("{} wants to pair", &[&name]), reason),
         }
     }
 

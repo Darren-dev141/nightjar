@@ -980,6 +980,10 @@ public class MoonBridge implements MoonBridgeConstants {
                 : LI_ERR_UNSUPPORTED;
     }
 
+    public static void noteInputArrival(byte kind, int ageMs) {
+        if (NightjarJni.isAvailable()) NightjarJni.noteInputArrival(kind, ageMs);
+    }
+
     public static void sendKeyboardInput(short keyMap, byte keyDirection, byte modifier, byte flags) {
         if (NightjarJni.isAvailable()) NightjarJni.sendKeyboardInput(keyMap, keyDirection, modifier, flags);
     }

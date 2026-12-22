@@ -865,9 +865,9 @@ impl App {
         }
         // Gameplay can consume focus changes without sending them to egui.
         // SAFETY: the launcher owns the same live SDL window on the main thread.
-        let flags = unsafe { SDL_GetWindowFlags(self.window) };
+        let (flags, has_keyboard) = unsafe { (SDL_GetWindowFlags(self.window), SDL_HasKeyboard()) };
         self.gui
-            .set_launcher_focus(launcher::window_input_focused(flags));
+            .set_launcher_focus(launcher::launcher_focus_after_stream(flags, has_keyboard));
         self.launcher.refocus();
     }
 
@@ -1177,6 +1177,12 @@ impl App {
             radial_enabled
                 || self.overlay.radial_wheel.phase() != nightjar_policy::radial_wheel::Phase::Idle,
         );
+        if pad_active {
+            // A controller that only holds a button or stick sends nothing, yet it is in use.
+            streaming
+                .direct_motion
+                .keep_pads_in_use(|| self.pads.held());
+        }
         let direct_pad_us = streaming.direct_motion.last_pad_activity_us();
         // The launch curtain's ring turns as the menu animates; PC keyboard, radial wheel, and MCP
         // agent banner also drive interactive local UI.
@@ -1353,6 +1359,7 @@ impl App {
                 }
             }
         }
+        let deck_motion_off = self.claim_deck_motion_notice();
         let Some((streaming, _)) = self.streaming.as_mut() else {
             return;
         };
@@ -1385,6 +1392,41 @@ impl App {
             self.overlay.overlay_revision = self.overlay.overlay_revision.wrapping_add(1);
             if streaming.overlay_visible {
                 streaming.note_overlay_updated();
+            }
+        }
+        if let Some(kbps) = streaming.take_start_bitrate() {
+            let network = self
+                .launcher
+                .network
+                .kind(&self.launcher.profiles.home_wifi);
+            let app = streaming.app();
+            let saved = match config::keep_start_bitrate(
+                kbps,
+                (&app.uuid, app.id),
+                self.hosts
+                    .get_mut(streaming.host_id)
+                    .map(|host| &mut host.record),
+                self.launcher.profiles.profile_mut(network),
+                &mut self.launcher.settings,
+            ) {
+                config::StartBitrateLayer::Game | config::StartBitrateLayer::Pc => {
+                    save_hosts(&self.store, &self.hosts)
+                }
+                config::StartBitrateLayer::Profile => {
+                    self.store.save_profiles(&self.launcher.profiles)
+                }
+                config::StartBitrateLayer::Main => {
+                    self.overlay
+                        .disk_io
+                        .schedule_settings(Instant::now(), true, false);
+                    Ok(())
+                }
+            };
+            if let Err(e) = saved {
+                eprintln!("nightjar: keeping the bitrate failed: {e}");
+                if first_save_failure(&mut self.save_failed_told) {
+                    streaming.show_toast(save_failed_text(self.store.dir()));
+                }
             }
         }
         save_stream_settings(
@@ -1422,7 +1464,10 @@ impl App {
         // present thread on the PNG compression.
         for result in sdl::take_screenshot_results() {
             match result {
-                Ok(path) => streaming.show_toast(trf("Saved to {}", &[&path.display()])),
+                Ok(path) => streaming.show_toast(trf(
+                    "Saved to {}",
+                    &[&nightjar_desktop_config::shown_path(&path)],
+                )),
                 Err(error) => {
                     eprintln!("nightjar: screenshot failed: {error}");
                     streaming.show_toast(trf("Screenshot failed: {}", &[&error]));
@@ -1440,6 +1485,11 @@ impl App {
             streaming.pause_deck_imu(&mut self.pads);
         } else {
             streaming.sync_deck_imu(window, &mut self.pads);
+        }
+        if deck_motion_off {
+            streaming.add_toast(tr(
+                "The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.",
+            ));
         }
         let gui = &mut self.gui;
         // The input filter sends controller input while the present waits (direct_motion.rs).
@@ -1500,6 +1550,7 @@ impl App {
             overlay.agent_banner_visible(),
         );
         let before_present = Instant::now();
+        streaming.capture_wanted = screenshot || agent_capture;
         streaming.present(renderer, |s, renderer| {
             // The overlay draws into a display plane's own renderer while the planes show the
             // stream (`kms_scanout`): the gui's textures move to the renderer it draws with.
@@ -1662,6 +1713,23 @@ impl App {
         if let Some(exit) = streaming.exit.take() {
             self.finish_stream_exit(exit);
         }
+    }
+
+    /// Whether to say now that Steam Input switched the Steam Deck's motion sensor off: once for
+    /// each PC, the first time a game there asks for motion and gets none (nightjar#351).
+    fn claim_deck_motion_notice(&mut self) -> bool {
+        let Some((streaming, _)) = self.streaming.as_ref() else {
+            return false;
+        };
+        let first = self.pads.take_deck_motion_off()
+            && self.hosts.get_mut(streaming.host_id).is_some_and(|host| {
+                host.record
+                    .claim_notice(nightjar_policy::hosts::NOTICE_DECK_MOTION_OFF)
+            });
+        if first {
+            self.save_hosts();
+        }
+        first
     }
 
     pub(crate) fn poll_mcp_bridge_idle(&mut self) {

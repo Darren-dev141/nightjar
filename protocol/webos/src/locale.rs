@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use nightjar_desktop_config::strings::{Lang, from_code};
+use nightjar_desktop_config::strings::{Lang, from_code, set};
 
 use crate::app::{Event, send_event};
 use crate::{gfx, logf};
@@ -27,18 +27,30 @@ pub fn ask(events: &Sender<Event>) {
     let _ = std::thread::Builder::new()
         .name("locale".into())
         .spawn(move || {
-            let found = from_file(Path::new(LOCALE_FILE))
-                .map(|language| (language, "its file"))
-                .or_else(|| from_service().map(|language| (language, "its settings service")));
-            match found {
-                Some((language, source)) => {
-                    logf!("the TV's language is {language}, from {source}");
-                    let language = readable(language, gfx::tv_can_draw);
-                    send_event(&events, Event::SystemLanguage(language));
-                }
-                None => logf!("the TV did not say its language"),
+            if let Some(language) = read() {
+                send_event(&events, Event::SystemLanguage(language));
             }
         });
+}
+
+/// Speaks the TV's language on the screen of a start that failed, which has no settings to say
+/// another one.
+pub fn speak() {
+    if let Some(lang) = read().as_deref().and_then(from_code) {
+        set(lang);
+    }
+}
+
+fn read() -> Option<String> {
+    let found = from_file(Path::new(LOCALE_FILE))
+        .map(|language| (language, "its file"))
+        .or_else(|| from_service().map(|language| (language, "its settings service")));
+    let Some((language, source)) = found else {
+        logf!("the TV did not say its language");
+        return None;
+    };
+    logf!("the TV's language is {language}, from {source}");
+    Some(readable(language, gfx::tv_can_draw))
 }
 
 /// The TV's `language`, or English when no font here has its letters: every word would be boxes,

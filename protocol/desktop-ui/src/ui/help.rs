@@ -24,11 +24,13 @@ const SECTIONS: [(&str, &str); 6] = [
 
 /// Whether this device has the section titled `section`: keyboard shortcuts where a keyboard is
 /// what `source` says is in hand (`InputSource::names_keys`), no sharing without files or a
-/// pasteboard (`crate::device`).
-fn shown(section: &str, source: crate::input_source::InputSource) -> bool {
+/// pasteboard (`crate::device`, and an LG TV is a `tv` with neither).
+fn shown(section: &str, source: crate::input_source::InputSource, tv: bool) -> bool {
     match section {
         s if s == SECTIONS[1].1 => source.names_keys(),
-        s if s == SECTIONS[3].1 => crate::device::HAS_FILES || crate::device::HAS_CLIPBOARD,
+        s if s == SECTIONS[3].1 => {
+            !tv && (crate::device::HAS_FILES || crate::device::HAS_CLIPBOARD)
+        }
         _ => true,
     }
 }
@@ -40,7 +42,7 @@ pub(super) const LOCAL_NETWORK_IOS: &str = en(
 
 /// The common problems on Windows and Linux and their one-line fixes (`docs/TROUBLESHOOTING.md`).
 /// Only Windows asks about private networks.
-const PROBLEMS: [(&str, &str); 5] = [
+const PROBLEMS: [(&str, &str); 8] = [
     (
         en("PCs are not found"),
         if cfg!(windows) {
@@ -72,8 +74,26 @@ const PROBLEMS: [(&str, &str); 5] = [
         ),
     ),
     (
+        en("Blurry picture"),
+        en(
+            "Raise the bitrate. If that makes the stream stutter, the network can’t carry more: connect the PC by cable, or use 5 or 6 GHz Wi-Fi.",
+        ),
+    ),
+    (
+        en("Slow controls on a TV"),
+        en("Turn on the TV’s game mode. Without it, the TV shows every picture later."),
+    ),
+    (
         en("No sound"),
-        en("Choose Stereo, check the PC’s audio output, then reconnect."),
+        en(
+            "During the stream, open the Control Center: its first page says what is wrong if the PC or this device knows. If it says nothing, choose Stereo, check the PC’s audio output, then reconnect.",
+        ),
+    ),
+    (
+        en("Controller, keyboard or mouse does nothing"),
+        en(
+            "During the stream, open the Control Center: its first page says if the PC ignores this device or has no working controller driver. Also check that Controllers isn’t Off in Settings.",
+        ),
     ),
 ];
 
@@ -144,7 +164,7 @@ impl Launcher {
         head(ui, en("Getting started"), &mut jump);
         self.help_start(ui, width, view, commands);
 
-        if shown(en("Keyboard shortcuts"), self.input_source) {
+        if shown(en("Keyboard shortcuts"), self.input_source, self.tv) {
             head(ui, en("Keyboard shortcuts"), &mut jump);
             self.help_keyboard(ui, width);
         }
@@ -152,7 +172,7 @@ impl Launcher {
         head(ui, en("Controllers"), &mut jump);
         self.help_controller(ui, width, view);
 
-        if shown(en("Sharing"), self.input_source) {
+        if shown(en("Sharing"), self.input_source, self.tv) {
             head(ui, en("Sharing"), &mut jump);
             self.help_sharing(ui, width);
         }
@@ -195,9 +215,10 @@ impl Launcher {
                 .layout(Layout::left_to_right(across).with_main_wrap(true)),
         );
         chips.spacing_mut().item_spacing = vec2(space::S, space::S);
+        let tv = self.tv;
         for (n, (name, section)) in SECTIONS
             .iter()
-            .filter(|(_, section)| shown(section, source))
+            .filter(|(_, section)| shown(section, source, tv))
             .enumerate()
         {
             let tone = if *section == current {
@@ -301,6 +322,15 @@ impl Launcher {
                         .filter(|_| source.names_keys())
                         .map(|c| glyphs::chord(c, false))
                         .unwrap_or_default();
+                    // An LG TV's remote: a held Back, or a short one while Back stays off the PC.
+                    if source == crate::input_source::InputSource::Remote
+                        && !cfg!(target_os = "tvos")
+                    {
+                        if self.settings.capture_system_keys {
+                            pieces.push(Piece::Word(tr("Hold").to_owned()));
+                        }
+                        pieces.extend(source.back(false));
+                    }
                     if let Some(pad) = shortcuts::pad_in(Scope::Stream)
                         .find(|b| b.action == Action::StreamControls)
                     {
@@ -314,7 +344,9 @@ impl Launcher {
                         let off =
                             matches!(press.as_slice(), [Piece::Word(word)] if word == tr("Off"));
                         if !(off && !pieces.is_empty()) {
-                            pieces.push(Piece::Or);
+                            if !pieces.is_empty() {
+                                pieces.push(Piece::Or);
+                            }
                             pieces.extend(press);
                         }
                     }
@@ -671,7 +703,7 @@ impl Launcher {
                 separator(ui);
                 ui.add_space(space::S);
             }
-            if crate::device::HAS_FILES {
+            if self.has_files() {
                 let words = |ui: &mut Ui| {
                     ui.label(
                         RichText::new(tr("Anything else"))

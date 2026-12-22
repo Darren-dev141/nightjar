@@ -3,14 +3,13 @@
 
 use super::host_details_limiter::value_row;
 use super::*;
+use nightjar_policy::{away::Advice, internet_path::InternetPath};
 
 impl Launcher {
     pub(super) fn shortcuts_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
         button_line(ui, |ui| {
             let button = primary_button(ui, "New shortcut");
-            if std::mem::take(&mut self.focus_screen) {
-                button.request_focus();
-            }
+            self.focus_item(&button, "new-shortcut", true);
             if button.clicked() {
                 self.dialog = Dialog::Shortcut {
                     id: None,
@@ -20,7 +19,7 @@ impl Launcher {
                 };
                 self.focus_dialog = true;
             }
-            if crate::device::HAS_FILES {
+            if self.has_files() {
                 if quiet_button(ui, "Import…").clicked() {
                     commands.push(Command::ImportShortcuts);
                 }
@@ -32,25 +31,30 @@ impl Launcher {
         ui.add_space(16.0);
         column(ui, SETTINGS_W, |ui| {
             let mut moved = None;
+            // What opens a dialog, for the focus to come back to.
+            let mut openers: Vec<(String, Response)> = Vec::new();
             let last = self.shortcuts.data.len().saturating_sub(1);
             for (index, shortcut) in self.shortcuts.data.iter().enumerate() {
                 row(ui, &shortcut.name, &shortcut.keys.join(" + "), |ui| {
                     button_line(ui, |ui| {
-                        if ui
+                        let up = ui
                             .add_enabled_ui(index > 0, |ui| quiet_button(ui, "Move up"))
-                            .inner
-                            .clicked()
-                        {
+                            .inner;
+                        name_for_item(ui, &up, &shortcut.name);
+                        if up.clicked() {
                             moved = Some((shortcut.id.clone(), index - 1));
                         }
-                        if ui
+                        let down = ui
                             .add_enabled_ui(index < last, |ui| quiet_button(ui, "Move down"))
-                            .inner
-                            .clicked()
-                        {
+                            .inner;
+                        name_for_item(ui, &down, &shortcut.name);
+                        if down.clicked() {
                             moved = Some((shortcut.id.clone(), index + 1));
                         }
-                        if quiet_button(ui, "Edit").clicked() {
+                        let edit = quiet_button(ui, "Edit");
+                        name_for_item(ui, &edit, &shortcut.name);
+                        openers.push((format!("shortcut-edit:{}", shortcut.id), edit.clone()));
+                        if edit.clicked() {
                             self.dialog = Dialog::Shortcut {
                                 id: Some(shortcut.id.clone()),
                                 name: shortcut.name.clone(),
@@ -60,6 +64,8 @@ impl Launcher {
                             self.focus_dialog = true;
                         }
                         let button = quiet_button(ui, "Delete");
+                        name_for_item(ui, &button, &shortcut.name);
+                        openers.push((format!("shortcut-delete:{}", shortcut.id), button.clone()));
                         if button.clicked() {
                             self.dialog = Dialog::DeleteShortcut {
                                 id: shortcut.id.clone(),
@@ -71,6 +77,9 @@ impl Launcher {
                     })
                     .inner
                 });
+            }
+            for (key, response) in openers {
+                self.focus_item(&response, &key, false);
             }
             if let Some((id, to)) = moved {
                 match self.shortcuts.move_to(&id, to) {
@@ -85,9 +94,8 @@ impl Launcher {
     /// changed, turned off or reset here. A change applies at once, in a running stream too.
     pub(super) fn stream_hotkeys_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
         use crate::shortcuts::{self, Action, Chord};
-        let mut focus = std::mem::take(&mut self.focus_screen);
         column(ui, SETTINGS_W, |ui| {
-            for bound in shortcuts::hotkeys() {
+            for (n, bound) in shortcuts::hotkeys().into_iter().enumerate() {
                 let Some(action) = Action::from_hotkey(bound.id) else {
                     continue;
                 };
@@ -103,9 +111,9 @@ impl Launcher {
                 row(ui, action.label(), &keys, |ui| {
                     button_line(ui, |ui| {
                         let change = quiet_button(ui, "Change");
-                        if std::mem::take(&mut focus) {
-                            change.request_focus();
-                        }
+                        self.focus_item(&change, &format!("hotkey:{}", bound.id), n == 0);
+                        let name = tr(action.label());
+                        name_for_item(ui, &change, &format!("{name}, {keys}"));
                         if change.clicked() {
                             self.dialog = Dialog::StreamHotkey {
                                 id: bound.id,
@@ -115,21 +123,21 @@ impl Launcher {
                         }
                         // A refusal (the last way out, a default another action has now) is said in
                         // a toast; nothing changes.
-                        if ui
+                        let off = ui
                             .add_enabled_ui(bound.keys.is_some(), |ui| quiet_button(ui, "Off"))
-                            .inner
-                            .clicked()
-                        {
+                            .inner;
+                        name_for_item(ui, &off, name);
+                        if off.clicked() {
                             match shortcuts::turn_off_hotkey(bound.id) {
                                 Ok(()) => commands.push(Command::SaveHotkeys),
                                 Err(message) => self.toast(message),
                             }
                         }
-                        if ui
+                        let reset = ui
                             .add_enabled_ui(bound.changed, |ui| quiet_button(ui, "Reset"))
-                            .inner
-                            .clicked()
-                        {
+                            .inner;
+                        name_for_item(ui, &reset, name);
+                        if reset.clicked() {
                             match shortcuts::reset_hotkey(bound.id) {
                                 Ok(()) => commands.push(Command::SaveHotkeys),
                                 Err(message) => self.toast(message),
@@ -569,6 +577,17 @@ impl Launcher {
                 self.frame_limiter_status(ui, info, caps);
             }
             section(ui, "Play away from home");
+            // From another network what to do now, else whether the PC is ready for one.
+            let away = host
+                .away_advice
+                // This one leads to this page, which says more.
+                .filter(|advice| *advice != Advice::SetUpAtHome || host.away_readiness.is_none())
+                .and_then(|_| super::pcs::offline_guidance(host))
+                .or(host.away_readiness.map(super::pcs::away_readiness_words));
+            if let Some(words) = away {
+                ui.label(RichText::new(words).color(ON_SURFACE));
+                ui.add_space(space::S);
+            }
             // A quiet button: the web UI's above is the page's other action, and neither is the main one.
             let button = row(
                 ui,
@@ -612,15 +631,17 @@ impl Launcher {
                         .color(ON_SURFACE_VARIANT),
                     );
                 }
-                Some(CheckState::Done(report)) => remote_report(ui, report),
+                Some(CheckState::Done(report)) => {
+                    remote_report(ui, report, host.path().filter(|p| *p != InternetPath::Lan))
+                }
             }
             self.connection_address(ui, host, commands);
-            if caps.has(nightjar_policy::http::Feature::SharedFolders) && crate::device::HAS_FILES {
+            if caps.has(nightjar_policy::http::Feature::SharedFolders) && self.has_files() {
                 self.shared_folders(ui, id, commands);
             }
             if caps.has(nightjar_policy::http::Feature::StreamDvr)
                 && caps.has(nightjar_policy::http::Feature::DvrDownload)
-                && crate::device::HAS_FILES
+                && self.has_files()
             {
                 self.dvr_clips_section(ui, host, id, commands);
             }
@@ -715,7 +736,7 @@ impl Launcher {
                 "Play a game together with other devices, each in its own copy of the game on this PC. Join a running session here, or start one with “<game> (Co-op)” in the library.",
                 |ui| quiet_button(ui, "Show sessions"),
             );
-            self.focus_item(&button, "coop", false);
+            self.focus_instead(&button, "coop", &["coop-refresh", "coop-close"]);
             if button.clicked() {
                 commands.push(Command::Coop(id));
             }
@@ -724,14 +745,16 @@ impl Launcher {
             }
             return;
         };
-        let (mut refresh, mut close, mut join) = (false, false, None);
-        ui.horizontal_wrapped(|ui| {
-            refresh = ui
-                .add_enabled_ui(!open.loading, |ui| quiet_button(ui, "Refresh"))
-                .inner
-                .clicked();
-            close = text_button(ui, "Close").clicked();
-        });
+        let mut join = None;
+        let (refresh_button, close_button) = ui
+            .horizontal_wrapped(|ui| {
+                let refresh = ui
+                    .add_enabled_ui(!open.loading, |ui| quiet_button(ui, "Refresh"))
+                    .inner;
+                (refresh, text_button(ui, "Close"))
+            })
+            .inner;
+        let (refresh, close) = (refresh_button.clicked(), close_button.clicked());
         if open.loading || open.joining.is_some() {
             ui.horizontal(|ui| {
                 spinner(ui, 10.0);
@@ -824,6 +847,12 @@ impl Launcher {
                 .color(OUTLINE),
             );
         }
+        self.focus_instead(
+            &refresh_button,
+            "coop-refresh",
+            &["coop", "coop-refresh", "coop-close"],
+        );
+        self.focus_item(&close_button, "coop-close", false);
         if refresh {
             self.coop.refresh();
         } else if close {
@@ -845,7 +874,11 @@ impl Launcher {
                 "Browse the folders this PC shares with this device, download files from them and, with a write grant, upload to them. The PC opens them as the user signed in on it.",
                 |ui| quiet_button(ui, "Browse"),
             );
-            self.focus_item(&button, "shared-folders", false);
+            self.focus_instead(
+                &button,
+                "shared-folders",
+                &["folders-refresh", "folders-close"],
+            );
             if button.clicked() {
                 commands.push(Command::SharedFolders(id));
             }
@@ -865,7 +898,7 @@ impl Launcher {
                 folder.writable(),
             ),
         };
-        let (mut up, mut refresh, mut close, mut cancel) = (false, false, false, false);
+        let (mut up, mut cancel) = (false, false);
         let mut enter_folder = None;
         let mut enter_dir = None;
         ui.label(
@@ -873,21 +906,24 @@ impl Launcher {
                 .font(semibold(text::BODY))
                 .color(ON_SURFACE),
         );
-        ui.horizontal_wrapped(|ui| {
-            if open.place != Place::Folders {
-                up = quiet_button(ui, "Up").clicked();
-            }
-            refresh = quiet_button(ui, "Refresh").clicked();
-            if writable
-                && ui
-                    .add_enabled_ui(!busy, |ui| quiet_button(ui, "Upload a file"))
-                    .inner
-                    .clicked()
-            {
-                commands.push(Command::FolderUpload(id));
-            }
-            close = text_button(ui, "Close").clicked();
-        });
+        let (refresh_button, close_button) = ui
+            .horizontal_wrapped(|ui| {
+                if open.place != Place::Folders {
+                    up = quiet_button(ui, "Up").clicked();
+                }
+                let refresh = quiet_button(ui, "Refresh");
+                if writable
+                    && ui
+                        .add_enabled_ui(!busy, |ui| quiet_button(ui, "Upload a file"))
+                        .inner
+                        .clicked()
+                {
+                    commands.push(Command::FolderUpload(id));
+                }
+                (refresh, text_button(ui, "Close"))
+            })
+            .inner;
+        let (refresh, close) = (refresh_button.clicked(), close_button.clicked());
         if open.loading {
             ui.horizontal(|ui| {
                 spinner(ui, 10.0);
@@ -1002,6 +1038,12 @@ impl Launcher {
                 }
             }
         }
+        self.focus_instead(
+            &refresh_button,
+            "folders-refresh",
+            &["shared-folders", "folders-refresh", "folders-close"],
+        );
+        self.focus_item(&close_button, "folders-close", false);
         if up {
             self.folders.up(id);
         } else if refresh {
@@ -1040,7 +1082,7 @@ impl Launcher {
                 ),
                 |ui| quiet_button(ui, "Browse"),
             );
-            self.focus_item(&button, "dvr-clips", false);
+            self.focus_instead(&button, "dvr-clips", &["clips-refresh", "clips-close"]);
             if button.clicked() {
                 commands.push(Command::DvrClips(id));
             }
@@ -1053,31 +1095,34 @@ impl Launcher {
         let can_delete = host.native.host_control();
         let busy_download = open.downloading.is_some();
         let busy_delete = open.deleting_id.is_some();
-        let (mut refresh, mut load_more, mut close) = (false, false, false);
+        let mut load_more = false;
         let mut save_target = None;
         let mut ask_delete = None;
         let mut cancel_delete = false;
         let mut confirm_delete = None;
 
-        ui.horizontal_wrapped(|ui| {
-            refresh = ui
-                .add_enabled_ui(!open.loading, |ui| quiet_button(ui, "Refresh"))
-                .inner
-                .clicked();
-            close = text_button(ui, "Close").clicked();
-            if open.quota_limit_bytes > 0 {
-                ui.add_space(space::S);
-                ui.label(
-                    RichText::new(format!(
-                        "{} / {}",
-                        size_text(open.quota_used_bytes),
-                        size_text(open.quota_limit_bytes)
-                    ))
-                    .font(regular(text::CAPTION))
-                    .color(ON_SURFACE_VARIANT),
-                );
-            }
-        });
+        let (refresh_button, close_button) = ui
+            .horizontal_wrapped(|ui| {
+                let refresh = ui
+                    .add_enabled_ui(!open.loading, |ui| quiet_button(ui, "Refresh"))
+                    .inner;
+                let close = text_button(ui, "Close");
+                if open.quota_limit_bytes > 0 {
+                    ui.add_space(space::S);
+                    ui.label(
+                        RichText::new(format!(
+                            "{} / {}",
+                            size_text(open.quota_used_bytes),
+                            size_text(open.quota_limit_bytes)
+                        ))
+                        .font(regular(text::CAPTION))
+                        .color(ON_SURFACE_VARIANT),
+                    );
+                }
+                (refresh, close)
+            })
+            .inner;
+        let (refresh, close) = (refresh_button.clicked(), close_button.clicked());
         if open.loading {
             ui.horizontal(|ui| {
                 spinner(ui, 10.0);
@@ -1113,6 +1158,19 @@ impl Launcher {
         }
         if let Some(done) = &open.done {
             ui.label(RichText::new(done).color(ON_SURFACE));
+            // Neither a TV nor an iPhone has a file manager to show it in.
+            let folder = open.saved.as_deref().and_then(std::path::Path::parent);
+            if let Some(dir) = folder.filter(|_| !self.tv && !self.ios)
+                && text_button(ui, "Open folder").clicked()
+            {
+                commands.push(Command::ShowFolder(dir.to_path_buf()));
+            }
+        }
+        // iPhone and iPad: on to Photos, a message or another app.
+        if let Some(saved) = open.saved.as_ref().filter(|_| self.ios)
+            && quiet_button(ui, "Share").clicked()
+        {
+            commands.push(Command::ShareFile(saved.clone()));
         }
         ui.add_space(6.0);
         if !open.loading && open.error.is_none() && open.clips.is_empty() {
@@ -1144,23 +1202,40 @@ impl Launcher {
                         save_target = Some(clip.clone());
                     }
                     if can_delete {
+                        // The question's first frame: its button stands where Delete was and has
+                        // Delete's focus, so Cancel takes it. A second press must not lose the clip.
+                        let asked = Id::unique("clip-delete-asked");
                         if confirming {
+                            let fresh =
+                                ui.data(|d| d.get_temp::<String>(asked)).as_ref() != Some(&clip.id);
                             let yes = ui
                                 .add_enabled_ui(!busy_delete, |ui| {
                                     quiet_button(ui, en("Confirm delete"))
                                 })
                                 .inner;
                             let no = text_button(ui, "Cancel");
-                            if yes.clicked() {
+                            name_for_item(ui, &yes, title);
+                            if fresh {
+                                ui.data_mut(|d| d.insert_temp(asked, clip.id.clone()));
+                                if yes.has_focus() {
+                                    no.request_focus();
+                                }
+                            } else if yes.clicked() {
                                 confirm_delete = Some(clip.id.clone());
                             } else if no.clicked() {
+                                if no.has_focus() {
+                                    // Delete comes back in its place.
+                                    yes.request_focus();
+                                }
                                 cancel_delete = true;
                             }
                         } else {
                             let del = ui
                                 .add_enabled_ui(!busy_delete, |ui| text_button(ui, "Delete"))
                                 .inner;
+                            name_for_item(ui, &del, title);
                             if del.clicked() {
+                                ui.data_mut(|d| d.remove::<String>(asked));
                                 ask_delete = Some(clip.id.clone());
                             }
                         }
@@ -1178,6 +1253,12 @@ impl Launcher {
         {
             load_more = true;
         }
+        self.focus_instead(
+            &refresh_button,
+            "clips-refresh",
+            &["dvr-clips", "clips-refresh", "clips-close"],
+        );
+        self.focus_item(&close_button, "clips-close", false);
         if refresh {
             self.dvr_clips.list(false);
         } else if load_more {
@@ -1216,28 +1297,47 @@ pub(super) fn folder_line(
                 .color(ON_SURFACE_VARIANT),
         );
         let response = control(ui);
+        name_for_item(ui, &response, name);
         ui.add_space(space::S);
         return response;
     }
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(name)
-                .font(semibold(text::BODY))
-                .color(ON_SURFACE),
-        );
-        ui.label(
-            RichText::new(info)
-                .font(regular(text::CAPTION))
-                .color(ON_SURFACE_VARIANT),
-        );
-        ui.with_layout(Layout::right_to_left(Align::Center), control)
-            .inner
-    })
-    .inner
+    let response = ui
+        .horizontal(|ui| {
+            ui.label(
+                RichText::new(name)
+                    .font(semibold(text::BODY))
+                    .color(ON_SURFACE),
+            );
+            ui.label(
+                RichText::new(info)
+                    .font(regular(text::CAPTION))
+                    .color(ON_SURFACE_VARIANT),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), control)
+                .inner
+        })
+        .inner;
+    name_for_item(ui, &response, name);
+    response
+}
+
+/// Tells a screen reader which row a button is for, where every row has the same ones. `name` is as
+/// the PC or the player wrote it, never translated.
+fn name_for_item(ui: &Ui, button: &Response, name: &str) {
+    if button.sense.senses_click() {
+        ui.ctx()
+            .accesskit_node_builder(button.id, |node| node.set_description(name));
+    }
 }
 
 /// What the remote access check found; an error as it came.
-pub(super) fn remote_report(ui: &mut Ui, report: &crate::host_page::Report) {
+/// `internet` is the path to a PC reached over the internet without a VPN: the route the PC
+/// reports is Tailscale's and says nothing of it.
+pub(super) fn remote_report(
+    ui: &mut Ui,
+    report: &crate::host_page::Report,
+    internet: Option<InternetPath>,
+) {
     ui.label(RichText::new(tr(report.summary)).color(ON_SURFACE));
     if let Some(error) = &report.error {
         ui.label(RichText::new(error).color(ERROR));
@@ -1245,7 +1345,7 @@ pub(super) fn remote_report(ui: &mut Ui, report: &crate::host_page::Report) {
     if !report.verified {
         return;
     }
-    if let Some(route) = report.route {
+    if let Some(route) = report.route.filter(|_| internet.is_none()) {
         ui.add_space(6.0);
         ui.label(RichText::new(tr(route)).color(ON_SURFACE_VARIANT));
     }
@@ -1256,7 +1356,10 @@ pub(super) fn remote_report(ui: &mut Ui, report: &crate::host_page::Report) {
     value_row(
         ui,
         tr("Network path"),
-        tr(report.path.unwrap_or(en("Unavailable"))),
+        tr(internet.map_or(
+            report.path.unwrap_or(en("Unavailable")),
+            super::pcs::path_words,
+        )),
     );
     value_row(ui, tr("HTTPS request average"), &ms(report.latency_ms));
     value_row(ui, tr("Jitter"), &ms(report.jitter_ms));

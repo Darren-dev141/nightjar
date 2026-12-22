@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">Android ARR: auf dieser Android-Version oder diesem Display nicht verfügbar. Die höchste Bildwiederholrate wird angefordert; Bilder warten weiter auf die nächste Bildwiederholung.</string>
     <string name="stream_host_action_failed">PC-Aktion fehlgeschlagen: %1$s</string>
     <string name="stream_quit_on_leave_failed">%1$s konnte auf dem PC nicht beendet werden und läuft weiter. %2$s</string>
-    <string name="host_launch_permission_denied">Erlaube App-Starts für dieses Gerät in der Web-UI des PCs.</string>
+    <string name="host_launch_permission_denied">Dieses Gerät kann nur einem Spiel beitreten, das auf diesem PC schon läuft. Um Spiele von hier zu starten oder zu beenden, erlaube ihm App-Starts in der Web-UI des PCs.</string>
     <string name="videoformat_pyrowave">PyroWave (braucht Unterstützung durch den PC)</string>
     <string name="settings">Einstellungen</string>
     <string name="settings_navigate_up">Zurück</string>
@@ -1120,4 +1120,14 @@
     <string name="stream_ended_by_pc_error">Der PC hat den Stream mit einem Fehler beendet (%1$s). Sieh auf dem Bildschirm des PCs und in seiner Streaming-App nach und verbinde dich dann erneut.</string>
     <string name="library_unpaired">%1$s kennt dieses Gerät nicht mehr. Kopple es erneut, um die Spiele zu sehen.</string>
     <string name="backup_restore_not_saved">Einige Einstellungen konnten auf diesem Gerät nicht gespeichert werden, die Wiederherstellung ist daher unvollständig. Gib Speicherplatz frei und stelle die Sicherung dann erneut wieder her.</string>
+    <string name="applist_quit_other_device_confirm">Ein anderes Gerät hat dieses Spiel geöffnet.\nAuf dem PC beenden? Nicht gespeicherter Fortschritt geht verloren.</string>
+    <string name="stream_bitrate_keep">Ab jetzt mit dieser Bitrate starten</string>
+    <string name="stream_bitrate_kept">Der nächste Stream startet mit %1$s</string>
+    <string name="pair_pc_says">Der PC sagt: „%1$s“</string>
+    <string name="continue_here_explains_too">„Hier fortsetzen“ holt das Spiel auf dieses Gerät und beendet den Stream auf %1$s. „Auch hier streamen“ zeigt es auf beiden Geräten.</string>
+    <string name="continue_here_explains_join">„Hier fortsetzen“ holt das Spiel auf dieses Gerät und beendet den Stream auf %1$s. „Beitreten“ zeigt es auf beiden Geräten; eventuell musst du auf %1$s erst reingelassen werden.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s läuft auf %2$s. Dieser Stream endet, und nicht gespeicherter Fortschritt geht verloren.</string>
+    <string name="title_av1_low_latency">AV1-Latenzflags</string>
+    <string name="summary_av1_low_latency">Steuert Niedriglatenz-Flags für AV1-Decoder. Auto lässt sie weg, sobald ein Decoder damit hängen blieb; wähle Aus, wenn AV1 Ton, aber kein Bild hat.</string>
+    <string name="applist_quit_screen_left">Du hast den Bildschirm verlassen, bevor der PC geantwortet hat. %1$s wurde deshalb nicht beendet.</string>
 </resources>

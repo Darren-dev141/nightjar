@@ -24,6 +24,7 @@ public final class ThermalMonitor {
     private long lastPollMs = -POLL_MS;
     private int level = NORMAL;
     private float headroom = Float.NaN;
+    private boolean throttled;
 
     public ThermalMonitor(Context context) {
         powerManager = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ?
@@ -41,10 +42,21 @@ public final class ThermalMonitor {
                 // NaN means unsupported or polled too soon; keep the last reading.
                 if (!Float.isNaN(forecast)) headroom = forecast;
             }
-            level = levelFor(headroom, powerManager.getCurrentThermalStatus());
+            int status = powerManager.getCurrentThermalStatus();
+            level = levelFor(headroom, status);
+            throttled = throttles(headroom, status);
         } catch (RuntimeException ignored) {
         }
         return level;
+    }
+
+    /** Whether heat slows the phone down now, as of the last {@link #level()}: later than HOT, which comes ahead of it. */
+    public synchronized boolean throttled() {
+        return throttled;
+    }
+
+    static boolean throttles(float headroom, int status) {
+        return status >= PowerManager.THERMAL_STATUS_SEVERE || headroom >= 1f;
     }
 
     /** Last forecast headroom, or NaN when the phone does not report one. */

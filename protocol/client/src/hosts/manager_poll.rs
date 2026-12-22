@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use nightjar_policy::hosts::poll::{filter_probe_plan_for_vpn_with_failures, vpn_wan_re_admitted};
 use nightjar_policy::hosts::{
-    HostReachState, has_non_wan_candidate, is_internet_play_read_due, probe_plan_with_extras,
-    punches_now,
+    CandidateSlot, HostReachState, ProbeCandidate, has_non_wan_candidate,
+    is_internet_play_read_due, probe_plan_with_extras, punches_now,
 };
 
 use crate::http::{Error, HostApiError};
@@ -17,7 +17,9 @@ use super::manager_ops::PollCommitOutcome;
 use super::poll::{
     PollCancel, compute_internet_path, is_site_local_host, parallel_poll_direct_cancellable,
     parse_internet_reply, poll_over_the_internet_cancellable, refresh_internet_play_cancellable,
+    try_poll_ip_cancellable,
 };
+use super::siblings::same_address;
 
 struct ActivePollGuard<'a>(&'a Inner);
 
@@ -249,6 +251,38 @@ impl HostManager {
             }
             if is_cancelled() {
                 return false;
+            }
+        }
+
+        // A copy of the PC can hold a saved address of it in this network. Its refusal ends the
+        // pairing only once the address the PC is connected at no longer accepts this device.
+        if let Some(refusal) = winner.as_ref().filter(|win| win.should_clear_cert)
+            && slots.pinned.is_none()
+            && let Some((active, https_port)) = snap_before.connected()
+            && (active.port != refusal.candidate.port
+                || !same_address(&active.address, &refusal.candidate.address))
+        {
+            let connected = ProbeCandidate {
+                slot: CandidateSlot::Remote,
+                address: active.address,
+                port: active.port,
+                https_port,
+            };
+            let answer = try_poll_ip_cancellable(
+                &self.inner.pool,
+                &connected,
+                Some(snap_before.entry.server_id()),
+                cert_der.as_deref(),
+                likely_online,
+                Some(&pass_cancel),
+            );
+            if is_cancelled() {
+                return false;
+            }
+            if let Ok(win) = answer
+                && win.paired()
+            {
+                winner = Some(win);
             }
         }
 

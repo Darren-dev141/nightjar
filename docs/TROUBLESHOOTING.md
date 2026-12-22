@@ -28,7 +28,7 @@ Nightjar uses the ports the host advertises, including custom port offsets; chec
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| Black or flickering picture, or misplaced video | A decoder or display-surface problem. | Try H.264 at 720p and 60 fps with HDR and upscaling off. For SDR streams, try **Settings → Advanced → Compatibility video view**; it is unavailable with HDR and PyroWave. |
+| Black or flickering picture, or misplaced video | A decoder or display-surface problem. | Try H.264 at 720p and 60 fps with HDR and upscaling off. |
 | The decoder crashes | An unstable combination of codec, resolution and driver. | Try another codec and a lower resolution or frame rate. After repeated decoder crashes, Nightjar resets the stream settings to safe values; check the PC's own settings as well. |
 | The picture freezes and the Android report says `0 outputs` | Video kept reaching the decoder, but it stopped returning pictures. | Nightjar asks for a fresh keyframe. Search the report for `recovery IDR` to see how long it took to decode the requested keyframe or a later picture. If the freeze repeats, note the time and include the problem report and latency CSV from the same stream. |
 | Network loss or stutter | The bitrate exceeds what the link sustains, or traffic arrives in bursts. | Lower the bitrate, connect the PC by Ethernet, or move closer to the access point. Try **Lower bitrate when the network is busy** (**Settings → Video**) with a host that supports it: Rubylight, or a Sunshine-based PC with its own automatic bitrate. |
@@ -49,7 +49,7 @@ Nightjar uses the ports the host advertises, including custom port offsets; chec
 | The PC's CPU and GPU readings are missing | The host does not send them, they are off, or the stream is not eligible. | Use a host that sends hardware readings (Rubylight), turn on **Hardware metrics** in its settings (**Settings → This PC → Hardware metrics** in Rubylight's console, on by default), reconnect, and show the overlay. The device needs its own video stream and view permission. GPU readings need AMD ADLX on the PC; CPU usage works without it. |
 | The PC's readings disappear | The overlay or app went to the background, a request failed, or the sample expired. | Return to the stream and wait for a new sample. Failed requests are retried; reconnect after changing host settings or permissions. Expired readings are removed rather than shown stale. |
 | Heat, battery drain or declining performance | Sustained decoding, GPU and display load. | Try **Battery saver**, a lower frame rate or resolution, or upscaling off. Compare over a sustained run, not just the first minute. |
-| No sound, or the wrong channels | Output routing, a channel mismatch or the host's audio setup. | Try **Stereo**, check the device's volume and output and the host's audio device, then reconnect. |
+| No sound, or the wrong channels | Output routing, a channel mismatch or the host's audio setup. | During the stream, open the Control Center: its first page says what is wrong if the PC or this device knows. Otherwise try **Stereo**, check the device's volume and output and the host's audio device, then reconnect. |
 | Audio delay or glitches | Audio effects, the output route or buffer recovery. | Turn off **Allow system audio effects**, compare another output and **Stereo**, and note whether glitches follow a change of output. |
 
 [The performance overlay](video-and-latency.md#performance-overlay) defines each value. Network round trip plus decode time is not an end-to-end latency measurement.

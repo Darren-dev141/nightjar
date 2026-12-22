@@ -240,6 +240,10 @@ public class UiHelper {
     }
 
     public static void displayQuitConfirmationDialog(Activity parent, final Runnable onYes, final Runnable onNo) {
+        displayQuitConfirmationDialog(parent, R.string.applist_quit_confirmation, onYes, onNo);
+    }
+
+    public static void displayQuitConfirmationDialog(Activity parent, int message, final Runnable onYes, final Runnable onNo) {
         DialogInterface.OnClickListener dialogClickListener = new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface dialog, int which) {
@@ -261,7 +265,7 @@ public class UiHelper {
 
         // Cancel has the first focus: two A presses must not lose the game's unsaved progress.
         AlertDialog.Builder builder = new NavigationDialogBuilder(parent).startOnCancel();
-        AlertDialog dialog = builder.setMessage(parent.getResources().getString(R.string.applist_quit_confirmation))
+        AlertDialog dialog = builder.setMessage(parent.getResources().getString(message))
                 .setPositiveButton(parent.getResources().getString(R.string.applist_menu_quit), dialogClickListener)
                 .setNegativeButton(parent.getResources().getString(android.R.string.cancel), dialogClickListener)
                 .setOnCancelListener(ignored -> { if (onNo != null) onNo.run(); })

@@ -163,6 +163,10 @@ public class GpuDriverStoreTest {
         Map<String, byte[]> oversizedMetadata = packageFiles();
         oversizedMetadata.put("meta.json", new byte[16385]);
         assertThrows(IOException.class, () -> install(oversizedMetadata));
+        Map<String, byte[]> deepMetadata = packageFiles();
+        deepMetadata.put("meta.json", METADATA.replace("{", "{\"x\":" + "[".repeat(300) + "]".repeat(300) + ",")
+                .getBytes(StandardCharsets.UTF_8));
+        assertThrows(IOException.class, () -> install(deepMetadata));
         Map<String, byte[]> files = packageFiles();
         for (int i = 0; i < 64; i++) files.put("notice" + i + ".txt", new byte[0]);
         Map<String, byte[]> tooMany = files;

@@ -1627,10 +1627,17 @@ public class SteamControllerBleDriver extends AbstractSteamController2026Driver 
             if (!announced) {
                 announced = true;
                 announceNow = true;
+                // A level read before the pad was announced reached nobody: read it again.
+                if (handler != null && batteryChar != null) {
+                    handler.removeCallbacks(batteryRead);
+                    handler.postDelayed(batteryRead, BATTERY_READ_DELAY_MS);
+                }
             }
         }
         if (announceNow) {
             forgetTouches();
+            // The host made a new pad, so it needs the level even when it has not changed.
+            resetBatteryState();
             LimeLog.info("SteamControllerBle: ready, reporting as LI_CTYPE_STEAM");
             notifyDeviceAdded();
         }

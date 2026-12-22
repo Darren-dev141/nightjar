@@ -144,4 +144,6 @@
     <string name="dvr_clips_cancelling">Annulation…</string>
     <string name="dvr_clips_download_cancelled">Téléchargement annulé</string>
     <string name="stream_menu_hint_connecting">En jeu : %1$s</string>
+    <string name="stream_no_controller">Aucune manette n’est connectée. La plupart des jeux en demandent une : branchez-la ou associez-la dans les paramètres Bluetooth du téléviseur.</string>
+    <string name="stream_controller_lost">La manette s’est déconnectée. Vérifiez sa batterie et rallumez-la, ou connectez-en une autre.</string>
 </resources>

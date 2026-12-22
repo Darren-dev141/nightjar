@@ -343,6 +343,8 @@ final class GameRecovery {
         connectedAt = -1;
         game.stoppedStreamResumeIntent = createStreamHandoffIntent(LaunchSource.RETURN)
                 .putExtra(Game.EXTRA_APP_ID, game.recoveryAppId).putExtra(Game.EXTRA_APP_UUID, game.recoveryAppUuid);
+        // Losing the PC before the first picture after the return is a drop, not a start that never worked.
+        if (videoStarted()) game.stoppedStreamResumeIntent.putExtra(EXTRA_RECOVERY_VIDEO, true);
         // A failure already reported as the user left is a failure: its resume spends the budget.
         if (userTrip && !game.streamTerminated) {
             game.stoppedStreamResumeIntent.putExtra(EXTRA_TRIP_BUDGET,
@@ -384,6 +386,12 @@ final class GameRecovery {
     void onStreamConnected(long now) {
         connectedAt = now - connectedBeforeTrip;
         game.bitrateHandler.removeCallbacks(game.recoveryTimeout);
+        String host = game.getIntent().getStringExtra(Game.EXTRA_HOST);
+        if (host == null) return;
+        // Whether the PC answers a route check in time here, which decides if a recovery waits for a silent one.
+        NightjarJni.ensureLibraryLoaded();
+        NightjarJni.routeStreamStarted(host, game.getIntent().getIntExtra(Game.EXTRA_PORT, NvHTTP.DEFAULT_HTTP_PORT),
+                !isRecoveryAttempt());
     }
 
     // Without stream recovery, leaving the stream (Home, closing PiP) ends it, as it always did.
@@ -617,6 +625,11 @@ final class GameRecovery {
                 || game.getIntent().getBooleanExtra(EXTRA_RECOVERY_VIDEO, false);
     }
 
+    /** Whether the player still waits for this game's first picture: a start that lost the PC says so and stays. */
+    boolean waitsForFirstPicture() {
+        return !videoStarted() && game.app != null && game.app.getRole() == NvApp.Role.STREAM && !game.app.isControlAction();
+    }
+
     /**
      * Whether a lost connection would reconnect on its own now: what tryAutomaticRecovery
      * checks, and an attempt left in the budget. Spends nothing.
@@ -746,19 +759,26 @@ final class GameRecovery {
         if (host == null) return;
         NightjarJni.ensureLibraryLoaded();
         NightjarJni.routeWait(host, port, deadline, new NightjarJni.RouteWaitCallback() {
-            private boolean waiting;
+            private int shown;
             @Override public long nowMs() { return SystemClock.elapsedRealtime(); }
             @Override public String probe(String h, int p) {
                 String problem = routeProbe.problem(h, p);
-                if (!waiting && problem != null) {
-                    waiting = true;
-                    game.runOnUiThread(() -> {
-                        if (!isCancelled() && game.recoveryHandoffInProgress && game.spinner != null) {
-                            game.spinner.setWord(game.getString(R.string.open_play_waiting_network));
-                        }
-                    });
+                if (problem != null) {
+                    show(NightjarJni.ROUTE_SILENT.equals(problem)
+                            ? R.string.party_audio_waiting : R.string.open_play_waiting_network);
                 }
                 return problem;
+            }
+            // A missing route after silence changes the word, silence after a missing route does not: a PC
+            // that is off alternates between the two.
+            private void show(int word) {
+                if (shown == word || shown == R.string.open_play_waiting_network) return;
+                shown = word;
+                game.runOnUiThread(() -> {
+                    if (!isCancelled() && game.recoveryHandoffInProgress && game.spinner != null) {
+                        game.spinner.setWord(game.getString(word));
+                    }
+                });
             }
             @Override public boolean isCancelled() {
                 return recovery != recoveryGeneration || game.isFinishing() || game.isDestroyed();
@@ -805,14 +825,19 @@ final class GameRecovery {
                 || reason == R.string.startup_app_missing
                 || reason == R.string.startup_resume_missing || reason == R.string.stream_recovery_session_changed
                 || reason == R.string.startup_confirmation_rejected || reason == R.string.startup_confirmation_timed_out
-                || reason == R.string.startup_launch_cancelled || reason == R.string.input_only_other_game) return Actions.BACK;
+                || reason == R.string.startup_launch_cancelled || reason == R.string.input_only_other_game
+                || reason == R.string.guest_game_ended || reason == R.string.guest_blocked
+                || reason == R.string.guest_nothing_to_join) return Actions.BACK;
         if (decoderFailed || reason == R.string.startup_host_resolution_unsupported
                 || reason == R.string.startup_device_resolution_unsupported) return Actions.SETTINGS;
         if (reason == R.string.startup_invalid_host || reason == R.string.startup_permission_denied
                 || reason == R.string.continue_here_browser_stream || reason == R.string.stream_stop_timeout
                 || reason == R.string.startup_resume_failed || reason == R.string.startup_launch_failed
                 || reason == R.string.startup_session_owner || reason == R.string.startup_app_minimized
-                || reason == R.string.startup_quit_failed) return Actions.RETRY;
+                || reason == R.string.startup_quit_failed
+                || reason == R.string.guest_denied || reason == R.string.guest_unanswered
+                || reason == R.string.guest_full || reason == R.string.guest_removed
+                || reason == R.string.guest_time_ended) return Actions.RETRY;
         return Actions.ALL;
     }
 
@@ -824,6 +849,11 @@ final class GameRecovery {
         int reason = game.conn == null ? 0 : game.conn.getStartupFailureMessage();
         showFailure(exhausted ? R.string.conn_terminated_title : R.string.conn_error_title,
                 message, startupActions(reason, decoderFailed, exhausted));
+    }
+
+    /** A guest's place in the game ended: what happened, and Reconnect only where asking again can lead anywhere. */
+    void showGuestEnded(int text) {
+        showFailure(R.string.conn_terminated_title, game.getString(text), startupActions(text, false, false));
     }
 
     void showReconnectDialog(int title, String message) {

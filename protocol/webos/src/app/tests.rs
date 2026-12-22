@@ -55,6 +55,46 @@ fn wake_command_applies_the_active_profile_and_the_selected_pcs_override() {
 }
 
 #[test]
+fn waking_a_pc_goes_on_until_it_answers_and_offers_to_retry() {
+    use super::command::{wake_check_due, wake_timed_out};
+    use nightjar_core::wol::{WakeStep, WakeWait, Wakes};
+    use nightjar_desktop_ui::ui::Dialog;
+
+    let start = Instant::now();
+    let mut wakes = Wakes::default();
+    assert!(wakes.start(7, start));
+    assert!(!wakes.start(7, start), "a second press starts nothing new");
+    let wait = &mut wakes.current().unwrap().wait;
+    assert_eq!(wait.next(false, start), WakeStep::Send);
+    assert_eq!(wait.next(false, start + WakeWait::RESEND), WakeStep::Send);
+    assert_eq!(
+        wait.next(false, start + WakeWait::TIMEOUT),
+        WakeStep::TimedOut
+    );
+
+    // Asked every two seconds whether it is there, not at every turn of the main loop.
+    let mut checked = Some(start);
+    assert!(!wake_check_due(
+        &mut checked,
+        start + Duration::from_millis(1_900)
+    ));
+    assert!(wake_check_due(&mut checked, start + Duration::from_secs(2)));
+    assert!(!wake_check_due(
+        &mut checked,
+        start + Duration::from_secs(3)
+    ));
+
+    let Dialog::WakeFailed { host, body, .. } = wake_timed_out(7, "Den") else {
+        panic!("the card offers Retry");
+    };
+    assert_eq!(host, 7);
+    assert!(
+        body.starts_with("Den did not answer within 90 seconds."),
+        "{body}"
+    );
+}
+
+#[test]
 fn stream_controls_hint_names_start_plus_back_not_quit_combo() {
     for capture in [false, true] {
         let with_pad = stream_controls_hint(1, capture);
@@ -73,6 +113,20 @@ fn stream_controls_hint_names_start_plus_back_not_quit_combo() {
     assert!(stream_controls_hint(0, true).contains("Hold BACK"));
     assert!(stream_controls_hint(0, true).contains("Ctrl+Alt+Shift+Tab"));
     assert!(!stream_controls_hint(0, false).contains("Hold BACK"));
+}
+
+#[test]
+fn a_player_with_only_the_remote_hears_that_games_need_a_controller() {
+    use super::command::controller_notice;
+    use super::input::controller_lost;
+
+    let notice = controller_notice(true, true).expect("no controller is connected");
+    assert!(notice.contains("Bluetooth"), "{notice}");
+    // One connected while the game starts takes the line away; nor is it on the way back.
+    assert_eq!(controller_notice(true, false), None);
+    assert_eq!(controller_notice(false, true), None);
+    assert!(controller_lost(true).contains("battery"));
+    assert_eq!(controller_lost(false), "Controller disconnected");
 }
 
 #[test]
@@ -216,7 +270,11 @@ fn early_stream_events_carry_session_id_for_buffering() {
         None
     );
     assert_eq!(
-        Event::ConfirmReplace { session_id: 7 }.stream_session_id(),
+        Event::ConfirmReplace {
+            session_id: 7,
+            played: None,
+        }
+        .stream_session_id(),
         None
     );
     assert_eq!(
@@ -329,6 +387,13 @@ fn wait_schedule_and_needs_frame_wake_while_in_controller_test() {
         ..idle
     };
     assert_eq!(testing.wait_ms(now), 16);
+
+    // A held direction wakes the loop for its next step.
+    let held = WaitSchedule {
+        nav_repeat_in: Some(Duration::from_millis(75)),
+        ..idle
+    };
+    assert_eq!(held.wait_ms(now), 75);
     assert!(should_draw_frame(
         &mut dirty,
         false,
@@ -336,6 +401,13 @@ fn wait_schedule_and_needs_frame_wake_while_in_controller_test() {
         true,
         now
     ));
+
+    // An OK held on the remote opens the options on time, without another event.
+    let held = WaitSchedule {
+        hold_ok_until: Some(now + Duration::from_millis(40)),
+        ..idle
+    };
+    assert_eq!(held.wait_ms(now), 40);
 
     // Explicit egui `repaint_at` also wakes `wait_ms` and triggers `should_draw_frame` on time.
     let scheduled = WaitSchedule {
@@ -457,6 +529,110 @@ fn resume_goes_back_into_a_running_game_the_pc_does_not_list() {
         assert!(app_to_launch(&host, 42, false).is_none());
         assert!(app_to_launch(&host, 7, true).is_none());
     }
+}
+
+/// A PC that can move a stream, with one listed game (id 7) and a tile for whatever runs (id 9).
+fn pc_that_moves_streams(features: &str) -> super::UiHost {
+    use super::{Apps, ServerInfo, UiHost};
+    use nightjar_desktop_config::config::HostRecord;
+    use nightjar_policy::http::{App, AppControl, NativeCapabilities};
+
+    let native: NativeCapabilities = serde_json::from_str(&format!(
+        r#"{{"api_version":1,"host":{{"name":"PC","version":"8","unique_id":"pc"}},"features":[{features}],"permissions":{{"list":true,"view":true,"launch":true,"host_control":true}}}}"#
+    ))
+    .unwrap();
+    let mut info = ServerInfo::parse(
+        include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml"),
+        47989,
+    )
+    .unwrap();
+    info.capabilities = info.capabilities.with_native(&native);
+    let app = |id, control| App {
+        name: format!("App {id}"),
+        id,
+        hdr_supported: false,
+        uuid: String::new(),
+        host_index: None,
+        art_version: String::new(),
+        control,
+        monitor_resume: false,
+    };
+    let mut host = UiHost::new(1, HostRecord::default());
+    host.info = Some(info);
+    host.native.capabilities = Some(native);
+    host.apps = Apps::Loaded(std::sync::Arc::new(vec![
+        app(7, AppControl::None),
+        app(8, AppControl::None),
+        app(9, AppControl::Resume),
+    ]));
+    host
+}
+
+#[test]
+fn a_game_played_on_another_device_is_asked_about_before_it_starts() {
+    use super::command::{WhoPlays, after_who_plays};
+    use nightjar_desktop_ui::ui::Dialog;
+    use nightjar_policy::http::StreamMove;
+
+    let picked = |app, resume_only| LaunchSpec {
+        host: 1,
+        app,
+        intent: LaunchIntent {
+            resume_only,
+            ask_first: true,
+            ..Default::default()
+        },
+    };
+    let read = |json: &str| serde_json::from_str::<StreamMove>(json).unwrap();
+    let played = read(
+        r#"{"playing_on":{"device":"Phone","app":{"install_id":"","app_id":7,"title":"Portal"}}}"#,
+    );
+    let with_guests = pc_that_moves_streams(r#""session.continue_here","session.guests""#);
+    let without_guests = pc_that_moves_streams(r#""session.continue_here""#);
+
+    for (host, joins) in [(&with_guests, true), (&without_guests, false)] {
+        // The tile that only leads to whatever runs asks about the game itself, to resume it.
+        for (tile, resumes) in [(7, false), (9, true)] {
+            let WhoPlays::Ask(Dialog::ContinueHere {
+                host,
+                app,
+                resume,
+                name,
+                device,
+                join,
+            }) = after_who_plays(host, picked(tile, false), &played)
+            else {
+                panic!("app {tile} started without a question");
+            };
+            assert_eq!((host, app, resume, join), (1, 7, resumes, joins));
+            assert_eq!((name.as_str(), device.as_str()), ("Portal", "Phone"));
+        }
+    }
+
+    // Another game goes on to the PC's own question whether to close the running one, and an old
+    // host cannot move a stream; neither asks who plays a second time.
+    let old_host = pc_that_moves_streams("");
+    for (host, app) in [(&with_guests, 8), (&old_host, 7)] {
+        let WhoPlays::Start(spec) = after_who_plays(host, picked(app, false), &played) else {
+            panic!("app {app} was asked about");
+        };
+        assert_eq!((spec.host, spec.app), (1, app));
+        assert_eq!(spec.intent, LaunchIntent::default());
+    }
+
+    // The press for this TV failed: a resume joins the stream instead of taking it.
+    let failed = read(r#"{"press_failed":true}"#);
+    let WhoPlays::Start(spec) = after_who_plays(&with_guests, picked(7, true), &failed) else {
+        panic!("a join was asked about");
+    };
+    assert_eq!(
+        spec.intent,
+        LaunchIntent {
+            join_running: true,
+            resume_only: true,
+            ..Default::default()
+        }
+    );
 }
 
 #[test]
@@ -589,4 +765,13 @@ fn webos_stream_warnings_and_hints_are_suppressed_by_default_and_available_on_op
     );
     assert!(pre_stream_warning_toast(false, &notices).is_some_and(|s| s.contains("1080p")));
     assert_eq!(pre_stream_warning_toast(false, &[]), None);
+}
+
+#[test]
+fn back_leads_to_the_page_a_control_center_page_was_opened_from() {
+    use super::overlay::MenuPage;
+    assert_eq!(MenuPage::ConfirmCommand(3).back(), Some(MenuPage::Commands));
+    assert_eq!(MenuPage::Editor.back(), Some(MenuPage::Shortcuts));
+    assert_eq!(MenuPage::Commands.back(), Some(MenuPage::Grid));
+    assert_eq!(MenuPage::Grid.back(), None);
 }

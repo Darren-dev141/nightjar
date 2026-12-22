@@ -47,6 +47,7 @@ mod platform;
 pub mod policy;
 pub mod policy_connect;
 pub mod policy_input;
+pub mod policy_power;
 pub mod policy_quality;
 pub mod policy_recovery;
 pub mod policy_roaming;

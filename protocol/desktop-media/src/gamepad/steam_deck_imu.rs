@@ -23,6 +23,10 @@ use crate::gamepad_types::{
 
 use super::Gamepads;
 
+/// How long the sensor has to report only zeros while the PC wants motion before the player is told.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const MOTION_OFF_AFTER_US: u64 = 3_000_000;
+
 pub(super) const VALVE_VENDOR_ID: u16 = 0x28de;
 pub(super) const STEAM_DECK_PRODUCT_ID: u16 = 0x1205;
 pub(super) const STEAM_VIRTUAL_GAMEPAD_PRODUCT_ID: u16 = 0x11ff;
@@ -361,6 +365,10 @@ pub(super) struct DeckImuShared {
     active_touches: AtomicU8,
     /// Bumped by `DeckImu::cancel_touches` so `run_reader` resets its local `DeckTouchTracker`.
     touch_cancel_gen: AtomicU64,
+    /// When the wanted motion data turned to nothing but zeros (µs + 1), 0 while it has values.
+    motion_zero_since_us: AtomicU64,
+    /// The sensor is switched off: see [`DeckImuShared::watch_sensor`].
+    motion_off: AtomicBool,
     /// Main-loop wake callback invoked on `extra_buttons` transitions so idle frames wake at once.
     waker: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     mapping: Mutex<Mapping>,
@@ -423,6 +431,31 @@ impl DeckImuShared {
         self.allows_input(mapping)
             && !self.touchpad_as_mouse.load(Ordering::Acquire)
             && connect_as != CTYPE_NINTENDO
+    }
+
+    /// Notices a sensor that Steam Input switched off (nightjar#351): the reports go on with every
+    /// axis at exactly zero, which a running accelerometer never shows because of gravity.
+    fn watch_sensor(&self, sample: &DeckHidSample, now_us: u64) {
+        let wanted = self.accel_rate_hz.load(Ordering::Acquire) != 0
+            || self.gyro_rate_hz.load(Ordering::Acquire) != 0;
+        let zero = sample
+            .accel_ms2
+            .iter()
+            .chain(&sample.gyro_dps)
+            .all(|axis| *axis == 0.0);
+        if !wanted || !zero {
+            self.motion_zero_since_us.store(0, Ordering::Release);
+            return;
+        }
+        match self.motion_zero_since_us.load(Ordering::Acquire) {
+            0 => self
+                .motion_zero_since_us
+                .store(now_us.saturating_add(1), Ordering::Release),
+            since if now_us.saturating_sub(since - 1) >= MOTION_OFF_AFTER_US => {
+                self.motion_off.store(true, Ordering::Release);
+            }
+            _ => {}
+        }
     }
 
     fn update_extra_buttons(&self, buttons: u32) {
@@ -542,6 +575,11 @@ impl DeckImuShared {
         } else {
             0
         };
+        if allowed {
+            self.watch_sensor(&sample, now_us);
+        } else {
+            self.motion_zero_since_us.store(0, Ordering::Release);
+        }
         self.update_extra_buttons(extra);
         let touch_events = touches.update(sample.pads, touch_allowed);
         let (accel, gyro) = if allowed {
@@ -742,6 +780,8 @@ impl DeckImu {
     pub(super) fn stop(&mut self) {
         self.shared.accel_rate_hz.store(0, Ordering::Release);
         self.shared.gyro_rate_hz.store(0, Ordering::Release);
+        self.shared.motion_zero_since_us.store(0, Ordering::Release);
+        self.shared.motion_off.store(false, Ordering::Release);
         self.shared.sending.store(false, Ordering::Release);
         self.shared.extra_buttons.store(0, Ordering::Release);
         self.shared
@@ -959,6 +999,15 @@ impl Gamepads {
         imu.set_sending(sending);
         pad.deck_imu = Some(imu);
         true
+    }
+
+    /// Whether the PC asked for motion and the Steam Deck's sensor turned out to be switched off
+    /// since the last call.
+    pub fn take_deck_motion_off(&self) -> bool {
+        self.pads
+            .iter()
+            .filter_map(|pad| pad.deck_imu.as_ref())
+            .any(|imu| imu.shared.motion_off.swap(false, Ordering::AcqRel))
     }
 
     pub(crate) fn set_deck_imu_sending(&mut self, sending: bool) {

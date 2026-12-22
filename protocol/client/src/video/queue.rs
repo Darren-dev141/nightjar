@@ -15,12 +15,13 @@ use nightjar_policy::reanchor_gate::REANCHOR_FREEZE_MAX_MS;
 pub const FEC_STATUS_TYPE: u16 = 0x5502;
 
 /// No speculative RFI for 5 minutes after a wrong loss prediction. Reordering alone starts no
-/// cooldown: the grace before a prediction already absorbs it.
+/// cooldown: the grace before a prediction already absorbs it. Measured on arrival times, since
+/// a host may leave the RTP timestamps at zero.
 const SPECULATIVE_RFI_COOLDOWN_PERIOD_US: u64 = 300_000_000;
 
 /// Monotonically unwraps 32-bit 90 kHz RTP timestamps into a continuous 64-bit tick epoch so
-/// crossing the ~13.25-hour `2^32` boundary neither latches the prediction cooldown nor wraps
-/// PTS to zero, while single corrupted datagrams with wild timestamps cannot poison the epoch.
+/// crossing the ~13.25-hour `2^32` boundary does not wrap PTS to zero, while single corrupted
+/// datagrams with wild timestamps cannot poison the epoch.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct RtpTimestampUnwrapper {
     base_epoch: u64,
@@ -124,8 +125,7 @@ pub(super) struct RtpQueue {
     current_block: u8,
     last_block: u8,
 
-    /// Presentation time of the last frame that completed although it was predicted lost,
-    /// while its cooldown runs.
+    /// When the last frame completed although it was predicted lost, while its cooldown runs.
     wrong_prediction_us: Option<u64>,
 
     packet_size: usize,
@@ -338,7 +338,7 @@ impl RtpQueue {
         packet.rtp_timestamp = packet.timestamp;
 
         if self.wrong_prediction_us.is_some_and(|at| {
-            packet.presentation_time_us > at.saturating_add(SPECULATIVE_RFI_COOLDOWN_PERIOD_US)
+            packet.receive_time_us > at.saturating_add(SPECULATIVE_RFI_COOLDOWN_PERIOD_US)
         }) {
             self.wrong_prediction_us = None;
         }
@@ -886,7 +886,7 @@ impl RtpQueue {
             self.gap_since_us = None;
             if self.rfi_retry_us.is_some() && self.wrong_prediction_us.is_none() {
                 // The prediction was wrong; stop predicting for a while.
-                self.wrong_prediction_us = Some(self.pending[0].presentation_time_us);
+                self.wrong_prediction_us = Some(io.now_us);
             }
             self.finish_fec_block(io, false);
             self.stage_complete_fec_block(depacketizer, io);
@@ -996,15 +996,27 @@ mod wrap_tests {
     fn prediction_cooldown_clears_across_rtp_wrap() {
         let mut queue = RtpQueue::new(&test_config());
 
+        let pkt_at = |seq, timestamp, receive_time_us| Packet {
+            receive_time_us,
+            ..pkt(seq, timestamp)
+        };
+
         // A frame just before the wrap completes although it was predicted lost.
-        assert!(queue.queue_packet(pkt(10, 0xFFFF_FC00), false).is_ok());
-        let wrong_us = queue.pending[0].presentation_time_us;
+        let mut at = 1_000_000;
+        assert!(
+            queue
+                .queue_packet(pkt_at(10, 0xFFFF_FC00, at), false)
+                .is_ok()
+        );
+        let pts_us = queue.pending[0].presentation_time_us;
+        let wrong_us = at;
         queue.wrong_prediction_us = Some(wrong_us);
 
         // The next one wraps past 0: still inside the cooldown, PTS advances monotonically.
         queue.pending.clear();
-        assert!(queue.queue_packet(pkt(13, 1_500), false).is_ok());
-        assert!(queue.block_presentation_us > wrong_us);
+        at += 28_000;
+        assert!(queue.queue_packet(pkt_at(13, 1_500, at), false).is_ok());
+        assert!(queue.block_presentation_us > pts_us);
         assert_eq!(
             queue.wrong_prediction_us,
             Some(wrong_us),
@@ -1016,7 +1028,8 @@ mod wrap_tests {
         for step in 0..10u16 {
             queue.pending.clear();
             ts = ts.wrapping_add(31 * 90_000);
-            assert!(queue.queue_packet(pkt(14 + step, ts), false).is_ok());
+            at += 31_000_000;
+            assert!(queue.queue_packet(pkt_at(14 + step, ts, at), false).is_ok());
         }
         assert_eq!(
             queue.wrong_prediction_us, None,

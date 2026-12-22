@@ -119,6 +119,8 @@ final class GameTerminationFlow {
                     dialogText += "\n\n" + game.getString(R.string.input_only_small_stream_refused);
                 }
                 if (recoveryExhausted) dialogText = game.streamRecovery.gaveUpText(dialogText);
+                int guestText = NativeGuests.noticeText(hostRefusal);
+                if (guestText != 0) dialogText = game.getString(guestText);
                 conn.stopConnection();
                 game.streamRecovery.showStartupFailure(dialogText, decoderFailed, recoveryExhausted);
             }
@@ -301,6 +303,8 @@ final class GameTerminationFlow {
                     message += "\n\n" + game.getResources().getString(R.string.check_ports_msg) + "\n"
                             + MoonBridge.stringifyPortFlags(portFlags, "\n", httpPort(game));
                 }
+                int guestText = NativeGuests.noticeText(hostFailure);
+                if (guestText != 0) message = game.getString(guestText);
                 game.streamRecovery.lastFailureCause = message;
                 if (recoveryExhausted) message = game.streamRecovery.gaveUpText(message);
                 boolean graceGaveUp = game.prefConfig != null
@@ -309,9 +313,14 @@ final class GameTerminationFlow {
                         || hostFailure != null
                         // Its text names the setting to turn off.
                         || errorCode == MoonBridge.CLIENT_ERROR_VULKAN_RENDERER
+                        // Closing after the 10 s this takes looked like the app closing itself (nightjar#366).
+                        || (NightjarPolicyJni.recoveryTransportTermination(errorCode)
+                                && game.streamRecovery.waitsForFirstPicture())
                         || NightjarPolicyJni.exitTerminationNeedsAction(
                                 errorCode, portTestBlocked, graceGaveUp, recoveryExhausted);
-                if (game.foreground && needsAction) {
+                if (game.foreground && guestText != 0) {
+                    game.streamRecovery.showGuestEnded(guestText);
+                } else if (game.foreground && needsAction) {
                     game.streamRecovery.showReconnectDialog(R.string.conn_terminated_title, message);
                 } else if (game.foreground) {
                     // A stream-ending error is the stream's last word: it goes through the stream's

@@ -1,12 +1,16 @@
-// Host test with Vulkan headers only. Run from vulkan/ with
+// Host test with Vulkan headers only, part of client/scripts/test-native.sh. Alone, from vulkan/:
 // c++ -std=c++17 tests/front_buffer_compression_test.cpp -o /tmp/front-buffer && /tmp/front-buffer
 #include "../front_buffer_compression.h"
+#include "../linear_front_buffer.h"
 
 #include <cassert>
 #include <cstring>
 #include <initializer_list>
+#include <vector>
 
 using vkr::FrontBufferCompression;
+using vkr::LinearLayerCase;
+using vkr::LinearProbe;
 
 static void bothFeaturesAreRequired() {
     static VkBool32 image, swapchain;
@@ -154,6 +158,90 @@ static void onlyReportDisabledWhenConfirmed() {
     assert(!unavailable.compressionUnconfirmed(true, untouched));
 }
 
+static LinearLayerCase linearCase() {
+    LinearLayerCase query;
+    query.functions = true;
+    query.api = vkr::kLinearLayerApi;
+    query.format = {VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+    return query;
+}
+
+static void linearLayerOnlyWhereTheDriverConfirmsNothing() {
+    assert(linearCase().refusal() == nullptr);
+    LinearLayerCase query = linearCase();
+    query.format.format = VK_FORMAT_R8G8B8A8_UNORM;
+    assert(query.refusal() == nullptr);
+
+    const auto refused = [](void (*change)(LinearLayerCase&), const char* why) {
+        LinearLayerCase query = linearCase();
+        change(query);
+        assert(query.refusal() && !strcmp(query.refusal(), why));
+    };
+    // A confirmed image never changes, whatever else holds
+    refused([](LinearLayerCase& q) { q.confirmedUncompressed = true; }, "not needed");
+    refused([](LinearLayerCase& q) { q.switchedOff = true; }, "switched off");
+    refused([](LinearLayerCase& q) { q.failedBefore = true; }, "failed before");
+    refused([](LinearLayerCase& q) { q.hdr = true; }, "HDR");
+    refused([](LinearLayerCase& q) { q.api = 32; }, "needs Android 13");
+    refused([](LinearLayerCase& q) { q.functions = false; }, "missing functions");
+    refused([](LinearLayerCase& q) { q.format.format = VK_FORMAT_R16G16B16A16_SFLOAT; }, "output format");
+    refused([](LinearLayerCase& q) { q.format.colorSpace = VK_COLOR_SPACE_HDR10_ST2084_EXT; }, "output format");
+}
+
+static void layerTurnsPreRotationBack() {
+    assert(vkr::linearBufferTransform(VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) == 0);
+    assert(vkr::linearBufferTransform(VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR) == 7);
+    assert(vkr::linearBufferTransform(VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR) == 3);
+    assert(vkr::linearBufferTransform(VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR) == 4);
+}
+
+static void probeTellsLinearFromTiledMemory() {
+    for (const VkExtent2D extent : {VkExtent2D {130, 64}, {1440, 2560}, {1904, 3040}, {1201, 1919}}) {
+        for (const VkFormat format : {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A2B10G10R10_UNORM_PACK32}) {
+            const uint32_t stride = (extent.width + 63) / 64 * 64;
+            const uint32_t rows = (extent.height + 63) / 64 * 64;
+            const auto stored = [&](auto&& place) {
+                std::vector<uint32_t> memory(static_cast<size_t>(stride) * rows, LinearProbe::packed(0, format));
+                for (uint32_t i = 0; i < LinearProbe::kPoints; i++) {
+                    const VkOffset2D p = LinearProbe::point(i, extent);
+                    assert(p.x > 0 && p.y > 0 && p.x + 1 < static_cast<int32_t>(extent.width) &&
+                           p.y + 1 < static_cast<int32_t>(extent.height));
+                    const VkClearColorValue color = LinearProbe::color(i);
+                    const uint32_t bits = (color.float32[0] > 0 ? 1 : 0) | (color.float32[1] > 0 ? 2 : 0) |
+                                          (color.float32[2] > 0 ? 4 : 0);
+                    assert(bits != 0 && color.float32[3] == 1.0f);
+                    memory[place(static_cast<size_t>(p.x), static_cast<size_t>(p.y))] = LinearProbe::packed(bits, format);
+                }
+                return memory;
+            };
+            const auto linear = stored([&](size_t x, size_t y) { return y * stride + x; });
+            assert(LinearProbe::matches(linear.data(), stride, extent, format));
+            assert(!LinearProbe::matches(nullptr, stride, extent, format));
+            assert(!LinearProbe::matches(linear.data(), extent.width - 1, extent, format));
+
+            // The same pixels in tiles of common sizes, and linear behind a compression header
+            for (const VkExtent2D tileSize : {VkExtent2D {4, 4}, {16, 4}, {64, 16}}) {
+                const size_t tileWidth = tileSize.width, tileHeight = tileSize.height;
+                const auto tiled = stored([&](size_t x, size_t y) {
+                    const size_t tile = y / tileHeight * (stride / tileWidth) + x / tileWidth;
+                    return tile * tileWidth * tileHeight + y % tileHeight * tileWidth + x % tileWidth;
+                });
+                assert(!LinearProbe::matches(tiled.data(), stride, extent, format));
+            }
+            const auto shifted = stored([&](size_t x, size_t y) { return (y * stride + x + 1024) % (stride * rows); });
+            assert(!LinearProbe::matches(shifted.data(), stride, extent, format));
+
+            // Memory the GPU never wrote through, as after a fast clear
+            const std::vector<uint32_t> untouched(static_cast<size_t>(stride) * rows, 0);
+            assert(!LinearProbe::matches(untouched.data(), stride, extent, format));
+        }
+    }
+    assert(LinearProbe::packed(1, VK_FORMAT_R8G8B8A8_UNORM) == 0xff0000ffu);
+    assert(LinearProbe::packed(4, VK_FORMAT_R8G8B8A8_UNORM) == 0xffff0000u);
+    assert(LinearProbe::packed(1, VK_FORMAT_A2B10G10R10_UNORM_PACK32) == 0xc00003ffu);
+    assert(LinearProbe::packed(4, VK_FORMAT_A2B10G10R10_UNORM_PACK32) == 0xfff00000u);
+}
+
 int main() {
     bothFeaturesAreRequired();
     chainLinksBothFeatureStructs();
@@ -167,4 +255,7 @@ int main() {
     createSwapchain(true, shared, VK_ERROR_FORMAT_NOT_SUPPORTED);
     createSwapchain(true, shared, VK_ERROR_INITIALIZATION_FAILED, VK_ERROR_OUT_OF_DATE_KHR);
     onlyReportDisabledWhenConfirmed();
+    linearLayerOnlyWhereTheDriverConfirmsNothing();
+    layerTurnsPreRotationBack();
+    probeTellsLinearFromTiledMemory();
 }

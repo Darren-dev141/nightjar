@@ -11,6 +11,9 @@ Differences from the fork, so a later sync is a diff against it rather than a co
   and are meant to be replaced by Nightjar's present scheduler later.
 - Nightjar's continuous-refresh front buffer acquires and presents the shared image once,
   keeps its layout for subsequent draws and reports GPU submission without a scanout time.
+- linear_front_buffer.h and vulkan_renderer_linear.cpp are Nightjar's: a buffer of its own on a
+  layer above the window for drivers that keep the shared image compressed, checked to be linear
+  before it is used. Off unless debug.nightjar.linear_front_buffer is 1.
 - output_format.h and shaders/hlg.glsl are Nightjar's: the swapchain choice with the window
   dataspace route for HDR10 and HLG, and HLG tone mapping, tested on the host.
 - hdr10plus_window.h is Nightjar's: HDR10+ metadata on the output window, tested on the host.

@@ -1,11 +1,14 @@
 package com.limelight;
 
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.View;
 
+import com.limelight.binding.audio.AndroidAudioRenderer;
+import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.video.StreamDoctorController;
 import com.limelight.binding.video.UpscalingPolicy;
 import com.limelight.nativeapi.HostErrorText;
@@ -13,18 +16,24 @@ import com.limelight.nativeapi.KnownCapabilities;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeStreamDoctor;
+import com.limelight.nativeapi.StreamProblems;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.jni.NightjarPolicyJni;
+import com.limelight.preferences.ControllersChoice;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * The stream's side of Stream Doctor 2.0 ({@link StreamDoctorController}): this stream's facts, the host's doctor on the
  * native menu thread while the host lists {@code stream.doctor_v2}, the classic bitrate trial of {@link GameAdaptation},
  * and the in-place mode change of {@link GameVideoReconfigure} (0x5532). The card opens from the Control Center's
- * "Why did my stream stutter?" ({@link com.limelight.ui.StreamDoctorSheet}).
+ * "Why did my stream stutter?" ({@link com.limelight.ui.StreamDoctorSheet}). While the Control Center is open, the same
+ * read also tells its first page what the PC says is wrong right now ({@link StreamProblems}).
  */
 final class GameStreamDoctor implements StreamDoctorController.Host {
     private final Game game;
@@ -35,6 +44,15 @@ final class GameStreamDoctor implements StreamDoctorController.Host {
     // Whether the stream's host lists the feature, read once per connection.
     private NvConnection offeredFor;
     private boolean offered;
+    // How often the open Control Center asks the PC what is wrong (stream_problems::READ_EVERY_MS).
+    private static final long PROBLEMS_EVERY_MS = 3_000;
+    // What the PC says is wrong with the stream, for the Control Center's first page; UI thread.
+    private StreamProblems problems = StreamProblems.NONE;
+    // Whether the PC's sound counted when they were read.
+    private boolean problemsOfSound;
+    private final Runnable readProblems = this::readProblems;
+    // The text the page last got, with this device's own part.
+    private String problemsTold;
 
     GameStreamDoctor(Game game, GameMenuActions menu, GameHostActions hostActions) {
         this.game = game;
@@ -50,9 +68,111 @@ final class GameStreamDoctor implements StreamDoctorController.Host {
         sheet.start();
     }
 
-    @Override public boolean offered() {
+    /** What this device and the PC say is wrong with the stream right now, a paragraph each; null for nothing. */
+    String problemsText() {
+        List<String> lines = new ArrayList<>();
+        if (game.connected && game.conn != null) {
+            boolean input = game.app.getRole() != NvApp.Role.REMOTE_MONITOR && !DualScreen.isSecond(game.getIntent());
+            int sound = soundProblem();
+            if (sound != 0) lines.add(game.getString(sound));
+            // The notice for this at the stream's start is hidden by default.
+            if (input && !game.prefConfig.sendControllers && ControllersChoice.leavesConnectedHere(false,
+                    Integer.bitCount(ControllerHandler.getAttachedControllerMask(game) & 0xFFFF))) {
+                lines.add(game.getString(R.string.stream_controllers_off));
+            }
+        }
+        String pc = pcProblems().text(game.getResources());
+        if (pc != null) lines.add(pc);
+        problemsTold = lines.isEmpty() ? null : android.text.TextUtils.join("\n\n", lines);
+        return problemsTold;
+    }
+
+    /** Whether a reconnect helps against what the PC says. */
+    boolean reconnectHelps() {
+        return pcProblems().reconnect;
+    }
+
+    // A call that starts silences the stream itself: what the PC said of its sound before waits for the next answer.
+    private StreamProblems pcProblems() {
+        return problemsOfSound && game.lifecycle.callSilencesSound() ? StreamProblems.NONE : problems;
+    }
+
+    private int soundProblem() {
+        AndroidAudioRenderer audio = game.audioRenderer;
+        if (audio == null || game.app.getRole() == NvApp.Role.INPUT_ONLY) return 0;
+        AudioManager manager = (AudioManager) game.getSystemService(android.content.Context.AUDIO_SERVICE);
+        // A receiver that decodes the sound itself, or a device without its own volume, has it elsewhere.
+        boolean ownVolume = manager != null && !manager.isVolumeFixed() && audio.supportsLocalGain();
+        return soundProblem(game.lifecycle.callSilencesSound(), game.localStreamMuted || game.localStreamVolumePct == 0,
+                ownVolume && manager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0);
+    }
+
+    /** Why this device plays none of the stream's sound, as a text, or 0: a call that pauses it says so itself. */
+    static int soundProblem(boolean inCall, boolean offHere, boolean deviceSilent) {
+        if (inCall) return 0;
+        if (offHere) return R.string.stream_problem_sound_off;
+        return deviceSilent ? R.string.stream_problem_device_volume : 0;
+    }
+
+    /** The Control Center opened: looks here and asks the PC what is wrong now, and again while it stays open. */
+    void watchProblems() {
+        readProblems();
+    }
+
+    /** Before the Control Center opens: what the PC said the last time may be over. */
+    void forgetProblems() {
+        problems = StreamProblems.NONE;
+    }
+
+    private void readProblems() {
+        main.removeCallbacks(readProblems);
+        if (!menu.streamMenuOpen() || !game.connected || game.isFinishing()) return;
+        // This device's own part: its volume or a controller may have changed since the page was drawn.
+        String told = problemsTold;
+        if (!java.util.Objects.equals(told, problemsText())) menu.refreshStreamMenu();
+        if (!listed()) {
+            // The capabilities may still be on their way.
+            main.postDelayed(readProblems, PROBLEMS_EVERY_MS);
+            return;
+        }
         NvConnection connection = game.conn;
-        if (connection == null || game.app.getRole() != NvApp.Role.STREAM) return false;
+        NvApp.Role role = game.app.getRole();
+        boolean media = role != NvApp.Role.INPUT_ONLY;
+        boolean sound = media && game.audioRenderer != null && !game.lifecycle.callSilencesSound();
+        boolean input = role != NvApp.Role.REMOTE_MONITOR;
+        boolean controller = input && game.prefConfig.sendControllers && (game.onscreenControlsShown()
+                || (game.controllerHandler != null && game.controllerHandler.hasControllers()));
+        background(() -> {
+            StreamProblems read = StreamProblems.NONE;
+            try {
+                read = StreamProblems.of(client().streamDoctor(), media, sound, input, controller);
+            } catch (NativeApiException | RuntimeException e) {
+                LimeLog.warning("The PC's stream problems not read: " + e.getMessage());
+            }
+            StreamProblems heard = read;
+            ui(() -> {
+                if (!menu.streamMenuOpen()) return;
+                // A reconnect under the open menu: that answer was about the old stream.
+                StreamProblems answer = connection == game.conn ? heard : StreamProblems.NONE;
+                problemsOfSound = sound;
+                if (!answer.equals(problems)) {
+                    problems = answer;
+                    menu.refreshStreamMenu();
+                }
+                main.removeCallbacks(readProblems);
+                main.postDelayed(readProblems, PROBLEMS_EVERY_MS);
+            });
+        });
+    }
+
+    @Override public boolean offered() {
+        return game.app.getRole() == NvApp.Role.STREAM && listed();
+    }
+
+    // Whether the stream's host lists its doctor.
+    private boolean listed() {
+        NvConnection connection = game.conn;
+        if (connection == null) return false;
         if (connection != offeredFor) {
             offeredFor = connection;
             offered = false;

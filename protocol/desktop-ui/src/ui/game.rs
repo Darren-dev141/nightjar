@@ -769,10 +769,10 @@ impl Launcher {
         if away {
             let action = self.pc_action(host);
             let checking = action.checking(host);
-            let words = if checking {
-                tr("Checking…")
+            let (words, plays) = if checking {
+                (tr("Checking…"), false)
             } else {
-                action.words()
+                self.away_words(ui, action, host, state, col_w)
             };
             let icon = match action {
                 PcAction::Pair => Icon::Lock,
@@ -790,7 +790,11 @@ impl Launcher {
             self.focus_item(&r, "play", true);
             any_first = true;
             if game_action_clicked(&r, host, game, words, checking) {
-                commands.push(action.command(host.id));
+                if plays {
+                    self.wake_and_play(ui.ctx(), host, game, commands);
+                } else {
+                    commands.push(action.command(host.id));
+                }
             }
         } else {
             let label = if state.resumes {
@@ -996,10 +1000,10 @@ impl Launcher {
         if away {
             let action = self.pc_action(host);
             let checking = action.checking(host);
-            let words = if checking {
-                tr("Checking…")
+            let (words, plays) = if checking {
+                (tr("Checking…"), false)
             } else {
-                action.words()
+                self.away_words(ui, action, host, state, right - left)
             };
             let w = play_width(ui, words).max(PLAY_LEAST_W);
             let rect = flow.place(w, PLAY_H);
@@ -1019,7 +1023,11 @@ impl Launcher {
             self.focus_item(&r, "play", true);
             any_first = true;
             if game_action_clicked(&r, host, game, words, checking) {
-                commands.push(action.command(host.id));
+                if plays {
+                    self.wake_and_play(ui.ctx(), host, game, commands);
+                } else {
+                    commands.push(action.command(host.id));
+                }
             }
         } else {
             let label = if state.resumes {

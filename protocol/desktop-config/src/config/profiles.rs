@@ -201,6 +201,11 @@ impl Profiles {
             .find(|p| Some(p.id) == self.selected(network))
     }
 
+    pub fn profile_mut(&mut self, network: crate::network_types::Kind) -> Option<&mut Profile> {
+        let selected = self.selected(network)?;
+        self.entries.iter_mut().find(|p| p.id == selected)
+    }
+
     pub fn bitrate_limit(&self, network: crate::network_types::Kind) -> u32 {
         if network == crate::network_types::Kind::Mobile {
             self.mobile_limit_kbps

@@ -358,6 +358,8 @@ final class MediaCodecOverlayReport {
                 PerformanceOverlay.average(timings, FrameLatencyStats.HOST_SENT_STAGE), t.shownDecodeTimeMs,
                 PerformanceOverlay.average(timings, 2), !mediaCodec);
         statsText = PerformanceOverlay.withDecoderDrops(r.context, statsText, fps.decoderDrops);
+        statsText = PerformanceOverlay.withLine(statsText, t.heatLine());
+        statsText = PerformanceOverlay.withLine(statsText, t.batteryLine());
         float healthFps = PerformanceOverlay.healthFps(frameRates);
         t.unshownTicks = NightjarPolicyJni.overlayUnshownTicks(t.unshownTicks, healthFps, frameRates[0]);
         PerformanceOverlay.Health health = PerformanceOverlay.health(healthFps, frameRates[0], panelHz, networkMs,
@@ -520,6 +522,8 @@ final class MediaCodecOverlayReport {
             appendLine(out, "Vendor low-latency keys: off by debug.nightjar.mtk_preset override");
         } else if ("hevc_off".equals(offReason)) {
             appendLine(out, "Vendor low-latency keys: off (HEVC low-latency flags disabled)");
+        } else if ("av1_off".equals(offReason)) {
+            appendLine(out, "Low-latency keys: off (AV1 low-latency flags disabled)");
         } else if ("fallback".equals(offReason)) {
             appendLine(out, "Vendor low-latency keys: off on " + decoder +
                     " (not applied after configure fallback)");

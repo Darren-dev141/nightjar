@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 pub use nightjar_policy::mdns::{
     CandidateKey, DiscoveryState, ProbeDecision, best_ipv6_index, is_excluded_global_ipv6,
-    is_local_ipv6, link_local_ipv6_index, local_ipv6_index,
+    is_local_ipv6, local_ipv6_index,
 };
 
 /// Thread-safe wrapper around [`DiscoveryState`] so blocking host probes can run outside the
@@ -87,20 +87,6 @@ pub fn select_ipv6_strings(addrs: &[&str]) -> (Option<usize>, Option<usize>) {
     (best, local)
 }
 
-/// Parses IPv6 address strings (stripping any `%scope_id`) and returns the index of the first
-/// link-local IPv6 address in `addrs`, if any.
-pub fn link_local_ipv6_strings(addrs: &[&str]) -> Option<usize> {
-    let mut indices = Vec::with_capacity(addrs.len());
-    let mut parsed = Vec::with_capacity(addrs.len());
-    for (idx, raw) in addrs.iter().enumerate() {
-        if let Some(ip) = parse_ipv6_base(raw) {
-            indices.push(idx);
-            parsed.push(ip);
-        }
-    }
-    link_local_ipv6_index(&parsed).map(|i| indices[i])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,8 +99,6 @@ mod tests {
             "2001:db8::1234:5678:9abc:def0%3",
         ];
         assert_eq!(select_ipv6_strings(&addrs), (Some(2), Some(0)));
-        assert_eq!(link_local_ipv6_strings(&addrs), Some(0));
-        assert_eq!(link_local_ipv6_strings(&["[fe80::1%wlan0]"]), Some(0));
         assert_eq!(
             select_ipv6_strings(&["[fe80::1%wlan0]", "[2001:db8::1234:5678:9abc:def0%3]"]),
             (Some(1), Some(0))

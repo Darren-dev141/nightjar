@@ -52,8 +52,10 @@ final class MediaCodecSession {
     volatile boolean frameRenderedListenerSet;
     // Follow the content rate for Game's frame rate vote (host frame times, scheduled or not).
     volatile boolean trackContentRate;
-    // Why vendor low-latency keys were skipped for the configured decoder ("vulkan", "hang", "hevc_off", "setting", "override", "fallback", "none"), or null.
+    // Why vendor low-latency keys were skipped for the configured decoder ("vulkan", "hang", "hevc_off", "av1_off", "setting", "override", "fallback", "none"), or null.
     volatile String vendorLowLatencyOffReason;
+    // Whether the decoder being set up is asked for Android's own low-latency mode (prepareVendorLowLatency).
+    boolean wantsAndroidLowLatency = true;
     private boolean vendorKeysRequestedOnTry;
     private boolean hevcLowLatencyAutoNoticeShown;
     private boolean vendorKeysHangNoticeShown;
@@ -404,10 +406,15 @@ final class MediaCodecSession {
 
     static boolean lowLatencyOptions(MediaFormat format, MediaCodecInfo decoder, int tryNumber,
                                      PreferenceConfiguration prefs, boolean vendorLowLatency) {
+        return lowLatencyOptions(format, decoder, tryNumber, prefs, true, vendorLowLatency);
+    }
+
+    static boolean lowLatencyOptions(MediaFormat format, MediaCodecInfo decoder, int tryNumber,
+                                     PreferenceConfiguration prefs, boolean androidLowLatency, boolean vendorLowLatency) {
         int hevcLowLatencyMode = prefs != null ? prefs.hevcLowLatency() : PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO;
         int mtkLowLatencyMode = prefs != null ? prefs.mtkLowLatencyMode : PreferenceConfiguration.MTK_LOW_LATENCY_AUTO;
         return MediaCodecHelper.setDecoderLowLatencyOptions(format, decoder, tryNumber,
-                !MediaCodecHelper.hasLowLatencyCorruptingDecoder(),
+                androidLowLatency && !MediaCodecHelper.hasLowLatencyCorruptingDecoder(),
                 vendorLowLatency, true, hevcLowLatencyMode, mtkLowLatencyMode);
     }
 
@@ -420,19 +427,21 @@ final class MediaCodecSession {
                 hevcLowLatencyMode, mtkLowLatencyMode, vendorParams);
     }
 
-    boolean dropsVendorKeysAfterHang(String decoderName, String mimeType) {
+    // The keys this decoder hung with, in this stream or an earlier one, that this setup would still send; or null.
+    private MediaCodecDecoderRenderer.HungKeys dropsKeysAfterHang(String decoderName, String mimeType,
+                                                                  boolean vendorLowLatency, boolean ignoreEarlierStreams) {
         String key = VendorKeyHangs.key(decoderName, mimeType);
         MediaCodecDecoderRenderer.HungKeys hung = r.hungKeys.get(key);
-        if (hung == null) {
+        if (hung == null && !ignoreEarlierStreams) {
             List<String> earlier = VendorKeyHangs.recorded(r.context, key);
-            if (earlier == null) return false;
-            hung = new MediaCodecDecoderRenderer.HungKeys(earlier, true);
-            r.hungKeys.put(key, hung);
+            if (earlier != null) hung = new MediaCodecDecoderRenderer.HungKeys(earlier, true);
         }
-        LimeLog.warning("Decoder " + decoderName + " gets no vendor low-latency keys: it took no input with them" +
+        if (hung == null || !vendorLowLatency && !hung.withAndroidFlag()) return null;
+        r.hungKeys.put(key, hung);
+        LimeLog.warning("Decoder " + decoderName + " gets no " + hung.kind() + ": it hung with them" +
                 (hung.earlierStream ? " in an earlier stream" : "") + " (" + MediaCodecTelemetry.describeKeys(hung.keys) + ")" +
-                (hung.earlierStream ? "; an app or system update tries them again" : ""));
-        return true;
+                (hung.earlierStream ? "; a system update tries them again" : ""));
+        return hung;
     }
 
     MediaCodecDecoderRenderer.HungKeys hungKeysOfConfigured() {
@@ -578,7 +587,18 @@ final class MediaCodecSession {
             r.framesOutAtHangReset = -1;
         }
         lowLatencyKeysDecoder = decoderKey;
-        if (vendorLowLatency && dropsVendorKeysAfterHang(selectedDecoderInfo.getName(), mimeType)) {
+        int av1LowLatencyMode = r.prefs != null ? r.prefs.av1LowLatencyMode : PreferenceConfiguration.AV1_LOW_LATENCY_AUTO;
+        boolean av1 = "video/av01".equals(mimeType);
+        wantsAndroidLowLatency = !av1 || av1LowLatencyMode != PreferenceConfiguration.AV1_LOW_LATENCY_OFF;
+        if (!wantsAndroidLowLatency) {
+            vendorLowLatencyOffReason = "av1_off";
+            LimeLog.info("Decoder " + selectedDecoderInfo.getName() + " gets no low-latency keys: AV1 low-latency flags are off");
+            return false;
+        }
+        MediaCodecDecoderRenderer.HungKeys hung = dropsKeysAfterHang(selectedDecoderInfo.getName(), mimeType, vendorLowLatency,
+                av1 && av1LowLatencyMode == PreferenceConfiguration.AV1_LOW_LATENCY_ON);
+        if (hung != null) {
+            wantsAndroidLowLatency = !hung.withAndroidFlag();
             vendorLowLatency = false;
             vendorLowLatencyOffReason = "hang";
         } else if (vendorLowLatency) {
@@ -772,7 +792,7 @@ final class MediaCodecSession {
         // Clock sync for the timing CSV only. With Real VRR the PyroWave presenter shows frames
         // at the PC's frame times from a clock of its own (FramePacingPolicy.pyroWaveMode).
         r.hostFrameClock.start(0, false, hostAnnouncesClockSync());
-        if (FramePacingPolicy.usesPyroWaveDisplayClock(r.prefs.framePacing, r.prefs.vrr, r.outputVsyncAvailable)) {
+        if (r.usesPyroWaveDisplayClock()) {
             r.vsyncPacer.startChoreographerThread();
         }
     }

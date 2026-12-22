@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 use nightjar_core::control::ClientMessage;
 use nightjar_core::http::NativeLibrary;
 use nightjar_desktop_config::config::ClassicApps;
-use nightjar_desktop_config::strings::notice_shown;
+use nightjar_desktop_config::strings::{notice_shown, tr, trf};
 use nightjar_desktop_ui::hosts_model::{Apps, Art, merge_native};
+use nightjar_desktop_ui::ui::doctor_card::copy;
 use nightjar_desktop_ui::ui::{Command, Dialog, Failure};
 
 use crate::logf;
@@ -52,12 +53,15 @@ impl<'a> App<'a> {
             self.overlay.stalled = !self.overlay.stalled;
             self.dirty = true;
         }
+        self.repeat_navigation();
         if self.running.is_some() {
             self.pads.keep_rumbling(self.sdl, Instant::now());
             self.update_stats();
         }
         self.tip_step();
         self.follow_curtain();
+        self.hold_ok_tick(Instant::now());
+        self.wake_step(Instant::now());
         // A held Guide opens the Control Center once held long enough; a short press goes to the PC.
         if self.streaming_input()
             && let Some(running) = &self.running
@@ -72,6 +76,7 @@ impl<'a> App<'a> {
         }
         if self.running.is_some() && self.overlay.curtain.is_none() {
             self.poll_guests();
+            self.poll_doctor();
         }
         if self.streaming_input()
             && self.pads.mouse_active()
@@ -92,6 +97,17 @@ impl<'a> App<'a> {
         self.sync_stream_input_mode();
         self.sync_screensaver();
         self.sync_host_polling();
+        self.sync_search(Instant::now());
+    }
+
+    /// Keeps looking for a first PC, and tells the pages whether a search runs.
+    fn sync_search(&mut self, now: Instant) {
+        self.hosts.keep_searching(self.model.list.is_empty(), now);
+        let searching = self.hosts.searching();
+        if self.model.discovering != searching {
+            self.model.discovering = searching;
+            self.dirty = true;
+        }
     }
 
     /// Reconcile here so disconnect, a failed connection and reconnect all
@@ -131,7 +147,7 @@ impl<'a> App<'a> {
             && self.running.is_none();
         match unpaired {
             Some(host) if idle => self.command(Command::Pair(host)),
-            _ => self.launcher.toast(format!("Added {}.", pc.name)),
+            _ => self.launcher.toast(trf("{} was added.", &[&pc.name])),
         }
     }
 
@@ -331,7 +347,7 @@ impl<'a> App<'a> {
             }
             Event::Quit { uuid, result } => {
                 if let Err(e) = result {
-                    self.launcher.message("The game was not closed", e);
+                    self.launcher.notify(tr("Could not quit the game"), e);
                 }
                 if let Some(id) = self.id_of(&uuid) {
                     self.hosts.refresh(&uuid);
@@ -345,10 +361,9 @@ impl<'a> App<'a> {
                     self.load_apps(id);
                 }
             }
-            Event::Woke { result } => {
+            Event::Woke { host, run, result } => {
                 if let Err(e) = result {
-                    self.launcher.message("Wake-on-LAN failed", e);
-                    self.dirty = true;
+                    self.wake_not_sent(host, run, e);
                 }
             }
             Event::Stage { session_id, stage } => {
@@ -439,19 +454,26 @@ impl<'a> App<'a> {
                     self.on_event(pending);
                 }
             }
-            Event::ConfirmReplace { session_id } => {
+            Event::ConfirmReplace { session_id, played } => {
                 if self.is_connecting_session(session_id)
                     && let Some(connecting) = self.connecting.take()
                 {
                     self.restore_pads();
-                    let running = self.model.get(connecting.launch.host).map_or_else(
-                        || "the running app".to_owned(),
-                        nightjar_desktop_ui::ui::running_name,
-                    );
+                    let (running, played_on) = match played {
+                        Some(played) => (played.app.title, Some(played.device)),
+                        None => (
+                            self.model.get(connecting.launch.host).map_or_else(
+                                || tr("the running app").to_owned(),
+                                nightjar_desktop_ui::ui::running_name,
+                            ),
+                            None,
+                        ),
+                    };
                     self.pending_replace = Some(connecting.launch);
                     self.launcher.ask(Dialog::ConfirmReplace {
                         app: connecting.view.app,
                         running,
+                        played_on,
                     });
                     self.dirty = true;
                 }
@@ -490,6 +512,15 @@ impl<'a> App<'a> {
                     self.dirty = true;
                 }
             }
+            Event::PlayedElsewhere { session_id, read } => {
+                if self.is_connecting_session(session_id)
+                    && let Some(connecting) = self.connecting.take()
+                {
+                    self.restore_pads();
+                    self.played_elsewhere(connecting.launch, &read);
+                    self.dirty = true;
+                }
+            }
             Event::StreamEnded {
                 session_id,
                 code,
@@ -509,6 +540,25 @@ impl<'a> App<'a> {
                     self.pads.rumble(self.sdl, controller, low, high);
                 }
             }
+            Event::TriggerRumble {
+                session_id,
+                controller,
+                left,
+                right,
+            } => {
+                if self.is_running_session(session_id) {
+                    self.pads.rumble_triggers(self.sdl, controller, left, right);
+                }
+            }
+            Event::Led {
+                session_id,
+                controller,
+                rgb,
+            } => {
+                if self.is_running_session(session_id) {
+                    self.pads.set_led(self.sdl, controller, rgb);
+                }
+            }
             Event::Motion {
                 session_id,
                 controller,
@@ -525,6 +575,7 @@ impl<'a> App<'a> {
                     self.dirty = true;
                 }
             }
+            Event::PageAnswered => self.dirty = true,
             Event::Toast(text) => self.toast(text),
             Event::SaveFailed { what, error } => self.save_failed(what, &error),
             Event::Guests { session_id, answer } => {
@@ -544,7 +595,7 @@ impl<'a> App<'a> {
                     if self.overlay.page == MenuPage::Grid {
                         self.overlay.select_guests = true;
                     } else {
-                        self.toast(format!("{name} wants to join your game"));
+                        self.toast(trf("{} wants to join your game", &[&name]));
                     }
                 }
                 if self.overlay.open {
@@ -672,19 +723,40 @@ impl<'a> App<'a> {
                     return;
                 }
                 self.overlay.bitrate_busy = false;
-                match result {
-                    Ok(kbps) => {
-                        self.overlay.bitrate_kbps = kbps;
-                        if let Some(running) = self.running.as_mut() {
-                            running.bitrate_kbps = kbps;
-                        }
-                        self.toast(format!(
-                            "Bitrate {}",
-                            nightjar_desktop_ui::stream_overlay_widgets::bitrate_label(kbps)
-                        ));
-                    }
-                    Err(e) => self.toast(format!("The PC kept its bitrate: {e}")),
+                self.bitrate_answered(result);
+            }
+            Event::Doctor { session_id, answer } => {
+                if !self.is_running_session(session_id) {
+                    return;
                 }
+                if let Some(result) = self.overlay.doctor.answered(answer, Instant::now()) {
+                    self.bitrate_answered(result);
+                }
+                if self.overlay.open {
+                    self.dirty = true;
+                }
+            }
+        }
+    }
+
+    /// The bitrate the PC changed the stream to, or why it did not.
+    fn bitrate_answered(&mut self, result: Result<u32, String>) {
+        match result {
+            Ok(kbps) => {
+                self.overlay.bitrate_kbps = kbps;
+                if let Some(running) = self.running.as_mut() {
+                    running.bitrate_kbps = kbps;
+                }
+                self.overlay.next_start_kbps = self
+                    .overlay
+                    .bitrate_by_hand
+                    .then(|| self.next_start_kbps())
+                    .flatten();
+                self.toast(trf("PC applied {} Mbps", &[&copy::mbps(kbps)]));
+            }
+            Err(e) => {
+                let why = e.trim_end_matches('.');
+                self.toast(trf("Bitrate not changed: {}.", &[&why]));
             }
         }
     }
@@ -718,8 +790,8 @@ impl<'a> App<'a> {
         self.sync_stream_input_mode();
         if let Some(words) = lift.notice() {
             let text = match lift.reason() {
-                Some(reason) => format!("{} {reason}", words.en),
-                None => words.en.to_owned(),
+                Some(reason) => format!("{} {reason}", tr(words.en)),
+                None => tr(words.en).to_owned(),
             };
             self.toast(text);
         }

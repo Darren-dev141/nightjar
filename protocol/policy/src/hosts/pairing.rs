@@ -106,6 +106,63 @@ pub fn classify_pairing_http_refusal(from_link: bool, one_time: bool) -> PairFai
     }
 }
 
+/// The longest reason of a PC that Nightjar shows, in characters.
+const PC_REASON_CHARS: usize = 300;
+
+/// Why a PC refused a pairing, in its own words: shown as a quote, never read as an instruction.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PcReason {
+    /// One line without control characters or double quotes, at most [`PC_REASON_CHARS`] long.
+    pub text: String,
+    /// It says what happened and what to do, so Nightjar's own advice, a guess, can go. Another
+    /// host's "pairing is disabled" only follows that advice.
+    pub complete: bool,
+}
+
+/// The PC's `words` about a pairing that ended as `kind`, or `None` when Nightjar knows better
+/// (a wrong PIN, a failed identity check, no connection) or the words say nothing.
+pub fn pc_pairing_reason(kind: PairFailureKind, words: &str) -> Option<PcReason> {
+    use PairFailureKind::*;
+    match kind {
+        // A refused one-time PIN or link may also be a PC that pairs with nobody now.
+        Declined | Refused | Failed | InGame | OneTimePinWrong | LinkPinWrong => {}
+        PinWrong | AlreadyInProgress | ServerUnverified | LinkCertMismatch | Network => {
+            return None;
+        }
+    }
+    // Bounded before the cleaning too; `split_whitespace` drops line breaks and tabs.
+    let words: String = words.chars().take(4 * PC_REASON_CHARS).collect();
+    let mut text = strip_bidi_controls(&words)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    text.retain(|c| !c.is_control());
+    // The quote ends where Nightjar ends it.
+    let text = text.replace(['"', '“', '”', '„', '«', '»', '「', '」'], "'");
+    const NOTHING: [&str; 6] = [
+        "bad request",
+        "not found",
+        "payment required",
+        "method not allowed",
+        "request timeout",
+        "unknown error",
+    ];
+    let one_word = text.is_ascii() && !text.contains(' ');
+    if text.is_empty() || one_word || NOTHING.contains(&text.to_lowercase().as_str()) {
+        return None;
+    }
+    let text = if text.chars().count() > PC_REASON_CHARS {
+        let cut: String = text.chars().take(PC_REASON_CHARS - 1).collect();
+        format!("{}…", cut.trim_end())
+    } else {
+        text
+    };
+    // Two sentences: what happened, and what to do.
+    let complete =
+        text.split_whitespace().count() >= 10 && text.ends_with(['.', '!']) && text.contains(". ");
+    Some(PcReason { text, complete })
+}
+
 /// Typed unpair failure category.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UnpairFailureKind {

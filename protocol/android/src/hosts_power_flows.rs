@@ -24,6 +24,7 @@ use nightjar_core::http::{
 use nightjar_policy::hosts::{
     PC_POWER_REFUSAL_POLL_MS, PC_POWER_REFUSAL_READS, PairFailureKind, TokenStamp,
     UPDATE_MAX_WAIT_MS, UPDATE_POLL_MS, UPDATE_WAIT_MS, UnpairFailureKind, UpdateStepAction,
+    pc_pairing_reason,
 };
 use rubylight_protocol::pairing_uri::PairingUri;
 use serde_json::{Value, json};
@@ -84,7 +85,21 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostFlow
     };
     let res = match paired {
         Ok(cert_der) => json!({"ok": true, "cert_b64": base64_encode(&cert_der)}).to_string(),
-        Err(kind) => fail(kind),
+        Err(kind) => {
+            let reason = client
+                .take_pairing_refusal()
+                .and_then(|words| pc_pairing_reason(kind, &words));
+            match reason {
+                Some(reason) => json!({
+                    "ok": false,
+                    "kind": pair_failure_code(kind),
+                    "reason": reason.text,
+                    "reason_complete": reason.complete,
+                })
+                .to_string(),
+                None => fail(kind),
+            }
+        }
     };
     new_jstring(&env, &res)
 }

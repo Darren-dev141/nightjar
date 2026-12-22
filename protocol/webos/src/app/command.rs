@@ -1,14 +1,25 @@
 //! Launcher UI command dispatch, host power/pairing requests, per-host/per-app record
 //! persistence, and stream launch orchestration.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use nightjar_core::hosts::pairing::PairSecret;
 use nightjar_core::session::Interrupt;
-use nightjar_desktop_config::strings::{tr, trf};
-use nightjar_desktop_ui::hosts_model::{
-    Apps, Host as UiHost, LaunchApp, launch_target, running_app_unlisted,
+use nightjar_core::wol::{WakeStep, WakeWait};
+use nightjar_desktop_config::app_types::{ControllersFrom, controllers_notice};
+use nightjar_desktop_config::config::{
+    HostRecord, Settings, StartBitrateLayer, keep_start_bitrate,
 };
-use nightjar_desktop_ui::ui::{Command, ConnectingView, Dialog, Screen, settings_line};
+use nightjar_desktop_config::strings::{en, tr, trf};
+use nightjar_desktop_ui::hosts_model::{
+    Apps, Host as UiHost, LaunchApp, Reach, launch_target, running_app_unlisted,
+};
+use nightjar_desktop_ui::ui::{
+    ABOUT_SOURCE, Command, ConnectingView, Dialog, GUIDES, Screen, asked_start, join_target,
+    playing_elsewhere, settings_line,
+};
+use nightjar_policy::continue_here::joins_after_read;
+use nightjar_policy::http::StreamMove;
 use nightjar_policy::recovery::Backoff;
 
 use crate::logf;
@@ -21,6 +32,53 @@ use super::{App, Connecting, Event, LaunchSpec, Launcher, UiHosts, send_event};
 /// Check the same profile and selected PC override as the launcher's Wake up action.
 pub(super) fn wake_allowed(launcher: &Launcher, model: &UiHosts, host: u64) -> bool {
     launcher.wake_enabled_for(model.get(host).map(|h| &h.record))
+}
+
+/// The PC's and the game's own settings over the profile in use and the shared ones, as the desktop
+/// starts them.
+fn start_settings(launcher: &Launcher, pc: &HostRecord, uuid: &str, id: i32) -> Settings {
+    let network = launcher.network.kind(&launcher.profiles.home_wifi);
+    let settings = pc.settings(&launcher.profiles.settings(&launcher.settings, network));
+    pc.app_settings(uuid, id)
+        .map_or_else(|| settings.clone(), |own| own.apply(&settings))
+}
+
+/// What a player whose controller does nothing is told when Controllers is Off for the stream, by
+/// the layer that holds the choice, as the desktop says it.
+fn controllers_off(launcher: &Launcher, pc: &HostRecord, uuid: &str, id: i32) -> Option<String> {
+    let settings = start_settings(launcher, pc, uuid, id);
+    let network = launcher.network.kind(&launcher.profiles.home_wifi);
+    let from = ControllersFrom::of_layers(
+        !settings.controllers,
+        launcher.profiles.profile(network),
+        pc.settings.as_ref(),
+        pc.app_settings(uuid, id),
+        false,
+    );
+    controllers_notice(&settings, &from, 1)
+}
+
+/// How often a PC being woken is asked whether it is there.
+const WAKE_CHECK: Duration = Duration::from_secs(2);
+
+pub(super) fn wake_check_due(checked: &mut Option<Instant>, now: Instant) -> bool {
+    let due = checked.is_none_or(|at| now.saturating_duration_since(at) >= WAKE_CHECK);
+    if due {
+        *checked = Some(now);
+    }
+    due
+}
+
+/// The card of a PC that did not wake, in the desktop's words. A slow one often answers on Retry.
+pub(super) fn wake_timed_out(host: u64, name: &str) -> Dialog {
+    Dialog::WakeFailed {
+        host,
+        title: tr("The PC did not wake up").to_owned(),
+        body: trf(
+            "{} did not answer within {} seconds. Check that Wake-on-LAN is on in its firmware and its network adapter settings.",
+            &[&name, &WakeWait::TIMEOUT.as_secs()],
+        ),
+    }
 }
 
 /// The app a launch starts: the PC's list has it, or a resume goes back into the game the PC runs
@@ -43,6 +101,57 @@ pub(super) fn app_to_launch(
         }
         _ => None,
     }
+}
+
+/// What a start does once the PC said who plays.
+pub(super) enum WhoPlays {
+    /// "X is playing on Y": continue here, stream here too or join, or leave it.
+    Ask(Dialog),
+    Start(LaunchSpec),
+}
+
+/// Decides as the desktop does (`desktop/src/app/launch/types.rs`, `select_step`).
+pub(super) fn after_who_plays(host: &UiHost, spec: LaunchSpec, read: &StreamMove) -> WhoPlays {
+    let resume = spec.intent.resume_only;
+    let known = match &host.apps {
+        Apps::Loaded(apps) => apps.iter().find(|app| app.id == spec.app),
+        _ => None,
+    };
+    let playing_on = read.playing_on.as_ref();
+    let playing = playing_elsewhere(host, spec.app, read);
+    if resume && joins_after_read(false, playing.is_some(), read.press_failed) {
+        return WhoPlays::Start(LaunchSpec {
+            app: join_target(known, spec.app, playing_on),
+            intent: LaunchIntent {
+                join_running: true,
+                resume_only: true,
+                ..Default::default()
+            },
+            ..spec
+        });
+    }
+    let Some((name, device)) = playing else {
+        return WhoPlays::Start(LaunchSpec {
+            intent: LaunchIntent {
+                ask_first: false,
+                ..spec.intent
+            },
+            ..spec
+        });
+    };
+    let (app, resume) = asked_start(known, spec.app, resume, playing_on);
+    WhoPlays::Ask(Dialog::ContinueHere {
+        host: spec.host,
+        app,
+        resume,
+        name,
+        device,
+        join: host
+            .native
+            .capabilities
+            .as_ref()
+            .is_some_and(|native| native.offers_session_guests()),
+    })
 }
 
 impl<'a> App<'a> {
@@ -84,13 +193,21 @@ impl<'a> App<'a> {
     }
 
     pub(super) fn unavailable(&mut self) {
-        self.toast("Not available on the TV.".to_owned());
+        self.toast(tr("This isn’t available on a TV.").to_owned());
     }
 
     pub(super) fn command(&mut self, command: Command) {
         match command {
-            Command::Launch { host, app, resume }
-            | Command::LaunchUnasked { host, app, resume } => self.launch(
+            Command::Launch { host, app, resume } => self.launch(
+                host,
+                app,
+                LaunchIntent {
+                    resume_only: resume,
+                    ask_first: true,
+                    ..Default::default()
+                },
+            ),
+            Command::LaunchUnasked { host, app, resume } => self.launch(
                 host,
                 app,
                 LaunchIntent {
@@ -136,6 +253,7 @@ impl<'a> App<'a> {
             Command::ConfirmReplace => {
                 if let Some(mut spec) = self.pending_replace.take() {
                     spec.intent.confirm_replace = true;
+                    spec.intent.ask_first = false;
                     self.launch(spec.host, spec.app, spec.intent);
                 }
             }
@@ -152,7 +270,7 @@ impl<'a> App<'a> {
             }
             Command::QuitApp { host, .. } | Command::CloseGame(host) => {
                 if let Some(uuid) = self.uuid_of(host) {
-                    self.toast("Closing the game on the PC…".to_owned());
+                    self.toast(tr("Closing the game on the PC…").to_owned());
                     self.hosts.quit_app(&uuid);
                 }
             }
@@ -163,7 +281,23 @@ impl<'a> App<'a> {
                         host,
                         pin: pin.clone(),
                     };
-                    self.hosts.pair(&uuid, pin);
+                    self.hosts.pair(&uuid, PairSecret::Pin(pin));
+                }
+            }
+            Command::PairOtp {
+                host,
+                pin,
+                passphrase,
+            } => {
+                let unpaired = self.model.get(host).is_some_and(|pc| !pc.paired());
+                if let Some(uuid) = self.uuid_of(host).filter(|_| unpaired) {
+                    // Without a PIN to show: the PC knows it already.
+                    self.launcher.ask(Dialog::Pairing {
+                        host,
+                        pin: String::new(),
+                    });
+                    self.hosts
+                        .pair(&uuid, PairSecret::OneTime { pin, passphrase });
                 }
             }
             Command::CancelPair => {}
@@ -240,23 +374,23 @@ impl<'a> App<'a> {
                 if !text.is_empty() {
                     self.launcher.dialog = Dialog::None;
                     self.hosts.add_manual(text.clone());
-                    self.launcher.toast(format!("Looking for a PC at {text}…"));
+                    self.launcher
+                        .toast(trf("Looking for a PC at {}…", &[&text]));
                 }
             }
             Command::Wake(host) => {
                 if !wake_allowed(&self.launcher, &self.model, host) {
                     self.launcher
-                        .toast("Wake-on-LAN is turned off in Settings.".to_owned());
+                        .toast(tr("Wake-on-LAN is turned off in Settings.").to_owned());
                     return;
                 }
-                if let Some(uuid) = self.uuid_of(host) {
-                    self.hosts.wake(&uuid);
-                    self.launcher.toast(
-                        "Wake-on-LAN sent. The PC can take a minute to come online.".to_owned(),
-                    );
+                let now = Instant::now();
+                if self.waking.start(host, now) {
+                    self.wake_checked = Some(now);
+                    self.wake_step(now);
                 }
             }
-            Command::CancelWake => {}
+            Command::CancelWake => self.waking.end(),
             Command::Refresh(host) | Command::ReadAppsAgain(host) => {
                 if let Some(uuid) = self.uuid_of(host) {
                     self.hosts.refresh(&uuid);
@@ -315,10 +449,17 @@ impl<'a> App<'a> {
                     );
                     if let Err(e) = self.store.save_controller_mappings(&mappings) {
                         self.launcher
-                            .message("Could not save controller mapping", e.to_string());
+                            .message(tr("Could not save controller mapping"), e.to_string());
                     }
                     self.pads.set_mappings(mappings);
                     self.pads_view = self.pads.view();
+                }
+            }
+            Command::TestControllerRumble { pad_key } => {
+                let feel = self.launcher.settings.rumble_feel;
+                let ran = self.pads.test_rumble(self.sdl, pad_key.as_deref(), feel);
+                if !ran && let Some(key) = pad_key {
+                    self.launcher.pad_rumble_support.insert(key, false);
                 }
             }
             Command::HostSettings(host) => {
@@ -337,6 +478,20 @@ impl<'a> App<'a> {
             | Command::WakeAddresses { .. } => {
                 self.apply_record_command(command);
             }
+            Command::RemoteCheck(id) => {
+                let waker = self.page_waker();
+                if let Some(host) = self.model.get(id) {
+                    let client = self.hosts.client(&host.record.unique_id);
+                    crate::pages::start_check(&mut self.launcher.remote, host, client, waker);
+                }
+            }
+            Command::Coop(id) => {
+                let waker = self.page_waker();
+                if let Some(host) = self.model.get(id) {
+                    let client = self.hosts.client(&host.record.unique_id);
+                    crate::pages::open_coop(&mut self.launcher.coop, host, client, waker);
+                }
+            }
             Command::PinAddress { host, address } => {
                 if let Some(uuid) = self.uuid_of(host) {
                     self.hosts.pin_address(&uuid, address.as_deref());
@@ -352,7 +507,7 @@ impl<'a> App<'a> {
                         overrides.apply(&self.launcher.inherited_settings);
                     self.launcher.edit_overrides = overrides;
                     self.launcher.inherited_from = Vec::new();
-                    self.launcher.edit_name = format!("{name} settings");
+                    self.launcher.edit_name = trf("{} settings", &[&name]);
                     self.launcher.go(Screen::ProfileSettings(id));
                 }
             }
@@ -374,7 +529,7 @@ impl<'a> App<'a> {
                 if let Err(e) = self.store.save_profiles(&self.launcher.profiles) {
                     logf!("saving profiles failed: {e}");
                     self.launcher
-                        .message("Could not save profiles", e.to_string());
+                        .message(tr("Could not save profiles"), e.to_string());
                 }
             }
             Command::ToggleFavourite(entry) => {
@@ -398,8 +553,10 @@ impl<'a> App<'a> {
                 self.save_shortcuts();
             }
             Command::SearchAgain => {
-                self.launcher
-                    .toast("Nightjar keeps looking for PCs on this network.".to_owned());
+                if !self.hosts.search_again() {
+                    self.launcher
+                        .toast(tr("Can’t search this network for PCs").to_owned());
+                }
             }
             Command::Quit => self.quit = true,
             // Game facts, sign-in and the start screen are the desktop's: nothing to do here.
@@ -409,9 +566,76 @@ impl<'a> App<'a> {
             | Command::WantFacts(_)
             | Command::PinPassed
             | Command::PinCancelled => {}
-            Command::OpenWebUi(url) => self.launcher.message("Open on another device", url),
+            // No browser to open a page in: its address, to open elsewhere.
+            Command::OpenWebUi(url) => self.launcher.message(tr("Open on another device"), url),
+            Command::OpenGuide(page) => self
+                .launcher
+                .message(tr("Open on another device"), format!("{GUIDES}{page}")),
+            Command::OpenSource => self
+                .launcher
+                .message(tr("Open on another device"), ABOUT_SOURCE),
             _ => self.unavailable(),
         }
+    }
+
+    /// Waking a PC, a step at a time: packets again every few seconds until it answers, and a card
+    /// with Retry when it never does.
+    pub(super) fn wake_step(&mut self, now: Instant) {
+        let Some(id) = self.waking.host() else {
+            return;
+        };
+        let (Some(uuid), Some(reach)) = (self.uuid_of(id), self.model.get(id).map(|h| h.reach))
+        else {
+            // Removed meanwhile.
+            self.waking.end();
+            self.dirty = true;
+            return;
+        };
+        let Some(waking) = self.waking.current() else {
+            return;
+        };
+        let run = waking.run;
+        match waking.wait.next(reach == Reach::Online, now) {
+            WakeStep::Send => self.hosts.wake(&uuid, id, run),
+            WakeStep::Wait => {}
+            WakeStep::Online => {
+                self.waking.end();
+                self.dirty = true;
+                return;
+            }
+            WakeStep::TimedOut => {
+                self.waking.end();
+                let name = self.host_name(id);
+                self.launcher.ask_after(wake_timed_out(id, &name));
+                self.dirty = true;
+                return;
+            }
+        }
+        // An absent PC is asked only every 12 seconds otherwise, too long to look at a spinner.
+        if wake_check_due(&mut self.wake_checked, now) {
+            self.hosts.refresh(&uuid);
+        }
+    }
+
+    /// The packets of wake `run` could not go out: that wake ends, saying why.
+    pub(super) fn wake_not_sent(&mut self, host: u64, run: u64, error: String) {
+        logf!("wake: {error}");
+        if self.waking.failed(host, run) {
+            self.launcher.ask_after(Dialog::WakeFailed {
+                host,
+                title: tr("Could not wake the PC").to_owned(),
+                body: error,
+            });
+            self.dirty = true;
+        }
+    }
+
+    /// Draws the open page again once its worker has an answer.
+    fn page_waker(&self) -> nightjar_desktop_config::hosts_types::Waker {
+        let tx = self.tx.clone();
+        std::sync::Arc::new(move || {
+            send_event(&tx, Event::PageAnswered);
+        })
     }
 
     pub(super) fn host_name(&self, id: u64) -> String {
@@ -537,6 +761,57 @@ impl<'a> App<'a> {
         }
     }
 
+    /// The bitrate the next start of the running game begins with; None where the settings hold
+    /// PyroWave's, which the TV does not play.
+    pub(super) fn next_start_kbps(&self) -> Option<u32> {
+        let (running, spec) = (self.running.as_ref()?, self.running_launch?);
+        let pc = &self.model.get(spec.host)?.record;
+        let settings = start_settings(&self.launcher, pc, &running.app_uuid, spec.app);
+        if settings.codec.is_pyrowave() {
+            return None;
+        }
+        let options =
+            StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
+        Some(options.bitrate_kbps)
+    }
+
+    /// The player keeps the bitrate set in this stream for the next ones, as on the desktop.
+    pub(super) fn keep_start_bitrate(&mut self) {
+        let (Some(running), Some(spec)) = (self.running.as_ref(), self.running_launch) else {
+            return;
+        };
+        let (kbps, uuid) = (running.bitrate_kbps, running.app_uuid.clone());
+        let launcher = &mut self.launcher;
+        let network = launcher.network.kind(&launcher.profiles.home_wifi);
+        match keep_start_bitrate(
+            kbps,
+            (&uuid, spec.app),
+            self.model.get_mut(spec.host).map(|h| &mut h.record),
+            launcher.profiles.profile_mut(network),
+            &mut launcher.settings,
+        ) {
+            StartBitrateLayer::Game | StartBitrateLayer::Pc => self.save_records(),
+            StartBitrateLayer::Profile => {
+                if let Err(e) = self.store.save_profiles(&self.launcher.profiles) {
+                    self.save_failed("profiles", &e);
+                }
+            }
+            StartBitrateLayer::Main => self.save_settings(),
+        }
+    }
+
+    /// The PC said that another device plays: the start `spec` asks the player first when it is
+    /// this very game, and goes on otherwise.
+    pub(super) fn played_elsewhere(&mut self, spec: LaunchSpec, read: &StreamMove) {
+        let Some(host) = self.model.get(spec.host) else {
+            return;
+        };
+        match after_who_plays(host, spec, read) {
+            WhoPlays::Ask(dialog) => self.launcher.ask_after(dialog),
+            WhoPlays::Start(spec) => self.launch(spec.host, spec.app, spec.intent),
+        }
+    }
+
     pub(super) fn launch(&mut self, host: u64, app_id: i32, intent: LaunchIntent) {
         self.launch_with(host, app_id, intent, None);
     }
@@ -560,29 +835,15 @@ impl<'a> App<'a> {
         };
         let Some(app) = app_to_launch(h, app_id, intent.resume_only) else {
             self.launcher.message(
-                "Can’t start",
-                "The game is not in the PC’s list. Load the games again.",
+                tr("The stream could not start"),
+                tr("The PC’s app list has no entry for this game."),
             );
             return;
         };
         let Some(endpoint) = self.hosts.endpoint(&uuid) else {
             return;
         };
-        // The PC's and the game's own settings over the profile in use and the shared ones, as the
-        // desktop starts them.
-        let network = self
-            .launcher
-            .network
-            .kind(&self.launcher.profiles.home_wifi);
-        let mut settings = h.record.settings(
-            &self
-                .launcher
-                .profiles
-                .settings(&self.launcher.settings, network),
-        );
-        if let Some(overrides) = h.record.app_settings(&app.uuid, app.id) {
-            settings = overrides.apply(&settings);
-        }
+        let settings = start_settings(&self.launcher, &h.record, &app.uuid, app.id);
         let mut options =
             StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
         let is_legacy_ndl = crate::ndl::media_path() == crate::ndl::MediaPath::Legacy;
@@ -602,6 +863,9 @@ impl<'a> App<'a> {
         // The controllers and mouse/keyboard modes follow this PC's and game's own settings.
         self.pads.configure(&settings);
         self.stream_mouse_mode = settings.mouse_mode;
+        self.stream_mouse_speed = crate::input::MouseSpeed::new(settings.mouse_speed);
+        self.stream_mouse_nav_buttons = settings.mouse_nav_buttons;
+        self.stream_controllers_off = controllers_off(&self.launcher, &h.record, &app.uuid, app.id);
         self.stream_capture_system_keys = settings.capture_system_keys;
         self.stream_auto_reconnect = settings.auto_reconnect;
         logf!(
@@ -626,6 +890,8 @@ impl<'a> App<'a> {
             info.capabilities
                 .has(nightjar_policy::http::Feature::ContinueHere)
         });
+        let wants_controller =
+            !recovering && app.role(false) == nightjar_core::http::AppRole::Stream;
         self.next_session_id += 1;
         let session_id = self.next_session_id;
         let interrupt = Interrupt::default();
@@ -634,10 +900,10 @@ impl<'a> App<'a> {
             view: ConnectingView {
                 app: app.name.clone(),
                 host: h.display_name().to_owned(),
-                stage: "Connecting".to_owned(),
+                stage: en("Connecting").to_owned(),
                 host_id: host,
                 app_id,
-                notice: None,
+                notice: controller_notice(wants_controller, self.pads.misses_one()),
                 hint,
             },
             interrupt: interrupt.clone(),
@@ -647,6 +913,7 @@ impl<'a> App<'a> {
                 intent,
             },
             recovering,
+            wants_controller,
             mode: settings_line((width, height, fps, bitrate_kbps)),
             pending_events: Vec::new(),
         });
@@ -683,17 +950,19 @@ impl<'a> App<'a> {
                 fps,
                 bitrate_kbps
             );
-            notices.push("This TV’s legacy decoder supports H.264 up to 1080p60 with stereo audio; stream settings were adjusted to match.");
+            notices.push(tr("This TV plays H.264 up to 1080p at 60 fps with stereo sound, so this stream uses that."));
         } else if !is_legacy_ndl
             && self.legacy_panel_limits
             && (settings.width == 0 || settings.height == 0 || settings.fps == 0)
         {
             logf!("panel: older webOS TV caps Native at 1080p and Automatic at 60 fps");
-            notices.push("On older webOS TVs, Native uses up to 1080p and Automatic up to 60 fps. Choose a resolution or frame rate in Settings to change it.");
+            notices.push(tr("On older webOS TVs, a stream uses up to 1080p at 60 fps unless you choose a resolution and a frame rate in Settings."));
         }
         if pyrowave && !legacy_adjusted {
             logf!("codec: PyroWave needs a GPU decoder this TV lacks; this stream uses Automatic");
-            notices.push("PyroWave isn’t available on a TV: this stream uses Automatic.");
+            notices.push(tr(
+                "PyroWave isn’t available on a TV: this stream uses Automatic.",
+            ));
         }
         // Above 4K60 the TV's decoder may fall behind: logged at every start, toasted only when
         // stream warnings are opted in.
@@ -731,6 +1000,15 @@ pub(super) fn save_failed_words(
                 &[&dir.display()],
             ),
         )
+    })
+}
+
+/// The connecting screen's line for a player with only the remote, in time to fetch a controller.
+/// `wanted` is false where none is of use: an input-only session, a remote monitor, and the
+/// automatic way back into a stream.
+pub(super) fn controller_notice(wanted: bool, misses_one: bool) -> Option<String> {
+    (wanted && misses_one).then(|| {
+        tr("No controller is connected. Most games need one: plug it in, or pair it in the TV’s Bluetooth settings.").to_owned()
     })
 }
 

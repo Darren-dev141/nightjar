@@ -413,11 +413,14 @@ impl Streaming {
     /// How long the loop may sleep before the next picture is due.
     pub fn wait(&self) -> Wait {
         let now_us = session::now_us();
+        // While nobody sees the window nothing is drawn, so nothing drawn is ever due.
+        let seen = !self.unseen.resting();
         #[cfg(target_os = "linux")]
         let late_commit = self.kms_late_commit_at_us(now_us);
         #[cfg(not(target_os = "linux"))]
         let late_commit: Option<u64> = None;
         if late_commit.is_none()
+            && seen
             && needs_immediate_redraw(
                 self.needs_redraw,
                 self.skipped_picture.is_some(),
@@ -439,6 +442,7 @@ impl Streaming {
         let repeat = self
             .frame_warp
             .as_ref()
+            .filter(|_| seen)
             .and_then(|warp| warp.repeat_due_us(refresh_period_us(self.active_refresh_hz())));
         let due = match (due, repeat) {
             (Some(due), Some(repeat)) => Some(due.min(repeat)),
@@ -448,7 +452,7 @@ impl Streaming {
         let keep = self
             .keeper
             .as_ref()
-            .filter(|_| self.keeper_on && self.keeper_repeats)
+            .filter(|_| seen && self.keeper_on && self.keeper_repeats)
             .and_then(|keeper| keeper.due_us(self.next_picture_us()));
         let due = match (due, keep) {
             (Some(due), Some(keep)) => Some(due.min(keep)),

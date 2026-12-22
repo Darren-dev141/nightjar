@@ -7,6 +7,7 @@ use std::ptr;
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jint, jlong, jstring};
+use nightjar_policy::away::PathFailure;
 use nightjar_policy::hosts::{
     InviteErrorKind, PairFailureKind, PairFailureState, PairingWatchCommand, PairingWatchFinish,
     PairingWatchTracker, SleepUnavailableReason, already_paired, classify_invite_error,
@@ -211,7 +212,12 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_classif
         InviteErrorKind::Refused => 2,
         InviteErrorKind::InternetOff => 3,
         InviteErrorKind::KnownPc => 4,
-        InviteErrorKind::Other => 5,
+        // The PC was not reached, so the invite is not spent: what to do before opening it again.
+        InviteErrorKind::Other => match nightjar_core::internet::path_failure(&text) {
+            PathFailure::PcSilent => 6,
+            PathFailure::NetworkBlocks => 7,
+            PathFailure::Unknown => 5,
+        },
     }
 }
 

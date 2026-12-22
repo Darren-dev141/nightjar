@@ -70,6 +70,7 @@ public class MediaCodecVulkanHandoverTest {
         static boolean frontBufferUnavailable = false;
         static boolean frontBufferCompressionUnconfirmed = false;
         static final AtomicInteger stopCalls = new AtomicInteger();
+        static int createdPacing = -1, createdJitter = -1;
 
         @Implementation public boolean stop() {
             stopCalls.incrementAndGet();
@@ -82,6 +83,8 @@ public class MediaCodecVulkanHandoverTest {
                 boolean fullRange, boolean tenBit, boolean hlg, float displayRefreshHz,
                 String codec, String decoderName, String traceDirectory,
                 boolean frontBuffer, long frameWarpApi) {
+            createdPacing = framePacing;
+            createdJitter = jitterBuffer;
             return createResult;
         }
 
@@ -139,6 +142,32 @@ public class MediaCodecVulkanHandoverTest {
         surface.release();
         texture.release();
         activity.close();
+    }
+
+    /**
+     * nightjar#231: the TV reports 60 Hz and shows 120. The renderer picks a picture on each reported refresh, so
+     * Balanced and Smoothest showed 60 of the 120.
+     */
+    @Test
+    public void aRateUnlockedAboveTheReportedRefreshIsShownAsItArrives() {
+        renderer.initialWidth = 1920;
+        renderer.initialHeight = 1080;
+        float reportedHz = renderer.outputDisplay.getRefreshRate();
+        for (int mode : new int[] {PreferenceConfiguration.FRAME_PACING_BALANCED,
+                PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS}) {
+            renderer.prefs.framePacing = mode;
+            for (boolean unlocked : new boolean[] {true, false}) {
+                for (int times : new int[] {1, 2}) {
+                    renderer.prefs.unlockFps = unlocked;
+                    renderer.streamFrameRateMilliHz = Math.round(reportedHz * 1000) * times;
+                    renderer.vulkanHelper.createVulkanRenderer();
+                    int expected = unlocked && times == 2 ? PreferenceConfiguration.FRAME_PACING_MIN_LATENCY : mode;
+                    assertEquals("unlocked " + unlocked + ", " + times + " times", expected, StuckVulkanBridge.createdPacing);
+                    assertEquals(MediaCodecVulkanHelper.jitterBufferForFramePacing(expected), StuckVulkanBridge.createdJitter);
+                }
+            }
+            assertEquals("the setting itself stays", mode, renderer.prefs.framePacing);
+        }
     }
 
     @Test

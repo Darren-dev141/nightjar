@@ -7,7 +7,7 @@
     <string name="pair_otp_invalid_pin">请输入电脑上显示的四位数 PIN 码。</string>
     <string name="pair_otp_invalid_passphrase">请输入电脑的口令（至少四个字符）。</string>
     <string name="guide_title">连接到你的电脑</string>
-    <string name="guide_text">在电脑上启动串流应用。在 Nightjar 中选择这台电脑，然后在电脑上的应用中输入 PIN 码。</string>
+    <string name="guide_text">在电脑上安装并启动兼容 Moonlight 的串流应用。在 Nightjar 中选择这台电脑，然后在电脑上的应用中输入 PIN 码。</string>
     <string name="guide_done">知道了</string>
     <string name="guide_troubleshooting">帮助</string>
     <string name="pair_guide_devices">在电脑上打开串流应用的控制台，选择“Devices”。</string>

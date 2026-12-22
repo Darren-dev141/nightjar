@@ -1,8 +1,11 @@
 //! Network-grace state holding: captures the latest key, button, controller and contact state
 //! while the host is silent, then replays it once contact returns.
 
+use std::time::Instant;
+
 use super::poll::note_sent;
-use super::{InputQueue, InputSink, MAX_MOTION_TYPES, Pending};
+use super::watch::event_kind;
+use super::{InputKind, InputQueue, InputSink, MAX_MOTION_TYPES, Miss, Pending};
 use crate::control::negotiation::feature;
 use crate::control::wire::Delivery;
 use crate::input::packets::{
@@ -80,13 +83,14 @@ impl InputQueue {
         self.held.dropped
     }
 
-    pub(super) fn note_held(&mut self) {
+    pub(super) fn note_held(&mut self, kind: Option<InputKind>) {
+        self.watch.missed(kind, Miss::PcSilent, Instant::now());
         self.holding = true;
         self.held.dropped = self.held.dropped.wrapping_add(1);
     }
 
     pub(super) fn hold(&mut self, mut pending: Pending) {
-        self.note_held();
+        self.note_held(event_kind(&pending.event));
         let touchpad_single = self.feature_flags & feature::TOUCHPAD_EVENTS != 0;
         let held = &mut self.held;
         match pending.event {
@@ -310,7 +314,6 @@ impl InputQueue {
 mod tests {
     use super::*;
     use crate::control::negotiation::HostCapabilities;
-    use std::time::Instant;
 
     #[test]
     fn extended_and_standard_keys_do_not_collide_in_held_table() {

@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 
 use egui::{Key, Modifiers, PointerButton, Pos2, vec2};
 use nightjar_desktop_config::config::MouseMode;
+use nightjar_desktop_config::strings::{tr, trf};
 use nightjar_desktop_ui::input_source::InputSource;
+use nightjar_desktop_ui::nav_repeat;
 use nightjar_desktop_ui::ui::Screen;
 
 use crate::input::{self, Nav};
@@ -189,8 +191,7 @@ impl<'a> App<'a> {
                 let (x, y, xrel, yrel) = e.motion();
                 if self.streaming_input() {
                     if self.stream_mouse_mode != MouseMode::Absolute {
-                        let dx = xrel.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
-                        let dy = yrel.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+                        let (dx, dy) = self.stream_mouse_speed.scale(xrel, yrel);
                         if dx != 0 || dy != 0 {
                             self.with_input(|q| {
                                 let _ = q.send_mouse_move(dx, dy);
@@ -215,7 +216,8 @@ impl<'a> App<'a> {
                 let (b, x, y) = e.mouse_button();
                 if self.streaming_input() {
                     let (w, h) = self.window;
-                    if let Some(button) = input::mouse_button_for(b) {
+                    if let Some(button) = input::mouse_button_for(b, self.stream_mouse_nav_buttons)
+                    {
                         if down {
                             self.held_mouse_buttons.insert(button);
                         } else {
@@ -267,7 +269,8 @@ impl<'a> App<'a> {
             sdl::CONTROLLERDEVICEADDED => {
                 if let Some((name, instance_id)) = self.pads.added(self.sdl, e.controller_which()) {
                     self.pads_view = self.pads.view();
-                    self.toast(format!("Controller connected: {name}"));
+                    self.controllers_changed();
+                    self.toast(trf("Controller connected: {}", &[&name]));
                     if let Some(running) = &self.running {
                         let pads = &mut self.pads;
                         running.session.input(|q| pads.announce(q, instance_id));
@@ -276,13 +279,16 @@ impl<'a> App<'a> {
             }
             sdl::CONTROLLERDEVICEREMOVED => {
                 let which = e.controller_which();
+                self.nav_repeat.remove_pad(which as u32);
                 if let Some(running) = &self.running {
                     let pads = &mut self.pads;
                     running.session.input(|q| pads.release_mouse(q, which));
                 }
                 if let Some(number) = self.pads.removed(self.sdl, which) {
                     self.pads_view = self.pads.view();
-                    self.toast("Controller disconnected".to_owned());
+                    self.controllers_changed();
+                    let text = controller_lost(self.running.is_some() && self.pads.misses_one());
+                    self.toast(text.to_owned());
                     if let Some(running) = &self.running {
                         let pads = &self.pads;
                         running.session.input(|q| pads.send_removed(q, number));
@@ -337,7 +343,10 @@ impl<'a> App<'a> {
                                 if self.overlay.page == MenuPage::Grid {
                                     self.overlay.center.request_step(forward);
                                 }
-                            } else if !self.streaming() && self.connecting.is_none() {
+                            } else if !self.streaming()
+                                && self.connecting.is_none()
+                                && self.waking.host().is_none()
+                            {
                                 let mut commands = Vec::new();
                                 self.launcher
                                     .step_destination(&self.egui, forward, &mut commands);
@@ -355,6 +364,7 @@ impl<'a> App<'a> {
                                 input::nav_for_button(button, swap).and_then(Self::nav_key)
                             {
                                 self.nav(key);
+                                self.hold_navigation(which, nav_repeat::Input::Button(button), key);
                             }
                         }
                     }
@@ -392,6 +402,8 @@ impl<'a> App<'a> {
                     {
                         self.set_input_source(self.pad_input_source(which));
                         self.nav(key);
+                        let input = nav_repeat::Input::Axis(axis, value > 0);
+                        self.hold_navigation(which, input, key);
                     }
                     if self.launcher.screen == Screen::Controllers {
                         self.dirty = true;
@@ -415,6 +427,15 @@ impl<'a> App<'a> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// The connecting screen follows a controller that comes or goes while the game starts.
+    fn controllers_changed(&mut self) {
+        let misses_one = self.pads.misses_one();
+        if let Some(connecting) = self.connecting.as_mut() {
+            connecting.view.notice =
+                super::command::controller_notice(connecting.wants_controller, misses_one);
         }
     }
 
@@ -511,7 +532,11 @@ impl<'a> App<'a> {
             }
             return;
         }
-        self.set_input_source(InputSource::Keyboard);
+        // The TV's own keyboard may send letters as keys too: typing says nothing of the device.
+        if down && !self.keyboard.typing() {
+            self.key_device = input::key_device(&key, self.key_device);
+        }
+        self.set_input_source(self.key_device);
         let mut nav = input::nav_for_key(&key);
         // A held Back must not close what its first press opened.
         if key.repeat && matches!(nav, Some(Nav::Back)) {
@@ -553,6 +578,17 @@ impl<'a> App<'a> {
                     if !down && self.keyboard.take_ok_release() {
                         return;
                     }
+                    // Hold OK opens what the coloured keys do, which many remotes no longer have.
+                    if down && self.ok_may_hold() {
+                        self.held_ok.press(Instant::now());
+                        return;
+                    }
+                    if !down && self.held_ok.release() && !self.streaming() {
+                        self.nav(k);
+                        return;
+                    }
+                } else if down {
+                    self.held_ok.forget();
                 }
                 if down {
                     if self.overlay.open && nav == Nav::Back {
@@ -608,13 +644,13 @@ impl<'a> App<'a> {
     pub(super) fn open_stream_keyboard(&mut self) {
         self.close_menu();
         if !self.sdl.has_screen_keyboard() {
-            self.toast("This TV has no on-screen keyboard.".to_owned());
+            self.toast(tr("This TV has no on-screen keyboard.").to_owned());
             return;
         }
         self.sdl.start_text();
         self.stream_keyboard = true;
         self.sync_stream_input_mode();
-        self.toast("Type on the PC. BACK closes the keyboard.".to_owned());
+        self.toast(tr("What you type goes to the PC. BACK closes the keyboard.").to_owned());
     }
 
     pub(super) fn close_stream_keyboard(&mut self) {
@@ -632,6 +668,23 @@ impl<'a> App<'a> {
         self.stream_keyboard
     }
 
+    /// Whether an OK pressed now waits to see if it is held: a remote's, on something with options.
+    fn ok_may_hold(&self) -> bool {
+        self.input_source == InputSource::Remote
+            && !self.streaming()
+            && self.connecting.is_none()
+            && nightjar_desktop_ui::ui::focus_has_options(&self.egui)
+    }
+
+    /// Opens the options of what has focus once OK was held long enough.
+    pub(super) fn hold_ok_tick(&mut self, now: Instant) {
+        if self.streaming() || self.connecting.is_some() || self.background {
+            self.held_ok.forget();
+        } else if self.held_ok.due(now) {
+            self.nav(Key::F2);
+        }
+    }
+
     fn nav(&mut self, key: Key) {
         if matches!(key, Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight) {
             self.keyboard.arrowed();
@@ -641,6 +694,42 @@ impl<'a> App<'a> {
             return;
         }
         self.nav_tap(key);
+    }
+
+    /// A controller's direction went down in the interface and steps again while held.
+    fn hold_navigation(&mut self, instance_id: i32, input: nav_repeat::Input, key: Key) {
+        if matches!(key, Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight) {
+            self.nav_repeat.hold(instance_id as u32, input, key, Instant::now());
+        }
+    }
+
+    /// Steps the held directions that are due, as the desktop does. A direction let go of, or
+    /// held on into the stream, the controller test or another app, stops.
+    pub(super) fn repeat_navigation(&mut self) {
+        if self.background
+            || (self.running.is_some() && !self.overlay.open)
+            || self.in_controller_test()
+        {
+            self.nav_repeat.clear();
+            return;
+        }
+        let pads = &self.pads;
+        let keys = self
+            .nav_repeat
+            .due(Instant::now(), |pad, input| pads.nav_held(pad as i32, input));
+        for key in keys {
+            self.nav(key);
+        }
+    }
+}
+
+/// What a controller that went says. The `last` one in a stream leaves the player with the remote in
+/// a running game, most often for an empty battery.
+pub(super) fn controller_lost(last: bool) -> &'static str {
+    if last {
+        tr("The controller disconnected. Check its battery and switch it on again, or connect another one.")
+    } else {
+        tr("Controller disconnected")
     }
 }
 

@@ -40,18 +40,20 @@ public final class CachedAppListSource implements ClassicAppSource {
     }
 
     /**
-     * The UUID {@code computer}'s app list gives the game a native library names {@code installId}, or "" without one.
-     * The library keeps a game's settings under that UUID. The install id alone does not tell: the host makes one up
-     * for an app that has no UUID.
+     * The UUID {@code computer}'s app list gives the game a native library names {@code installId}: a start from that
+     * list looks a game's settings up under it. The host's install id is that UUID, so it stands in for a list that was
+     * never opened or does not have the game yet. Only a list that has the game without a UUID gives "".
      */
-    public String uuidOf(ComputerDetails computer, String installId) {
+    public String uuidOf(ComputerDetails computer, String installId, int appId) {
         if (installId == null || installId.isEmpty()) return "";
+        boolean withoutUuid = false;
         List<NvApp> apps = apps(computer);
         if (apps != null) {
             for (NvApp app : apps) {
                 if (installId.equalsIgnoreCase(app.getAppUuid())) return app.getAppUuid();
+                withoutUuid |= app.getAppId() == appId && app.getAppUuid().isEmpty();
             }
         }
-        return "";
+        return withoutUuid ? "" : installId;
     }
 }

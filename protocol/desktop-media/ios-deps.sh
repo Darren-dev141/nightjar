@@ -50,6 +50,7 @@ if [[ "$cmake_sys" == iOS ]]; then
   sdl_patches+=(
     "$here"/../vendor/sdl3-src/patches/metal-highlight-shoulder.patch
     "$here"/../vendor/sdl3-src/patches/metal-sharp-downscale.patch
+    "$here"/../vendor/sdl3-src/patches/ios-display-rest.patch
   )
 fi
 stamp=$(cat "$0" "${ffmpeg_patches[@]}" "${sdl_patches[@]}" | shasum -a 256 | cut -c1-12)

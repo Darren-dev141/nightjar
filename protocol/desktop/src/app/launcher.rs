@@ -9,33 +9,45 @@ use nightjar_desktop_media::shortcuts_runtime::ButtonSdlExt;
 mod helpers;
 pub(crate) use helpers::{
     FolderPick, StickNav, TriggerNav, animations_seen, controllers_focused,
-    effective_launcher_window_mode, launcher_gamepad_input_allowed, pointer_input,
-    sc26_stream_local_routing_allowed, ui_gamepad_navigation_allowed, window_input_focused,
-    window_shown,
+    effective_launcher_window_mode, launcher_focus_after_stream, launcher_gamepad_input_allowed,
+    pointer_input, sc26_stream_local_routing_allowed, ui_gamepad_navigation_allowed, window_shown,
 };
 use helpers::{decodes_on_device, synth_sc26_mouse_button, synth_sc26_mouse_motion};
 
-/// Dispatch focus before launcher shortcuts and the normal egui fallback.
+/// Dispatch focus before launcher shortcuts and the normal egui fallback. The wheel turns the window
+/// under the pointer, focused or not, as every desktop does.
 fn dispatch_launcher_focus(gui: &mut gui::Gui, event: &SDL_Event) -> bool {
     // SAFETY: the type is the common SDL event discriminant.
-    match SDL_EventType(unsafe { event.r#type }) {
-        kind @ (SDL_EVENT_WINDOW_FOCUS_LOST | SDL_EVENT_WINDOW_FOCUS_GAINED) => {
-            gui.set_launcher_focus(kind == SDL_EVENT_WINDOW_FOCUS_GAINED);
-            true
-        }
-        SDL_EVENT_KEY_DOWN
-        | SDL_EVENT_KEY_UP
-        | SDL_EVENT_TEXT_INPUT
-        | SDL_EVENT_TEXT_EDITING
-        | SDL_EVENT_MOUSE_BUTTON_DOWN
-        | SDL_EVENT_MOUSE_BUTTON_UP
-        | SDL_EVENT_MOUSE_WHEEL
-        | SDL_EVENT_FINGER_DOWN
-        | SDL_EVENT_FINGER_MOTION
-        | SDL_EVENT_FINGER_UP
-        | SDL_EVENT_FINGER_CANCELED => !gui.window_focused(),
-        _ => false,
+    let kind = SDL_EventType(unsafe { event.r#type });
+    if matches!(
+        kind,
+        SDL_EVENT_WINDOW_FOCUS_LOST | SDL_EVENT_WINDOW_FOCUS_GAINED
+    ) {
+        gui.set_launcher_focus(kind == SDL_EVENT_WINDOW_FOCUS_GAINED);
+        return true;
     }
+    !gui.window_focused()
+        && needs_launcher_focus(kind, cfg!(any(target_os = "ios", target_os = "tvos")))
+}
+
+/// Whether the launcher takes this input only while its window has the focus. iOS and tvOS
+/// (`mobile`) give the app no input meant for another window, and the focus is no measure there:
+/// iPhone Duo can keep it back after a fold with the app in front (`nj_ios_regain_key`).
+fn needs_launcher_focus(kind: SDL_EventType, mobile: bool) -> bool {
+    !mobile
+        && matches!(
+            kind,
+            SDL_EVENT_KEY_DOWN
+                | SDL_EVENT_KEY_UP
+                | SDL_EVENT_TEXT_INPUT
+                | SDL_EVENT_TEXT_EDITING
+                | SDL_EVENT_MOUSE_BUTTON_DOWN
+                | SDL_EVENT_MOUSE_BUTTON_UP
+                | SDL_EVENT_FINGER_DOWN
+                | SDL_EVENT_FINGER_MOTION
+                | SDL_EVENT_FINGER_UP
+                | SDL_EVENT_FINGER_CANCELED
+        )
 }
 
 impl App {
@@ -82,7 +94,7 @@ thread_local! {
     static LAUNCHER_WAKE_EVENTS: Cell<u64> = const { Cell::new(0) };
     /// True once the launcher UI has rendered at least one visible frame.
     static LAUNCHER_DRAWN_ONCE: Cell<bool> = const { Cell::new(false) };
-    /// When the launcher last drew, for [`App::hold_full_rate`].
+    /// When the launcher last drew, for [`App::pace_display`].
     #[cfg(target_os = "ios")]
     static LAUNCHER_DREW: Cell<Option<Instant>> = const { Cell::new(None) };
 }
@@ -263,9 +275,17 @@ pub(crate) fn refreshes_hdr_display(kind: SDL_EventType) -> bool {
 impl App {
     /// Keeps the screen at its full refresh rate in a stream above 60 fps. iPhone Duo: also while a
     /// page is under a finger, coasts or animates (the launcher drew within the last moment), and in
-    /// any stream without a display link of its own.
+    /// any stream without a display link of its own. Lets it rest while the home screen stands still.
     #[cfg(target_os = "ios")]
-    pub(crate) fn hold_full_rate(&self) {
+    pub(crate) fn pace_display(&self) {
+        let ms_ago = |at: Option<Instant>| at.map(|at| at.elapsed().as_millis() as u64);
+        let home = nightjar_policy::power::HomeScreen {
+            streaming: self.streaming.is_some() || self.attempts.is_busy(),
+            controllers: !self.pads.pads.is_empty(),
+            drawn_ms_ago: ms_ago(LAUNCHER_DREW.with(Cell::get)),
+            touched_ms_ago: ms_ago(ios_bridge::last_input()),
+        };
+        ios_bridge::rest_display(home.rests());
         let duo = ios_bridge::known_foldable();
         let moving = duo
             && LAUNCHER_DREW
@@ -436,7 +456,7 @@ impl App {
                                     let flags = SDL_GetWindowFlags(self.window);
                                     eprintln!(
                                         "nightjar: Gamescope launcher D-pad: source={source}, input_focus={}, keyboard_focus={}, occluded={}, overlay_watch={}",
-                                        window_input_focused(flags),
+                                        helpers::window_input_focused(flags),
                                         SDL_GetKeyboardFocus() == self.window,
                                         flags & SDL_WINDOW_OCCLUDED != 0,
                                         handheld::overlay::watching(),
@@ -1016,9 +1036,8 @@ impl App {
         self.follow_steam_overlay();
         state_changed |= self.repeat_navigation();
         let had_dialog = !matches!(self.launcher.dialog, Dialog::None);
-        #[cfg(any(target_os = "ios", target_os = "tvos"))]
         if let Some(scanned) = ios_bridge::take_qr_scan_result() {
-            self.links.put(scanned);
+            self.qr_scanned(scanned);
             state_changed = true;
         }
         self.open_waiting_link();
@@ -1119,7 +1138,12 @@ impl App {
             match result {
                 Ok(Some(path)) if export => {
                     match std::fs::write(&path, self.launcher.shortcuts.encode()) {
-                        Ok(()) => self.launcher.toast(tr("Shortcuts exported")),
+                        Ok(()) => {
+                            self.launcher.toast(tr("Shortcuts exported"));
+                            // Saved in Nightjar's own folder there: offer to pass it on.
+                            #[cfg(target_os = "ios")]
+                            ios_bridge::share_file(std::ptr::null_mut(), &path);
+                        }
                         Err(e) => self
                             .launcher
                             .message(tr("Could not export shortcuts"), e.to_string()),
@@ -1296,10 +1320,14 @@ impl App {
                             );
                         }
                         (Ok(_), None) => {}
-                        (Err(error), _) => self.launcher.notify(
-                            tr("Could not join over the internet"),
-                            crate::hosts::invite_error(&error),
-                        ),
+                        (Err(error), _) => {
+                            eprintln!("nightjar: opening an invite failed: {error}");
+                            let failure = nightjar_core::internet::path_failure(&error);
+                            self.launcher.notify(
+                                tr("Could not join over the internet"),
+                                crate::hosts::invite_error(&error, failure),
+                            );
+                        }
                     }
                 }
                 HostEvent::Paired { id, result, .. } => {
@@ -1526,10 +1554,12 @@ impl App {
                 _ => {}
             }
         }
+        let teardown_pending = self.teardowns_busy();
         self.work.set_stream_audio_suppressed(
             ui_feedback::launcher_audio_suppressed(
                 self.streaming.is_some(),
                 self.attempts.is_busy(),
+                teardown_pending,
             ),
         );
         let work_state_changed = self.work.poll_runtime_with_launcher(&mut self.launcher);
@@ -1650,9 +1680,9 @@ impl App {
                             Some(c) => self.attempt_failed(&c, e),
                             None => self.launcher.message(tr("The stream could not start"), e),
                         },
-                        ConnectFailed::ConfirmReplace(plan) => {
+                        ConnectFailed::ConfirmReplace { plan, played } => {
                             if !self.open_play_game_running() {
-                                self.ask_replace(plan);
+                                self.ask_replace(plan, played);
                             }
                         }
                         ConnectFailed::Moved { host, app, device } => {
@@ -1933,8 +1963,12 @@ impl App {
                 },
             );
         });
-        let stream_active =
-            ui_feedback::launcher_audio_suppressed(self.streaming.is_some(), self.attempts.is_busy());
+        let teardown_pending = self.teardowns_busy();
+        let stream_active = ui_feedback::launcher_audio_suppressed(
+            self.streaming.is_some(),
+            self.attempts.is_busy(),
+            teardown_pending,
+        );
         let launching_stream = commands.iter().any(|cmd| {
             matches!(
                 cmd,

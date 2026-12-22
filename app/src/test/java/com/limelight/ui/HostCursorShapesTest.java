@@ -152,6 +152,83 @@ public class HostCursorShapesTest {
         }
     }
 
+    // A 16-pixel image the host shrank from a cursor twice as large, with the hotspot in its middle.
+    private static byte[] shrunkImage(int id, int scalePercent) {
+        byte[] small = image(id, 8);
+        byte[] message = new byte[CursorShapeMessage.HEADER_BYTES + CursorShapeMessage.IMAGE_HEADER_BYTES_V2 + 16 * 16 * 4];
+        System.arraycopy(small, 0, message, 0, CursorShapeMessage.HEADER_BYTES + CursorShapeMessage.IMAGE_HEADER_BYTES);
+        message[0] = 2;
+        message[18] = (byte) scalePercent;
+        message[20] = 32;
+        message[22] = 32;
+        return message;
+    }
+
+    /** nightjar#232: the scale sent with a shrunk cursor stops at 100%, so the cursor of a 100% display came out small. */
+    @Test public void aCursorTheHostShrankKeepsItsSizeOnAnUnscaledDisplay() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        LocalCursorView cursor = new LocalCursorView(context);
+        TrackpadPointer pointer = new TrackpadPointer(null, new View(context), cursor, false, null, null);
+        HostCursorShapes shapes = new HostCursorShapes(context.getResources(), cursor, pointer, () -> fail("rejected"));
+        float density = context.getResources().getDisplayMetrics().density;
+        try {
+            // The scale of the host's display, from an ordinary cursor (0: none came yet, so the shrunk one keeps
+            // the size it was sent with), the scale sent with the shrunk one, and its size here in dp.
+            float[][] cases = {{0, 100, 16}, {100, 100, 32}, {150, 100, 32 / 1.5f}, {200, 100, 16}, {250, 125, 16 / 1.25f}};
+            for (int i = 0; i < cases.length; i++) {
+                if (cases[i][0] != 0) {
+                    byte[] ordinary = image(10 + i, 0);
+                    ordinary[18] = (byte) (int) cases[i][0];
+                    shapes.accept(ordinary);
+                }
+                shapes.accept(shrunkImage(20 + i, (int) cases[i][1]));
+                decoded(shapes);
+                cursor.measure(0, 0);
+                assertEquals(Math.round(cases[i][2] * density), cursor.getMeasuredWidth());
+                assertEquals(cursor.getMeasuredWidth() / 2f,
+                        (float) ReflectionHelpers.getField(cursor, "hotspotX"), 0.51f);
+            }
+        } finally {
+            shapes.close();
+        }
+    }
+
+    /** The arrow usually comes first and is shown again from the cache: it must not stay smaller than the others. */
+    @Test public void aShrunkCursorGetsItsFullSizeOnceTheDisplaysScaleIsKnown() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        LocalCursorView cursor = new LocalCursorView(context);
+        TrackpadPointer pointer = new TrackpadPointer(null, new View(context), cursor, false, null, null);
+        float density = context.getResources().getDisplayMetrics().density;
+        byte[] ordinary = image(2, 0);
+        ordinary[18] = (byte) 150;
+        // A shrunk image above 100% tells the scale too: 110 * 32 / 16 = 220%.
+        byte[][] tellsTheScale = {ordinary, shrunkImage(3, 110)};
+        float[] size = {64 / 1.5f, 64 / 2.2f};
+        // The arrow: 64 pixels on the host, sent with 16.
+        byte[] arrow = shrunkImage(1, 100);
+        arrow[20] = arrow[22] = 64;
+        for (int i = 0; i < tellsTheScale.length; i++) {
+            HostCursorShapes shapes = new HostCursorShapes(context.getResources(), cursor, pointer, () -> fail("rejected"));
+            try {
+                shapes.accept(arrow);
+                decoded(shapes);
+                cursor.measure(0, 0);
+                assertEquals(Math.round(16 * density), cursor.getMeasuredWidth());
+                shapes.accept(tellsTheScale[i]);
+                byte[] show = plain(CursorShapeMessage.Kind.SHOW);
+                show[4] = 1;
+                shapes.accept(show);
+                decoded(shapes);
+                cursor.measure(0, 0);
+                assertEquals(Math.round(size[i] * density), cursor.getMeasuredWidth());
+                assertEquals(cursor.getMeasuredWidth() / 2f,
+                        (float) ReflectionHelpers.getField(cursor, "hotspotX"), 0.51f);
+            } finally {
+                shapes.close();
+            }
+        }
+    }
+
     @Test public void onlyANewCursorSizeLaysTheViewOutAgain() {
         Context context = RuntimeEnvironment.getApplication();
         LocalCursorView cursor = new LocalCursorView(context);

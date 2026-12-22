@@ -84,6 +84,53 @@ fn an_announcement_goes_to_the_listed_pc_that_answered_it() {
 }
 
 #[test]
+fn a_device_that_changes_its_answer_is_not_passed_back() {
+    let mut hosts = away(vec![pc("desk", HERE), pc("den", ELSEWHERE)]);
+    let (desk, den) = (hosts.list[0].id, hosts.list[1].id);
+    for _ in 0..2 {
+        sight(&mut hosts, "Den", HERE, 0);
+        assert_eq!(hosts.get(desk).unwrap().announced, [HERE], "announced");
+        stranger_answers(&mut hosts, desk, "den", &[HERE]);
+        stranger_answers(&mut hosts, den, "desk", &[HERE]);
+        assert!(hosts.list.iter().all(|h| h.announced.is_empty()));
+    }
+    assert_eq!(hosts.list.len(), 2);
+}
+
+/// Another PC may only be starting where one that is met elsewhere was announced.
+#[test]
+fn an_answer_from_elsewhere_leaves_the_announced_address_for_a_few_more_polls() {
+    let mut desk = pc("desk", ELSEWHERE);
+    desk.other_addresses = vec![HERE.into()];
+    let mut hosts = away(vec![desk]);
+    let id = hosts.list[0].id;
+    info_lands(&mut hosts, id, native_info_of("desk", true));
+    sight(&mut hosts, "Den", HERE, 0);
+    for _ in 0..ANNOUNCED_POLLS {
+        info_lands(&mut hosts, id, native_info_of("desk", true));
+        assert_eq!(hosts.list[0].announced, [HERE]);
+        assert_eq!(hosts.list[0].record.address, ELSEWHERE);
+    }
+    info_lands(&mut hosts, id, native_info_of("desk", true));
+    assert!(hosts.list[0].announced.is_empty(), "not for ever");
+
+    // Met where it was announced, it was the PC itself, with all of its addresses.
+    let addresses = vec![HERE.parse().unwrap(), "fd00::7".parse().unwrap()];
+    hosts.apply_discovery("Desk".into(), addresses, 0);
+    assert_eq!(hosts.list[0].announced, [HERE, "fd00::7"]);
+    let answer = Event::Info {
+        id,
+        seq: hosts.list[0].info_seq + 1,
+        address: HERE.into(),
+        path: InfoPath::Pinned,
+        result: Ok(Box::new(native_info_of("desk", true))),
+    };
+    send(&mut hosts, answer);
+    assert!(hosts.list[0].announced.is_empty());
+    assert_eq!(hosts.list[0].record.address, HERE);
+}
+
+#[test]
 fn an_unknown_pc_at_a_saved_address_joins_the_list_once() {
     for pinned in [false, true] {
         let mut desk = pc("desk", HERE);
@@ -117,11 +164,13 @@ fn an_unknown_pc_at_a_saved_address_joins_the_list_once() {
     }
 }
 
-/// Real checks over HTTP: the PC that is found there moves, the one that is not keeps its place.
-#[test]
-fn a_pc_at_another_ones_old_address_is_found_by_its_announcement() {
+/// A PC on this computer that answers as `server`, named `name`. Returns its port.
+fn answers_as(server: &str, name: &str) -> u16 {
     use std::io::{BufRead, BufReader, Write};
 
+    let body = format!(
+        r#"<root status_code="200"><hostname>{name}</hostname><uniqueid>{server}</uniqueid><PairStatus>0</PairStatus><state>MJ_SERVER_FREE</state></root>"#
+    );
     let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = socket.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -130,7 +179,6 @@ fn a_pc_at_another_ones_old_address_is_found_by_its_announcement() {
             let mut reader = BufReader::new(client.try_clone().unwrap());
             let mut line = String::new();
             while reader.read_line(&mut line).is_ok_and(|n| n > 0) && !line.ends_with("\r\n\r\n") {}
-            let body = r#"<root status_code="200"><hostname>Den</hostname><uniqueid>den</uniqueid><PairStatus>0</PairStatus><state>MJ_SERVER_FREE</state></root>"#;
             let _ = write!(
                 client,
                 "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
@@ -138,53 +186,102 @@ fn a_pc_at_another_ones_old_address_is_found_by_its_announcement() {
             );
         }
     });
-    let saved = |server: &str, address: &str| HostRecord {
+    port
+}
+
+fn unpaired(server: &str, address: &str, port: u16) -> HostRecord {
+    HostRecord {
         http_port: port,
         server_certificate: None,
         ..pc(server, address)
-    };
+    }
+}
+
+/// These PCs, asked over the network, and what tells that an answer is in.
+fn asked(records: Vec<HostRecord>) -> (Hosts, Receiver<()>) {
     let (wake, ready) = channel();
     let mut hosts = Hosts::without_discovery(
-        vec![saved("desk", "127.0.0.1"), saved("den", "127.0.0.2")],
+        records,
         Arc::new(move || {
             let _ = wake.send(());
         }),
     );
-    let identity = Arc::new(ClientIdentity::generate().unwrap());
-    hosts.set_identity(Arc::clone(&identity));
-    for host in &mut hosts.list {
-        host.reach = Reach::Offline;
-    }
-    sight(&mut hosts, "Den", "127.0.0.1", port);
-    for _ in 0..2 {
-        ready
-            .recv_timeout(Duration::from_secs(10))
-            .expect("both PCs are checked");
+    hosts.set_identity(Arc::new(ClientIdentity::generate().unwrap()));
+    (hosts, ready)
+}
+
+fn drain_until(hosts: &mut Hosts, ready: &Receiver<()>, done: impl Fn(&Hosts) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done(hosts) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        ready.recv_timeout(left).expect("the PCs are checked");
         hosts.drain(&egui::Context::default());
     }
-    assert_eq!(hosts.list.len(), 2);
-    let den = &hosts.list[1];
-    assert_eq!(
-        (den.reach, den.record.address.as_str()),
-        (Reach::Online, "127.0.0.1")
-    );
-    let desk = &hosts.list[0];
-    assert_eq!(
-        (desk.reach, desk.record.server_id()),
-        (Reach::Offline, "desk")
-    );
+}
+
+/// Real checks over HTTP: the PC that is found there moves, the one that is not keeps its place.
+#[test]
+fn a_pc_at_another_ones_old_address_is_found_by_its_announcement() {
+    let port = answers_as("den", "Den");
+    // On another network with the same addresses the saved PC still reads as online at first.
+    for reach in [Reach::Offline, Reach::Online] {
+        let (mut hosts, ready) = asked(vec![
+            unpaired("desk", "127.0.0.1", port),
+            unpaired("den", "127.0.0.2", port),
+        ]);
+        hosts.list[0].reach = reach;
+        hosts.list[1].reach = Reach::Offline;
+        sight(&mut hosts, "Den", "127.0.0.1", port);
+        if reach == Reach::Online {
+            // As far as anyone can tell its own announcement, so it waits for the next poll.
+            assert!(hosts.list.iter().all(|h| h.last_poll.is_none()));
+            hosts.poll(true, None);
+        }
+        drain_until(&mut hosts, &ready, |hosts| {
+            hosts.list[0].reach == Reach::Offline && hosts.list[1].reach == Reach::Online
+        });
+        assert_eq!(hosts.list.len(), 2);
+        assert_eq!(hosts.list[0].record.server_id(), "desk");
+        assert_eq!(hosts.list[1].record.address, "127.0.0.1");
+    }
 
     // A paired PC's check ends at the other certificate. Who has it is asked over HTTP.
-    let desk = saved("desk", "127.0.0.1");
-    let client = client_for(&identity, &desk, "127.0.0.1").unwrap();
+    let saved = |server: &str| HostRecord {
+        server_certificate: Some(PEM.into()),
+        ..unpaired(server, "127.0.0.1", port)
+    };
+    let identity = Arc::new(ClientIdentity::generate().unwrap());
+    let client = client_for(&identity, &unpaired("desk", "127.0.0.1", port), "127.0.0.1").unwrap();
     let mismatch = Err(nightjar_core::http::Error::CertificateMismatch);
-    let met = stranger_at(&client, &mismatch, &desk).unwrap();
+    let met = stranger_at(&client, &mismatch, &saved("desk")).unwrap();
     assert_eq!(
         (met.unique_id.as_str(), met.hostname.as_str()),
         ("den", "Den")
     );
     // The same server ID with another certificate is no other PC: it was set up again.
-    assert!(stranger_at(&client, &mismatch, &saved("den", "127.0.0.1")).is_none());
+    assert!(stranger_at(&client, &mismatch, &saved("den")).is_none());
+}
+
+/// A check ends once the PC itself answers. Who answers after that is taken in by the next one.
+#[test]
+fn a_pc_that_answers_too_late_for_one_check_is_found_by_the_next() {
+    let port = answers_as("desk", "Desk");
+    let mut desk = unpaired("desk", "127.0.0.1", port);
+    desk.other_addresses = vec![HERE.into()];
+    let (mut hosts, ready) = asked(vec![desk]);
+    let host = &mut hosts.list[0];
+    host.reach = Reach::Online;
+    host.announce(vec![HERE.into()], false);
+    host.strangers.lock().unwrap().push(Stranger {
+        address: HERE.into(),
+        server: "den".into(),
+        name: "Den".into(),
+    });
+    hosts.poll(true, None);
+    drain_until(&mut hosts, &ready, |hosts| hosts.list.len() == 2);
+    let den = &hosts.list[1].record;
+    assert_eq!((den.name.as_str(), den.address.as_str()), ("Den", HERE));
+    assert!(hosts.list[0].strangers.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -211,7 +308,10 @@ fn an_added_address_that_stays_silent_or_is_the_known_pc_leaves_one_card() {
     for answers in [false, true] {
         let mut hosts = away(vec![pc("desk", HERE)]);
         let desk = hosts.list[0].id;
-        let added = hosts.add_manual(HERE, None);
+        // Typed right after the start, before the listed PC was asked.
+        hosts.list[0].reach = Reach::Unknown;
+        let added = hosts.add_typed(HERE, None);
+        assert_ne!(added, desk);
         if answers {
             info_lands(&mut hosts, added, native_info_of("desk", true));
         } else {
@@ -235,9 +335,80 @@ fn a_known_pc_that_is_at_the_address_is_added_at_once() {
         den,
         "the one that answers there"
     );
-    // Not asked yet since Nightjar started.
+    assert_eq!(hosts.add_typed(HERE, None), den);
+    // A link to it with another certificate is refused, whoever else is listed there.
+    let link = PairingUri {
+        host: HERE.into(),
+        port: DEFAULT_HTTP_PORT,
+        otp: "4821".into(),
+        passphrase: "hunter2".into(),
+        unique_id: "den".into(),
+        cert_sha256: [9; 32],
+        name: "Den".into(),
+    };
+    assert_eq!(hosts.add_linked(&link), den);
+    // An address from the command line, before any PC was asked.
     hosts.list[0].reach = Reach::Unknown;
     hosts.list[1].reach = Reach::Offline;
     assert_eq!(hosts.add_manual(HERE, None), desk);
     assert_eq!(hosts.list.len(), 2);
+}
+
+/// The router gives the PC an address before the device that had it has left the network.
+#[test]
+fn an_announcement_with_the_pcs_own_ipv6_address_stays_with_it() {
+    let mut desk = pc("desk", ELSEWHERE);
+    desk.other_addresses = vec!["fd00::7".into()];
+    let mut hosts = away(vec![desk]);
+    let id = hosts.list[0].id;
+    let addresses = vec![HERE.parse().unwrap(), "fd00::7".parse().unwrap()];
+    hosts.apply_discovery("Desk".into(), addresses, 0);
+    stranger_answers(&mut hosts, id, "den", &[HERE]);
+    assert_eq!(hosts.list.len(), 1);
+    assert_eq!(
+        hosts.list[0].announced,
+        [HERE, "fd00::7"],
+        "asked there again"
+    );
+    // Unless the other PC answers at that one too.
+    stranger_answers(&mut hosts, id, "den", &[HERE, "fd00::7"]);
+    assert_eq!(hosts.list.len(), 2);
+    assert!(hosts.list[0].announced.is_empty());
+}
+
+/// A check over the internet can take half a minute to fail. The PC is back meanwhile.
+#[test]
+fn an_older_failed_check_does_not_take_a_pc_offline_that_answered_as_a_new_one() {
+    let mut hosts = away(vec![pc("desk", HERE)]);
+    let id = hosts.list[0].id;
+    let host = &mut hosts.list[0];
+    (host.poll_seq, host.background_poll) = (1, Some(1));
+    (host.polling, host.checking) = (true, true);
+    let added = hosts.add_typed(HERE, None);
+    assert_ne!(added, id);
+    let answer = Event::Info {
+        id: added,
+        seq: 1,
+        address: HERE.into(),
+        path: InfoPath::Pinned,
+        result: Ok(Box::new(native_info_of("desk", true))),
+    };
+    send(&mut hosts, answer);
+    assert_eq!(hosts.list.len(), 1);
+    let host = &hosts.list[0];
+    assert_eq!((host.reach, host.checking), (Reach::Online, false));
+    let late = Event::Info {
+        id,
+        seq: 1,
+        address: HERE.into(),
+        path: InfoPath::Plain,
+        result: Err("The PC did not answer.".into()),
+    };
+    send(&mut hosts, late);
+    let host = &hosts.list[0];
+    assert_eq!(host.reach, Reach::Online);
+    assert!(
+        !host.polling && host.background_poll.is_none(),
+        "asked again when due"
+    );
 }

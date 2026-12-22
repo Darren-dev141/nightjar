@@ -34,7 +34,7 @@ use sdl3_sys::everything::*;
 use super::native_common::{
     AllCodecParsers, Losses, ParseErrorCtx, Parsed, arm_stall_since, check_stall_unless_waiting,
     finish_rebuild, frame_pts, handle_parse_error, meta_color_range_for, meta_color_space_for,
-    meta_color_trc, native_codec_of, parsed_centred_chroma, parsed_coded_size, parsed_display_size,
+    meta_color_trc, native_codec_of, parsed_centred_chroma, parsed_display_size,
     parsed_is_keyframe, parsed_sei, parsed_transfer_characteristics, record_decode_window,
     record_pipeline_full_drop, resolve_picture_geometry, starts_with_keyframe,
     sync_confirmed_decoded,
@@ -464,7 +464,7 @@ pub(super) struct VkDirect {
     /// `pipeline::rebuild_decision`.
     rebuilds: u64,
     /// Reusable per-access-unit picture-shape validation scratch.
-    shapes: Vec<(u32, u32, u32, u32, bool, bool)>,
+    shapes: Vec<(u32, u32, bool, bool)>,
 }
 
 impl VkDirect {
@@ -587,11 +587,10 @@ impl VkDirect {
             // path. Every picture's shape is validated before any of them is
             // decoded, so a refused shape cannot leave an earlier picture of
             // the same AU already queued.
-            // (`display_*, coded_*, ten_bit` below are per-picture.)
+            // (`display_*, ten_bit` below are per-picture.)
             self.shapes.clear();
             for shape_parsed in &pictures {
                 let (display_w, display_h) = parsed_display_size(shape_parsed);
-                let (coded_w, coded_h) = parsed_coded_size(shape_parsed);
                 let (supported_shape, ten_bit) = match shape_parsed {
                     Parsed::H264(info) => (
                         info.params.chroma_format_idc == 1
@@ -631,14 +630,8 @@ impl VkDirect {
                         _ => "native Vulkan video only decodes 8- or 10-bit 4:2:0 H.264".to_owned(),
                     }));
                 }
-                self.shapes.push((
-                    display_w,
-                    display_h,
-                    coded_w,
-                    coded_h,
-                    supported_shape,
-                    ten_bit,
-                ));
+                self.shapes
+                    .push((display_w, display_h, supported_shape, ten_bit));
             }
             // Whether any picture of this AU was already submitted in this
             // attempt: a parameter-change rebuild below re-parses and
@@ -646,8 +639,7 @@ impl VkDirect {
             // submit (see the `ParameterChange` arm).
             let mut submitted_any = false;
             for (index, parsed) in pictures.iter().enumerate() {
-                let (display_w, display_h, coded_w, coded_h, _supported_shape, ten_bit) =
-                    self.shapes[index];
+                let (display_w, display_h, _supported_shape, ten_bit) = self.shapes[index];
                 let sei = parsed_sei(parsed);
                 // The picture's parsed transfer rides its `VkMeta`
                 // (`meta_color_trc`): 18 for HLG, which the presenter routes
@@ -802,6 +794,8 @@ impl VkDirect {
 
                             let setup = self.setup;
                             let pts = frame_pts(frame.number, frame.rtp_timestamp);
+                            // The presenter samples the whole image and crops the picture out.
+                            let (coded_w, coded_h) = decoded.lease.extent();
                             let (width, height, coded_width, coded_height, visible) =
                                 resolve_picture_geometry(
                                     setup, display_w, display_h, coded_w, coded_h,

@@ -660,6 +660,22 @@ fn pairing_texts_follow_the_android_wording() {
         UNPAIR_NOT_PAIRED
     );
     assert_eq!(unpair_error(&io), UNPAIR_FAILED);
+    // The PC removed this device first: it refuses under its own certificate, so nothing is left
+    // to unpair. Nobody else's answer says that.
+    assert_eq!(may_unpair(InfoPath::Pinned, true), Ok(()));
+    assert_eq!(
+        may_unpair(InfoPath::Refused, true),
+        Err(UNPAIR_NOT_PAIRED.to_owned())
+    );
+    for (path, same_pc) in [
+        (InfoPath::Pinned, false),
+        (InfoPath::Refused, false),
+        (InfoPath::Unauthorized, true),
+        (InfoPath::CertificateMismatch, true),
+        (InfoPath::Plain, true),
+    ] {
+        assert_eq!(may_unpair(path, same_pc), Err(UNPAIR_FAILED.to_owned()));
+    }
 
     let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], Arc::new(|| {}));
     assert_eq!(hosts.list[0].pairing_blocked(), None);
@@ -671,6 +687,31 @@ fn pairing_texts_follow_the_android_wording() {
         .replace("SERVER_FREE", "SERVER_BUSY");
     hosts.list[0].info = Some(ServerInfo::parse(&busy, 47989).unwrap());
     assert_eq!(hosts.list[0].pairing_blocked(), Some(PAIR_IN_GAME));
+}
+
+#[test]
+fn a_refused_pairing_quotes_the_pc_and_keeps_the_advice_where_the_pc_gives_none() {
+    use nightjar_policy::hosts::PairFailureKind;
+    let failed = |words: Option<&str>| {
+        pair_failure_text(
+            PAIR_DECLINED,
+            PairFailureKind::Failed,
+            words.map(str::to_owned),
+        )
+    };
+    let off = "Pairing is turned off on this PC. In the Rubylight console, open Devices and choose Allow pairing.";
+    assert_eq!(failed(Some(off)), format!("The PC says: “{off}”"));
+    assert_eq!(failed(None), PAIR_DECLINED);
+    assert_eq!(failed(Some("Bad Request")), PAIR_DECLINED);
+    // Another host's short text doesn't replace what to do.
+    assert_eq!(
+        failed(Some("pairing is disabled")),
+        format!("{PAIR_DECLINED}\n\nThe PC says: “pairing is disabled”")
+    );
+    assert_eq!(
+        pair_failure_text(PAIR_PIN_WRONG, PairFailureKind::PinWrong, Some(off.into())),
+        PAIR_PIN_WRONG
+    );
 }
 
 #[test]

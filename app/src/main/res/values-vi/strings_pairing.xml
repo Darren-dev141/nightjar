@@ -7,7 +7,7 @@
     <string name="pair_otp_invalid_pin">Nhập mã PIN bốn chữ số từ PC.</string>
     <string name="pair_otp_invalid_passphrase">Nhập cụm mật khẩu của PC (ít nhất bốn ký tự).</string>
     <string name="guide_title">Kết nối với PC của bạn</string>
-    <string name="guide_text">Mở ứng dụng phát trực tuyến trên PC. Chọn PC trong Nightjar, rồi nhập mã PIN vào ứng dụng trên PC.</string>
+    <string name="guide_text">Cài đặt và mở một ứng dụng phát trực tuyến tương thích Moonlight trên PC. Chọn PC trong Nightjar, rồi nhập mã PIN vào ứng dụng trên PC.</string>
     <string name="guide_done">Đã hiểu</string>
     <string name="guide_troubleshooting">Trợ giúp</string>
     <string name="pair_guide_devices">Trên PC, mở bảng điều khiển của ứng dụng phát trực tuyến rồi chọn “Devices”.</string>

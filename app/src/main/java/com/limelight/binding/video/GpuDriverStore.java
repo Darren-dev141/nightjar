@@ -8,6 +8,8 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Process;
 
+import com.limelight.utils.ImportedJson;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -159,7 +161,7 @@ public final class GpuDriverStore {
                 if (bytes.size() + size > 16384) throw new IOException("Driver metadata is too large");
                 bytes.write(buffer, 0, size);
             }
-            Driver driver = new Driver(directory, new JSONObject(bytes.toString(StandardCharsets.UTF_8.name())));
+            Driver driver = new Driver(directory, ImportedJson.object(bytes.toString(StandardCharsets.UTF_8.name())));
             validateElf(new File(directory, driver.libraryName));
             return driver;
         } catch (JSONException e) {

@@ -9,11 +9,11 @@ import static org.junit.Assert.*;
 
 public class StreamPresetTest {
     private static final String PHONE = "2400x1080";
+    private static final String HINTS = "checkbox_phone_performance_hints";
 
     @Test
-    public void nativeUsesThePanelAndTurnsEveryLatencySwitchOn() {
+    public void nativeUsesThePanelAndTheLowestLatencyPacing() {
         Map<String, Object> values = new HashMap<>();
-        for (String key : StreamPreset.LATENCY_SWITCHES) values.put(key, false);
         values.put("checkbox_vrr", true);
         values.put("upscaling_mode", "fsr1");
         values.put("frame_pacing", "balanced");
@@ -27,7 +27,6 @@ public class StreamPresetTest {
         assertEquals("off", values.get("upscaling_mode"));
         assertEquals("latency", values.get("frame_pacing"));
         assertEquals(false, values.get("checkbox_reduce_refresh_rate"));
-        for (String key : StreamPreset.LATENCY_SWITCHES) assertEquals(key, true, values.get(key));
     }
 
     @Test
@@ -88,14 +87,20 @@ public class StreamPresetTest {
         }
     }
 
+    /** nightjar#416: off for a new install as Settings says, and nothing but the player's own switch changes it. */
     @Test
-    public void turningOffALatencySwitchMakesNativeCustom() {
-        for (String key : StreamPreset.LATENCY_SWITCHES) {
+    public void phonePerformanceHintsAreNoPartOfAnInstallOrAPreset() {
+        for (Object chosen : new Object[] {null, false, true}) {
             Map<String, Object> values = new HashMap<>();
+            if (chosen != null) values.put(HINTS, chosen);
             SharedPreferences preferences = preferences(values, new int[1]);
-            StreamPreset.NATIVE.apply(preferences, PHONE, 120);
-            values.put(key, false);
-            assertFalse(key, StreamPreset.NATIVE.matches(preferences, PHONE, 120, true));
+            assertTrue(PreferenceConfiguration.migrateToNativeDefaults(preferences, PHONE, 120));
+            assertEquals("first start", chosen, values.get(HINTS));
+            for (StreamPreset preset : StreamPreset.values()) {
+                preset.apply(preferences, PHONE, 120);
+                assertEquals(preset + " leaves it alone", chosen, values.get(HINTS));
+                assertTrue(preset + " stays chosen with it " + chosen, preset.matches(preferences, PHONE, 120, true));
+            }
         }
     }
 
@@ -129,7 +134,6 @@ public class StreamPresetTest {
         values.put("video_format", "forceav1");
         values.put("checkbox_enable_hdr", true);
         values.put("checkbox_vrr", true);
-        for (String key : StreamPreset.LATENCY_SWITCHES) values.put(key, false);
         SharedPreferences preferences = preferences(values, new int[1]);
 
         assertTrue(PreferenceConfiguration.migrateToNativeDefaults(preferences, PHONE, 120));
@@ -139,7 +143,6 @@ public class StreamPresetTest {
         // The migrated bitrate is a default, so it keeps following resolution and frame rate.
         assertEquals(false, values.get(PreferenceConfiguration.BITRATE_USER_SET_PREF_STRING));
         assertEquals("latency", values.get("frame_pacing"));
-        for (String key : StreamPreset.LATENCY_SWITCHES) assertEquals(key, true, values.get(key));
         assertEquals("forceav1", values.get("video_format"));
         assertEquals(true, values.get("checkbox_enable_hdr"));
         assertEquals(true, values.get("checkbox_vrr"));
@@ -148,10 +151,10 @@ public class StreamPresetTest {
 
         // Later changes stick.
         values.put("list_resolution", "1920x1080");
-        values.put("checkbox_phone_performance_hints", false);
+        values.put(HINTS, false);
         assertFalse(PreferenceConfiguration.migrateToNativeDefaults(preferences, PHONE, 120));
         assertEquals("1920x1080", values.get("list_resolution"));
-        assertEquals(false, values.get("checkbox_phone_performance_hints"));
+        assertEquals(false, values.get(HINTS));
     }
 
     @Test
@@ -160,12 +163,12 @@ public class StreamPresetTest {
         Map<String, Object> values = new HashMap<>();
         values.put("prefs_version", PreferenceConfiguration.NATIVE_DEFAULTS_VERSION);
         values.put("list_resolution", "1920x1080");
-        values.put("checkbox_phone_performance_hints", false);
+        values.put(HINTS, false);
         SharedPreferences preferences = preferences(values, new int[1]);
         assertTrue(PreferenceConfiguration.migrateToNativeDefaults(preferences, PHONE, 120));
         assertEquals(PreferenceConfiguration.FOLLOW_SCREEN_VERSION, values.get("prefs_version"));
         // Only the resolution changes meaning; other choices made since stay.
-        assertEquals(false, values.get("checkbox_phone_performance_hints"));
+        assertEquals(false, values.get(HINTS));
         assertEquals("1920x1080", values.get("list_resolution"));
         assertEquals(PHONE, PreferenceConfiguration.effectiveResolution(preferences, "1920x1080", PHONE));
         // The inner screen of a foldable gets its own size at the next stream.
@@ -203,7 +206,6 @@ public class StreamPresetTest {
     @Test
     public void smoothTvKeepsTheScreenAndPacesForSmoothness() {
         Map<String, Object> values = new HashMap<>();
-        for (String key : StreamPreset.LATENCY_SWITCHES) values.put(key, false);
         values.put("frame_pacing", "latency");
         values.put("checkbox_reduce_refresh_rate", true);
         SharedPreferences preferences = preferences(values, new int[1]);
@@ -215,16 +217,14 @@ public class StreamPresetTest {
         assertEquals("smoothness", values.get("frame_pacing"));
         assertEquals(false, values.get("checkbox_vrr"));
         assertEquals("off", values.get("upscaling_mode"));
-        // Power like Native; the latency switches stay as they were.
+        // Power like Native.
         assertEquals(false, values.get("checkbox_reduce_refresh_rate"));
-        for (String key : StreamPreset.LATENCY_SWITCHES) assertEquals(key, false, values.get(key));
         assertTrue(StreamPreset.SMOOTH_TV.matches(preferences, PHONE, 120, true));
     }
 
     @Test
     public void wifiAwayStreamsTwoThirdsAt60FpsBalanced() {
         Map<String, Object> values = new HashMap<>();
-        for (String key : StreamPreset.LATENCY_SWITCHES) values.put(key, false);
         SharedPreferences preferences = preferences(values, new int[1]);
         StreamPreset.WIFI_AWAY.apply(preferences, PHONE, 120);
         assertEquals("1600x720", values.get("list_resolution"));
@@ -233,7 +233,6 @@ public class StreamPresetTest {
         assertEquals(PreferenceConfiguration.getDefaultBitrate("1600x720", "60"), values.get("seekbar_bitrate_kbps"));
         assertEquals("balanced", values.get("frame_pacing"));
         assertEquals(false, values.get("checkbox_reduce_refresh_rate"));
-        for (String key : StreamPreset.LATENCY_SWITCHES) assertEquals(key, false, values.get(key));
         assertTrue(StreamPreset.WIFI_AWAY.matches(preferences, PHONE, 120, true));
         values.put(PreferenceConfiguration.RESOLUTION_FOLLOWS_SCREEN_PREF_STRING, true);
         assertFalse("the screen's own size is not two thirds", StreamPreset.WIFI_AWAY.matches(preferences, PHONE, 120, true));
@@ -270,9 +269,6 @@ public class StreamPresetTest {
         expectedNative.put("upscaling_mode", "off");
         expectedNative.put("frame_pacing", "latency");
         expectedNative.put("checkbox_reduce_refresh_rate", false);
-        for (String key : StreamPreset.LATENCY_SWITCHES) {
-            if (StreamPreset.setsLatencySwitch(key)) expectedNative.put(key, true);
-        }
         assertEquals(expectedNative, nativeValues);
 
         Map<String, Object> saverValues = new HashMap<>();
@@ -291,12 +287,12 @@ public class StreamPresetTest {
     }
 
     @Test
-    public void eachPresetMatchesOnlyItselfWhateverTheLatencySwitches() {
-        for (boolean switches : new boolean[] {false, true}) {
+    public void eachPresetMatchesOnlyItselfWhateverThePerformanceHints() {
+        for (boolean hints : new boolean[] {false, true}) {
             for (float rate : new float[] {50, 60, 120}) {
                 for (StreamPreset selected : StreamPreset.values()) {
                     Map<String, Object> values = new HashMap<>();
-                    for (String key : StreamPreset.LATENCY_SWITCHES) values.put(key, switches);
+                    values.put(HINTS, hints);
                     SharedPreferences preferences = preferences(values, new int[1]);
                     selected.apply(preferences, PHONE, rate);
                     for (StreamPreset candidate : StreamPreset.values()) {

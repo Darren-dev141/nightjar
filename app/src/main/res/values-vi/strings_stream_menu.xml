@@ -144,4 +144,6 @@
     <string name="dvr_clips_cancelling">Đang hủy…</string>
     <string name="dvr_clips_download_cancelled">Đã hủy tải xuống</string>
     <string name="stream_menu_hint_connecting">Trong trò chơi: %1$s</string>
+    <string name="stream_no_controller">Chưa kết nối tay cầm nào. Hầu hết trò chơi cần tay cầm: hãy cắm vào hoặc ghép đôi trong cài đặt Bluetooth của TV.</string>
+    <string name="stream_controller_lost">Tay cầm đã ngắt kết nối. Hãy kiểm tra pin rồi bật lại, hoặc kết nối tay cầm khác.</string>
 </resources>

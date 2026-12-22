@@ -43,12 +43,12 @@ mod vaapi_direct;
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 mod vk_direct;
 
-pub(super) use audio::AudioDecoder;
 #[cfg(windows)]
 pub(super) use audio::effective_stream_gain;
 pub use audio::{
     Audio, audio_renderer, passthrough_codecs, playback_device_names, resolve_playback_device,
 };
+pub(super) use audio::{AudioDecoder, NO_OUTPUT};
 pub use audio_list::{GuardedList, Lockable};
 pub use ffmpeg::MAC_CPU_INSTEAD;
 pub(super) use ffmpeg::{Attempt, backends_after, map_to_vulkan};
@@ -558,10 +558,11 @@ impl Decoder {
         // nothing to notice.
         let shown = self.shared.counters.decoded.load(Ordering::Relaxed) > 0;
         if shown && decoder.hardware != Hardware::None {
-            self.shared.notify(Notice::DecoderFallback(trf(
-                "{} cannot decode this stream. Now decoding with {}.",
-                &[&label, &decoder.hardware.label()],
-            )));
+            let notice = crate::strings::tr(
+                "The native decoder cannot decode this stream. Now decoding with FFmpeg.",
+            );
+            self.shared
+                .notify(taken_over(decoder.hardware, notice.to_owned()));
         }
     }
 
@@ -970,7 +971,7 @@ impl Decoder {
         bump_decoder_generation();
         match opened {
             Ok(decoder) => {
-                self.shared.notify(Notice::DecoderFallback(now));
+                self.shared.notify(taken_over(decoder.hardware, now));
                 self.install(decoder, &setup);
             }
             Err(error) => {
@@ -1005,10 +1006,19 @@ const PICTURES_UNSHOWN: &str = crate::strings::en(
     "This stream’s picture cannot be shown with any decoder on this device. Choose another Video codec or Decoder in Settings, then start the stream again.",
 );
 
+/// The notice that a decoder on `hardware` took the stream over, in the words of `text`.
+fn taken_over(hardware: Hardware, text: String) -> Notice {
+    if hardware == Hardware::None {
+        Notice::DecoderFallback(text)
+    } else {
+        Notice::DecoderChanged(text)
+    }
+}
+
 /// Says once in a toast when `decoder`'s NVDEC pictures went through memory instead of CUDA's copy.
 fn say_cuda_fallback(shared: &Shared, decoder: &mut media::VideoDecoder) {
     if decoder.take_cuda_fallback().is_some() {
-        shared.notify(Notice::DecoderFallback(
+        shared.notify(Notice::DecoderChanged(
             crate::strings::tr(CUDA_FALLBACK_TOAST).to_owned(),
         ));
     }
@@ -1255,7 +1265,7 @@ impl Decoder {
                 eprintln!(
                     "nightjar: native VA-API: the device has no VA driver that decodes {codec:?}"
                 );
-            } else if vaapi_direct::device_decodes_right(node, codec) {
+            } else if vaapi_direct::device_decodes_right(node, codec).is_ok() {
                 self.install_native(vaapi_direct::decoder_name(codec));
                 self.vaapi_direct = Some(vaapi_direct::VaapiDirect::new(
                     *setup,
@@ -1678,7 +1688,17 @@ impl VideoDecoder for Decoder {
                 super::decoder_cache::park_pyrowave(key, decoder, name, self.generation);
             }
         }
+        // Each decoder's own release waits for its driver, some without a limit (FFmpeg's Vulkan
+        // decoder does): the log names the one that hangs (nightjar#414).
+        let watch = nightjar_core::hang::HangWatch::start(
+            self.decoder.as_ref().map_or_else(
+                || "closing the FFmpeg decoder".to_owned(),
+                |decoder| format!("closing FFmpeg's {} decoder", decoder.name),
+            ),
+            |line| eprintln!("nightjar: {line}"),
+        );
         self.decoder = None;
+        watch.next("closing Nightjar's own video decoder");
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
         {
             self.vt_direct = None;
@@ -1705,7 +1725,9 @@ impl VideoDecoder for Decoder {
             self.vaapi_direct = None;
             self.vaapi_refused = false;
         }
+        watch.next("closing the PyroWave decoder");
         self.pyrowave = None;
+        watch.next("letting go of the last decoded pictures");
         // Clear queues only after every decoder/callback session is stopped and dropped so late
         // async callbacks cannot push stale frames into freshly cleared queues.
         lock(&self.shared.frames).clear();

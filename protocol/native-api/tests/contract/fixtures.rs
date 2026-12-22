@@ -567,7 +567,9 @@ fn quick_suspend_round_trips() {
 
 #[test]
 fn stream_doctor_round_trips() {
-    use rubylight_native_api::doctor::{DoctorSnapshot, HostStage, RemedyId, WINDOW_SECONDS};
+    use rubylight_native_api::doctor::{
+        DoctorSnapshot, HostProblem, HostStage, RemedyId, WINDOW_SECONDS,
+    };
     let snapshot: DoctorSnapshot = round_trip("stream_doctor");
     assert_eq!(snapshot.window_seconds, WINDOW_SECONDS);
     let stages = snapshot.host_stages.expect("stages");
@@ -582,6 +584,7 @@ fn stream_doctor_round_trips() {
         snapshot.eligible_remedies[0].reason.as_deref(),
         Some("trial_active")
     );
+    assert_eq!(snapshot.problems, [HostProblem::SoundUnavailable]);
     assert_eq!(feature::STREAM_DOCTOR_V2, "stream.doctor_v2");
 }
 

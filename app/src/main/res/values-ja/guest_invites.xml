@@ -21,4 +21,6 @@
     <string name="invite_share">招待を共有</string>
     <string name="invite_this_pc">PC</string>
     <string name="invite_make_failed_generic">招待を作成できませんでした。PC の電源が入っていてオンラインか確認して、もう一度お試しください。</string>
+    <string name="invite_pc_silent">この招待の PC が応答しませんでした。PC の電源が入っていて、スリープ中でなく、オンラインであることをフレンドに確認してもらってから、招待をもう一度開いてください。招待はまだ使用されていません。</string>
+    <string name="invite_network_blocks">このネットワークからはフレンドの PC に直接接続できません。別のネットワークかスマートフォンのテザリングを試してから、招待をもう一度開いてください。招待はまだ使用されていません。</string>
 </resources>

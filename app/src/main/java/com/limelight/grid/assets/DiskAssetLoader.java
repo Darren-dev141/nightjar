@@ -41,6 +41,9 @@ public class DiskAssetLoader {
         return key != null && key.matches(CACHE_KEY_REGEX);
     }
 
+    /** Under the cache directory, a folder per PC with the wide artwork the console's hero loader keeps. */
+    public static final String WIDE_ART_DIRECTORY = "heroart";
+
     private final boolean isLowRamDevice;
     private final File cacheDir;
 
@@ -161,6 +164,7 @@ public class DiskAssetLoader {
             bmp = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
             if (bmp != null) {
                 LimeLog.info("Tuple "+tuple+" decoded from disk cache with sample size: "+options.inSampleSize);
+                ArtworkVersions.used(file);
                 return new ScaledBitmap(decodeOnlyOptions.outWidth, decodeOnlyOptions.outHeight, bmp);
             }
         }
@@ -185,6 +189,7 @@ public class DiskAssetLoader {
                         }
                     }
                 });
+                ArtworkVersions.used(file);
                 return scaledBitmap;
             } catch (IOException | RuntimeException e) {
                 // A file the decoder rejects shows no cover, like a corrupt one (Robolectric's decoder rejects them all).
@@ -246,8 +251,31 @@ public class DiskAssetLoader {
         return bestKey;
     }
 
+    /**
+     * The newest cached cover of the game that {@code cacheKey} is a cover of, for a reader that still has the key of a
+     * version deleted since ({@link ArtworkVersions}), or null when none is cached.
+     */
+    public File findCoverOfSameGame(String computerUuid, String cacheKey) {
+        String game = ArtworkVersions.gameOf(cacheKey + ".png");
+        if (game == null) {
+            return null;
+        }
+        try {
+            String newest = findCachedCoverKey(computerUuid, Integer.parseInt(game));
+            return newest == null ? null : getFile(computerUuid, newest);
+        } catch (NumberFormatException e) {
+            // Not an ID a host gave out: the key came with a URI from outside.
+            return null;
+        }
+    }
+
+    /** Deletes the covers and the wide artwork kept for a PC. */
     public void deleteAssetsForComputer(String computerUuid) {
-        File dir = CacheHelper.openPath(false, cacheDir, "boxart", computerUuid);
+        deleteFolder(CacheHelper.openPath(false, cacheDir, "boxart", computerUuid));
+        deleteFolder(CacheHelper.openPath(false, cacheDir, WIDE_ART_DIRECTORY, computerUuid));
+    }
+
+    private static void deleteFolder(File dir) {
         File[] files = dir.listFiles();
         if (files != null) {
             for (File f : files) {
@@ -269,6 +297,7 @@ public class DiskAssetLoader {
             if (!temporary.renameTo(target)) {
                 throw new IOException("Unable to publish cached box art");
             }
+            ArtworkVersions.deleteUnused(target.getParentFile());
         } catch (IOException e) {
             LimeLog.warning("Unable to populate cache with tuple: "+tuple);
             e.printStackTrace();

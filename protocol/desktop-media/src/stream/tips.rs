@@ -1,8 +1,7 @@
 //! What a stream leaves for the stream tips (`nightjar_policy::advice`): the Stream Doctor's tick
 //! once a second, with the usual time from a picture's arrival to the screen, the speed of its
-//! large pictures, a router that keeps leaving its Wi-Fi channel and, on Apple's mobile systems,
-//! the device's heat. Nothing is written here and nothing shows during the stream; the app adds
-//! the finished record to its book.
+//! large pictures and a router that keeps leaving its Wi-Fi channel. Nothing is written here and
+//! nothing shows during the stream; the app adds the finished record to its book.
 
 use nightjar_core::video::VideoStats;
 use nightjar_policy::advice::{Extra, LargePictures, Meter};
@@ -86,30 +85,12 @@ impl Tips {
             large_kbps: self
                 .large
                 .tick(video.large_frame_bytes, video.large_frame_us),
-            thermal: thermal_level().is_some(),
+            // A system that does not tell its heat never says hot, and only that makes a tip.
+            thermal: true,
             router_scan_ms,
         };
-        let stats = Stats {
-            thermal_level: thermal_level().unwrap_or(0),
-            ..*stats
-        };
-        self.meter.tick(&stats, &extra, setup);
+        self.meter.tick(stats, &extra, setup);
     }
-}
-
-/// The device's heat in the doctor's levels, where the system tells it. Only the tips read it here.
-fn thermal_level() -> Option<u32> {
-    #[cfg(any(target_os = "ios", target_os = "tvos"))]
-    {
-        use crate::ios_bridge::ThermalState;
-        Some(match crate::ios_bridge::thermal_state() {
-            ThermalState::Nominal => 0,
-            ThermalState::Fair => 1,
-            ThermalState::Serious | ThermalState::Critical => 2,
-        })
-    }
-    #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
-    None
 }
 
 fn codec(format: u32) -> Codec {

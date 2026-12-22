@@ -27,6 +27,9 @@ public interface NvConnectionListener {
      */
     default void streamMoved(String device) {}
 
+    /** The PC waits for the person playing to let this device in. On a thread of its own, before the next stage. */
+    default void joinWaiting() {}
+
     /** The stream's network went away. On ConnectivityManager's thread. */
     default void streamNetworkLost() {}
 

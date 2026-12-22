@@ -770,7 +770,13 @@ impl Drop for Output {
         self.stop.store(true, Ordering::Release);
         self.stop_event.signal();
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            // It owns or shares all it uses, so one stuck in the audio service may outlive this.
+            nightjar_core::hang::join_within(
+                thread,
+                "the WASAPI output thread (nightjar-wasapi)",
+                nightjar_core::hang::SLOW_PART,
+                |line| eprintln!("nightjar: {line}"),
+            );
         }
     }
 }

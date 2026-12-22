@@ -107,6 +107,8 @@
     X(vkSetHdrMetadataEXT) \
     X(vkGetPastPresentationTimingGOOGLE) \
     X(vkImportSemaphoreFdKHR) \
+    X(vkGetSemaphoreFdKHR) \
+    X(vkCmdClearAttachments) \
     X(vkWaitSemaphores) \
     X(vkGetFenceStatus) \
     X(vkCreateQueryPool) \

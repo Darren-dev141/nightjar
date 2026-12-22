@@ -5763,6 +5763,183 @@ fn h6_mute_poll_unmute_resumes_microphone_capture_cleanly() {
 }
 
 #[test]
+fn keyframe_requests_slow_down_while_a_window_keeps_failing() {
+    let start = Instant::now();
+    let after = |secs| start + Duration::from_secs(secs);
+    let secs = |n| Some(Duration::from_secs(n));
+    assert_eq!(next_keyframe_wait(None, start), secs(1));
+    let mut last = (start, Duration::from_secs(1));
+    let early = last.0 + last.1 - Duration::from_millis(1);
+    assert_eq!(next_keyframe_wait(Some(last), early), None);
+    for (at, wait) in [(1, 2), (3, 4), (7, 8), (15, 16), (31, 30), (61, 30)] {
+        assert_eq!(next_keyframe_wait(Some(last), after(at)), secs(wait));
+        last = (after(at), Duration::from_secs(wait));
+    }
+    // A failure long after the last request starts over.
+    assert_eq!(next_keyframe_wait(Some(last), after(61 + 120)), secs(1));
+}
+
+/// Refuses the next pictures like a decoder that lost its reference.
+struct RefusingSink {
+    inner: NoopVideoSink,
+    refuse: u32,
+}
+
+impl WorkVideoSink for RefusingSink {
+    fn present_frame(&mut self, surface: SurfaceKey, track: Track, frame: &Frame) -> bool {
+        if self.refuse > 0 {
+            self.refuse -= 1;
+            return false;
+        }
+        self.inner.present_frame(surface, track, frame)
+    }
+    fn clear_surface(&mut self, surface: SurfaceKey) {
+        self.inner.clear_surface(surface);
+    }
+    fn clear_all(&mut self) {
+        self.inner.clear_all();
+    }
+}
+
+impl WindowedWorkVideoSink for RefusingSink {
+    fn present_frame_to_windows<B: NativeWindowBackend>(
+        &mut self,
+        surface: SurfaceKey,
+        track: Track,
+        frame: &Frame,
+        _: &mut MultiWindowManager<B>,
+    ) -> bool {
+        self.present_frame(surface, track, frame)
+    }
+}
+
+#[test]
+fn a_refused_picture_requests_a_keyframe_at_most_once_a_second_and_only_for_a_visible_window() {
+    const HEVC_IDR: &[u8] =
+        include_bytes!("../../../../desktop-media/tests/fixtures/hevc-420-8.bin");
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
+    let ticket = test_ticket_on(server.port());
+    let record = test_record(server_id.certificate_pem());
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+    let (send_refused, refused) = std::sync::mpsc::channel::<()>();
+
+    let host = std::thread::spawn(move || {
+        let mut transport = server
+            .accept_transport(&token, generation, Duration::from_secs(5))
+            .expect("accept");
+        let mut track = sample_video_track(10, 1280, 720);
+        let keys =
+            server_accept_video_bind(&mut transport, &token, generation, [0xB1; 16], &[track]);
+        let raw = transport.receive().expect("input bind");
+        assert!(raw.starts_with(b"RWBN") && raw.get(5) == Some(&4));
+        transport
+            .respond(|srv, req_raw, send| -> Result<(), WireError> {
+                let (_, reply) = srv
+                    .receive(&token, generation, req_raw)?
+                    .input([0xB2; 16])?;
+                send_reply(send, &reply)
+            })
+            .expect("accept input bind");
+        refused.recv().unwrap();
+        for rec in test_aes_gcm::build_rwvd_idr_records(generation, 10, 1, &keys[0], 2, HEVC_IDR) {
+            transport.send(&rec).unwrap();
+        }
+
+        let mut requests = Vec::new();
+        while let Ok(raw) = transport.receive() {
+            if !raw.starts_with(b"RWBN") {
+                continue;
+            }
+            if !matches!(raw.get(5), Some(5 | 6)) {
+                let _ = transport.respond(|srv, req_raw, _| -> Result<(), WireError> {
+                    let _ = srv.receive(&token, generation, req_raw)?;
+                    Err(WireError::Denied)
+                });
+                continue;
+            }
+            requests.push(Instant::now());
+            track.incarnation += 1;
+            let key = transport
+                .respond(|srv, req_raw, send| -> Result<[u8; 16], WireError> {
+                    let (streams, reply) = srv.receive(&token, generation, req_raw)?.video(
+                        [0xC0 + requests.len() as u8; 16],
+                        &[track],
+                        &[],
+                        None,
+                    )?;
+                    let key = *streams[0].key;
+                    send_reply(send, &reply)?;
+                    Ok(key)
+                })
+                .expect("accept keyframe request");
+            for rec in test_aes_gcm::build_rwvd_idr_records(
+                generation,
+                10,
+                track.incarnation,
+                &key,
+                1,
+                HEVC_IDR,
+            ) {
+                let _ = transport.send(&rec);
+            }
+        }
+        requests
+    });
+
+    let mut rt = WorkSessionRuntime::connect_from_ticket(
+        1,
+        ticket,
+        &record,
+        &client_id,
+        FakeWindowBackend::default(),
+    )
+    .unwrap();
+    let mut sink = RefusingSink {
+        inner: NoopVideoSink::default(),
+        refuse: 0,
+    };
+    drain_video_bind(&mut rt, &mut sink);
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_input_route());
+    assert!(rt.has_input_route());
+
+    // A minimized window can't show the picture anyway. Keep input running.
+    let surface = rt.windows().surface_keys()[0];
+    rt.windows.set_local_minimized(surface, true);
+    sink.refuse = 1;
+    send_refused.send(()).unwrap();
+    poll_while(&mut rt, &mut sink, |rt| rt.lost_pictures.is_empty());
+    for _ in 0..20 {
+        let _ = rt.poll_channels_or_teardown(&mut sink);
+    }
+    assert!(rt.media_video().needs_idr(surface));
+    assert!(rt.has_input_route() && rt.keyframe_request.is_none());
+
+    // Once it is back, the first request goes out. Its keyframe is refused too.
+    rt.windows.set_local_minimized(surface, false);
+    sink.refuse = 1;
+    assert_eq!(sink.inner.presented_count, 1);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while sink.inner.presented_count < 2 && Instant::now() < deadline {
+        let _ = rt.poll_channels_or_teardown(&mut sink);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(sink.inner.presented_count, 2, "the window recovered");
+    let settled = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < settled {
+        let _ = rt.poll_channels_or_teardown(&mut sink);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(rt.lost_pictures.is_empty());
+    drop(rt);
+
+    let requests = host.join().unwrap();
+    assert_eq!(requests.len(), 2, "one request for each refused picture");
+    assert!(requests[1] - requests[0] >= Duration::from_millis(900));
+}
+
+#[test]
 fn h2_soft_suspended_blocks_video_negotiation_drops_frames_and_requests_keyframe_on_resume() {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;

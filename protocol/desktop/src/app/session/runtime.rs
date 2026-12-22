@@ -493,7 +493,7 @@ pub(super) fn save_stream_settings(
     // Opened once, by whatever way: the connecting screen stops saying how.
     if streaming.menu_visible && !settings.control_center_opened {
         settings.control_center_opened = true;
-        discrete_changed = true;
+        disk_io.note_control_center_opened(store, waker);
     }
     let opacity = streaming.take_overlay_opacity_change();
     // Keep my bitrate turned on or off in the stream menu: Lower bitrate's choice in the main
@@ -584,8 +584,16 @@ type OscLayouts = (
 #[derive(Default)]
 struct DiskWorkerQueue {
     settings: Option<(PathBuf, Box<config::Settings>)>,
+    /// The settings folder in which to note that the Control Center was opened.
+    opened: Option<PathBuf>,
     osc: Option<OscLayouts>,
     stop: bool,
+}
+
+impl DiskWorkerQueue {
+    fn is_empty(&self) -> bool {
+        self.settings.is_none() && self.opened.is_none() && self.osc.is_none()
+    }
 }
 
 struct DiskIoWorker {
@@ -608,21 +616,27 @@ impl DiskIoWorker {
             .spawn(move || {
                 let (lock, cvar) = &*worker_shared;
                 loop {
-                    let (settings_job, osc_job) = {
+                    let (settings_job, opened_job, osc_job) = {
                         let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
-                        while queue.settings.is_none() && queue.osc.is_none() && !queue.stop {
+                        while queue.is_empty() && !queue.stop {
                             queue = cvar.wait(queue).unwrap_or_else(|e| e.into_inner());
                         }
-                        if queue.stop && queue.settings.is_none() && queue.osc.is_none() {
+                        if queue.is_empty() {
                             return;
                         }
-                        (queue.settings.take(), queue.osc.take())
+                        (queue.settings.take(), queue.opened.take(), queue.osc.take())
                     };
                     if let Some((dir, settings)) = settings_job
                         && let Err(e) = write_stream_settings_file(&dir, &settings)
                     {
                         let _ = error_tx.send(e);
                         waker();
+                    }
+                    if let Some(dir) = opened_job
+                        && let Err(e) =
+                            Store::at(dir).and_then(|store| store.note_control_center_opened())
+                    {
+                        eprintln!("nightjar: that the Control Center was opened is not saved: {e}");
                     }
                     if let Some((dir, landscape, portrait)) = osc_job {
                         write_osc_layouts(&dir, &landscape, &portrait);
@@ -640,6 +654,12 @@ impl DiskIoWorker {
         let (lock, cvar) = &*self.shared;
         let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
         queue.settings = Some((dir, Box::new(settings)));
+        cvar.notify_one();
+    }
+
+    fn enqueue_opened(&self, dir: PathBuf) {
+        let (lock, cvar) = &*self.shared;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).opened = Some(dir);
         cvar.notify_one();
     }
 
@@ -789,6 +809,18 @@ impl StreamDiskIo {
             immediate,
             pointer_dragging,
         ));
+    }
+
+    /// Only that, not all the settings: in a stream started from the command line they are as old as
+    /// its start, and the launcher beside it may have saved others since.
+    fn note_control_center_opened(&mut self, store: &Store, waker: &hosts::Waker) {
+        if store.is_read_only() {
+            return;
+        }
+        match self.ensure_worker(waker) {
+            Ok(worker) => worker.enqueue_opened(store.dir().to_path_buf()),
+            Err(e) => self.pending_errors.push_back(e),
+        }
     }
 
     pub(crate) fn schedule_osc(&mut self, now: Instant, immediate: bool, pointer_dragging: bool) {
@@ -1014,6 +1046,34 @@ mod disk_io_tests {
             serde_json::from_slice(&std::fs::read(dir.join("osc_layout_portrait.json")).unwrap())
                 .unwrap();
         assert_eq!(saved_port, port);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A stream from the command line beside the open launcher, which saved another frame rate
+    /// since: opening the Control Center for the first time must not bring the old one back.
+    #[test]
+    fn opening_the_control_center_leaves_what_another_window_saved() {
+        let dir = std::env::temp_dir().join(format!(
+            "nightjar-stream-opened-{}-{}",
+            std::process::id(),
+            crate::startup::session_now_ns()
+        ));
+        let store = Store::at(dir.clone()).unwrap();
+        let ours = store.settings();
+        assert!(ours.fps != 90 && !ours.control_center_opened);
+        let theirs = config::Settings {
+            fps: 90,
+            ..ours.clone()
+        };
+        store.save_settings(&theirs).unwrap();
+
+        let waker: hosts::Waker = std::sync::Arc::new(|| {});
+        let mut io = StreamDiskIo::default();
+        io.note_control_center_opened(&store, &waker);
+        io.flush_and_join(&ours, &store, None, &waker);
+        let saved = store.settings();
+        assert!(saved.control_center_opened);
+        assert_eq!(saved.fps, 90);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

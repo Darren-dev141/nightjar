@@ -526,6 +526,25 @@ impl Store {
         self.write(&path, &value)
     }
 
+    /// Notes that the Control Center was opened once and leaves the other settings as the file has
+    /// them: another Nightjar may have changed them since this one read them.
+    pub fn note_control_center_opened(&self) -> std::io::Result<()> {
+        let path = self.dir.join("settings.json");
+        let mut saved = match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str::<serde_json::Value>(&text)?,
+            // Nothing was saved yet: the defaults, with their version.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                serde_json::to_value(Settings::default())?
+            }
+            Err(e) => return Err(e),
+        };
+        let Some(map) = saved.as_object_mut() else {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        };
+        map.insert("control_center_opened".into(), true.into());
+        self.write(&path, &saved)
+    }
+
     pub fn profiles(&self) -> Profiles {
         self.read_or_keep_readable("profiles.json", keep_readable_profiles)
     }

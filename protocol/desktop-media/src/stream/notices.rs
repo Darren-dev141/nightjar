@@ -30,7 +30,7 @@ impl Streaming {
                         self.show_toast(text);
                     }
                 }
-                Notice::HistogramFailed(text) => {
+                Notice::HistogramFailed(text) | Notice::DecoderChanged(text) => {
                     if !self.settings.hide_connection_warnings {
                         self.show_toast(text);
                     }
@@ -288,7 +288,10 @@ impl Streaming {
                         self.hardware = result.ok();
                     }
                 }
-                Notice::Stage(_) | Notice::Reconnecting(_) | Notice::Started => {}
+                Notice::Stage(_)
+                | Notice::JoinWaits
+                | Notice::Reconnecting(_)
+                | Notice::Started => {}
             }
         }
         self.poll_guests();

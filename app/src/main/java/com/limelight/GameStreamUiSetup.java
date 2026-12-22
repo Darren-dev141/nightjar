@@ -233,7 +233,7 @@ final class GameStreamUiSetup {
         game.streamMenuHint = game.findViewById(R.id.streamMenuHint);
         game.streamMenuHint.getViewTreeObserver().addOnGlobalLayoutListener(() ->
                 game.overlays.placeStreamMenuHint());
-        StreamGlass.dressHud(game.streamMenuHint, game.notificationOverlayView);
+        StreamGlass.dressHud(game.streamMenuHint, game.findViewById(R.id.callNotice), game.notificationOverlayView);
         game.overlayMode = PerformanceOverlay.normalizeMode(PreferenceManager.getDefaultSharedPreferences(game)
                 .getString("performance_overlay_mode", PerformanceOverlay.MODE_COMPACT));
         game.overlayCorner = OverlayPlacement.Corner.parse(game.prefConfig.overlayPosition);
@@ -488,7 +488,7 @@ final class GameStreamUiSetup {
                 PlatformBinding.getCryptoProvider(game), serverCert);
         // From here the stream (connecting) counts as active for the decoder benchmark's
         // deferral, and a call on this device gets the lifecycle's audio/mic watch.
-        if (mediaStream) DecoderBenchmark.setStreamActive(true);
+        if (mediaStream) DecoderBenchmark.setStreamActive(game, true);
         // The session's own mute comes first: restored after the watch, it would undo the mute of a
         // call that is already on.
         game.streamRecovery.restoreMicrophoneMute();
@@ -656,7 +656,7 @@ final class GameStreamUiSetup {
         boolean canOpen = intent.resolveActivity(game.getPackageManager()) != null;
         game.runOnUiThread(() -> {
             if (game.isFinishing() || game.isDestroyed()) return;
-            new com.limelight.ui.NavigationDialogBuilder(game)
+            game.batteryHint = new com.limelight.ui.NavigationDialogBuilder(game)
                     .setTitle(R.string.stream_battery_hint_title)
                     .setMessage(R.string.stream_battery_hint)
                     .setPositiveButton(canOpen ? R.string.stream_battery_hint_open : android.R.string.ok,
@@ -669,7 +669,8 @@ final class GameStreamUiSetup {
                                 }
                             })
                     .setNegativeButton(android.R.string.cancel, null)
-                    .create().show();
+                    .create();
+            game.batteryHint.show();
         });
     }
 

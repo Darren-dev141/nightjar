@@ -439,7 +439,7 @@
     <string name="stream_android_max_refresh">Android ARR: unavailable on this Android version or display. Requesting the highest refresh rate; frames still wait for the next refresh.</string>
     <string name="stream_host_action_failed">PC action failed: %1$s</string>
     <string name="stream_quit_on_leave_failed">Couldn’t quit %1$s on the PC, so it is still running. %2$s</string>
-    <string name="host_launch_permission_denied">Allow this device to launch apps in the PC’s web UI.</string>
+    <string name="host_launch_permission_denied">This device can only join a game that already runs on this PC. To start or quit games from here, allow it to launch apps in the PC’s web UI.</string>
     <string name="videoformat_pyrowave">PyroWave (needs PC support)</string>
     <string name="settings">Settings</string>
     <string name="settings_navigate_up">Navigate up</string>
@@ -1175,4 +1175,14 @@
     <string name="stream_ended_by_pc_error">The PC ended the stream with an error (%1$s). Check the PC’s screen and its streaming app, then connect again.</string>
     <string name="library_unpaired">%1$s no longer knows this device. Pair with it again to see its games.</string>
     <string name="backup_restore_not_saved">Some settings could not be saved on this device, so the restore is incomplete. Free up storage, then restore the backup again.</string>
+    <string name="applist_quit_other_device_confirm">Another device has this game open.\nQuit it on the PC? Unsaved progress is lost.</string>
+    <string name="stream_bitrate_keep">Start with this bitrate from now on</string>
+    <string name="stream_bitrate_kept">The next stream starts with %1$s</string>
+    <string name="pair_pc_says">The PC says: “%1$s”</string>
+    <string name="continue_here_explains_too">Continue here moves the game to this device and ends the stream on %1$s. Stream here too shows it on both devices.</string>
+    <string name="continue_here_explains_join">Continue here moves the game to this device and ends the stream on %1$s. Join shows it on both devices, and you may have to be let in on %1$s first.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s is playing on %2$s. That stream ends, and unsaved progress is lost.</string>
+    <string name="title_av1_low_latency">AV1 low-latency flags</string>
+    <string name="summary_av1_low_latency">Controls low-latency flags for AV1 decoders. Auto leaves them out once a decoder hung with them; choose Off if AV1 has sound but no picture.</string>
+    <string name="applist_quit_screen_left">You left the screen before the PC answered, so %1$s was not quit.</string>
 </resources>

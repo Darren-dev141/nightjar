@@ -204,19 +204,31 @@ impl App {
         plan.prepared_controllers = self.pads.launch_controllers(&plan.settings);
     }
 
-    /// The PC refused `plan` until the user confirms closing the app it runs: ask.
-    pub(crate) fn ask_replace(&mut self, plan: Box<LaunchPlan>) {
+    /// The PC refused `plan` until the user confirms closing the app it runs: ask, and name the
+    /// other device when one plays it.
+    pub(crate) fn ask_replace(
+        &mut self,
+        plan: Box<LaunchPlan>,
+        played: Option<nightjar_core::http::PlayingOn>,
+    ) {
         eprintln!(
             "nightjar: the PC asks to confirm closing its running app for app {}",
             plan.app.id
         );
-        let running = self.hosts.get(plan.host_id).map_or_else(
-            || tr("the running app").into(),
-            |h| ui::running_name(&h.ui_view()),
-        );
+        let (running, played_on) = match played {
+            Some(played) => (played.app.title, Some(played.device)),
+            None => (
+                self.hosts.get(plan.host_id).map_or_else(
+                    || tr("the running app").into(),
+                    |h| ui::running_name(&h.ui_view()),
+                ),
+                None,
+            ),
+        };
         self.launcher.ask(Dialog::ConfirmReplace {
             app: plan.app.name.clone(),
             running,
+            played_on,
         });
         self.pending_replace = Some(plan);
     }
@@ -261,6 +273,7 @@ impl App {
             identity: self.hosts.identity().is_some(),
             host: cli.host_seen(&self.hosts),
             message,
+            waking: self.waking.host() == Some(cli.host),
             busy: self.streaming.is_some() || starting,
             confirming: self.pending_replace.is_some() || self.pin_pending.is_some(),
         };
@@ -268,6 +281,7 @@ impl App {
             cli::Step::Wait => {}
             cli::Step::OpenApps(id) => self.command(Command::OpenApps(id)),
             cli::Step::LoadApps(id) => self.hosts.load_apps(id),
+            cli::Step::Wake(id) => self.command(Command::Wake(id)),
             cli::Step::Launch(host, app, resume) => {
                 let kind = if cli.launch.join == Some(app) {
                     LaunchKind::JoinRunning

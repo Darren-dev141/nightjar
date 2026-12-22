@@ -55,6 +55,11 @@ either (libsdl-org/SDL issue 10876; pull request 14157 adds no Vulkan path).
   filter skips texels there and small text loses strokes. A picture made up to a tenth larger, as
   2560x1600 on the open phone, goes through the same filter, where the linear one blurs small text.
   At its own size or larger still nothing changes.
+- `patches/ios-display-rest.patch` (UIKit, iOS only) lets the app slow SDL's callbacks down while
+  nothing moves: it keeps their `CADisplayLink` in the global property
+  `SDL.ios.main_callbacks.display_link`. SDL asks for two thirds of the screen's maximum at least,
+  so a ProMotion screen stayed at 80 to 120 Hz on a still home screen. The view controller's second
+  link, which calls nothing when the app uses SDL's main callbacks, is no longer made then.
 - `patches/window-target.patch` (GPU renderer only) draws a frame straight into its swapchain
   image instead of the backbuffer, which SDL 3.4.20 blits to the swapchain at present. The image
   is acquired on the frame's first draw into the window's target (a clear before it is folded into

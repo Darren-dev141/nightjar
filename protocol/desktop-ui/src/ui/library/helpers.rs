@@ -159,6 +159,51 @@ pub(in crate::ui) struct PendingPlay {
     pub app: u32,
     pub install_id: String,
     pub screen: Screen,
+    /// Set while the PC is woken first ([`Launcher::wake_and_play`]).
+    pub wake: Option<PlayWake>,
+}
+
+/// How far a Play that wakes its PC first has come.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::ui) enum PlayWake {
+    /// Asked for at this time. Not every app shows the wake it runs ([`View::waking`]).
+    Asked(f64),
+    Waking,
+    /// The PC answered at this time; its app list may still be on its way.
+    Awake(f64),
+}
+
+/// What a Play that wakes its PC does this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::ui) enum WakeStep {
+    Wait(PlayWake),
+    /// The wake was cancelled, or it failed and has said so.
+    LetGo,
+    TooLate,
+    Ready,
+}
+
+impl PlayWake {
+    /// As long as a wake waits for its PC.
+    const WAKE_S: f64 = nightjar_policy::wol::WakeWait::TIMEOUT.as_secs() as f64;
+    /// How long the app list may take once the PC has answered.
+    const LIST_S: f64 = 45.0;
+
+    /// `waking`: the wake is on screen. `online`: the PC answers. `listed`: its app list was read,
+    /// or could not be.
+    pub fn step(self, waking: bool, online: bool, listed: bool, now: f64) -> WakeStep {
+        match self {
+            _ if waking => WakeStep::Wait(Self::Waking),
+            // From the next frame on: what is known of the list now can be from before the wake.
+            Self::Asked(_) | Self::Waking if online => WakeStep::Wait(Self::Awake(now)),
+            Self::Asked(at) if now - at < Self::WAKE_S => WakeStep::Wait(self),
+            Self::Asked(_) | Self::Waking => WakeStep::LetGo,
+            Self::Awake(at) if now <= at => WakeStep::Wait(self),
+            Self::Awake(_) if online && listed => WakeStep::Ready,
+            Self::Awake(at) if now - at < Self::LIST_S => WakeStep::Wait(self),
+            Self::Awake(_) => WakeStep::TooLate,
+        }
+    }
 }
 
 /// A fixed button can change targets when a poll arrives in the same frame as Enter

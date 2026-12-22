@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">ARR Android: недоступно в этой версии Android или на этом экране. Запрашивается максимальная частота; кадры по-прежнему ждут следующего обновления.</string>
     <string name="stream_host_action_failed">Ошибка действия на ПК: %1$s</string>
     <string name="stream_quit_on_leave_failed">Не удалось закрыть %1$s на ПК, игра продолжает работать. %2$s</string>
-    <string name="host_launch_permission_denied">Разрешите этому устройству запускать приложения в веб-интерфейсе ПК.</string>
+    <string name="host_launch_permission_denied">Это устройство может только присоединиться к игре, уже запущенной на этом ПК. Чтобы запускать или закрывать игры отсюда, разрешите ему запускать приложения в веб-интерфейсе ПК.</string>
     <string name="videoformat_pyrowave">PyroWave (нужна поддержка ПК)</string>
     <string name="settings">Настройки</string>
     <string name="settings_navigate_up">Перейти вверх</string>
@@ -1124,4 +1124,14 @@
     <string name="stream_ended_by_pc_error">ПК завершил трансляцию с ошибкой (%1$s). Проверьте экран ПК и его приложение для трансляции, затем подключитесь снова.</string>
     <string name="library_unpaired">%1$s больше не узнаёт это устройство. Выполните сопряжение заново, чтобы увидеть игры.</string>
     <string name="backup_restore_not_saved">Некоторые настройки не удалось сохранить на этом устройстве, поэтому восстановление неполное. Освободите место и восстановите резервную копию ещё раз.</string>
+    <string name="applist_quit_other_device_confirm">Эта игра открыта на другом устройстве.\nЗакрыть её на ПК? Несохранённый прогресс будет потерян.</string>
+    <string name="stream_bitrate_keep">Теперь начинать с этого битрейта</string>
+    <string name="stream_bitrate_kept">Следующая трансляция начнётся с %1$s</string>
+    <string name="pair_pc_says">Сообщение ПК: «%1$s»</string>
+    <string name="continue_here_explains_too">«Продолжить здесь» переносит игру на это устройство и завершает трансляцию на %1$s. «Транслировать и здесь» показывает её на обоих устройствах.</string>
+    <string name="continue_here_explains_join">«Продолжить здесь» переносит игру на это устройство и завершает трансляцию на %1$s. «Присоединиться» показывает её на обоих устройствах; возможно, сначала вас должны впустить на %1$s.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s запущена на %2$s. Та трансляция завершится, а несохранённый прогресс будет потерян.</string>
+    <string name="title_av1_low_latency">Флаги низкой задержки AV1</string>
+    <string name="summary_av1_low_latency">Управляет флагами низкой задержки для декодеров AV1. Авто не использует их, если декодер с ними завис; выберите Выкл., если в AV1 есть звук, но нет изображения.</string>
+    <string name="applist_quit_screen_left">Вы покинули экран до ответа ПК, поэтому игра %1$s не была закрыта.</string>
 </resources>

@@ -65,6 +65,9 @@ fn reconnecting_stage_text(attempt: usize) -> String {
     )
 }
 
+/// Android's `guest_waiting`.
+const JOIN_WAITS: &str = en("Waiting for the person playing to let you in…");
+
 fn stage_text(stage: Stage) -> &'static str {
     match nightjar_core::connect::stage_key(stage) {
         StageKey::FindingPc => en("Finding the PC"),
@@ -193,6 +196,11 @@ fn connect_with_recovery(
     shared: Arc<Shared>,
     interrupt: &Interrupt,
 ) -> Result<(Session, Facts), ConnectError> {
+    let port = if plan.record.http_port == 0 {
+        nightjar_core::http::DEFAULT_HTTP_PORT
+    } else {
+        plan.record.http_port
+    };
     loop {
         if let Some(recovery) = &mut plan.recovery {
             let delay = recovery.next_delay(recovery::now_ms()).ok_or_else(|| {
@@ -208,11 +216,6 @@ fn connect_with_recovery(
                     Duration::from_millis(20).min(until.saturating_duration_since(Instant::now())),
                 );
             }
-            let port = if plan.record.http_port == 0 {
-                nightjar_core::http::DEFAULT_HTTP_PORT
-            } else {
-                plan.record.http_port
-            };
             wait_for_route(
                 &plan.record.address,
                 port,
@@ -229,7 +232,12 @@ fn connect_with_recovery(
                 lock(&shared.frames).clear();
                 shared.next_attempt();
             }
-            result => return result,
+            result => {
+                if result.is_ok() {
+                    recovery::stream_started(&plan.record.address, port, plan.recovery.is_none());
+                }
+                return result;
+            }
         }
     }
 }

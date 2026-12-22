@@ -94,19 +94,11 @@ impl Hosts {
                             eprintln!("nightjar: box art for app {app}: invalid image data");
                             return Some(Event::ArtFailed { id, app, version });
                         };
-                        if let Some(dir) = cache.parent() {
-                            let _ = std::fs::create_dir_all(dir);
-                        }
-                        let part = cover_part_path(&cache);
-                        if std::fs::write(&part, &bytes).is_ok() {
-                            if std::fs::rename(&part, &cache).is_ok() {
-                                files
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                    .saved(&cache, app);
-                            } else {
-                                let _ = std::fs::remove_file(&part);
-                            }
+                        if keep_cover(&cache, &bytes) {
+                            files
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .saved(&cache, app);
                         }
                         (Some(bytes), decoded)
                     }
@@ -228,20 +220,12 @@ impl Hosts {
                         let Some(img) = decode_image(&bytes) else {
                             return Some(Event::HeroArtFailed { id, app, version });
                         };
-                        if let Some(dir) = cache.parent() {
-                            let _ = std::fs::create_dir_all(dir);
-                        }
-                        let part = cover_part_path(&cache);
-                        if std::fs::write(&part, &bytes).is_ok() {
-                            if std::fs::rename(&part, &cache).is_ok() {
-                                // Hero versions prune like box art versions do.
-                                files
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                    .saved(&cache, app);
-                            } else {
-                                let _ = std::fs::remove_file(&part);
-                            }
+                        if keep_cover(&cache, &bytes) {
+                            // Hero versions prune like box art versions do.
+                            files
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .saved(&cache, app);
                         }
                         return Some(Event::HeroArt {
                             id,
@@ -676,11 +660,29 @@ static COVER_PART_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 
 /// Builds a collision-free sibling temp path by appending `.<pid>.<seq>.part` to the full filename
 /// rather than replacing the final extension.
-fn cover_part_path(cache: &std::path::Path) -> std::path::PathBuf {
+pub(super) fn cover_part_path(cache: &std::path::Path) -> std::path::PathBuf {
     let seq = COVER_PART_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut name = cache.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{}.{seq}.part", std::process::id()));
     cache.with_file_name(name)
+}
+
+/// Writes a cover to its place in the cache in one step, so nobody reads half of one.
+pub(crate) fn keep_cover(cache: &std::path::Path, bytes: &[u8]) -> bool {
+    if let Some(dir) = cache.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let part = cover_part_path(cache);
+    let kept = std::fs::write(&part, bytes).is_ok() && std::fs::rename(&part, cache).is_ok();
+    if !kept {
+        let _ = std::fs::remove_file(&part);
+    }
+    kept
+}
+
+/// Whether these bytes are a picture that can be shown.
+pub(crate) fn is_cover(bytes: &[u8]) -> bool {
+    decode_image(bytes).is_some()
 }
 
 #[cfg(test)]

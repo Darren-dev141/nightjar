@@ -74,6 +74,44 @@
         android:accessibilityLiveRegion="polite"
         android:visibility="gone" />
 
+    <!-- A call paused the sound and the microphone. The button never takes the focus: a controller button pressed for
+         the game must not choose it. -->
+    <LinearLayout
+        android:id="@+id/callNotice"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_margin="16dp"
+        android:background="@drawable/bg_stream_overlay"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/callNoticeText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:maxWidth="440dp"
+            android:paddingVertical="6dp"
+            android:textAppearance="@style/TextAppearance.Nightjar.Supporting"
+            android:textColor="@android:color/white"
+            android:focusable="false"
+            android:importantForAccessibility="yes"
+            android:accessibilityLiveRegion="polite" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/callNoticeKeep"
+            style="?attr/nightjarButtonTonalStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:focusable="false"
+            android:text="@string/during_calls_keep" />
+    </LinearLayout>
+
     <!-- Poor connection notice: a word plus the warn triangle on the stream scrim, never colour alone. -->
     <TextView
         android:id="@+id/notificationOverlay"

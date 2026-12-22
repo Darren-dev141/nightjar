@@ -4,6 +4,8 @@ import android.content.Context;
 import android.preference.PreferenceManager;
 import android.view.KeyEvent;
 
+import com.limelight.utils.ImportedJson;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -117,7 +119,7 @@ public final class KeyboardShortcuts {
     public static List<Shortcut> parse(String json) {
         if (json == null || json.length() > MAX_BYTES) throw new IllegalArgumentException("Shortcut file is too large");
         try {
-            JSONObject document = new JSONObject(json);
+            JSONObject document = ImportedJson.object(json);
             if (document.has("version") && document.getInt("version") != 1) {
                 throw new IllegalArgumentException("Unsupported shortcut version");
             }

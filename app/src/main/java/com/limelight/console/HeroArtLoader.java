@@ -14,6 +14,8 @@ import android.util.LruCache;
 
 import com.limelight.LimeLog;
 import com.limelight.binding.PlatformBinding;
+import com.limelight.grid.assets.ArtworkVersions;
+import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.grid.assets.MemoryAssetLoader;
 import com.limelight.nativeapi.ConsoleSnapshot;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -248,6 +250,7 @@ final class HeroArtLoader {
                     File disk = diskFile(host, app, source);
                     if (disk.isFile() && disk.length() > 0) {
                         loaded = decodeBounded(disk);
+                        if (loaded != null) ArtworkVersions.used(disk);
                     }
                     if (loaded == null && !released) {
                         try {
@@ -299,7 +302,8 @@ final class HeroArtLoader {
     private File diskFile(ComputerDetails host, NvApp app, ConsoleSnapshot.Source source) {
         String hostDir = sanitize(host.uuid != null ? host.uuid : "host");
         String hash = sanitize(app.getAssetCacheKey() + "_" + Integer.toHexString(source.heroPath.hashCode()));
-        return new File(new File(new File(context.getCacheDir(), "heroart"), hostDir), hash + ".img");
+        return new File(new File(new File(context.getCacheDir(), DiskAssetLoader.WIDE_ART_DIRECTORY), hostDir),
+                hash + ".img");
     }
 
     private Bitmap fetchHostHero(ComputerDetails host, NvApp app, File target) throws IOException {
@@ -308,6 +312,7 @@ final class HeroArtLoader {
             byte[] bytes = fetcher.fetch(host, app);
             if (bytes == null || bytes.length == 0) return null;
             writeAtomic(bytes, target);
+            ArtworkVersions.deleteUnused(target.getParentFile());
             return decodeBounded(bytes);
         } catch (UnsatisfiedLinkError ignored) {
             return null;

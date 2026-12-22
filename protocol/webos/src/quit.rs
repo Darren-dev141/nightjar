@@ -6,6 +6,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nightjar_core::http::{Error, HostClient, InfoPath};
+use nightjar_desktop_config::strings::tr;
+
+use crate::logf;
+use crate::power::describe;
 
 const RETRY_DELAY: Duration = Duration::from_millis(500);
 const QUIT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -14,6 +18,16 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 enum Progress {
     Verifying,
     Done(Result<(), String>),
+}
+
+/// The PC did not say whether the game is closed.
+fn no_answer() -> String {
+    tr("Check that the PC is on and on this network, then try again.").to_owned()
+}
+
+/// The PC answered, and the game still runs there.
+fn declined() -> String {
+    tr("The PC declined to quit the game.").to_owned()
 }
 
 /// A cancel request has no read timeout. Bound it here so a stalled PC cannot hold the
@@ -46,7 +60,10 @@ pub fn quit_app(client: HostClient) -> Result<(), String> {
             );
             let _ = tx.send(Progress::Done(result));
         })
-        .map_err(|e| format!("Could not start the quit request: {e}"))?;
+        .map_err(|e| {
+            logf!("the quit request could not start: {e}");
+            no_answer()
+        })?;
 
     let mut verifying = false;
     loop {
@@ -61,15 +78,9 @@ pub fn quit_app(client: HostClient) -> Result<(), String> {
             Ok(Progress::Verifying) => verifying = true,
             Err(RecvTimeoutError::Timeout) => {
                 canceller.cancel();
-                return Err(if verifying {
-                    "The PC still reported a running game. Check the PC before trying again.".into()
-                } else {
-                    "The PC did not answer. The game may still be open. Try closing it again from the PC list.".into()
-                });
+                return Err(if verifying { declined() } else { no_answer() });
             }
-            Err(RecvTimeoutError::Disconnected) => {
-                return Err("The quit request ended without an answer. The game may still be open on the PC.".into());
-            }
+            Err(RecvTimeoutError::Disconnected) => return Err(no_answer()),
         }
     }
 }
@@ -88,9 +99,9 @@ fn quit_game(
     }
     match result {
         Ok(true) => Ok(()),
-        Ok(false) => Err("The PC did not close the game.".into()),
-        Err(e) if e.http_status() == Some(599) => verify_closed().map_err(|e| e.to_string()),
-        Err(e) => Err(e.to_string()),
+        Ok(false) => Err(declined()),
+        Err(e) if e.http_status() == Some(599) => verify_closed().map_err(|e| describe(&e)),
+        Err(e) => Err(describe(&e)),
     }
 }
 
@@ -150,6 +161,9 @@ mod tests {
             Duration::ZERO,
         );
         assert_eq!(calls, 1);
-        assert_eq!(result.unwrap_err(), Error::CertificateMismatch.to_string());
+        assert_eq!(
+            result.unwrap_err(),
+            nightjar_desktop_config::failure_text::ANOTHER_PC_ANSWERS
+        );
     }
 }

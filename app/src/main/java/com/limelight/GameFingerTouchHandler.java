@@ -229,6 +229,28 @@ final class GameFingerTouchHandler {
         }
     }
 
+    /** Whether the fingers on the screen can still be a three- or four-finger tap. */
+    boolean fingerTapPossible(MotionEvent event) {
+        return fingerTap.isPossible(event.getEventTime(),
+                FINGER_TAP_SLOP_DP * game.getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * Zoom mode takes every gesture of two or more fingers. Taps with three or four fingers still
+     * run their shortcut, wherever they would without zoom mode.
+     */
+    void handleFingerTapInZoomMode(View view, MotionEvent event, int mode) {
+        if (!game.grabbedInput || (game.modernController != null && game.modernController.isEditing())
+                || (game.nativeTouchEnabled && !nativeTouchUnsupported && !game.prefConfig.multiTouchFingerTaps)) {
+            return;
+        }
+        if (!fingerTap.isStarted() && (mode == TouchMode.OFF
+                || (TouchMode.isRelative(mode) && !isInTrackpadArea(view, event)))) {
+            return;
+        }
+        handleFingerTapGesture(event, 1f, 0f, 0f);
+    }
+
     /** Own the whole multi-finger sequence so lifting in any order cannot leak mouse events. */
     private boolean handleFingerTapGesture(MotionEvent event, float coordScale, float coordOffsetX, float coordOffsetY) {
         int action = event.getActionMasked();

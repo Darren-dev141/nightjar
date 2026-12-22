@@ -2,7 +2,9 @@
 //! `never_replace` race guards unified between Desktop and Android.
 
 use nightjar_policy::continue_here::{self, ResumeRefusal};
-use nightjar_policy::http::{App, AppControl, AppRole, Feature, HostCapabilities, ServerInfo};
+use nightjar_policy::http::{
+    App, AppControl, AppRole, Feature, HostCapabilities, MovedTo, ServerInfo,
+};
 
 use super::{ConnectError, LocalLaunchFailure, http_cause_key};
 use crate::http::{
@@ -162,6 +164,26 @@ pub fn resume_moved_to(
             })
         }
     }
+}
+
+/// Names who plays the game to resume (`same_app`, by id and install id) for [`resume_moved_to`]
+/// where the PC wrote no `moved_to`: it keeps that note for two minutes, and writes none for a
+/// device whose stream and display were already gone when the other one took the game.
+pub fn name_new_player(
+    mut read: StreamMove,
+    same_app: impl FnOnce(i32, Option<&str>) -> bool,
+) -> StreamMove {
+    if read.moved_to.is_none()
+        && !read.owns_game
+        && let Some(playing) = &read.playing_on
+        && same_app(playing.app.app_id as i32, Some(&playing.app.install_id))
+    {
+        read.moved_to = Some(MovedTo {
+            device: playing.device.clone(),
+            since_unix_ms: 0,
+        });
+    }
+    read
 }
 
 /// Checks resume ownership/state before sending `/resume` to the host.
@@ -715,5 +737,45 @@ mod tests {
             "temporarily unavailable",
         ));
         assert!(is_retryable_http_error(&err));
+    }
+
+    #[test]
+    fn a_resume_names_who_plays_the_game_when_the_pc_wrote_no_note() {
+        let target = |id: i32, uuid: &str| LaunchTarget {
+            app_id: id,
+            app_uuid: uuid.into(),
+            app_name: "Game".into(),
+            control: AppControl::None,
+            role: AppRole::Stream,
+            monitor_resume: false,
+            small_stream_input_only: false,
+            mic_only: false,
+        };
+        let read = |json: &str| serde_json::from_str::<StreamMove>(json).unwrap();
+        let named = |read: StreamMove, target: &LaunchTarget| {
+            resume_moved_to(true, false, true, || {
+                Ok(name_new_player(read, |id, uuid| {
+                    target.matches_running_app(id, uuid)
+                }))
+            })
+            .unwrap_or_else(|e| panic!("{}", e.message))
+        };
+        let phone = r#""playing_on":{"device":"Phone","app":{"install_id":"game-uuid","app_id":7,"title":"Game"}}"#;
+        let plays = read(&format!("{{{phone}}}"));
+        assert_eq!(
+            named(plays.clone(), &target(7, "game-uuid")).as_deref(),
+            Some("Phone")
+        );
+        // Another game, whose id the wanted one had before.
+        assert_eq!(named(plays, &target(7, "other-uuid")), None);
+        // The game is this device's.
+        let owned = read(&format!(r#"{{{phone},"owns_game":true}}"#));
+        assert_eq!(named(owned, &target(7, "game-uuid")), None);
+        // The note says where the stream went.
+        let noted = read(&format!(
+            r#"{{{phone},"moved_to":{{"device":"TV","since_unix_ms":1}}}}"#
+        ));
+        assert_eq!(named(noted, &target(7, "game-uuid")).as_deref(), Some("TV"));
+        assert_eq!(named(StreamMove::default(), &target(7, "game-uuid")), None);
     }
 }

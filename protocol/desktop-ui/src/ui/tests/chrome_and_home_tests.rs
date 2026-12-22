@@ -410,7 +410,7 @@ fn the_first_run_is_one_line_and_add_pc_from_home_too() {
 }
 
 #[test]
-fn live_discovery_offers_guidance_after_ten_seconds_without_restarting_it() {
+fn live_discovery_offers_guidance_and_another_search_after_ten_seconds() {
     let mut f = first_run_frames(Vec::new());
     f.l.go(Screen::Hosts);
     f.settle();
@@ -419,7 +419,7 @@ fn live_discovery_offers_guidance_after_ten_seconds_without_restarting_it() {
     f.ctx
         .data_mut(|d| d.insert_temp(Id::unique("first-run-search-since"), Some(started)));
     f.settle();
-    assert!(!shows(&f, "Searching for PCs…") && !shows(&f, "Search again"));
+    assert!(!shows(&f, "Searching for PCs…") && shows(&f, "Search again"));
     if !cfg!(target_os = "macos") {
         assert!(shows(&f, "Connect to your PC"));
         assert!(shows(
@@ -428,6 +428,18 @@ fn live_discovery_offers_guidance_after_ten_seconds_without_restarting_it() {
         ));
     }
     assert!(shows(&f, "Add PC") && shows(&f, "How to connect"));
+    // Search again starts the page's own clock over too, and leaves the focus on Add PC.
+    let again = f
+        .placed
+        .iter()
+        .find(|(t, ..)| t == "Search again")
+        .map(|p| p.1)
+        .expect("Search again");
+    let commands = f.click_at(again.center(), egui::PointerButton::Primary);
+    assert!(commands.iter().any(|c| matches!(c, Command::SearchAgain)));
+    f.settle();
+    assert!(shows(&f, "Searching for PCs…") && !shows(&f, "Search again"));
+    assert!(focus_shows(&f, "Add PC"));
     f.hosts.discovering = false;
     f.settle();
     assert!(shows(&f, "Search again"));
@@ -887,6 +899,105 @@ fn add_pc_takes_a_pasted_pairing_link_or_one_from_the_clipboard() {
         "Paste link reads the clipboard"
     );
     assert!(f.no_dialog());
+}
+
+#[test]
+fn a_tv_offers_no_paste_link_it_could_not_read() {
+    let mut f = Frames::new(record("PC", true, false), Reach::Online);
+    for tv in [false, true] {
+        f.l.tv = tv;
+        f.l.ask(Dialog::AddHost {
+            text: String::new(),
+            error: None,
+        });
+        f.settle();
+        assert!(shows(&f, "Cancel"));
+        assert_eq!(shows(&f, "Paste link"), !tv);
+        f.press(Key::Escape);
+    }
+}
+
+/// The camera opens over Add PC, which keeps what was typed and says why a code was not taken.
+#[test]
+fn only_an_iphone_offers_to_scan_a_code_and_add_pc_stays_behind_the_camera() {
+    let mut f = Frames::new(record("PC", true, false), Reach::Online);
+    for ios in [false, true] {
+        f.l.ios = ios;
+        f.l.ask(Dialog::AddHost {
+            text: "192.168.4".into(),
+            error: None,
+        });
+        f.settle();
+        assert_eq!(shows(&f, "Scan QR code"), ios, "{:?}", f.drawn);
+        if ios {
+            let commands = click_in_dialog(&mut f, "Scan QR code");
+            assert!(commands.iter().any(|c| matches!(c, Command::ScanQr)));
+            f.l.no_code_scanned(crate::hosts::NOT_A_PAIRING_CODE);
+            f.settle();
+            assert!(shows(&f, crate::hosts::NOT_A_PAIRING_CODE));
+            assert!(
+                matches!(&f.l.dialog, Dialog::AddHost { text, .. } if text == "192.168.4"),
+                "what was typed stays"
+            );
+        }
+        f.press(Key::Escape);
+    }
+    f.l.dialog = Dialog::None;
+    f.l.no_code_scanned(crate::hosts::NO_CAMERA);
+    assert!(matches!(f.l.dialog, Dialog::Message { .. }));
+}
+
+#[test]
+fn a_scanned_code_is_taken_for_a_link_only() {
+    use crate::hosts::{CODE_INVALID, NOT_A_PAIRING_CODE, scanned_code_refusal};
+    let link = format!(
+        "rubylight://pair?v=1&host=192.168.4.2&port=47989&otp=4821&fp={}",
+        "00".repeat(32)
+    );
+    assert_eq!(scanned_code_refusal(&link), None);
+    assert_eq!(
+        scanned_code_refusal("rubylight://pair?v=1"),
+        Some(CODE_INVALID)
+    );
+    for other in [
+        "gaming-pc",
+        "192.168.4.2",
+        "WIFI:S:home;T:WPA;;",
+        "https://example.com/a",
+    ] {
+        assert_eq!(
+            scanned_code_refusal(other),
+            Some(NOT_A_PAIRING_CODE),
+            "{other}"
+        );
+    }
+}
+
+#[test]
+fn an_address_typed_before_paste_link_is_kept_when_there_is_no_link() {
+    let mut f = Frames::new(record("PC", true, false), Reach::Online);
+    let paste = |f: &mut Frames, typed: &str| {
+        f.l.ask(Dialog::AddHost {
+            text: typed.into(),
+            error: None,
+        });
+        f.settle();
+        let commands = click_in_dialog(f, tr("Paste link"));
+        assert!(
+            commands
+                .iter()
+                .any(|c| matches!(c, Command::AddFromClipboard))
+        );
+        f.l.no_link_pasted("No pairing link to paste", "Copy a link first.");
+        f.settle();
+    };
+    paste(&mut f, "gaming-pc.local");
+    assert!(
+        matches!(&f.l.dialog, Dialog::AddHost { text, error: Some(e) } if text == "gaming-pc.local" && e == "Copy a link first.")
+    );
+    f.press(Key::Escape);
+    paste(&mut f, "");
+    assert!(matches!(f.l.dialog, Dialog::Message { .. }));
 }
 
 #[test]

@@ -391,6 +391,30 @@ public class WorkSessionControllerTest {
         assertFalse(bridge.connected);
     }
 
+    /** The apps list, a display or the status asked for in the moment the network stalls. */
+    @Test
+    public void aRequestWithoutAnAnswerDoesNotEndALiveSession() {
+        WorkSessionController controller = controller();
+        attachSession(controller);
+        String ticket = controller.attachedTicketToken();
+        assertNotNull(ticket);
+        transport.reply("pc", "workstation.apps", "{\"error\":{\"kind\":\"network\",\"message\":\"timed out\"}}");
+        controller.refreshApps();
+        assertEquals("the player still hears of it", "apps", host.errors.get(host.errors.size() - 1)[0]);
+        transport.reply("pc", "workstation.status", "{\"error\":{\"kind\":\"network\",\"message\":\"timed out\"}}");
+        controller.state().refreshStatus();
+        // As when the PC takes a file permission back between the tap and the request.
+        controller.onWorkError("download", new NativeApiException(NativeApiException.Kind.UNAVAILABLE, "Cancelled"));
+        assertEquals(ticket, controller.attachedTicketToken());
+        assertTrue(bridge.isConnected());
+        assertEquals(0, bridge.detachCount);
+        assertTrue(controller.state().hasAttachment());
+
+        controller.onWorkError("apps", new NativeApiException(NativeApiException.Kind.CERTIFICATE_MISMATCH, "another PC"));
+        assertNull(controller.attachedTicketToken());
+        assertFalse(bridge.isConnected());
+    }
+
     @Test
     public void focusLossReleasesInputAndTakeControlRestoresItTruthfully() {
         WorkSessionController controller = controller();

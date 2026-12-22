@@ -57,4 +57,5 @@
     <string name="desktop_controls_modifier_action">%1$s. Touchez pour combiner avec une touche du panneau ; maintenez pour envoyer cette touche seule.</string>
     <string name="desktop_controls_choose_mode">Changer de mode : %1$s</string>
     <string name="desktop_controls_choose_bank">Changer de groupe de touches : %1$s</string>
+    <string name="system_keyboard_hidden_by_android">Android masque son clavier tant qu’un clavier physique est connecté. Dans les paramètres d’Android, sous « Clavier physique », activez « Utiliser le clavier à l’écran ».</string>
 </resources>

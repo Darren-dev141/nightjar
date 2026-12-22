@@ -258,6 +258,81 @@ public class GameRecoveryLifecycleTest {
         }
     }
 
+    /**
+     * nightjar#366: back from another app, the control connection got no answer or no picture came for 10 s, and the
+     * stream screen closed itself. The stream had shown video before the trip, so it reconnects instead.
+     */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aReturnThatGetsNoPictureInTenSecondsReconnectsInsteadOfClosing() throws Exception {
+        for (int error : new int[] {-1, 110, MoonBridge.ML_ERROR_NO_VIDEO_TRAFFIC, MoonBridge.ML_ERROR_NO_VIDEO_FRAME}) {
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(100));
+            Game resumed = leaveAndReturn(establishedGame(), 6000);
+            ReflectionHelpers.setField(ReflectionHelpers.getField(resumed, "decoderRenderer"), "lastVideoFrameTimeMs", 0L);
+            ReflectionHelpers.setField(resumed, "conn", new MuteConnection() {
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
+            });
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10));
+            try {
+                resumed.connectionTerminated(error);
+                assertFalse("code " + error, resumed.isFinishing());
+                assertNotNull("code " + error, ReflectionHelpers.getField(resumed, "pendingRecovery"));
+                assertTrue("a second try that gets no picture either reconnects as well",
+                        awaitRecoveryLaunch(resumed, 1).getBooleanExtra("RecoveryVideoShown", false));
+            } finally {
+                cleanupRecovery(resumed);
+            }
+        }
+    }
+
+    /** Resume pressed in the library is a new start: nothing to reconnect to yet, but no reason to close either. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aStartThatLosesThePcBeforeItsFirstPictureStaysWithItsReconnectButton() {
+        for (boolean recoveryEnabled : new boolean[] {true, false}) {
+            Game game = establishedGame();
+            PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
+            prefs.autoReconnect = recoveryEnabled;
+            ReflectionHelpers.setField(ReflectionHelpers.getField(game, "decoderRenderer"), "lastVideoFrameTimeMs", 0L);
+            ReflectionHelpers.setField(game, "conn", new MuteConnection() {
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
+            });
+            try {
+                game.connectionTerminated(-1);
+                assertFalse("recovery " + recoveryEnabled, game.isFinishing());
+                assertNull(ReflectionHelpers.getField(game, "pendingRecovery"));
+                android.app.Dialog dialog = ReflectionHelpers.getField(game, "streamMenu");
+                assertNotNull(dialog);
+                assertEquals(game.getString(R.string.stream_reconnect),
+                        dialog.<android.widget.Button>findViewById(R.id.conn_retry).getText().toString());
+                String message = dialog.<android.widget.TextView>findViewById(R.id.conn_error_message).getText().toString();
+                assertTrue(message, message.startsWith(game.getString(R.string.lost_connection)));
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
+    /** A session without a picture has none to wait for: a lost PC closes it with a message, as before. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void anInputOnlySessionStillClosesWhenItLosesThePc() {
+        Game game = establishedGame();
+        NvApp inputOnly = new NvApp("Input", 73, false);
+        inputOnly.setSmallStreamInputOnly(true);
+        ReflectionHelpers.setField(game, "app", inputOnly);
+        ReflectionHelpers.setField(ReflectionHelpers.getField(game, "decoderRenderer"), "lastVideoFrameTimeMs", 0L);
+        ReflectionHelpers.setField(game, "conn", new MuteConnection() {
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
+        });
+        try {
+            game.connectionTerminated(-1);
+            assertTrue(game.isFinishing());
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
     @Test public void unpluggingTheDisplayWhileAwayIsAUserTrip() {
         Game game = establishedGame();
         try {

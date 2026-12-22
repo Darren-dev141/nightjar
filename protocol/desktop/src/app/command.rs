@@ -315,6 +315,10 @@ impl App {
                 self.hosts.cancel_wake();
                 self.waking.end();
                 self.away_wake.clear();
+                // A start from the command line waits for this wake, and ends with it.
+                if let Some(cli) = self.cli.as_mut() {
+                    cli.cancel();
+                }
             }
             Command::SleepOffer { host, ask } => self.hosts.sleep_offer(host, ask),
             Command::Sleep {
@@ -558,6 +562,15 @@ impl App {
                     self.shortcut_file = Some((export, sdl::choose_json_file(self.window, export)));
                 }
             }
+            Command::ShowFolder(dir) => {
+                #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+                if let Err(e) = logfile::show_folder(&dir) {
+                    self.launcher.message(tr("Could not open the folder"), e);
+                }
+                // An iPhone or Apple TV has no file manager to open one in; the button is not there.
+                #[cfg(any(target_os = "ios", target_os = "tvos"))]
+                drop(dir);
+            }
             Command::OpenLogs => {
                 if let Err(e) = logfile::open_folder() {
                     self.launcher
@@ -656,7 +669,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 display_name,
                 kind,
             } => {
-                if !cfg!(any(target_os = "ios", target_os = "tvos"))
+                if !cfg!(target_os = "tvos")
                     && self.color_lut_file.is_none()
                     && !display_id.trim().is_empty()
                 {
@@ -846,6 +859,12 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     .files
                     .choose(|done| sdl::choose_files(window, done));
             }
+            Command::ShareFile(path) => {
+                let window = crate::ios_bridge::uikit_window(self.window);
+                if !crate::ios_bridge::share_file(window, &path) {
+                    eprintln!("nightjar: no share sheet for {}", path.display());
+                }
+            }
             Command::OpenWebUi(url) => {
                 if let Some((title, body)) = host_page::open_web_ui(&url, sdl::open_url) {
                     self.launcher.message(title, body);
@@ -877,8 +896,13 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 }
                 _ => self
                     .launcher
-                    .message(tr("No pairing link to paste"), tr(hosts::CLIPBOARD_NO_LINK)),
+                    .no_link_pasted(tr("No pairing link to paste"), tr(hosts::CLIPBOARD_NO_LINK)),
             },
+            Command::ScanQr => {
+                if !crate::ios_bridge::start_qr_scanner(tr("Cancel")) {
+                    self.launcher.no_code_scanned(tr(hosts::NO_CAMERA));
+                }
+            }
             Command::Unpair(host) => {
                 // The library and the certificate go when the PC has answered (see the event).
                 if let Err(e) = self.hosts.unpair(host) {

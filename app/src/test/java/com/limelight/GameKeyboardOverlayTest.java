@@ -130,6 +130,36 @@ public class GameKeyboardOverlayTest {
         assertEquals(View.VISIBLE, panel.getVisibility());
     }
 
+    /** nightjar#357: Android's "Use on-screen keyboard" setting is off, so the request changes nothing on screen. */
+    @Test
+    public void aKeyboardAndroidHidesBesideAPhysicalOneIsExplained() {
+        for (boolean physical : new boolean[] {false, true}) {
+            for (boolean shown : new boolean[] {false, true}) {
+                Game game = game(new RecordingConnection());
+                game.setTheme(R.style.AppTheme);
+                StreamView stream = new StreamView(game);
+                FrameLayout parent = new FrameLayout(game);
+                parent.addView(stream);
+                game.setContentView(parent);
+                ReflectionHelpers.setField(game, "streamView", stream);
+                android.content.res.Configuration config = game.getResources().getConfiguration();
+                config.keyboard = physical ? android.content.res.Configuration.KEYBOARD_QWERTY
+                        : android.content.res.Configuration.KEYBOARD_NOKEYS;
+                config.hardKeyboardHidden = physical ? android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
+                        : android.content.res.Configuration.HARDKEYBOARDHIDDEN_YES;
+
+                org.robolectric.shadows.ShadowToast.reset();
+                game.toggleKeyboard();
+                if (shown) game.keyboardInput.onKeyboardInsets(true, 300);
+                shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2));
+
+                assertEquals("physical=" + physical + ", shown=" + shown,
+                        physical && !shown ? game.getString(R.string.system_keyboard_hidden_by_android) : null,
+                        org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+            }
+        }
+    }
+
     /**
      * A shortcut's keys stay down for a moment before they go up in reverse (#63): pressed and released in the same
      * instant, the Steam overlay's Shift + Tab and games reading the keys once a frame never saw the chord held.

@@ -1366,11 +1366,10 @@ def main():
             find("Connect to your PC")
             screenshot("01-launch")
             native = native_resolution()
-            latency_switches = ("checkbox_phone_performance_hints",)
             prefs(f"{PACKAGE}_preferences", lambda root: pref_value(root, "prefs_version") == "4" and
                   pref_value(root, "list_resolution") == native and pref_value(root, "frame_pacing") == "latency" and
-                  all(pref_value(root, key) == "true" for key in latency_switches),
-                  f"Fresh install is not at native {native} with every latency setting on")
+                  pref_value(root, "checkbox_phone_performance_hints") != "true",
+                  f"Fresh install is not at native {native} with Phone performance hints off")
             tap("android:id/button1")
             # Settings, App, Help opens the bundled help, which needs no network.
             open_help()
@@ -1500,13 +1499,9 @@ def main():
             hints = "Phone performance hints"
             tap(hints, scroll=True)
             prefs(f"{PACKAGE}_preferences", lambda root: any(
-                n.get("name") == "checkbox_phone_performance_hints" and n.get("value") == "false" for n in root),
-                "Phone performance hints were not on by default or could not be disabled")
-            screenshot("22-advanced-diagnostics")
-            tap(hints)
-            prefs(f"{PACKAGE}_preferences", lambda root: any(
                 n.get("name") == "checkbox_phone_performance_hints" and n.get("value") == "true" for n in root),
-                "Phone performance hints could not be enabled")
+                "Phone performance hints were not off by default or could not be enabled")
+            screenshot("22-advanced-diagnostics")
             # Returning to the overview and reopening Advanced keeps the saved value.
             navigate_up()
             expand_more_settings()
@@ -1567,8 +1562,8 @@ def main():
             expand_more_settings()
             find_text(r"^(\d+×\d+|\d+p) · \d+ FPS · \d+ Mbps · Automatic", scroll=True)
             prefs(f"{PACKAGE}_preferences", lambda root: pref_value(root, "list_resolution") == native and
-                  pref_value(root, "checkbox_phone_performance_hints") == "true",
-                  "Reset did not return to native resolution with latency settings on")
+                  pref_value(root, "checkbox_phone_performance_hints") != "true",
+                  "Reset did not return to native resolution with Phone performance hints off")
             prefs(f"{PACKAGE}_preferences", lambda root: not any(
                 n.get("name") == "checkbox_enable_perf_overlay" and n.get("value") == "true" for n in root),
                 "Reset kept the overlay setting")
