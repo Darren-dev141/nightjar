@@ -36,5 +36,5 @@
     <string name="wifi_period_seconds">%1$d s</string>
     <string name="wifi_period_minutes">%1$s min</string>
     <string name="stream_wifi_direct_stopped">La ricerca di dispositivi del televisore interrompeva il Wi-Fi. Nightjar l’ha fermata.</string>
-    <string name="stream_wifi_direct_miracast">Per ora telefoni (Miracast) e nuovi altoparlanti wireless potrebbero non trovarlo.</string>
+    <string name="stream_wifi_direct_miracast">Per ora telefoni (Miracast) e nuovi altoparlanti wireless potrebbero non trovare la TV.</string>
 </resources>
