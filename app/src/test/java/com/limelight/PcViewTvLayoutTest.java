@@ -83,7 +83,8 @@ public class PcViewTvLayoutTest {
         assertNotNull(card);
         Rect at = bounds(card);
         assertEquals(name + ": the whole card is on the page", card.getHeight(), at.height());
-        View head = screen.findViewById(R.id.pc_top_row);
+        // The title leaves with the whole head, the stream tip's place included.
+        View head = screen.findViewById(R.id.pc_head);
         if (head.isShown() && head.getTranslationY() == 0f) assertTrue(name + ": the title is clear of the ring", bounds(screen.findViewById(R.id.pc_title)).bottom < at.top);
         int keys = bounds(hint).bottom - hint.getPaddingBottom() - hint.getLayout().getHeight();
         assertTrue(name + ": the keys are clear of the ring, " + at.bottom + " and " + keys, at.bottom < keys);
@@ -100,6 +101,12 @@ public class PcViewTvLayoutTest {
                     label.getLayout().getHeight() <= label.getHeight());
         }
         assertTrue(name + ": the actions are on the card", inside.contains(inCard(card, card.findViewById(R.id.grid_actions))));
+        for (int id : new int[] {R.id.grid_resume, R.id.grid_action}) {
+            View button = card.findViewById(id);
+            if (!button.isShown()) continue;
+            Rect whole = bounds(button);
+            assertTrue(name + ": the button is whole on the page", whole.width() == button.getWidth() && whole.height() == button.getHeight());
+        }
     }
 
     @Test public void singlePcFollowsLateWindowInsets() throws Exception {
