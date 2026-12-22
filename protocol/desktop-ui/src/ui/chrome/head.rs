@@ -9,6 +9,14 @@ impl Launcher {
         let (count, focused) = match self.screen {
             Screen::AllGames => self.all_games_named(ctx, view),
             Screen::Apps(id) if self.work_host != Some(id) => self.apps_named(view, id),
+            Screen::Files(id) => {
+                let pc = view.hosts.get(id).map(|h| h.display_name().to_owned());
+                return Some(PageName {
+                    over: pc,
+                    title,
+                    ..Default::default()
+                });
+            }
             _ => {
                 return Some(PageName {
                     title,
@@ -65,7 +73,8 @@ impl Launcher {
             Screen::AllGames => tr("All games"),
             // Work names its PC itself, with its state.
             Screen::Apps(id) if self.work_host == Some(id) => "",
-            Screen::Apps(id) | Screen::HostDetails(id) | Screen::Files(id) => pc(id),
+            Screen::Apps(id) | Screen::HostDetails(id) => pc(id),
+            Screen::Files(_) => tr("Files"),
             Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_) => {
                 &self.edit_name
             }

@@ -697,16 +697,17 @@ pub(super) fn draw_video_sections(
             "Measure this display's black floor, peak brightness, and full-frame brightness so Rubylight matches virtual display HDR metadata and tone mapping.",
             |ui, _| {
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(&summary)
-                            .font(regular(text::LABEL))
-                            .color(*ON_SURFACE_VARIANT),
-                    );
+                    // From the row's end: the button stands there, as on every row.
                     let button = quiet_button(ui, "Calibrate");
                     if button.clicked() {
                         ctx.open_hdr_calibration = true;
                     }
                     ctx.links.push(("hdr-calibration-link", button.clone()));
+                    ui.label(
+                        RichText::new(&summary)
+                            .font(regular(text::LABEL))
+                            .color(*ON_SURFACE_VARIANT),
+                    );
                     button
                 })
                 .inner
@@ -723,16 +724,17 @@ pub(super) fn draw_video_sections(
             "Apply a per-display Adobe .cube 3D LUT for SDR or HDR10 streams without altering Nightjar's menus or overlays.",
             |ui, _| {
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(&lut_summary)
-                            .font(regular(text::LABEL))
-                            .color(*ON_SURFACE_VARIANT),
-                    );
+                    // From the row's end: the button stands there, as on every row.
                     let button = quiet_button(ui, "Configure");
                     if button.clicked() {
                         ctx.open_color_lut = true;
                     }
                     ctx.links.push((COLOR_LUT_LINK, button.clone()));
+                    ui.label(
+                        RichText::new(&lut_summary)
+                            .font(regular(text::LABEL))
+                            .color(*ON_SURFACE_VARIANT),
+                    );
                     button
                 })
                 .inner

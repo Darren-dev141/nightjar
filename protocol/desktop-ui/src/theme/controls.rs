@@ -284,30 +284,39 @@ fn slider_along<N: egui::emath::Numeric>(
     rail: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>,
     field: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> egui::Response {
-    ui.horizontal(|ui| {
-        let (low, high) = (range.start().to_f64(), range.end().to_f64());
-        // Under a narrow row's words nothing stands beside it: there it goes to the row's end too.
-        let below = ui.layout().main_dir() == egui::Direction::LeftToRight;
-        let fills = fills || (below && ui.available_width() < NARROW);
-        // Across a column the box takes its longest value's width and the rail all the rest.
-        let boxed = fills.then(|| {
-            let font = ui.style().drag_value_text_style.resolve(ui.style());
-            let widest = [low, value.to_f64(), high]
-                .map(|value| {
-                    ui.painter()
-                        .layout_no_wrap(shown(value), font.clone(), Color32::PLACEHOLDER)
-                        .size()
-                        .x
-                })
-                .into_iter()
-                .fold(0.0, f32::max);
-            (widest + 2.0 * ui.spacing().button_padding.x).ceil()
-        });
-        let rail_width = match boxed {
-            Some(boxed) => (ui.available_width() - boxed - ui.spacing().item_spacing.x).max(48.0),
-            // Up to 240 points, less in a narrow row, so the field never leaves the row.
-            None => (ui.available_width() - FIELD_ROOM).clamp(48.0, 240.0),
-        };
+    let (low, high) = (range.start().to_f64(), range.end().to_f64());
+    // A row draws the control beside its words from its end, which would put the box before the rail.
+    let at_end = ui.layout().prefer_right_to_left();
+    // Under a narrow row's words nothing stands beside it: there it goes to the row's end too.
+    let fills = fills || (!at_end && ui.available_width() < NARROW);
+    // Across a column and at a row's end the box takes its longest value's width.
+    let boxed = (fills || at_end).then(|| {
+        let font = ui.style().drag_value_text_style.resolve(ui.style());
+        let widest = [low, value.to_f64(), high]
+            .map(|value| {
+                ui.painter()
+                    .layout_no_wrap(shown(value), font.clone(), Color32::PLACEHOLDER)
+                    .size()
+                    .x
+            })
+            .into_iter()
+            .fold(0.0, f32::max);
+        (widest + 2.0 * ui.spacing().button_padding.x).ceil()
+    });
+    let gap = ui.spacing().item_spacing.x;
+    let rail_width = match boxed {
+        // Across a column the rail takes all the rest.
+        Some(boxed) if fills => (ui.available_width() - boxed - gap).max(48.0),
+        // Up to 240 points, less in a narrow row, so the field never leaves the row.
+        _ => (ui.available_width() - FIELD_ROOM).clamp(48.0, 240.0),
+    };
+    let room = match boxed {
+        Some(boxed) if at_end => rail_width + gap + boxed,
+        _ => ui.available_width(),
+    };
+    let size = egui::vec2(room, ui.spacing().interact_size.y);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
         // egui's slider keeps the input; the rail and thumb are ours, a ruby fill and a white
         // thumb, which egui's one colour for rail and thumb cannot draw.
         let slid = ui

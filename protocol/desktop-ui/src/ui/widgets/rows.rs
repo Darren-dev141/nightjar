@@ -293,13 +293,23 @@ mod tests {
     }
 
     /// A slider has a rail to drag along at every width: beside the words in a wide row, under them in a
-    /// phone's, where it takes the row.
+    /// phone's, where it takes the row. Its value ends the row in both, after the rail.
     #[test]
-    fn a_slider_keeps_its_length() {
-        for (width, least) in [(700.0, 270.0), (360.0, 250.0)] {
+    fn a_slider_keeps_its_length_and_ends_in_its_value() {
+        fn value_at(shape: &egui::Shape) -> Option<Rect> {
+            match shape {
+                egui::Shape::Text(text) if text.galley.text() == "40%" => {
+                    Some(Rect::from_min_size(text.pos, text.galley.size()))
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().find_map(value_at),
+                _ => None,
+            }
+        }
+        for (width, least) in [(700.0, 270.0), (360.0, 300.0)] {
             let ctx = egui::Context::default();
             crate::theme::apply(&ctx);
             let mut slid = Rect::NOTHING;
+            let mut said = None;
             let mut value = 40_u32;
             for _ in 0..4 {
                 let input = egui::RawInput {
@@ -328,7 +338,13 @@ mod tests {
                     });
                 });
                 output.textures_delta.clear();
+                said = output.shapes.iter().find_map(|c| value_at(&c.shape));
             }
+            let said = said.expect("the value");
+            assert!(
+                said.center().x > slid.right() - 48.0 && slid.right() >= width - 24.0,
+                "the value {said:?} ends {slid:?} in {width}"
+            );
             assert!(
                 slid.width() >= least && slid.left() >= 0.0 && slid.right() <= width,
                 "{slid:?} in {width}"
