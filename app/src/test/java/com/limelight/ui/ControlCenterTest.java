@@ -433,6 +433,8 @@ public class ControlCenterTest {
             assertNotNull(problem);
             assertEquals(state.problems, problem.getText().toString());
             assertTrue("above the cards", inWindow(problem)[1] <= inWindow(menu.grid())[1]);
+            assertFalse("a line, with nothing to press", problem.isClickable() || problem.isFocusable());
+            assertNotSame("the page never opens on Reconnect", menu.grid().getChildAt(0), menu.sheet().page().firstAction());
             assertEquals("Reconnect joins them", cards + 1, menu.grid().getChildCount());
             TileGrid.Tile reconnect = (TileGrid.Tile) menu.grid().getChildAt(0);
             assertTrue(reconnect.getText().toString(),

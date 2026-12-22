@@ -43,10 +43,12 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Draws what stands around and over a stream to PNGs, in the app's typeface. Set NIGHTJAR_PREVIEW_OUTPUT to a directory with a
- * scenes.txt that holds its lines as comments ({@code #overlay ...}), beside DesignShotsTest's. Each names states, devices, looks, languages, font sizes and the picture behind, and gives one PNG for every
- * combination: {@code #overlay connecting,start phone,tv dark,day en,de 1,2 wide}. A state {@code cc-picture} is that module of the Control
- * Center, {@code cc-shortcuts} and {@code cc-overlay} are pages of it, {@code stats-detailed} is that style of the stats,
- * {@code stats-dialog} what sets them up, and {@code wheel} the quick wheel.
+ * scenes.txt that holds its lines as comments ({@code #overlay ...}), beside DesignShotsTest's. Each names states, devices, looks,
+ * languages, font sizes and the picture behind, and gives one PNG for every combination:
+ * {@code #overlay connecting,start phone,tv dark,day en,de 1,2 wide}. {@code nocontroller} is a TV's start without a controller. A state
+ * {@code cc-picture} is that module of the Control Center, {@code cc-shortcuts} and {@code cc-overlay} are pages of it, and
+ * {@code cc-problems}, {@code cc-call} and {@code cc-phonecall} are Quick with something to say. {@code stats-detailed} is that style of
+ * the stats, {@code stats-dialog} what sets them up, {@code stats-call} a call's notice, and {@code wheel} the quick wheel.
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -166,7 +168,10 @@ public class OverlayShotsTest {
             default:
                 screen = ConnectingScreen.show(activity, game, pc, activity.getString(R.string.conn_stage_setup), null, () -> { });
                 screen.showCover(cover(activity));
-                if (state.equals("hint")) {
+                if (state.equals("nocontroller")) {
+                    screen.showMenuHint(activity.getString(R.string.stream_no_controller) + "\n" + activity.getString(
+                            R.string.stream_menu_hint_connecting, StreamMenuHint.text(activity, StreamMenuHint.Back.REMOTE, false, null)));
+                } else if (state.equals("hint")) {
                     screen.showMenuHint(activity.getString(R.string.stream_menu_hint_connecting, StreamMenuHint.text(activity,
                             name.contains("-tv-") ? StreamMenuHint.Back.REMOTE : StreamMenuHint.Back.GESTURE, true, "Ctrl + Alt + Shift + Tab")));
                 } else if (state.equals("dropped")) {
@@ -224,11 +229,18 @@ public class OverlayShotsTest {
             state.quickSuspendOffered = state.quickSuspendPaused = true;
             state.startBitrateText = () -> activity.getString(R.string.stream_bitrate_keep);
             state.startBitrateKeep = () -> { };
+            if (module.equals("problems")) {
+                state.problems = activity.getString(R.string.pc_problem_sound_stopped);
+                state.problemsReconnect = true;
+            }
+            state.callPaused = module.equals("call") || module.equals("phonecall");
+            state.keepPlayingOffered = module.equals("call");
             StreamMenu menu = ControlCenterTest.open(activity, state, new ArrayList<>(), null);
             ControlCenterTest.layOut(activity, menu);
             if (module.equals("shortcuts")) menu.reveal(StreamMenu.Item.SHORTCUTS).performClick();
             else if (module.equals("overlay")) menu.reveal(StreamMenu.Item.OVERLAY_PAGE).performClick();
-            else menu.select(module);
+            // Problems and calls are Quick's, the page it opens on.
+            else if (ControlCenterModel.MODULES.contains(module)) menu.select(module);
             ControlCenterTest.layOut(activity, menu);
             if (pad || name.contains("-tv-")) {
                 ControlCenterTest.byKeys(menu.sheet().panel());
@@ -270,6 +282,11 @@ public class OverlayShotsTest {
             RadialQuickWheelView wheel = window.findViewById(R.id.radialQuickWheel);
             wheel.setVisibility(View.VISIBLE);
             wheel.setSelectedSector(2);
+        } else if (state.equals("stats-call")) {
+            View call = window.findViewById(R.id.callNotice);
+            StreamGlass.dressHud(call);
+            ((TextView) call.findViewById(R.id.callNoticeText)).setText(R.string.call_paused_stream);
+            call.setVisibility(View.VISIBLE);
         } else {
             var style = com.limelight.binding.video.PerformanceHudConfig.Style.parse(state.substring(6));
             boolean line = style.ordinal() < 2;

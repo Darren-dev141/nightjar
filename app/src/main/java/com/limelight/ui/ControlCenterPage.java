@@ -230,6 +230,11 @@ final class ControlCenterPage {
         return ControlCenterCards.notice(context, content, icon, text);
     }
 
+    /** What is wrong with the stream now, over the tiles: the warning's triangle before full ink, with nothing to press. */
+    TextView addProblem(CharSequence text) {
+        return ControlCenterCards.problem(context, content, text);
+    }
+
     /** A tile over the page that shows only at times, so never the one D-pad focus starts on. */
     TileGrid.Tile addPassingTile(CharSequence label, CharSequence detail) {
         return ControlCenterCards.updateTile(context, content, label, detail, windowHeightDp());

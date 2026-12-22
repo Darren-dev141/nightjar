@@ -1,8 +1,9 @@
 /**
  * One module's page of the Control Center for {@link StreamMenu}: the tiles nightjar-policy's {@code control_center::dock}
  * gives the module, a switch among its rows as one more tile, a slider as a wide tile with its track inside, the rows that say
- * something about the stream with their value, then the rows that lead one level down. Quick starts with what the stream had to say
- * when it started, Picture ends with the video encoder's load while the PC reports it, and Clips with Instant Replay's state.
+ * something about the stream with their value, then the rows that lead one level down. Quick starts with what is wrong now, what a
+ * call paused and what the stream had to say when it started, Picture ends with the video encoder's load while the PC reports it,
+ * and Clips with Instant Replay's state.
  */
 package com.limelight.ui;
 
@@ -55,7 +56,7 @@ final class StreamMenuModulePage {
     private boolean problemsReconnectShown;
     // What a call paused, on Quick: a line, or the button that turns it on again.
     private TextView callNote;
-    private MaterialButton keepPlayingBanner;
+    private MaterialButton keepPlayingTile;
     private String hostUpdateShown;
     private MenuRow bitrateRow, monitorSwitchRow, startBitrate;
     private java.util.function.Supplier<CharSequence> startBitrateText;
@@ -83,7 +84,7 @@ final class StreamMenuModulePage {
         problemsReconnectShown = false;
         hostUpdateShown = null;
         callNote = null;
-        keepPlayingBanner = null;
+        keepPlayingTile = null;
         bitrateRow = monitorSwitchRow = startBitrate = null;
         startBitrateText = null;
         streamMuteCard = privacyCurtainCard = null;
@@ -124,6 +125,7 @@ final class StreamMenuModulePage {
         return launchNotice;
     }
 
+    /** The line with what is wrong with the stream now, on Quick; null while nothing is. */
     TextView problems() {
         return problems;
     }
@@ -164,7 +166,7 @@ final class StreamMenuModulePage {
                 && curtain == privacyCurtainShown
                 && monitorSwitch == monitorSwitchShown
                 && screenshot == screenshotShown
-                && keepPlaying == (keepPlayingBanner != null) && call == (callNote != null);
+                && keepPlaying == (keepPlayingTile != null) && call == (callNote != null);
     }
 
     /**
@@ -201,23 +203,21 @@ final class StreamMenuModulePage {
     void render(ControlCenterModel.Page page, Options o, List<Entry> offered, Map<String, String> labels,
                 List<KeyboardShortcuts.Shortcut> saved, boolean capsShown) {
         boolean quick = ControlCenterModel.QUICK.equals(page.module);
+        // What is wrong now comes before what a call or the start had to say.
+        if (quick && o.problems != null) problems = view.addProblem(o.problems);
         // Above the cards, but not the first one the focus lands on: A pressed too often must not choose it.
         if (quick && o.keepPlayingOffered) {
             Entry keepEntry = StreamMenuCatalog.action(Section.QUICK, Item.KEEP_PLAYING, R.string.during_calls_keep, R.drawable.ic_speaker);
-            keepPlayingBanner = view.addPassingTile(activity.getString(R.string.during_calls_keep),
+            keepPlayingTile = view.addPassingTile(activity.getString(R.string.during_calls_keep),
                     activity.getString(R.string.call_paused_stream));
-            keepPlayingBanner.setIconResource(R.drawable.ic_speaker);
-            host.put(keepEntry, keepPlayingBanner);
-            cellsById.put(StreamMenuCatalog.id(Item.KEEP_PLAYING), keepPlayingBanner);
-            keepPlayingBanner.setOnClickListener(pressed -> host.choose(keepEntry));
+            keepPlayingTile.setIconResource(R.drawable.ic_speaker);
+            host.put(keepEntry, keepPlayingTile);
+            keepPlayingTile.setOnClickListener(pressed -> host.choose(keepEntry));
         } else if (quick && o.callPaused) {
             callNote = view.addNotice(R.drawable.ic_info, activity.getString(R.string.call_paused_stream));
         }
         if (quick && o.launchNotice != null && !o.launchNotice.isEmpty()) {
             launchNotice = view.addNotice(R.drawable.ic_info, o.launchNotice);
-        }
-        if (quick && o.problems != null) {
-            problems = view.addNotice(R.drawable.ic_info, o.problems);
         }
         if (quick && o.role == com.limelight.nvstream.http.NvApp.Role.STREAM && o.hostAudioUnread) {
             audioNote = view.addNote(view.addGroup(), activity.getString(R.string.stream_audio_unread), false);
@@ -277,7 +277,7 @@ final class StreamMenuModulePage {
             grid.addView(shotCard);
             if (grid.getChildCount() == 1) view.setFirstAction(shotCard);
         }
-        // The way out of what the PC reports, right under it; the same action stands on Controls & PC. The page still opens
+        // The way out of what the PC reports, right under it; the same action stands on Power. The page still opens
         // on its first card, so a press meant for that never reconnects.
         if (quick && o.problems != null && o.problemsReconnect) {
             problemsReconnectShown = true;
@@ -285,7 +285,6 @@ final class StreamMenuModulePage {
             if (reconnect != null) {
                 TileGrid.Tile card = card(reconnect, activity.getString(reconnect.label), null, null, capsShown);
                 grid.addView(card, 0);
-                cellsById.put(StreamMenuCatalog.id(Item.RECONNECT), card);
             }
         }
         // Client-side local stream quick mute card on Audio (works on every host).

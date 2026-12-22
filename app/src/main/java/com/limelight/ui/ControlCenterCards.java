@@ -313,12 +313,23 @@ final class ControlCenterCards {
 
     /** A quiet line on a page: something the stream says, with nothing to press. A screen reader reads it in its place. */
     static TextView notice(Context context, LinearLayout content, int icon, CharSequence text) {
+        int ink = ContextCompat.getColor(context, R.color.nj_surface_control_center_label_secondary);
+        return line(context, content, icon, text, ink, ink);
+    }
+
+    /** What is wrong with the stream now: a notice in full ink behind the warning's triangle. */
+    static TextView problem(Context context, LinearLayout content, CharSequence text) {
+        return line(context, content, R.drawable.ic_stream_warning, text,
+                ContextCompat.getColor(context, R.color.nj_surface_control_center_label),
+                ContextCompat.getColor(context, AppTheme.isHighContrast(context) ? R.color.nj_hc_color_warn : R.color.nj_color_warn));
+    }
+
+    private static TextView line(Context context, LinearLayout content, int icon, CharSequence text, int ink, int markInk) {
         Resources res = context.getResources();
         float density = res.getDisplayMetrics().density;
         TextView notice = new TextView(context);
         notice.setText(text);
         notice.setTextAppearance(context, R.style.TextAppearance_Nightjar_Supporting);
-        int ink = ContextCompat.getColor(context, R.color.nj_surface_control_center_label_secondary);
         notice.setTextColor(ink);
         notice.setGravity(Gravity.CENTER_VERTICAL);
         Drawable mark = androidx.appcompat.content.res.AppCompatResources.getDrawable(context, icon);
@@ -326,7 +337,7 @@ final class ControlCenterCards {
             int size = Math.round(20 * density);
             mark = mark.mutate();
             mark.setBounds(0, 0, size, size);
-            mark.setTint(ink);
+            mark.setTint(markInk);
             notice.setCompoundDrawablesRelative(mark, null, null, null);
             notice.setCompoundDrawablePadding(Math.round(10 * density));
         }
