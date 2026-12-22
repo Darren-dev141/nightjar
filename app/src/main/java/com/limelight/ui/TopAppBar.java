@@ -47,6 +47,8 @@ public final class TopAppBar {
         toolbar.setNavigationIcon(icon);
         toolbar.setNavigationContentDescription(description);
         toolbar.setNavigationOnClickListener(listener);
+        // The button's focus ring stands outside it, and the title clear of that.
+        toolbar.setTitleMarginStart(toolbar.getResources().getDimensionPixelSize(R.dimen.space_m));
         ImageButton button = navigationButton(toolbar);
         if (button != null && buttonId != View.NO_ID) button.setId(buttonId);
         return button;

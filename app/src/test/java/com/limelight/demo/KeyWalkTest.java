@@ -68,6 +68,8 @@ public class KeyWalkTest {
             "open=preferences.KeyboardShortcutsActivity", "open=preferences.StreamProfilesActivity", "open=preferences.ColorLutSettings",
             "open=preferences.AddComputerManually",
     };
+    /** The one page that is there to type in: it opens on its field. */
+    private static final String TYPED = "open=preferences.AddComputerManually";
     /** No page has more stops in one direction than this many presses reach. */
     private static final int PRESSES = 60;
 
@@ -124,7 +126,7 @@ public class KeyWalkTest {
             View first = stop(screen);
             if (empty(first) || !within(screen.findViewById(android.R.id.content), first)) {
                 problems.add(page + ": opened with keys, nothing has the focus");
-            } else if (first instanceof EditText || within(screen.findViewById(R.id.shell_top), first)
+            } else if (first instanceof EditText != page.equals(TYPED) || within(screen.findViewById(R.id.shell_top), first)
                     || within(screen.findViewById(R.id.shell_bottom), first)) {
                 problems.add(page + ": opened with keys, the focus is not on the page but on " + name(first));
             }
