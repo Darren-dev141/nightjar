@@ -1546,3 +1546,36 @@ fn a_second_press_on_delete_does_not_lose_the_clip() {
     assert!(!shows(&f, "Confirm delete") && focus_shows(&f, "Delete"));
     assert!(clips.0.lock().unwrap().is_empty());
 }
+
+#[test]
+fn a_double_click_on_delete_only_asks() {
+    let (mut f, _, clips) = clips_page();
+    f.settle();
+    let at = |f: &Frames, label: &str| {
+        let placed = f.placed.iter().find(|(text, ..)| text == label);
+        placed.expect(label).1.center()
+    };
+    let pos = at(&f, "Delete");
+    f.frame(vec![egui::Event::PointerMoved(pos)]);
+    for pressed in [true, false, true, false] {
+        f.frame(vec![egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+    f.settle();
+    assert!(shows(&f, "Confirm delete"), "{:?}", f.drawn);
+    // A click of its own deletes.
+    let yes = at(&f, "Confirm delete");
+    f.settle();
+    f.click_at(yes, egui::PointerButton::Primary);
+    for _ in 0..200 {
+        if !clips.0.lock().unwrap().is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(*clips.0.lock().unwrap(), ["clip-1"], "deleted once");
+}

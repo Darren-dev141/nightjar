@@ -1210,7 +1210,8 @@ impl Launcher {
                     }
                     if can_delete {
                         // The question's first frame: its button stands where Delete was and has
-                        // Delete's focus, so Cancel takes it. A second press must not lose the clip.
+                        // Delete's focus, so Cancel takes it. Neither a second press nor a
+                        // double-click must lose the clip.
                         let asked = Id::unique("clip-delete-asked");
                         if confirming {
                             let fresh =
@@ -1227,7 +1228,7 @@ impl Launcher {
                                 if yes.has_focus() {
                                     no.request_focus();
                                 }
-                            } else if yes.clicked() {
+                            } else if yes.clicked() && !yes.double_clicked() {
                                 confirm_delete = Some(clip.id.clone());
                             } else if no.clicked() {
                                 if no.has_focus() {
