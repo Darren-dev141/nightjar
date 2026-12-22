@@ -62,7 +62,8 @@ const LOSS_TICKS: usize = 30;
 /// many is judged by its own share. One with fewer, as from a game below 24 fps, is judged
 /// together with the running ticks right before it. A tick with fewer than 10 frames shows a still
 /// picture. It is judged once 5 frames were lost, together with the still ticks right before it, up
-/// to half a minute back. Running and still ticks are never judged together.
+/// to half a minute back. A running and a still tick are judged together only while neither has
+/// twice as many frames as the other, as in a stream of about 10 frames a second.
 #[derive(Clone, Debug, Default)]
 pub struct LossWindow {
     newest_frame: u32,
@@ -82,6 +83,13 @@ struct TickLoss {
 impl TickLoss {
     fn running(&self) -> bool {
         self.sent >= RUNNING_FRAMES
+    }
+
+    /// Whether the picture stood still in one of the two ticks and a game ran in the other. Around
+    /// 10 frames a second the ticks fall on either side in turn, which alone says nothing.
+    fn unlike(&self, other: &Self) -> bool {
+        self.running() != other.running()
+            && self.sent.max(other.sent) >= 2 * self.sent.min(other.sent)
     }
 }
 
@@ -123,7 +131,7 @@ impl LossWindow {
         // weighing in by its frames.
         let (mut sent, mut lost, mut share) = (0, 0, 0.0);
         for tick in &self.ticks {
-            if tick.running() != now.running() {
+            if tick.unlike(&now) {
                 break;
             }
             sent += tick.sent;
@@ -525,6 +533,24 @@ mod tests {
             judged(&[(8, 4, 50.0), (8, 4, 50.0), (8, 4, 50.0)]),
             [None, Some(50.0), Some(50.0)]
         );
+    }
+
+    // Regression: at 9 to 10 frames a second every other tick counts as still, which ended the look
+    // back at once, so loss that went on was hardly ever judged.
+    #[test]
+    fn loss_that_goes_on_is_judged_around_ten_frames_a_second() {
+        let got = judged(&[(9, 7, 22.2), (10, 8, 20.0)].repeat(30));
+        assert_eq!(got[..2], [None; 2]);
+        for share in &got[2..] {
+            assert!(
+                share.is_some_and(|share| (20.0..=22.2).contains(&share)),
+                "{share:?}"
+            );
+        }
+        // A slow game with uneven seconds.
+        let ticks = [(8, 6, 25.0), (13, 11, 15.4), (9, 7, 22.2), (12, 10, 16.7)];
+        let got = judged(&ticks.repeat(15));
+        assert!(got[2..].iter().all(|share| *share > Some(15.0)), "{got:?}");
     }
 
     #[test]

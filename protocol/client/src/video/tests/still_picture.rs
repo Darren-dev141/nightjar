@@ -196,11 +196,22 @@ fn a_running_games_loss_is_judged_as_before() {
 
 #[test]
 fn a_slow_games_loss_is_still_judged() {
-    // One frame in ten or every other one, and the one after it, which needs it.
-    for (fps, one_in) in [(8, 2), (8, 10), (12, 2), (12, 10), (20, 10)] {
-        let counters = run(&game(fps, 20), |i| i as u64 % one_in == one_in - 1);
+    // One frame in two, five or ten, and the one after it, which needs it, at so many frames in two
+    // seconds. With the key frames that answer, 17 of them make seconds of 7 to 12 frames, which
+    // count as still and as running in turn.
+    for (frames, one_in) in [
+        (16, 2),
+        (16, 10),
+        (17, 5),
+        (17, 10),
+        (24, 2),
+        (24, 10),
+        (40, 10),
+    ] {
+        let times: Vec<_> = (0..frames * 10).map(|i| i * 2 * SECOND / frames).collect();
+        let counters = run(&times, |i| i as u64 % one_in == one_in - 1);
         let ticks = ticks(&counters, SECOND);
-        let case = format!("one in {one_in} at {fps} fps");
+        let case = format!("one in {one_in} of {frames} frames in two seconds");
         for (second, tick) in ticks.iter().enumerate().skip(3) {
             if tick.percent > Some(0.0) {
                 assert!(tick.judged > Some(5.0), "{case}, second {second}");
