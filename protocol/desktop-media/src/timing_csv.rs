@@ -202,6 +202,10 @@ pub struct TimingCsv {
 /// The file named by `NIGHTJAR_TIMING_CSV`, if it is set.
 pub fn path_from_env() -> Option<PathBuf> {
     let value = std::env::var_os("NIGHTJAR_TIMING_CSV").filter(|v| !v.is_empty())?;
+    // An iPhone's app folder has a new name with each install: a plain file name goes to the
+    // folder the Files app shows (Library/Caches on an Apple TV).
+    #[cfg(any(target_os = "ios", target_os = "tvos"))]
+    let value = nightjar_desktop_config::downloads_dir()?.join(value);
     Some(resolve(Path::new(&value)))
 }
 
