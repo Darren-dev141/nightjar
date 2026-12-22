@@ -63,22 +63,12 @@ public class SettingsTiersPreviewTest {
         int shot = 1;
         // The landing page: the defaults for every PC and game. Beside the rail its title is the section's.
         SettingsStructureTest.settle(screen);
-        android.widget.TextView title = screen.findViewById(R.id.settings_title);
+        android.widget.TextView title = screen.findViewById(screen.twoPane ? R.id.settings_title : R.id.settings_root_title);
         assertEquals(screen.getString(screen.twoPane ? R.string.settings_essentials : R.string.settings),
                 title.getText().toString());
         write(screen.getWindow().getDecorView(), width, height,
                 new File(directory, name + "-" + shot++ + "-defaults.png"));
         // The expanded Overrides section for PC, game and profile selections.
-        StreamSettings.SettingsFragment landing = (StreamSettings.SettingsFragment) SettingsStructureTest.shown(screen);
-        Preference customize = landing.findPreference("customize");
-        assertNotNull("customize", customize);
-        customize.getOnPreferenceClickListener().onPreferenceClick(customize);
-        SettingsStructureTest.settle(screen);
-        assertNotNull(landing.findPreference("custom_pc"));
-        assertNotNull(landing.findPreference("stream_profiles"));
-        scrollTo(screen, landing, "custom_pc", width, height, 1);
-        write(screen.getWindow().getDecorView(), width, height,
-                new File(directory, name + "-" + shot++ + "-overrides.png"));
         for (String section : new String[] {"video", "input", "advanced"}) {
             screen.moreOpen.remove(section);
             screen.showSection(section);

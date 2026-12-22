@@ -41,12 +41,6 @@ import java.util.TreeSet;
  * the network pick one when a stream starts. Each profile's values open in {@link HostStreamSettings}.
  */
 public class StreamProfilesActivity extends NightjarActivity {
-    /** A TV lays out Settings' screens at {@link com.limelight.ui.AppTheme#TV_COMPACT_PERCENT} of the interface size. */
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
     private static final int LOCATION_REQUEST = 1;
     static final StreamLayers.Network[] RULE_NETWORKS = {
             StreamLayers.Network.MOBILE, StreamLayers.Network.HOME_WIFI, StreamLayers.Network.WIFI};
@@ -124,7 +118,9 @@ public class StreamProfilesActivity extends NightjarActivity {
             footer.setLayoutResource(R.layout.settings_preference);
             footer.setKey("order");
             footer.setSelectable(false);
-            screen.addPreference(footer);
+            PreferenceCategory foot = category(screen, 0);
+            foot.addPreference(footer);
+            StreamSettingsChrome.spaceGroups(screen);
             if (state != null && state.getString(STATE_TEXT_KIND) != null) {
                 reopenText(state.getString(STATE_TEXT_KIND), state.getString(STATE_TEXT_PROFILE),
                         state.getString(STATE_TEXT, ""));
@@ -170,7 +166,7 @@ public class StreamProfilesActivity extends NightjarActivity {
 
         private PreferenceCategory category(PreferenceScreen screen, int title) {
             PreferenceCategory category = new PreferenceCategory(activity);
-            category.setTitle(title);
+            if (title != 0) category.setTitle(title);
             category.setLayoutResource(R.layout.settings_category);
             screen.addPreference(category);
             return category;
@@ -196,6 +192,13 @@ public class StreamProfilesActivity extends NightjarActivity {
             return preference;
         }
 
+        /** A row that holds one choice: it stands on the row's control, and what the summary says after it on the line under the name. */
+        private Preference choiceRow(String key, CharSequence title, CharSequence summary, Runnable onClick) {
+            Preference preference = row(choice, key, title, summary, onClick);
+            preference.setLayoutResource(R.layout.settings_preference_value);
+            return preference;
+        }
+
         private String profileName(StreamProfiles.Snapshot profiles, String id, int none) {
             return id == null ? getString(none) : profiles.exists(id) ? profiles.name(id) : getString(none);
         }
@@ -213,11 +216,11 @@ public class StreamProfilesActivity extends NightjarActivity {
                     () -> askNewProfile(""));
 
             choice.removeAll();
-            row(choice, "in_use", getString(R.string.profiles_in_use),
+            choiceRow("in_use", getString(R.string.profiles_in_use),
                     profileName(profiles, profiles.activeId, R.string.profiles_none), this::pickInUse);
             StreamScreen screen = StreamScreen.of(activity);
             if (screen != null) {
-                row(choice, "screen", getString(R.string.profiles_screen),
+                choiceRow("screen", getString(R.string.profiles_screen),
                         profileName(profiles, StreamLayers.screenProfile(profiles, screen), R.string.profiles_screen_none)
                                 + "\n" + getString(R.string.profiles_screen_summary, screen.label(activity)),
                         () -> pickScreen(screen));
@@ -247,7 +250,7 @@ public class StreamProfilesActivity extends NightjarActivity {
                 } else if (network == StreamLayers.Network.WIFI) {
                     summary += "\n" + getString(R.string.profiles_rule_wifi_summary);
                 }
-                row(choice, "rule:" + network.name(), StreamLayersText.network(activity, network), summary,
+                choiceRow("rule:" + network.name(), StreamLayersText.network(activity, network), summary,
                         () -> pickRule(network)).setEnabled(profiles.auto);
             }
             row(choice, "now", getString(R.string.profiles_now), nowSummary(profiles), null);
@@ -533,11 +536,7 @@ public class StreamProfilesActivity extends NightjarActivity {
         @Override
         public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle state) {
             View view = super.onCreateView(inflater, container, state);
-            ListView listView = GroupedListView.adopt(view);
-            com.limelight.ui.UiNavigation.bindPreferences(listView);
-            listView.setDivider(null);
-            listView.setSelector(R.drawable.settings_row_focus);
-            listView.setPadding(0, 0, 0, getResources().getDimensionPixelSize(R.dimen.space_s));
+            GroupedListView.adoptPage(view);
             com.limelight.ui.SubPageFocus.apply(getActivity(), view);
             return view;
         }

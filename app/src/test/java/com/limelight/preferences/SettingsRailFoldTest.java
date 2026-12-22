@@ -65,9 +65,7 @@ public class SettingsRailFoldTest {
                 : Robolectric.buildActivity(StreamSettings.class, intent)).setup().visible();
         settle(controller.get());
         if (intent == null && !controller.get().twoPane) {
-            Preference more = ((StreamSettings.SettingsFragment) SettingsStructureTest.shown(controller.get())).findPreference("all_sections");
-            more.getOnPreferenceClickListener().onPreferenceClick(more);
-            settle(controller.get());
+            assertNull("a phone opens on the list of sections", controller.get().section);
         }
         return controller;
     }
@@ -250,20 +248,12 @@ public class SettingsRailFoldTest {
     }
 
     @Test
-    public void everySectionHasARowAndAPlaceInTheChips() {
-        assertEquals(StreamSettings.SECTIONS.keySet(), new java.util.LinkedHashSet<>(sorted(StreamSettings.RAIL_SECTIONS)));
+    public void everySectionHasARow() {
+        for (String section : StreamSettings.SECTIONS.keySet()) assertTrue(section, ALL.contains(section) || "debug".equals(section));
         for (String folded : StreamSettings.RAIL_FOLDED) {
             // Debug folds too, though it is listed only on request.
             assertTrue(folded, ALL.contains(folded) || "debug".equals(folded));
         }
-    }
-
-    /** {@code RAIL_SECTIONS} in {@code SECTIONS}' order, so the two can be compared as sets with a readable failure. */
-    private static List<String> sorted(List<String> sections) {
-        List<String> order = new java.util.ArrayList<>(StreamSettings.SECTIONS.keySet());
-        List<String> copy = new java.util.ArrayList<>(sections);
-        copy.sort(java.util.Comparator.comparingInt(order::indexOf));
-        return copy;
     }
 
     @Test

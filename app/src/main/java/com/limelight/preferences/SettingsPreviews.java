@@ -123,6 +123,7 @@ final class SettingsPreviews {
         if (card == null || kind == SettingsPreviewCard.NONE) return;
         View chevron = row.findViewById(R.id.settings_preview_chevron);
         if (chevron != null) chevron.setVisibility(preference instanceof TwoStatePreference ? View.GONE : View.VISIBLE);
+        card.setInRow();
         card.setContentDescription(said(row, help(preference)));
         card.setEnabled(preference.isEnabled());
         float state = stored(preference);

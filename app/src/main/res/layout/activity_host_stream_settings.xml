@@ -1,4 +1,6 @@
-<com.limelight.ui.ContentFrame xmlns:android="http://schemas.android.com/apk/res/android"
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The settings of one PC, one game or one profile: the page of rows, and Save once a value on it changed. -->
+<com.limelight.ui.ContentFrame xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="match_parent">
     <LinearLayout
         android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
@@ -12,12 +14,12 @@
                 android:paddingStart="@dimen/screen_gutter" android:paddingEnd="@dimen/screen_gutter" android:paddingTop="@dimen/space_s"
                 android:textAppearance="@style/TextAppearance.Nightjar.Supporting" android:textColor="?attr/colorOnSurfaceVariant"
                 android:accessibilityLiveRegion="polite" />
-            <com.google.android.material.button.MaterialButton android:id="@+id/host_profile_save"
+            <com.limelight.ui.GlassButton android:id="@+id/host_profile_save" style="@style/Widget.Nightjar.Glass.Control.Big"
                 android:nextFocusUp="@android:id/list" android:accessibilityTraversalAfter="@android:id/list"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/screen_gutter" android:layout_marginEnd="@dimen/screen_gutter"
-                android:layout_marginTop="@dimen/space_s" android:layout_marginBottom="@dimen/space_s"
-                android:minWidth="120dp" android:minHeight="@dimen/touch_target" android:text="@string/host_profile_save" />
+                android:layout_marginTop="@dimen/space_s" android:layout_marginBottom="@dimen/space_m"
+                android:minWidth="120dp" android:gravity="center" android:text="@string/host_profile_save" app:glassMoon="true" />
         </LinearLayout>
     </LinearLayout>
 </com.limelight.ui.ContentFrame>

@@ -399,7 +399,7 @@ public class ShellNavigationTest {
         try {
             assertOverscan(context, (ViewGroup) pcs.get().findViewById(R.id.home_toolbar).getParent(), 48, 27);
             // Settings' panes are compact on a TV; its glass chrome keeps the app's size and the same overscan.
-            assertOverscan(context, settings.get().findViewById(R.id.settings_chrome), 48, 27);
+            assertOverscan(context, settings.get().findViewById(R.id.settings_top_row), 48, 27);
         } finally {
             pcs.pause().stop().destroy();
             settings.pause().stop().destroy();
@@ -630,18 +630,18 @@ public class ShellNavigationTest {
         ActivityController<StreamSettings> controller = settingsFromTheBar();
         try {
             StreamSettings screen = controller.get();
-            com.google.android.material.appbar.MaterialToolbar toolbar = screen.findViewById(R.id.settings_toolbar);
-            assertNull("PCs and Home have no back arrow; Settings from the bar is their sibling", toolbar.getNavigationIcon());
+            View back = screen.findViewById(R.id.settings_back);
+            assertEquals("PCs and Home have no back arrow; Settings from the bar is their sibling", View.GONE, back.getVisibility());
             screen.openSearch();
-            assertNotNull("the open search field closes with the arrow", toolbar.getNavigationIcon());
+            assertEquals("the open search field closes with the arrow", View.VISIBLE, back.getVisibility());
         } finally {
             controller.pause().stop().destroy();
         }
         ActivityController<StreamSettings> elsewhere = Robolectric.buildActivity(StreamSettings.class,
                 new Intent(context, StreamSettings.class)).setup().visible();
         try {
-            com.google.android.material.appbar.MaterialToolbar toolbar = elsewhere.get().findViewById(R.id.settings_toolbar);
-            assertNotNull("opened from a menu or a shortcut, Settings returns where it came from", toolbar.getNavigationIcon());
+            assertEquals("opened from a menu or a shortcut, Settings returns where it came from", View.VISIBLE,
+                    elsewhere.get().findViewById(R.id.settings_back).getVisibility());
         } finally {
             elsewhere.pause().stop().destroy();
         }
@@ -654,9 +654,8 @@ public class ShellNavigationTest {
         try {
             StreamSettings screen = controller.get();
             org.robolectric.shadows.ShadowLooper.idleMainLooper();
-            com.google.android.material.appbar.MaterialToolbar toolbar = screen.findViewById(R.id.settings_toolbar);
             assertNotNull("the TV shows the sections beside the open section", screen.findViewById(R.id.settings_sections));
-            assertNull("PCs and Home have no back arrow on a TV either", toolbar.getNavigationIcon());
+            assertEquals("PCs and Home have no back arrow on a TV either", View.GONE, screen.findViewById(R.id.settings_back).getVisibility());
         } finally {
             controller.pause().stop().destroy();
         }
@@ -698,8 +697,6 @@ public class ShellNavigationTest {
             StreamSettings screen = controller.get();
             ViewGroup root = screen.findViewById(android.R.id.content);
             layOut(root);
-            com.google.android.material.appbar.MaterialToolbar toolbar = screen.findViewById(R.id.settings_toolbar);
-            assertNull("the selected tab names the page, no heading over it", toolbar.getTitle());
             assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
             int tab = contentLeft(root, screen.findViewById(R.id.shell_bar));
             // The rail's focus ring is drawn on the row's pill, which starts on the tabs' edge.
@@ -716,16 +713,13 @@ public class ShellNavigationTest {
                     ring.bottom + padding.bottom);
             // At the compact density each inset truncates on its own: up to 2px off, not 4dp.
             assertEquals("the ring sits on the tabs' edge", tab, ringLeft(selector), 2);
-            // Search sits at the end of the tab row, and Right from the last tab reaches it.
-            View search = screen.findViewById(R.id.settings_search_button);
+            // Search stands over the sections, on the same edge.
+            View search = screen.findViewById(R.id.settings_search_field);
             assertNotNull(search);
-            assertEquals(R.id.settings_search_button, screen.findViewById(R.id.shell_settings).getNextFocusRightId());
-            android.graphics.Rect tabs = new android.graphics.Rect(0, 0, 1, screen.findViewById(R.id.shell_settings).getHeight());
-            root.offsetDescendantRectToMyCoords(screen.findViewById(R.id.shell_settings), tabs);
-            android.graphics.Rect action = new android.graphics.Rect(0, 0, search.getWidth(), search.getHeight());
-            root.offsetDescendantRectToMyCoords(search, action);
-            assertEquals("the action centres on the tabs", tabs.centerY(), action.centerY(), 1);
-            assertTrue("at the end of the row", action.left > tabs.right);
+            android.graphics.Rect field = new android.graphics.Rect(0, 0, search.getWidth(), search.getHeight());
+            root.offsetDescendantRectToMyCoords(search, field);
+            assertEquals("the field starts on the tabs' edge", tab, field.left, 2);
+            assertTrue("over the sections", field.bottom <= ring.top);
         } finally {
             controller.pause().stop().destroy();
         }

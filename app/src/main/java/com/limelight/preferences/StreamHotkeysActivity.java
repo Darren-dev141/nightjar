@@ -27,11 +27,6 @@ import java.util.Set;
 
 /** Settings → Controls → Stream hotkeys: each of Android's stream hotkeys with Change, Off and Reset, as on desktop Nightjar. */
 public final class StreamHotkeysActivity extends NightjarActivity {
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
     private SharedPreferences prefs;
     private LinearLayout content;
     private AlertDialog recordDialog;

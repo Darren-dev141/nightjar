@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The search over the settings: a control's surface around the platform's field, whose ring it draws while the text has the focus. -->
+<com.limelight.ui.GlassSurface xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/settings_search_field"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/touch_target">
+    <androidx.appcompat.widget.SearchView android:id="@+id/settings_search" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="@dimen/touch_target" android:nextFocusDown="@android:id/list" android:background="@null"
+        app:searchIcon="@drawable/ic_glass_search" app:closeIcon="@drawable/ic_close"
+        app:queryBackground="@android:color/transparent" app:submitBackground="@android:color/transparent" app:iconifiedByDefault="false" />
+</com.limelight.ui.GlassSurface>

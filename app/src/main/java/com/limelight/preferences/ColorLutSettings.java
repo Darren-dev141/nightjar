@@ -42,11 +42,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class ColorLutSettings extends NightjarActivity {
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
     private static final int IMPORT_SDR = 1;
     private static final int IMPORT_HDR = 2;
     private static final String STATE_PENDING_DISPLAY_ID = "lut_pending_display_id";

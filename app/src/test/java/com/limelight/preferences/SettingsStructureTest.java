@@ -83,6 +83,13 @@ public class SettingsStructureTest {
         return (StreamSettings.SettingsFragment) shown(screen);
     }
 
+    /** Empties the search field; a phone's list of sections comes back when no section was open. */
+    static android.app.Fragment clearSearch(StreamSettings screen) {
+        ((SearchView) screen.findViewById(R.id.settings_search)).setQuery("", false);
+        settle(screen);
+        return shown(screen);
+    }
+
     /** The group title above the search result for a setting, or null when the setting is not found. */
     static CharSequence resultGroup(StreamSettings.SettingsFragment fragment, String key) {
         PreferenceScreen results = fragment.getPreferenceScreen();
@@ -120,8 +127,10 @@ public class SettingsStructureTest {
         try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
             StreamSettings screen = controller.get();
             settle(screen);
-            assertEquals("essentials", screen.section);
-            assertEquals(screen.getString(R.string.settings_defaults_scope), screen.contextLabel.getText());
+            assertNull("a phone opens on the list of sections", screen.section);
+            screen.showSection("essentials");
+            settle(screen);
+            assertEquals(View.VISIBLE, screen.findViewById(R.id.settings_scope).getVisibility());
             StreamSettings.SettingsFragment landing = (StreamSettings.SettingsFragment) shown(screen);
             PreferenceScreen page = landing.getPreferenceScreen();
             assertNotNull(page.findPreference("list_resolution"));
@@ -135,15 +144,6 @@ public class SettingsStructureTest {
             assertNull(page.findPreference("list_mobile_bitrate_kbps"));
             assertNull(page.findPreference("checkbox_vrr"));
             assertNull(page.findPreference("stream_profiles"));
-            FoldPreference customize = (FoldPreference) page.findPreference("customize");
-            for (int i = 0; i < 2; i++) {
-                customize.getOnPreferenceClickListener().onPreferenceClick(customize);
-                assertNotNull(page.findPreference("custom_pc"));
-                assertNotNull(page.findPreference("custom_game"));
-                assertNotNull(page.findPreference("stream_profiles"));
-                customize.getOnPreferenceClickListener().onPreferenceClick(customize);
-                assertNull(page.findPreference("stream_profiles"));
-            }
             Preference automatic = page.findPreference("automatic_bitrate");
             assertNull(page.findPreference("seekbar_bitrate_kbps"));
             assertTrue(automatic.getOnPreferenceChangeListener().onPreferenceChange(automatic, false));
@@ -173,8 +173,8 @@ public class SettingsStructureTest {
                 if (item instanceof PreferenceGroup && ((PreferenceGroup) item).findPreference("search_result_list_resolution") != null) matches++;
             }
             assertEquals(1, matches);
-            assertNotNull(search(screen, "").getPreferenceScreen().findPreference("customize"));
-            assertEquals("essentials", screen.section);
+            assertTrue("the list of sections is back", clearSearch(screen) instanceof StreamSettings.RootFragment);
+            assertNull(screen.section);
         }
     }
 
@@ -187,7 +187,7 @@ public class SettingsStructureTest {
             screen.showSection("video");
             settle(screen);
             StreamSettings.SettingsFragment video = (StreamSettings.SettingsFragment) shown(screen);
-            assertEquals(R.layout.settings_preference_value, video.findPreference("seekbar_bitrate_kbps").getLayoutResource());
+            assertEquals("a slider of its own", R.layout.settings_preference_slider, video.findPreference("seekbar_bitrate_kbps").getLayoutResource());
             screen.showSection("input");
             settle(screen);
             StreamSettings.SettingsFragment input = (StreamSettings.SettingsFragment) shown(screen);

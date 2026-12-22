@@ -116,11 +116,6 @@ public class StickCalibrationActivity extends NightjarActivity
     };
 
     @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
-    @Override
     protected void onCreate(Bundle savedInstanceState) {
         UiHelper.setLocale(this);
         super.onCreate(savedInstanceState);
