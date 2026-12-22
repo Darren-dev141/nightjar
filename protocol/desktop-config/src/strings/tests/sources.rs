@@ -177,6 +177,10 @@ pub(super) const SOURCES: [(&str, &str); 127] = [
         include_str!("../../../../desktop-ui/src/ui/dialogs/session_dialogs.rs"),
     ),
     (
+        "ui/dialogs/shortcut_combo.rs",
+        include_str!("../../../../desktop-ui/src/ui/dialogs/shortcut_combo.rs"),
+    ),
+    (
         "ui/launch_scene.rs",
         include_str!("../../../../desktop-ui/src/ui/launch_scene.rs"),
     ),
