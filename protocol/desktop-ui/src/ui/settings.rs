@@ -123,6 +123,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["stream_orientation"],
         &["safe_area_fit"],
         &["flip_screen"],
+        &["external_display"],
         &["vrr", "vrr_tear_free"],
         &["frame_pacing"],
         &["vsync"],

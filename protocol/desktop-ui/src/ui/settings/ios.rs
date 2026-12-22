@@ -53,6 +53,7 @@ pub(super) const IOS_ONLY_KEYS: &[&str] = &[
     "stream_orientation",
     "safe_area_fit",
     "flip_screen",
+    "external_display",
     "show_onscreen_controls",
     "osc_auto_hide",
     "osc_only_l3_r3",

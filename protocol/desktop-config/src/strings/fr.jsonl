@@ -3088,3 +3088,8 @@
 ["Show navigation keys and arrows", "Afficher les touches de navigation et les flèches"]
 ["Arrows, Home, End, Page Up, Page Down and Delete on the on-screen PC keyboard. When off, the other keys are larger.", "Flèches, Origine, Fin, Page préc., Page suiv. et Suppr sur le clavier PC à l’écran. Si désactivé, les autres touches sont plus grandes."]
 ["Keys", "Touches"]
+["Stream on a connected monitor", "Stream sur un moniteur connecté"]
+["Shows the stream full screen on a monitor or TV connected by cable or AirPlay, at its resolution, refresh rate and HDR. This screen becomes the touchpad. Off: iOS mirrors this screen. Not yet tested with a real monitor.", "Affiche le stream en plein écran sur un moniteur ou un téléviseur connecté par câble ou AirPlay, avec sa résolution, sa fréquence de rafraîchissement et son HDR. Cet écran devient le pavé tactile. Désactivé : iOS recopie cet écran. Pas encore testé avec un vrai moniteur."]
+["Video is back on this device.", "La vidéo est de retour sur cet appareil."]
+["Video is on your external display. Use this screen as a touchpad. Keyboard, game buttons and the Control Center remain available here.", "La vidéo s’affiche sur votre écran externe. Utilisez cet écran comme pavé tactile. Le clavier, les boutons de jeu et le Centre de contrôle restent disponibles ici."]
+["Video output", "Sortie vidéo"]

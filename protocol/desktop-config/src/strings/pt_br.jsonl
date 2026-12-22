@@ -3088,3 +3088,8 @@
 ["Show navigation keys and arrows", "Mostrar teclas de navegação e setas"]
 ["Arrows, Home, End, Page Up, Page Down and Delete on the on-screen PC keyboard. When off, the other keys are larger.", "Setas, Home, End, Page Up, Page Down e Delete no teclado de PC na tela. Ao desativar, as outras teclas ficam maiores."]
 ["Keys", "Teclas"]
+["Stream on a connected monitor", "Transmissão em um monitor conectado"]
+["Shows the stream full screen on a monitor or TV connected by cable or AirPlay, at its resolution, refresh rate and HDR. This screen becomes the touchpad. Off: iOS mirrors this screen. Not yet tested with a real monitor.", "Mostra a transmissão em tela cheia em um monitor ou TV conectado por cabo ou AirPlay, com a resolução, a taxa de atualização e o HDR dele. Esta tela vira o touchpad. Desativado: o iOS espelha esta tela. Ainda não testado com um monitor real."]
+["Video is back on this device.", "O vídeo voltou para este dispositivo."]
+["Video is on your external display. Use this screen as a touchpad. Keyboard, game buttons and the Control Center remain available here.", "O vídeo está na sua tela externa. Use esta tela como touchpad. Teclado, botões do jogo e a Central de controle continuam disponíveis aqui."]
+["Video output", "Saída de vídeo"]

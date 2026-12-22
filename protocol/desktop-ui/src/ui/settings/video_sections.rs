@@ -1064,6 +1064,18 @@ pub(super) fn draw_video_sections(
             "Rotate the stream picture 180° for upside-down mounts or grips.",
             |ui, s| toggle(ui, &mut s.flip_screen),
         );
+        // For the whole app: a game or a PC has no choice of its own.
+        if rows.layer.is_none() {
+            setting_row(
+                ui,
+                s,
+                rows,
+                &["external_display"],
+                "Stream on a connected monitor",
+                "Shows the stream full screen on a monitor or TV connected by cable or AirPlay, at its resolution, refresh rate and HDR. This screen becomes the touchpad. Off: iOS mirrors this screen. Not yet tested with a real monitor.",
+                |ui, s| toggle(ui, &mut s.external_display),
+            );
+        }
     }
     let windowed = crate::platform_hooks::hooks().windowed_stream(s.window_mode);
     let windowed_vrr_fallback = s.vrr && vrr_capable && windowed;
