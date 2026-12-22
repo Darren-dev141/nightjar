@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use nightjar_policy::hosts::{
     CandidateSlot, EndpointSlot, HostReachState, filter_probe_plan_for_vpn, has_non_wan_candidate,
-    is_wan_candidate, probe_plan_with_extras, punches_now,
+    is_tunnel_address, is_wan_candidate, poll::is_wan_address, probe_plan_with_extras, punches_now,
 };
 
 use crate::http::{ServerInfo, certificate_sha256_der, pem_decode_certificate};
@@ -49,7 +49,14 @@ impl HostManager {
 
     /// Probes a user-entered/discovered candidate entry, verifies it, persists it, and begins polling.
     pub fn add_computer_blocking(&self, candidate: HostEntry) -> Option<HostSnapshot> {
-        self.add_computer(candidate, None).ok()
+        self.add_computer(candidate, None, false).ok()
+    }
+
+    /// Like [`Self::add_computer_blocking`] for an announcement on the network. A PC with two
+    /// adapters announces both, in any order: while it answers on one, the other is only kept
+    /// for the polls that find the first one gone.
+    pub fn discover_computer(&self, candidate: HostEntry) -> Option<HostSnapshot> {
+        self.add_computer(candidate, None, true).ok()
     }
 
     /// Adds a PC for a pairing link without overriding a different pinned certificate.
@@ -58,7 +65,7 @@ impl HostManager {
         candidate: HostEntry,
         link_cert_sha256: [u8; 32],
     ) -> (LinkAddOutcome, Option<HostSnapshot>) {
-        match self.add_computer(candidate, Some(link_cert_sha256)) {
+        match self.add_computer(candidate, Some(link_cert_sha256), false) {
             Ok(snap) => (LinkAddOutcome::Added, Some(snap)),
             Err(outcome) => (outcome, None),
         }
@@ -68,6 +75,7 @@ impl HostManager {
         &self,
         mut candidate: HostEntry,
         link_cert_sha256: Option<[u8; 32]>,
+        announced: bool,
     ) -> Result<HostSnapshot, LinkAddOutcome> {
         let (_discovery, generation) = self
             .inner
@@ -169,6 +177,19 @@ impl HostManager {
                 }) {
                     return Ok(saved);
                 }
+                if announced
+                    && saved.state == HostReachState::Online
+                    && saved.active_endpoint.as_ref().is_some_and(|active| {
+                        active.port == win.candidate.port
+                            && active.address != win.candidate.address
+                            && !is_wan_address(&active.address)
+                            && !is_tunnel_address(&active.address)
+                    })
+                {
+                    return Ok(self
+                        .keep_alternative(&uuid, win.candidate.address)
+                        .unwrap_or(saved));
+                }
                 candidate.pinned_endpoint = saved.pinned_endpoint;
             }
             let mut snap = self.upsert_tuple(candidate);
@@ -224,6 +245,19 @@ impl HostManager {
         internet::stop_taken(taken_tunnel);
         self.emit(&snap);
         Ok(snap)
+    }
+
+    /// Remembers another verified address of a tracked PC. Called under `removal_lock`.
+    fn keep_alternative(&self, uuid: &str, address: String) -> Option<HostSnapshot> {
+        let arc = self.get_tuple(uuid)?;
+        let mut t = arc.lock().unwrap_or_else(|e| e.into_inner());
+        let others = &mut t.snapshot.entry.shared.other_addresses;
+        if !others.contains(&address) {
+            others.push(address);
+            t.snapshot.entry.sync_shared_from_slots();
+            let _ = self.inner.store.replace_entry(t.snapshot.entry.clone());
+        }
+        Some(t.snapshot.clone())
     }
 
     /// Saves a host redeemed via an invite link, refusing if another certificate is already pinned.

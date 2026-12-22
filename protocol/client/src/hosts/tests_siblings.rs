@@ -954,3 +954,46 @@ fn a_moved_pc_that_forgot_this_device_can_be_paired_again_without_a_link() {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[test]
+fn discovery_keeps_an_online_pc_on_the_adapter_it_answers_on() {
+    let dir = temp_dir("adapters");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (a, second) = service();
+    let port = second.shared.http_port;
+    let mut saved = second.clone();
+    saved.shared.unique_id = "pc".into();
+    saved.local_endpoint = EndpointSlot::new("localhost", port);
+    saved.sync_shared_from_slots();
+    let first = saved.local_endpoint.clone();
+    mgr.upsert_tuple(saved);
+    let server = answer(&a, "pc", "PC");
+    mgr.poll_host("pc", true);
+    server.join().unwrap();
+    assert_eq!(
+        mgr.get_snapshot("pc").unwrap().state,
+        HostReachState::Online
+    );
+
+    let server = answer(&a, "pc", "PC");
+    let found = mgr.discover_computer(second.clone()).unwrap();
+    server.join().unwrap();
+    assert_eq!(found.active_endpoint, first);
+    assert_eq!(found.entry.local_endpoint, first);
+    // Polls try the other adapter once this one stops answering, also after a restart.
+    let kept = mgr
+        .store()
+        .get_by_uuid("pc")
+        .unwrap()
+        .shared
+        .other_addresses;
+    assert_eq!(kept, ["127.0.0.1"]);
+
+    // A PC that no longer answers there follows the sighting.
+    mgr.invalidate_state("pc");
+    let server = answer(&a, "pc", "PC");
+    let found = mgr.discover_computer(second.clone()).unwrap();
+    server.join().unwrap();
+    assert_eq!(found.active_endpoint, second.local_endpoint);
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -486,7 +486,11 @@ fn add_in_background(
         entry.shared.address = address.clone();
         entry.shared.http_port = endpoint.port;
         entry.shared.manual = manual;
-        let added = manager.add_computer_blocking(entry);
+        let added = if manual {
+            manager.add_computer_blocking(entry)
+        } else {
+            manager.discover_computer(entry)
+        };
         adding
             .lock()
             .unwrap_or_else(|p| p.into_inner())
