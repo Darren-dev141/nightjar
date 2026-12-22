@@ -33,6 +33,13 @@ final class DemoConsole {
     /** The app ids Continue lists under the running game, last the newest. */
     private static final int[] PLAYED = {4, 9, 3};
 
+    /** The games with wide art, by app id: demo/wide/N.jpg, the scenes of scripts/demo/covers_wide.mjs. */
+    static final int[] WIDE = {2, 3, 4, 9};
+
+    static String wideArt(int appId) {
+        return "/api/native/v1/hero/demo-" + appId;
+    }
+
     private static long daysAgo(int appId) {
         return Long.parseLong(LIBRARY[appId - 1][3]);
     }
@@ -189,8 +196,11 @@ final class DemoConsole {
                     .append(",\"running\":").append(racingRuns && i == 1)
                     .append(",\"added\":true,\"last_played\":")
                     .append(game[3] == null ? "null" : String.valueOf((System.currentTimeMillis() - Long.parseLong(game[3]) * DAY_MS) / 1000L))
-                    .append(",\"artwork\":{\"cover\":\"/api/native/v1/cover/demo-").append(i + 1)
-                    .append("\",\"version\":\"\"}}");
+                    .append(",\"artwork\":{\"cover\":\"/api/native/v1/cover/demo-").append(i + 1).append("\"");
+            for (int wide : WIDE) {
+                if (wide == i + 1) games.append(",\"hero\":\"").append(wideArt(wide)).append("\"");
+            }
+            games.append(",\"version\":\"\"}}");
         }
         appendMore(games);
         boolean unadded = argument != null && argument.contains("include=unadded");
@@ -234,7 +244,7 @@ final class DemoConsole {
     }
 
     private static String capabilities() {
-        return "{\"ok\":{\"api_version\":1,\"host\":{\"name\":\"Living-room PC\",\"version\":\"6.4.5\",\"unique_id\":\"U\"},"
+        return "{\"ok\":{\"api_version\":1,\"host\":{\"name\":\"Living-room PC\",\"version\":\"" + DemoFixtures.HOST_VERSION + "\",\"unique_id\":\"U\"},"
                 + "\"features\":[\"library\",\"session.close_game\",\"library.unadded\""
                 + (hostAdds ? ",\"library.add\"" : "") + "],\"permissions\":{\"list\":true,\"view\":true,"
                 + "\"launch\":true,\"host_control\":" + hostControl + "}}}";

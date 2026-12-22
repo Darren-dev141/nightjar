@@ -13,7 +13,7 @@ Long-press a saved PC, choose **PC settings…**, then **Play away from home**. 
 3. **Test this PC.** Switch this device to another network, such as mobile data, and run the test. It sends five small HTTPS requests that verify the paired PC's certificate. It does not start a game or a stream, measure bandwidth or change the host, and leaving the screen cancels it.
 
 <p align="center">
-  <img src="assets/shots/tv-away-from-home.png" width="720" alt="Play away from home on a TV, step 2 of 3, Connect your devices: a private VPN such as Tailscale connects this device and the PC, with an Open Tailscale setup button and Previous and Next">
+  <img src="assets/shots/tv-away-from-home.webp" width="720" alt="Play away from home on a TV, step 2 of 3: connect both devices with a private VPN such as Tailscale">
 </p>
 
 ## Without a VPN

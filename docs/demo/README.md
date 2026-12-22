@@ -117,9 +117,8 @@ the app. No host or physical controller is needed.
 Run them with PowerShell 7 (`pwsh`). The scripts temporarily set 1080x2400, density 420, portrait rotation,
 the dark system theme (`-Theme light` captures the day palette instead), a fixed status bar (SystemUI demo mode:
 10:30, full battery and signal, no notification icons), no soft keyboard for the emulator's virtual hardware
-keyboard and no "Viewing full screen" confirmation, then restore the prior values in `finally`. The published
-stills, store screenshots and video use the dark theme: its night surfaces and amber accents are the Nightjar
-identity, and they sit in the site's dark phone frames.
+keyboard and no "Viewing full screen" confirmation, then restore the prior values in `finally`. The trailer
+uses the dark theme.
 On an emulator, software AV1/HEVC 10-bit playback can render corrupt, so the demo plays the 10-bit samples
 only when the device has a hardware decoder for them and otherwise falls back to the 8-bit H.264 sample, with the
 overlay labelled to match. Every state is still launched with `--es codec h264` to force the 8-bit sample (the
@@ -216,16 +215,25 @@ shot's start time.
 `mpdecimate=hi=64*4:lo=64*2:frac=0.2`. Motion (a scroll, a transition, the game) should stay close to 60; a
 still screen shows 1.
 
-## README assets
+## Pictures
 
-```powershell
-.\scripts\demo\readme-preview.ps1 -Docs C:\path\to\readme-checkout  # 1440 px and 393 px README previews
+The app's pictures in both READMEs, in the guides and on Google Play come from the apps' own tests, without a device or a PC. Each test
+reads the scenes it draws from `scenes.txt` in its output folder: `DesignShotsTest` and `OverlayShotsTest` on Android
+(`NIGHTJAR_PREVIEW_OUTPUT`), `scene_screenshots`, `work_screenshots` and their neighbours in
+`protocol/desktop-ui/src/ui/tests` on the desktop (`NIGHTJAR_SHOTS`).
+
+```sh
+python scripts/demo/pictures.py --list anything            # the scenes it needs
+python scripts/demo/pictures.py <screenshots>              # all of them
+python scripts/demo/pictures.py <screenshots> store        # only Google Play's
 ```
 
-The README's pictures come from `docs/media/build_readme_media.py` in the Rubylight repository. Keep `desktop-home.png`,
-`desktop-settings.png` and `stream.png` in `docs/assets/shots`: the Linux app's store entry of 8.0.1 and earlier loads them.
-`readme-preview.ps1` renders the README with GitHub's own markdown renderer
-(read-only) in headless Edge so legibility can be checked at phone width before pushing.
+Keep `docs/assets/shots/desktop-home.png`, `desktop-settings.png` and `stream.png` as they are, although no page shows them: the
+Linux store entry of Nightjar up to 8.0.1 loads them from `main`. `docs/assets/banner.png` is the Decky plugin's picture there.
+
+Put Android's settings scenes last in `scenes.txt`: a Home drawn right after one still shows a small library.
+A scene marked `film` in `scenes.txt` is saved frame by frame at 20 fps; the README's film of the desktop is made of these.
+`pwsh scripts/demo/readme-preview.ps1` shows the README as GitHub draws it, at 1440 and 393 px.
 
 ## Regenerate bundled assets
 
@@ -248,7 +256,8 @@ client shows how each fits; clients crop to the middle, so the titles of the
 banner and the square stay inside it. `playwright-core` is pinned in
 `scripts/demo/package.json` for this script alone. `node covers.mjs <slug>...` redraws
 some of them, and each run writes a contact sheet at 100 % to
-`out/demo/assets/covers-contact.png`.
+`out/demo/assets/covers-contact.png`. `node covers.mjs --wide` draws the 16:9 art of the
+games Home continues with to `app/src/debug/assets/demo/wide/N.jpg`; both demos show it.
 
 `GenerateAssets.java` uses JDK 17 Java2D and system Segoe UI fonts to make an
 original ten-second seamless flight animation: parallax mountains, a neon ground
@@ -286,8 +295,8 @@ screenrecord writes frames only when the screen changes; put each take on a 60 f
 python scripts\demo\trailer.py --normalize clips\tv-home.raw.mp4 clips\tv-home.mp4
 ```
 
-The platform beat uses the published stills (`docs/assets/readme/tv-home.webp`, `desktop-home.webp`,
-`handheld-home.webp`); a missing clip falls back to its still from the same folder.
+The platform beat uses the published stills (`tv-home.webp`, `desktop-home.webp` and `handheld-home.webp` in
+`docs/assets/readme`); a missing clip falls back to its still from the same folder.
 
 **Render.**
 
@@ -298,8 +307,7 @@ python scripts\demo\trailer.py --clips C:\src\nj-trailer\clips --out frames --fr
 
 `--cut 16x9|9x16|teaser` renders one cut. **Outputs** in `--out`: `trailer-16x9.mp4` (1920x1080/60, H.264 High,
 about 54 s), `trailer-9x16.mp4` (1080x1920), `teaser.webp` (a 14.8 s loop at 960 px and 25 fps) and `poster.webp`
-(the TV library beat). Publish them as `site/assets/trailer-16x9.mp4` and
-`site/assets/trailer-9x16.mp4` (the site's video, linked from the README), and the site posters
-`site/assets/poster-16x9.webp` (`poster.webp` at 1280x720) and `poster-9x16.webp` (a 720x1280 frame of the 9:16
+(the TV library beat). Publish the films as `site/assets/trailer-16x9.mp4` and `site/assets/trailer-9x16.mp4`, and
+their posters as `site/assets/poster-16x9.webp` (`poster.webp` at 1280x720) and `poster-9x16.webp` (a 720x1280 frame of the 9:16
 cut's TV beat). Stream-overlay numbers in demo footage are scripted and
 captioned as such; the only figures stated as results are our own measurements from `rust/PERFORMANCE.md`.

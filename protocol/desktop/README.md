@@ -11,7 +11,7 @@ VideoToolbox decodes standard video into Metal-compatible buffers (`ffmpeg-patch
 OpenGL-compatible ones). SDL Metal imports NV12 and P010 Core Video surfaces, with a
 mapped-plane fallback. The client probes HEVC and AV1 with fixtures before offering those formats.
 
-![Nightjar's offline demo library rendered on macOS with Metal](../../docs/assets/shots/macos-home.webp)
+![Home in Nightjar on a computer, with a running game, its Resume button and the games played last](../../docs/assets/readme/desktop-home.webp)
 
 ### Install
 
@@ -215,8 +215,8 @@ Settings, paired PCs, controller layouts, app lists, cover art, logs, screenshot
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="../../docs/assets/shots/desktop-settings.png" alt="Nightjar for Windows: Settings with sections on the left, a search field, and every video setting with a one-line explanation and a Reset beside each change (demo data)"><br><sub><b>Settings you can find.</b> Sections on the left, a search that works with a controller, and every setting in plain words with a Reset beside each change.</sub></td>
-<td width="50%" valign="top"><img src="../../docs/assets/shots/desktop-help.png" alt="Nightjar for Windows: the Help page with getting started in three steps and every keyboard shortcut in the launcher and in a stream (demo data)"><br><sub><b>Help built in.</b> F1 opens getting started, every keyboard shortcut, your controller's buttons and fixes for common problems.</sub></td>
+<td width="50%" valign="top"><img src="../../docs/assets/readme/desktop-settings.webp" alt="Settings on a computer, open at Essentials, with the sections on the left and a search (demo data)"><br><sub><b>Settings you can find.</b> Sections on the left, a search that works with a controller, and every setting in plain words with a Reset beside each change.</sub></td>
+<td width="50%" valign="top"><img src="../../docs/assets/shots/desktop-help.webp" alt="The Help page with getting started in three steps and the keyboard shortcuts in the launcher and in a stream (demo data)"><br><sub><b>Help built in.</b> F1 opens getting started, every keyboard shortcut, your controller's buttons and fixes for common problems.</sub></td>
 </tr>
 </table>
 

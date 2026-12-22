@@ -971,25 +971,25 @@ def build(cut, ctx, clips):
     def tv_src(skip=0.0):
         return Sequence([
             (C("tv-home.mp4", 0.2 + skip, 5.22 - skip, readme_shot("tv-home.webp")), 5.22 - skip),
-            (C("tv-home.mp4", 6.95, 2.0, readme_shot("tv-game.webp")), 2.0),
+            (C("tv-home.mp4", 6.95, 2.0, readme_shot("../shots/tv-game-page.webp")), 2.0),
         ])
 
-    hh = C("hh-flow.mp4", 1.5, 9.0, readme_shot("stream-stats.webp"))
+    hh = C("hh-flow.mp4", 1.5, 9.0, readme_shot("control-center.webp"))
     beats = [
         (0.0, C("hh-menu.mp4", 2.6, 2.5, readme_shot("control-center.webp")),
          "Bitrate, quality and the overlay, mid-stream.", None, "handheld"),
         (2.5, C("hh-radeon.mp4", 3.0, 2.9, readme_shot("control-center.webp")),
          "Your PC's Radeon & NVIDIA settings, from the couch.", "With a Rubylight PC.", "handheld"),
-        (5.4, C("hh-keyboard.mp4", 1.3, 2.3, readme_shot("stream-keyboard.webp")),
+        (5.4, C("hh-keyboard.mp4", 1.3, 2.3, readme_shot("control-center.webp")),
          "A full PC keyboard, even with a controller.", None, "handheld"),
-        (7.7, C("pip.mp4", 2.5, 2.4, readme_shot("stream-controls.webp")),
+        (7.7, C("pip.mp4", 2.5, 2.4, readme_shot("control-center.webp")),
          "Custom on-screen controls and picture-in-picture.", None, "handheld"),
     ]
     if cut == "teaser":
         # A 14.8 s loop: no intro, and the outro fades so the loop point is the empty night.
         t = TvHome(ctx, 5.0, tv=tv_src(skip=2.0))
         t.swap_at = 3.0
-        h = Handheld(ctx, 4.6, src=C("hh-flow.mp4", 4.9, 4.6, readme_shot("stream-stats.webp")))
+        h = Handheld(ctx, 4.6, src=C("hh-flow.mp4", 4.9, 4.6, readme_shot("control-center.webp")))
         h.swap_at = 2.3
         o = Outro(ctx, 2.2)
         o.fade = True

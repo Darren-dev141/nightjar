@@ -1252,38 +1252,31 @@ mod tests {
             };
 
             let size = vec2(1280.0, 720.0);
+            const SCALE: f32 = 1.5;
+            let still = crate::ui::demo::video_still(&ctx);
             let mut textures = egui::TexturesDelta::default();
             let mut shapes = Vec::new();
             for _ in 0..3 {
-                let raw = egui::RawInput {
+                let mut raw = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
                     ..Default::default()
                 };
+                raw.viewports
+                    .entry(egui::ViewportId::ROOT)
+                    .or_default()
+                    .native_pixels_per_point = Some(SCALE);
                 let output = ctx.run_ui(raw, |ui| {
-                    // Subtle game-like dark slate gradient backdrop so HUD contrast is clear.
-                    let rect = ui.ctx().content_rect();
-                    ui.painter()
-                        .rect_filled(rect, 0, Color32::from_rgb(0x1D, 0x24, 0x33));
-                    ui.painter().circle_filled(
-                        pos2(rect.center().x - 240.0, rect.center().y - 120.0),
-                        220.0,
-                        Color32::from_rgb(0x35, 0x45, 0x60),
-                    );
-                    ui.painter().circle_filled(
-                        pos2(rect.center().x + 260.0, rect.center().y + 110.0),
-                        190.0,
-                        Color32::from_rgb(0x4A, 0x28, 0x3A),
-                    );
+                    crate::ui::demo::paint_still(ui.ctx(), ui.painter(), &still);
                     let _ = draw(ui.ctx(), &view);
                 });
                 textures.append(output.textures_delta);
                 shapes = output.shapes;
             }
-            let primitives = ctx.tessellate(shapes, 1.0);
-            let mut canvas = crate::shot::Canvas::new(1280, 720);
+            let primitives = ctx.tessellate(shapes, SCALE);
+            let mut canvas = crate::shot::Canvas::new(1920, 1080);
             canvas.update_textures(&textures);
             textures.clear();
-            canvas.paint(&primitives, 1.0);
+            canvas.paint(&primitives, SCALE);
             canvas.save(&dir.join(file));
         }
         crate::theme::own_palette();

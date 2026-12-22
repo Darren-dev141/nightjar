@@ -1010,13 +1010,13 @@ fn slow_reads_do_not_starve_buttons_between_or_across_cycles() {
 #[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
 fn session_overlay_screenshots() {
     use crate::theme::{self, Look};
-    use crate::ui::control_center as center;
+    use crate::ui::{control_center as center, demo};
     use nightjar_policy::control_center::{Dock, Surface};
     let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else {
         return;
     };
     std::fs::create_dir_all(&dir).expect("the folder for the screenshots");
-    let size = egui::vec2(1280.0, 1000.0);
+    let (size, scale) = (egui::vec2(1280.0, 1000.0), 1.5);
     for (name, look, asked) in [
         ("night", Look::Night, None),
         ("contrast", Look::HighContrast, None),
@@ -1032,6 +1032,7 @@ fn session_overlay_screenshots() {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
         theme::set_over_video(&ctx, true);
+        let still = demo::video_still(&ctx);
         let mut state = center::State::default();
         let (mut shapes, mut textures) = (Vec::new(), egui::TexturesDelta::default());
         let facts = [
@@ -1039,17 +1040,20 @@ fn session_overlay_screenshots() {
             ("Audio", "Stereo".to_owned()),
         ];
         for _ in 0..5 {
-            let input = egui::RawInput {
+            let mut input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                 ..Default::default()
             };
+            input
+                .viewports
+                .entry(egui::ViewportId::ROOT)
+                .or_default()
+                .native_pixels_per_point = Some(scale);
             let output = ctx.run_ui(input, |ui| {
-                let screen = ui.ctx().content_rect();
-                ui.painter()
-                    .rect_filled(screen, 0, egui::Color32::from_gray(150));
+                demo::paint_still(ui.ctx(), ui.painter(), &still);
                 let frame = center::Frame {
                     title: "Session and graphics",
-                    line: "Open World · Living Room PC",
+                    line: "Racing Game · Living Room PC",
                     telemetry_dot: None,
                     surface: Surface::Baked,
                     input: crate::input_source::InputSource::Keyboard,
@@ -1070,10 +1074,11 @@ fn session_overlay_screenshots() {
             textures.append(output.textures_delta);
             shapes = output.shapes;
         }
-        let primitives = ctx.tessellate(shapes, 1.0);
-        let mut canvas = crate::shot::Canvas::new(size.x as usize, size.y as usize);
+        let primitives = ctx.tessellate(shapes, scale);
+        let pixels = size * scale;
+        let mut canvas = crate::shot::Canvas::new(pixels.x as usize, pixels.y as usize);
         canvas.update_textures(&textures);
-        canvas.paint(&primitives, 1.0);
+        canvas.paint(&primitives, scale);
         textures.clear();
         canvas.save(&dir.join(format!("session-{name}.png")));
         theme::own_palette();

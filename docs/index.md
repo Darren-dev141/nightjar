@@ -63,7 +63,7 @@ The [quick start](quick-start.md) walks you through adding a PC, pairing and sta
 | Choose a codec, HDR, a refresh rate or an upscaler | [Video and latency](video-and-latency.md) |
 | Load a custom Vulkan GPU driver on Snapdragon Adreno or ARM Mali / MediaTek | [Custom GPU drivers](video-and-latency.md#custom-gpu-drivers) |
 | Keep audio playing on the PC's speakers too for specific games | [Sound](video-and-latency.md#sound) · [Features](features.md#sound) |
-| Keep the picture clear of a camera cutout or curved edges | [Video size](video-and-latency.md#video-size) · [Picture position](video-and-latency.md#picture-position) |
+| Keep the picture clear of a camera cutout or curved edges | [Video scaling](video-and-latency.md#video-scaling) · [Picture position](video-and-latency.md#picture-position) |
 | Keep a VRR screen on the game's rhythm | [Real VRR](real-vrr.md) |
 | See camera turns on the next refresh with Frame Warp 2 (3D projection) | [Frame Warp](video-and-latency.md#frame-warp) |
 | Let Nightjar pick resolution, frame rate and bitrate | [Recovery and automatic quality](recovery-and-quality.md) |

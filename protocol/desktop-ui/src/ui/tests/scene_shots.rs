@@ -19,6 +19,8 @@
 //! Looks are `night`, `day`, `oled` and `hc`. `art=cover` and `art=none` take the game on the stage or on the
 //! page its wide art and all of it, `long` gives it a long title, `idle` ends it, `empty` leaves the PC without games and
 //! `work` lets it offer Work, `moonlight` finds Moonlight on this computer. `tv`, `touch` and `safe=<top>,<bottom>` are the device's.
+//! `film` keeps every frame from the first step on, motion included, as `<name>-0000.png` and on, 20 to the second;
+//! `wait <frames>` lets time pass in it.
 
 use super::*;
 use crate::config::{Language, Theme};
@@ -55,6 +57,8 @@ enum Do {
     Write(String),
     /// A dialog the app opens in answer to a command.
     Ask(String),
+    /// This many frames in which nothing is done.
+    Wait(usize),
 }
 
 fn scene(line: &str) -> Result<Scene, String> {
@@ -108,8 +112,17 @@ fn scene(line: &str) -> Result<Scene, String> {
                 Step::Input(source) => scene.input = Some(source),
                 _ => unreachable!("an input"),
             },
-            None if ["long", "idle", "empty", "work", "tv", "touch", "moonlight"]
-                .contains(&word) =>
+            None if [
+                "long",
+                "idle",
+                "empty",
+                "work",
+                "tv",
+                "touch",
+                "moonlight",
+                "film",
+            ]
+            .contains(&word) =>
             {
                 scene.has.push(word.to_owned());
             }
@@ -124,6 +137,7 @@ fn scene(line: &str) -> Result<Scene, String> {
                 Do::Ask(name.trim().to_owned())
             }
             Some(("write", text)) => Do::Write(text.trim().to_owned()),
+            Some(("wait", frames)) => Do::Wait(number(frames)? as usize),
             _ => Do::Demo(parse(step)?),
         });
     }
@@ -190,7 +204,11 @@ fn dressed(scene: &Scene) -> Frames {
     f.l.settings.theme = scene.look.0;
     f.l.settings.high_contrast = scene.look.1;
     f.l.settings.language = scene.language;
-    f.l.settings.reduce_motion = crate::config::ReduceMotion::Reduce;
+    f.l.settings.reduce_motion = if has("film") {
+        crate::config::ReduceMotion::Full
+    } else {
+        crate::config::ReduceMotion::Reduce
+    };
     if has("moonlight") {
         f.l.from_moonlight = Some(crate::ui::FromMoonlight {
             found: true,
@@ -332,6 +350,12 @@ fn act(f: &mut Frames, step: &Do) {
             f.settle();
             return;
         }
+        Do::Wait(frames) => {
+            for _ in 0..*frames {
+                f.frame(Vec::new());
+            }
+            return;
+        }
     };
     match step {
         Step::Go(Page::FirstRun | Page::FirstRunFound) => {
@@ -387,8 +411,20 @@ fn scene_screenshots() {
                     let Some(scene) = next else { return };
                     let mut f = dressed(scene);
                     f.settle();
+                    if scene.has.iter().any(|h| h == "film") {
+                        let [w, h] =
+                            [scene.size.x, scene.size.y].map(|v| (v * scene.scale) as usize);
+                        f.film = Some(Film {
+                            path: dir.join(&scene.name),
+                            canvas: crate::shot::Canvas::new(w, h),
+                            frames: 0,
+                        });
+                    }
                     for step in &scene.steps {
                         act(&mut f, step);
+                    }
+                    if f.film.is_some() {
+                        continue;
                     }
                     // Past every fade and spring: what the page looks like at rest.
                     for _ in 0..6 {

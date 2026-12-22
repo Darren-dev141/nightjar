@@ -72,6 +72,14 @@ pub(super) struct Frames {
     pub(super) access: Option<egui::accesskit::TreeUpdate>,
     /// Keeps every texture for `shoot` (screenshots at any scale, 100 % too).
     pub(super) shots: bool,
+    /// Every frame from now on as a picture: `<path>-0000.png` and on, 20 to the second.
+    pub(super) film: Option<Film>,
+}
+
+pub(super) struct Film {
+    pub(super) path: std::path::PathBuf,
+    pub(super) canvas: crate::shot::Canvas,
+    pub(super) frames: usize,
 }
 
 impl Drop for Frames {
@@ -151,6 +159,17 @@ impl Frames {
             collect_placed(&clipped.shape, clipped.clip_rect, &mut self.placed);
         }
         self.shapes = output.shapes;
+        if let Some(film) = &mut self.film {
+            let mut new = std::mem::take(&mut self.textures);
+            film.canvas.update_textures(&new);
+            new.clear();
+            let ppp = self.ctx.pixels_per_point();
+            let primitives = self.ctx.tessellate(self.shapes.clone(), ppp);
+            film.canvas.paint(&primitives, ppp);
+            let name = format!("{}-{:04}.png", film.path.display(), film.frames);
+            film.canvas.save(std::path::Path::new(&name));
+            film.frames += 1;
+        }
         commands
     }
 
@@ -171,6 +190,7 @@ impl Frames {
             native_ppp: 1.0,
             access: None,
             shots: false,
+            film: None,
         }
     }
 

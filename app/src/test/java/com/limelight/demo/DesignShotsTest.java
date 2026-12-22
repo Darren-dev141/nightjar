@@ -69,6 +69,7 @@ public class DesignShotsTest {
         DEVICES.put("phoneland", "w915dp-h412dp-land-%s-xhdpi");
         DEVICES.put("handheld", "w853dp-h480dp-land-%s-xhdpi");
         DEVICES.put("handheldsmall", "w640dp-h360dp-land-%s-xhdpi");
+        DEVICES.put("tabletwide", "w960dp-h540dp-land-%s-xhdpi");
         DEVICES.put("tablet", "w1280dp-h800dp-land-%s-xhdpi");
         DEVICES.put("tabletport", "w800dp-h1280dp-port-%s-xhdpi");
         // A Galaxy Z Fold 7 at 420 dpi: closed (1080 x 2520), and open (1968 x 2184) held upright and sideways.

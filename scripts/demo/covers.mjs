@@ -2,8 +2,9 @@
 // Usage:
 //   node covers.mjs                 -> 36 Nightjar 2:3 Q92 JPEGs (app/src/debug/assets/demo/art/1..36.jpg)
 //   node covers.mjs <slug>...       -> specific Nightjar cover(s)
+//   node covers.mjs --wide          -> 1600x900 art of the games Home continues with (app/src/debug/assets/demo/wide/N.jpg)
 //   node covers.mjs --host          -> 14 Rubylight 2:3 WebPs (docs/media/covers/*.webp) + home-landscape.webp
-//   node covers.mjs --all           -> both Nightjar and Rubylight cover sets + contact sheets
+//   node covers.mjs --all           -> all of them + contact sheets
 import { existsSync, mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -11,6 +12,7 @@ import { resolve, dirname, delimiter } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { extraScenes } from './covers_scenes.mjs';
 import { hostScenes, homeLandscape } from './covers_host.mjs';
+import { wideScenes } from './covers_wide.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const client = resolve(here, '../..');
@@ -422,6 +424,7 @@ async function main() {
   const doAll = rawArgs.includes('--all');
   const hostOnly = rawArgs.includes('--host') && !doAll;
   const doHost = doAll || rawArgs.includes('--host');
+  const wideOnly = rawArgs.includes('--wide') && !doAll;
   const only = rawArgs.filter((a) => !a.startsWith('--'));
 
   const slugs = library();
@@ -439,7 +442,7 @@ async function main() {
   const tmp = resolve(work, '_cover.html');
   const tmpPng = resolve(work, '_cover.png');
   try {
-    if (!hostOnly) {
+    if (!hostOnly && !wideOnly) {
       if (!only.length) rmSync(art, { recursive: true, force: true });
       mkdirSync(art, { recursive: true });
       const page = await browser.newPage({ viewport: { width: 600, height: 900 }, deviceScaleFactor: 1 });
@@ -454,6 +457,18 @@ async function main() {
       await page.close();
       const files = readdirSync(art).filter((f) => f.endsWith('.jpg')).sort((x, y) => parseInt(x, 10) - parseInt(y, 10)).map((f) => resolve(art, f));
       await renderContactSheet(browser, tmp, files, resolve(work, 'covers-contact.png'), 9, 180, 270);
+    }
+
+    if (doAll || wideOnly) {
+      const wide = resolve(client, 'app/src/debug/assets/demo/wide');
+      mkdirSync(wide, { recursive: true });
+      const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1 });
+      for (const [name, draw] of Object.entries(wideScenes)) {
+        writeFileSync(tmp, css + draw());
+        await page.goto(pathToFileURL(tmp).href);
+        await page.screenshot({ path: resolve(wide, `${slugs.indexOf(name) + 1}.jpg`), type: 'jpeg', quality: 86 });
+      }
+      await page.close();
     }
 
     if (doHost) {
