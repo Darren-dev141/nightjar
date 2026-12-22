@@ -179,6 +179,13 @@ public class GameDetailWakeTest {
             feed.update(tower);
         }
 
+        /** Another device plays Portal, or else Zelda. */
+        void otherDeviceRuns(boolean portal) {
+            rig.transport.reply("tower", "library", ok(library(portal ? "p" : "z",
+                    game("t-portal", 11, "Portal", "steam:400", portal), game("t-zelda", 12, "Zelda", null, !portal))));
+            rig.transport.reply("tower", "session", ok(NativeApiFixtures.session("streaming", "other_device", "null", "[]")));
+        }
+
         /** The time passes on the main looper, as the waker's one-second ticks need. */
         void pass(long ms) {
             shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS);
@@ -254,6 +261,37 @@ public class GameDetailWakeTest {
                     org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
         } finally {
             page.close();
+        }
+    }
+
+    /** The PC names its running game only to the device it belongs to, so for this one its reports stay the same. */
+    @Test
+    public void quitEndsAnotherDevicesGameOnlyWhileThePcStillRunsIt() throws Exception {
+        for (boolean changes : new boolean[] {false, true}) {
+            Page page = new Page("aa:bb:cc:dd:ee:ff");
+            try {
+                page.waitForWakeButton();
+                page.otherDeviceRuns(true);
+                page.host(true, "aa:bb:cc:dd:ee:ff");
+                View quit = page.screen.findViewById(R.id.detail_end);
+                await(quit::isShown);
+                page.readsDone();
+                assertTrue(quit.performClick());
+                androidx.appcompat.app.AlertDialog dialog =
+                        (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+                if (changes) page.otherDeviceRuns(false);
+                dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick();
+                page.readsDone();
+                if (changes) {
+                    assertTrue("Zelda runs now", page.screen.quits.isEmpty());
+                    assertEquals(page.screen.getString(R.string.library_replace_changed),
+                            org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+                } else {
+                    assertEquals(Collections.singletonList("Portal"), page.screen.quits);
+                }
+            } finally {
+                page.close();
+            }
         }
     }
 

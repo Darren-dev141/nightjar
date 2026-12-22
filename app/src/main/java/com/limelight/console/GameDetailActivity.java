@@ -442,10 +442,15 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         return "";
     }
 
+    private GameDetailModel modelOf(ConsoleSnapshot snapshot, ComputerDetails computer, boolean online, boolean nativeHost,
+                                    boolean control) {
+        return GameDetailModel.of(snapshot, hostUuid, OpenPlay.listedAs(snapshot.host(hostUuid), stableId, appId), titleExtra, hostNameExtra, online,
+                nativeHost, control, online ? computer.hasRunningGame() : null);
+    }
+
     private void show(int mine, ComputerDetails computer, boolean online, boolean nativeHost, ConsoleSnapshot snapshot,
                       boolean control, boolean done, boolean live, int starVersion, Boolean starred) {
-        GameDetailModel next = GameDetailModel.of(snapshot, hostUuid, OpenPlay.listedAs(snapshot.host(hostUuid), stableId, appId), titleExtra, hostNameExtra, online,
-                nativeHost, control, online ? computer.hasRunningGame() : null);
+        GameDetailModel next = modelOf(snapshot, computer, online, nativeHost, control);
         String listed = next.source == null ? ""
                 : new com.limelight.nativeapi.CachedAppListSource(getCacheDir()).uuidOf(computer, next.source.installId);
         runOnUiThread(() -> {
@@ -730,16 +735,35 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
                     int issue = actionShown.problem(current, feed.binder(), true);
                     if (issue == 0 && (!actionShown.sameSession(current) || model == null
                             || !model.stillRunning(app, current))) issue = R.string.library_replace_changed;
-                    if (!GameAction.allowed(this, issue)) {
-                        loadedSignature = null;
-                        scheduleReload();
-                        return;
+                    if (issue == 0 && RunningGameRead.needed(current)) {
+                        RunningGameRead.start(this, worker, repository, current, read -> endIfRead(actionShown, app, read));
+                    } else {
+                        endUnless(issue, app, current);
                     }
-                    end(app, current, () -> runOnUiThread(() -> {
-                        loadedSignature = null;
-                        scheduleReload();
-                    }));
                 })
                 .setNegativeButton(android.R.string.cancel, null).create());
+    }
+
+    /** Ends the game the question named only if {@code read}, made after the answer, still has it running. */
+    private void endIfRead(GameAction actionShown, NvApp app, ConsoleSnapshot read) {
+        ComputerDetails current = currentHost();
+        int issue = actionShown.problem(current, feed.binder(), true);
+        if (issue == 0) {
+            issue = !actionShown.sameSession(current) ? R.string.library_replace_changed : modelOf(read, current, true,
+                    current.caps.has(HostCapabilities.Feature.NATIVE_API), controlCache).quitProblem(app, current);
+        }
+        endUnless(issue, app, current);
+    }
+
+    private void endUnless(int issue, NvApp app, ComputerDetails current) {
+        if (!GameAction.allowed(this, issue)) {
+            loadedSignature = null;
+            scheduleReload();
+            return;
+        }
+        end(app, current, () -> runOnUiThread(() -> {
+            loadedSignature = null;
+            scheduleReload();
+        }));
     }
 }

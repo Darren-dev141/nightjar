@@ -156,12 +156,33 @@ final class HomeGameActions {
                     || !HomeHero.modelOf(card, current, host.shownSnapshot()).stillRunning(app, current))) {
                 issue = R.string.library_replace_changed;
             }
-            if (GameAction.allowed(activity, issue)) {
-                host.end(app, current, () -> host.handler().post(host::invalidateAndReload));
+            if (issue == 0 && RunningGameRead.needed(current)) {
+                // On the star thread, not behind a refresh from every PC.
+                RunningGameRead.start(activity, host.starWorker(), host.repository(), current,
+                        read -> endIfRead(card, shown, app, read));
             } else {
-                host.invalidateAndReload();
+                endUnless(issue, app, current);
             }
         }, null);
+    }
+
+    /** Ends the game the question named only if {@code read}, made after the answer, still has it running. */
+    private void endIfRead(HomeModel.GameCard card, GameAction shown, NvApp app, ConsoleSnapshot read) {
+        ComputerDetails current = host.feed().host(card.hostUuid);
+        int issue = shown.problem(current, host.feed().binder(), true);
+        if (issue == 0) {
+            issue = !shown.sameSession(current) ? R.string.library_replace_changed
+                    : HomeHero.modelOf(card, current, read).quitProblem(app, current);
+        }
+        endUnless(issue, app, current);
+    }
+
+    private void endUnless(int issue, NvApp app, ComputerDetails current) {
+        if (GameAction.allowed(host.activity(), issue)) {
+            host.end(app, current, () -> host.handler().post(host::invalidateAndReload));
+        } else {
+            host.invalidateAndReload();
+        }
     }
 
     /**
