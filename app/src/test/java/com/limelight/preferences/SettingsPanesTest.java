@@ -684,4 +684,41 @@ public class SettingsPanesTest {
             dialog.dismiss();
         } finally { controller.pause().stop().destroy(); }
     }
+
+    /** The list ends where the search field's gap does: without room of its own over the first row, its focus ring lost its top edge. */
+    @Test @Config(qualifiers = TV)
+    public void theFirstSectionsRingHasRoomUnderTheSearch() {
+        ActivityController<StreamSettings> controller = open();
+        try {
+            StreamSettings screen = controller.get();
+            ListView list = sections(screen);
+            int ring = screen.getResources().getDimensionPixelSize(R.dimen.settings_list_inset);
+            View first = list.getChildAt(0);
+            assertTrue("room over the first row: " + first.getTop(), first.getTop() >= ring);
+            int[] row = new int[2], search = new int[2];
+            View field = screen.findViewById(R.id.settings_search_field);
+            first.getLocationInWindow(row);
+            field.getLocationInWindow(search);
+            assertEquals("it stands as far under the search as before", screen.getResources().getDimensionPixelSize(R.dimen.space_s),
+                    row[1] - search[1] - field.getHeight());
+        } finally { controller.pause().stop().destroy(); }
+    }
+
+    /** With a controller one pane starts on its first section. Nothing had the focus, and Down went to Search in the far corner. */
+    @Test @Config(qualifiers = "w832dp-h468dp-land-xhdpi")
+    public void openedWithKeysOnePaneStartsOnItsFirstSection() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false);
+        try {
+            ActivityController<StreamSettings> controller = open();
+            try {
+                StreamSettings screen = controller.get();
+                assertNull("one pane", screen.findViewById(R.id.settings_sections));
+                ListView list = content(screen);
+                assertTrue("the list has the keys, not " + screen.findViewById(android.R.id.content).findFocus(), list.hasFocus());
+                assertEquals(row(list, "essentials"), list.getSelectedItemPosition());
+            } finally { controller.pause().stop().destroy(); }
+        } finally {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
+        }
+    }
 }

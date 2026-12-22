@@ -1,7 +1,10 @@
 package com.limelight.console;
 
 import android.content.Context;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
+import android.graphics.drawable.PaintDrawable;
+import android.graphics.drawable.ShapeDrawable;
 import android.view.View;
 import android.widget.TextView;
 
@@ -60,11 +63,21 @@ public final class HomeHints {
         line.setPadding(left + metrics.marginPx(), metrics.px(FADE_DP), right + metrics.marginPx(), bottom + metrics.px(bottomDp(metrics)));
     }
 
-    /** For a line over a page that scrolls: the page passes under a fade of its canvas, so the keys never stand on its words. */
+    /**
+     * For a line over a page that scrolls: the page passes under a fade of its canvas, so the keys never stand on its words. The fade is
+     * the room over the words, however much the window takes under them.
+     */
     public static void fade(TextView line) {
         int canvas = MaterialColors.getColor(line, R.attr.glassCanvas);
-        line.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {canvas & 0x00FFFFFF, canvas, canvas, canvas}));
+        PaintDrawable fade = new PaintDrawable();
+        fade.setShaderFactory(new ShapeDrawable.ShaderFactory() {
+            @Override public Shader resize(int width, int height) {
+                float solid = Math.min(1f, line.getPaddingTop() / (float) Math.max(1, height));
+                return new LinearGradient(0, 0, 0, height, new int[] {canvas & 0x00FFFFFF, canvas, canvas}, new float[] {0f, solid, 1f},
+                        Shader.TileMode.CLAMP);
+            }
+        });
+        line.setBackground(fade);
     }
 
     /** The next input came from {@code next} (null says nothing) on a device of {@code nextVendor}. */
