@@ -1027,6 +1027,7 @@ pub(crate) mod test_support {
     pub static VIDEO_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
     pub static UNLOAD_SAW_VIDEO_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
     pub static BLOCK_VIDEO: AtomicBool = AtomicBool::new(false);
+    pub static TIMED_PLAY: AtomicBool = AtomicBool::new(false);
 
     // Serialize tests that touch the static fake-NDL counters.
     pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -1071,7 +1072,8 @@ pub(crate) mod test_support {
         UNLOAD_CALLS.fetch_add(1, Ordering::SeqCst);
         0
     }
-    unsafe extern "C" fn fake_video_play(_data: *mut c_void, _len: u32, _pts: i64) -> c_int {
+    unsafe extern "C" fn fake_video_play(_data: *mut c_void, _len: u32, pts: i64) -> c_int {
+        TIMED_PLAY.fetch_or(pts != 0, Ordering::SeqCst);
         VIDEO_PLAY_CALLS.fetch_add(1, Ordering::SeqCst);
         VIDEO_IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
         while BLOCK_VIDEO.load(Ordering::SeqCst) {
@@ -1084,7 +1086,8 @@ pub(crate) mod test_support {
             0
         }
     }
-    unsafe extern "C" fn fake_audio_play(_data: *mut c_void, _len: u32, _pts: i64) -> c_int {
+    unsafe extern "C" fn fake_audio_play(_data: *mut c_void, _len: u32, pts: i64) -> c_int {
+        TIMED_PLAY.fetch_or(pts != 0, Ordering::SeqCst);
         0
     }
     unsafe extern "C" fn fake_set_hdr(_hdr: HdrInfo) -> c_int {
@@ -1111,6 +1114,7 @@ pub(crate) mod test_support {
         VIDEO_IN_FLIGHT.store(0, Ordering::SeqCst);
         UNLOAD_SAW_VIDEO_IN_FLIGHT.store(false, Ordering::SeqCst);
         BLOCK_VIDEO.store(false, Ordering::SeqCst);
+        TIMED_PLAY.store(false, Ordering::SeqCst);
         Ndl::from_api(Api {
             _lib: None,
             init: fake_init,
@@ -1342,6 +1346,22 @@ mod tests {
         assert!(gen3 > gen2);
         assert_eq!(ndl.audio_mode(), AudioMode::Pcm { channels: 2 });
         assert_eq!(LAST_AUDIO_TYPE.load(Ordering::SeqCst), AUDIO_PCM);
+    }
+
+    /// A real timestamp makes the TV hold pictures back to match the sound: at 4K120 a large
+    /// input delay that no statistic shows (Rubylight#248).
+    #[test]
+    fn picture_and_sound_play_at_once_without_a_timestamp() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let ndl = fake_ndl();
+        ndl.load(3840, 2160, VIDEO_H265, 6).expect("load");
+        for _ in 0..3 {
+            ndl.play_video(&[1; 16]).expect("video");
+            ndl.play_audio(&[0; 12]).expect("PCM");
+            ndl.play_audio_bytes(&OPUS_EMPTY_642).expect("Opus");
+        }
+        assert_eq!(VIDEO_PLAY_CALLS.load(Ordering::SeqCst), 3);
+        assert!(!TIMED_PLAY.load(Ordering::SeqCst));
     }
 
     #[test]
