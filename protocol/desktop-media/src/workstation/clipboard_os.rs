@@ -91,7 +91,8 @@ impl OsClipboard for Sdl {
 
     #[cfg(windows)]
     fn change_number(&self) -> Option<u64> {
-        // SAFETY: a query without conditions. Zero: no access to the clipboard.
+        // SAFETY: a query without conditions. Zero: no access to the clipboard, or no copy since the
+        // sign-in. It is asked after a copy of ours, so the second can't be taken for the first.
         match unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() } {
             0 => None,
             number => Some(number.into()),
@@ -213,10 +214,11 @@ mod tests {
                     None,
                 );
                 SetThreadDesktop(desktop.unwrap()).unwrap();
-                let before = Sdl.change_number().unwrap();
+                // Nobody has copied anything here yet, which Windows counts as zero.
+                assert_eq!(Sdl.change_number(), None);
                 set_private_text("from\nWork").unwrap();
                 let ours = Sdl.change_number();
-                assert!(ours.unwrap() > before);
+                assert!(ours.is_some());
                 let clipboard = crate::clipboard_files::WinClipboardOpen::open().unwrap();
                 let read = |format: u32| {
                     use windows::Win32::Foundation::HGLOBAL;
