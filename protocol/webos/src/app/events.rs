@@ -8,16 +8,19 @@ use nightjar_core::control::ClientMessage;
 use nightjar_core::http::NativeLibrary;
 use nightjar_desktop_config::config::ClassicApps;
 use nightjar_desktop_config::strings::{notice_shown, tr, trf};
+use nightjar_desktop_ui::console::{Source, opens_on_home};
 use nightjar_desktop_ui::hosts_model::{Apps, Art, merge_native};
 use nightjar_desktop_ui::ui::doctor_card::copy;
-use nightjar_desktop_ui::ui::{Command, Dialog, Failure};
+use nightjar_desktop_ui::ui::{Command, Dialog, Failure, Screen};
 
 use crate::logf;
 use crate::stream;
 
 use super::overlay::{MenuPage, Overlay};
 use super::session::stream_controls_hint;
-use super::{ART_RETRY_INTERVAL, AddedPc, App, Event, LAUNCHER_AWAKE, LaunchSpec};
+use super::{
+    ART_RETRY_INTERVAL, AddedPc, App, Event, LAUNCHER_AWAKE, LaunchSpec, Launcher, UiHosts,
+};
 
 impl<'a> App<'a> {
     pub fn pump(&mut self) {
@@ -276,6 +279,7 @@ impl<'a> App<'a> {
                 };
                 if let Some(host) = self.model.get_mut(id) {
                     host.native.loading = false;
+                    let mut library_read = false;
                     match result {
                         Ok(read) => {
                             let read = *read;
@@ -300,6 +304,7 @@ impl<'a> App<'a> {
                                 host.native.collections = Arc::new(collections);
                                 host.native.library_live = true;
                                 host.set_classic_apps(None);
+                                library_read = true;
                             }
                             match read.session {
                                 Ok(session) => host.native.session = Some(session),
@@ -310,6 +315,14 @@ impl<'a> App<'a> {
                             host.native.pairing_requests.clear();
                             host.native.error = Some(e);
                         }
+                    }
+                    if library_read
+                        && self.connecting.is_none()
+                        && self.running.is_none()
+                        && opens_home(self.just_started, &self.launcher, &self.model)
+                    {
+                        self.just_started = false;
+                        self.launcher.go(Screen::Home);
                     }
                     self.dirty = true;
                 }
@@ -993,6 +1006,17 @@ pub(super) fn tv_decoder_behind_tick(
     let buffer_saturated = loss_percent < 2.0 && queue_ms >= (frame_ms * 4.0).max(50.0);
     let submit_stalled = submit_avg_ms.is_some_and(|avg| avg >= frame_ms * 0.8);
     throughput_behind || buffer_saturated || submit_stalled
+}
+
+/// Whether the PC list the app started on gives way to Home: "Startup screen" is Home, a PC's
+/// library came in, and the player has not done anything yet. The desktop has its libraries on disk
+/// and starts on Home at once.
+pub(super) fn opens_home(just_started: bool, launcher: &Launcher, model: &UiHosts) -> bool {
+    let sources: Vec<Source> = model.list.iter().map(Source::of).collect();
+    just_started
+        && launcher.screen == Screen::Hosts
+        && matches!(launcher.dialog, Dialog::None)
+        && opens_on_home(launcher.settings.console_home, &sources)
 }
 
 /// Stream-start controls hint toast; suppressed by default while `hide_warnings` is enabled.

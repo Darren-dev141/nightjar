@@ -369,6 +369,7 @@ pub(super) use rows::{
     Rows, VIBRATION_CHOICES, network_test_pc, set_start_screen, set_vibration_choice, start_screen,
     test_pcs, value_text_for, vibration_choice, vibration_name,
 };
+pub(in crate::ui) use tv::starts_games;
 pub use tv::{decoder_falling_behind_warning, fall_behind_warning, stream_may_fall_behind};
 pub(super) use view::SettingsView;
 pub(crate) use view::{

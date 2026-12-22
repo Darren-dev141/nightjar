@@ -1658,6 +1658,20 @@ fn a_tv_leaves_out_the_settings_only_the_desktop_uses() {
     }
 }
 
+/// An LG TV's app starts on Home or the PC list; it has no countdown into a game.
+#[test]
+fn a_tv_offers_only_the_start_screens_it_has() {
+    let mut f = settings_with(Settings::default());
+    f.l.tv = true;
+    in_section(&mut f, "App");
+    click_value(&mut f, "Startup screen", "Home");
+    assert!(
+        shows(&f, "Show my PCs") && !shows(&f, "Continue my last game"),
+        "{:?}",
+        f.drawn
+    );
+}
+
 /// On a TV (webOS), Mouse mode hides Automatic, maps stored Automatic to Captured for display,
 /// and offers only Captured and Desktop pointer (matching runtime fallback).
 #[test]

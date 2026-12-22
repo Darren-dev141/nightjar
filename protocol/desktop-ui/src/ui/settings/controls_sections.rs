@@ -1089,10 +1089,13 @@ pub(super) fn draw_controls_sections(
                     .selected_text(name(current))
                     .show_ui(ui, |ui| {
                         // A chosen game is on the list once a game was chosen.
-                        for each in StartScreen::ALL.into_iter().filter(|each| {
-                            *each != StartScreen::Chosen
-                                || open_game.is_some()
-                                || current == StartScreen::Chosen
+                        for each in StartScreen::ALL.into_iter().filter(|each| match each {
+                            StartScreen::Home | StartScreen::Pcs => true,
+                            _ if !super::tv::starts_games(tv) => false,
+                            StartScreen::Last => true,
+                            StartScreen::Chosen => {
+                                open_game.is_some() || current == StartScreen::Chosen
+                            }
                         }) {
                             ui.selectable_value(&mut choice, each, name(each));
                         }

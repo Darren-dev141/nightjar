@@ -179,12 +179,14 @@ impl Launcher {
                     .map(|menu| (host, menu))
                 }) {
                     Some((host, (title, mut actions))) => {
-                        actions.extend(open_on_start_action(
-                            host,
-                            game,
-                            &self.favourites,
-                            self.open_game.as_ref(),
-                        ));
+                        if super::super::settings::starts_games(self.tv) {
+                            actions.extend(open_on_start_action(
+                                host,
+                                game,
+                                &self.favourites,
+                                self.open_game.as_ref(),
+                            ));
+                        }
                         if self.end_game_prompt(host, game).is_some() {
                             actions.push(GameAction::End);
                         }

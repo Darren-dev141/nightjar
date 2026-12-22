@@ -54,6 +54,63 @@ fn wake_command_applies_the_active_profile_and_the_selected_pcs_override() {
     assert!(wake_allowed(&launcher, &model, a));
 }
 
+/// "Startup screen" Home: the TV's app starts on the PC list, and goes on to Home when a PC's
+/// library comes in before the player did anything.
+#[test]
+fn the_start_goes_on_to_home_once_a_library_is_there() {
+    use super::events::opens_home;
+    use super::{Display, Launcher, UiHosts};
+    use nightjar_desktop_config::config::HostRecord;
+    use nightjar_desktop_ui::ui::Screen;
+
+    let display = Display {
+        width: 1920,
+        height: 1080,
+        refresh_hz: 60.0,
+        refresh_reported: true,
+    };
+    let mut launcher = Launcher::new(
+        Settings::default(),
+        Default::default(),
+        Default::default(),
+        display,
+    );
+    let paired = HostRecord {
+        server_certificate: Some("pem".into()),
+        ..Default::default()
+    };
+    let mut model = UiHosts::without_discovery(vec![paired], std::sync::Arc::new(|| {}));
+    assert!(
+        !opens_home(true, &launcher, &model),
+        "no library to show yet"
+    );
+    model.list[0].native.library = Some(std::sync::Arc::new(
+        serde_json::from_value(serde_json::json!({
+            "revision": "r1",
+            "games": [{
+                "install_id": "a", "app_id": 7, "title": "Racing Game", "game_id": null,
+                "store": null, "installed": true, "running": false,
+                "artwork": {"cover": null, "hero": null, "version": ""},
+                "last_played": null, "playtime_minutes": null, "collections": []
+            }]
+        }))
+        .unwrap(),
+    ));
+    assert!(opens_home(true, &launcher, &model));
+    assert!(
+        !opens_home(false, &launcher, &model),
+        "the player is already choosing"
+    );
+    launcher.go(Screen::Settings);
+    assert!(!opens_home(true, &launcher, &model));
+    launcher.go(Screen::Hosts);
+    launcher.settings.console_home = false;
+    assert!(
+        !opens_home(true, &launcher, &model),
+        "Show my PCs stays on the PCs"
+    );
+}
+
 /// The overlay and the hidden warnings chosen for one PC hold for its streams, not only the main
 /// settings'.
 #[test]

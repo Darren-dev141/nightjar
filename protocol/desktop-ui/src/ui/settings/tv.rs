@@ -163,6 +163,11 @@ pub(super) fn pyrowave_offered(tv: bool) -> bool {
     !tv || cfg!(target_os = "tvos")
 }
 
+/// Whether the app can start with a game: webOS's opens on Home or on the PC list only.
+pub(in crate::ui) fn starts_games(tv: bool) -> bool {
+    !tv || cfg!(target_os = "tvos")
+}
+
 pub(super) fn hides(id: &str) -> bool {
     if cfg!(target_os = "tvos") {
         APPLE_TV_HIDDEN.contains(&id) || super::ios::hides(id)
