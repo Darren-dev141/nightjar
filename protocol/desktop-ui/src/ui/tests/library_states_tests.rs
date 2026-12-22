@@ -460,7 +460,7 @@ fn waking_a_pc_from_game_details_cannot_turn_into_play_on_reconnect() {
         f.ctx.memory_mut(|m| m.request_focus(play));
         f.settle();
         assert!(f.ctx.memory(|m| m.has_focus(play)));
-        assert!(shows(&f, "Wake up"), "{:?}", f.drawn);
+        assert!(shows(&f, "Wake up the PC and play"), "{:?}", f.drawn);
         f.hosts.list[0].reach = Reach::Online;
         no_start(&f.press(Key::Enter));
         let commands = f.press(Key::Enter);

@@ -2942,3 +2942,4 @@
 ["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "Датчик руху Steam Deck вимкнено, тому ПК не отримує даних про рух. У розкладці контролера Steam для Nightjar виберіть поведінку гіроскопа, відмінну від «Немає», і призначте її на невикористовувану задню кнопку."]
 ["The previous stream is still ending. Please wait a moment and try again.", "Попередня трансляція ще завершується. Зачекайте трохи й спробуйте знову."]
 ["The previous stream does not end: a part of it hangs, often in the graphics driver. Close Nightjar and open it again.", "Попередня трансляція не завершується: якась її частина зависла, часто в графічному драйвері. Закрийте Nightjar і відкрийте його знову."]
+["Wake up the PC and play", "Розбудити ПК і грати"]

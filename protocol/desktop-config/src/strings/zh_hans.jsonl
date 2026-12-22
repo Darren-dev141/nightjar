@@ -2942,3 +2942,4 @@
 ["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "Steam Deck 的体感传感器已关闭，因此电脑收不到体感数据。请在 Steam 的 Nightjar 控制器布局中，将陀螺仪行为设为“无”以外的选项，并指定给一个未使用的背部按键。"]
 ["The previous stream is still ending. Please wait a moment and try again.", "上一个串流仍在结束。请稍等片刻再试。"]
 ["The previous stream does not end: a part of it hangs, often in the graphics driver. Close Nightjar and open it again.", "上一个串流无法结束：其中一部分已卡住，通常是显卡驱动。请关闭 Nightjar 后重新打开。"]
+["Wake up the PC and play", "唤醒电脑并开始玩"]

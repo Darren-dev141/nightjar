@@ -2942,3 +2942,4 @@
 ["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "Steam Deck’in hareket sensörü kapalı, bu yüzden PC hareket almıyor. Steam’in Nightjar için kumanda düzeninde “Yok” dışında bir jiroskop davranışı seçin ve onu kullanılmayan bir arka düğmeye atayın."]
 ["The previous stream is still ending. Please wait a moment and try again.", "Önceki yayın hâlâ kapanıyor. Biraz bekleyip yeniden deneyin."]
 ["The previous stream does not end: a part of it hangs, often in the graphics driver. Close Nightjar and open it again.", "Önceki yayın bitmiyor: Bir bölümü takıldı, çoğu zaman grafik sürücüsünde. Nightjar’ı kapatıp yeniden açın."]
+["Wake up the PC and play", "Bilgisayarı uyandır ve oyna"]

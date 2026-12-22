@@ -715,7 +715,7 @@ impl Launcher {
             self.focus_screen = false;
         }
         let brand = self.top_bar(ui, &view, blocked, &mut commands);
-        self.settle_play(&view, &sources, &mut commands);
+        self.settle_play(&ctx, &view, &sources, &mut commands);
         self.back_slot = None;
         // Every page scrolls whole beneath the chrome, so whatever is revealed rests below it.
         self.scroll_inset = chrome::page_top(&ctx);
@@ -824,6 +824,7 @@ impl Launcher {
         // A page action may just have opened a dialog, after the input check above.
         let centered = self.centered_dialog();
         self.dialogs(&ctx, &view, &mut commands);
+        self.wake_again(&ctx, &commands);
         numpad::show(&ctx);
         // Disabled controls are still readable. Hide the page and its navigation together.
         // The numpad gives focus back to its owner in the very pass that closes it.
