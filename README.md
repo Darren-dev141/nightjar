@@ -341,8 +341,8 @@ Grab the package for your screen from the [latest release](https://github.com/Ra
 | macOS (Apple Silicon &amp; Intel) | Run `brew install --cask ramazankara/tap/nightjar`, or open the universal DMG and drag **Nightjar** to Applications. Then [allow it on first launch](protocol/desktop/README.md#install). |
 | Linux (`x86_64` &amp; `aarch64`) | Install from the Flatpak repo (`flatpak install --user --from https://ramazankara.github.io/nightjar/flatpak/nightjar.flatpakref`), `.deb`, `.rpm`, AppImage or `.tar.gz`. |
 | Steam Deck &amp; SteamOS | Follow the [Flatpak, Game Mode &amp; Decky Loader guide](docs/steam-deck.md). |
-| iPhone &amp; iPad | [Sideload the iOS IPA](docs/ios.md) (`Nightjar-<version>-ios-arm64.ipa`) with AltStore, SideStore, Sideloadly or Xcode. |
-| Apple TV 4K | [Re-sign and install the tvOS build](docs/tvos.md) with an Apple TV provisioning profile. |
+| iPhone &amp; iPad | [Sideload the iOS IPA](docs/ios.md) (`nightjar-ios-<version>-arm64.ipa`) with AltStore, SideStore, Sideloadly or Xcode. |
+| Apple TV 4K | [Re-sign and install the tvOS IPA](docs/tvos.md) (`nightjar-tvos-<version>-arm64.ipa`) with an Apple TV provisioning profile. |
 | LG TV (webOS 5+) | Follow the [LG webOS guide](docs/webos.md) for Homebrew Channel or Developer Mode. TVs with webOS 4.4 have [a package of their own](docs/webos.md). |
 
 <details>

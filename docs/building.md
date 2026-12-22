@@ -152,11 +152,12 @@ Rubylight's CI mirrors `client/` here once Nightjar's checks passed on its main 
 
 ### Releasing from CI
 
-Pushing a tag such as `v4.0.1` first checks that the tag equals `v` plus `versionName` in `app/build.gradle`, then runs twelve jobs (including `preflight`, `sign-windows`, `webos`, `play`, and `pages-repos` alongside the builds below):
+Pushing a tag such as `v4.0.1` first checks that the tag equals `v` plus `versionName` in `app/build.gradle`, then runs fourteen jobs (including `preflight`, `sign-windows`, `webos`, `play`, and `pages-repos` alongside the builds below):
 
 - **`desktop-windows` and `desktop-linux`** build the desktop client with `protocol/desktop/package-windows.ps1` and `package-linux.sh`, including the PyroWave SDK (`scripts/build-pyrowave-sdk.*`, pinned by `protocol/desktop-media/pyrowave-sdk.pin`; patch 0002 and the Windows build script come from the public Rubylight repository at the `RUBYLIGHT_SHA` in `release.yml`), and check that each unpacked package loads it. The Windows job runs natively for x86_64 (`windows-latest`, MSYS2 UCRT64 and Rust's GNU toolchain) and ARM64 (`windows-11-arm`, MSYS2 CLANGARM64 and Rust's gnullvm toolchain); both packages and installers must pass. The Linux job runs for x86_64 and aarch64 and installs and starts the packages in clean distributions; a failed aarch64 leg leaves a warning and the release ships without it.
 - **`desktop-macos` and `desktop-macos-universal`** build the release `Nightjar.app` with `protocol/desktop/package-macos.py --zip` on an Apple Silicon (`macos-26` with `--pyrowave-metal`) and an Intel (`macos-15-intel`) runner, check and launch each slice, and merge them with `protocol/desktop/package-macos-universal.py` into a single Universal `.dmg` (`nightjar-desktop-<version>-macos-universal.dmg`) containing `Nightjar.app` and an `Applications` shortcut. The app carries an ad-hoc signature and is not notarized.
 - **`ios`** builds the universal iOS & iPadOS 16+ `.ipa` (`nightjar-ios-<version>-arm64.ipa`) with `protocol/desktop/package-ios.py --ipa` and verifies it with `protocol/desktop/tests/verify_ios_bundle.py`. The app carries an ad-hoc signature for sideloading via AltStore, SideStore, Sideloadly or Xcode.
+- **`tvos`** builds the Apple TV `.ipa` (`nightjar-tvos-<version>-arm64.ipa`) the same way. It is optional: without it the release goes out with a warning.
 - **`android`**, beside the desktop jobs, builds the APK and the Google Play bundle with the release key, and checks that both are signed with the Nightjar certificate (SHA-256 `312ed322c7c29d1aec4fae4a3979ebcb557af44d821d7f4746c0968548eb630b`) and that the APK's ID is `com.butterpollo.client`. It hands them to `release` as an artifact kept for five days.
 - **`release`** waits for the other jobs, so a failed required build publishes nothing, and publishes their files.
 
@@ -175,6 +176,7 @@ The release then receives these assets:
 | `nightjar-desktop-<version>-linux-<x86_64 or aarch64>.deb`, `.rpm`, `.tar.gz`, `nightjar-desktop-<version>-<x86_64 or aarch64>.AppImage`, `.flatpak` | The Linux packages |
 | `nightjar-desktop-<version>-macos-universal.dmg` | Universal `Nightjar.app` disk image for Apple Silicon and Intel Macs |
 | `nightjar-ios-<version>-arm64.ipa` | Universal iOS & iPadOS 16+ sideloadable `.ipa` (ad-hoc signed; re-signed by AltStore, SideStore, Sideloadly or Xcode) |
+| `nightjar-tvos-<version>-arm64.ipa` | Apple TV 4K sideloadable `.ipa` (ad-hoc signed; needs re-signing with an Apple TV profile) |
 | `SHA256SUMS-<version>.txt` | SHA-256 of every file above |
 
 A tag with a `-` suffix publishes a prerelease that is not marked Latest. CI replaces assets only on a draft release; on a published release it refuses to overwrite an existing asset. If the release does not exist, the workflow creates it using the matching `## New in <version>` section of `RELEASE_NOTES.md` via `scripts/extract_release_notes.py` (falling back to the Play changelog in `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`, or the signing note alone if neither exists); you can still adjust the body afterwards with `gh release edit <tag> --notes-file <file>`. The release job does not run tests, so tag a commit whose `android.yml` run on main is green. Running the workflow by hand with `dry_run` (the default) builds and verifies everything without publishing; do that before the first real tag of a release.
@@ -207,7 +209,7 @@ Use only trusted Nightjar builds as signing inputs. Before signing, `scripts/win
 
 ### Refresh the release feeds
 
-If GitHub has the latest stable release but Flatpak, LG webOS or the Homebrew tap still lists an older version, run **Release** on `main` with `refresh_repositories` enabled. Leave `dry_run` enabled to check the feeds, then turn it off to publish them. The workflow verifies the existing downloads against both the release checksums and GitHub's asset digests. It leaves the apps, tags and Google Play unchanged.
+If GitHub has the latest stable release but Flatpak, LG webOS or the Homebrew tap still lists an older version, run **Release** on `main` with `refresh_repositories` enabled. Leave `dry_run` enabled to check the feeds, then turn it off to publish them. The workflow verifies the existing downloads against both the release checksums and GitHub's asset digests. A package the release does not have skips only its own feed, which keeps its version, and the run ends with an error naming it. A file that doesn't match its checksum stops the whole refresh. It leaves the apps, tags and Google Play unchanged.
 
 ### Google Play
 
