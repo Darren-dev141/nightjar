@@ -9,6 +9,8 @@ pub mod haptics;
 pub mod input;
 #[cfg(test)]
 mod input_shared_magic_tests;
+/// Not a wire format: the launch line both sides log, kept in the std crate they share.
+pub mod launch_timeline;
 pub mod mic;
 pub mod packet;
 pub mod rtsp;
