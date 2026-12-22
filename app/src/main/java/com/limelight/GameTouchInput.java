@@ -591,6 +591,7 @@ final class GameTouchInput {
     // Returns true if the event was consumed
     // NB: View is only present if called from a view callback
     boolean handleMotionEvent(View view, MotionEvent event) {
+        com.limelight.binding.input.InputArrival.note(game.conn, event);
         if (game.streamView != null && game.prefConfig != null) {
             game.keyboardInput.noteStreamPress(view, event);
         }
@@ -696,6 +697,7 @@ final class GameTouchInput {
     @SuppressLint("ClickableViewAccessibility")
     boolean onTouch(View view, MotionEvent event) {
         if (event == null || view == null || game.prefConfig == null) return false;
+        com.limelight.binding.input.InputArrival.note(game.conn, event);
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             // Request this gesture before any recognizer can consume it. The view-level flags
             // alone do not keep Android from batching subsequent moves on every version.

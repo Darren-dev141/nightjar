@@ -464,9 +464,10 @@ impl ControlClient {
         // controller state replaces the queued one, as moonlight-common-c waits for its packet to
         // leave and merges the newer state meanwhile.
         self.input_waits_for_window = false;
+        let mut watch_line = None;
         let input_wake = if let Some(mut input) = self.shared.input_for_transmit(drain_input) {
             let queue = &mut *input.queue;
-            if drain_input {
+            let wake = if drain_input {
                 queue.drain_batch(now, contact_lost, &mut self.input);
                 None
             } else {
@@ -478,10 +479,15 @@ impl ControlClient {
                 // The acknowledgement that opens the window wakes the loop (see `run`).
                 self.input_waits_for_window = waited;
                 wake
-            }
+            };
+            watch_line = queue.watch_line(now, drain_input);
+            wake
         } else {
             None
         };
+        if let Some(line) = watch_line {
+            self.config.warn.say(&line);
+        }
         self.video_signals.clear();
         {
             let mut pending = lock(&self.shared.video_signals);
