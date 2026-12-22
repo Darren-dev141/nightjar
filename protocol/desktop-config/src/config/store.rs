@@ -898,6 +898,15 @@ impl Store {
         shortcuts
     }
 
+    /// The shortcuts as this window last read or saved them: what its next save changes. Reading the
+    /// file instead would make that save take back what another window added since.
+    pub fn shortcuts_before_change(&self) -> crate::shortcuts::Shortcuts {
+        self.files
+            .had(&SHORTCUTS)
+            .and_then(|had| serde_json::from_value(had).ok())
+            .unwrap_or_default()
+    }
+
     fn read_shortcuts(&self, contents: &mut Option<String>) -> crate::shortcuts::Shortcuts {
         use std::io::Read as _;
         let path = self.dir.join(SHORTCUTS.name);

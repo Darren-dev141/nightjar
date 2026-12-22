@@ -296,12 +296,22 @@ fn shortcuts_added_in_two_windows_are_all_kept_up_to_the_limit() {
     let restarted = Store::at(dir.clone()).unwrap();
     assert_eq!(names(&restarted), ["Desktop", "Close", "Lock", "Capture"]);
 
+    // A window looks at the list from before its change on every save. That is its own list, and
+    // looking does not turn the other window's shortcuts into ones it deleted.
+    let before = stream.shortcuts_before_change().data;
+    assert_eq!(before.len(), theirs.data.len());
+    assert!(before.iter().all(|shortcut| shortcut.name != "Capture"));
+    theirs.data[0].name = "Show desktop".into();
+    stream.save_shortcuts(&theirs).unwrap();
+    let kept = ["Show desktop", "Close", "Lock", "Capture"];
+    assert_eq!(names(&restarted), kept);
+
     // Together they may be more than the file takes: the save says so and the file stays.
     for n in 0..29 {
         save(&mut ours, None, &format!("Mine {n}"), "F1").unwrap();
     }
     assert!(launcher.save_shortcuts(&ours).is_err());
-    assert_eq!(names(&restarted), ["Desktop", "Close", "Lock", "Capture"]);
+    assert_eq!(names(&restarted), kept);
     std::fs::remove_dir_all(dir).ok();
 }
 

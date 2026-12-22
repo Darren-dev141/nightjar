@@ -139,6 +139,13 @@ impl Files {
         }
     }
 
+    /// What this window last read or saved of `kind`; looking at it changes nothing for the next save.
+    pub fn had(&self, kind: &'static Kind) -> Option<Value> {
+        lock(&self.seen)
+            .get(kind.name)
+            .map(|seen| seen.value.clone())
+    }
+
     /// Takes a change that someone else writes to `kind` into what this window has, so it does not
     /// count as this window's own.
     pub fn takes_over(&self, kind: &'static Kind, change: impl FnOnce(&mut Value)) {
