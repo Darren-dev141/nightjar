@@ -39,12 +39,19 @@ pub fn faster_than_screen(received_fps: Option<f32>, refresh_hz: Option<f32>) ->
         .is_some_and(|(fps, hz)| fps > hz * 1.05)
 }
 
+/// Below this many received frames a second the picture stands still, or nearly.
+pub const STILL_FPS: f32 = 5.0;
+
 /// Poor for loss of 5 % or more, a round trip of 80 ms or more, or a quarter of the frames the
 /// screen can show not shown; Fair from 1 % loss, 40 ms, a tenth of those frames not shown, or
 /// decoding slower than a received frame; Good otherwise. Unknown until the frame rate, the round
 /// trip or the loss is measured. `shown_fps` is the rate the screen confirmed, else the rendered
 /// one. The frames the screen can show are the received ones, but at most `refresh_hz`, the
 /// panel's refresh rate when known: a stream faster than the screen is not a fault.
+///
+/// A host may send a picture that stands still only twice a second. Below [`STILL_FPS`] the rate
+/// is no fault, however few frames were shown, and only loss and the round trip count. Android's
+/// `PerformanceOverlay.health` does not do this yet.
 pub fn health(
     shown_fps: Option<f32>,
     received_fps: Option<f32>,
@@ -67,7 +74,11 @@ pub fn health(
         Some(hz) => received.map(|fps| fps.min(hz)),
         None => received,
     };
-    let frames = shown.zip(showable);
+    // One frame that is not on the screen yet is no fault either. From 10 a second on this changes
+    // nothing: a tenth of them is a frame or more.
+    let frames = shown
+        .zip(showable)
+        .filter(|(s, r)| *r >= STILL_FPS && r - s > 1.0);
     if loss.is_some_and(|l| l >= 5.0)
         || network.is_some_and(|n| n >= 80.0)
         || frames.is_some_and(|(s, r)| s < r * 0.75)
@@ -434,6 +445,59 @@ mod tests {
         assert!(!faster_than_screen(Some(60.0), Some(59.94)));
         assert!(!faster_than_screen(Some(120.0), None));
         assert!(!faster_than_screen(None, Some(60.0)));
+    }
+
+    #[test]
+    fn a_still_pictures_low_rate_is_not_marked() {
+        let mark = |shown, received| {
+            health(
+                Some(shown),
+                Some(received),
+                Some(60.0),
+                Some(8.0),
+                Some(0.0),
+                Some(4.0),
+            )
+        };
+        // One of two frames is not on the screen yet, or neither is.
+        for (shown, received) in [(2.0, 2.0), (1.0, 2.0), (0.0, 2.0), (0.0, 1.0), (2.0, 4.9)] {
+            assert_eq!(mark(shown, received), Health::Good, "{shown} of {received}");
+        }
+        // As the picture stops, one frame of a few is still on its way.
+        for received in 5..10 {
+            let received = received as f32;
+            assert_eq!(mark(received - 1.0, received), Health::Good, "{received}");
+        }
+        // Frames that never reach the screen are a fault again from 5 a second on.
+        assert_eq!(mark(3.0, 5.0), Health::Poor);
+        assert_eq!(mark(6.5, 8.0), Health::Fair);
+        // Loss that may be judged and a slow round trip count at any rate.
+        let still = |network, loss| health(Some(1.0), Some(2.0), None, network, loss, None);
+        assert_eq!(still(Some(8.0), Some(1.0)), Health::Fair);
+        assert_eq!(still(Some(8.0), Some(5.0)), Health::Poor);
+        assert_eq!(still(Some(40.0), None), Health::Fair);
+        assert_eq!(still(Some(80.0), None), Health::Poor);
+    }
+
+    #[test]
+    fn from_ten_frames_a_second_on_the_rate_is_marked_as_before() {
+        let quarters = |n: u32| n as f32 / 4.0;
+        for received in (40..=960).map(quarters) {
+            for shown in (0..=960).map(quarters).take_while(|s| *s <= received) {
+                let before = if shown < received * 0.75 {
+                    Health::Poor
+                } else if shown < received * 0.9 {
+                    Health::Fair
+                } else {
+                    Health::Good
+                };
+                assert_eq!(
+                    health(Some(shown), Some(received), None, None, None, None),
+                    before,
+                    "{shown} of {received}"
+                );
+            }
+        }
     }
 
     #[test]
