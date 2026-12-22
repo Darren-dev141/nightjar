@@ -74,6 +74,9 @@ final class GameLifecycle {
     private AudioManager.OnModeChangedListener modeListener;
     private final AudioManager.OnAudioFocusChangeListener focusListener = this::onAudioFocusChange;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    // Android reported the unlock (ACTION_USER_PRESENT) since the device last went to sleep.
+    private boolean unlockedSinceSleep;
+    private final Runnable unlockCheck = this::resumeOnceUnlocked;
     private final Runnable callPoll = new Runnable() {
         @Override
         public void run() {
@@ -122,7 +125,10 @@ final class GameLifecycle {
         if (game.isFinishing() || game.isDestroyed()) return;
         game.videoOutput.updatePlaybackState();
         game.sleepSuspendAttempted = false;
+        // Not in front yet: onResume then no longer waits, even if the lock screen still counts as shown.
+        unlockedSinceSleep = true;
         if (!game.foreground) return;
+        mainHandler.removeCallbacks(unlockCheck);
         if (game.streamRecovery.resumeStoppedStreamIfNeeded(true)) {
             game.recoveryCancelledOnPause = false;
             restoreInputOnResume = false;
@@ -145,6 +151,7 @@ final class GameLifecycle {
      * Deduplicated within a single sleep cycle via {@link Game#sleepSuspendAttempted}.
      */
     void maybeAutoSuspendForSleep(boolean isInteractive) {
+        if (!isInteractive) unlockedSinceSleep = false;
         if (game.sleepSuspendAttempted) return;
         boolean settingOn = game.prefConfig != null && game.prefConfig.autoQuickSuspend;
         if (!settingOn || game.menuActions == null) return;
@@ -178,6 +185,20 @@ final class GameLifecycle {
             game.autoSuspendedForSleep = false;
             latch.countDown();
         }
+    }
+
+    /**
+     * In front, but the resume waits for the unlock. ACTION_USER_PRESENT alone is not enough to wait for: it can come
+     * before this screen is in front, or not at all, and the stream stayed black until it was left (nightjar#444).
+     */
+    private void resumeOnceUnlocked() {
+        if (!game.foreground || !game.autoSuspendedForSleep || game.isFinishing() || game.isDestroyed()) return;
+        if (game.isKeyguardLocked()) {
+            mainHandler.postDelayed(unlockCheck, AutoQuickSuspendPolicy.UNLOCK_CHECK_MS);
+            return;
+        }
+        LimeLog.info("Auto Quick Suspend: the lock screen is gone, resuming");
+        onUserPresent();
     }
 
     /** Quick-wake path: screen turned back on and unlocked before onStop() tore down ENet. */
@@ -789,13 +810,17 @@ final class GameLifecycle {
         game.videoOutput.updatePlaybackState();
         game.videoOutput.updateHdrMaxBrightness();
         game.videoOutput.armHdrRecomposition();
-        if (AutoQuickSuspendPolicy.shouldDeferResumeForKeyguard(game.autoSuspendedForSleep, game.isKeyguardLocked())
+        if (AutoQuickSuspendPolicy.shouldDeferResumeForKeyguard(
+                game.autoSuspendedForSleep, !unlockedSinceSleep && game.isKeyguardLocked())
                 && (game.stoppedStreamResumeIntent != null || game.connected)) {
             LimeLog.info("Auto Quick Suspend: deferring resume until device is unlocked");
+            mainHandler.removeCallbacks(unlockCheck);
+            mainHandler.postDelayed(unlockCheck, AutoQuickSuspendPolicy.UNLOCK_CHECK_MS);
             return;
         }
         game.sleepSuspendAttempted = false;
-        if (game.streamRecovery.resumeStoppedStreamIfNeeded()) {
+        // The lock screen was asked about just above.
+        if (game.streamRecovery.resumeStoppedStreamIfNeeded(true)) {
             game.recoveryCancelledOnPause = false;
             restoreInputOnResume = false;
             return;
@@ -832,6 +857,7 @@ final class GameLifecycle {
         // Shown again on the next stream unless it was read.
         game.overlays.dismissStreamMenuHint(false);
         game.foreground = false;
+        mainHandler.removeCallbacks(unlockCheck);
         game.callNotice.refresh();
         if (game.modernController != null) game.modernController.refreshGyro();
         maybeAutoSuspendForSleep(game.isScreenInteractive());
