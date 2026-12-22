@@ -153,47 +153,27 @@ impl App {
     }
 
     fn apply_mcp_bridge_config(&mut self) {
-        let mut cfg = self.launcher.settings.mcp_guard_config();
-        if self.mcp_bridge_cli.allow_control {
-            cfg.enabled = true;
-        }
-        let troubleshooting = self.launcher.settings.mcp_troubleshooting_enabled;
-        if let Some(bridge) = self.mcp_bridge.as_ref() {
-            bridge.assist().set_enabled(troubleshooting);
-            let held = bridge.update_config(cfg);
-            if !held.is_empty()
-                && let Some((streaming, _)) = self.streaming.as_mut()
-            {
-                streaming.release_agent_held(&held);
-                streaming.raise_all_keys();
-                streaming.needs_redraw = true;
-            }
-            self.launcher.mcp_bridge_status = ui::McpBridgeStatus::Ready;
-        } else if cfg.enabled
-            || troubleshooting
-            || self.mcp_bridge_cli.enabled
-            || self.mcp_bridge_cli.allow_control
-            || self.mcp_bridge_cli.allow_dev
+        let (held, status) = mcp_bridge::follow(
+            &mut self.mcp_bridge,
+            &self.launcher.settings,
+            &self.mcp_bridge_cli,
+            &self.waker,
+        );
+        if !held.is_empty()
+            && let Some((streaming, _)) = self.streaming.as_mut()
         {
-            match mcp_bridge::McpBridge::start_with_options(
-                cfg,
-                self.mcp_bridge_cli.allow_dev,
-                self.mcp_bridge_cli.socket.as_deref(),
-                self.waker.clone(),
-            ) {
-                Ok(bridge) => {
-                    bridge.assist().set_enabled(troubleshooting);
-                    self.mcp_bridge = Some(bridge);
-                    self.launcher.mcp_bridge_status = ui::McpBridgeStatus::Ready;
-                }
-                Err(e) => {
-                    eprintln!("nightjar: MCP bridge failed to start: {e}");
-                    self.launcher.mcp_bridge_status = ui::McpBridgeStatus::Failed(e);
-                }
-            }
-        } else {
-            self.launcher.mcp_bridge_status = ui::McpBridgeStatus::Stopped;
+            streaming.release_agent_held(&held);
+            streaming.raise_all_keys();
+            streaming.needs_redraw = true;
         }
+        if self.mcp_bridge.is_none() {
+            // Nothing keeps these current any more.
+            self.launcher.assist = ui::AssistView::default();
+            self.overlay.agent_hud = None;
+            self.overlay.agent_banner_rect = None;
+            let _ = self.overlay.reset_agent_banner_all();
+        }
+        self.launcher.mcp_bridge_status = status;
     }
 
     /// Keeps the AI troubleshooting card current and tells the player when an assistant waits

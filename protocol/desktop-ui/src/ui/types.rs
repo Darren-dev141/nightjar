@@ -1,7 +1,7 @@
 //! Public UI command, screen, dialog, and frame view types shared across launcher pages.
 
-use rubylight_native_api::mcp_ipc::assist::{AssistRight, AssistSnapshot};
 use rubylight_native_api::mcp_ipc::assist::proposals::{Proposal, Refusal, State};
+use rubylight_native_api::mcp_ipc::assist::{AssistRight, AssistSnapshot};
 
 use super::*;
 
@@ -535,6 +535,8 @@ pub enum Dialog {
     /// What the opened backup holds, before it replaces what is here.
     BackupReview {
         pcs: usize,
+        /// The backup's device let AI assistants in; the restored one does not.
+        assistants: bool,
         has_pairings: bool,
         pairings: bool,
     },

@@ -983,6 +983,26 @@ fn a_search_draws_each_row_once_best_first() {
     assert_eq!(f.l.settings_view.drawn[0].0, "fps");
 }
 
+/// Nightjar does not ship `rubylight-mcp`, so its card has no command for it to copy.
+#[test]
+fn the_troubleshooting_card_says_which_program_it_needs() {
+    let mut f = settings_with(Settings {
+        mcp_troubleshooting_enabled: true,
+        ..Settings::default()
+    });
+    f.l.settings_view.query = "find stream problems".into();
+    f.settle();
+    assert!(
+        shows(
+            &f,
+            "The assistant needs the program rubylight-mcp. It comes with Rubylight’s installer, not with Nightjar."
+        ),
+        "{:?}",
+        f.drawn
+    );
+    assert!(!f.drawn.iter().any(|text| text == "Copy MCP config"));
+}
+
 #[test]
 fn an_empty_search_offers_the_pages_that_answer_most_questions() {
     let mut f = settings_with(Settings::default());

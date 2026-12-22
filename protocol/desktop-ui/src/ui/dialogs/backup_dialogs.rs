@@ -92,6 +92,7 @@ impl Launcher {
             }
             Dialog::BackupReview {
                 pcs,
+                assistants,
                 has_pairings,
                 pairings,
             } => {
@@ -111,6 +112,13 @@ impl Launcher {
                     ui.label(
                         RichText::new(trf("PCs in the backup: {}", &[&*pcs])).color(ON_SURFACE),
                     );
+                    if *assistants {
+                        ui.add_space(space::S);
+                        ui.label(
+                            RichText::new(tr("Access for AI assistants comes back off."))
+                                .color(ON_SURFACE),
+                        );
+                    }
                     if *has_pairings {
                         ui.add_space(space::S);
                         pairings_row(

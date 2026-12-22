@@ -130,13 +130,7 @@ pub(super) fn draw_advanced_sections(
             .iter()
             .any(|(key, _)| *key == "mcp_troubleshooting_enabled");
         if s.mcp_troubleshooting_enabled && drew_assist_toggle {
-            super::assist_card::draw(
-                ui,
-                ctx.assist,
-                ctx.mcp_bridge_status,
-                &mut ctx.toast,
-                commands,
-            );
+            super::assist_card::draw(ui, ctx.assist, ctx.mcp_bridge_status, commands);
         }
         rows.group(en("MCP Computer Use"));
         if s.mcp_computer_use_enabled {

@@ -220,37 +220,6 @@ fn an_hour_of_access_ends_after_an_hour_asleep() {
 }
 
 #[test]
-fn a_quoted_name_in_the_log_goes() {
-    let text = r#"records from "Kestrel's \"best\" AirPods", 48 kHz, then "open"#;
-    assert_eq!(
-        log_lines(text, 1, false),
-        [r#"records from "[omitted]", 48 kHz, then "[omitted]"#]
-    );
-}
-
-#[test]
-fn a_path_and_another_devices_name_in_the_log_go() {
-    let device = "Anna's iPad";
-    for (line, left) in [
-        (r"saved C:\Clips\Example Quest 1.png", "saved [path]"),
-        ("saved /home/deck/a b.png", "saved [path]"),
-        ("saved ~/a.png", "saved [path]"),
-        (r"read %APPDATA%\Quest\a.ini", "read %APPDATA[path]"),
-        (r"\\nas\share", "[path]"),
-        (
-            "60/120 fps over https://host/a",
-            "60/120 fps over https://host/a",
-        ),
-    ] {
-        assert_eq!(without_names(line), left);
-    }
-    assert_eq!(
-        without_names(&format!("the stream moved to {device:?}")),
-        r#"the stream moved to "[omitted]""#
-    );
-}
-
-#[test]
 fn a_long_log_line_is_cut_between_characters() {
     let mut line = json!("ü".repeat(MAX_LINE_CHARS + 5));
     shorten(&mut line);
@@ -262,7 +231,17 @@ fn a_long_log_line_is_cut_between_characters() {
 
 #[test]
 fn the_log_ends_with_the_newest_lines_or_only_the_problems() {
-    let text = "one\n\ntwo failed\nthree\nWARN four\n";
-    assert_eq!(log_lines(text, 2, false), ["three", "WARN four"]);
-    assert_eq!(log_lines(text, 9, true), ["two failed", "WARN four"]);
+    const AT: &str = "2026-12-22T19:04:05.678Z ";
+    let own = [
+        "nightjar: video decoder HEVC D3D11VA",
+        "nightjar: the stream's network was lost",
+        "nightjar: the PC has no automatic bitrate",
+    ]
+    .map(|line| format!("{AT}{line}"));
+    let text = format!(
+        "{}\n\n{}\n{AT}controller Anna's pad\n{}\n",
+        own[0], own[1], own[2]
+    );
+    assert_eq!(log_lines(&text, 2, false), (own[1..].to_vec(), 1));
+    assert_eq!(log_lines(&text, 9, true), (vec![own[1].clone()], 1));
 }

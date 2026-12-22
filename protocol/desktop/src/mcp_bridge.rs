@@ -36,10 +36,10 @@ use nightjar_core::http::native_api::mcp_ipc::{
 };
 
 use crate::assist::{Assist, Need};
-// Linux and macOS (unix): CLI test fixture used by unix socket integration tests.
-#[cfg(all(test, unix))]
 use crate::cli::McpBridgeCli;
+use crate::config::Settings;
 use crate::hosts::Waker;
+use crate::ui::McpBridgeStatus;
 
 /// Maximum bounded commands queued from IPC threads to the main event loop.
 const CMD_QUEUE_CAPACITY: usize = 32;
@@ -929,10 +929,7 @@ impl BridgeShared {
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                return give_up(
-                    McpErrorCode::Internal,
-                    timed_out,
-                );
+                return give_up(McpErrorCode::Internal, timed_out);
             }
             match rx.recv_timeout(remaining.min(Duration::from_millis(50))) {
                 Ok(answer) => return Ok(answer),
@@ -1520,6 +1517,58 @@ impl McpBridge {
     /// Helper wrapping a live [`TelemetrySnapshot`] into an OK IPC response.
     pub fn ok_telemetry(id: u64, snap: TelemetrySnapshot) -> McpIpcResponse {
         McpIpcResponse::ok(id, McpResult::DevTelemetry(snap))
+    }
+}
+
+/// Brings `bridge` in line with the settings and the command line: opens it, changes it, and
+/// closes it as soon as nothing asks for it any more. Gives back the keys and buttons an
+/// assistant still held, for the stream to let go.
+pub(crate) fn follow(
+    bridge: &mut Option<McpBridge>,
+    settings: &Settings,
+    cli: &McpBridgeCli,
+    waker: &Waker,
+) -> (HeldRelease, McpBridgeStatus) {
+    let mut config = settings.mcp_guard_config();
+    config.enabled |= cli.allow_control;
+    let troubleshooting = settings.mcp_troubleshooting_enabled;
+    if !(config.enabled || troubleshooting || cli.asks_for_bridge()) {
+        let held = bridge.take().map(McpBridge::close).unwrap_or_default();
+        return (held, McpBridgeStatus::Stopped);
+    }
+    if let Some(bridge) = bridge.as_ref() {
+        bridge.assist().set_enabled(troubleshooting);
+        return (bridge.update_config(config), McpBridgeStatus::Ready);
+    }
+    let status = match McpBridge::start_with_options(
+        config,
+        cli.allow_dev,
+        cli.socket.as_deref(),
+        waker.clone(),
+    ) {
+        Ok(started) => {
+            started.assist().set_enabled(troubleshooting);
+            *bridge = Some(started);
+            McpBridgeStatus::Ready
+        }
+        Err(error) => {
+            eprintln!("nightjar: MCP bridge failed to start: {error}");
+            McpBridgeStatus::Failed(error)
+        }
+    };
+    (HeldRelease::default(), status)
+}
+
+impl McpBridge {
+    /// Ends every access and closes the socket or pipe before it returns.
+    fn close(self) -> HeldRelease {
+        self.shared.assist.set_enabled(false);
+        let held = self.update_config(AgentGuardConfig {
+            enabled: false,
+            ..AgentGuardConfig::default()
+        });
+        self.shared.enqueue_release(held);
+        self.shared.take_pending_release()
     }
 }
 
@@ -2920,6 +2969,44 @@ mod tests {
             assert!(!os_unix::same_user(Some(1001), 1000));
             assert!(!os_unix::same_user(Some(0), 1000));
             assert!(!os_unix::same_user(None, 1000));
+        }
+
+        #[test]
+        fn switching_troubleshooting_off_closes_the_socket_at_once() {
+            let sock = temp_socket("off");
+            let (_woken, wake) = test_waker();
+            let mut cli = McpBridgeCli {
+                socket: Some(sock.clone()),
+                ..McpBridgeCli::default()
+            };
+            let on = Settings {
+                mcp_troubleshooting_enabled: true,
+                ..Settings::default()
+            };
+            let off = Settings::default();
+            let mut bridge = None;
+            let mut follow = |settings: &Settings, cli: &McpBridgeCli| {
+                follow(&mut bridge, settings, cli, &wake).1
+            };
+            assert_eq!(follow(&off, &cli), McpBridgeStatus::Stopped);
+            assert!(!sock.exists(), "off from the start opens nothing");
+            assert_eq!(follow(&on, &cli), McpBridgeStatus::Ready);
+            let mut client = UnixStream::connect(&sock).unwrap();
+            assert_eq!(follow(&off, &cli), McpBridgeStatus::Stopped);
+            assert!(!sock.exists());
+            assert!(UnixStream::connect(&sock).is_err());
+            // Whoever was connected is not any more.
+            client
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            assert_eq!(client.read(&mut [0; 1]).unwrap(), 0);
+            assert_eq!(follow(&on, &cli), McpBridgeStatus::Ready, "and on again");
+            // Started with the bridge asked for: only the troubleshooting ends.
+            cli.enabled = true;
+            assert_eq!(follow(&off, &cli), McpBridgeStatus::Ready);
+            assert!(sock.exists());
+            drop(bridge);
+            let _ = std::fs::remove_dir_all(sock.parent().unwrap());
         }
 
         #[test]

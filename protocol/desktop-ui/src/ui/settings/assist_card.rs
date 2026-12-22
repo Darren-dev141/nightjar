@@ -6,9 +6,6 @@ use rubylight_native_api::mcp_ipc::assist::{AssistActivity, AssistGrant, AssistR
 
 use super::*;
 
-/// What to paste into an assistant's settings. Never a token: the assistant asks for access.
-pub(super) const ASSIST_CONFIG_JSON: &str = r#"{"mcpServers":{"rubylight-troubleshoot":{"command":"rubylight-mcp","args":["--troubleshoot","--target","nightjar"]}}}"#;
-
 /// Older answered suggestions stay out of the card.
 const SHOWN: usize = 5;
 
@@ -60,7 +57,6 @@ pub(super) fn draw(
     ui: &mut Ui,
     view: &AssistView,
     status: &McpBridgeStatus,
-    toast: &mut Option<String>,
     commands: &mut Vec<Command>,
 ) {
     let hc = high_contrast();
@@ -83,19 +79,12 @@ pub(super) fn draw(
                 suggestion(ui, proposal, commands);
             }
             ui.add_space(space::S);
-            let copy = quiet_button(ui, en("Copy MCP config"));
-            if copy.clicked() {
-                let copied = (crate::platform_hooks::hooks().copy_text)(ASSIST_CONFIG_JSON);
-                ui.ctx().copy_text(ASSIST_CONFIG_JSON.to_owned());
-                *toast = Some(
-                    if copied {
-                        tr(en("MCP config copied."))
-                    } else {
-                        tr(en("Could not copy MCP config."))
-                    }
-                    .to_owned(),
-                );
-            }
+            // No configuration to copy: it would name a program most players do not have.
+            words(
+                ui,
+                tr(en("The assistant needs the program rubylight-mcp. It comes with Rubylight’s installer, not with Nightjar.")).to_owned(),
+                false,
+            );
         });
     ui.add_space(space::XS);
 }

@@ -54,11 +54,44 @@ struct Sections {
     desktop_identity: Option<Value>,
 }
 
+/// What lets an AI assistant in, and lets it act without asking. Each is this device's to say, so a
+/// backup never says it: all three come back as they are on a new device, off and asking.
+const ASSISTANT_KEYS: [&str; 3] = [
+    "mcp_troubleshooting_enabled",
+    "mcp_computer_use_enabled",
+    "mcp_require_session_approval",
+];
+
+/// Takes [`ASSISTANT_KEYS`] out of `value`, wherever a file keeps settings: for all PCs, for one or
+/// in a profile. True when one of them had let an assistant in.
+fn without_assistants(value: &mut Value) -> bool {
+    match value {
+        Value::Object(fields) => {
+            let mut open = false;
+            for key in ASSISTANT_KEYS {
+                let safe = key == "mcp_require_session_approval";
+                open |= fields
+                    .remove(key)
+                    .is_some_and(|value| value != Value::Bool(safe) && !value.is_null());
+            }
+            for value in fields.values_mut() {
+                open |= without_assistants(value);
+            }
+            open
+        }
+        Value::Array(list) => list
+            .iter_mut()
+            .fold(false, |open, value| without_assistants(value) || open),
+        _ => false,
+    }
+}
+
 /// A backup that was opened, until the player says yes or no.
 pub struct Contents {
     files: Map<String, Value>,
     certificate: Option<String>,
     identity: Option<IdentityFile>,
+    assistants: bool,
 }
 
 /// Why an opened backup cannot be used here.
@@ -137,6 +170,10 @@ impl Contents {
         if files.is_empty() || !shaped {
             return Err(ContentsError::Damaged);
         }
+        let mut assistants = false;
+        for (_, value) in &mut files {
+            assistants |= without_assistants(value);
+        }
         let identity = match payload.sections.desktop_identity {
             Some(value) => Some(
                 serde_json::from_value(value)
@@ -150,7 +187,13 @@ impl Contents {
             files,
             certificate: payload.sections.desktop_certificate,
             identity,
+            assistants,
         })
+    }
+
+    /// The backup's device let AI assistants in. The restored one does not: the player is told.
+    pub fn assistants(&self) -> bool {
+        self.assistants
     }
 
     pub fn pcs(&self) -> usize {
@@ -325,6 +368,44 @@ mod tests {
         kept.stage(&old.0, false).unwrap();
         apply_pending(&old.0).unwrap();
         assert_eq!(old.json(HOSTS)[0]["server_certificate"], "PC");
+    }
+
+    #[test]
+    fn a_backup_lets_no_assistant_in() {
+        let old = Folder::new("assistants-old");
+        old.put(
+            "settings.json",
+            r#"{"fps":90,"mcp_troubleshooting_enabled":true,"mcp_computer_use_enabled":true,"mcp_require_session_approval":false,"mcp_max_actions_per_sec":5}"#,
+        );
+        old.put(
+            HOSTS,
+            r#"[{"name":"Den","settings":{"fps":120,"mcp_computer_use_enabled":true}}]"#,
+        );
+        let new = Folder::new("assistants-new");
+        let contents = backup(&old, false);
+        assert!(contents.assistants(), "the player is told");
+        contents.stage(&new.0, false).unwrap();
+        apply_pending(&new.0).unwrap();
+        assert_eq!(
+            new.json("settings.json"),
+            serde_json::json!({"fps": 90, "mcp_max_actions_per_sec": 5})
+        );
+        assert_eq!(
+            new.json(HOSTS)[0]["settings"],
+            serde_json::json!({"fps": 120})
+        );
+        let settings: crate::config::Settings =
+            serde_json::from_value(new.json("settings.json")).unwrap();
+        assert!(!settings.mcp_troubleshooting_enabled && !settings.mcp_computer_use_enabled);
+        assert!(settings.mcp_require_session_approval);
+
+        // Switches that were off already are no news.
+        old.put(HOSTS, "[]");
+        old.put(
+            "settings.json",
+            r#"{"mcp_troubleshooting_enabled":false,"mcp_require_session_approval":true}"#,
+        );
+        assert!(!backup(&old, false).assistants());
     }
 
     #[test]

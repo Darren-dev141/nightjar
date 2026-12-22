@@ -1266,10 +1266,6 @@ fn init_app_inner(
     );
     let store_dir = store.dir().to_path_buf();
     let store_read_only = store.is_read_only();
-    let mut initial_mcp_cfg = settings.mcp_guard_config();
-    if mcp_bridge_cli.allow_control {
-        initial_mcp_cfg.enabled = true;
-    }
     let mcp_settings_sig = (
         settings.mcp_computer_use_enabled,
         settings.mcp_require_session_approval,
@@ -1278,36 +1274,14 @@ fn init_app_inner(
         settings.mcp_spectator_virtual_display,
         settings.mcp_troubleshooting_enabled,
     );
-    let cli_mcp_requested =
-        mcp_bridge_cli.enabled || mcp_bridge_cli.allow_control || mcp_bridge_cli.allow_dev;
-    let mcp_bridge = if settings.mcp_computer_use_enabled
-        || settings.mcp_troubleshooting_enabled
-        || cli_mcp_requested
+    let mut mcp_bridge = None;
+    (_, launcher.mcp_bridge_status) =
+        mcp_bridge::follow(&mut mcp_bridge, &settings, &mcp_bridge_cli, &waker);
+    if let ui::McpBridgeStatus::Failed(error) = &launcher.mcp_bridge_status
+        && mcp_bridge_cli.asks_for_bridge()
     {
-        match mcp_bridge::McpBridge::start_with_options(
-            initial_mcp_cfg,
-            mcp_bridge_cli.allow_dev,
-            mcp_bridge_cli.socket.as_deref(),
-            waker.clone(),
-        ) {
-            Ok(bridge) => {
-                bridge
-                    .assist()
-                    .set_enabled(settings.mcp_troubleshooting_enabled);
-                launcher.mcp_bridge_status = ui::McpBridgeStatus::Ready;
-                Some(bridge)
-            }
-            Err(e) if cli_mcp_requested => return Err(e),
-            Err(e) => {
-                eprintln!("nightjar: MCP bridge failed to start: {e}");
-                launcher.mcp_bridge_status = ui::McpBridgeStatus::Failed(e);
-                None
-            }
-        }
-    } else {
-        launcher.mcp_bridge_status = ui::McpBridgeStatus::Stopped;
-        None
-    };
+        return Err(error.clone());
+    }
     let mut app = App {
         window,
         renderer,

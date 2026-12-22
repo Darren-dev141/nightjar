@@ -428,6 +428,13 @@ pub struct McpBridgeCli {
     pub socket: Option<std::path::PathBuf>,
 }
 
+impl McpBridgeCli {
+    /// Whether this start asked for the bridge, whatever the settings say.
+    pub fn asks_for_bridge(&self) -> bool {
+        self.enabled || self.allow_control || self.allow_dev
+    }
+}
+
 /// Strips `--enable-mcp-bridge`, `--mcp-allow-control`, `--mcp-allow-dev`, and
 /// `--mcp-socket <path>` (or `--mcp-socket=<path>`) from the command line (when not a
 /// standalone pairing link).
