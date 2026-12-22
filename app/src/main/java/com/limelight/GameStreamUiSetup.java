@@ -656,7 +656,7 @@ final class GameStreamUiSetup {
         boolean canOpen = intent.resolveActivity(game.getPackageManager()) != null;
         game.runOnUiThread(() -> {
             if (game.isFinishing() || game.isDestroyed()) return;
-            new com.limelight.ui.NavigationDialogBuilder(game)
+            game.batteryHint = new com.limelight.ui.NavigationDialogBuilder(game)
                     .setTitle(R.string.stream_battery_hint_title)
                     .setMessage(R.string.stream_battery_hint)
                     .setPositiveButton(canOpen ? R.string.stream_battery_hint_open : android.R.string.ok,
@@ -669,7 +669,8 @@ final class GameStreamUiSetup {
                                 }
                             })
                     .setNegativeButton(android.R.string.cancel, null)
-                    .create().show();
+                    .create();
+            game.batteryHint.show();
         });
     }
 
