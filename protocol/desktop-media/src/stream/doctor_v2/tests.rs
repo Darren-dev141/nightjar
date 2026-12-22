@@ -35,6 +35,7 @@ fn snapshot(configurable: bool, trials: Vec<ActiveTrial>) -> DoctorSnapshot {
             reason: (!configurable).then(|| "trial_active".into()),
             message: None,
         }],
+        problems: Vec::new(),
     }
 }
 
@@ -423,4 +424,54 @@ fn doctor_vrr_active_requires_effective_plan_vrr_without_fallback() {
         !doctor_vrr_active(true, true, WindowMode::Fullscreen, true, false),
         "runtime VRR fallback must clear Stream Doctor VRR warnings"
     );
+}
+
+const PLAYS: Uses = Uses {
+    picture: true,
+    sound: true,
+    input: true,
+    controller: false,
+};
+
+#[test]
+fn the_pcs_problems_show_until_it_reports_them_gone_and_never_from_an_old_answer() {
+    let mut doctor = DoctorV2::default();
+    let start = Instant::now();
+    assert!(doctor.problems(PLAYS, start).is_empty(), "nothing heard");
+    let broken = DoctorSnapshot {
+        problems: vec![HostProblem::SoundStopped, HostProblem::ControllerDriver],
+        ..snapshot(true, Vec::new())
+    };
+    doctor.hear(broken.clone(), start);
+    assert_eq!(
+        doctor.problems(PLAYS, start + PROBLEMS_EVERY),
+        [HostProblem::SoundStopped],
+        "no controller here: its driver is not this player's problem"
+    );
+    // The page closed, or the reads fail: what was wrong then may be fixed.
+    let late = start + Duration::from_millis(stream_problems::FRESH_MS);
+    assert!(doctor.problems(PLAYS, late).is_empty());
+    doctor.hear(broken, late);
+    assert!(!doctor.problems(PLAYS, late).is_empty());
+    doctor.hear(snapshot(true, Vec::new()), late + PROBLEMS_EVERY);
+    assert!(
+        doctor.problems(PLAYS, late + PROBLEMS_EVERY).is_empty(),
+        "gone with the first answer without it"
+    );
+}
+
+#[test]
+fn the_first_page_reads_the_pc_less_often_than_the_card() {
+    let mut poll = Poll::default();
+    let start = Instant::now();
+    assert!(poll.read_every(PROBLEMS_EVERY, true, start, || {}));
+    poll.answered();
+    assert!(!poll.read_every(PROBLEMS_EVERY, true, start + POLL_EVERY, || {}));
+    assert!(
+        poll.read(true, start + POLL_EVERY, || {}),
+        "the opened card does not wait for the page's pace"
+    );
+    poll.answered();
+    let next = start + POLL_EVERY + PROBLEMS_EVERY;
+    assert!(poll.read_every(PROBLEMS_EVERY, true, next, || {}));
 }

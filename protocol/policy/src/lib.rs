@@ -63,6 +63,7 @@ pub mod simple_profile;
 pub mod stats;
 pub mod stick;
 pub mod stream_menu;
+pub mod stream_problems;
 pub mod tile;
 pub mod touch_modes;
 pub mod trace;

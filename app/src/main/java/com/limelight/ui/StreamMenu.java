@@ -179,6 +179,10 @@ public final class StreamMenu {
         public ConnectionInfo connection;
         /** What the stream said when it started (the launch notice), in its own words; null or empty for nothing. */
         public String launchNotice;
+        /** What the PC says is wrong with the stream right now, in this app's words; null for nothing. */
+        public String problems;
+        /** A reconnect helps against {@link #problems}: the first page offers one beside them. */
+        public boolean problemsReconnect;
         /** The PC's video encoder load in percent as the statistics show it ({@code "12.5"}); null while it reports none. */
         public String encoderLoad;
         /** The later PC features this PC advertises, by the model's gate names; a card of theirs shows only when named. */
@@ -884,6 +888,11 @@ public final class StreamMenu {
     /** Quick's line with what the stream said when it started; null without one or on another page. */
     public TextView launchNotice() {
         return modulePage.launchNotice();
+    }
+
+    /** The line with what the PC says is wrong right now, or null when the page has none. */
+    public TextView problems() {
+        return modulePage.problems();
     }
 
     /** Picture's line with the PC's video encoder load; null while the PC reports none or on another page. */

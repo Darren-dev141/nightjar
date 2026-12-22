@@ -13,6 +13,7 @@ import com.limelight.nativeapi.KnownCapabilities;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeStreamDoctor;
+import com.limelight.nativeapi.StreamProblems;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
@@ -24,7 +25,8 @@ import com.limelight.nvstream.jni.NightjarPolicyJni;
  * The stream's side of Stream Doctor 2.0 ({@link StreamDoctorController}): this stream's facts, the host's doctor on the
  * native menu thread while the host lists {@code stream.doctor_v2}, the classic bitrate trial of {@link GameAdaptation},
  * and the in-place mode change of {@link GameVideoReconfigure} (0x5532). The card opens from the Control Center's
- * "Why did my stream stutter?" ({@link com.limelight.ui.StreamDoctorSheet}).
+ * "Why did my stream stutter?" ({@link com.limelight.ui.StreamDoctorSheet}). While the Control Center is open, the same
+ * read also tells its first page what the PC says is wrong right now ({@link StreamProblems}).
  */
 final class GameStreamDoctor implements StreamDoctorController.Host {
     private final Game game;
@@ -35,6 +37,11 @@ final class GameStreamDoctor implements StreamDoctorController.Host {
     // Whether the stream's host lists the feature, read once per connection.
     private NvConnection offeredFor;
     private boolean offered;
+    // How often the open Control Center asks the PC what is wrong (stream_problems::READ_EVERY_MS).
+    private static final long PROBLEMS_EVERY_MS = 3_000;
+    // What the PC says is wrong with the stream, for the Control Center's first page; UI thread.
+    private StreamProblems problems = StreamProblems.NONE;
+    private final Runnable readProblems = this::readProblems;
 
     GameStreamDoctor(Game game, GameMenuActions menu, GameHostActions hostActions) {
         this.game = game;
@@ -50,9 +57,59 @@ final class GameStreamDoctor implements StreamDoctorController.Host {
         sheet.start();
     }
 
-    @Override public boolean offered() {
+    StreamProblems problems() {
+        return problems;
+    }
+
+    /** The Control Center opened: asks the PC what is wrong with the stream now, and again while it stays open. */
+    void watchProblems() {
+        problems = StreamProblems.NONE;
+        readProblems();
+    }
+
+    private void readProblems() {
+        main.removeCallbacks(readProblems);
+        if (!menu.streamMenuOpen() || !game.connected || game.isFinishing()) return;
+        if (!listed()) {
+            // The capabilities may still be on their way.
+            main.postDelayed(readProblems, PROBLEMS_EVERY_MS);
+            return;
+        }
         NvConnection connection = game.conn;
-        if (connection == null || game.app.getRole() != NvApp.Role.STREAM) return false;
+        NvApp.Role role = game.app.getRole();
+        boolean media = role != NvApp.Role.INPUT_ONLY;
+        boolean sound = media && game.audioRenderer != null;
+        boolean input = role != NvApp.Role.REMOTE_MONITOR;
+        boolean controller = input && game.prefConfig.sendControllers && (game.onscreenControlsShown()
+                || (game.controllerHandler != null && game.controllerHandler.hasControllers()));
+        background(() -> {
+            StreamProblems read = StreamProblems.NONE;
+            try {
+                read = StreamProblems.of(client().streamDoctor(), media, sound, input, controller);
+            } catch (NativeApiException | RuntimeException e) {
+                LimeLog.warning("The PC's stream problems not read: " + e.getMessage());
+            }
+            StreamProblems answer = read;
+            ui(() -> {
+                if (connection != game.conn || !menu.streamMenuOpen()) return;
+                if (!answer.equals(problems)) {
+                    problems = answer;
+                    menu.refreshStreamMenu();
+                }
+                main.removeCallbacks(readProblems);
+                main.postDelayed(readProblems, PROBLEMS_EVERY_MS);
+            });
+        });
+    }
+
+    @Override public boolean offered() {
+        return game.app.getRole() == NvApp.Role.STREAM && listed();
+    }
+
+    // Whether the stream's host lists its doctor.
+    private boolean listed() {
+        NvConnection connection = game.conn;
+        if (connection == null) return false;
         if (connection != offeredFor) {
             offeredFor = connection;
             offered = false;

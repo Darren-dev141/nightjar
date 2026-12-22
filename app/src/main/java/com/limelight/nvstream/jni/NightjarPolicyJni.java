@@ -496,4 +496,11 @@ public final class NightjarPolicyJni {
      * {@code {"error": "invalid", "detail"}}.
      */
     public static native String doctorDiagnose(String request);
+
+    /**
+     * What the PC says is wrong with the stream right now ({@code nightjar_policy::stream_problems}), of the parts this
+     * device uses: {@code snapshot} is the PC's {@code GET /stream/doctor} answer, and the answer is
+     * {@code {"problems": ["sound_stopped", ...], "reconnect": true}} in the order to show them.
+     */
+    public static native String streamProblems(String snapshot, boolean picture, boolean sound, boolean input, boolean controller);
 }

@@ -274,6 +274,11 @@ final class GameMenuActions {
         hostActions.refreshPrivacyCurtain();
         hostActions.refreshSessionDisplays();
         hostActions.quickSuspend.refresh();
+        doctor.watchProblems();
+    }
+
+    boolean streamMenuOpen() {
+        return streamMenuSheet != null;
     }
 
     // The stream's size or rate changed: a menu left open names the new ones in its header. UI thread.
@@ -408,6 +413,8 @@ final class GameMenuActions {
                 game.conn.getLaunchWarningCode(), game.conn.getLaunchWarningMessage(),
                 game.getString(R.string.launch_warning_virtual_display_unavailable),
                 game.getString(R.string.launch_warning_virtual_display_disabled_by_client));
+        options.problems = doctor.problems().text(game.getResources());
+        options.problemsReconnect = doctor.problems().reconnect;
         options.encoderLoad = game.overlays.encoderLoad();
         options.dvr = game.streamDvr;
         options.callPaused = game.callNotice.paused();
