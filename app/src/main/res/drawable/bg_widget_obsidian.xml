@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <solid android:color="#E612141B" />
-    <stroke
-        android:width="1dp"
-        android:color="#FF333847" />
-    <corners android:radius="20dp" />
+<!-- The widget's surface: the app's group fill, opaque so its words read over any wallpaper. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/nj_color_surface" />
+    <corners android:radius="@dimen/nj_radius_panel" />
 </shape>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The line between two choices of one group, from their start to the group's edge. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:insetLeft="@dimen/settings_row_inset">
+    <shape android:shape="rectangle">
+        <size android:height="1dp" />
+        <solid android:color="?attr/glassSeparator" />
+    </shape>
+</inset>

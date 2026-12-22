@@ -279,7 +279,8 @@ public class SettingsPanesTest {
                 if (summary != null) assertEquals(Integer.MAX_VALUE, summary.getMaxLines());
             }
             View row = screen.getLayoutInflater().inflate(R.layout.settings_section, list, false);
-            assertEquals(Math.round(56 * screen.getResources().getDisplayMetrics().density), row.getMinimumHeight());
+            assertEquals(screen.getResources().getDimensionPixelSize(R.dimen.settings_entry_height), row.getMinimumHeight());
+            assertTrue(row.getMinimumHeight() >= screen.getResources().getDimensionPixelSize(R.dimen.touch_target));
         } finally { controller.pause().stop().destroy(); }
     }
 

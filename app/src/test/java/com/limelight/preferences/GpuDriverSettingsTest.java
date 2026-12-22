@@ -105,12 +105,9 @@ public class GpuDriverSettingsTest {
     }
 
     private static MaterialButton importButton(GpuDriverSettings screen) {
-        LinearLayout content = screen.findViewById(R.id.gpu_driver_content);
-        for (int i = 0; i < content.getChildCount(); i++) {
-            View child = content.getChildAt(i);
-            if (child instanceof MaterialButton && screen.getString(R.string.gpu_driver_import)
-                    .contentEquals(((MaterialButton) child).getText())) return (MaterialButton) child;
-        }
+        java.util.ArrayList<View> found = new java.util.ArrayList<>();
+        screen.findViewById(R.id.gpu_driver_content).findViewsWithText(found, screen.getString(R.string.gpu_driver_import), View.FIND_VIEWS_WITH_TEXT);
+        for (View view : found) if (view instanceof MaterialButton) return (MaterialButton) view;
         throw new AssertionError("Import driver button is missing");
     }
 

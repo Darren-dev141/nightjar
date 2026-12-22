@@ -203,11 +203,11 @@ public class SettingsStructureTest {
             settle(screen);
             PreferenceScreen root = ((StreamSettings.RootFragment) shown(screen)).getPreferenceScreen();
             // Debug only on request (Show debug settings) or while one of its settings is changed.
-            assertEquals(Arrays.asList("simple", "controller", "input", "audio", "app", "more_sections", "stream_presets", "stream_profiles", "video", "display",
+            assertEquals(Arrays.asList("essentials", "simple", "controller", "input", "audio", "app", "more_sections", "stream_presets", "stream_profiles", "video", "display",
                 "streaming", "advanced"), keys(root));
             prefs().edit().putBoolean(SettingRules.SHOW_DEBUG, true).commit();
             settle(screen);
-            assertEquals(Arrays.asList("simple", "controller", "input", "audio", "app", "more_sections", "stream_presets", "stream_profiles", "video", "display",
+            assertEquals(Arrays.asList("essentials", "simple", "controller", "input", "audio", "app", "more_sections", "stream_presets", "stream_profiles", "video", "display",
                 "streaming", "advanced", "debug"), keys(root));
             assertEquals(screen.getString(R.string.settings_section_display), root.findPreference("display").getTitle());
             assertNotNull(root.findPreference("display").getSummary());
@@ -540,8 +540,12 @@ public class SettingsStructureTest {
             FrameLayout parent = new FrameLayout(screen);
             SwitchPreference color = (SwitchPreference) open(screen, "video").findPreference("checkbox_enable_sdr_10bit");
             View row = color.getView(null, parent);
-            assertEquals(View.GONE, row.findViewById(android.R.id.summary).getVisibility());
-            assertEquals(View.VISIBLE, row.findViewById(R.id.preference_info).getVisibility());
+            // Its line says what it does, never On or Off, which its switch shows; the whole explanation is a long press away.
+            TextView line = row.findViewById(android.R.id.summary);
+            assertEquals(View.VISIBLE, line.getVisibility());
+            assertEquals(HelpLine.of(screen, screen.getString(R.string.summary_enable_sdr10)).toString(), line.getText().toString());
+            assertNotNull(row.getTag(R.id.preference_help));
+            assertEquals(View.GONE, row.findViewById(R.id.preference_info).getVisibility());
             int enabledTitle = ((TextView) row.findViewById(android.R.id.title)).getCurrentTextColor();
 
             // Rows that do not apply are hidden now; a row greyed for another reason (old SHIELD HDR) looks disabled.
