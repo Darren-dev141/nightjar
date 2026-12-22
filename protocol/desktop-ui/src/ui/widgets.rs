@@ -705,6 +705,12 @@ pub(super) fn text_pad(ui: &mut Ui, text: &mut String, limit: Option<usize>) -> 
     first.expect("the pad has keys")
 }
 
+/// A field a [`text_pad`] types into, just drawn: the arrows pass over it as over any button. egui
+/// keeps them for a text field's caret, so a D-pad that came up from the pad never got out again.
+pub(super) fn pad_field(ui: &Ui, field: &Response) {
+    ui.memory_mut(|m| m.set_focus_lock_filter(field.id, egui::EventFilter::default()));
+}
+
 /// A round icon button in a corner of a surface (a sheet's close): `rect` is its place.
 pub(crate) fn round_button(ui: &mut Ui, rect: Rect, icon: Icon, said: &str) -> Response {
     round_button_working(ui, rect, icon, said, false)

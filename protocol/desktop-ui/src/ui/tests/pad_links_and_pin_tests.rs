@@ -368,3 +368,100 @@ fn the_first_run_says_why_a_pairing_key_cannot_be_read() {
         f.drawn
     );
 }
+
+// --- Text fields with a controller ---------------------------------------------------------------
+
+/// A page with one of the dialogs that type with the on-screen keys, a controller in the hand.
+fn typing_with_a_pad(dialog: Dialog) -> Frames {
+    let mut f = Frames::new(record("Studio", true, false), Reach::Online);
+    f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
+    f.l.screen_keyboard = false;
+    f.l.ask(dialog);
+    f.settle();
+    f
+}
+
+#[test]
+fn a_controller_writes_both_fields_of_a_shortcut_and_a_new_one_starts_at_the_name() {
+    let new = || Dialog::Shortcut {
+        id: None,
+        name: String::new(),
+        chord: String::new(),
+        error: None,
+    };
+    let mut f = typing_with_a_pad(new());
+    pad_press(&mut f, Key::Enter);
+    // Up from the keys is the chord's field; A there goes on to the keys that type into it.
+    pad_press(&mut f, Key::ArrowUp);
+    pad_press(&mut f, Key::Enter);
+    pad_press(&mut f, Key::ArrowRight);
+    pad_press(&mut f, Key::Enter);
+    assert!(
+        matches!(&f.l.dialog, Dialog::Shortcut { name, chord, .. } if name == "1" && chord == "2"),
+        "{:?}",
+        f.drawn
+    );
+    // Up again passes the chord on to the name, rather than staying at its caret.
+    pad_press(&mut f, Key::ArrowUp);
+    pad_press(&mut f, Key::ArrowUp);
+    pad_press(&mut f, Key::Enter);
+    pad_press(&mut f, Key::Enter);
+    assert!(
+        matches!(&f.l.dialog, Dialog::Shortcut { name, chord, .. } if name == "11" && chord == "2"),
+        "{:?}",
+        f.drawn
+    );
+    // The next one starts at its name, even left with the chord's field chosen.
+    pad_press(&mut f, Key::ArrowUp);
+    pad_press(&mut f, Key::Escape);
+    assert!(f.no_dialog());
+    f.l.ask(new());
+    f.settle();
+    pad_press(&mut f, Key::Enter);
+    assert!(
+        matches!(&f.l.dialog, Dialog::Shortcut { name, chord, .. } if name == "1" && chord.is_empty())
+    );
+}
+
+#[test]
+fn a_controller_gets_back_out_of_a_dialogs_text_field() {
+    for dialog in [
+        Dialog::Rename {
+            host: 1,
+            text: "Studio".into(),
+        },
+        Dialog::WakeAddresses {
+            host: 1,
+            text: "00:11:22:33:44:55".into(),
+            invalid: false,
+        },
+        Dialog::ProfileName {
+            id: None,
+            name: "Travel".into(),
+            settings: Overrides::default(),
+            error: None,
+        },
+    ] {
+        let mut f = typing_with_a_pad(dialog);
+        pad_press(&mut f, Key::ArrowUp);
+        assert!(f.ctx.text_edit_focused(), "Up reaches the field");
+        pad_press(&mut f, Key::ArrowDown);
+        assert!(!f.ctx.text_edit_focused(), "Down leaves it again");
+        assert!(f.ctx.memory(|m| m.focused()).is_some() && !f.no_dialog());
+    }
+}
+
+#[test]
+fn a_refused_profile_name_keeps_the_keyboard_in_its_field() {
+    let mut f = Frames::new(record("Studio", true, false), Reach::Online);
+    f.l.ask(Dialog::ProfileName {
+        id: None,
+        name: " ".into(),
+        settings: Overrides::default(),
+        error: None,
+    });
+    f.settle();
+    f.press(Key::Enter);
+    assert!(matches!(&f.l.dialog, Dialog::ProfileName { error: Some(_), .. }));
+    assert!(f.ctx.text_edit_focused(), "typing goes on");
+}
