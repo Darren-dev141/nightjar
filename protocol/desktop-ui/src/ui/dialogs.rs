@@ -403,7 +403,7 @@ fn name_dialog(title: Response) -> Response {
     title
 }
 
-fn dialog_title(ui: &mut Ui, title: impl Into<String>) -> Response {
+pub(super) fn dialog_title(ui: &mut Ui, title: impl Into<String>) -> Response {
     name_dialog(ui.label(RichText::new(title).font(semibold(text::SECTION))))
 }
 

@@ -41,4 +41,5 @@ mod queue_and_navigation_tests;
 mod responsive_and_a11y_tests;
 mod settings_keys_and_fit_tests;
 mod stage_shots;
+mod tip_tests;
 mod work_tests;

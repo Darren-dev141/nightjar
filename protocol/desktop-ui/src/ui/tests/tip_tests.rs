@@ -1,0 +1,169 @@
+//! Home's stream tip: what it says, what its buttons send, and when it stays away.
+
+use super::*;
+use rubylight_native_api::advice::{Change, Codec, Finding, Kind, Place, Setup, ShownAt, Side};
+
+const SENTENCE: &str = "On this device, HEVC pictures are shown 3 ms sooner than AV1.";
+
+fn finding() -> Finding {
+    let side = |shown_ms| Side {
+        streams: 6,
+        minutes: 190,
+        shown_ms: Some(shown_ms),
+        shown_at: ShownAt::Screen,
+        lossy: Some(0),
+        ..Side::default()
+    };
+    Finding {
+        id: "sooner:av1>hevc".into(),
+        kind: Kind::Sooner,
+        missed: false,
+        change: Change::Codec {
+            from: Codec::Av1,
+            to: Codec::Hevc,
+        },
+        setup: Setup::default(),
+        place: Place::default(),
+        now: side(14.),
+        other: Some(side(11.)),
+        gain: 3.,
+    }
+}
+
+fn home_with(says: TipSays) -> Frames {
+    let mut f = home_with_games(3);
+    f.l.tip = Some(TipView::new("Desk".into(), says));
+    f
+}
+
+fn home_with_tip() -> Frames {
+    home_with(TipSays::Finding(Box::new(finding())))
+}
+
+fn answers(commands: &[Command]) -> Vec<TipAction> {
+    commands
+        .iter()
+        .filter_map(|command| match command {
+            Command::Tip(action) => Some(*action),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_tip_says_its_sentence_once_and_leaves_the_focus_alone() {
+    let mut f = home_with_tip();
+    let commands = f.settle();
+    assert_eq!(answers(&commands), [TipAction::Seen], "told once");
+    for text in [
+        "Stream tip · Desk",
+        SENTENCE,
+        "Switch to HEVC",
+        "Not now",
+        "Why?",
+    ] {
+        assert!(shows(&f, text), "{text}: {:?}", f.drawn);
+    }
+    assert!(
+        !focus_shows(&f, "Switch to HEVC"),
+        "coming back to play goes on as before"
+    );
+    // The same tip read again was seen already; another one was not.
+    let again = TipView::new("Desk".into(), TipSays::Finding(Box::new(finding())));
+    f.l.tip = f.l.tip.take().and_then(|tip| tip.replaced_by(Some(again)));
+    assert!(answers(&f.settle()).is_empty());
+    let done = TipView::new("Desk".into(), TipSays::Done(finding().change));
+    f.l.tip = f.l.tip.take().and_then(|tip| tip.replaced_by(Some(done)));
+    assert_eq!(answers(&f.settle()), [TipAction::Seen]);
+}
+
+#[test]
+fn each_button_sends_its_answer() {
+    for (button, action) in [
+        ("Switch to HEVC", TipAction::Accept),
+        ("Not now", TipAction::NotNow),
+    ] {
+        let mut f = home_with_tip();
+        f.settle();
+        assert_eq!(answers(&click_text(&mut f, button)), [action], "{button}");
+    }
+    let mut f = home_with(TipSays::Done(finding().change));
+    f.settle();
+    assert!(
+        shows(&f, "HEVC is set for Desk from the next stream."),
+        "{:?}",
+        f.drawn
+    );
+    assert_eq!(answers(&click_text(&mut f, "Undo")), [TipAction::Undo]);
+}
+
+#[test]
+fn why_shows_both_sides_and_never_is_in_there() {
+    let mut f = home_with_tip();
+    f.settle();
+    click_text(&mut f, "Why?");
+    f.settle();
+    for text in [
+        "Why this tip?",
+        "AV1 · Streams: 6 · 190 min",
+        "Shown after 14 ms",
+        "HEVC · Streams: 6 · 190 min",
+        "Shown after 11 ms",
+        "Pictures lost in 0 % of the seconds",
+    ] {
+        assert!(shows(&f, text), "{text}: {:?}", f.drawn);
+    }
+    let commands = click_text(&mut f, "Never suggest this again");
+    assert_eq!(answers(&commands), [TipAction::Never]);
+    f.settle();
+    assert!(f.no_dialog());
+}
+
+#[test]
+fn a_change_that_did_not_help_offers_the_way_back() {
+    let mut missed = finding();
+    missed.missed = true;
+    missed.change = missed.change.back();
+    let mut f = home_with(TipSays::Finding(Box::new(missed)));
+    f.settle();
+    for text in [
+        "HEVC did not bring what was expected here. Go back to AV1?",
+        "Go back to AV1",
+        "Keep HEVC",
+    ] {
+        assert!(shows(&f, text), "{text}: {:?}", f.drawn);
+    }
+    assert_eq!(
+        answers(&click_text(&mut f, "Keep HEVC")),
+        [TipAction::NotNow]
+    );
+}
+
+#[test]
+fn a_tip_waits_behind_a_dialog_and_a_device_that_asks_to_pair() {
+    let mut f = home_with_tip();
+    f.l.ask(Dialog::Message {
+        title: "Notice".into(),
+        body: "Something".into(),
+    });
+    assert!(answers(&f.settle()).is_empty(), "not seen, so not counted");
+    assert!(!shows(&f, SENTENCE));
+    f.l.dialog = Dialog::None;
+    assert_eq!(answers(&f.settle()), [TipAction::Seen]);
+
+    let mut f = approving_frames(true);
+    f.hosts.list[0].native.pairing_requests = vec![tv_request("1")];
+    f.l.go(Screen::Home);
+    f.l.tip = Some(TipView::new(
+        "Desk".into(),
+        TipSays::Finding(Box::new(finding())),
+    ));
+    assert!(answers(&f.settle()).is_empty());
+}
+
+#[test]
+fn the_card_fits_a_phone_and_a_small_window() {
+    let mut f = home_with_tip();
+    fit_150(&mut f);
+    assert_fits(&f, "stream tip", false);
+}

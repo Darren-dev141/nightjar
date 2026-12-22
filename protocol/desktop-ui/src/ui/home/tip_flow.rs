@@ -130,7 +130,7 @@ impl Launcher {
         let Some(tip) = self.tip.clone() else {
             return false;
         };
-        let Some(mut pc) = pc else {
+        let Some(pc) = pc else {
             // The PC was removed meanwhile: there is nothing left to say about it.
             self.tip = None;
             return false;
