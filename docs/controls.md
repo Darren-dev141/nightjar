@@ -289,8 +289,9 @@ Your buttons are cards at the end of the Control Center's Quick page and on its 
 
 **Controller combo** in that editor gives a shortcut a combo: hold Select (Share, −), then press X, B, A or a D-pad direction, and the PC gets the shortcut without the Control Center opening. It is off until you choose one, and each combo belongs to one shortcut. The buttons count by their place on the controller, even when you remapped them.
 
-- While any shortcut has a combo, the PC gets a short press of Select when you let go, and a long one a quarter of a second late. Any other button sends Select at once, before itself. Without a combo nothing about Select changes.
+- While any shortcut has a combo, the PC gets a short press of Select when you let go, and a long one a quarter of a second late. Any other button or a pulled trigger sends Select at once, before itself. Without a combo nothing about Select changes.
 - After a combo, neither button reaches the PC until both are up. The other button first and then Select is no combo.
+- Joy-Cons count one by one on Android, also when they are combined: with Select (−) on the left one, only the D-pad combos work there. On desktop, a pair that shows up as one controller has all of them.
 - Combos rest while the controller is the mouse and while the Control Center, the Hold Start wheel, an on-screen keyboard or the touch layout editor is open. If Back is Guide, or opens the Control Center on desktop, it is no Select, and no combo runs.
 - A combo stays on this device: it is not in an exported shortcut file, and importing one removes the combos here. Changing a shortcut's keys or deleting it removes its combo; renaming and moving keep it.
 
