@@ -79,7 +79,10 @@ impl<'a> App<'a> {
             hosts: &self.model,
             pads: &self.pads_view,
             connecting: self.connecting.as_ref().map(|c| c.view.clone()),
-            waking: self.waking.host().map(|id| WakingView::new(self.host_name(id))),
+            waking: self
+                .waking
+                .host()
+                .map(|id| WakingView::new(self.host_name(id))),
         };
         self.launcher.reconnecting = self.connecting.as_ref().is_some_and(|c| c.recovering);
         let commands = self.launcher.ui(ui, view);
