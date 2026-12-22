@@ -2,11 +2,14 @@ package com.limelight.binding.video;
 
 import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.Objects;
 
 import android.media.MediaCodec;
 import android.media.MediaFormat;
 import android.os.Build;
 import android.os.Bundle;
+
+import androidx.annotation.RequiresApi;
 
 import com.limelight.LimeLog;
 import com.limelight.nvstream.jni.MoonBridge;
@@ -293,6 +296,33 @@ final class MediaCodecHdrControl {
                 LimeLog.info("Decoder output carries HDR10+ dynamic metadata (" + info.remaining() + " bytes)");
             }
             r.directHdr10PlusOutputConfirmed = true;
+        }
+    }
+
+    /** Whether a decoder's new format brings only the HDR10+ data of the next picture: size, colors and all else stay. */
+    static boolean onlyHdr10PlusDiffers(MediaFormat last, MediaFormat next) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || last == null || next == null ||
+                !next.containsKey(MediaFormat.KEY_HDR10_PLUS_INFO)) {
+            return false;
+        }
+        for (String key : last.getKeys()) {
+            if (!key.equals(MediaFormat.KEY_HDR10_PLUS_INFO) && !next.containsKey(key)) return false;
+        }
+        for (String key : next.getKeys()) {
+            if (!key.equals(MediaFormat.KEY_HDR10_PLUS_INFO) && !sameValue(last, next, key)) return false;
+        }
+        return true;
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private static boolean sameValue(MediaFormat last, MediaFormat next, String key) {
+        int type = next.getValueTypeForKey(key);
+        if (!last.containsKey(key) || last.getValueTypeForKey(key) != type) return false;
+        switch (type) {
+            case MediaFormat.TYPE_NULL: return true;
+            case MediaFormat.TYPE_STRING: return Objects.equals(last.getString(key), next.getString(key));
+            case MediaFormat.TYPE_BYTE_BUFFER: return Objects.equals(last.getByteBuffer(key), next.getByteBuffer(key));
+            default: return Objects.equals(last.getNumber(key), next.getNumber(key));
         }
     }
 
