@@ -1280,6 +1280,43 @@ fn a_chosen_pyrowave_that_does_not_stream_is_logged_and_told() {
     );
 }
 
+/// A PC tests each PyroWave mode on its own, so one can have 8-bit PyroWave and no 10-bit. The
+/// handshake takes PyroWave first: an HDR stream ran in 8-bit SDR although both ends had HEVC HDR.
+#[test]
+fn hdr_stays_when_the_pcs_pyrowave_has_none() {
+    let offered = |codec, hdr, scm| plain_formats(codec, hdr, scm, color_probe::BASE_FORMATS);
+    let hevc = SCM_H264 | SCM_HEVC | SCM_HEVC_MAIN10;
+    let hevc_formats = VIDEO_FORMAT_H264 | VIDEO_FORMAT_H265 | VIDEO_FORMAT_H265_MAIN10;
+    for codec in [CodecPreference::PyroWave, CodecPreference::PyroWave444] {
+        let scm = hevc | SCM_PYROWAVE | SCM_PYROWAVE_444;
+        let formats = offered(codec, true, scm);
+        assert_eq!(formats, hevc_formats, "HEVC HDR instead of 8-bit PyroWave");
+        let (log, notice) =
+            pyrowave_fallback(codec, (scm, scm), formats, VIDEO_FORMAT_H265_MAIN10).expect("told");
+        assert!(log.contains("the host has no PyroWave HDR"), "{log}");
+        assert!(
+            notice.starts_with("This PC has no PyroWave HDR, so the HDR stream uses HEVC"),
+            "{notice}"
+        );
+        // PyroWave stays without HDR, with a PyroWave HDR mode, and where no codec has HDR.
+        assert_ne!(
+            offered(codec, false, scm) & VIDEO_FORMAT_MASK_PYROWAVE,
+            0,
+            "SDR"
+        );
+        assert_ne!(
+            offered(codec, true, scm | SCM_PYROWAVE_MAIN10) & VIDEO_FORMAT_PYROWAVE_MAIN10,
+            0
+        );
+        assert_ne!(
+            offered(codec, true, scm & !SCM_HEVC_MAIN10) & VIDEO_FORMAT_MASK_PYROWAVE,
+            0
+        );
+        // A PC that lists no codecs may have it.
+        assert_ne!(offered(codec, true, 0) & VIDEO_FORMAT_PYROWAVE_MAIN10, 0);
+    }
+}
+
 #[test]
 fn the_pyrowave_fallback_is_told_once_per_pc_until_pyrowave_streams_again() {
     let text = "This PC doesn’t offer PyroWave, so Nightjar uses HEVC.";

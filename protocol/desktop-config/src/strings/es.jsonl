@@ -3054,3 +3054,4 @@
 ["Use Balanced", "Usar Equilibrado"]
 ["Keep Lowest latency", "Mantener Mínima latencia"]
 ["Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "Equilibrado, la opción predeterminada, da a cada fotograma su propio refresco para un movimiento más uniforme, hasta medio refresco de pantalla más tarde (unos 8 ms a 60 Hz, 4 ms a 120 Hz). Mínima latencia muestra los fotogramas al instante con V-Sync desactivado, o en el siguiente refresco si está activado. Lo más suave encola los fotogramas en orden para un movimiento más estable con mayor retraso."]
+["This PC has no PyroWave HDR, so the HDR stream uses {}.", "Este PC no tiene PyroWave HDR, así que la transmisión HDR usa {}."]
