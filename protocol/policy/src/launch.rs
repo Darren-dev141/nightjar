@@ -3,7 +3,7 @@
 //!
 //! Android's `LaunchPolicy.java`, `StreamExitPolicy.java` and `InputOnlyPolicy.java`. [`Role`] and
 //! [`Control`] mirror Android's `NvApp` enums (the desktop client's `AppRole` and `AppControl`), so
-//! this crate stays free of the protocol crates.
+//! those stay out of here.
 
 use rubylight_protocol::control::DEVICE_LOST;
 use serde_json::Value;
