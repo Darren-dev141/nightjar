@@ -4,10 +4,13 @@
 use super::*;
 
 mod flip;
+mod monitor;
 mod pacing;
 mod pump;
 mod unseen;
 
+pub(super) use monitor::MonitorOutput;
+pub use monitor::display_of_monitor;
 #[cfg(test)]
 use pump::{ModeApply, ai_in_effect, mode_to_apply, setup_size};
 pub(super) use pump::{StreamSizes, Unshown, frame_shares};
@@ -194,27 +197,23 @@ impl Streaming {
         }
     }
 
-    /// Draws the texture and the overlay and presents. `fresh` is a whole newly decoded picture
-    /// (for MetalFX reuse); `probe` reads the beam around the present; `due_us` is when the
-    /// picture was due, for the wait's budget against the next one.
-    fn render_flip(
+    /// Draws the texture and the cursor into the renderer's target. `fresh` is a whole newly decoded
+    /// picture (for MetalFX reuse).
+    fn draw_picture(
         &mut self,
         renderer: *mut SDL_Renderer,
-        draw_overlay: &mut impl FnMut(&mut Self, *mut SDL_Renderer),
-        probe: bool,
         #[cfg_attr(
             not(any(target_os = "macos", target_os = "ios", target_os = "tvos")),
             allow(unused_variables)
         )]
         fresh: bool,
-        due_us: Option<u64>,
-    ) -> Flipped {
+    ) {
         // SAFETY: drawing on a live renderer.
         unsafe {
             let (mut w, mut h) = (0, 0);
             SDL_GetCurrentRenderOutputSize(renderer, &mut w, &mut h);
             let window = SDL_GetRenderWindow(renderer);
-            let density = if window.is_null() {
+            let density = if window.is_null() || self.mobile.on_monitor {
                 1.0
             } else {
                 SDL_GetWindowPixelDensity(window).clamp(1.0, 4.0)
@@ -468,7 +467,7 @@ impl Streaming {
                     self.upscaler = None;
                 }
                 let lut_active = self.lut.is_active();
-                if self.settings.flip_screen && cfg!(target_os = "ios") {
+                if self.flips_picture() && cfg!(target_os = "ios") {
                     if texture == self.texture.texture {
                         texture = self.texture.sdl_texture(renderer);
                     }
@@ -631,6 +630,22 @@ impl Streaming {
             self.cursor
                 .draw_overlay(renderer, &dst, input, cursor_state);
         }
+    }
+
+    /// Draws the picture and the overlay and presents. `probe` reads the beam around the present;
+    /// `due_us` is when the picture was due, for the wait's budget against the next one.
+    fn render_flip(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        draw_overlay: &mut impl FnMut(&mut Self, *mut SDL_Renderer),
+        probe: bool,
+        fresh: bool,
+        due_us: Option<u64>,
+    ) -> Flipped {
+        if let Some(flipped) = self.monitor_flip(renderer, draw_overlay, probe, fresh) {
+            return flipped;
+        }
+        self.draw_picture(renderer, fresh);
         draw_overlay(self, renderer);
         // The display probe reads the scan line around the present (nothing without a VRR check or
         // VRR sync on the scan).
@@ -1284,6 +1299,7 @@ impl Streaming {
             self.set_capture(window, self.captured);
         }
         let had_redraw = std::mem::replace(&mut self.needs_redraw, false);
+        self.monitor.redraw = had_redraw;
         let (flipped, by_kms) = match self.kms_flip(window, &mut draw_overlay, has_picture) {
             Some(flipped) => {
                 if scanned_out && let Some(p) = &mut picture {

@@ -189,6 +189,7 @@ mod microphone_watch;
 mod notices;
 mod power_watch;
 mod render;
+pub use render::display_of_monitor;
 mod stats;
 use microphone_watch::{MICROPHONE_BUSY_EVERY, MicrophoneBusyWatch};
 
@@ -325,6 +326,8 @@ pub struct Streaming {
     pub session: Session,
     pub shared: Arc<Shared>,
     pub mobile: mobile_runtime::MobileRuntime,
+    /// iPhone and iPad: the connected monitor the picture is on.
+    monitor: render::MonitorOutput,
     pub facts: Facts,
     pub pacer: Pacer,
     pub texture: VideoTexture,
@@ -1366,7 +1369,8 @@ impl Streaming {
         // display cannot be identified, clear eligibility so it never inherits another monitor's LUT.
         // SAFETY: `renderer` is live on the presenting thread.
         let win = unsafe { SDL_GetRenderWindow(renderer) };
-        let resolved_display = if !win.is_null() {
+        // A connected monitor of an iPhone or iPad is not SDL's window: no LUT is known for it.
+        let resolved_display = if !win.is_null() && !self.on_monitor() {
             // SAFETY: SDL display name is copied immediately before any other SDL call.
             let name = unsafe {
                 let raw = SDL_GetDisplayName(SDL_GetDisplayForWindow(win));
@@ -1401,7 +1405,8 @@ impl Streaming {
                 crate::sdl::display_caps(renderer),
                 self.settings.hdr,
                 self.reported_on_planes,
-                self.plan.hdr_calibration,
+                // The calibration is the device's own screen's.
+                self.plan.hdr_calibration.filter(|_| !self.on_monitor()),
             );
             let _ = self.session.send(ClientMessage::DisplayCaps(caps));
         }
@@ -1477,7 +1482,9 @@ impl Streaming {
                 // SAFETY: live renderer on the presenting (main) thread.
                 let native_window = unsafe {
                     let window = SDL_GetRenderWindow(renderer);
-                    if window.is_null() {
+                    if self.on_monitor() {
+                        crate::ios_bridge::monitor::window()
+                    } else if window.is_null() {
                         std::ptr::null_mut()
                     } else {
                         #[cfg(any(target_os = "ios", target_os = "tvos"))]

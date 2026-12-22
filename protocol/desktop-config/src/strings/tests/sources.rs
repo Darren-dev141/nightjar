@@ -563,6 +563,10 @@ pub(super) const MARKED_ONLY: [(&str, &str); 65] = [
         include_str!("../../../../desktop-media/src/stream/render/flip.rs"),
     ),
     (
+        "stream/render/monitor.rs",
+        include_str!("../../../../desktop-media/src/stream/render/monitor.rs"),
+    ),
+    (
         "stream/render/pacing.rs",
         include_str!("../../../../desktop-media/src/stream/render/pacing.rs"),
     ),

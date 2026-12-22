@@ -322,6 +322,7 @@ impl Streaming {
                     .store(settings.audio_haptics, std::sync::atomic::Ordering::Relaxed);
                 m
             },
+            monitor: render::MonitorOutput::default(),
             shared: connecting.shared,
             facts,
             pacer: Pacer::with_backlog(connecting.pacing, min_interval, backlog)
@@ -647,6 +648,7 @@ impl Streaming {
             self.enhancer = None;
         }
         self.lut.destroy();
+        self.monitor.drop_canvas();
         self.texture.destroy();
         watch.next("reading the stream's last numbers");
         if self.facts.format & VIDEO_FORMAT_MASK_PYROWAVE != 0 {
@@ -834,7 +836,8 @@ impl Streaming {
             .audio_devices_changed
             .fetch_add(1, Ordering::AcqRel);
         let ui_window = crate::ios_bridge::uikit_window(window);
-        if self.settings.hdr && self.settings.hdr_max_brightness {
+        // The device shows no picture while a monitor has it.
+        if self.settings.hdr && self.settings.hdr_max_brightness && !self.on_monitor() {
             crate::ios_bridge::set_hdr_brightness(ui_window, true);
         }
         if self.settings.gamepad_motion_fallback && self.settings.controller_motion {

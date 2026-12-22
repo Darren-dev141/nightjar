@@ -673,6 +673,7 @@ pub struct MenuSettings {
     pc_keyboard_function_keys: bool,
     pc_keyboard_number_row: bool,
     pc_keyboard_navigation_keys: bool,
+    external_display: bool,
 }
 
 impl MenuSettings {
@@ -685,6 +686,7 @@ impl MenuSettings {
             pc_keyboard_function_keys: settings.pc_keyboard_function_keys,
             pc_keyboard_number_row: settings.pc_keyboard_number_row,
             pc_keyboard_navigation_keys: settings.pc_keyboard_navigation_keys,
+            external_display: settings.external_display,
         }
     }
 
@@ -696,6 +698,7 @@ impl MenuSettings {
         settings.pc_keyboard_function_keys = self.pc_keyboard_function_keys;
         settings.pc_keyboard_number_row = self.pc_keyboard_number_row;
         settings.pc_keyboard_navigation_keys = self.pc_keyboard_navigation_keys;
+        settings.external_display = self.external_display;
     }
 
     /// Writes what differs from `kept` into `settings`, and only that: the other values may be this
@@ -721,6 +724,9 @@ impl MenuSettings {
         }
         if self.pc_keyboard_navigation_keys != kept.pc_keyboard_navigation_keys {
             settings.pc_keyboard_navigation_keys = self.pc_keyboard_navigation_keys;
+        }
+        if self.external_display != kept.external_display {
+            settings.external_display = self.external_display;
         }
     }
 }
