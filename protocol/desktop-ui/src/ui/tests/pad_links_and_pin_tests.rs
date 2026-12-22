@@ -2,10 +2,9 @@
 
 use super::*;
 
-/// A PC's card shows the cover of the game it runs, else of the last game this device played
-/// there, as Android's PC tile does; with neither, its own tile.
+/// A PC's card shows the cover of the game it runs; with none, or away, its own mark.
 #[test]
-fn a_pc_card_shows_the_running_or_last_games_cover() {
+fn a_pc_card_shows_the_running_games_cover() {
     let mut f = Frames::with(
         record("Den", true, true),
         Reach::Online,
@@ -22,8 +21,6 @@ fn a_pc_card_shows_the_running_or_last_games_cover() {
             .iter()
             .any(|(m, _)| m.texture_id == texture.id())
     };
-    f.settle();
-    assert!(!shows_cover(&f), "nothing played there yet");
     f.l.recents = vec![crate::config::Recent {
         host: "Den".into(),
         install_id: String::new(),
@@ -32,23 +29,19 @@ fn a_pc_card_shows_the_running_or_last_games_cover() {
         at: 1,
     }];
     f.settle();
-    assert!(shows_cover(&f), "the last game played there");
-    assert_eq!(
-        super::pcs::card_game(&f.hosts.list[0], &f.l.recents),
-        Some(7)
-    );
+    assert!(!shows_cover(&f), "nothing runs there");
+    f.hosts.list[0].info = Some(answer(true, 7));
+    f.settle();
+    assert!(shows_cover(&f), "the game it runs");
+    assert_eq!(super::pcs::card_game(&f.hosts.list[0]), Some(7));
     f.hosts.list[0].info = Some(answer(true, 9));
     assert_eq!(
-        super::pcs::card_game(&f.hosts.list[0], &f.l.recents),
+        super::pcs::card_game(&f.hosts.list[0]),
         Some(9),
-        "the game it runs comes first"
+        "one its list does not name yet"
     );
     f.hosts.list[0].reach = Reach::Offline;
-    assert_eq!(
-        super::pcs::card_game(&f.hosts.list[0], &f.l.recents),
-        None,
-        "away, its screen is off"
-    );
+    assert_eq!(super::pcs::card_game(&f.hosts.list[0]), None, "away");
 }
 
 #[test]

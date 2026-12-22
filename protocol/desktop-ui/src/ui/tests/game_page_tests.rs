@@ -182,6 +182,22 @@ fn an_offline_pc_says_why_and_try_again_shows_checking() {
     );
 }
 
+/// The sheet of PCs ends in the way to one more.
+#[test]
+fn the_sheet_of_pcs_adds_one_more() {
+    let (mut f, _) = three_pcs();
+    f.click_at(capsule_at(&f, "Den"), egui::PointerButton::Primary);
+    let add = f
+        .placed
+        .iter()
+        .rfind(|(t, ..)| t == "Add PC")
+        .map(|p| p.1)
+        .expect("its last row");
+    let commands = f.click_at(add.center(), egui::PointerButton::Primary);
+    assert!(commands.is_empty(), "no PC is opened for it");
+    assert!(matches!(f.l.dialog, Dialog::AddHost { .. }));
+}
+
 /// The rest of the card still does what selecting a PC always did.
 #[test]
 fn selecting_a_pcs_card_opens_it_and_a_right_click_offers_its_menu() {
@@ -212,8 +228,8 @@ fn paired_card_exposes_settings_between_the_action_and_more() {
         "{action:?} {more:?} in {card:?}"
     );
     assert!(
-        (action.left() - card.left() - 22.0).abs() < 0.5
-            && (card.right() - more.right() - 22.0).abs() < 0.5,
+        (action.left() - card.left() - 20.0).abs() < 0.5
+            && (card.right() - more.right() - 6.0).abs() < 0.5,
         "{action:?} {more:?} in {card:?}"
     );
     assert_eq!((more.width(), more.height()), (48.0, 48.0));
@@ -246,9 +262,9 @@ fn paired_card_exposes_settings_between_the_action_and_more() {
     assert_eq!(focused.rect, more, "More comes after settings");
 }
 
-/// The halo of a focused action paints over the card beside it, so no neighbour cuts it.
+/// The ring of a focused action ends before the card beside it, so no neighbour cuts it.
 #[test]
-fn a_focused_actions_halo_paints_after_the_next_card() {
+fn a_focused_actions_ring_keeps_clear_of_the_next_card() {
     crate::theme::own_palette();
     let ctx = egui::Context::default();
     crate::theme::apply(&ctx);
@@ -260,22 +276,25 @@ fn a_focused_actions_halo_paints_after_the_next_card() {
     let hosts = Hosts::without_discovery(vec![record("Den", true, true), second], Arc::new(|| {}));
     let mut f = Frames::over(ctx, l, hosts);
     f.settle();
-    let ring = f
-        .shapes
-        .iter()
-        .position(|s| {
-            !meshes_holding(std::slice::from_ref(s), shade::FOCUS_RING_COLOR.get()).is_empty()
-        })
-        .expect("the ring");
-    let neighbour = f.shapes.iter().position(|s| {
-        let mut shown = Vec::new();
-        collect_visible(&s.shape, &mut shown);
-        shown.iter().any(|(t, _)| t == "Attic")
-    });
-    assert!(
-        neighbour.is_some_and(|at| at < ring),
-        "ring at {ring}, the next card at {neighbour:?}"
-    );
+    let den = f.hosts.list[0].id;
+    let next = Id::unique(("pc-card", f.hosts.list[1].id));
+    let next = f.ctx.read_response(next).expect("the next card").rect;
+    for control in ["action", "options"] {
+        let id = Id::unique(("pc-action", den));
+        let id = if control == "action" {
+            id
+        } else {
+            id.with(control)
+        };
+        f.ctx.memory_mut(|m| m.request_focus(id));
+        f.settle();
+        let rings = meshes_holding(&f.shapes, shade::FOCUS_RING_COLOR.get());
+        assert!(!rings.is_empty(), "{control} has a ring");
+        assert!(
+            rings.iter().all(|ring| !ring.intersects(next)),
+            "{control}: {rings:?} beside {next:?}"
+        );
+    }
 }
 
 /// Ctrl+K still opens the search from PCs, where the field gave way to Add PC.
@@ -648,13 +667,13 @@ fn the_capsule_opens_the_pcs_with_two_or_more() {
     f.click_at(capsule_at(&f, "Den"), egui::PointerButton::Primary);
     assert!(matches!(f.l.dialog, Dialog::PcSheet { current } if current == den));
     for word in [
-        "PCs",
         "Den",
         "Online",
         "Attic",
         "Not paired",
         "Cellar",
         "Offline",
+        "Add PC",
     ] {
         assert!(shows(&f, word), "{word}: {:?}", f.drawn);
     }

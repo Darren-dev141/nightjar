@@ -1,18 +1,19 @@
 //! Discovery on first run. A manual address and local help remain available as PCs arrive.
 //! Each discovered PC names the device that its Pair action will target.
 
-mod card;
 mod pulse;
 
 use super::chrome::{capsule_width, control_capsule, play_button, play_width};
 use super::design_tokens as t;
-use super::pcs::{action_button, pc_line_of};
+use super::pcs::{card, pc_line_of};
 use super::*;
 use super::{glass, spring};
 use egui::Shape;
 use pulse::Pulse;
 use std::sync::Arc;
 
+/// The widest a card gets in the list of found PCs.
+const CARD_WIDTH: f32 = 560.0;
 /// Past this many PCs found it is a list, whatever their state.
 const MOST_FOUND: usize = 3;
 /// The widest a line of the first run's words runs.
@@ -519,14 +520,24 @@ impl Launcher {
             ui.painter().extend(rings);
         }
         let list = &view.hosts.list;
-        let card_w = page.width().min(card::WIDTH);
-        // One width for every card's action, so they stand in a column.
-        let action_w = list
+        let card_w = page.width().min(CARD_WIDTH);
+        let heads: Vec<card::Head> = list
             .iter()
-            .map(|host| play_width(ui, self.pc_action(host).words()))
-            .fold(0.0, f32::max);
-        let card_h = card::height(card_w, action_w);
-        let cards_h = list.len() as f32 * (card_h + card::GAP) - card::GAP;
+            .map(|host| {
+                let line = pc_line_of(host);
+                let status = line.words().to_owned();
+                card::Head::new(
+                    ui,
+                    host,
+                    line,
+                    &status,
+                    Some(host.connect_address()),
+                    card_w,
+                )
+            })
+            .collect();
+        let card_h = card::height(&heads);
+        let cards_h = list.len() as f32 * (card_h + CARD_GAP) - CARD_GAP;
         // The search goes on, under what it found.
         let (words, searching) = self.search_words(view, self.search_elapsed(&ctx, view));
         let retry = !searching && self.identity_ready && self.identity_error.is_none();
@@ -592,12 +603,12 @@ impl Launcher {
             *ON_SURFACE_VARIANT,
         );
         y += before;
-        for (n, host) in list.iter().enumerate() {
+        for (n, (host, head)) in list.iter().zip(&heads).enumerate() {
             let slot = Rect::from_min_size(pos2(middle - card_w / 2.0, y), vec2(card_w, card_h));
-            self.found_card(ui, host, slot, action_w, n == 0, commands);
-            y += card_h + card::GAP;
+            self.found_card(ui, host, head, slot, n == 0, commands);
+            y += card_h + CARD_GAP;
         }
-        y += CARDS_TO_LINE - card::GAP;
+        y += CARDS_TO_LINE - CARD_GAP;
         if show_status {
             // Only say discovery is running while the host list reports it.
             let dot = pos2(middle + 6.0 - line_size.x / 2.0 - 12.0, y + one_line / 2.0);
@@ -620,8 +631,8 @@ impl Launcher {
         &mut self,
         ui: &mut Ui,
         host: &Host,
+        head: &card::Head,
         slot: Rect,
-        action_w: f32,
         first: bool,
         commands: &mut Vec<Command>,
     ) {
@@ -634,40 +645,33 @@ impl Launcher {
         card.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said.clone()));
         let rising = arrive(&ctx, id.with("arrive"));
         let rect = slot.translate(vec2(0.0, RISE * rising));
-        let parts = card::parts(rect, action_w);
+        let foot = card::Foot::of(rect);
         let action = self.pc_action(host);
         let words = action.words();
-        let mut pair = None;
-        let mut cut = false;
-        ui.scope(|ui| {
-            ui.multiply_opacity((1.0 - rising).clamp(0.0, 1.0));
-            let mut out = Vec::new();
-            let lift = (card.hovered(), card.is_pointer_button_down_on());
-            cut = card::paint(ui, &mut out, rect, &parts, host, &line, lift);
-            ui.painter().extend(out);
-            let id = id.with("pair");
-            pair = Some(if first {
-                play_button(
+        let options = tr("Options");
+        let (pair, more) = ui
+            .scope(|ui| {
+                ui.multiply_opacity((1.0 - rising).clamp(0.0, 1.0));
+                let lift = (card.contains_pointer(), card.is_pointer_button_down_on());
+                card::paint(ui, rect, host, head, lift);
+                let width = pcs::action_width(ui, action, foot.room());
+                let pair = card::action_button_as(
                     ui,
-                    parts.action,
-                    id,
-                    action.icon().unwrap_or(Icon::Lock),
-                    words,
-                    true,
-                    false,
-                )
-            } else {
-                action_button(
-                    ui,
-                    parts.action,
-                    id,
+                    Rect::from_min_size(foot.start, vec2(width, foot.more.height())),
+                    id.with("pair"),
                     action,
+                    if first { Tone::Primary } else { Tone::Quiet },
                     &format!("{words}, {name}"),
                     false,
-                )
-            });
+                );
+                let dots = Icon::Dots;
+                let more = quiet_icon(ui, foot.more, id.with("options"), dots, options, true);
+                (pair, more)
+            })
+            .inner;
+        more.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{options}, {name}"))
         });
-        let pair = pair.expect("the scope ran");
         if action == pcs::PcAction::Pair {
             pair.widget_info(|| {
                 egui::WidgetInfo::labeled(
@@ -681,6 +685,7 @@ impl Launcher {
         // while its menu is open. Back still belongs to that PC.
         let key = format!("host:{}", host.id);
         self.focus_item(&pair, &key, first);
+        self.focus_item(&more, &format!("options:{}", host.id), false);
         let pressed = clicked_for(&pair, (action, host.id, &host.record.unique_id));
         let open = pc_card_clicked(&card, host, self.settings.quick_resume);
         if pressed || open {
@@ -694,11 +699,11 @@ impl Launcher {
         }
         // Pair holds the focus for its card: its keys, its word, and the options by the card.
         let keys = menu_request_going(ui, &pair, None, words).map(|_| Anchor::Beside(card.rect));
-        let asked = menu_request(ui, &card, None).or(keys);
+        let asked = menu_request(ui, &card, Some(&more)).or(keys);
         if let Some(anchor) = asked {
             self.open_menu(Dialog::HostOptions { host: host.id }, anchor, key);
         }
-        if cut {
+        if head.cut() {
             let _ = card.on_hover_text(said);
         }
     }
