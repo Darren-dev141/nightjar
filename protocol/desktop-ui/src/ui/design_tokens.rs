@@ -58,7 +58,7 @@ mod values {
     pub const SIZE_SWITCH_W: f32 = 52.0;
     pub const SIZE_SWITCH_H: f32 = 32.0;
     pub const SIZE_SLIDER_TRACK: f32 = 8.0;
-    pub const SIZE_SLIDER_THUMB: f32 = 26.0;
+    pub const SIZE_SLIDER_THUMB: f32 = 22.0;
     pub const SIZE_GRABBER_W: f32 = 38.0;
     pub const SIZE_GRABBER_H: f32 = 5.0;
     pub const LAYOUT_SAFE_TV: f32 = 48.0;
@@ -92,6 +92,10 @@ mod values {
     pub const TYPE_BODY_LINE: f32 = 22.0;
     pub const TYPE_BODY_TRACK: f32 = 0.0;
     pub const TYPE_BODY_WEIGHT: u32 = 400;
+    pub const TYPE_CONTROL_SIZE: f32 = 15.0;
+    pub const TYPE_CONTROL_LINE: f32 = 20.0;
+    pub const TYPE_CONTROL_TRACK: f32 = 0.0;
+    pub const TYPE_CONTROL_WEIGHT: u32 = 600;
     pub const TYPE_SUB_SIZE: f32 = 14.0;
     pub const TYPE_SUB_LINE: f32 = 19.0;
     pub const TYPE_SUB_TRACK: f32 = 0.0;
@@ -299,6 +303,14 @@ mod values {
     pub const BADGE_FILL: Color32 = Color32::from_rgba_premultiplied(11, 10, 14, 255);
     pub const BADGE_RIM: Color32 = Color32::from_rgba_premultiplied(37, 35, 42, 255);
     pub const BADGE_INK: Color32 = Color32::from_rgba_premultiplied(246, 245, 248, 255);
+    pub const AGENT_ACTIVE_BORDER: Color32 = Color32::from_rgba_premultiplied(20, 184, 166, 255);
+    pub const AGENT_ACTIVE_FILL: Color32 = Color32::from_rgba_premultiplied(4, 42, 41, 230);
+    pub const AGENT_ACTIVE_RIM: Color32 = Color32::from_rgba_premultiplied(45, 212, 191, 255);
+    pub const AGENT_ACTIVE_INK: Color32 = Color32::from_rgba_premultiplied(204, 251, 241, 255);
+    pub const AGENT_PAUSED_BORDER: Color32 = Color32::from_rgba_premultiplied(245, 158, 11, 255);
+    pub const AGENT_PAUSED_FILL: Color32 = Color32::from_rgba_premultiplied(41, 27, 5, 230);
+    pub const AGENT_PAUSED_RIM: Color32 = Color32::from_rgba_premultiplied(251, 191, 36, 255);
+    pub const AGENT_PAUSED_INK: Color32 = Color32::from_rgba_premultiplied(254, 243, 199, 255);
 
     // In-app mark from site/assets/nightjar.svg, painted back to front.
     pub type Face = (Color32, &'static [(f32, f32)]);

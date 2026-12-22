@@ -65,7 +65,7 @@
     <dimen name="nj_size_switch_w">52dp</dimen>
     <dimen name="nj_size_switch_h">32dp</dimen>
     <dimen name="nj_size_slider_track">8dp</dimen>
-    <dimen name="nj_size_slider_thumb">26dp</dimen>
+    <dimen name="nj_size_slider_thumb">22dp</dimen>
     <dimen name="nj_size_grabber_w">38dp</dimen>
     <dimen name="nj_size_grabber_h">5dp</dimen>
     <dimen name="nj_layout_safe_tv">48dp</dimen>
@@ -99,6 +99,10 @@
     <dimen name="nj_type_body_line">22sp</dimen>
     <item name="nj_type_body_track" type="dimen" format="float">0.0</item>
     <integer name="nj_type_body_weight">400</integer>
+    <dimen name="nj_type_control_size">15sp</dimen>
+    <dimen name="nj_type_control_line">20sp</dimen>
+    <item name="nj_type_control_track" type="dimen" format="float">0.0</item>
+    <integer name="nj_type_control_weight">600</integer>
     <dimen name="nj_type_sub_size">14sp</dimen>
     <dimen name="nj_type_sub_line">19sp</dimen>
     <item name="nj_type_sub_track" type="dimen" format="float">0.0</item>
@@ -428,12 +432,17 @@
     <color name="nj_day_color_canvas_tv">#F5F4F7</color>
     <color name="nj_day_color_surface">#FFFFFF</color>
     <color name="nj_day_color_surface_high">#EFEEF2</color>
+    <color name="nj_day_color_surface_low">#FAF9FB</color>
+    <color name="nj_day_color_surface_highest">#E8E6EC</color>
+    <color name="nj_day_color_surface_bright">#DFDDE4</color>
     <color name="nj_day_color_night">#F5F4F7</color>
     <color name="nj_day_color_paper">#18161D</color>
     <color name="nj_day_color_label">#18161D</color>
     <color name="nj_day_color_label_secondary">#45424B</color>
     <color name="nj_day_color_on_selected">#18161D</color>
     <color name="nj_day_color_moon_ink">#B61441</color>
+    <color name="nj_day_color_ruby_soft">#FFEAED</color>
+    <color name="nj_day_color_ruby_hairline">#FBBFC8</color>
     <color name="nj_day_color_ok">#006940</color>
     <color name="nj_day_color_warn">#885500</color>
     <color name="nj_day_color_error">#B5290A</color>
@@ -666,4 +675,16 @@
     <color name="nj_badge_fill">#0B0A0E</color>
     <color name="nj_badge_rim">#25232A</color>
     <color name="nj_badge_ink">#F6F5F8</color>
+    <color name="nj_agent_active_border">#14B8A6</color>
+    <color name="nj_agent_active_fill">#E6042F2E</color>
+    <color name="nj_agent_active_rim">#2DD4BF</color>
+    <color name="nj_agent_active_ink">#CCFBF1</color>
+    <color name="nj_agent_paused_border">#F59E0B</color>
+    <color name="nj_agent_paused_fill">#E62D1E06</color>
+    <color name="nj_agent_paused_rim">#FBBF24</color>
+    <color name="nj_agent_paused_ink">#FEF3C7</color>
+    <color name="nj_hc_agent_active_border">#5EEAD4</color>
+    <color name="nj_hc_agent_active_rim">#99F6E4</color>
+    <color name="nj_hc_agent_paused_border">#FCD34D</color>
+    <color name="nj_hc_agent_paused_rim">#FEF08A</color>
 </resources>
