@@ -375,9 +375,8 @@ pub struct Streaming {
     /// False under `NIGHTJAR_PRESENT_SKIP=0`: every present waits behind the last, the A side of an
     /// A/B run (`present::skips_instead_of_waiting`).
     skip_over_waiting: bool,
-    /// `NIGHTJAR_PRESENT_DEADLINE_US` for measurement runs, in place of the deadline the phase lock
-    /// aims at (`present::phase_lock_aim_us`; a held stream is aimed at its hold's lead instead,
-    /// `Streaming::present`).
+    /// `NIGHTJAR_PRESENT_DEADLINE_US` for measurement runs, in place of the path's own
+    /// (`Streaming::deadline_us`).
     present_deadline_us: Option<i64>,
     /// `NIGHTJAR_HELD_MARGIN_US` for measurement runs: the desktop's deadline a held picture's turn
     /// must make, which says which turn a late picture takes (`Streaming::held_margin_us`); the phase

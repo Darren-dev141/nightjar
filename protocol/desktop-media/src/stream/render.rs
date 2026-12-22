@@ -1059,13 +1059,6 @@ impl Streaming {
                         && !self.skipped.waits()
                         && self.pacer.skips_instead_of_waiting(refresh_hz);
                     let exclusive = exclusive_fullscreen(renderer);
-                    #[cfg(target_os = "linux")]
-                    let commit_us = self
-                        .kms
-                        .as_ref()
-                        .and_then(kms_scanout::Scanout::commit_margin_us);
-                    #[cfg(not(target_os = "linux"))]
-                    let commit_us = None;
                     let room_us = if self.pacer.host_grid() {
                         present::HOST_GRID_LATCH_ROOM_US
                     } else {
@@ -1115,13 +1108,8 @@ impl Streaming {
                     let aim_us = if held > 1 && has_hold_anchor {
                         phase::held_present_lead_us(refresh_us, self.held_guard_us) as i64
                     } else {
-                        present::phase_lock_aim_us(
-                            skipping,
-                            exclusive,
-                            commit_us,
-                            self.present_deadline_us,
-                            refresh_hz,
-                        ) + room_us
+                        let deadline_us = self.deadline_us(renderer, refresh_hz);
+                        present::phase_lock_aim_us(skipping, exclusive, deadline_us) + room_us
                     };
                     let timing = phase::aimed(timing, aim_us);
                     // Steady-report suppression requires a miss signal (`MissWatch` -> `phase.missed()`)

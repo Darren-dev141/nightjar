@@ -291,38 +291,38 @@ pub fn held_margin_us(base_us: u64, draw_us: Option<u64>, refresh_us: u64) -> u6
 /// The longest a decoded picture lies before the render loop looks for it on a KMS plane, with some
 /// room: SDL has no events to wait for there and looks every millisecond. nightjar#412's logs have
 /// it spread evenly over 0 to 1.16 ms.
-pub const KMS_WAKE_US: u64 = 1_200;
+const KMS_WAKE_US: u64 = 1_200;
 
-/// How far ahead of the refresh the phase lock aims: `set_us` (a measurement run's) or the deadline a
-/// picture has to make to be on that refresh. It is the desktop's (`deadline_before_refresh`), 2 ms in
-/// Windows' exclusive fullscreen, and on a KMS plane the late commit (`commit_us` before the refresh,
-/// `Scanout::commit_margin_us`) and the wait for the render loop. Aimed at the refresh itself, most
-/// pictures of a steering host came too late for it and waited for the next one. At most 3/5 of a
-/// refresh, as `deadline_before_refresh`.
+/// How long before a refresh a picture has to be ready to be shown at it. A desktop needs it
+/// `deadline_before_refresh` ahead, measured on a Windows laptop: no Linux desktop has been, and
+/// one may need less. Where nothing composes (`uncomposed`) it is 2 ms, and neither is more than 3/5
+/// of a refresh. A KMS plane takes what is there at its late commit, `commit_us` before the refresh
+/// (`Scanout::commit_margin_us`), so there it is that plus the wait for the render loop, however
+/// much of a fast display's refresh they fill.
+pub fn path_deadline_us(uncomposed: bool, commit_us: Option<u64>, refresh_hz: f32) -> i64 {
+    let deadline_us = match commit_us {
+        Some(margin_us) => margin_us + KMS_WAKE_US,
+        None => held_base_margin_us(None, uncomposed, refresh_hz)
+            .min((600_000.0 / f64::from(refresh_hz.max(1.0))) as u64),
+    };
+    deadline_us as i64
+}
+
+/// How far ahead of the refresh the phase lock aims: at the path's own deadline (`path_deadline_us`).
+/// Aimed at the refresh itself, most pictures of a steering host came too late for it and waited for
+/// the next one.
 ///
 /// Two keep the refresh itself: exclusive fullscreen that skips instead of waiting, and Apple's
 /// displays, whose deadline is not measured. A picture fractional V-Sync holds for its turn is aimed
 /// at the hold's own target instead (`phase::held_present_lead_us`, the refresh it is presented in plus
 /// the guard `phase::held_guard_us`): aimed at the deadline, a host that steers delivered the picture
 /// after the refresh that opens the turn, so the hold never waited.
-pub fn phase_lock_aim_us(
-    skipping: bool,
-    exclusive: bool,
-    commit_us: Option<u64>,
-    set_us: Option<i64>,
-    refresh_hz: f32,
-) -> i64 {
+pub fn phase_lock_aim_us(skipping: bool, exclusive: bool, deadline_us: i64) -> i64 {
     if (skipping && exclusive) || (!skipping && cfg!(target_vendor = "apple")) {
-        return 0;
+        0
+    } else {
+        deadline_us
     }
-    set_us.unwrap_or_else(|| {
-        let uncomposed = uncomposed_fullscreen(exclusive, cfg!(windows));
-        let deadline_us = commit_us.map_or_else(
-            || held_base_margin_us(None, uncomposed, refresh_hz),
-            |margin_us| margin_us + KMS_WAKE_US,
-        );
-        deadline_us.min((600_000.0 / f64::from(refresh_hz.max(1.0))) as u64) as i64
-    })
 }
 
 /// Whether a stream of `frame_us` a frame on a display of `refresh_hz` skips a picture instead of

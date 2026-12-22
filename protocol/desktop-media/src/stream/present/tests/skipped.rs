@@ -623,50 +623,48 @@ fn a_hold_before_the_draw_adds_the_draw_time_to_its_margin() {
     assert_eq!(draws.p90_us(), None);
 }
 
+/// Aimed at the refresh itself, a steering host sends most pictures too late for it.
 #[test]
-fn the_phase_lock_aims_a_present_that_skips_at_the_desktops_deadline() {
-    assert_eq!(phase_lock_aim_us(true, false, None, None, 120.0), 5_000);
-    assert_eq!(phase_lock_aim_us(true, false, None, None, 60.0), 7_166);
-    assert_eq!(
-        phase_lock_aim_us(true, false, None, Some(1_000), 120.0),
-        1_000,
-        "a measurement run's"
-    );
-    assert_eq!(
-        phase_lock_aim_us(true, true, None, None, 120.0),
-        0,
-        "exclusive fullscreen"
-    );
+fn the_phase_lock_aims_at_the_deadline_except_where_it_keeps_the_refresh() {
+    assert_eq!(phase_lock_aim_us(true, false, 5_000), 5_000);
+    assert_eq!(phase_lock_aim_us(true, true, 5_000), 0);
+    let waits = if cfg!(target_vendor = "apple") {
+        0
+    } else {
+        5_000
+    };
+    assert_eq!(phase_lock_aim_us(false, false, 5_000), waits);
+    assert_eq!(phase_lock_aim_us(false, true, 5_000), waits);
 }
 
-/// Aimed at the refresh itself, a steering host sends most pictures too late for it.
-#[cfg(not(target_vendor = "apple"))]
 #[test]
-fn the_phase_lock_aims_every_present_that_waits_ahead_of_its_refresh() {
-    let aim_us =
-        |exclusive, commit_us, hz| phase_lock_aim_us(false, exclusive, commit_us, None, hz);
+fn every_path_needs_its_picture_ahead_of_the_refresh() {
+    assert_eq!(path_deadline_us(false, None, 120.0), 5_000, "a desktop");
+    assert_eq!(path_deadline_us(false, None, 60.0), 7_166);
+    assert_eq!(
+        path_deadline_us(true, None, 60.0),
+        2_000,
+        "exclusive fullscreen on Windows, KMS without a video plane"
+    );
+    assert_eq!(
+        path_deadline_us(true, Some(4_000), 60.0),
+        5_200,
+        "a KMS plane: commit and wake-up"
+    );
+    assert_eq!(
+        path_deadline_us(true, Some(1_500), 240.0),
+        2_700,
+        "more than 3/5 of the refresh, or the picture misses the commit"
+    );
     for hz in [48.0, 59.94, 60.0, 90.0, 120.0, 165.0, 240.0, 360.0, 480.0] {
-        let refresh_us = 1_000_000.0 / f64::from(hz);
-        for (path, exclusive, commit_us) in [
-            ("a desktop", false, None),
-            ("fullscreen", true, None),
-            ("a KMS plane", true, Some(refresh_us as u64 / 4)),
-            ("a KMS plane that missed", true, Some(refresh_us as u64 / 2)),
-        ] {
-            let aim_us = aim_us(exclusive, commit_us, hz);
+        for uncomposed in [false, true] {
+            let deadline_us = path_deadline_us(uncomposed, None, hz);
             assert!(
-                aim_us > 0 && aim_us as f64 <= refresh_us * 0.6,
-                "{path} at {hz} Hz: {aim_us}"
+                deadline_us > 0 && deadline_us as f64 <= 600_000.0 / f64::from(hz),
+                "{hz} Hz: {deadline_us}"
             );
         }
     }
-    assert_eq!(aim_us(false, None, 60.0), 7_166, "the desktop's deadline");
-    assert_eq!(
-        aim_us(true, None, 60.0),
-        if cfg!(windows) { 2_000 } else { 7_166 },
-        "Windows' exclusive fullscreen has no desktop, Wayland's still has"
-    );
-    assert_eq!(aim_us(true, Some(4_000), 60.0), 5_200, "commit and wake-up");
 }
 
 /// 120 fps on 60 Hz waiting its turn was the 51 ms queue.

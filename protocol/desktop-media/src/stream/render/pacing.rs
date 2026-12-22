@@ -20,6 +20,13 @@ fn scanout_display(desktop: Display, kms_hz: Option<f32>) -> Display {
     }
 }
 
+/// Whether nothing composes the stream's pictures: Windows' exclusive fullscreen, and straight to the
+/// display (KMS), on a video plane or drawn by the renderer.
+fn uncomposed(renderer: *mut SDL_Renderer) -> bool {
+    crate::kms::active()
+        || present::uncomposed_fullscreen(exclusive_fullscreen(renderer), cfg!(windows))
+}
+
 impl Streaming {
     pub(in crate::stream) fn active_display(&self) -> Display {
         #[cfg(target_os = "linux")]
@@ -220,6 +227,21 @@ impl Streaming {
         }
     }
 
+    /// How long before its refresh a picture has to be ready here (`present::path_deadline_us`), or
+    /// what `NIGHTJAR_PRESENT_DEADLINE_US` sets.
+    pub(super) fn deadline_us(&self, renderer: *mut SDL_Renderer, refresh_hz: f32) -> i64 {
+        #[cfg(target_os = "linux")]
+        let commit_us = self
+            .kms
+            .as_ref()
+            .and_then(kms_scanout::Scanout::commit_margin_us);
+        #[cfg(not(target_os = "linux"))]
+        let commit_us = None;
+        self.present_deadline_us.unwrap_or_else(|| {
+            present::path_deadline_us(uncomposed(renderer), commit_us, refresh_hz)
+        })
+    }
+
     /// The deadline a held picture's turn must make: the desktop's, or 2 ms in Windows' exclusive
     /// fullscreen, which nothing composes (`NIGHTJAR_HELD_MARGIN_US` sets this base for a
     /// measurement). It only says which turn a picture that comes late takes: the present itself
@@ -233,9 +255,8 @@ impl Streaming {
         if self.kms_engaged() {
             return present::held_base_margin_us(self.held_margin_us, true, refresh_hz);
         }
-        let uncomposed =
-            present::uncomposed_fullscreen(exclusive_fullscreen(renderer), cfg!(windows));
-        let base_us = present::held_base_margin_us(self.held_margin_us, uncomposed, refresh_hz);
+        let base_us =
+            present::held_base_margin_us(self.held_margin_us, uncomposed(renderer), refresh_hz);
         let draw_us = if self.frame_warp.is_some() {
             self.held_draw.p90_us()
         } else {
