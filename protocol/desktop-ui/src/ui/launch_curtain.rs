@@ -16,8 +16,8 @@ use super::stage::{Picture, Sharp};
 use super::*;
 use crate::strings::fill;
 
-/// Between a button and the next, past the hint of its key.
-const BUTTON_GAP: f32 = space::S;
+/// Between a button and the next, past the hint of its key: as on every stage.
+const BUTTON_GAP: f32 = super::stage::ACTION_GAP;
 /// What a key's hint takes beside its button.
 const HINT_W: f32 = 44.0;
 

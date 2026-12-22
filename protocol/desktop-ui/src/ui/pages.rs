@@ -1144,41 +1144,20 @@ pub(super) fn item_row<R>(
     under: impl FnOnce(&mut Ui),
     control: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    let words = |ui: &mut Ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
-        let name = RichText::new(name)
-            .font(semibold(text::BODY))
-            .color(ON_SURFACE);
-        ui.add(egui::Label::new(name).wrap());
-        if !line.is_empty() {
-            let line = RichText::new(line).font(regular(text::LABEL)).color(ink);
-            ui.add(egui::Label::new(line).wrap());
-        }
-        under(ui);
-    };
     let mut out = None;
     group_row(ui, |ui| {
-        if safe_area::duo_narrow(ui.ctx()) {
-            ui.vertical(words);
-            ui.horizontal(|ui| out = Some(control(ui)));
-            return;
-        }
-        // The control keeps the width it took last time; the words get the rest. The row is known by its
-        // place: its name can count bytes.
-        let kept = ui.next_auto_id().with("item-control");
-        let taken = ui.data(|d| d.get_temp::<f32>(kept)).unwrap_or(180.0);
-        ui.horizontal(|ui| {
-            let room = (ui.available_width() - taken - space::L).max(120.0);
-            ui.vertical(|ui| {
-                ui.set_width(room);
-                words(ui);
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let held = ui.horizontal(|ui| out = Some(control(ui)));
-                let width = held.response.rect.width();
-                ui.data_mut(|d| d.insert_temp(kept, width));
-            });
-        });
+        let sharing = Sharing::of(ui, name, !line.is_empty());
+        let words = |ui: &Ui, width: f32| {
+            let mut lines = vec![WordLine::name(ui, name, width)];
+            if !line.is_empty() {
+                let font = regular(text::LABEL);
+                lines.push(WordLine::new(ui, line, font, ink, width));
+            }
+            lines
+        };
+        out = Some(words_and_control(ui, &sharing, words, control));
+        ui.spacing_mut().item_spacing.y = 2.0;
+        under(ui);
     });
     out.expect("a row draws what it holds")
 }

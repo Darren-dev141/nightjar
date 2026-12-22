@@ -290,7 +290,10 @@ impl Launcher {
                     let mut filled = false;
                     if *busy {
                         ui.add_space(space::M);
-                        waiting_row(ui, &trf("Waiting for {}…", &[&name]));
+                        // One line of a name that can have many.
+                        ui.horizontal(|ui| {
+                            waiting_line(ui, &trf("Waiting for {}…", &[&name]));
+                        });
                     } else {
                         filled = pin_pad(ui, pin, focus_first, &mut focused);
                     }
