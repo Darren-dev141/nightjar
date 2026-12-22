@@ -71,6 +71,20 @@ pub fn no_pc_there_text() -> &'static str {
     )
 }
 
+/// [`no_pc_there_text`] for the PC added on this device. An iPhone or iPad without Local Network
+/// access reaches no address on the network and is not told why, so as long as no PC `answered`
+/// it, the text names the permission too.
+pub fn added_pc_silent_text(ios: bool, answered: bool) -> String {
+    let silent = no_pc_there_text();
+    if !ios || answered {
+        return silent.to_owned();
+    }
+    let permission = tr(
+        "Can’t find a PC. Allow Nightjar in Settings › Privacy & Security › Local Network, and check that this device and the PC are on the same network.",
+    );
+    format!("{silent}\n\n{permission}")
+}
+
 /// The app went to the background and took the stream with it.
 pub fn left_app_text() -> &'static str {
     tr("The stream stopped when you left Nightjar. The game is still running on the PC.")

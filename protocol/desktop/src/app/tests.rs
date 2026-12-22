@@ -62,6 +62,17 @@ fn a_pc_added_by_address_is_paired_once_it_answers() {
     );
 }
 
+/// Without Local Network access an iPhone or iPad reaches no address and says nothing of it.
+#[test]
+fn a_silent_address_names_the_iphones_permission_until_a_pc_answered() {
+    use nightjar_desktop_config::failure_text::{added_pc_silent_text, no_pc_there_text};
+    let text = added_pc_silent_text(true, false);
+    assert!(text.starts_with(no_pc_there_text()), "{text}");
+    assert!(text.contains("Local Network"), "{text}");
+    assert_eq!(added_pc_silent_text(true, true), no_pc_there_text());
+    assert_eq!(added_pc_silent_text(false, false), no_pc_there_text());
+}
+
 #[test]
 fn a_manual_pc_recheck_uses_the_answer_even_when_the_worker_beats_the_next_frame() {
     let mut hosts = Hosts::without_discovery(

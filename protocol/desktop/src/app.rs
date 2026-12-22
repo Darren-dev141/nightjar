@@ -530,9 +530,18 @@ impl App {
         match step {
             AddedStep::Wait => return false,
             AddedStep::Pair => self.command(Command::Pair(id)),
-            AddedStep::NoAnswer => self
-                .launcher
-                .toast(nightjar_desktop_config::failure_text::no_pc_there_text()),
+            AddedStep::NoAnswer => {
+                let answered = self
+                    .hosts
+                    .list
+                    .iter()
+                    .any(|pc| pc.reach == hosts::Reach::Online);
+                self.launcher
+                    .toast(nightjar_desktop_config::failure_text::added_pc_silent_text(
+                        cfg!(target_os = "ios"),
+                        answered,
+                    ));
+            }
             AddedStep::Done => {}
         }
         self.added = None;
