@@ -7,8 +7,12 @@ use super::*;
 pub(in crate::ui) struct SettingsView {
     /// Consecutive frames can request focus again after a dialog or a controller action.
     pub(super) last_main_frame: Option<u64>,
-    /// The optional PC, game and profile choices below Essentials.
-    pub(super) customize: bool,
+    /// The menu of who the settings are for is open, and what was chosen in it on which page:
+    /// that page saves first (`enter_scope`).
+    pub(super) scope_open: bool,
+    /// Escape closed the menu: its control takes the focus back.
+    pub(super) scope_refocus: bool,
+    pub(super) scope_next: Option<(Screen, scope::Scope)>,
     /// The edited profile and the main settings search that led to Profiles.
     pub(super) profile_editor: Option<(u64, String)>,
     /// The section shown while not searching; empty for the first.
@@ -47,9 +51,10 @@ pub(in crate::ui) struct SettingsView {
     pub(super) focus_rows: bool,
     /// Left was pressed last frame on this control in the rows, laid out there.
     pub(super) left_from: Option<(Id, Rect)>,
-    /// On a narrow window, Down was pressed last frame on this section chip (true), or Up on this
-    /// control in the rows (false).
-    pub(super) vertical_from: Option<(Id, bool)>,
+    /// The window has no room for the list beside the rows, as of the last frame, and there a
+    /// section's page is open in place of the list.
+    pub(in crate::ui) stacked: bool,
+    pub(in crate::ui) page_open: bool,
     /// The rows the last frame drew, by id (a setting's first key, an action's name), each with
     /// whether it sits behind its section's fold.
     pub(in crate::ui) drawn: Vec<(&'static str, bool)>,
@@ -102,6 +107,7 @@ impl SettingsView {
             self.hdr_probed = false;
         }
         self.section = section;
+        self.page_open = true;
         self.query.clear();
         self.confirm_reset = false;
     }

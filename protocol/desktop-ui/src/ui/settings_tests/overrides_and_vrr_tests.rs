@@ -469,7 +469,7 @@ fn left_never_lands_on_another_rows_reset() {
             ..Settings::default()
         },
     ];
-    for width in [1280.0, 900.0] {
+    for width in [1280.0, 960.0] {
         for (case, settings) in changed.iter().enumerate() {
             for step in 0..8 {
                 let mut f = settings_with(settings.clone());

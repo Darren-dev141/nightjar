@@ -691,7 +691,7 @@ pub(super) fn draw_video_sections(
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(&summary)
-                            .font(regular(text::CAPTION))
+                            .font(regular(text::LABEL))
                             .color(*ON_SURFACE_VARIANT),
                     );
                     let button = quiet_button(ui, "Calibrate");
@@ -717,7 +717,7 @@ pub(super) fn draw_video_sections(
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(&lut_summary)
-                            .font(regular(text::CAPTION))
+                            .font(regular(text::LABEL))
                             .color(*ON_SURFACE_VARIANT),
                     );
                     let button = quiet_button(ui, "Configure");
