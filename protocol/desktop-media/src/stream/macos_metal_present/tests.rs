@@ -761,8 +761,9 @@ struct Shows {
     longest: i64,
     /// It refreshes on its own, once each `shortest`; else at any moment from then on.
     alone: bool,
-    /// Between two pictures of the stream.
+    /// Between two pictures of the stream, and how much later than that one may come.
     frame: f64,
+    uneven: i64,
     /// From a present to the screen, and how much longer it may take.
     way: i64,
     noise: i64,
@@ -789,7 +790,7 @@ impl Shows {
             while picture < pictures && comes(picture + 1) <= issued {
                 picture += 1;
             }
-            let ready = (comes(picture) + random(800)).max(issued);
+            let ready = (comes(picture) + random(self.uneven)).max(issued);
             while told.front().is_some_and(|(_, at)| *at + 1_000 < ready) {
                 let (serial, at) = told.pop_front().unwrap();
                 follows.shown(serial, Some(at));
@@ -846,6 +847,7 @@ const FOLLOWS_120: Shows = Shows {
     longest: 25_000,
     alone: false,
     frame: 16_667.0,
+    uneven: 800,
     way: 2_500,
     noise: 1_200,
     busy: 0,
@@ -980,11 +982,18 @@ fn a_game_at_the_displays_lowest_rate_keeps_real_vrr() {
         (16_667, 20_833),
     ] {
         for of_the_lowest in [0.97, 0.999, 1.0, 1.001, 1.03] {
-            for (way, noise) in [(1_000, 0), (2_500, 200), (5_000, 1_200)] {
+            // The second one: a clean connection, where every picture lies near the longest refresh.
+            for (uneven, way, noise) in [
+                (800, 1_000, 0),
+                (100, 2_500, 200),
+                (800, 2_500, 200),
+                (800, 5_000, 1_200),
+            ] {
                 let outcome = Shows {
                     shortest,
                     longest,
                     frame: longest as f64 / of_the_lowest,
+                    uneven,
                     way,
                     noise,
                     ..FOLLOWS_120
@@ -992,7 +1001,7 @@ fn a_game_at_the_displays_lowest_rate_keeps_real_vrr() {
                 .after(3_000);
                 assert_eq!(
                     outcome.fixed, None,
-                    "{shortest} {longest} {of_the_lowest} {way}"
+                    "{shortest} {longest} {of_the_lowest} {uneven} {way}"
                 );
                 // On 48 to 60 Hz a picture also waits while the display draws the last one again.
                 assert!(
