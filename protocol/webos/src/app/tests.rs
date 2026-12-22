@@ -439,6 +439,8 @@ fn resume_goes_back_into_a_running_game_the_pc_does_not_list() {
     for apps in [
         Apps::Loaded(std::sync::Arc::new(Vec::new())),
         Apps::Failed("no answer".into()),
+        // Reconnect ends the stream, which reads the list again, and starts at once.
+        Apps::Loading,
     ] {
         host.apps = apps;
         assert_eq!(app_to_launch(&host, 42, true).map(|app| app.id), Some(42));

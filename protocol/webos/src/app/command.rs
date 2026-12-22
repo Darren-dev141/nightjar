@@ -4,7 +4,9 @@
 use std::time::Instant;
 
 use nightjar_core::session::Interrupt;
-use nightjar_desktop_ui::hosts_model::{Apps, Host as UiHost, LaunchApp, launch_target};
+use nightjar_desktop_ui::hosts_model::{
+    Apps, Host as UiHost, LaunchApp, launch_target, running_app_unlisted,
+};
 use nightjar_desktop_ui::ui::{Command, ConnectingView, Dialog, Screen, settings_line};
 
 use crate::logf;
@@ -32,6 +34,10 @@ pub(super) fn app_to_launch(
     }
     match launch_target(host, app_id, resume) {
         LaunchApp::Ready(app) => Some(app),
+        // The list is only being read again, as after the stream that Reconnect ended.
+        _ if resume && host.running_app() == Some(app_id) => {
+            Some(running_app_unlisted(host, app_id))
+        }
         _ => None,
     }
 }

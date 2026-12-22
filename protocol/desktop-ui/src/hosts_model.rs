@@ -745,7 +745,8 @@ pub fn launch_target(host: &Host, app_id: i32, resume: bool) -> LaunchApp {
     }
 }
 
-fn running_app_unlisted(host: &Host, app_id: i32) -> App {
+/// The game the PC runs, as its answer names it, where its list does not have it.
+pub fn running_app_unlisted(host: &Host, app_id: i32) -> App {
     App {
         name: crate::ui::at_sentence_start(&crate::ui::running_name(host)),
         id: app_id,
