@@ -50,6 +50,9 @@ final class PcViewChrome {
     private AbsListView pcList;
     private boolean listWasEmpty = true;
     private int firstRunTop, cardsTop;
+    private com.limelight.tips.TipCard tip;
+    /** What the list leaves free above itself for {@link #tip}. */
+    private int tipRoom;
     /** Resumed and not yet back in the window's focus: the first focus after a stream or another screen. */
     private boolean resumedFocusPending;
     // What the keys do on the selected PC shows once a key or button was the last input, not a touch; a TV has only keys.
@@ -151,6 +154,46 @@ final class PcViewChrome {
 
     void onResume() {
         resumedFocusPending = true;
+    }
+
+    /** A stream tip, for a player who comes back here instead of Home; not until the views are there. */
+    void resumeTip() {
+        if (tip == null) {
+            tip = view.findViewById(R.id.stream_tip_card);
+            if (tip == null) return;
+            tip.attach(new com.limelight.tips.TipCard.Page() {
+                @Override public boolean hasRoom() { return view.pcGridAdapter != null && view.pcGridAdapter.getCount() > 0; }
+                @Override public void changed() { fitTip(); }
+                @Override public void takeFocus() { if (pcList != null) pcList.requestFocus(); }
+            });
+            tip.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (b - t != ob - ot) v.post(this::fitTip);
+            });
+        }
+        tip.resume();
+    }
+
+    void pauseTip() {
+        if (tip != null) tip.pause();
+    }
+
+    /** The list starts beneath a stream tip. On a TV the two share a column, which does that by itself. */
+    private void fitTip() {
+        int room = tip.getVisibility() != View.VISIBLE || chrome.form() == GlassForm.TELEVISION ? 0
+                : tip.getHeight() + 2 * view.getResources().getDimensionPixelSize(R.dimen.space_m);
+        View entry = tip.entry();
+        view.findViewById(R.id.manuallyAddPc).setNextFocusDownId(entry == null ? R.id.fragmentView : entry.getId());
+        if (room == tipRoom) return;
+        tipRoom = room;
+        placeList();
+    }
+
+    private void placeList() {
+        View frame = view.findViewById(R.id.pc_list_frame);
+        if (!(frame.getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams)) return;
+        android.widget.FrameLayout.LayoutParams params = (android.widget.FrameLayout.LayoutParams) frame.getLayoutParams();
+        params.topMargin = listWasEmpty ? firstRunTop : cardsTop + tipRoom;
+        frame.setLayoutParams(params);
     }
 
     void onDestroy() {
@@ -291,8 +334,14 @@ final class PcViewChrome {
             ((com.limelight.ui.ContentFrame) frame).setMaxContentWidth(Integer.MAX_VALUE);
             listFoot = 0;
         }
-        params.topMargin = listWasEmpty ? firstRunTop : cardsTop;
+        params.topMargin = listWasEmpty ? firstRunTop : cardsTop + tipRoom;
         frame.setLayoutParams(params);
+        LinearLayout.LayoutParams at = (LinearLayout.LayoutParams) view.findViewById(R.id.stream_tip_card).getLayoutParams();
+        // On a phone as wide as the cards, else under the row over it.
+        int side = form == GlassForm.PHONE ? res.getDimensionPixelSize(R.dimen.glass_edge) : Math.round(24 * density);
+        at.leftMargin = left + side;
+        at.rightMargin = right + side;
+        view.findViewById(R.id.stream_tip_card).setLayoutParams(at);
         applyListFoot();
     }
 
@@ -372,6 +421,11 @@ final class PcViewChrome {
                 view.findViewById(R.id.fragmentView), view.findViewById(R.id.manuallyAddPc))) {
             return true;
         }
+        View card = tip == null ? null : tip.entry();
+        if (card != null) {
+            if (com.limelight.ui.ShellFocus.upToCurrentTab(view, event, tip, view.findViewById(R.id.manuallyAddPc))) return true;
+            if (com.limelight.ui.ShellFocus.downFromTopRow(event, view.findViewById(R.id.pc_top_row), card)) return true;
+        }
         return com.limelight.ui.ShellFocus.downFromTopRow(event, view.findViewById(R.id.pc_top_row),
                 pcList != null ? pcList : view.findViewById(R.id.fragmentView),
                 view.findViewById(R.id.discovery_add));
@@ -405,7 +459,7 @@ final class PcViewChrome {
         if (form == GlassForm.HANDHELD && empty != listWasEmpty && firstRunTop != cardsTop) {
             View frame = view.findViewById(R.id.pc_list_frame);
             android.widget.FrameLayout.LayoutParams params = (android.widget.FrameLayout.LayoutParams) frame.getLayoutParams();
-            params.topMargin = empty ? firstRunTop : cardsTop;
+            params.topMargin = empty ? firstRunTop : cardsTop + tipRoom;
             frame.setLayoutParams(params);
         }
         updateOptionsHint();
@@ -430,7 +484,9 @@ final class PcViewChrome {
         }
         placeListFooter();
         boolean filled = listWasEmpty && !empty;
+        boolean emptied = empty && !listWasEmpty;
         listWasEmpty = empty;
+        if (tip != null && (filled || emptied)) tip.roomChanged();
         if (filled && pcList != null && !pcList.isInTouchMode()) {
             // The first PC replaced the empty state, which held focus; give it to the list, not the shell bar.
             claimListFocus();

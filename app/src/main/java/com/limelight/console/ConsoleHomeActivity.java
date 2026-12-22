@@ -37,6 +37,7 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.jni.NightjarJni;
 import com.limelight.nvstream.wol.WakeOnLanSender;
+import com.limelight.tips.TipCard;
 import com.limelight.ui.GlassForm;
 import com.limelight.ui.InputSource;
 import com.limelight.ui.NightjarActivity;
@@ -94,7 +95,9 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     private View setupCard;
     /** Whether the card's PC was among the hosts when the card was last worked out: a poll asks again only when that changed. */
     private boolean setupCardHostThere;
-    /** The game Up left for the card's close button; Down from the button returns to it. */
+    /** A stream tip, in the set-up card's place ({@link TipCard}). */
+    private TipCard tipCard;
+    /** The game Up left for the card in that place; Down from the card returns to it. */
     private WeakReference<View> setupCardCameFrom;
     private List<PairingWatch.Waiting> waitingToPair = Collections.emptyList();
     /** The phone's Home: one grid of headers and cards. Null on TV. */
@@ -312,6 +315,14 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             showSetupCard();
             // A pad or a remote was on the button that just went: focus goes back to the games.
             if (focused) (empty.isShown() ? recovery.firstAction() : list).requestFocus();
+        });
+        tipCard = findViewById(R.id.stream_tip_card);
+        tipCard.attach(new TipCard.Page() {
+            @Override public boolean hasRoom() {
+                return setupCard.getVisibility() != View.VISIBLE && waitingToPair.isEmpty() && !destinations.showingWork();
+            }
+            @Override public void changed() { chrome.fitSetupCard(); }
+            @Override public void takeFocus() { (empty.isShown() ? recovery.firstAction() : list).requestFocus(); }
         });
         pairingWatch = new PairingWatch(hostActions.pairingReader(), HostMenu::mayApprovePairing,
                 task -> new Thread(task, "Devices waiting to pair").start(), handler::post, this::showWaitingToPair);
@@ -542,26 +553,38 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
                 && chrome != null && chrome.form() != GlassForm.PHONE) {
             View topRow = findViewById(R.id.home_top_row);
             if (topRow != null && (topRow.hasFocus() || destinations.tabs().hasFocus())
-                    && !destinations.showingWork() && focus.focusDownFromTopRow(pairingBanner, setupCard, empty)) {
+                    && !destinations.showingWork() && focus.focusDownFromTopRow(pairingBanner, cardEntry(), empty)) {
                 return true;
             }
         }
         return super.dispatchKeyEvent(event);
     }
 
+    /** The card over the list, a stream tip or the set-up card; null for none. */
+    private View cardOverList() {
+        return tipCard.getVisibility() == View.VISIBLE ? tipCard : setupCard.getVisibility() == View.VISIBLE ? setupCard : null;
+    }
+
+    /** The button a D-pad enters that card by: a tip's change, or the set-up card's close button. */
+    private View cardEntry() {
+        View card = cardOverList();
+        return card == null ? null : card == tipCard ? tipCard.entry() : setupCard.findViewById(R.id.home_setup_dismiss);
+    }
+
     /**
-     * Up from the list's first row stops on the set-up card's close button: the card stands between that row and the top
-     * row, and the button is at its far end, where a focus search from the left columns never looks. Up from the button
-     * goes on to the current tab, as it does from the list without the card, and Down from it back to where Up came from.
+     * Up from the list's first row stops on the card over it: the card stands between that row and the top row, where a
+     * focus search from the left columns does not always look. Up from the card goes on to the current tab, as it does
+     * from the list without the card, and Down from it back to where Up came from.
      */
     private boolean upToSetupCard(KeyEvent event) {
-        if (event.getAction() != KeyEvent.ACTION_DOWN || !event.hasNoModifiers()
-                || setupCard == null || setupCard.getVisibility() != View.VISIBLE) {
-            return false;
-        }
-        View close = setupCard.findViewById(R.id.home_setup_dismiss);
+        if (event.getAction() != KeyEvent.ACTION_DOWN || !event.hasNoModifiers() || tipCard == null) return false;
+        View card = cardOverList();
+        View entry = cardEntry();
+        if (card == null || entry == null) return false;
+        View inCard = card.findFocus();
         if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
-            if (!close.isFocused()) return false;
+            // Buttons in two lines: this press goes to the second.
+            if (inCard == null || inside(inCard.focusSearch(View.FOCUS_DOWN), card)) return false;
             if (empty.isShown()) return recovery.firstAction().requestFocus();
             View back = setupCardCameFrom == null ? null : setupCardCameFrom.get();
             setupCardCameFrom = null;
@@ -570,25 +593,29 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         }
         if (event.getKeyCode() != KeyEvent.KEYCODE_DPAD_UP) return false;
         if (empty.hasFocus() && recovery.firstAction().isFocused() && !recovery.canScrollVertically(-1)) {
-            return close.requestFocus();
+            return entry.requestFocus();
         }
-        if (close.isFocused()) {
+        if (inCard != null) {
             // On a phone the tabs are at the foot: Up from the button stays where the focus search leaves it.
-            return chrome != null && chrome.form() != GlassForm.PHONE
-                    && ShellFocus.upToCurrentTab(this, event, setupCard, findViewById(R.id.home_top_row));
+            return !inside(inCard.focusSearch(View.FOCUS_UP), card) && chrome != null && chrome.form() != GlassForm.PHONE
+                    && ShellFocus.upToCurrentTab(this, event, card, findViewById(R.id.home_top_row));
         }
         View focused = list.findFocus();
-        if (focused == null || !close.isFocusable()) return false;
+        if (focused == null || !entry.isFocusable()) return false;
         // Still inside the list: this press moves among the rows.
         if (inList(focused.focusSearch(View.FOCUS_UP))) return false;
-        if (!close.requestFocus()) return false;
+        if (!entry.requestFocus()) return false;
         setupCardCameFrom = new WeakReference<>(focused);
         return true;
     }
 
     private boolean inList(View view) {
+        return inside(view, list);
+    }
+
+    private static boolean inside(View view, View parent) {
         for (View at = view; at != null; at = at.getParent() instanceof View ? (View) at.getParent() : null) {
-            if (at == list) return true;
+            if (at == parent) return true;
         }
         return false;
     }
@@ -599,6 +626,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         shown = true;
         // Settings may have been changed since: the card speaks for Auto only.
         showSetupCard();
+        tipCard.resume();
         ShellBar.refresh(this);
         feed.prune();
         feed.resume();
@@ -640,6 +668,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     protected void onPause() {
         shown = false;
         pausedOnce = true;
+        tipCard.pause();
         if (transfersButton != null) { transfersButton.run(); transfersButton = null; }
         destinations.pause();
         pairingWatch.pause();
@@ -727,6 +756,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         setupCardHostThere = host != null;
         SetupCard.Text text = host == null || !waitingToPair.isEmpty() || destinations.showingWork() ? null : SetupCard.text(this, host);
         setupCard.setVisibility(text == null ? View.GONE : View.VISIBLE);
+        if (tipCard != null && chrome != null) tipCard.roomChanged();
         if (chrome != null) chrome.fitSetupCard();
         if (text == null) return;
         ((TextView) setupCard.findViewById(R.id.home_setup_title)).setText(text.title);
