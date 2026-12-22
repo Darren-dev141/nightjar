@@ -7,7 +7,7 @@ use nightjar_policy::controller::arrival::{
     arrival_capabilities, arrival_type, back_is_spare_button, carries_steam_controls,
     classify_input_device, compute_input_device_arrival, counts_as_external_controller,
     drops_motion_and_touchpad, input_device_arrival_type, is_back_as_guide, is_external_override,
-    is_handheld_system_back, is_pad_back_as_guide, launch_controller, looks_like_handheld_controls,
+    is_handheld_system_back, launch_controller, looks_like_handheld_controls,
     motion_overrides_type, needs_clickpad_emulation, onscreen_owns_player_one,
     onscreen_pad_buttons, onscreen_pad_capabilities, onscreen_pad_type, should_ignore_back,
     takes_device_motion, with_steam_controls_buttons, with_steam_controls_capabilities,
@@ -85,23 +85,6 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_isBackAs
         back_as_guide != JNI_FALSE,
         key_code,
         flags,
-    ))
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_isPadBackAsGuide(
-    _: JNIEnv,
-    _: JClass,
-    back_as_guide: jboolean,
-    key_code: jint,
-    flags: jint,
-    back_is_start: jboolean,
-) -> jboolean {
-    jbool(is_pad_back_as_guide(
-        back_as_guide != JNI_FALSE,
-        key_code,
-        flags,
-        back_is_start != JNI_FALSE,
     ))
 }
 

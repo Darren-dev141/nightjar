@@ -12,9 +12,6 @@ use nightjar_core::console::{
     NativeTransport, Recent, has_any_library,
 };
 use nightjar_core::http::{AddedGame, NativeCapabilities, NativeLibrary};
-use nightjar_policy::console::{
-    HomeFilterKey, HomeOrder, HomeSort, LibraryFilter, Sort, Source, detail,
-};
 use nightjar_policy::http::native_api::session::Session;
 use nightjar_policy::http::{CoopProblem, GuestNotice, guest_ended, guest_notice, parse_added};
 use serde_json::{Value, json};
@@ -408,116 +405,6 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarConsoleJni_repoHa
         return JNI_FALSE;
     };
     jbool(has_any_library(Path::new(&dir)))
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarConsoleJni_repoProjectHome(
-    mut env: JNIEnv,
-    _: JClass,
-    handle: jlong,
-    hosts_json: JString,
-    filter_json: JString,
-    query: JString,
-    sort_by: JString,
-    sort_order: JString,
-) -> jstring {
-    let Some(entry) = REPOS.get(handle) else {
-        return new_jstring(&env, "{}");
-    };
-    let hosts: Vec<HostDescriptor> = jstr(&mut env, &hosts_json)
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
-    let filter = jstr(&mut env, &filter_json)
-        .and_then(|s| serde_json::from_str::<HomeFilterKey>(&s).ok())
-        .map_or(LibraryFilter::All, |k| k.to_filter());
-    let q = jstr(&mut env, &query).unwrap_or_default();
-    let sort = Sort {
-        by: jstr(&mut env, &sort_by).map_or(HomeSort::Title, |s| HomeSort::from_wire(&s)),
-        order: jstr(&mut env, &sort_order)
-            .map_or(HomeOrder::Ascending, |s| HomeOrder::from_wire(&s)),
-    };
-    let proj = entry.repo.project_home(&hosts, &filter, &q, sort);
-    new_jstring(
-        &env,
-        &serde_json::to_string(&proj).unwrap_or_else(|_| "{}".into()),
-    )
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarConsoleJni_repoGameDetail(
-    mut env: JNIEnv,
-    _: JClass,
-    handle: jlong,
-    hosts_json: JString,
-    host_id: JString,
-    app_id: jint,
-    native_api: jboolean,
-) -> jstring {
-    let Some(entry) = REPOS.get(handle) else {
-        return new_jstring(
-            &env,
-            r#"{"state":"idle","can_start":false,"installed":true,"end":"none","other_running":null,"held_by_other":false,"resumes":false}"#,
-        );
-    };
-    let hosts: Vec<HostDescriptor> = jstr(&mut env, &hosts_json)
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
-    let hid = jstr(&mut env, &host_id).unwrap_or_default();
-    let snap = entry.repo.cached(&hosts);
-    let host_desc = hosts.iter().find(|h| h.uuid == hid);
-    let lib = entry
-        .repo
-        .library_store()
-        .load(&hid)
-        .map(|nl| nl.library)
-        .or_else(|| {
-            host_desc.and_then(|h| {
-                h.classic_apps.as_ref().map(|ca| {
-                    let running = h
-                        .running_app_id
-                        .map(|id| (id, h.running_app_uuid.as_deref()));
-                    nightjar_core::console::classic_library(ca, running)
-                })
-            })
-        });
-    let sess = snap.sessions.get(&hid);
-    let src = Source {
-        id: 1,
-        unique_id: &hid,
-        name: host_desc.map_or("", |h| h.name.as_str()),
-        online: host_desc.is_some_and(|h| h.online),
-        paired: host_desc.is_some_and(|h| h.paired),
-        library: lib.as_ref(),
-        classic: host_desc.is_some_and(|h| !h.is_native),
-        last_played: None,
-        playtime_minutes: None,
-        collections: None,
-        session: sess,
-        host_control: entry.repo.host_control_for(&hid),
-    };
-    let d = detail(
-        &src,
-        u32::try_from(app_id).unwrap_or(0),
-        native_api != JNI_FALSE,
-    );
-    let out = json!({
-        "state": match d.state {
-            nightjar_policy::console::GameState::Idle => "idle",
-            nightjar_policy::console::GameState::Running => "running",
-            nightjar_policy::console::GameState::Suspended => "suspended",
-        },
-        "can_start": d.can_start,
-        "installed": d.installed,
-        "end": match d.end {
-            nightjar_policy::console::EndAction::None => "none",
-            nightjar_policy::console::EndAction::CloseGame => "close_game",
-            nightjar_policy::console::EndAction::Quit => "quit",
-        },
-        "other_running": d.other_running,
-        "held_by_other": d.held_by_other,
-        "resumes": d.resumes(),
-    });
-    new_jstring(&env, &out.to_string())
 }
 
 #[unsafe(no_mangle)]

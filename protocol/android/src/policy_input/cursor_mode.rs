@@ -310,20 +310,6 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_cursorMo
         .unwrap_or(-1)
 }
 
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_cursorModeAwaitingRelative(
-    _: JNIEnv,
-    _: JClass,
-    handle: jlong,
-    now_ms: jlong,
-) -> jboolean {
-    jbool(
-        CURSOR_MODE_SLAB
-            .with(handle, |m| m.awaiting_relative(now(now_ms)))
-            .unwrap_or(false),
-    )
-}
-
 /// Where the local cursor goes on a return to absolute input (`x << 16 | y`), or -1.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_cursorModeWarpTarget(

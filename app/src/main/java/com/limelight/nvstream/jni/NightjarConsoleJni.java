@@ -84,21 +84,6 @@ public final class NightjarConsoleJni {
             int appId,
             String installId);
 
-    // Home & GameDetail projections
-    public static native String repoProjectHome(
-            long handle,
-            String hostsJson,
-            String filterJson,
-            String query,
-            String sortBy,
-            String sortOrder);
-    public static native String repoGameDetail(
-            long handle,
-            String hostsJson,
-            String hostId,
-            int appId,
-            boolean nativeApi);
-
     // Pure JSON / policy helpers
     public static native String parseAdded(String rawJson, String gameId);
     public static native String parseCapabilitiesLenient(String rawJson);

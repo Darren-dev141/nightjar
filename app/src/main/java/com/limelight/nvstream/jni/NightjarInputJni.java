@@ -91,9 +91,6 @@ public final class NightjarInputJni {
 
     public static native boolean isBackAsGuide(boolean backAsGuide, int keyCode, int flags);
 
-    public static native boolean isPadBackAsGuide(
-            boolean backAsGuide, int keyCode, int flags, boolean backIsStart);
-
     public static native boolean isHandheldSystemBack(
             int keyCode, int flags, int source, boolean virtualDevice, boolean external,
             boolean alphabeticKeyboard, boolean gamepad, boolean backIsSpareButton);
@@ -416,8 +413,6 @@ public final class NightjarInputJni {
     public static native int cursorModeDecision(long handle);
 
     public static native long cursorModeNextUpdate(long handle);
-
-    public static native boolean cursorModeAwaitingRelative(long handle, long nowMs);
 
     public static native long cursorModeWarpTarget(long handle);
 

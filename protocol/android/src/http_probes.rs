@@ -415,24 +415,6 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHttpJni_parseNetw
     new_jstring(&env, &reply)
 }
 
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHttpJni_getInternetPlay(
-    mut env: JNIEnv,
-    _: JClass,
-    handle: jlong,
-    caps_json: JString,
-) -> jstring {
-    let caps = caps_from_arg(&mut env, &caps_json);
-    let reply = match CLIENTS.get(handle) {
-        Some(client) => match client.internet_play(&caps) {
-            Ok((raw, _)) => ok_json(raw),
-            Err(e) => host_api_error_json(&e),
-        },
-        None => invalid_client(),
-    };
-    new_jstring(&env, &reply)
-}
-
 // --- Foundation ABR & Bandwidth / Link / UDP / Latency Probes ---
 
 #[unsafe(no_mangle)]

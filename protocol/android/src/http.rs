@@ -227,18 +227,6 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHttpJni_clientCan
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHttpJni_clientGetHttpsPort(
-    _: JNIEnv,
-    _: JClass,
-    handle: jlong,
-) -> jint {
-    CLIENTS
-        .get(handle)
-        .map(|c| i32::from(c.https_port_cached()))
-        .unwrap_or(0)
-}
-
-#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHttpJni_clientSetServerCertDer(
     mut env: JNIEnv,
     _: JClass,

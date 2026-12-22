@@ -1291,6 +1291,7 @@ fn try_register_workspace(
 /// Opens a live Android Work session backed by mutual-TLS 1.3 ALPN
 /// `rubylight-work/1`, pins it into [`SESSIONS`], and automatically registers
 /// a [`WorkspaceRegistration`] when attached as controller with workspace support.
+#[cfg(test)]
 pub fn open_session(params: OpenParams) -> Result<OpenReply, String> {
     open_session_with_binding(params, None)
 }
@@ -5158,6 +5159,7 @@ pub fn apply_confirmed_presentation_switch(
 /// Reattaches a previously opened session handle to a fresh host attachment ticket after a
 /// transient network loss, preserving only explicitly resumable file bindings and requiring fresh
 /// video presentation before input or services resume.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn reconnect_session(
     handle: i64,
@@ -5458,54 +5460,6 @@ fn return_jstring(env: &JNIEnv, text: &str) -> jstring {
 // ---------------------------------------------------------------------------
 // JNI entrypoints (`com.limelight.nvstream.jni.NightjarJni`)
 // ---------------------------------------------------------------------------
-
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionOpen(
-    mut env: JNIEnv,
-    _: JClass,
-    address: JString,
-    http_port: jint,
-    https_port: jint,
-    work_port: jint,
-    server_certificate_pem: JString,
-    unique_id: JString,
-    client_certificate_der: JByteArray,
-    client_private_key_pkcs8: JByteArray,
-    attachment_token: JString,
-    generation: jlong,
-    role: JString,
-    scope: JString,
-    workspaces_offered: jboolean,
-) -> jstring {
-    let result = (|| {
-        let role_raw =
-            native_api::string(&mut env, &role).ok_or_else(|| "missing Work role".to_owned())?;
-        let params = OpenParams {
-            address: native_api::string(&mut env, &address)
-                .ok_or_else(|| "missing host address".to_owned())?,
-            http_port: u16::try_from(http_port).unwrap_or(0),
-            https_port: u16::try_from(https_port).unwrap_or(0),
-            work_port: u16::try_from(work_port).map_err(|_| "invalid Work TLS port".to_owned())?,
-            server_certificate_pem: native_api::string(&mut env, &server_certificate_pem)
-                .ok_or_else(|| "missing pinned host certificate".to_owned())?,
-            unique_id: native_api::string(&mut env, &unique_id)
-                .ok_or_else(|| "missing client unique ID".to_owned())?,
-            client_certificate_der: native_api::bytes(&mut env, &client_certificate_der)
-                .ok_or_else(|| "missing client certificate DER".to_owned())?,
-            client_private_key_pkcs8: native_api::bytes(&mut env, &client_private_key_pkcs8)
-                .ok_or_else(|| "missing client private key".to_owned())?,
-            attachment_token: native_api::string(&mut env, &attachment_token)
-                .ok_or_else(|| "missing attachment token".to_owned())?,
-            generation: jlong_id_u64(generation, "generation")?,
-            role: parse_role(&role_raw)?,
-            scope: native_api::string(&mut env, &scope).unwrap_or_else(|| "1".to_owned()),
-            workspaces_offered: workspaces_offered != JNI_FALSE,
-        };
-        open_session(params)
-    })();
-    return_jstring(&env, &ok_json(result))
-}
 
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
@@ -6417,32 +6371,6 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
         Ok(id) => take_committed_download_fd(handle, id).unwrap_or(-1),
         Err(_) => -1,
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionReconnect(
-    mut env: JNIEnv,
-    _: JClass,
-    handle: jlong,
-    work_port: jint,
-    attachment_token: JString,
-    generation: jlong,
-    role: JString,
-    scope: JString,
-) -> jstring {
-    let reply = match (
-        u16::try_from(work_port),
-        native_api::string(&mut env, &attachment_token),
-        jlong_id_u64(generation, "generation"),
-        native_api::string(&mut env, &role),
-        native_api::string(&mut env, &scope),
-    ) {
-        (Ok(work_port), Some(token), Ok(generation), Some(role), Some(scope)) => ok_json(
-            reconnect_session(handle, work_port, &token, generation, &role, &scope),
-        ),
-        _ => ok_json::<OpenReply>(Err("invalid Work reconnect ticket".to_owned())),
-    };
-    return_jstring(&env, &reply)
 }
 
 #[unsafe(no_mangle)]
