@@ -13,6 +13,8 @@ use image::RgbaImage;
 #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
 use sdl3_sys::everything::*;
 
+pub(crate) mod bmp;
+
 /// What the clipboard here holds, as it came.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Local {
@@ -315,7 +317,7 @@ pub(crate) fn hand_over<T>(
     false
 }
 
-fn encode_png(image: &RgbaImage) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_png(image: &RgbaImage) -> Result<Vec<u8>, String> {
     let mut png = Vec::new();
     image
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -323,140 +325,22 @@ fn encode_png(image: &RgbaImage) -> Result<Vec<u8>, String> {
     Ok(png)
 }
 
-const FILE_HEADER: usize = 14;
-const BI_RGB: u32 = 0;
-const BI_BITFIELDS: u32 = 3;
-/// A BITMAPV4HEADER, the smallest header that holds its colour masks itself.
-const V4_HEADER: usize = 108;
-
-fn u32_at(bmp: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bmp.get(at..at + 4)?.try_into().ok()?))
-}
-
-fn decode_bmp(bmp: &[u8]) -> Result<RgbaImage, String> {
-    let bmp = pixels_where_they_are(bmp);
-    let mut image = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp)
+pub(crate) fn decode_bmp(bytes: &[u8]) -> Result<RgbaImage, String> {
+    let bytes = bmp::pixels_where_they_are(bytes);
+    let mut image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Bmp)
         .map_err(|e| e.to_string())?
         .to_rgba8();
-    reserved_byte_alpha(&bmp, &mut image);
-    // A 32-bit DIB that Windows made from an opaque bitmap (a screenshot) may say it has alpha
-    // and leave every alpha byte 0; read as written, it would arrive fully transparent.
-    if image.pixels().all(|p| p[3] == 0) {
-        image.pixels_mut().for_each(|p| p[3] = 255);
-    }
+    bmp::settle_alpha(&bytes, &mut image, false);
     Ok(image)
 }
 
-/// `bmp` with its file header pointing at the pixels. SDL makes a BMP file of a Windows DIB by
-/// putting the pixels 12 bytes after any BI_BITFIELDS header, for the three masks that follow a
-/// BITMAPINFOHEADER. A V4 or V5 header holds its masks itself, and apps differ on whether they
-/// repeat them after it: when those 12 bytes are not the header's masks again, they are the
-/// first pixels.
-fn pixels_where_they_are(bmp: &[u8]) -> std::borrow::Cow<'_, [u8]> {
-    let (Some(offset), Some(header), Some(compression)) = (
-        u32_at(bmp, 10),
-        u32_at(bmp, FILE_HEADER),
-        u32_at(bmp, FILE_HEADER + 16),
-    ) else {
-        return bmp.into();
-    };
-    let header_end = FILE_HEADER + header as usize;
-    if compression != BI_BITFIELDS
-        || (header as usize) < V4_HEADER
-        || offset as usize != header_end + 12
-    {
-        return bmp.into();
-    }
-    // A file cut short inside its header has no masks to compare; the decoder refuses it.
-    let Some(masks) = bmp.get(FILE_HEADER + 40..FILE_HEADER + 52) else {
-        return bmp.into();
-    };
-    if bmp.get(header_end..header_end + 12) == Some(masks) {
-        return bmp.into();
-    }
-    let mut moved = bmp.to_vec();
-    moved[10..14].copy_from_slice(&(header_end as u32).to_le_bytes());
-    moved.into()
-}
-
-/// Takes the alpha of a 32-bit BI_RGB bitmap from the fourth byte of its pixels, which Windows
-/// calls reserved and the decoder drops, when any pixel has some there: an app that writes
-/// alpha there (as `bmp_v5` does) means it, and one that does not leaves it 0.
-fn reserved_byte_alpha(bmp: &[u8], image: &mut RgbaImage) {
-    let (Some(offset), Some(height)) = (u32_at(bmp, 10), u32_at(bmp, FILE_HEADER + 8)) else {
-        return;
-    };
-    let bits = bmp.get(FILE_HEADER + 14..FILE_HEADER + 16);
-    if bits != Some(&32u16.to_le_bytes()[..]) || u32_at(bmp, FILE_HEADER + 16) != Some(BI_RGB) {
-        return;
-    }
-    let (width, rows) = image.dimensions();
-    let stride = width as usize * 4;
-    // The decoder read these bytes, so they are there.
-    let Some(pixels) = bmp
-        .get(offset as usize..)
-        .and_then(|p| p.get(..stride * rows as usize))
-    else {
-        return;
-    };
-    if stride == 0 || pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
-        return;
-    }
-    let top_down = (height as i32) < 0;
-    for (n, row) in pixels.chunks_exact(stride).enumerate() {
-        let y = if top_down { n } else { rows as usize - 1 - n };
-        for (x, p) in row.as_chunks::<4>().0.iter().enumerate() {
-            image.get_pixel_mut(x as u32, y as u32)[3] = p[3];
-        }
-    }
-}
-
-/// A BMP file of `image` with a BITMAPV5HEADER: 32 bits per pixel, bottom-up, sRGB, which SDL
-/// hands Windows as CF_DIBV5 (Windows makes CF_DIB and CF_BITMAP of it).
-///
-/// BI_RGB, not BI_BITFIELDS: SDL 3.4 reads a BI_BITFIELDS DIB back (WIN_ConvertDIBtoBMP) as if
-/// three masks followed every header, which a V5 header's own masks do not, so the image would
-/// fail as "Invalid BMP data" or come back three pixels off. Each pixel's fourth byte carries
-/// its alpha, not premultiplied, and the header's alpha mask says so; Windows calls that byte
-/// reserved in BI_RGB. Apps that go by Windows paste the image opaque, transparent pixels in
-/// whatever colour they hold; apps that read the byte as alpha, this one included, keep the
-/// transparency.
 fn bmp_v5(image: &RgbaImage) -> Vec<u8> {
-    const V5_HEADER: u32 = 124;
-    let file_header = FILE_HEADER as u32;
-    let (width, height) = image.dimensions();
-    let pixels = width * height * 4;
-    let mut out = Vec::with_capacity((file_header + V5_HEADER + pixels) as usize);
-    out.extend_from_slice(b"BM");
-    out.extend_from_slice(&(file_header + V5_HEADER + pixels).to_le_bytes());
-    out.extend_from_slice(&[0; 4]);
-    out.extend_from_slice(&(file_header + V5_HEADER).to_le_bytes());
-    out.extend_from_slice(&V5_HEADER.to_le_bytes());
-    out.extend_from_slice(&(width as i32).to_le_bytes());
-    out.extend_from_slice(&(height as i32).to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes()); // planes
-    out.extend_from_slice(&32u16.to_le_bytes());
-    out.extend_from_slice(&BI_RGB.to_le_bytes());
-    out.extend_from_slice(&pixels.to_le_bytes());
-    out.extend_from_slice(&[0; 16]); // resolution, palette
-    // The colour masks count only with BI_BITFIELDS; the alpha mask names the fourth byte.
-    for mask in [0u32, 0, 0, 0xff00_0000] {
-        out.extend_from_slice(&mask.to_le_bytes());
-    }
-    out.extend_from_slice(b"BGRs"); // LCS_sRGB, little-endian
-    out.extend_from_slice(&[0; 36 + 12]); // endpoints, gamma
-    out.extend_from_slice(&4u32.to_le_bytes()); // LCS_GM_IMAGES
-    out.extend_from_slice(&[0; 12]); // profile, reserved
-    for row in image.rows().rev() {
-        for p in row {
-            out.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
-        }
-    }
-    out
+    bmp::encode(image.width(), image.height(), image.as_raw())
 }
 
 #[cfg(test)]
 mod tests {
+    use super::bmp::{BI_BITFIELDS, BI_RGB, FILE_HEADER, V4_HEADER, u32_at};
     use super::*;
 
     fn picture() -> RgbaImage {

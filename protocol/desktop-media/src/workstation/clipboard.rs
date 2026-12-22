@@ -24,6 +24,7 @@ use rubylight_protocol::clipboard_sync::content_hash_rgba;
 use sdl3_sys::everything::*;
 
 use super::{volatile_zero_bytes, volatile_zero_bytes_vec_full, volatile_zero_string};
+use crate::clipboard::bmp;
 
 /// Maximum UTF-16 byte size for Work clipboard text (including terminating NUL), matching `RWCB` v1.
 pub const MAX_TEXT_UTF16_BYTES: usize = 1024 * 1024;
@@ -44,12 +45,6 @@ const MAX_DECODER_ALLOC_BYTES: u64 = (MAX_IMAGE_RGBA_BYTES as u64) + 8 * 1024 * 
 const WORK_IMAGE_WRITE_MIME: &CStr = c"image/bmp";
 #[cfg(not(windows))]
 const WORK_IMAGE_WRITE_MIME: &CStr = c"image/png";
-
-const BMP_FILE_HEADER_LEN: usize = 14;
-const BMP_BI_RGB: u32 = 0;
-const BMP_BI_BITFIELDS: u32 = 3;
-const BMP_V3_HEADER_LEN: usize = 56;
-const BMP_V4_HEADER_LEN: usize = 108;
 
 /// Validates that raw UTF-8 clipboard bytes are valid UTF-8 without embedded NULs and fit
 /// within `MAX_TEXT_UTF16_BYTES` (1 MiB including terminating UTF-16 NUL) BEFORE cloning.
@@ -482,7 +477,7 @@ pub fn encode_rgba_for_os_clipboard(
 ) -> Result<Vec<u8>, String> {
     validate_rgba_bounds(width, height, rgba.len())?;
     if prefer_bmp {
-        Ok(encode_bmp_v5(width, height, rgba))
+        Ok(bmp::encode(width, height, rgba))
     } else {
         let img = RgbaImage::from_raw(width, height, rgba.to_vec())
             .ok_or_else(|| "clipboard image buffer shape mismatch".to_owned())?;
@@ -539,7 +534,7 @@ pub fn decode_os_clipboard_image(
     let adjusted = ZeroizingCow(if is_png {
         std::borrow::Cow::Borrowed(bytes)
     } else {
-        bmp_pixels_where_they_are(bytes)
+        bmp::pixels_where_they_are(bytes)
     });
     let mut dim_reader = image::ImageReader::with_format(Cursor::new(adjusted.as_slice()), format);
     dim_reader.limits(clipboard_image_limits());
@@ -559,13 +554,10 @@ pub fn decode_os_clipboard_image(
         .map_err(|e| e.to_string())?
         .into_rgba8();
     if !is_png {
-        let explicit_alpha = bmp_declares_explicit_alpha_mask(adjusted.as_slice());
-        bmp_reserved_byte_alpha(adjusted.as_slice(), &mut img, explicit_alpha);
-        // Only promote all-zero alpha to opaque 255 for legacy 32-bit BI_RGB bitmaps that
-        // do NOT declare an explicit alpha channel mask (preserving intentional transparency).
-        if !explicit_alpha && img.pixels().all(|p| p[3] == 0) {
-            img.pixels_mut().for_each(|p| p[3] = 255);
-        }
+        // Only legacy 32-bit BI_RGB bitmaps that do NOT declare an explicit alpha channel mask are
+        // made opaque when every alpha is 0 (preserving intentional transparency).
+        let explicit_alpha = bmp::declares_alpha(adjusted.as_slice());
+        bmp::settle_alpha(adjusted.as_slice(), &mut img, explicit_alpha);
     }
     let (w, h) = img.dimensions();
     let mut rgba = img.into_raw();
@@ -575,141 +567,6 @@ pub fn decode_os_clipboard_image(
         return Err("decoded clipboard image byte length mismatch".into());
     }
     Ok((w, h, rgba))
-}
-
-fn u32_le(buf: &[u8], offset: usize) -> Option<u32> {
-    let end = offset.checked_add(4)?;
-    Some(u32::from_le_bytes(buf.get(offset..end)?.try_into().ok()?))
-}
-
-fn bmp_declares_explicit_alpha_mask(bmp: &[u8]) -> bool {
-    let Some(header_size) = u32_le(bmp, BMP_FILE_HEADER_LEN).and_then(|v| usize::try_from(v).ok())
-    else {
-        return false;
-    };
-    if header_size < BMP_V3_HEADER_LEN {
-        return false;
-    }
-    // `bV3AlphaMask` / `bV4AlphaMask` sits at DIB header offset 52 (`file_header + 52`).
-    u32_le(bmp, BMP_FILE_HEADER_LEN + 52).is_some_and(|mask| mask != 0)
-}
-
-fn bmp_pixels_where_they_are(bmp: &[u8]) -> std::borrow::Cow<'_, [u8]> {
-    let (Some(offset), Some(header), Some(compression)) = (
-        u32_le(bmp, 10),
-        u32_le(bmp, BMP_FILE_HEADER_LEN),
-        u32_le(bmp, BMP_FILE_HEADER_LEN + 16),
-    ) else {
-        return bmp.into();
-    };
-    let (Ok(offset_usize), Ok(header_usize)) = (usize::try_from(offset), usize::try_from(header))
-    else {
-        return bmp.into();
-    };
-    let Some(header_end) = BMP_FILE_HEADER_LEN.checked_add(header_usize) else {
-        return bmp.into();
-    };
-    let Some(header_end_plus_12) = header_end.checked_add(12) else {
-        return bmp.into();
-    };
-    let Ok(header_end_u32) = u32::try_from(header_end) else {
-        return bmp.into();
-    };
-    if compression != BMP_BI_BITFIELDS
-        || header_usize < BMP_V4_HEADER_LEN
-        || offset_usize != header_end_plus_12
-    {
-        return bmp.into();
-    }
-    let Some(masks) = bmp.get(BMP_FILE_HEADER_LEN + 40..BMP_FILE_HEADER_LEN + 52) else {
-        return bmp.into();
-    };
-    if bmp.get(header_end..header_end_plus_12) == Some(masks) {
-        return bmp.into();
-    }
-    let mut moved = bmp.to_vec();
-    moved[10..14].copy_from_slice(&header_end_u32.to_le_bytes());
-    moved.into()
-}
-
-fn bmp_reserved_byte_alpha(bmp: &[u8], image: &mut RgbaImage, explicit_alpha: bool) {
-    let (Some(offset), Some(height)) = (u32_le(bmp, 10), u32_le(bmp, BMP_FILE_HEADER_LEN + 8))
-    else {
-        return;
-    };
-    let bits = bmp.get(BMP_FILE_HEADER_LEN + 14..BMP_FILE_HEADER_LEN + 16);
-    if bits != Some(&32u16.to_le_bytes()[..])
-        || u32_le(bmp, BMP_FILE_HEADER_LEN + 16) != Some(BMP_BI_RGB)
-    {
-        return;
-    }
-    let (width, rows) = image.dimensions();
-    let (Ok(offset_usize), Ok(width_usize), Ok(rows_usize)) = (
-        usize::try_from(offset),
-        usize::try_from(width),
-        usize::try_from(rows),
-    ) else {
-        return;
-    };
-    let Some(stride) = width_usize.checked_mul(4) else {
-        return;
-    };
-    let Some(pixel_bytes) = stride.checked_mul(rows_usize) else {
-        return;
-    };
-    let Some(pixels) = bmp.get(offset_usize..).and_then(|p| p.get(..pixel_bytes)) else {
-        return;
-    };
-    if stride == 0 || (!explicit_alpha && pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 0)) {
-        return;
-    }
-    let top_down = (height as i32) < 0;
-    for (n, row) in pixels.chunks_exact(stride).enumerate() {
-        let y = if top_down { n } else { rows_usize - 1 - n };
-        for (x, p) in row.as_chunks::<4>().0.iter().enumerate() {
-            image.get_pixel_mut(x as u32, y as u32)[3] = p[3];
-        }
-    }
-}
-
-fn encode_bmp_v5(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
-    const V5_HEADER: u32 = 124;
-    let file_header = BMP_FILE_HEADER_LEN as u32;
-    let pixels = width
-        .checked_mul(height)
-        .and_then(|p| p.checked_mul(4))
-        .expect("validated RGBA8 bounds fit in u32");
-    let header_total = file_header + V5_HEADER;
-    let total_bytes = header_total
-        .checked_add(pixels)
-        .expect("validated BMP byte length fits in u32");
-    let mut out = Vec::with_capacity(total_bytes as usize);
-    out.extend_from_slice(b"BM");
-    out.extend_from_slice(&total_bytes.to_le_bytes());
-    out.extend_from_slice(&[0; 4]);
-    out.extend_from_slice(&header_total.to_le_bytes());
-    out.extend_from_slice(&V5_HEADER.to_le_bytes());
-    out.extend_from_slice(&(width as i32).to_le_bytes());
-    out.extend_from_slice(&(height as i32).to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&32u16.to_le_bytes());
-    out.extend_from_slice(&BMP_BI_RGB.to_le_bytes());
-    out.extend_from_slice(&pixels.to_le_bytes());
-    out.extend_from_slice(&[0; 16]);
-    for mask in [0u32, 0, 0, 0xff00_0000] {
-        out.extend_from_slice(&mask.to_le_bytes());
-    }
-    out.extend_from_slice(b"BGRs");
-    out.extend_from_slice(&[0; 36 + 12]);
-    out.extend_from_slice(&4u32.to_le_bytes());
-    out.extend_from_slice(&[0; 12]);
-    let stride = (width as usize).saturating_mul(4);
-    for row in rgba.chunks_exact(stride).rev() {
-        for p in row.as_chunks::<4>().0 {
-            out.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
-        }
-    }
-    out
 }
 
 fn wipe_string(s: &mut String) {
@@ -1982,7 +1839,7 @@ mod tests {
         overflow_bmp[0..2].copy_from_slice(b"BM");
         overflow_bmp[10..14].copy_from_slice(&122u32.to_le_bytes());
         overflow_bmp[14..18].copy_from_slice(&u32::MAX.to_le_bytes());
-        overflow_bmp[30..34].copy_from_slice(&BMP_BI_BITFIELDS.to_le_bytes());
+        overflow_bmp[30..34].copy_from_slice(&bmp::BI_BITFIELDS.to_le_bytes());
         assert!(decode_os_clipboard_image(&overflow_bmp, false).is_err());
 
         // BMP V5 with explicit alpha mask (0xff00_0000) preserves intentionally transparent pixels!
