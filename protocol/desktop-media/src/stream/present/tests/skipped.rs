@@ -645,15 +645,30 @@ fn a_hold_before_the_draw_adds_the_draw_time_to_its_margin() {
 /// Aimed at the refresh itself, a steering host sends most pictures too late for it.
 #[test]
 fn the_phase_lock_aims_at_the_deadline_except_where_it_keeps_the_refresh() {
-    assert_eq!(phase_lock_aim_us(true, false, 5_000), 5_000);
-    assert_eq!(phase_lock_aim_us(true, true, 5_000), 0);
+    for quickest in [false, true] {
+        assert_eq!(phase_lock_aim_us(quickest, true, false, 5_000), 5_000);
+        assert_eq!(phase_lock_aim_us(quickest, true, true, 5_000), 0);
+    }
     let waits = if cfg!(target_vendor = "apple") {
         0
     } else {
         5_000
     };
-    assert_eq!(phase_lock_aim_us(false, false, 5_000), waits);
-    assert_eq!(phase_lock_aim_us(false, true, 5_000), waits);
+    assert_eq!(phase_lock_aim_us(false, false, false, 5_000), waits);
+    assert_eq!(phase_lock_aim_us(false, false, true, 5_000), waits);
+}
+
+/// Straight to the display (KMS) and on X11 the default asks a steering host for its pictures when
+/// 8.0.1 did: the earlier aim showed them about 4 ms later on a KMS plane.
+#[test]
+fn lowest_latency_that_waits_without_a_compositor_keeps_the_aim_of_8_0_1() {
+    for deadline_us in [
+        path_deadline_us(true, Some(4_000), 60.0),
+        path_deadline_us(true, None, 60.0),
+        path_deadline_us(false, None, 60.0),
+    ] {
+        assert_eq!(phase_lock_aim_us(true, false, false, deadline_us), 0);
+    }
 }
 
 #[test]

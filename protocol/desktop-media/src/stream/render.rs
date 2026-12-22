@@ -1112,7 +1112,14 @@ impl Streaming {
                         aim_us
                     } else {
                         let deadline_us = self.deadline_us(renderer, refresh_hz);
-                        present::phase_lock_aim_us(skipping, exclusive, deadline_us)
+                        #[cfg(target_os = "linux")]
+                        let wayland = crate::sdl::video_driver_is("wayland");
+                        #[cfg(not(target_os = "linux"))]
+                        let wayland = false;
+                        let quickest = cfg!(target_os = "linux")
+                            && !wayland
+                            && self.settings.frame_pacing == config::FramePacing::Latency;
+                        present::phase_lock_aim_us(quickest, skipping, exclusive, deadline_us)
                     };
                     let timing = phase::aimed(timing, aim_us);
                     // Steady-report suppression requires a miss signal (`MissWatch` -> `phase.missed()`)

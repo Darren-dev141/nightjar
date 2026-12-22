@@ -296,17 +296,20 @@ pub fn path_deadline_us(uncomposed: bool, commit_us: Option<u64>, refresh_hz: f3
 /// Aimed at the refresh itself, most pictures of a steering host came too late for it and waited for
 /// the next one.
 ///
-/// Two keep the refresh itself: exclusive fullscreen that skips instead of waiting, and Apple's
-/// displays, whose deadline is not measured. A picture fractional V-Sync holds for its turn is aimed
+/// Three keep the refresh itself: exclusive fullscreen that skips instead of waiting, Apple's
+/// displays, whose deadline is not measured, and Lowest latency whose presents wait where often
+/// nothing composes (`quickest`: a KMS plane, X11). There the earlier aim showed its pictures later, by
+/// calculation about 4 ms on a KMS plane. A picture fractional V-Sync holds for its turn is aimed
 /// at the hold's own target instead (`phase::held_present_lead_us`, the refresh it is presented in plus
 /// the guard `phase::held_guard_us`): aimed at the deadline, a host that steers delivered the picture
 /// after the refresh that opens the turn, so the hold never waited.
-pub fn phase_lock_aim_us(skipping: bool, exclusive: bool, deadline_us: i64) -> i64 {
-    if (skipping && exclusive) || (!skipping && cfg!(target_vendor = "apple")) {
-        0
+pub fn phase_lock_aim_us(quickest: bool, skipping: bool, exclusive: bool, deadline_us: i64) -> i64 {
+    let at_refresh = if skipping {
+        exclusive
     } else {
-        deadline_us
-    }
+        quickest || cfg!(target_vendor = "apple")
+    };
+    if at_refresh { 0 } else { deadline_us }
 }
 
 /// Whether a stream of `frame_us` a frame on a display of `refresh_hz` skips a picture instead of
