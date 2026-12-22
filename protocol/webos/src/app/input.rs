@@ -644,13 +644,13 @@ impl<'a> App<'a> {
     pub(super) fn open_stream_keyboard(&mut self) {
         self.close_menu();
         if !self.sdl.has_screen_keyboard() {
-            self.toast("This TV has no on-screen keyboard.".to_owned());
+            self.toast(tr("This TV has no on-screen keyboard.").to_owned());
             return;
         }
         self.sdl.start_text();
         self.stream_keyboard = true;
         self.sync_stream_input_mode();
-        self.toast("Type on the PC. BACK closes the keyboard.".to_owned());
+        self.toast(tr("What you type goes to the PC. BACK closes the keyboard.").to_owned());
     }
 
     pub(super) fn close_stream_keyboard(&mut self) {

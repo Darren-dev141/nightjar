@@ -8,7 +8,7 @@ use nightjar_core::wol::{WakeStep, WakeWait};
 use nightjar_desktop_config::config::{
     HostRecord, Settings, StartBitrateLayer, keep_start_bitrate,
 };
-use nightjar_desktop_config::strings::{tr, trf};
+use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_desktop_ui::hosts_model::{
     Apps, Host as UiHost, LaunchApp, Reach, launch_target, running_app_unlisted,
 };
@@ -120,7 +120,7 @@ impl<'a> App<'a> {
     }
 
     pub(super) fn unavailable(&mut self) {
-        self.toast("Not available on the TV.".to_owned());
+        self.toast(tr("This isn’t available on a TV.").to_owned());
     }
 
     pub(super) fn command(&mut self, command: Command) {
@@ -188,7 +188,7 @@ impl<'a> App<'a> {
             }
             Command::QuitApp { host, .. } | Command::CloseGame(host) => {
                 if let Some(uuid) = self.uuid_of(host) {
-                    self.toast("Closing the game on the PC…".to_owned());
+                    self.toast(tr("Closing the game on the PC…").to_owned());
                     self.hosts.quit_app(&uuid);
                 }
             }
@@ -276,7 +276,8 @@ impl<'a> App<'a> {
                 if !text.is_empty() {
                     self.launcher.dialog = Dialog::None;
                     self.hosts.add_manual(text.clone());
-                    self.launcher.toast(format!("Looking for a PC at {text}…"));
+                    self.launcher
+                        .toast(trf("Looking for a PC at {}…", &[&text]));
                 }
             }
             Command::Wake(host) => {
@@ -348,7 +349,7 @@ impl<'a> App<'a> {
                     );
                     if let Err(e) = self.store.save_controller_mappings(&mappings) {
                         self.launcher
-                            .message("Could not save controller mapping", e.to_string());
+                            .message(tr("Could not save controller mapping"), e.to_string());
                     }
                     self.pads.set_mappings(mappings);
                     self.pads_view = self.pads.view();
@@ -385,7 +386,7 @@ impl<'a> App<'a> {
                         overrides.apply(&self.launcher.inherited_settings);
                     self.launcher.edit_overrides = overrides;
                     self.launcher.inherited_from = Vec::new();
-                    self.launcher.edit_name = format!("{name} settings");
+                    self.launcher.edit_name = trf("{} settings", &[&name]);
                     self.launcher.go(Screen::ProfileSettings(id));
                 }
             }
@@ -407,7 +408,7 @@ impl<'a> App<'a> {
                 if let Err(e) = self.store.save_profiles(&self.launcher.profiles) {
                     logf!("saving profiles failed: {e}");
                     self.launcher
-                        .message("Could not save profiles", e.to_string());
+                        .message(tr("Could not save profiles"), e.to_string());
                 }
             }
             Command::ToggleFavourite(entry) => {
@@ -432,7 +433,7 @@ impl<'a> App<'a> {
             }
             Command::SearchAgain => {
                 self.launcher
-                    .toast("Nightjar keeps looking for PCs on this network.".to_owned());
+                    .toast(tr("Looking for other PCs on this network").to_owned());
             }
             Command::Quit => self.quit = true,
             // Game facts, sign-in and the start screen are the desktop's: nothing to do here.
@@ -442,7 +443,7 @@ impl<'a> App<'a> {
             | Command::WantFacts(_)
             | Command::PinPassed
             | Command::PinCancelled => {}
-            Command::OpenWebUi(url) => self.launcher.message("Open on another device", url),
+            Command::OpenWebUi(url) => self.launcher.message(tr("Open on another device"), url),
             _ => self.unavailable(),
         }
     }
@@ -682,8 +683,8 @@ impl<'a> App<'a> {
         };
         let Some(app) = app_to_launch(h, app_id, intent.resume_only) else {
             self.launcher.message(
-                "Can’t start",
-                "The game is not in the PC’s list. Load the games again.",
+                tr("The stream could not start"),
+                tr("The PC’s app list has no entry for this game."),
             );
             return;
         };
@@ -746,7 +747,7 @@ impl<'a> App<'a> {
             view: ConnectingView {
                 app: app.name.clone(),
                 host: h.display_name().to_owned(),
-                stage: "Connecting".to_owned(),
+                stage: en("Connecting").to_owned(),
                 host_id: host,
                 app_id,
                 notice: controller_notice(wants_controller, self.pads.misses_one()),
@@ -796,17 +797,19 @@ impl<'a> App<'a> {
                 fps,
                 bitrate_kbps
             );
-            notices.push("This TV’s legacy decoder supports H.264 up to 1080p60 with stereo audio; stream settings were adjusted to match.");
+            notices.push(tr("This TV plays H.264 up to 1080p at 60 fps with stereo sound, so this stream uses that."));
         } else if !is_legacy_ndl
             && self.legacy_panel_limits
             && (settings.width == 0 || settings.height == 0 || settings.fps == 0)
         {
             logf!("panel: older webOS TV caps Native at 1080p and Automatic at 60 fps");
-            notices.push("On older webOS TVs, Native uses up to 1080p and Automatic up to 60 fps. Choose a resolution or frame rate in Settings to change it.");
+            notices.push(tr("On older webOS TVs, a stream uses up to 1080p at 60 fps unless you choose a resolution and a frame rate in Settings."));
         }
         if pyrowave && !legacy_adjusted {
             logf!("codec: PyroWave needs a GPU decoder this TV lacks; this stream uses Automatic");
-            notices.push("PyroWave isn’t available on a TV: this stream uses Automatic.");
+            notices.push(tr(
+                "PyroWave isn’t available on a TV: this stream uses Automatic.",
+            ));
         }
         // Above 4K60 the TV's decoder may fall behind: logged at every start, toasted only when
         // stream warnings are opted in.

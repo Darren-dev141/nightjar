@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 use nightjar_core::control::ClientMessage;
 use nightjar_core::http::NativeLibrary;
 use nightjar_desktop_config::config::ClassicApps;
-use nightjar_desktop_config::strings::notice_shown;
+use nightjar_desktop_config::strings::{notice_shown, tr, trf};
 use nightjar_desktop_ui::hosts_model::{Apps, Art, merge_native};
+use nightjar_desktop_ui::ui::doctor_card::copy;
 use nightjar_desktop_ui::ui::{Command, Dialog, Failure};
 
 use crate::logf;
@@ -133,7 +134,7 @@ impl<'a> App<'a> {
             && self.running.is_none();
         match unpaired {
             Some(host) if idle => self.command(Command::Pair(host)),
-            _ => self.launcher.toast(format!("Added {}.", pc.name)),
+            _ => self.launcher.toast(trf("{} was added.", &[&pc.name])),
         }
     }
 
@@ -333,7 +334,7 @@ impl<'a> App<'a> {
             }
             Event::Quit { uuid, result } => {
                 if let Err(e) = result {
-                    self.launcher.notify("The game was not closed", e);
+                    self.launcher.notify(tr("Could not quit the game"), e);
                 }
                 if let Some(id) = self.id_of(&uuid) {
                     self.hosts.refresh(&uuid);
@@ -449,7 +450,7 @@ impl<'a> App<'a> {
                         Some(played) => (played.app.title, Some(played.device)),
                         None => (
                             self.model.get(connecting.launch.host).map_or_else(
-                                || "the running app".to_owned(),
+                                || tr("the running app").to_owned(),
                                 nightjar_desktop_ui::ui::running_name,
                             ),
                             None,
@@ -552,7 +553,7 @@ impl<'a> App<'a> {
                     if self.overlay.page == MenuPage::Grid {
                         self.overlay.select_guests = true;
                     } else {
-                        self.toast(format!("{name} wants to join your game"));
+                        self.toast(trf("{} wants to join your game", &[&name]));
                     }
                 }
                 if self.overlay.open {
@@ -691,12 +692,12 @@ impl<'a> App<'a> {
                             .bitrate_by_hand
                             .then(|| self.next_start_kbps())
                             .flatten();
-                        self.toast(format!(
-                            "Bitrate {}",
-                            nightjar_desktop_ui::stream_overlay_widgets::bitrate_label(kbps)
-                        ));
+                        self.toast(trf("PC applied {} Mbps", &[&copy::mbps(kbps)]));
                     }
-                    Err(e) => self.toast(format!("The PC kept its bitrate: {e}")),
+                    Err(e) => {
+                        let why = e.trim_end_matches('.');
+                        self.toast(trf("Bitrate not changed: {}.", &[&why]));
+                    }
                 }
             }
         }
@@ -731,8 +732,8 @@ impl<'a> App<'a> {
         self.sync_stream_input_mode();
         if let Some(words) = lift.notice() {
             let text = match lift.reason() {
-                Some(reason) => format!("{} {reason}", words.en),
-                None => words.en.to_owned(),
+                Some(reason) => format!("{} {reason}", tr(words.en)),
+                None => tr(words.en).to_owned(),
             };
             self.toast(text);
         }

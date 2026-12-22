@@ -315,7 +315,7 @@ impl<'a> App<'a> {
         // The TV app's own settings before the shared catalog: cleared, not carried over.
         let _ = std::fs::remove_file(dir.join("webos_settings.json"));
         let first_start = !dir.join("settings.json").exists();
-        let store = Store::at(dir).map_err(|e| format!("The settings folder could not open: {e}"))?;
+        let store = Store::at(dir).map_err(|e| e.to_string())?;
         // Last of what can fail: it starts polling the PCs.
         let hosts = Hosts::open(tx.clone())?;
         let mut settings: Settings = store.settings();

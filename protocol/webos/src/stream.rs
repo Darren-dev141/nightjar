@@ -22,6 +22,7 @@ use nightjar_core::session::{
 };
 use nightjar_desktop_config::failure_text;
 use nightjar_desktop_config::strings::{en, tr, trf};
+use nightjar_policy::connect_text::StageKey;
 use nightjar_policy::continue_here::APP_GONE;
 use nightjar_policy::http::{App, AppControl, AppRole, Feature, PlayingOn, ServerInfo};
 use nightjar_policy::recovery::{self, Backoff, OpenStreamRefusal};
@@ -349,7 +350,7 @@ impl Listener for EventListener {
             &self.events,
             Event::Stage {
                 session_id: self.session_id,
-                stage: stage_words(stage),
+                stage: stage_words(stage).to_owned(),
             },
         );
     }
@@ -493,22 +494,23 @@ impl Listener for EventListener {
     }
 }
 
-fn stage_words(stage: Stage) -> String {
-    match stage {
-        Stage::RtspHandshake => "Negotiating the stream…",
-        Stage::ControlStreamInit | Stage::ControlStreamStart => "Connecting to the PC…",
-        Stage::VideoStreamInit | Stage::VideoStreamStart => "Starting video…",
-        Stage::AudioStreamInit | Stage::AudioStreamStart => "Starting audio…",
-        Stage::InputStreamInit | Stage::InputStreamStart => "Starting input…",
-        _ => "Connecting…",
+/// The desktop's words for a step of the start; the connecting screen translates them.
+fn stage_words(stage: Stage) -> &'static str {
+    match nightjar_core::connect::stage_key(stage) {
+        StageKey::FindingPc => en("Finding the PC"),
+        StageKey::SettingUpStream => en("Setting up the stream"),
+        StageKey::StartingStream => en("Starting the stream"),
+        StageKey::StartingVideo => en("Starting video"),
+        StageKey::StartingAudio => en("Starting audio"),
+        StageKey::ConnectingInput => en("Connecting input"),
+        StageKey::StartingApp => en("Starting the app on the PC"),
     }
-    .to_owned()
 }
 
 /// Why a stream ended that nobody ended here; `None` when the PC ended it as asked.
 pub fn termination_text(code: i32, http_port: u16) -> Option<String> {
     if code == nightjar_core::session::error::HOST_GONE {
-        return Some("The PC shut down, or its streaming app stopped.".into());
+        return Some(tr("The PC shut down, or its streaming app stopped.").into());
     }
     failure_text::termination_text(code, http_port)
 }
@@ -519,20 +521,24 @@ fn flow_error_text(e: LaunchFlowError) -> String {
         LaunchFlowError::Http(e) => request_text(&e),
         LaunchFlowError::Declined { .. } => failure_text::declined_text(),
         LaunchFlowError::QuitFailed => {
-            "The running game could not be closed. Quit it on the PC, then try again.".into()
+            tr("Could not quit the previous session. End it on the PC and try again.").into()
         }
         LaunchFlowError::SessionOwnerDenied => {
-            "Another device's session is running on the PC and only it can end it.".into()
+            tr("Another device owns this session. End it on that device or on the PC, then try again.")
+                .into()
         }
         LaunchFlowError::AppMinimized => {
-            "The game is minimized on the PC. Open it there, then try again.".into()
+            tr("The app is minimized. Restore it on the PC, or quit the session and start it again.")
+                .into()
         }
         // A way back into a game that is gone: the card then offers the PC's apps.
         LaunchFlowError::SessionEnded
         | LaunchFlowError::Local(
             LocalLaunchFailure::RecoveryOnly | LocalLaunchFailure::SessionChanged,
         ) => tr(APP_GONE).into(),
-        LaunchFlowError::Local(kind) => kind.message().to_owned(),
+        LaunchFlowError::Local(LocalLaunchFailure::BrowserStream) => {
+            tr(LocalLaunchFailure::BrowserStream.message()).into()
+        }
         other => {
             logf!("the start failed: {other:?}");
             failure_text::declined_text()
@@ -543,10 +549,12 @@ fn flow_error_text(e: LaunchFlowError) -> String {
 fn random_bytes<const N: usize>() -> Result<[u8; N], String> {
     use std::io::Read;
     let mut out = [0u8; N];
-    let mut f = std::fs::File::open("/dev/urandom")
-        .map_err(|e| format!("Could not read random bytes for stream encryption: {e}"))?;
-    f.read_exact(&mut out)
-        .map_err(|e| format!("Could not read random bytes for stream encryption: {e}"))?;
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut out))
+        .map_err(|e| {
+            logf!("no random bytes for the stream's encryption: {e}");
+            trf("Technical details: {}", &[&e])
+        })?;
     Ok(out)
 }
 
@@ -680,7 +688,7 @@ pub fn start(
             &spawn_events,
             Event::StreamFailed {
                 session_id,
-                message: format!("The stream could not start: {e}"),
+                message: trf("Technical details: {}", &[&e]),
             },
         );
     }
@@ -821,10 +829,10 @@ fn connect(
     if !stop_gate().wait_until_idle(interrupt) {
         return Err("Cancelled.".to_owned().into());
     }
-    stage("Contacting the PC…");
+    stage(en("Finding the PC"));
     let (client, mut info) = client.verify()?;
     if request.intent.continue_here {
-        stage("Moving the stream here…");
+        stage(en("Moving the stream here…"));
         info = move_here(
             interrupt,
             || client.continue_here(),
@@ -899,7 +907,7 @@ fn connect(
     let confirm = ReplacePolicy {
         allow: request.intent.confirm_replace,
     };
-    stage("Starting the game…");
+    stage(en("Starting the app on the PC"));
     let transport = HostClientLaunch {
         client: &client,
         request: launch,
@@ -924,7 +932,7 @@ fn connect(
         LaunchOutcome::Started { launched, .. } => launched,
         LaunchOutcome::ActionCompleted(message) => {
             return Err(if message.is_empty() {
-                "The PC finished that action.".to_owned()
+                failure_text::declined_text()
             } else {
                 message
             }
@@ -1035,7 +1043,7 @@ fn connect(
                     .flatten()
             })
         } else {
-            format!("The stream could not start: {detail}")
+            detail
         };
         ConnectError::Message { text, retry }
     })?;
