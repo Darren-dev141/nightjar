@@ -932,7 +932,7 @@ impl App {
         // SAFETY: the launcher owns the same live SDL window on the main thread.
         let (flags, has_keyboard) = unsafe { (SDL_GetWindowFlags(self.window), SDL_HasKeyboard()) };
         self.gui
-            .set_launcher_focus(launcher::launcher_focus_after_stream(flags, has_keyboard));
+            .launcher_after_stream(launcher::launcher_focus_after_stream(flags, has_keyboard));
         self.launcher.refocus();
     }
 

@@ -711,6 +711,7 @@ final class GameRecovery {
         game.streamConnection.stopConnection();
         game.spinner = game.streamConnection.showConnecting(
                 game.getString(dropped ? R.string.lost_connection : R.string.conn_stage_finding), attemptText(tripResume));
+        if (game.spinner != null) game.spinner.followsLostStream();
         retry.putExtra(Game.EXTRA_MICROPHONE_MUTED, game.getIntent().getBooleanExtra(Game.EXTRA_MICROPHONE_MUTED, false))
                 .putExtra(EXTRA_RECONNECT, true);
         pendingRecoveryIntent = retry;
@@ -911,6 +912,7 @@ final class GameRecovery {
         game.streamConnection.readCoverInto(screen);
         game.menuActions.showTerminalDialog(screen.dialog());
         screen.showFailure();
+        if (title == R.string.conn_terminated_title || isReconnect()) screen.followsLostStream();
     }
 
     /**

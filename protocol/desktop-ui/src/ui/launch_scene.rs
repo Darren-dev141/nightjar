@@ -7,15 +7,15 @@ use super::frame::{self, Form};
 use super::stage::{self, Picture, Stage};
 use super::*;
 use crate::conn_test;
+use crate::input_source::InputSource;
 
 mod words;
 pub(super) use words::{Lead, Line, Placed, Under, Words, column as words_column};
 
 /// A dropped connection puts the scene in front of a player who goes on pressing, and what the
-/// reconnect ends on too: OK and Back count once none has come for this many seconds.
+/// reconnect ends on too: OK and Back count once no button came for this many seconds, as in
+/// Android's `ConnectingScreen`.
 const QUIET_BEFORE_PRESS: f64 = 1.0;
-/// Once it has been up for this many seconds, every press counts: that player wants out.
-const PRESSES_COUNT_AFTER: f64 = 5.0;
 /// While it reconnects the scene draws at least this often, without motion too. After four times
 /// as long without a frame it was away, and this is another drop.
 const RECONNECT_FRAME: std::time::Duration = std::time::Duration::from_millis(500);
@@ -109,9 +109,8 @@ pub(super) fn curtain_words(words: nightjar_policy::launch_curtain::Words) -> &'
 /// The OK and Back presses since a dropped connection brought the scene up, or a dialog after it.
 #[derive(Clone, Copy)]
 struct Presses {
-    /// When the last frame was, the scene or dialog came up, and the last press came.
+    /// When the last frame was, and the last press, or the scene or dialog came up.
     drawn: f64,
-    shown: f64,
     last: f64,
     /// A dialog took the scene's place.
     dialog: bool,
@@ -188,9 +187,11 @@ impl Launcher {
 
     /// Takes this frame's OK and Back away while they are still meant for the game that dropped:
     /// in the scene that reconnects, and in the dialog or card that takes its place. A pointer or
-    /// a screen reader presses no key, so it always counts.
+    /// a screen reader presses no key, so it always counts. So does a remote's Back, which is no
+    /// button of a game.
     pub(super) fn drop_presses_for_the_game(&mut self, ctx: &egui::Context, view: &View<'_>) {
         let id = Id::unique("reconnect-presses");
+        let button = std::mem::take(&mut self.pad_pressed);
         let meant = |key: Key| matches!(key, Key::Enter | Key::Space | Key::Escape);
         let now = ctx.input(|i| i.time);
         let away = 4.0 * RECONNECT_FRAME.as_secs_f64();
@@ -208,43 +209,57 @@ impl Launcher {
         }
         let mut presses = before.filter(|p| p.dialog == dialog).unwrap_or(Presses {
             drawn: f64::NEG_INFINITY,
-            shown: now,
             last: now,
             dialog,
             for_the_game: false,
         });
+        if dialog && presses.drawn != now && now - presses.last >= QUIET_BEFORE_PRESS {
+            // The player let go: all that comes is an answer, however fast one press follows another.
+            ctx.data_mut(|d| d.remove::<Presses>(id));
+            return;
+        }
         // egui draws a frame twice when its layout changed: the second time it means the same.
         if presses.drawn != now {
-            let (escape, pressed) = ctx.input(|i| {
-                let escape = i.key_pressed(Key::Escape);
-                let ok = i.key_pressed(Key::Enter) || i.key_pressed(Key::Space);
-                (escape, escape || ok)
-            });
-            presses.for_the_game = pressed
-                && now - presses.last < QUIET_BEFORE_PRESS
-                && now - presses.shown < PRESSES_COUNT_AFTER;
-            if pressed && dialog && !presses.for_the_game {
-                // The player answers it: what comes next is theirs too.
-                ctx.data_mut(|d| d.remove::<Presses>(id));
-                return;
-            }
+            // A repeat is a key still held from the game, never an answer.
+            let fresh = |wanted: &dyn Fn(Key) -> bool| {
+                ctx.input(|i| {
+                    i.events.iter().any(|e| {
+                        matches!(
+                            e,
+                            egui::Event::Key { key, pressed: true, repeat: false, .. } if wanted(*key)
+                        )
+                    })
+                })
+            };
+            let escape = fresh(&|key| key == Key::Escape);
+            let pressed = fresh(&meant);
+            // A controller tells of its buttons itself: its keys here may come from a drifting
+            // stick or a half-held trigger. A remote has no button of a game.
+            let any = pressed
+                || matches!(self.input_source, InputSource::Keyboard | InputSource::None)
+                    && fresh(&|_| true);
+            let leaves = escape && self.input_source == InputSource::Remote;
+            presses.for_the_game = pressed && !leaves && now - presses.last < QUIET_BEFORE_PRESS;
             // egui drops the focus on Escape.
             if escape && dialog {
                 self.focus_dialog = true;
             }
-            if pressed {
+            if any || button {
                 presses.last = now;
             }
             presses.drawn = now;
         }
         ctx.data_mut(|d| d.insert_temp(id, presses));
-        if presses.for_the_game {
-            ctx.input_mut(|i| {
-                i.events.retain(
-                    |e| !matches!(e, egui::Event::Key { key, pressed: true, .. } if meant(*key)),
+        let for_the_game = presses.for_the_game;
+        ctx.input_mut(|i| {
+            i.events.retain(|e| {
+                !matches!(
+                    e,
+                    egui::Event::Key { key, pressed: true, repeat, .. }
+                        if meant(*key) && (for_the_game || *repeat)
                 )
-            });
-        }
+            })
+        });
     }
 
     /// The scene, over the whole window. Escape (B) cancels the start, or closes the failure page.

@@ -54,6 +54,33 @@ fn wake_command_applies_the_active_profile_and_the_selected_pcs_override() {
     assert!(wake_allowed(&launcher, &model, a));
 }
 
+#[test]
+fn the_launcher_hears_of_every_controller_button() {
+    use super::input::launcher_button;
+    use crate::sdl::pad;
+    let display = super::Display {
+        width: 1920,
+        height: 1080,
+        refresh_hz: 60.0,
+        refresh_reported: true,
+    };
+    for (button, step) in [
+        (pad::A, None),
+        (pad::X, None),
+        (pad::LEFTSHOULDER, Some(false)),
+        (pad::RIGHTSHOULDER, Some(true)),
+    ] {
+        let mut launcher = super::Launcher::new(
+            Settings::default(),
+            Default::default(),
+            Default::default(),
+            display,
+        );
+        assert_eq!(launcher_button(&mut launcher, button), step);
+        assert!(launcher.pad_pressed, "{button}");
+    }
+}
+
 /// Pair, Cancel, Pair again: the PC ends the first request while the second PIN is on the screen.
 #[test]
 fn an_older_pairings_answer_leaves_the_new_pin_on_the_screen() {

@@ -3,11 +3,13 @@
 use super::super::launch_scene::{CardTest, Failure};
 use super::*;
 use crate::conn_test::Outcome;
+use crate::input_source::InputSource;
 
 fn interrupted() -> (Frames, ConnectingView) {
     let (mut f, mut launch) = launching();
     f.ctx.enable_accesskit();
     f.l.reconnecting = true;
+    f.l.input_source = InputSource::Pad(crate::glyphs::Style::Xbox);
     launch.stage = "Starting the app on the PC".into();
     f.connecting = Some(launch.clone());
     f.settle();
@@ -44,23 +46,94 @@ fn presses_meant_for_the_dropped_game_do_not_stop_the_reconnect() {
     ));
 }
 
+/// A network that stays away for 30 seconds under a player who goes on pressing.
 #[test]
-fn a_player_who_keeps_pressing_gets_out_of_the_reconnect_after_five_seconds() {
+fn steady_tapping_never_stops_the_reconnect() {
     let (mut f, _) = interrupted();
     let dropped = f.time;
-    // A press every 0.4 seconds.
-    let press = |f: &mut Frames| {
-        let commands = f.frame(tap_key(Key::Escape).to_vec());
-        for _ in 0..7 {
+    let mut tap = 0;
+    while f.time - dropped < 30.0 {
+        // A, B, then buttons that mean nothing here: A and B alone are more than a second apart.
+        let key = [Some(Key::Enter), Some(Key::Escape), None, None, None, None][tap % 6];
+        f.l.pad_pressed = true;
+        let events = key.map_or(Vec::new(), |k| tap_key(k).to_vec());
+        assert!(f.frame(events).is_empty(), "tap {tap} counted");
+        for _ in 0..4 {
             assert!(f.frame(Vec::new()).is_empty());
         }
-        commands
-    };
-    while f.time - dropped < 4.0 {
-        assert!(press(&mut f).is_empty());
+        tap += 1;
     }
-    let stopped = (0..4).any(|_| matches!(press(&mut f).as_slice(), [Command::CancelConnect]));
-    assert!(stopped, "still in the scene {} s later", f.time - dropped);
+    assert!(tap > 60, "{tap} taps");
+    rest(&mut f);
+    assert!(matches!(
+        f.press(Key::Escape).as_slice(),
+        [Command::CancelConnect]
+    ));
+}
+
+/// A stick that drifts steps the focus without end, and a trigger held near its edge turns pages.
+#[test]
+fn a_drifting_stick_and_a_held_trigger_do_not_shut_the_way_out() {
+    let (mut f, _) = interrupted();
+    f.l.pad_pressed = true;
+    for i in 0..30 {
+        let key = [Key::ArrowLeft, Key::PageUp][i % 2];
+        assert!(f.frame(tap_key(key).to_vec()).is_empty());
+    }
+    assert!(matches!(
+        f.press(Key::Escape).as_slice(),
+        [Command::CancelConnect]
+    ));
+}
+
+/// A key held in the game repeats for as long as it is held: it neither stops the reconnect nor
+/// keeps anybody from stopping it.
+#[test]
+fn a_held_key_neither_stops_the_reconnect_nor_blocks_it() {
+    for held in [Key::Space, Key::Enter] {
+        let (mut f, _) = interrupted();
+        f.l.input_source = InputSource::Keyboard;
+        for _ in 0..60 {
+            let [down, _] = tap_key(held);
+            assert!(f.frame(vec![down]).is_empty(), "{held:?} is only held");
+        }
+        assert!(matches!(
+            f.press(Key::Escape).as_slice(),
+            [Command::CancelConnect]
+        ));
+    }
+}
+
+#[test]
+fn a_remotes_back_stops_the_reconnect_at_once() {
+    let (mut f, _) = interrupted();
+    f.l.input_source = InputSource::Remote;
+    assert!(f.press(Key::W).is_empty());
+    assert!(matches!(
+        f.press(Key::Escape).as_slice(),
+        [Command::CancelConnect]
+    ));
+}
+
+/// Escape was for the game's menu, held or pressed as the picture froze. A controller without sticks
+/// never becomes the input source, so its B looks the same.
+#[test]
+fn an_escape_meant_for_the_game_does_not_stop_the_reconnect() {
+    for source in [InputSource::Keyboard, InputSource::None] {
+        let (mut f, _) = interrupted();
+        f.l.input_source = source;
+        // Windows' own hook had hidden the key, so the first repeat looks like a new press.
+        for _ in 0..60 {
+            let [down, _] = tap_key(Key::Escape);
+            assert!(f.frame(vec![down]).is_empty(), "{source:?} held");
+        }
+        let [_, up] = tap_key(Key::Escape);
+        assert!(f.frame(vec![up]).is_empty());
+        assert!(
+            matches!(f.press(Key::Escape).as_slice(), [Command::CancelConnect]),
+            "{source:?} after a quiet second"
+        );
+    }
 }
 
 #[test]
@@ -95,6 +168,31 @@ fn a_dialog_that_ends_the_reconnect_outlasts_the_presses_meant_for_the_game() {
     f.settle();
     f.press(Key::Enter);
     assert!(f.no_dialog());
+}
+
+/// Once the player let go, the card is theirs: steps to its rows and OK count at any speed.
+#[test]
+fn after_a_quiet_second_the_failure_card_takes_quick_presses() {
+    let (mut f, launch) = interrupted();
+    f.connecting = None;
+    f.l.reconnecting = false;
+    f.l.connection_failed(
+        launch,
+        "The PC could not be reached.".into(),
+        None,
+        Failure::Reconnect,
+    );
+    f.settle();
+    rest(&mut f);
+    for key in [Key::ArrowDown, Key::ArrowUp] {
+        f.l.pad_pressed = true;
+        assert!(f.press(key).is_empty());
+    }
+    f.l.pad_pressed = true;
+    assert!(matches!(
+        f.press(Key::Enter).as_slice(),
+        [Command::RetryLaunch]
+    ));
 }
 
 #[test]

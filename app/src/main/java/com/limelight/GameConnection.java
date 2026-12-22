@@ -211,6 +211,7 @@ final class GameConnection {
                     game.finish();
                 });
         if (screen == null) return null;
+        if (game.streamRecovery.isReconnect()) screen.followsLostStream();
         GameStreamUiSetup.readCoverInto(game, this, screen);
         return screen;
     }
