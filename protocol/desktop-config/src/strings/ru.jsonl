@@ -2925,3 +2925,6 @@
 ["{}. Choose another Video codec. To keep PyroWave, set PyroWave decoder to CPU in Settings › Debug.", "{}. Выберите другой Видеокодек. Чтобы остаться на PyroWave, переключите Декодер PyroWave на CPU в разделе Настройки › Отладка."]
 ["No PC answered at this address. Check it, and that the PC is on and its streaming app is running.", "По этому адресу не ответил ни один ПК. Проверьте адрес, а также что ПК включён и его стриминговое приложение запущено."]
 ["The stream stopped when you left Nightjar. The game is still running on the PC.", "Трансляция остановилась, когда вы вышли из Nightjar. Игра продолжает работать на ПК."]
+["Running on {}", "Запущена на {}"]
+["{} played", "{} в игре"]
+["Favourite", "Избранное"]
