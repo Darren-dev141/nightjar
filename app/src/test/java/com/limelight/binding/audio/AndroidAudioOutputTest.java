@@ -138,23 +138,6 @@ public class AndroidAudioOutputTest {
         renderer.cleanup();
     }
 
-    @Test @Config(sdk = 33) public void soundAndroidPlacesGoesPastLowLatencyAudio() {
-        com.limelight.nvstream.jni.MoonBridge.AudioConfiguration surround =
-                new com.limelight.nvstream.jni.MoonBridge.AudioConfiguration(8, 0x63F);
-        UnavailableOutput renderer = new UnavailableOutput(RuntimeEnvironment.getApplication());
-        renderer.rate = 48000;
-        // Without spatial sound this Android opens AAudio, which has no native library here.
-        assertThrows(UnsatisfiedLinkError.class, () -> renderer.setup(surround, 48000, 240));
-        SpatialSound sound = new SpatialSound(() -> SpatialSound.HEADPHONES | SpatialSound.RENDERS);
-        sound.plan(surround, com.limelight.nvstream.http.TestHosts.fixture("sunshine-serverinfo.xml"));
-        renderer.setSpatialSound(sound);
-        assertTrue(renderer.isSoundPlaced());
-        assertEquals(0, renderer.setup(surround, 48000, 240));
-        renderer.cleanup();
-        // Stereo keeps the low-latency way.
-        assertThrows(UnsatisfiedLinkError.class, () -> renderer.setup(STEREO, 48000, 240));
-    }
-
     @Test public void noTrackLeavesNoReserveForTheLateBound() {
         UnavailableOutput renderer = new UnavailableOutput(RuntimeEnvironment.getApplication());
         assertEquals(0, renderer.setup(STEREO, 48000, 240));
@@ -308,6 +291,14 @@ public class AndroidAudioOutputTest {
             super(context, false, null);
         }
 
+        // The channels AAudio was asked for, each time; it has no output here, so a track plays.
+        final List<Integer> nativeOpens = new ArrayList<>();
+
+        @Override long openNativeStream(int preferredId) {
+            nativeOpens.add(channels);
+            return 0;
+        }
+
         @Override int nativeOutputRate() { return rate; }
         @Override int minBufferBytes() { return minBytes; }
         @Override int outputFramesPerBuffer() { return burst; }
@@ -358,6 +349,24 @@ public class AndroidAudioOutputTest {
         MultichannelProbeRenderer renderer = new MultichannelProbeRenderer(RuntimeEnvironment.getApplication());
         renderer.setSpatialSound(SpatialSoundFakes.on(() -> SpatialSound.HEADPHONES | SpatialSound.RENDERS));
         return renderer;
+    }
+
+    @Test @Config(sdk = 33) public void soundAndroidPlacesGoesPastLowLatencyAudio() {
+        MultichannelProbeRenderer plain = new MultichannelProbeRenderer(RuntimeEnvironment.getApplication());
+        plain.setup(SURROUND_51, 48000, 240);
+        assertEquals("without spatial sound", List.of(6), plain.nativeOpens);
+        plain.cleanup();
+
+        MultichannelProbeRenderer placed = placedSurround();
+        assertTrue(placed.isSoundPlaced());
+        assertEquals(0, placed.setup(SURROUND_51, 48000, 240));
+        assertEquals(List.of(), placed.nativeOpens);
+        assertEquals("Android places what a track plays", 1, placed.createdTracks.size());
+        placed.cleanup();
+        // Stereo keeps the low-latency way.
+        placed.setup(STEREO, 48000, 240);
+        assertEquals(List.of(2), placed.nativeOpens);
+        placed.cleanup();
     }
 
     @Test @Config(sdk = 33) public void soundAndroidPlacesWaitsBehindAShortBufferThatGrowsOnUnderruns() {
