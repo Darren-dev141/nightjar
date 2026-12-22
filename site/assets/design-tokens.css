@@ -431,12 +431,17 @@
   --nj-day-color-canvas-tv: #F5F4F7;
   --nj-day-color-surface: #FFFFFF;
   --nj-day-color-surface-high: #EFEEF2;
+  --nj-day-color-surface-low: #FAF9FB;
+  --nj-day-color-surface-highest: #E8E6EC;
+  --nj-day-color-surface-bright: #DFDDE4;
   --nj-day-color-night: #F5F4F7;
   --nj-day-color-paper: #18161D;
   --nj-day-color-label: #18161D;
   --nj-day-color-label-secondary: #45424B;
   --nj-day-color-on-selected: #18161D;
   --nj-day-color-moon-ink: #B61441;
+  --nj-day-color-ruby-soft: #FFEAED;
+  --nj-day-color-ruby-hairline: #FBBFC8;
   --nj-day-color-ok: #006940;
   --nj-day-color-warn: #885500;
   --nj-day-color-error: #B5290A;
@@ -669,4 +674,16 @@
   --nj-badge-fill: #0B0A0E;
   --nj-badge-rim: #25232A;
   --nj-badge-ink: #F6F5F8;
+  --nj-agent-active-border: #14B8A6;
+  --nj-agent-active-fill: #042F2EE6;
+  --nj-agent-active-rim: #2DD4BF;
+  --nj-agent-active-ink: #CCFBF1;
+  --nj-agent-paused-border: #F59E0B;
+  --nj-agent-paused-fill: #2D1E06E6;
+  --nj-agent-paused-rim: #FBBF24;
+  --nj-agent-paused-ink: #FEF3C7;
+  --nj-hc-agent-active-border: #5EEAD4;
+  --nj-hc-agent-active-rim: #99F6E4;
+  --nj-hc-agent-paused-border: #FCD34D;
+  --nj-hc-agent-paused-rim: #FEF08A;
 }
