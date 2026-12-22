@@ -197,7 +197,8 @@ fn ended_after_a_dropout(reason: u32, away: Duration, back: Duration) -> Outcome
 }
 
 /// A dropout a little longer than the host waits for a device: its message that it gave the device
-/// up (`0x80004005`, from 8.0.2 on and before) comes before this side has given up itself.
+/// up (`0x80004005`, sent by Rubylight since 6.0.0 at the latest) comes before this side has given
+/// up itself.
 #[test]
 fn a_host_that_gave_the_device_up_in_a_dropout_is_a_lost_connection() {
     const LOST: u32 = 0x8000_4005;
