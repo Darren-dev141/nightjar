@@ -3,8 +3,9 @@
 //!
 //! The PC cannot be told to forget a Select it has seen, so Select waits while a combo is assigned:
 //! the combo's button fires the shortcut once, any other button passes Select on at once and before
-//! itself, [`HOLD_MS`] alone passes it as a real hold, and a shorter press goes out as a tap of
-//! [`TAP_MS`]. Once a combo fired, both of its buttons stay hidden until both are up.
+//! itself, and so does a pulled trigger ([`Gate::pass_on`]). [`HOLD_MS`] alone passes it as a real
+//! hold, and a shorter press goes out as a tap. However it was passed on, the PC sees it for at
+//! least [`TAP_MS`]. Once a combo fired, both of its buttons stay hidden until both are up.
 //!
 //! The gate only says what the PC may see of the held buttons ([`Gate::visible`]). Every report of
 //! the controller goes through that, a stick's or a second controller's in the same slot too, so a
@@ -19,9 +20,16 @@ use crate::input_glyphs::{Face, Style};
 
 /// How long Select waits alone before the PC gets it as a held button.
 pub const HOLD_MS: u64 = 250;
-/// How long the PC sees a short Select press held: long enough for a game that reads its buttons
-/// once a frame.
+/// How long the PC sees a Select that had waited at least: long enough for a game that reads its
+/// buttons once a frame.
 pub const TAP_MS: u64 = 50;
+
+/// Whether a trigger (0 to 255) was pulled between two reports. It counts from a tenth of its way,
+/// before the games' own thresholds, so that Select is there when the trigger is.
+pub fn trigger_pulled(before: u8, now: u8) -> bool {
+    const PULLED: u8 = 26;
+    before < PULLED && now >= PULLED
+}
 
 /// The button held after Select. Y is left out: Select+Y starts the Select+LB+RB+Y menu and quit
 /// combos. None of the others is part of a menu or quit combo with Select.
@@ -151,7 +159,9 @@ enum State {
     Open,
     /// Select is down alone since then, and the PC does not know.
     Waiting(u64),
-    /// Select was let go early: the PC sees it held from then for [`TAP_MS`].
+    /// Select waited and was passed on then, still held. Every held button is the PC's.
+    Passed(u64),
+    /// Select was let go: the PC sees it held from then, when it was passed on, for [`TAP_MS`].
     Tap(u64),
     /// A combo fired: these buttons are hidden until all of them are up.
     Fired(u32),
@@ -204,7 +214,7 @@ impl Gate {
     pub fn visible(&self, held: u32) -> u32 {
         let held = held & !self.hidden;
         match self.state {
-            State::Open => held,
+            State::Open | State::Passed(_) => held,
             State::Waiting(_) => held & !self.layout.select,
             State::Tap(_) => held | self.layout.select,
             State::Fired(mask) => held & !mask,
@@ -223,6 +233,14 @@ impl Gate {
         let (pressed, released) = (held & !before, before & !held);
         self.hidden &= held;
         match self.state {
+            State::Passed(since) if released & select != 0 => {
+                // Let go right after it was passed on: a game would miss so short a press.
+                self.state = if now_ms < since + TAP_MS {
+                    State::Tap(since)
+                } else {
+                    State::Open
+                };
+            }
             State::Waiting(_) if released & select != 0 => {
                 self.state = State::Tap(now_ms);
                 if pressed != 0 {
@@ -234,7 +252,7 @@ impl Gate {
                 if let Some(combo) = self.layout.combo(pressed, assigned) {
                     self.fire(combo, &mut out);
                 } else {
-                    self.state = State::Open;
+                    self.state = State::Passed(now_ms);
                     out.before = Some(self.visible(before & held));
                 }
             }
@@ -274,12 +292,26 @@ impl Gate {
         out.fired = Some(combo);
     }
 
+    /// Something without a place in the masks was pressed, such as a trigger ([`trigger_pulled`]):
+    /// a waiting Select goes on to the PC. True when it did: the caller sends [`Self::visible`]
+    /// before what was pressed.
+    pub fn pass_on(&mut self, now_ms: u64) -> bool {
+        let waiting = matches!(self.state, State::Waiting(_));
+        if waiting {
+            self.state = State::Passed(now_ms);
+        }
+        waiting
+    }
+
     /// Lets a waiting Select through or ends its tap once that is due. True when [`Self::visible`]
     /// changed and the PC has to hear of it.
     pub fn tick(&mut self, now_ms: u64) -> bool {
         let due = self.due_in(now_ms) == Some(0);
         if due {
-            self.state = State::Open;
+            self.state = match self.state {
+                State::Waiting(_) => State::Passed(now_ms),
+                _ => State::Open,
+            };
         }
         due
     }
@@ -289,7 +321,7 @@ impl Gate {
         let due = match self.state {
             State::Waiting(since) => since + HOLD_MS,
             State::Tap(since) => since + TAP_MS,
-            State::Open | State::Fired(_) => return None,
+            State::Open | State::Passed(_) | State::Fired(_) => return None,
         };
         Some(due.saturating_sub(now_ms))
     }
@@ -301,7 +333,7 @@ impl Gate {
         match self.state {
             State::Waiting(_) => self.hidden |= self.layout.select,
             State::Fired(mask) => self.hidden |= mask,
-            State::Open | State::Tap(_) => {}
+            State::Open | State::Passed(_) | State::Tap(_) => {}
         }
         self.state = State::Open;
         self.held = held;
@@ -315,6 +347,7 @@ impl Gate {
             State::Waiting(since) => (1, since),
             State::Tap(since) => (2, since),
             State::Fired(mask) => (3, u64::from(mask)),
+            State::Passed(since) => (4, since),
         };
         [
             self.held,
@@ -336,6 +369,7 @@ impl Gate {
                 1 => State::Waiting(value),
                 2 => State::Tap(value),
                 3 => State::Fired(value as u32),
+                4 => State::Passed(value),
                 _ => State::Open,
             },
         }

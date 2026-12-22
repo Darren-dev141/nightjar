@@ -1117,7 +1117,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         boolean arrivalPending, menuComboPending, guideDown;
         long arrivalRetryAt;
         int clickpadSwallowed, lastRawButtons;
-        final int[] usbAxesOut = new int[6], clickpadOut = new int[2], guideHoldOut = new int[5], captureOut = new int[4], steerKeysOut = new int[14], shortcutReports = new int[2];
+        final int[] usbAxesOut = new int[6], clickpadOut = new int[2], guideHoldOut = new int[5], captureOut = new int[4], steerKeysOut = new int[14], shortcutReports = new int[3];
         float lastRawLeftStickX, lastRawLeftStickY, lastRawRightStickX, lastRawRightStickY, lastRawLeftTrigger, lastRawRightTrigger;
         SensorManager deviceSensors;
         ControllerMotionBridge.MotionListener gyroListener, accelListener;

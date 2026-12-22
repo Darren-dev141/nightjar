@@ -107,7 +107,7 @@ fn a_short_select_is_a_tap_and_a_long_one_a_hold() {
     pad.wait(1);
     assert_eq!(pad.sent, [BACK]);
     // It is a real hold from here: X joins it on the PC, and nothing fires.
-    pad.at(10, BACK | X).at(10, X).at(10, 0);
+    pad.at(10, BACK | X).at(TAP_MS, X).at(10, 0);
     assert_eq!(pad.sent, [BACK, BACK | X, X, 0]);
     assert!(pad.fired.is_empty());
 }
@@ -116,15 +116,66 @@ fn a_short_select_is_a_tap_and_a_long_one_a_hold() {
 fn another_button_passes_select_on_at_once_and_first() {
     for other in [LB, RB, PLAY, SPECIAL, Y, A, B, UP] {
         let mut pad = Pad::new(X_ONLY);
-        pad.at(0, BACK).at(20, BACK | other).at(20, other).at(20, 0);
+        pad.at(0, BACK).at(20, BACK | other).at(TAP_MS, other);
+        pad.at(20, 0);
         assert_eq!(pad.sent, [BACK, BACK | other, other, 0], "{other:#x}");
         assert!(pad.fired.is_empty());
     }
     // A combo's button with a second one in the same report is not the combo either.
     let mut pad = Pad::new(ALL);
-    pad.at(0, BACK).at(20, BACK | X | LB).at(20, 0);
+    pad.at(0, BACK).at(20, BACK | X | LB).at(TAP_MS, 0);
     assert_eq!(pad.sent, [BACK, BACK | X | LB, 0]);
     assert!(pad.fired.is_empty());
+}
+
+#[test]
+fn a_select_let_go_right_after_it_was_passed_on_still_lasts() {
+    // A press a little longer than the wait.
+    let mut pad = Pad::new(X_ONLY);
+    pad.at(0, BACK).wait(HOLD_MS).at(5, 0);
+    assert_eq!(pad.sent, [BACK]);
+    assert_eq!(pad.gate.due_in(pad.now), Some(TAP_MS - 5));
+    pad.wait(TAP_MS - 6);
+    assert_eq!(pad.sent, [BACK]);
+    pad.wait(1);
+    assert_eq!(pad.sent, [BACK, 0]);
+    assert!(pad.gate.idle());
+    // Long enough already: it ends when it is let go.
+    let mut pad = Pad::new(X_ONLY);
+    pad.at(0, BACK).wait(HOLD_MS).at(TAP_MS, 0);
+    assert_eq!(pad.sent, [BACK, 0]);
+    // Passed on by another button and let go at once.
+    let mut pad = Pad::new(X_ONLY);
+    pad.at(0, BACK).at(100, BACK | LB).at(5, LB);
+    assert_eq!(pad.sent, [BACK, BACK | LB]);
+    pad.wait(TAP_MS - 5).at(10, 0);
+    assert_eq!(pad.sent, [BACK, BACK | LB, LB, 0]);
+    // Pressed again meanwhile: the PC sees the first one end, and the second can start a combo.
+    let mut pad = Pad::new(X_ONLY);
+    pad.at(0, BACK).wait(HOLD_MS).at(5, 0).at(10, BACK);
+    assert_eq!(pad.sent, [BACK, 0]);
+    pad.at(10, BACK | X);
+    assert_eq!(pad.fired, [Combo::X]);
+}
+
+#[test]
+fn a_trigger_passes_a_waiting_select_on() {
+    let mut pad = Pad::new(X_ONLY);
+    pad.at(0, BACK);
+    assert!(pad.gate.pass_on(pad.now + 100));
+    assert_eq!(pad.gate.visible(BACK), BACK);
+    assert!(!pad.gate.pass_on(pad.now + 101), "once");
+    pad.at(150, BACK | X);
+    assert!(pad.fired.is_empty(), "it is a real hold");
+    // Nothing waits: nothing to pass on.
+    let mut pad = Pad::new(X_ONLY);
+    assert!(!pad.gate.pass_on(pad.now));
+    pad.at(0, BACK).at(10, BACK | X);
+    assert!(!pad.gate.pass_on(pad.now));
+    assert_eq!(pad.gate.visible(BACK | X), 0);
+
+    assert!(trigger_pulled(0, 255) && trigger_pulled(25, 26));
+    assert!(!trigger_pulled(26, 255) && !trigger_pulled(0, 25) && !trigger_pulled(255, 0));
 }
 
 #[test]
@@ -219,11 +270,13 @@ fn two_quick_presses_are_two_taps_and_the_second_can_start_a_combo() {
 #[test]
 fn a_late_timer_changes_no_outcome() {
     let mut pad = Pad::new(X_ONLY);
-    pad.at(0, BACK).at(HOLD_MS + 40, BACK | X).at(10, 0);
+    pad.at(0, BACK).at(HOLD_MS + 40, BACK | X).at(TAP_MS, 0);
     assert_eq!(pad.sent, [BACK, BACK | X, 0]);
     assert!(pad.fired.is_empty());
     let mut pad = Pad::new(X_ONLY);
     pad.at(0, BACK).at(HOLD_MS + 40, 0);
+    assert_eq!(pad.sent, [BACK], "not back to back with its release");
+    pad.wait(TAP_MS);
     assert_eq!(pad.sent, [BACK, 0]);
     let mut pad = Pad::new(X_ONLY);
     pad.at(0, BACK).at(10, 0).at(TAP_MS + 40, LB);
@@ -304,6 +357,10 @@ fn packing_keeps_the_gate_through_every_state() {
     gate.step(BACK | X, X_ONLY, far + 3);
     check(&gate);
     gate.off(BACK | X);
+    check(&gate);
+    gate.step(0, X_ONLY, far + 4);
+    gate.step(BACK, X_ONLY, far + 5);
+    gate.pass_on(far + 6);
     check(&gate);
 }
 

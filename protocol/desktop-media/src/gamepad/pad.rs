@@ -5,7 +5,7 @@ use crate::gamepad_types::{
 };
 use crate::pads_view::PadBrand;
 use nightjar_core::input::packets::button;
-use nightjar_policy::controller::pad_shortcut::{Combo, Gate, SDL};
+use nightjar_policy::controller::pad_shortcut::{Combo, Gate, SDL, trigger_pulled};
 use sdl3_sys::everything::*;
 
 pub struct Pad {
@@ -147,6 +147,18 @@ impl super::Gamepads {
     }
 }
 
+/// Whether `axis` is a trigger and was pulled between two of its values, for a waiting Select.
+pub(super) fn pulls_trigger(axis: u8, before: i16, now: i16) -> bool {
+    let pull = |value: i16| (value.max(0) >> 7) as u8;
+    [
+        SDL_GAMEPAD_AXIS_LEFT_TRIGGER,
+        SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,
+    ]
+    .iter()
+    .any(|trigger| trigger.0 == i32::from(axis))
+        && trigger_pulled(pull(before), pull(now))
+}
+
 impl Pad {
     /// Physical `(buttons, axes)` as SDL reports them right now (must run on the UI thread).
     pub fn raw_physical(&self) -> (u32, [i16; 6]) {
@@ -227,6 +239,20 @@ impl Pad {
         }
         let step = gate.step(held, rules.assigned, gate_ms(now));
         (step.fired, step.before)
+    }
+
+    /// Something the gate has no button for is pressed: true when a waiting Select has to be sent
+    /// before it.
+    pub(super) fn pass_select_on(&mut self, rules: ShortcutRules, now: std::time::Instant) -> bool {
+        let here = rules.here && !self.mouse.active;
+        match &mut self.shortcut_gate {
+            Some(gate) if here => gate.pass_on(gate_ms(now)),
+            Some(gate) => {
+                gate.off(self.raw_buttons);
+                false
+            }
+            None => false,
+        }
     }
 
     /// The controller's state for the PC with `raw_buttons` held.

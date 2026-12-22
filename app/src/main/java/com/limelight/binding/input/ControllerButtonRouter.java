@@ -376,14 +376,16 @@ final class ControllerButtonRouter {
 
         // Wait for the menu combo to lift so it cannot activate a menu item. It goes by the
         // held buttons: a clickpad press before Start+RB took Select and LB out of inputMap.
-        boolean menuCombo = ControllerHandler.shouldArmMenuComboWith(ControllerHandler.heldButtons(context), handler.effectiveMenuComboMask());
+        // A Select that was let go and still shows on the PC completes none of the app's combos.
+        boolean tapping = !context.shortcutReplaying && handler.padShortcuts.tapping(context);
+        boolean menuCombo = !tapping && ControllerHandler.shouldArmMenuComboWith(ControllerHandler.heldButtons(context), handler.effectiveMenuComboMask());
         if (menuCombo) {
             context.pendingExit = true;
         }
 
         // A press that completes the menu combo is the menu's: Start+Select, the default, is not also
         // Guide for a controller without one (it keeps Start+RB).
-        if (!menuCombo) {
+        if (!menuCombo && !tapping) {
             NightjarInputJni.applyEmulatedCombosOnDown(
                     context.inputMap, context.emulatingButtonFlags,
                     context.hasSelect, context.hasMode, context.needsClickpadEmulation,

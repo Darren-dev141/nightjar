@@ -4,8 +4,8 @@
 
 use jni::JNIEnv;
 use jni::objects::{JClass, JIntArray, JString};
-use jni::sys::{jint, jlong, jstring};
-use nightjar_policy::controller::pad_shortcut::{Combo, Gate, MOONLIGHT};
+use jni::sys::{jboolean, jint, jlong, jstring};
+use nightjar_policy::controller::pad_shortcut::{Combo, Gate, MOONLIGHT, trigger_pulled};
 use nightjar_policy::input_glyphs::Style;
 use nightjar_policy::shortcuts::pad::{PadShortcuts, Target};
 use serde::Deserialize;
@@ -19,6 +19,8 @@ const STEP: i32 = 0;
 const TICK: i32 = 1;
 /// The controller is not the game's now.
 const OFF: i32 = 2;
+/// Something without a place in the combos was pressed.
+const PASS: i32 = 3;
 
 /// One change of the controller, on the gate in `state`. The answer: what the PC may see, whether it
 /// has to be sent other buttons first and which, the combo that fired or -1, and the milliseconds
@@ -29,6 +31,10 @@ fn gate_op(state: &mut [i32; 5], op: i32, held: u32, assigned: u8, now_ms: u64) 
         STEP => gate.step(held, assigned, now_ms),
         TICK => {
             gate.tick(now_ms);
+            Default::default()
+        }
+        PASS => {
+            gate.pass_on(now_ms);
             Default::default()
         }
         _ => {
@@ -74,6 +80,17 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_padShort
     );
     write_ints(&mut env, &state, &raw);
     write_ints(&mut env, &out, &answer);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_padShortcutTrigger(
+    _: JNIEnv,
+    _: JClass,
+    before: jint,
+    now: jint,
+) -> jboolean {
+    let byte = |value: jint| value.clamp(0, 255) as u8;
+    trigger_pulled(byte(before), byte(now)).into()
 }
 
 #[derive(Deserialize)]
@@ -206,6 +223,27 @@ mod tests {
         assert!(assignments(text, saved, Some(("a", -1)))["text"].is_null());
         assert!(assignments(text, r#"[{"id":"a","keys":["TAB"]}]"#, None)["text"].is_null());
         assert_eq!(assignments(text, saved, None)["text"], first["text"]);
+        // A newer version's text outlives a save here, until a combo is chosen.
+        let newer = r#"{"version":2,"data":[]}"#;
+        assert_eq!(assignments(newer, saved, None)["text"], newer);
+        assert_eq!(assignments(newer, saved, Some(("a", -1)))["text"], newer);
+        assert_eq!(
+            assignments(newer, saved, Some(("a", 0)))["text"],
+            first["text"]
+        );
+    }
+
+    #[test]
+    fn a_trigger_passes_a_waiting_select_on() {
+        let mut state = [0; 5];
+        gate_op(&mut state, STEP, BACK, 1, 100);
+        let back = BACK as i32;
+        assert_eq!(
+            gate_op(&mut state, PASS, BACK, 1, 150),
+            [back, 0, 0, -1, -1]
+        );
+        // Let go at once: the PC sees it for the rest of its shortest press.
+        assert_eq!(gate_op(&mut state, STEP, 0, 1, 160), [back, 0, 0, -1, 40]);
     }
 
     #[test]

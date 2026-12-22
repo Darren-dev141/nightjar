@@ -236,8 +236,11 @@ public final class NightjarInputJni {
      */
     public static native int menuComboGateStep(int[] state, int bit, boolean down, int combo);
 
-    /** {@link #padShortcutGate}'s operations: the held buttons changed, its timer ran, the controller is not the game's. */
-    public static final int PAD_SHORTCUT_STEP = 0, PAD_SHORTCUT_TICK = 1, PAD_SHORTCUT_OFF = 2;
+    /**
+     * {@link #padShortcutGate}'s operations: the held buttons changed, its timer ran, the controller is not the game's,
+     * something without a place in the combos was pressed.
+     */
+    public static final int PAD_SHORTCUT_STEP = 0, PAD_SHORTCUT_TICK = 1, PAD_SHORTCUT_OFF = 2, PAD_SHORTCUT_PASS = 3;
 
     /**
      * One physical controller through the gate of the combos that send a keyboard shortcut (nightjar#381), kept in
@@ -246,6 +249,9 @@ public final class NightjarInputJni {
      * has to be sent other ones first, and those; the combo that fired or -1; milliseconds until the next tick or -1.
      */
     public static native void padShortcutGate(int[] state, int op, int held, int assigned, long nowMs, int[] out);
+
+    /** Whether a trigger (0 to 255) was pulled between two reports, for a Select waiting in {@link #padShortcutGate}. */
+    public static native boolean padShortcutTrigger(int before, int now);
 
     /**
      * The combos saved in {@code text} that still fit the {@code saved} shortcuts ({@code [{"id","keys"}]}), after giving

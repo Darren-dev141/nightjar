@@ -1001,16 +1001,10 @@ impl Gamepads {
                     if i32::from(b.button) == SDL_GAMEPAD_BUTTON_MISC2.0 {
                         // The Switch 2 controllers' C button: not mapped, sent as itself.
                         if pad.c_down != b.down {
-                            // It passes a waiting Select on like any other button.
-                            let now = std::time::Instant::now();
-                            let other = if b.down { 1 << b.button } else { 0 };
-                            let held = pad.raw_buttons;
-                            if let (_, Some(before)) = pad.step_shortcuts(held | other, rules, now)
-                            {
-                                pad.update_from(before, pad_settings, forced_ctype);
+                            if b.down && pad.pass_select_on(rules, std::time::Instant::now()) {
+                                pad.update_with(pad_settings, forced_ctype);
                                 send_state(pad, mask, queue);
                             }
-                            pad.step_shortcuts(held, rules, now);
                             pad.c_down = b.down;
                             pad.update_with(pad_settings, forced_ctype);
                             send_state(pad, mask, queue);
@@ -1146,7 +1140,14 @@ impl Gamepads {
                 SDL_EVENT_GAMEPAD_AXIS_MOTION => {
                     let a = event.gaxis;
                     let pad = self.find(a.which)?;
-                    *pad.raw_axes.get_mut(usize::from(a.axis))? = a.value;
+                    let before = *pad.raw_axes.get(usize::from(a.axis))?;
+                    if pad::pulls_trigger(a.axis, before, a.value)
+                        && pad.pass_select_on(rules, std::time::Instant::now())
+                    {
+                        pad.update_with(pad_settings, forced_ctype);
+                        send_state(pad, mask, queue);
+                    }
+                    pad.raw_axes[usize::from(a.axis)] = a.value;
                     pad.update_with(pad_settings, forced_ctype);
                     send_state(pad, mask, queue);
                 }

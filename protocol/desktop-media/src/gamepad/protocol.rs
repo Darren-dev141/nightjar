@@ -18,6 +18,7 @@ use crate::steam_controller_2026::{
 
 use super::pad::Guide;
 use super::{Action, Gamepads, Pad, quit_mask};
+use nightjar_policy::controller::pad_shortcut::trigger_pulled;
 
 /// How long a rumble of the PC lasts at most, in milliseconds. The PC sends one only when it changes
 /// and a zero to stop it, which never comes once the connection is gone.
@@ -534,6 +535,8 @@ impl Gamepads {
             super::pad::watch(&mut c.chord.shortcut_gate, rules, c.chord.prev_live_buttons);
             let changed = sdl_buttons ^ c.chord.prev_live_buttons;
             c.chord.prev_live_buttons = sdl_buttons;
+            let triggers = (decoded.left_trigger, decoded.right_trigger);
+            let old_triggers = std::mem::replace(&mut c.chord.prev_triggers, triggers);
 
             let mut tapped_bit = 0u32;
             let mut neutralize = false;
@@ -688,14 +691,20 @@ impl Gamepads {
                     decoded.buttons |= tapped;
                 }
                 if let Some(gate) = &mut c.chord.shortcut_gate {
+                    let ms = super::pad::gate_ms(now);
+                    let pulled = trigger_pulled(old_triggers.0, triggers.0)
+                        || trigger_pulled(old_triggers.1, triggers.1);
+                    let passed = (rules.here && pulled && gate.pass_on(ms))
+                        .then(|| gate.visible(sdl_buttons & !changed));
                     let step = if rules.here {
-                        gate.step(sdl_buttons, rules.assigned, super::pad::gate_ms(now))
+                        gate.step(sdl_buttons, rules.assigned, ms)
                     } else {
                         gate.off(sdl_buttons);
                         Default::default()
                     };
-                    if let Some(before) = step.before {
+                    if let Some(before) = passed.or(step.before) {
                         let mut first = *decoded;
+                        (first.left_trigger, first.right_trigger) = old_triggers;
                         first.buttons = with_sdl_buttons(first.buttons, sdl_buttons, before);
                         leading.push((
                             place,

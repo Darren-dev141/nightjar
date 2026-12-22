@@ -129,12 +129,24 @@ public class PadShortcutsTest {
         sent(BACK);
         down(KEY_X);
         up(KEY_X);
+        idle(50);
         up(SELECT);
         sent(BACK | X, BACK, 0);
+
+        // Let go right after it was passed on: the PC still sees it for 50 ms.
+        down(SELECT);
+        idle(255);
+        up(SELECT);
+        sent(BACK);
+        idle(44);
+        sent();
+        idle(1);
+        sent(0);
 
         down(SELECT);
         down(KeyEvent.KEYCODE_BUTTON_L1);
         sent(BACK, BACK | LB);
+        idle(50);
         up(SELECT);
         up(KeyEvent.KEYCODE_BUTTON_L1);
         sent(LB, 0);
@@ -337,12 +349,14 @@ public class PadShortcutsTest {
 
         usb(3, BACK, 0);
         usb(3, BACK | LB, 0);
+        idle(50);
         usb(3, 0, 0);
         sent(0, BACK, BACK | LB, 0);
 
         usb(3, BACK, 0);
         idle(250);
         sent(0, BACK);
+        idle(50);
         usb(3, 0, 0);
         connection.take();
 
@@ -364,6 +378,94 @@ public class PadShortcutsTest {
         pads.remove(3);
         idle(1000);
         for (int buttons : connection.take()) assertEquals(0, buttons);
+    }
+
+    private void rightTrigger(float value) {
+        android.view.MotionEvent.PointerProperties[] props = {new android.view.MotionEvent.PointerProperties()};
+        android.view.MotionEvent.PointerCoords[] coords = {new android.view.MotionEvent.PointerCoords()};
+        coords[0].setAxisValue(android.view.MotionEvent.AXIS_RTRIGGER, value);
+        long now = SystemClock.uptimeMillis();
+        handler.handleMotionEvent(android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_MOVE,
+                1, props, coords, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_JOYSTICK, 0));
+    }
+
+    private void usbTrigger(int id, int buttons, float right) {
+        handler.usb.reportControllerState(id, buttons, 0, 0, 0, 0, 0, right);
+    }
+
+    /** Select+R2 is a usual hotkey, and many controllers send R2 as an axis only. */
+    @Test public void aPulledTriggerPassesSelectOnFirst() {
+        pad.leftTriggerAxis = android.view.MotionEvent.AXIS_LTRIGGER;
+        pad.rightTriggerAxis = android.view.MotionEvent.AXIS_RTRIGGER;
+        down(SELECT);
+        connection.take();
+        rightTrigger(1f);
+        assertEquals(BACK, connection.last());
+        assertEquals("Select before the trigger", Arrays.asList(BACK, BACK), connection.take());
+        assertEquals(Arrays.asList(0, 255), connection.lastTriggers());
+        down(KEY_X);
+        assertTrue(fired.isEmpty());
+
+        // Held from before, it is not in the way of a combo.
+        begin(new PreferenceConfiguration());
+        pad.leftTriggerAxis = android.view.MotionEvent.AXIS_LTRIGGER;
+        pad.rightTriggerAxis = android.view.MotionEvent.AXIS_RTRIGGER;
+        rightTrigger(1f);
+        down(SELECT);
+        rightTrigger(0.9f);
+        down(KEY_X);
+        assertEquals(1, fired.size());
+    }
+
+    @Test public void aUsbReportsPulledTriggerPassesSelectOnFirst() {
+        usbPad(3);
+        usb(3, BACK, 0);
+        connection.take();
+        usbTrigger(3, BACK, 1f);
+        assertEquals(Arrays.asList(BACK, BACK), connection.take());
+        assertEquals(Arrays.asList(0, 255), connection.lastTriggers());
+        usbTrigger(3, BACK | X, 1f);
+        assertTrue(fired.isEmpty());
+        idle(50);
+        usb(3, 0, 0);
+        usbTrigger(3, 0, 1f);
+        usbTrigger(3, BACK, 1f);
+        usbTrigger(3, BACK | X, 0.9f);
+        assertEquals(1, fired.size());
+    }
+
+    /** The PC still sees a tapped Select when Start comes, but the player holds only Start. */
+    @Test public void aSelectAlreadyLetGoOpensNoMenuWithStart() {
+        PreferenceConfiguration prefs = new PreferenceConfiguration();
+        prefs.gamepadMenuCombo = "start_select";
+        begin(prefs);
+        ControllerInputReleaseTest.MenuGame game = (ControllerInputReleaseTest.MenuGame) handler.activityContext;
+        down(SELECT);
+        up(SELECT);
+        idle(20);
+        down(KeyEvent.KEYCODE_BUTTON_START);
+        idle(100);
+        up(KeyEvent.KEYCODE_BUTTON_START);
+        idle(100);
+        assertEquals(0, game.menuCount);
+
+        usbPad(3);
+        usb(3, BACK, 0);
+        usb(3, 0, 0);
+        usb(3, ControllerPacket.PLAY_FLAG, 0);
+        idle(100);
+        usb(3, 0, 0);
+        idle(100);
+        assertEquals(0, game.menuCount);
+
+        // Held together it opens as ever.
+        down(SELECT);
+        down(KeyEvent.KEYCODE_BUTTON_START);
+        idle(100);
+        up(SELECT);
+        up(KeyEvent.KEYCODE_BUTTON_START);
+        idle(100);
+        assertEquals(1, game.menuCount);
     }
 
     /** Controllers sharing a player are one report to the PC: what one holds back must not leave with the other's. */
@@ -434,6 +536,8 @@ public class PadShortcutsTest {
     private static class Recorder extends NvConnection {
         final List<Integer> buttons = new ArrayList<>();
         private int last;
+        /** The right trigger of the last two reports. */
+        private int triggerBefore, trigger;
 
         Recorder() {
             super(null, new ComputerDetails.AddressTuple("127.0.0.1", 47989), 47984, "test",
@@ -443,9 +547,13 @@ public class PadShortcutsTest {
         @Override public void sendControllerInput(short number, short mask, int state, byte leftTrigger,
                                                    byte rightTrigger, short leftX, short leftY, short rightX, short rightY) {
             buttons.add(last = state);
+            triggerBefore = trigger;
+            trigger = rightTrigger & 0xff;
         }
 
         int last() { return last; }
+
+        List<Integer> lastTriggers() { return Arrays.asList(triggerBefore, trigger); }
 
         List<Integer> take() {
             List<Integer> taken = new ArrayList<>(buttons);

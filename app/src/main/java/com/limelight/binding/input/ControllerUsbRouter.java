@@ -244,12 +244,24 @@ final class ControllerUsbRouter {
         }
         synchronized (context.usbSendLock) {
             int buttons = chordButtonMask(context, buttonFlags);
-            int count = handler.padShortcuts.report(context, buttons, buttonFlags & ~buttons, context.shortcutReports);
+            int count = handler.padShortcuts.report(context, buttons, buttonFlags & ~buttons,
+                    triggerByte(context, leftTrigger), triggerByte(context, rightTrigger), context.shortcutReports);
+            float oldLeft, oldRight;
+            synchronized (context) {
+                oldLeft = context.lastRawLeftTrigger;
+                oldRight = context.lastRawRightTrigger;
+            }
             for (int i = 0; i < count; i++) {
+                boolean last = i == count - 1;
                 sendControllerState(context, controllerId, context.shortcutReports[i], leftStickX, leftStickY,
-                        rightStickX, rightStickY, leftTrigger, rightTrigger);
+                        rightStickX, rightStickY, last ? leftTrigger : oldLeft, last ? rightTrigger : oldRight);
             }
         }
+    }
+
+    /** A raw trigger as the PC gets it, 0 to 255. */
+    private static int triggerByte(ControllerHandler.UsbDeviceContext context, float raw) {
+        return (int) (Math.min(ControllerHandler.applyTriggerDeadzone(raw, context.triggerDeadzone), 1f) * 255f);
     }
 
     /** A Select a combo held back is due, or its tap ends: the last report again, with the buttons the PC may see now. */
@@ -529,10 +541,12 @@ final class ControllerUsbRouter {
                     }
                     context.inputMap = context.clickpadButtons(buttons);
                     int chordMappedButtons = chordButtonMask(context, buttons);
-                    if (chordMappedButtons != 0 && ControllerHandler.shouldArmMenuComboWith(chordMappedButtons, handler.effectiveMenuComboMask())) {
+                    // A Select that was let go and still shows on the PC completes none of the app's combos.
+                    boolean tapping = handler.padShortcuts.tapping(context);
+                    if (!tapping && chordMappedButtons != 0 && ControllerHandler.shouldArmMenuComboWith(chordMappedButtons, handler.effectiveMenuComboMask())) {
                         context.menuComboPending = true;
                     }
-                    if (quitChanged) handler.buttons.holdQuitCombo(context, chordQuitFlags);
+                    if (quitChanged && !tapping) handler.buttons.holdQuitCombo(context, chordQuitFlags);
                     if (context.menuComboPending && chordMappedButtons == 0) {
                         context.menuComboPending = false;
                         openMenuNow = true;

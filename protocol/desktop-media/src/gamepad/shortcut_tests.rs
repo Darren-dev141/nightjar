@@ -61,11 +61,15 @@ impl Stream {
     }
 
     fn stick(&mut self, pad: u32, value: i16) {
+        self.axis(pad, SDL_GAMEPAD_AXIS_LEFTX, value);
+    }
+
+    fn axis(&mut self, pad: u32, axis: SDL_GamepadAxis, value: i16) {
         let event = SDL_Event {
             gaxis: SDL_GamepadAxisEvent {
                 r#type: SDL_EVENT_GAMEPAD_AXIS_MOTION,
                 which: SDL_JoystickID(pad),
-                axis: SDL_GAMEPAD_AXIS_LEFTX.0 as u8,
+                axis: axis.0 as u8,
                 value,
                 ..Default::default()
             },
@@ -77,6 +81,23 @@ impl Stream {
     fn tick(&mut self, later: u64) {
         let now = Instant::now() + Duration::from_millis(later);
         self.pads.guide_tick(now, &mut self.queue);
+    }
+
+    /// Buttons and right trigger of the first controller's reports, without repeats.
+    fn sent_with_trigger(&mut self) -> Vec<(u32, bool)> {
+        let mut out = Vec::new();
+        self.queue.drain(Instant::now(), false, &mut out);
+        let mut sent: Vec<_> = out
+            .iter()
+            .map(|packet| &packet.data)
+            .filter(|d| {
+                d.len() >= 20
+                    && u32::from_le_bytes([d[4], d[5], d[6], d[7]]) == magic::MULTI_CONTROLLER
+            })
+            .map(|d| (u32::from(u16::from_le_bytes([d[16], d[17]])), d[19] > 30))
+            .collect();
+        sent.dedup();
+        sent
     }
 
     /// The buttons of every controller report since the last call, as `(controller, buttons)`.
@@ -162,16 +183,39 @@ fn select_taps_holds_and_passes_on_in_order() {
     assert_eq!(s.down(X), None, "held on, it is the game's");
     s.up(X);
     s.up(SELECT);
+    s.tick(400);
     assert_eq!(s.sent(), [button::BACK | button::X, button::BACK, 0]);
 
     s.down(SELECT);
     s.down(LB);
     s.up(LB);
     s.up(SELECT);
+    s.tick(60);
     assert_eq!(
         s.sent(),
         [0, button::BACK, button::BACK | button::LB, button::BACK, 0]
     );
+}
+
+#[test]
+fn a_pulled_trigger_passes_select_on_first() {
+    let rt = SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+    let mut s = Stream::new(1);
+    s.down(SELECT);
+    s.axis(1, rt, 1_000);
+    assert_eq!(s.sent(), [0], "a resting trigger is no press");
+    s.axis(1, rt, 32_767);
+    let sent = s.sent_with_trigger();
+    assert!(sent.iter().all(|(b, _)| *b == button::BACK), "{sent:?}");
+    assert_eq!(sent.last(), Some(&(button::BACK, true)));
+    assert_eq!(s.down(X), None, "Select is the game's now");
+
+    // Held from before, it does not get in the way of a combo.
+    let mut s = Stream::new(1);
+    s.axis(1, rt, 32_767);
+    s.down(SELECT);
+    s.axis(1, rt, 30_000);
+    assert_eq!(s.down(X), FIRED);
 }
 
 #[test]
@@ -396,12 +440,14 @@ fn a_steam_controller_read_directly_follows_the_same_rules() {
     s.pads.announce_all(&mut s.queue);
     s.sent();
     let mut seq = 0u8;
+    let right_trigger = std::cell::Cell::new(0i16);
     let mut report = |s: &mut Stream, buttons: u32, local: bool| {
         seq += 1;
         let mut data = vec![0u8; INPUT_REPORT_SIZE];
         data[0] = INPUT_REPORT_ID;
         data[1] = seq;
         data[2..6].copy_from_slice(&buttons.to_le_bytes());
+        data[8..10].copy_from_slice(&right_trigger.get().to_le_bytes());
         reports.lock().unwrap().push_back(data);
         s.pads
             .poll_sc26_with_local_actions(Some(&mut s.queue), true, local)
@@ -439,6 +485,21 @@ fn a_steam_controller_read_directly_follows_the_same_rules() {
         "{sent:?}"
     );
     report(&mut s, 0, true);
+    s.tick(60);
+    s.sent();
+
+    // A pulled trigger passes it on, too.
+    report(&mut s, select, true);
+    s.sent_with_trigger();
+    right_trigger.set(i16::MAX);
+    assert_eq!(report(&mut s, select, true), None);
+    let sent = s.sent_with_trigger();
+    assert!(sent.iter().all(|(b, _)| *b == button::BACK), "{sent:?}");
+    assert_eq!(sent.last(), Some(&(button::BACK, true)));
+    assert_eq!(report(&mut s, select | x, true), None);
+    right_trigger.set(0);
+    report(&mut s, 0, true);
+    s.tick(60);
     s.sent();
 
     // Fired, then the focus goes: hidden until let go.

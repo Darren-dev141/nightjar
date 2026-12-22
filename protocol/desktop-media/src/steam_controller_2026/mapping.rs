@@ -132,6 +132,8 @@ pub(crate) struct Sc26ChordState {
     pub(crate) guide_bit: u32,
     /// Follows Select for the combos that send a keyboard shortcut, as `Pad::shortcut_gate`.
     pub(crate) shortcut_gate: Option<Gate>,
+    /// The triggers of the last live report, for a Select waiting in the gate.
+    pub(crate) prev_triggers: (u8, u8),
 }
 
 impl Sc26ChordState {

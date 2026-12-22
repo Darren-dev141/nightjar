@@ -18,8 +18,8 @@ final class ControllerPadShortcuts {
     private static final int SELECT = ControllerPacket.BACK_FLAG;
     private static final int HAT = ControllerPacket.UP_FLAG | ControllerPacket.DOWN_FLAG
             | ControllerPacket.LEFT_FLAG | ControllerPacket.RIGHT_FLAG;
-    /** A button without a place in the combos: pressing it passes Select on like any other. */
-    private static final int OTHER = 1 << 30;
+    /** What {@code Gate::pack} calls a Select that waits, and one let go that the PC still sees held. */
+    private static final int WAITING = 1, TAP = 2;
 
     /** One controller's gate, and for Android's key events what is needed to replay Select. */
     static final class Gate {
@@ -90,6 +90,19 @@ final class ControllerPadShortcuts {
                 && (wheel == null || !wheel.isOverlayVisible()) && host.takesPadShortcuts();
     }
 
+    /** Whether the PC sees a Select held that was let go: no combo of the app's may count it. */
+    boolean tapping(ControllerHandler.GenericControllerContext context) {
+        Gate gate = context.shortcutGate;
+        return gate != null && gate.state[2] == TAP;
+    }
+
+    /** Whether a trigger is pulled while Select waits; {@code left} and {@code right} are 0 to 255, as the PC gets them. */
+    private static boolean pulls(ControllerHandler.GenericControllerContext context, Gate gate, int left, int right) {
+        return gate.state[2] == WAITING
+                && (NightjarInputJni.padShortcutTrigger(context.leftTrigger & 0xff, left)
+                || NightjarInputJni.padShortcutTrigger(context.rightTrigger & 0xff, right));
+    }
+
     private void run(Gate gate, int op, int held) {
         NightjarInputJni.padShortcutGate(gate.state, op, held, table.assigned, SystemClock.uptimeMillis(), gate.out);
         gate.held = held;
@@ -158,7 +171,7 @@ final class ControllerPadShortcuts {
                 if (context instanceof ControllerHandler.UsbDeviceContext) {
                     handler.usb.resendWithShortcuts((ControllerHandler.UsbDeviceContext) context);
                 } else {
-                    tickKeys((ControllerHandler.InputDeviceContext) context, gate);
+                    applyKeys((ControllerHandler.InputDeviceContext) context, gate, NightjarInputJni.PAD_SHORTCUT_TICK);
                 }
             }
         };
@@ -170,19 +183,34 @@ final class ControllerPadShortcuts {
 
     /** A press of {@code button} (its flag by its place on the controller, 0 for one without); true when it goes no further. */
     boolean keyDown(ControllerHandler.InputDeviceContext context, KeyEvent event, int button) {
+        if (button == 0) {
+            if (event.getRepeatCount() == 0) passSelectOn(context);
+            return false;
+        }
         Gate gate = keyGate(context, button);
-        int bit = button == 0 ? OTHER : button;
-        if (event.getRepeatCount() > 0) return (gate.held & bit) != 0 && (gate.visible & bit) == 0;
+        if (event.getRepeatCount() > 0) return (gate.held & button) != 0 && (gate.visible & button) == 0;
         // Its release went to another window: this is a new press.
-        if ((gate.held & bit) != 0) changeKeys(context, gate, gate.held & ~bit);
-        if (bit == SELECT) {
+        if ((gate.held & button) != 0) changeKeys(context, gate, gate.held & ~button);
+        if (button == SELECT) {
             if (!gate.selectDown) gate.up = null;
             gate.down = new KeyEvent(event);
         }
-        changeKeys(context, gate, gate.held | bit);
-        if (bit == OTHER) changeKeys(context, gate, gate.held & ~OTHER);
+        changeKeys(context, gate, gate.held | button);
         // Select itself is replayed as soon as the PC may see it, at once when it does not wait.
-        return bit == SELECT || (bit != OTHER && (gate.visible & bit) == 0);
+        return button == SELECT || (gate.visible & button) == 0;
+    }
+
+    /** A button without a place in the combos is pressed: a waiting Select goes to the PC before it. */
+    private void passSelectOn(ControllerHandler.InputDeviceContext context) {
+        Gate gate = context.shortcutGate;
+        if (gate == null || gate.state[2] != WAITING) return;
+        applyKeys(context, gate, available(context) ? NightjarInputJni.PAD_SHORTCUT_PASS : NightjarInputJni.PAD_SHORTCUT_OFF);
+    }
+
+    /** The triggers a motion event brings, before the controller's state takes them over. */
+    void triggers(ControllerHandler.InputDeviceContext context, int left, int right) {
+        Gate gate = context.shortcutGate;
+        if (gate != null && pulls(context, gate, left, right)) passSelectOn(context);
     }
 
     /** A release of {@code button}; true when it goes no further. */
@@ -224,8 +252,9 @@ final class ControllerPadShortcuts {
         fired(combo);
     }
 
-    private void tickKeys(ControllerHandler.InputDeviceContext context, Gate gate) {
-        run(gate, NightjarInputJni.PAD_SHORTCUT_TICK, gate.held);
+    /** Something other than the held buttons changed. */
+    private void applyKeys(ControllerHandler.InputDeviceContext context, Gate gate, int op) {
+        run(gate, op, gate.held);
         gate.visible = gate.out[0];
         schedule(context, gate);
         replaySelect(context, gate, (gate.visible & SELECT) != 0);
@@ -250,8 +279,11 @@ final class ControllerPadShortcuts {
 
     // A USB driver's reports, under the controller's usbSendLock.
 
-    /** What a USB report of {@code buttons} becomes: the reports to send, one or two, in {@code reports}; returns how many. */
-    int report(ControllerHandler.UsbDeviceContext context, int buttons, int touches, int[] reports) {
+    /**
+     * What a USB report of {@code buttons} becomes: the reports to send in {@code reports}, the last one with the
+     * report's own triggers and any before it still with the old ones. Returns how many there are.
+     */
+    int report(ControllerHandler.UsbDeviceContext context, int buttons, int touches, int left, int right, int[] reports) {
         Gate gate = context.shortcutGate;
         if (gate == null) context.shortcutGate = gate = new Gate(context.quitButtons);
         synchronized (gate) {
@@ -261,9 +293,14 @@ final class ControllerPadShortcuts {
                 reports[0] = buttons | touches;
                 return 1;
             }
-            run(gate, available(context) ? NightjarInputJni.PAD_SHORTCUT_STEP : NightjarInputJni.PAD_SHORTCUT_OFF, buttons);
-            gate.visible = gate.out[0];
+            boolean available = available(context);
             int count = 0;
+            if (available && pulls(context, gate, left, right)) {
+                run(gate, NightjarInputJni.PAD_SHORTCUT_PASS, gate.held);
+                reports[count++] = gate.out[0] | touches;
+            }
+            run(gate, available ? NightjarInputJni.PAD_SHORTCUT_STEP : NightjarInputJni.PAD_SHORTCUT_OFF, buttons);
+            gate.visible = gate.out[0];
             if (gate.out[1] != 0) reports[count++] = gate.out[2] | touches;
             reports[count++] = gate.visible | touches;
             schedule(context, gate);
