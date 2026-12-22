@@ -924,9 +924,11 @@ mod tests {
 
     #[test]
     fn a_chosen_address_keeps_the_port_the_pc_answers_on_there() {
-        let mut entry = HostEntry::default();
-        entry.local_endpoint = EndpointSlot::new("192.0.2.5", 47989);
-        entry.remote_endpoint = EndpointSlot::new("198.51.100.7", 48989);
+        let mut entry = HostEntry {
+            local_endpoint: EndpointSlot::new("192.0.2.5", 47989),
+            remote_endpoint: EndpointSlot::new("198.51.100.7", 48989),
+            ..Default::default()
+        };
         entry.sync_shared_from_slots();
         for (address, port) in [
             ("192.0.2.5", 47989),
