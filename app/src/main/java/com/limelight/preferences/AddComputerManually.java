@@ -427,7 +427,8 @@ public class AddComputerManually extends NightjarActivity {
     }
 
     /** The screen that asked may be gone by the answer. Without the service the PC of a spent invite could not be kept. */
-    private static ComputerDetails redeem(Context app, String invite, ComputerManagerService.ComputerManagerBinder binder)
+    @androidx.annotation.VisibleForTesting
+    static ComputerDetails redeem(Context app, String invite, ComputerManagerService.ComputerManagerBinder binder)
             throws InternetPlay.Unreachable {
         ServiceConnection hold = new ServiceConnection() {
             @Override public void onServiceConnected(ComponentName name, IBinder service) { }

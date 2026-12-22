@@ -301,6 +301,32 @@ public class AddComputerInputTest {
         LinkGate.reset();
     }
 
+    /** The screen that asked may close: the try itself keeps the service that saves the PC of a spent invite. */
+    @Test public void aTryHoldsThePcServiceUntilItEnds() {
+        java.util.List<ServiceConnection> held = new java.util.ArrayList<>();
+        android.content.Context app = new android.content.ContextWrapper(RuntimeEnvironment.getApplication()) {
+            @Override public boolean bindService(Intent intent, ServiceConnection connection, int flags) {
+                assertEquals(com.limelight.computers.ComputerManagerService.class.getName(),
+                        intent.getComponent().getClassName());
+                return held.add(connection);
+            }
+            @Override public void unbindService(ServiceConnection connection) {
+                assertTrue(held.remove(connection));
+            }
+        };
+        boolean[] asked = {false};
+        assertThrows(com.limelight.computers.InternetPlay.Unreachable.class, () -> AddComputerManually.redeem(app, INVITE,
+                new com.limelight.computers.ComputerManagerService().new ComputerManagerBinder() {
+                    @Override public boolean inviteClaimsKnownPc(com.limelight.nvstream.http.InviteLink invite) {
+                        asked[0] = true;
+                        assertEquals("held while the PC is asked", 1, held.size());
+                        return true;
+                    }
+                }));
+        assertTrue(asked[0]);
+        assertTrue("let go at the end", held.isEmpty());
+    }
+
     /** Back during a try, then the same link from the chat again: a second try would only hear "already used". */
     @Test public void anInviteOpenedAgainWaitsForTheTryStillRunning() throws Exception {
         java.util.concurrent.CountDownLatch answer = new java.util.concurrent.CountDownLatch(1);
