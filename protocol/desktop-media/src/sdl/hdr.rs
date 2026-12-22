@@ -499,6 +499,22 @@ pub fn display_caps(renderer: *mut SDL_Renderer) -> rubylight_protocol::control:
     caps
 }
 
+/// What the host hears about the display. The renderer's own answer (`os`) knows nothing of video
+/// planes: an HDR stream on them (`on_planes`) is shown in HDR although the renderer stays SDR
+/// (nightjar#313). An HDR stream shown in HDR reports the calibrated luminance when there is one.
+pub fn reported_display_caps(
+    os: rubylight_protocol::control::DisplayCaps,
+    hdr_stream: bool,
+    on_planes: bool,
+    calibrated: Option<rubylight_protocol::hdr_calibration::HdrCalibrationVolume>,
+) -> rubylight_protocol::control::DisplayCaps {
+    let hdr = os.hdr || (hdr_stream && on_planes);
+    match calibrated {
+        Some(volume) if hdr_stream && hdr => volume.to_display_caps(),
+        _ => rubylight_protocol::control::DisplayCaps { hdr, ..os },
+    }
+}
+
 /// The display's luminance for the launch query of hosts other than Rubylight, from the same
 /// output description as [`display_caps`] (Moonlight V+ PC sends the DXGI values too). The
 /// desktop has no HDR/SDR ratio to estimate a missing peak from, so such a display sends none.

@@ -171,8 +171,9 @@ fn the_title_bar_takes_dark_mode_first_and_the_page_colours_as_colorrefs() {
 }
 
 mod luminance_tests {
-    use super::super::hdr::luminance_of;
+    use super::super::hdr::{luminance_of, reported_display_caps};
     use rubylight_protocol::control::DisplayCaps;
+    use rubylight_protocol::hdr_calibration::HdrCalibrationVolume;
 
     #[test]
     fn the_launch_gets_the_values_the_control_message_carries() {
@@ -181,6 +182,22 @@ mod luminance_tests {
         assert_eq!(luminance.query_parameters(), "&minBrightness=0.005&maxBrightness=1000.0&maxAverageBrightness=400.0");
         // No output description: nothing is sent and the host picks its own.
         assert_eq!(luminance_of(&DisplayCaps::default()), None);
+    }
+
+    /// Straight to the display (KMS) the OpenGL renderer never has HDR, but the video planes do:
+    /// the host was told SDR, and the calibration from nightjar#313 was dropped at each start.
+    #[test]
+    fn an_hdr_stream_on_video_planes_reports_hdr_and_its_calibration() {
+        let sdr = DisplayCaps::default();
+        let volume = HdrCalibrationVolume { min_millinits: 5, peak_nits: 1800, max_fall_nits: 650 };
+        assert_eq!(reported_display_caps(sdr, true, true, Some(volume)), volume.to_display_caps());
+        assert_eq!(reported_display_caps(sdr, true, true, None), DisplayCaps { hdr: true, ..sdr });
+        // Without the planes the renderer's answer stands, and an SDR stream claims nothing.
+        assert_eq!(reported_display_caps(sdr, true, false, Some(volume)), sdr);
+        assert_eq!(reported_display_caps(sdr, false, true, Some(volume)), sdr);
+        let hdr = DisplayCaps { hdr: true, max_centinits: 100_000, ..sdr };
+        assert_eq!(reported_display_caps(hdr, true, false, Some(volume)), volume.to_display_caps());
+        assert_eq!(reported_display_caps(hdr, false, false, Some(volume)), hdr);
     }
 }
 

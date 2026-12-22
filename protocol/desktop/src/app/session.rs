@@ -486,6 +486,9 @@ impl App {
                 &settings,
                 wishes,
             );
+            if streaming.kms.is_some() {
+                streaming.send_display_caps(self.renderer);
+            }
         }
         self.loop_times = LoopTimes::default();
         self.streaming = Some((streaming, TimerResolution::begin()));

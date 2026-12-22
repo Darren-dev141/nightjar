@@ -1348,16 +1348,19 @@ impl Streaming {
             self.lut.set_display(String::new(), String::new());
         }
         self.needs_redraw = true;
+        self.send_display_caps(renderer);
+    }
+
+    /// Tells a host that asks what this display shows. Straight to the display the video planes,
+    /// not the renderer, put HDR out, so a stream calls it again once they are open.
+    pub fn send_display_caps(&mut self, renderer: *mut SDL_Renderer) {
         if self.facts.display_caps && self.facts.role != AppRole::InputOnly {
-            let os_caps = crate::sdl::display_caps(renderer);
-            let caps = if self.settings.hdr && os_caps.hdr {
-                self.plan
-                    .hdr_calibration
-                    .map(rubylight_protocol::hdr_calibration::HdrCalibrationVolume::to_display_caps)
-                    .unwrap_or(os_caps)
-            } else {
-                os_caps
-            };
+            let caps = crate::sdl::reported_display_caps(
+                crate::sdl::display_caps(renderer),
+                self.settings.hdr,
+                self.kms_usable(),
+                self.plan.hdr_calibration,
+            );
             let _ = self.session.send(ClientMessage::DisplayCaps(caps));
         }
     }
