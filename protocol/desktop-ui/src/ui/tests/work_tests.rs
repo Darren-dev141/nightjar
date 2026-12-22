@@ -2946,16 +2946,19 @@ fn work_screenshots() {
         )
         .find_map(|path| std::fs::read(path).ok());
 
-    let shoot = |name: &str, shot: Shot, [width, height, ppp]: [f32; 3], look, lang: Lang| {
+    type Scene = (String, Shot, [f32; 3], (Theme, bool), Lang);
+    let draw = |(name, shot, [width, height, ppp], look, lang): &Scene| {
+        let (shot, width, height, ppp, lang) = (*shot, *width, *height, *ppp, *lang);
+        let (theme, high_contrast) = *look;
         if !only.is_empty() && !only.iter().any(|o| !o.is_empty() && name.contains(o)) {
             return;
         }
-        let (theme, high_contrast) = look;
         let look = crate::theme::Look::of(theme, false, high_contrast);
         crate::theme::own_look(look);
         crate::strings::set(lang);
         let mut f = home_with_games(1);
         f.l.settings.ui_zoom = 100;
+        f.l.settings.reduce_motion = crate::config::ReduceMotion::Reduce;
         f.l.settings.theme = theme;
         f.l.settings.high_contrast = high_contrast;
         f.l.settings.language = match lang {
@@ -2989,6 +2992,10 @@ fn work_screenshots() {
             f.settle();
         }
         f.shoot(&dir, name);
+    };
+    let mut scenes: Vec<Scene> = Vec::new();
+    let mut shoot = |name: &str, shot, size, look, lang| {
+        scenes.push((name.to_owned(), shot, size, look, lang));
     };
 
     let en = Lang::En;
@@ -3062,7 +3069,20 @@ fn work_screenshots() {
     shoot("phone-de-no-session", Shot::NoSession, PHONE, NIGHT, de);
     shoot("tv-idle", Shot::Idle, TV, NIGHT, en);
     shoot("tv-de-overview", Shot::Active, TV, NIGHT, de);
-    crate::strings::set(en);
+
+    let waiting = std::sync::Mutex::new(scenes.iter());
+    let workers = std::thread::available_parallelism().map_or(2, |n| n.get().min(6));
+    std::thread::scope(|threads| {
+        for _ in 0..workers {
+            threads.spawn(|| {
+                loop {
+                    let next = waiting.lock().expect("no scene panicked").next();
+                    let Some(scene) = next else { return };
+                    draw(scene);
+                }
+            });
+        }
+    });
 }
 
 /// The stream's toolbar over a neutral picture, with the question it asks, in every look.

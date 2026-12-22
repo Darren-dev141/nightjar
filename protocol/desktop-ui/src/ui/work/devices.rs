@@ -268,7 +268,7 @@ fn switch(
     set: impl FnOnce(bool) -> WorkIntent,
 ) {
     let why = [Line::facts(missing)];
-    let lines = if granted { &[] } else { &why[..] };
+    let lines: &[Line] = if granted { &[] } else { &why };
     if rows::switch_row(ui, Id::unique(id), name, lines, granted && on, granted) {
         intents.push(set(!on));
     }

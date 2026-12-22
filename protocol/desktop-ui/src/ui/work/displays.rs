@@ -160,7 +160,7 @@ fn show_display(
         facts.push(format!("{} Hz", display.refresh_hz));
     }
     let lines = [Line::facts(facts.join(" · "))];
-    let lines = if facts.is_empty() { &[] } else { &lines[..] };
+    let lines: &[Line] = if facts.is_empty() { &[] } else { &lines };
     let primary = Id::unique(("work-display-primary", id));
     let set = [Act::new(primary, tr("Set primary")).enabled(enabled)];
     let acts = if several && !display.primary {
