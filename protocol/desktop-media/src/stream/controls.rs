@@ -180,8 +180,12 @@ impl Streaming {
         self.plan.settings = self.settings.clone();
     }
 
-    /// [`LaunchPlan::start_bitrate`] of this stream.
+    /// [`LaunchPlan::start_bitrate`] of this stream; None too where the PC takes the number for
+    /// its encoder's own (over HTTP, or an older one), as a start with it would look worse.
     pub fn start_bitrate(&self) -> Option<StartBitrate> {
+        self.rate_change
+            .as_ref()
+            .filter(|rates| rates.counts_as_start())?;
         let pyrowave = self.facts.format & nightjar_core::sdp::VIDEO_FORMAT_MASK_PYROWAVE != 0;
         self.plan
             .start_bitrate(self.facts.bitrate_kbps, pyrowave)

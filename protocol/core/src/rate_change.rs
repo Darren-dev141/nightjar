@@ -213,6 +213,14 @@ pub struct RateChangeResult {
 }
 
 impl RateChangeResult {
+    /// Whether the PC counts a bitrate change as it counts a launch's bitrate: this answer to the
+    /// [query](RateChangeRequest::query) names the bitrate the stream was launched with, but for
+    /// rounding. An older PC names its encoder's own, which leaves out error correction, audio and
+    /// overhead: a number set there would give a launch a worse picture.
+    pub fn counts_as_start(&self, launched_kbps: u32) -> bool {
+        self.bitrate_kbps > 0 && u64::from(self.bitrate_kbps) * 20 >= u64::from(launched_kbps) * 19
+    }
+
     pub fn encode(&self) -> [u8; RATE_CHANGE_RESULT_BYTES] {
         let mut out = [0; RATE_CHANGE_RESULT_BYTES];
         out[0] = VERSION;

@@ -845,6 +845,21 @@ fn a_cut_the_pc_made_before_the_answer_is_not_kept() {
 }
 
 #[test]
+fn a_bitrate_is_kept_for_the_next_start_only_where_the_pc_counts_it_as_one() {
+    let counts = |kbps: u32| {
+        let mut rates = RateChange::new(20_000, 60_000, false, 0, 0);
+        let query = rates.query_request(0);
+        assert!(!rates.counts_as_start(), "not before the answer");
+        rates.result(&answered(&query, kbps), 10);
+        rates.counts_as_start()
+    };
+    assert!(counts(20_000));
+    assert!(counts(19_990), "rounding");
+    assert!(!counts(14_988), "Rubylight 6.0.1 names its encoder's");
+    assert!(!counts(0), "none named");
+}
+
+#[test]
 fn while_the_query_waits_the_menu_cannot_change_the_bitrate() {
     let mut rates = RateChange::new(20_000, 60_000, false, 0, 0);
     let query = rates.query_request(0);

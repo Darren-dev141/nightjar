@@ -771,8 +771,11 @@ impl<'a> App<'a> {
     }
 
     /// The bitrate the next start of the running game begins with; None where the settings hold
-    /// PyroWave's, which the TV does not play.
+    /// PyroWave's, which the TV does not play, or where the PC took the number for its encoder's.
     pub(super) fn next_start_kbps(&self) -> Option<u32> {
+        if !self.overlay.rates.counts_as_start() {
+            return None;
+        }
         let (running, spec) = (self.running.as_ref()?, self.running_launch?);
         let pc = &self.model.get(spec.host)?.record;
         let settings = start_settings(&self.launcher, pc, &running.app_uuid, spec.app);

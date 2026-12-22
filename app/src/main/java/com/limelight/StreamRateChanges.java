@@ -20,6 +20,16 @@ final class StreamRateChanges {
     // A request the host has not answered in this long is given up on, loudly.
     static final long ANSWER_MS = 5000;
 
+    /**
+     * Whether the PC counts a bitrate change as it counts a start's bitrate: it answered the query with the bitrate the
+     * stream started with, but for rounding. Rubylight 6.0.1 and older, and any PC over HTTP, set the encoder's own
+     * number, which leaves out error correction and sound: kept for the next start, it would give a worse picture.
+     * As desktop's {@code RateChangeResult::counts_as_start}.
+     */
+    static boolean countsAsStart(int answeredKbps, int startKbps) {
+        return answeredKbps > 0 && answeredKbps * 20L >= startKbps * 19L;
+    }
+
     interface Sender {
         // MoonBridge.sendRateChange: false when it could not be sent.
         boolean send(int serial, int bitrateKbps, int fpsMillihz);

@@ -518,6 +518,15 @@ impl Listener for EventListener {
                     },
                 );
             }
+            ControlEvent::RateChange(result) => {
+                send_event(
+                    &self.events,
+                    Event::RateChange {
+                        session_id: self.session_id,
+                        result,
+                    },
+                );
+            }
             ControlEvent::ConnectionStatus(status) => {
                 send_event(
                     &self.events,
@@ -947,6 +956,8 @@ fn connect(
         gamepad: emulated_controller.map(str::to_owned),
         // A host that follows a game's start keeps its desktop behind the curtain until then.
         launch_curtain: true,
+        // So the PC takes a changed bitrate as it takes the start's, and a reconnect keeps it.
+        rate_change: true,
         ..Default::default()
     };
     let target = LaunchTarget {
