@@ -132,6 +132,8 @@ public class HomeShelvesTest {
         assertEquals("its foot is not pushed out for that", -20, ShelfLayoutManager.rowShift(60, 400, 72, 16, 420));
         assertEquals("a row higher than the list starts under the bar", -12, ShelfLayoutManager.rowShift(60, 460, 72, 16, 420));
         assertEquals("one under the list comes up to its foot", 30, ShelfLayoutManager.rowShift(250, 450, 72, 16, 420));
+        assertEquals("with the keys on its heading that stands clear of it too", -28, ShelfLayoutManager.rowShift(60, 460, 96, 72, 16, 420));
+        assertEquals("and stays there", 0, ShelfLayoutManager.rowShift(88, 488, 96, 72, 16, 420));
     }
 
     @Test
