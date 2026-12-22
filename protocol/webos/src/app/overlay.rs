@@ -51,6 +51,8 @@ pub(super) struct Overlay {
     pub(super) sample: Option<(Instant, u64, u64)>,
     pub(super) timing: crate::media::Timing,
     pub(super) poor: bool,
+    /// The TV takes no frames, as last drawn (`MediaShared::stalled`).
+    pub(super) stalled: bool,
     /// The bitrate the Picture card's slider shows, and a change on its way to the PC.
     pub(super) bitrate_kbps: u32,
     pub(super) bitrate_busy: bool,
@@ -96,6 +98,7 @@ impl Default for Overlay {
             sample: None,
             timing: crate::media::Timing::default(),
             poor: false,
+            stalled: false,
             bitrate_kbps: 0,
             bitrate_busy: false,
             shortcut_held: None,
@@ -180,7 +183,9 @@ impl<'a> App<'a> {
                 },
             );
         }
-        if should_show_poor_connection_toast(
+        if self.overlay.stalled {
+            stream_hud::toast(ctx, DECODER_BUSY);
+        } else if should_show_poor_connection_toast(
             self.overlay.poor,
             self.launcher.settings.hide_connection_warnings,
         ) {
@@ -711,6 +716,9 @@ impl<'a> App<'a> {
         }
     }
 }
+
+/// Shown for as long as the TV takes no frames (`MediaShared::stalled`).
+const DECODER_BUSY: &str = "The TV isn’t taking the picture. Another app may be using its video decoder. Nightjar keeps trying; Reconnect in the Control Center starts the stream anew.";
 
 /// Whether the live `"Poor connection"` HUD toast should be drawn; suppressed by default while
 /// `hide_connection_warnings` is enabled (the Stream Doctor still receives `poor_connection`).

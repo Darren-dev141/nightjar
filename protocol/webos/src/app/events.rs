@@ -46,6 +46,12 @@ impl<'a> App<'a> {
         {
             self.guide_check_until = None;
         }
+        if let Some(running) = &self.running
+            && running.media.stalled() != self.overlay.stalled
+        {
+            self.overlay.stalled = !self.overlay.stalled;
+            self.dirty = true;
+        }
         if self.running.is_some() {
             self.pads.keep_rumbling(self.sdl, Instant::now());
             self.update_stats();

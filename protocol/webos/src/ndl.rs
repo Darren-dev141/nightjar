@@ -410,6 +410,7 @@ impl Ndl {
                 return false;
             }
         }
+        state.initialized = true;
         true
     }
 
@@ -572,6 +573,12 @@ impl Ndl {
                 return Err(last_err);
             }
         }
+        self.after_load(state);
+        Ok(())
+    }
+
+    /// What a fresh load needs: a first silent packet, and the stream's HDR metadata.
+    fn after_load(&self, state: &mut State) {
         state.loaded = true;
         // Prime the audio pipeline with one silent frame, as ss4s does.
         match state.audio_mode {
@@ -598,7 +605,27 @@ impl Ndl {
             // SAFETY: after a load, as the header asks.
             unsafe { set(hdr) };
         }
-        Ok(())
+    }
+
+    /// Loads the running stream's media once more, for a TV that stopped taking its frames: another
+    /// app had the decoder. The audio stays as the renderer sends it, without [`Self::reload`]'s
+    /// fallbacks. After an `Err` nothing is loaded and the next call tries again; `Ok(false)` when
+    /// the stream of `generation` is over.
+    pub fn load_again(&self, generation: u64, on_loaded: impl FnOnce()) -> Result<bool, String> {
+        let mut state = self.write();
+        if generation == 0 || state.load_gen != generation {
+            return Ok(false);
+        }
+        if state.loaded {
+            // SAFETY: plain call; NDL tolerates an unload of what it loaded.
+            unsafe { (self.api.unload)() };
+            state.loaded = false;
+        }
+        let mut info = Self::build_data_info(state.video, state.audio_mode);
+        self.try_load(&mut state, &mut info)?;
+        self.after_load(&mut state);
+        on_loaded();
+        Ok(true)
     }
 
     /// Reloads with another audio channel count when the stream's differs from the load's.
@@ -769,7 +796,7 @@ impl Ndl {
             return Ok(());
         }
         let mut state = self.write();
-        if !state.loaded || generation == 0 || state.load_gen != generation {
+        if generation == 0 || state.load_gen != generation {
             return Ok(());
         }
         let had = state
@@ -778,7 +805,8 @@ impl Ndl {
             .unwrap_or_else(|p| p.into_inner())
             .take()
             .is_some();
-        if had {
+        // Without a load there is nothing to reload; `load_again` then starts without HDR.
+        if had && state.loaded {
             self.reload(&mut state)?;
             on_reloaded();
         }
@@ -792,6 +820,8 @@ impl Ndl {
         if generation == 0 || state.load_gen != generation {
             return false;
         }
+        // The stream is over: nothing loads for its generation again.
+        state.load_gen = state.load_gen.wrapping_add(1).max(1);
         *state.hdr.get_mut().unwrap_or_else(|p| p.into_inner()) = None;
         if state.loaded {
             // SAFETY: plain call.
@@ -805,6 +835,7 @@ impl Ndl {
     /// Unloads any active media load and calls `NDL_DirectMediaQuit` if NDL was initialised.
     pub fn quit(&self) {
         let mut state = self.write();
+        state.load_gen = state.load_gen.wrapping_add(1).max(1);
         *state.hdr.get_mut().unwrap_or_else(|p| p.into_inner()) = None;
         if state.loaded {
             // SAFETY: plain call; unload before quitting NDL.
