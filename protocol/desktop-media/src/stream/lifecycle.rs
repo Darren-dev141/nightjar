@@ -464,6 +464,7 @@ impl Streaming {
             host_abr_stop: None,
             doctor,
             doctor_v2: doctor_v2::DoctorV2::default(),
+            tips: tips::Tips::default(),
             rate_change,
             dvr,
             party_audio,
