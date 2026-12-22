@@ -561,4 +561,16 @@ impl Target {
             ep.port == port && nightjar_core::hosts::siblings::same_address(&ep.address, address)
         })
     }
+
+    /// Whether the card the user picked had this address, as its own or, before the PC was
+    /// identified, as another one its announcement named.
+    pub(super) fn listed(&self, address: &str, port: u16) -> bool {
+        let r = &self.entry.shared;
+        self.owns(address, port)
+            || (r.pinned_address.is_none()
+                && r.http_port == port
+                && r.other_addresses
+                    .iter()
+                    .any(|a| nightjar_core::hosts::siblings::same_address(a, address)))
+    }
 }

@@ -160,7 +160,7 @@ impl Hosts {
             // A link carries its PC's address, ID and certificate, which `begin_pairing` checks.
             if matches!(secret, Secret::Link(_))
                 || self.get(kept).is_some_and(|host| {
-                    pending.owns(host.connect_address(), http_port(host.record.http_port))
+                    pending.listed(host.connect_address(), http_port(host.record.http_port))
                 })
             {
                 self.begin_pairing(kept, secret);

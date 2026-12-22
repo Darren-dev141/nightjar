@@ -774,6 +774,31 @@ fn an_accepted_invite_is_kept_when_polls_change_the_card_meanwhile() {
 }
 
 #[test]
+fn a_pin_waits_for_whichever_announced_address_answers() {
+    let mut hosts = Hosts::without_discovery(Vec::new(), Arc::new(|| {}));
+    // The first address belongs to an adapter of virtual machines that nothing here reaches.
+    let addresses = vec![OLD.parse().unwrap(), NEW.parse().unwrap()];
+    hosts.apply_discovery("PC".into(), addresses, FIRST);
+    let id = hosts.list[0].id;
+    let picked = hosts.get(id).unwrap().target();
+    hosts.pending_pair = Some((Box::new(picked), Secret::Pin("1234".into())));
+    let event = Event::Info {
+        id,
+        seq: 1,
+        address: NEW.into(),
+        path: InfoPath::Plain,
+        result: Ok(Box::new(native_info_of("pc", false))),
+    };
+    hosts.sender.send(event).unwrap();
+    let (events, _) = hosts.drain(&egui::Context::default());
+    // It goes on to the handshake, which only lacks this test's missing key.
+    assert!(
+        matches!(events.as_slice(), [Event::Paired { result: Err(why), .. }] if why != PAIR_UNVERIFIED)
+    );
+    assert_eq!(hosts.get(id).unwrap().record.address, NEW);
+}
+
+#[test]
 fn a_link_pairs_at_its_own_address_when_the_pc_is_listed_under_another() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
