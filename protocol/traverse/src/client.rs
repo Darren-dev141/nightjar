@@ -212,11 +212,14 @@ pub struct ClientTunnel {
 impl ClientTunnel {
     /// Starts connecting in the background; [`ClientTunnel::status`] tells how it goes.
     pub fn start(config: ClientConfig) -> Self {
-        Self::start_replacing(config, None)
+        let (tunnel, launch) = Self::prepare();
+        launch(config);
+        tunnel
     }
 
-    /// Retire the previous path on the connecting worker before binding its ports.
-    pub fn start_replacing(config: ClientConfig, previous: Option<Self>) -> Self {
+    /// Register the handle before the worker can bind ports. Stopping it
+    /// between registration and launch prevents a cancelled start.
+    pub fn prepare() -> (Self, impl FnOnce(ClientConfig)) {
         let shared = Arc::new(Shared {
             status: Mutex::new(Status::LookingUp),
             tunnel: Mutex::new(None),
@@ -225,14 +228,17 @@ impl ClientTunnel {
             stop: AtomicBool::new(false),
         });
         let tunnel = Self { shared };
-        let working = tunnel.clone();
-        let retiring = previous.clone();
+        (tunnel.clone(), move |config| tunnel.launch(config))
+    }
+
+    fn launch(self, config: ClientConfig) {
+        if self.stopped() {
+            return;
+        }
+        let working = self.clone();
         let spawned = thread::Builder::new()
             .name("internet play connect".into())
             .spawn(move || {
-                if let Some(old) = retiring {
-                    old.stop();
-                }
                 let outcome = working.connect(config);
                 if let Err(reason) = outcome {
                     working.set(Status::Failed(reason));
@@ -243,12 +249,8 @@ impl ClientTunnel {
                 }
             });
         if let Err(error) = spawned {
-            if let Some(old) = previous {
-                old.stop();
-            }
-            tunnel.set(Status::Failed(format!("could not start: {error}")));
+            self.set(Status::Failed(format!("could not start: {error}")));
         }
-        tunnel
     }
 
     pub fn status(&self) -> Status {

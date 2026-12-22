@@ -619,18 +619,20 @@ impl Hosts {
                 ..Default::default()
             }),
         };
+        // A LAN renewal also replaces the old device credentials. Retire
+        // only after acceptance and never wait for listener shutdown here.
+        if let Some(old) = nightjar_core::internet::retire_for_invite(&redeemed.unique_id) {
+            self.run_on(id, Lane::Asked, move || {
+                old.stop();
+                None
+            });
+        }
         // The temporary path has closed. Try this device's own punched
         // path on the first poll, including when renewing a saved LAN PC.
         if redeemed.path == nightjar_core::internet::InternetPath::Punched
             && let Some(host) = self.get_mut(id)
         {
             host.reach = Reach::Offline;
-            if host.record.pinned_address.is_none()
-                && poll::internet_enabled_for(&host.record)
-                && let Some(reply) = internet_reply(&host.record)
-            {
-                nightjar_core::internet::activate_invite(&host.record.unique_id, &reply);
-            }
         }
         self.poll_one(id);
         Ok(id)
