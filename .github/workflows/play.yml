@@ -5,7 +5,10 @@ name: Google Play
 # Google Play with the release notes from
 # fastlane/metadata/android/*/changelogs/<versionCode>.txt. Prereleases and release
 # candidates are skipped.
-# The track is the PLAY_TRACK repository variable (default production). Set the
+# The track is the PLAY_TRACK repository variable (default beta). Production never
+# takes an upload: run this workflow by hand with promote once the beta is approved
+# and tested, and it sends that same bundle on. withdraw_production takes back a
+# production release that is not public yet. Set the
 # PLAY_AUTO_UPLOAD repository variable to false to pause automatic uploads on
 # GitHub releases while still allowing manual workflow_dispatch runs. Commits use
 # changesInReviewBehavior=ERROR_IF_IN_REVIEW by default so an active Play review is
@@ -29,7 +32,7 @@ on:
         required: false
         default: false
       track:
-        description: Track (empty uses the PLAY_TRACK variable or production)
+        description: Track (empty uses the PLAY_TRACK variable or beta; production only takes promote)
         type: string
         required: false
         default: ''
@@ -42,16 +45,24 @@ on:
         description: Only check the service account's access; upload nothing
         type: boolean
         default: false
+      promote:
+        description: Send the tag's release from beta to production; refused until Google approved the beta
+        type: boolean
+        default: false
+      withdraw_production:
+        description: Take back a production release that is not public yet (restarts the open review, a beta included)
+        type: boolean
+        default: false
       sync_listing:
         description: Sync store listing text and images from fastlane/metadata/android; upload no bundle
         type: boolean
         default: false
       track:
-        description: Track (empty uses the PLAY_TRACK variable or production)
+        description: Track (empty uses the PLAY_TRACK variable or beta; production only takes promote)
         type: string
         required: false
       cancel_in_review:
-        description: Cancel any active Play review and submit this change instead (urgent hotfixes only)
+        description: Cancel the open Play review and submit its changes again with this one (urgent hotfixes only)
         type: boolean
         default: false
 
@@ -71,7 +82,9 @@ jobs:
     timeout-minutes: 20
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
-      TRACK: ${{ inputs.track || vars.PLAY_TRACK || 'production' }}
+      TRACK: ${{ inputs.track || vars.PLAY_TRACK || 'beta' }}
+      NO_UPLOAD: ${{ inputs.check_only || inputs.sync_listing || inputs.promote || inputs.withdraw_production || false }}
+      ACTIONS: ${{ inputs.check_only && 'x' || '' }}${{ inputs.promote && 'x' || '' }}${{ inputs.withdraw_production && 'x' || '' }}${{ inputs.sync_listing && 'x' || '' }}
       PLAY_AUTO_UPLOAD: ${{ vars.PLAY_AUTO_UPLOAD }}
       IS_MANUAL: ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'Google Play' }}
       CANCEL_IN_REVIEW: ${{ inputs.cancel_in_review }}
@@ -80,20 +93,30 @@ jobs:
       - name: Check auto-upload and service account
         id: key
         run: |
+          if [ "${#ACTIONS}" -gt 1 ]; then
+            echo "::error::Choose only one of check_only, promote, withdraw_production and sync_listing"
+            exit 1
+          fi
           auto=$(printf '%s' "${PLAY_AUTO_UPLOAD:-true}" | tr '[:upper:]' '[:lower:]')
           if [ "$IS_MANUAL" != "true" ] && { [ "$auto" = "false" ] || [ "$auto" = "0" ] || [ "$auto" = "off" ]; }; then
             echo "::notice::PLAY_AUTO_UPLOAD is $PLAY_AUTO_UPLOAD; $TAG was not uploaded to Google Play (run the Google Play workflow by hand to upload)"
             echo "ok=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ "$IS_MANUAL" = "true" ]; then
+            echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not set; nothing was done"
+            exit 1
           elif [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
             echo "::notice::PLAY_SERVICE_ACCOUNT_JSON is not set; $TAG was not uploaded to Google Play"
             echo "ok=false" >> "$GITHUB_OUTPUT"
+          elif [ "$NO_UPLOAD" != "true" ] && ! [[ "$TRACK" =~ ^(internal|alpha|beta)$ ]]; then
+            echo "::error::Uploads go to internal, alpha or beta, not $TRACK. For production, upload $TAG to beta, then run this workflow with promote."
+            exit 1
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.key.outputs.ok == 'true'
         with:
-          ref: ${{ (inputs.check_only || inputs.sync_listing) && github.sha || env.TAG }}
+          ref: ${{ env.NO_UPLOAD == 'true' && github.sha || env.TAG }}
           persist-credentials: false
       - name: Install Google Play API client
         if: steps.key.outputs.ok == 'true'
@@ -102,8 +125,28 @@ jobs:
       - name: Check access only
         if: steps.key.outputs.ok == 'true' && inputs.check_only
         run: python3 scripts/play_upload.py --check
+      - name: Promote beta to production
+        if: steps.key.outputs.ok == 'true' && !inputs.check_only && inputs.promote
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::promote needs the tag of a stable release, such as v8.0.2"
+            exit 1
+          fi
+          python3 scripts/test_play_upload.py
+          extra_args=()
+          if [ "$CANCEL_IN_REVIEW" = "true" ]; then
+            extra_args+=(--cancel-in-review)
+          fi
+          python3 scripts/play_upload.py --promote "${TAG#v}" "${extra_args[@]}"
+      - name: Withdraw the waiting production release
+        if: steps.key.outputs.ok == 'true' && !inputs.check_only && !inputs.promote && inputs.withdraw_production
+        run: |
+          set -euo pipefail
+          python3 scripts/test_play_upload.py
+          python3 scripts/play_upload.py --withdraw-production --metadata fastlane/metadata/android
       - name: Sync store listing
-        if: steps.key.outputs.ok == 'true' && !inputs.check_only && inputs.sync_listing
+        if: steps.key.outputs.ok == 'true' && !inputs.check_only && !inputs.promote && !inputs.withdraw_production && inputs.sync_listing
         run: |
           set -euo pipefail
           python3 scripts/test_play_upload.py
@@ -113,7 +156,7 @@ jobs:
           fi
           python3 scripts/play_upload.py --sync-listing --metadata fastlane/metadata/android "${extra_args[@]}"
       - name: Fetch the release files
-        if: steps.key.outputs.ok == 'true' && !inputs.check_only && !inputs.sync_listing
+        if: steps.key.outputs.ok == 'true' && env.NO_UPLOAD != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -129,7 +172,7 @@ jobs:
           echo "MAPPING=$mapping" >> "$GITHUB_ENV"
           ls -l "$RUNNER_TEMP/play"
       - name: Upload to Google Play
-        if: steps.key.outputs.ok == 'true' && !inputs.check_only && !inputs.sync_listing
+        if: steps.key.outputs.ok == 'true' && env.NO_UPLOAD != 'true'
         run: |
           set -euo pipefail
           python3 scripts/test_play_upload.py
