@@ -39,6 +39,7 @@ import static com.limelight.GameRecoveryTestSupport.awaitRecoveryLaunch;
 import static com.limelight.GameRecoveryTestSupport.cleanupRecovery;
 import static com.limelight.GameRecoveryTestSupport.establishedGame;
 import static com.limelight.GameRecoveryTestSupport.join;
+import static com.limelight.GameRecoveryTestSupport.settleHandoff;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -369,7 +370,15 @@ public class AutoQuickSuspendTest {
             game.onResume();
             assertStillWaiting(game);
             setKeyguardLocked(game, false);
+            ShadowLooper.idleMainLooper(2 * AutoQuickSuspendPolicy.UNLOCK_CHECK_MS, TimeUnit.MILLISECONDS);
+            assertNull("the check took the stream to resume", game.stoppedStreamResumeIntent);
+            // The report comes after all, during the reconnect and once more behind it: still one reconnect.
+            game.screenStateReceiver.onReceive(game, new Intent(Intent.ACTION_USER_PRESENT));
             assertTrue(awaitRecoveryLaunch(game, 2).hasExtra(Game.EXTRA_TRIP_RESUME_STARTED));
+            game.screenStateReceiver.onReceive(game, new Intent(Intent.ACTION_USER_PRESENT));
+            ShadowLooper.idleMainLooper(3, TimeUnit.SECONDS);
+            settleHandoff(game);
+            assertNull("one reconnect only", Shadows.shadowOf(game).getNextStartedActivity());
         } finally {
             end(game);
         }
@@ -390,6 +399,11 @@ public class AutoQuickSuspendTest {
             ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
             awaitOnUi(() -> calls.contains("quick_suspend.resume"));
             assertFalse(game.autoSuspendedForSleep);
+            // The report comes after all: the game is not resumed twice. Requests run one by one on this thread.
+            game.screenStateReceiver.onReceive(game, new Intent(Intent.ACTION_USER_PRESENT));
+            ShadowLooper.idleMainLooper(3, TimeUnit.SECONDS);
+            game.nativeMenuThread.submit(() -> { }).get(HANG_GUARD_MS, TimeUnit.MILLISECONDS);
+            assertEquals(java.util.Arrays.asList("quick_suspend.suspend", "quick_suspend.resume"), calls);
             assertNull(Shadows.shadowOf(game).getNextStartedActivity());
         } finally {
             end(game);
