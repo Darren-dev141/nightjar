@@ -2939,3 +2939,4 @@
 ["The next stream starts with {}", "Наступна трансляція почнеться з {}"]
 ["The frame rate and size you set here are for this session only.", "Задані тут частота кадрів і розмір діють лише в цьому сеансі."]
 ["The PC says: “{}”", "Повідомлення ПК: «{}»"]
+["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "Датчик руху Steam Deck вимкнено, тому ПК не отримує даних про рух. У розкладці контролера Steam для Nightjar виберіть поведінку гіроскопа, відмінну від «Немає», і призначте її на невикористовувану задню кнопку."]

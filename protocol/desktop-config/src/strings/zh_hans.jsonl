@@ -2939,3 +2939,4 @@
 ["The next stream starts with {}", "下次串流以 {} 开始"]
 ["The frame rate and size you set here are for this session only.", "在此设置的帧率和尺寸仅对本次会话有效。"]
 ["The PC says: “{}”", "电脑提示：“{}”"]
+["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "Steam Deck 的体感传感器已关闭，因此电脑收不到体感数据。请在 Steam 的 Nightjar 控制器布局中，将陀螺仪行为设为“无”以外的选项，并指定给一个未使用的背部按键。"]

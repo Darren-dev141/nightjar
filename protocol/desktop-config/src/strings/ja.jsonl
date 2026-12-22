@@ -2939,3 +2939,4 @@
 ["The next stream starts with {}", "次のストリームは {} で開始します"]
 ["The frame rate and size you set here are for this session only.", "ここで設定したフレームレートとサイズはこのセッションだけに適用されます。"]
 ["The PC says: “{}”", "PC からのメッセージ: 「{}」"]
+["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "Steam Deck のモーションセンサーがオフのため、PC に動きが送られません。Steam の Nightjar 用コントローラーレイアウトで、ジャイロの動作を「なし」以外にし、使っていない背面ボタンに割り当ててください。"]

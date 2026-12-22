@@ -1347,6 +1347,7 @@ impl App {
                 }
             }
         }
+        let deck_motion_off = self.claim_deck_motion_notice();
         let Some((streaming, _)) = self.streaming.as_mut() else {
             return;
         };
@@ -1469,6 +1470,11 @@ impl App {
             streaming.pause_deck_imu(&mut self.pads);
         } else {
             streaming.sync_deck_imu(window, &mut self.pads);
+        }
+        if deck_motion_off {
+            streaming.add_toast(tr(
+                "The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.",
+            ));
         }
         let gui = &mut self.gui;
         // The input filter sends controller input while the present waits (direct_motion.rs).
@@ -1691,6 +1697,23 @@ impl App {
         if let Some(exit) = streaming.exit.take() {
             self.finish_stream_exit(exit);
         }
+    }
+
+    /// Whether to say now that Steam Input switched the Steam Deck's motion sensor off: once for
+    /// each PC, the first time a game there asks for motion and gets none (nightjar#351).
+    fn claim_deck_motion_notice(&mut self) -> bool {
+        let Some((streaming, _)) = self.streaming.as_ref() else {
+            return false;
+        };
+        let first = self.pads.take_deck_motion_off()
+            && self.hosts.get_mut(streaming.host_id).is_some_and(|host| {
+                host.record
+                    .claim_notice(nightjar_policy::hosts::NOTICE_DECK_MOTION_OFF)
+            });
+        if first {
+            self.save_hosts();
+        }
+        first
     }
 
     pub(crate) fn poll_mcp_bridge_idle(&mut self) {

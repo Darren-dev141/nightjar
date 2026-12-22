@@ -13,6 +13,8 @@ pub const NOTICE_PYROWAVE_FALLBACK: &str = "PYROWAVE_FALLBACK";
 pub const NOTICE_PACKED_UNAVAILABLE: &str = "PACKED_UNAVAILABLE";
 /// Frame Warp is on and a stream from this PC runs without it: the PC does not offer it.
 pub const NOTICE_FRAME_WARP_UNAVAILABLE: &str = "FRAME_WARP_UNAVAILABLE";
+/// Desktop on a Steam Deck: Steam Input switched the motion sensor off.
+pub const NOTICE_DECK_MOTION_OFF: &str = "DECK_MOTION_OFF";
 
 /// Bitmask of packed full-chroma modes known to this client (`HostPackedModes.ALL_MODES`).
 pub const ALL_PACKED_MODES: i32 = 0xF;

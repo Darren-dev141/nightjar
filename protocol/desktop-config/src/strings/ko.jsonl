@@ -2939,3 +2939,4 @@
 ["The next stream starts with {}", "다음 스트림은 {}로 시작합니다"]
 ["The frame rate and size you set here are for this session only.", "여기서 설정한 프레임 레이트와 크기는 이 세션에만 적용됩니다."]
 ["The PC says: “{}”", "PC의 메시지: “{}”"]
+["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "Steam Deck의 모션 센서가 꺼져 있어 PC에 움직임이 전달되지 않습니다. Steam의 Nightjar 컨트롤러 레이아웃에서 자이로 동작을 ‘없음’이 아닌 것으로 고르고, 쓰지 않는 후면 버튼에 지정하세요."]

@@ -2939,3 +2939,4 @@
 ["The next stream starts with {}", "Sonraki yayın {} ile başlar"]
 ["The frame rate and size you set here are for this session only.", "Burada ayarladığınız kare hızı ve boyut yalnızca bu oturum için geçerlidir."]
 ["The PC says: “{}”", "Bilgisayarın iletisi: “{}”"]
+["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "Steam Deck’in hareket sensörü kapalı, bu yüzden PC hareket almıyor. Steam’in Nightjar için kumanda düzeninde “Yok” dışında bir jiroskop davranışı seçin ve onu kullanılmayan bir arka düğmeye atayın."]

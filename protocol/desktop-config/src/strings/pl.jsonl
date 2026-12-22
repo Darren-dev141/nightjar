@@ -2939,3 +2939,4 @@
 ["The next stream starts with {}", "Następna transmisja zacznie się z {}"]
 ["The frame rate and size you set here are for this session only.", "Ustawione tutaj liczba klatek i rozmiar dotyczą tylko tej sesji."]
 ["The PC says: “{}”", "Komputer podaje: „{}”"]
+["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "Czujnik ruchu Steam Decka jest wyłączony, więc PC nie otrzymuje danych o ruchu. W układzie kontrolera Steam dla Nightjar wybierz działanie żyroskopu inne niż „Brak” i przypisz je do nieużywanego tylnego przycisku."]
