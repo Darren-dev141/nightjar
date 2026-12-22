@@ -151,6 +151,10 @@ pub trait WorkClipboardBackend {
     /// Clears any local session bridge state on teardown or revocation, wiping the OS
     /// clipboard ONLY if it is still owned by Workstation.
     fn clear_session_state(&mut self) {}
+    /// Empties the OS clipboard, whoever filled it.
+    fn clear_os(&mut self) {}
+    /// Clears what an earlier session left when nothing told Nightjar that it ended.
+    fn clear_left_over(&mut self) {}
 }
 
 struct ZeroizingClipboardImage {
@@ -435,13 +439,18 @@ impl WorkClipboardBackend for SdlWorkClipboard {
         let still_owned = self.owns_current_os_clipboard();
         self.published = SdlPublishedOwnership::None;
         self.pending_self_updates = 0;
+        // ONLY when Workstation still owns the current selection, never wiping a newer
+        // unrelated local clipboard owned by another application.
         if still_owned {
-            // SAFETY: clear OS clipboard ONLY when Workstation still owns the current selection,
-            // never wiping a newer unrelated local clipboard owned by another application.
-            unsafe {
-                if SDL_WasInit(SDL_INIT_VIDEO) != 0 {
-                    SDL_ClearClipboardData();
-                }
+            self.clear_os();
+        }
+    }
+
+    fn clear_os(&mut self) {
+        // SAFETY: main thread, with SDL's video subsystem running.
+        unsafe {
+            if SDL_WasInit(SDL_INIT_VIDEO) != 0 {
+                SDL_ClearClipboardData();
             }
         }
     }

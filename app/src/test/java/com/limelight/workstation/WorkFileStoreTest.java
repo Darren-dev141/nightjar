@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.app.Activity;
 import android.app.Application;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -15,8 +16,10 @@ import android.net.Uri;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 
 import java.io.File;
@@ -189,6 +192,37 @@ public class WorkFileStoreTest {
                 || after.getItemAt(0).getText() == null
                 || after.getItemAt(0).getText().length() == 0);
         unrelatedSharedImage.delete();
+    }
+
+    @Test
+    public void whatAnEndedSessionLeftGoesWhenANightjarWindowGetsTheFocus() {
+        Application app = RuntimeEnvironment.getApplication();
+        WorkClipboardLeftovers.install(app);
+        ClipboardManager manager = app.getSystemService(ClipboardManager.class);
+        WorkClipboardBridge bridge = new WorkClipboardBridge(app, null);
+        bridge.updateGrants(true, true);
+        assertTrue(bridge.applyRemote(1, "from Work"));
+        ClipData copy = manager.getPrimaryClip();
+        try (ActivityController<Activity> window = Robolectric.buildActivity(Activity.class).setup()) {
+            window.windowFocusChanged(false).windowFocusChanged(true);
+            assertEquals("Work goes on", "from Work", manager.getPrimaryClip().getItemAt(0).getText().toString());
+
+            window.windowFocusChanged(false);
+            bridge.detach();
+            manager.setPrimaryClip(copy); // As if Android had not let the app without the focus see it.
+            window.windowFocusChanged(true);
+            assertFalse(manager.hasPrimaryClip());
+
+            window.windowFocusChanged(false);
+            manager.setPrimaryClip(ClipData.newPlainText("user", "personal note"));
+            window.windowFocusChanged(true);
+            assertEquals("personal note", manager.getPrimaryClip().getItemAt(0).getText().toString());
+
+            window.pause();
+            manager.setPrimaryClip(copy);
+            window.resume();
+            assertFalse("Also when the window comes back with the focus", manager.hasPrimaryClip());
+        }
     }
 
     public static final class DiscardingStreamProvider extends android.content.ContentProvider {

@@ -32,6 +32,12 @@ public class WorkClipboardBridgeTest {
         boolean imageWriteResult = true;
         long stamp = 1L;
         boolean focused = true;
+        int clears;
+
+        @Override
+        public void clearOwnedClipboard() {
+            clears++;
+        }
 
         @Override
         public long changeStamp() {
@@ -326,6 +332,28 @@ public class WorkClipboardBridgeTest {
         assertTrue(bridge.isListening());
         assertTrue(bridge.applyRemote(1, "fresh session"));
         assertEquals("fresh session", clipboard.text);
+    }
+
+    @Test
+    public void aPauseKeepsWhatCameFromTheHostUntilThePermissionOrTheSessionEnds() {
+        FakeClipboard clipboard = new FakeClipboard();
+        WorkClipboardBridge bridge = new WorkClipboardBridge(clipboard, null);
+        bridge.updateGrants(true, true);
+        assertTrue(bridge.applyRemote(1, "from the host"));
+        bridge.pause();
+        assertFalse(bridge.isListening());
+        assertFalse(bridge.applyRemote(2, "too late"));
+        bridge.updateGrants(true, true);
+        assertEquals(0, clipboard.clears);
+
+        bridge.pause();
+        bridge.updateGrants(false, true);
+        assertEquals("Read clipboard was withdrawn meanwhile", 1, clipboard.clears);
+        bridge.pause();
+        bridge.updateGrants(false, true);
+        assertEquals(1, clipboard.clears);
+        bridge.detach();
+        assertEquals(2, clipboard.clears);
     }
 
     @Test

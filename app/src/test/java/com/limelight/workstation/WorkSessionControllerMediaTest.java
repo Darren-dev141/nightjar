@@ -191,7 +191,13 @@ public class WorkSessionControllerMediaTest {
         int clearListenerCalls;
         int writeCalls;
         int imageWriteCalls;
+        int clears;
         WorkClipboardBridge.Image image;
+
+        @Override
+        public void clearOwnedClipboard() {
+            clears++;
+        }
 
         @Override
         @Nullable
@@ -450,6 +456,38 @@ public class WorkSessionControllerMediaTest {
                 beginAudioBefore, countContaining(bridge.controlOps, "begin_audio"));
         assertEquals(beginClipboardBefore,
                 countContaining(bridge.controlOps, "begin_clipboard"));
+    }
+
+    @Test
+    public void textFromWorkOutlivesTheFocusAndGoesWhenWorkIsLeft() {
+        Fixture fixture = createController();
+        attach(fixture);
+        bridge.clipboard = new WorkSessionBridge.ClipboardText(3, "host clip");
+        fixture.controller.pollLive();
+        assertEquals("host clip", clipboard.text);
+        clipboard.clears = 0;
+
+        // The notification shade, a file picker or the other half of a split screen, and the way back.
+        fixture.controller.onFocusLost();
+        bridge.pollEvent = "stopped";
+        bridge.pollService = "clipboard";
+        fixture.controller.pollLive();
+        bridge.pollEvent = null;
+        bridge.pollService = null;
+        assertFalse("Nothing is exchanged behind another window", fixture.clipboardBridge.isReadGranted());
+        assertFalse(fixture.clipboardBridge.isListening());
+        fixture.controller.onPause();
+        fixture.controller.onResume();
+        fixture.controller.onFocusGained();
+        fixture.controller.pollLive();
+        assertTrue(fixture.clipboardBridge.isReadGranted());
+        assertEquals("It has to be there for pasting", 0, clipboard.clears);
+
+        fixture.controller.onFocusLost();
+        fixture.controller.onPause();
+        assertEquals(0, clipboard.clears);
+        fixture.controller.release();
+        assertTrue("Left while another window is in front", clipboard.clears > 0);
     }
 
     @Test

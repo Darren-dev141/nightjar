@@ -1300,6 +1300,7 @@ fn init_app_inner(
     {
         return Err(error.clone());
     }
+    let work = workstation::WorkCoordinator::noting_in(store.dir());
     let mut app = App {
         window,
         renderer,
@@ -1311,7 +1312,7 @@ fn init_app_inner(
         identity_store,
         hosts,
         launcher,
-        work: workstation::WorkCoordinator::new(),
+        work,
         latency_bench: Default::default(),
         hdr_cal_painter: Default::default(),
         pads,

@@ -1701,7 +1701,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
         failPendingPresentationOnInterruption();
         inputRouter.releaseHeldInput();
         webAuthnBridge.onBackground();
-        clearLiveMediaOnLoss();
+        // A file picker, a permission dialog or a new form of the screen. Leaving Work releases it.
+        stopLiveMedia();
         if (boundPrimarySurface != null) boundPrimarySurface.setBlanked(true);
         if (presentation != null) {
             presentation.setBlanked(true);
@@ -3117,7 +3118,9 @@ public final class WorkSessionController implements WorkHostState.Listener {
             stopMicrophoneCapture();
         }
         if ((isStopped || isRefused) && "clipboard".equals(service)) {
-            clipboardBridge.detach();
+            // Stopped is also the answer to our own pause; without the permission the next sync clears.
+            if (isRefused) clipboardBridge.detach();
+            else clipboardBridge.pause();
             clipboardRequested = false;
             lastClipboardRead = false;
             lastClipboardWrite = false;
@@ -3253,7 +3256,12 @@ public final class WorkSessionController implements WorkHostState.Listener {
             if (clipboardRequested && attached && !inputReleased) {
                 bridge.controlChannel("{\"op\":\"stop_clipboard\"}");
             }
-            clipboardBridge.detach();
+            if (attached && liveControl && inputReleased && state.grants().canClipboardRead()
+                    && state.clipboardReadEnabled()) {
+                clipboardBridge.pause();
+            } else {
+                clipboardBridge.detach();
+            }
             // The permission went away, not only the focus.
             if (attached && !inputReleased) clipboardBridge.startSession();
             clipboardRequested = false;
@@ -3544,7 +3552,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         clipboardStopRebindAttempts = 0;
         webAuthnBridge.onBackground();
         audioPlayer.clear();
-        clipboardBridge.detach();
+        clipboardBridge.pause();
         stopMicrophoneCapture();
         microphoneRequested = false;
         microphoneBound = false;
@@ -3553,6 +3561,11 @@ public final class WorkSessionController implements WorkHostState.Listener {
     }
 
     private void clearLiveMediaOnLoss() {
+        stopLiveMedia();
+        clipboardBridge.detach();
+    }
+
+    private void stopLiveMedia() {
         videoRequested = false;
         videoBound = false;
         videoHostStopped = false;
@@ -3585,7 +3598,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         webAuthnBridge.onConnectionLost();
         audioPlayer.clear();
         videoDecoder.clear();
-        clipboardBridge.detach();
+        clipboardBridge.pause();
         if (boundPrimarySurface != null) {
             boundPrimarySurface.setBlankMessage(null);
             boundPrimarySurface.setBlanked(true);

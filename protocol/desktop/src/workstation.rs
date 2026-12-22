@@ -39,6 +39,7 @@ use nightjar_desktop_media::workstation::audio::{
 use nightjar_desktop_media::workstation::clipboard::{
     FileOfferState, PendingFileOffer, SdlWorkClipboard, WorkClipboardBackend,
 };
+use nightjar_desktop_media::workstation::clipboard_note::NotedClipboard;
 use nightjar_desktop_media::workstation::input::{
     is_release_input_chord, is_sdl_pen_proximity_out, is_synthetic_pen_mouse,
     sdl_mouse_button_to_work, sdl_pen_window_id,
@@ -605,6 +606,13 @@ impl WorkCoordinator {
             Box::new(SdlWorkMicSource::new()),
             Box::new(SdlWorkClipboard::new()),
         )
+    }
+
+    /// As [`Self::new`], with a note in `dir` while something from Work is on the clipboard.
+    pub fn noting_in(dir: &std::path::Path) -> Self {
+        let mut work = Self::new();
+        work.clipboard_backend = Box::new(NotedClipboard::new(SdlWorkClipboard::new(), dir));
+        work
     }
 
     #[cfg(test)]
@@ -1358,10 +1366,8 @@ impl WorkCoordinator {
         if let Some(rt) = self.runtime.as_mut() {
             rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
         } else {
-            // H5: Only clear OS clipboard if Nightjar still owns it; never wipe another app's copy.
-            if self.clipboard_backend.owns_current_os_clipboard() {
-                self.clipboard_backend.clear_session_state();
-            }
+            // H5: It only clears what Nightjar still owns, never another app's copy.
+            self.clipboard_backend.clear_session_state();
         }
     }
 
@@ -5699,6 +5705,10 @@ impl WorkCoordinator {
     /// H3: Emergency `Ctrl+Alt+Shift+R` (`ReleaseInput`) is intercepted BEFORE
     /// toolbar/GUI modal dispatch so no open dialog or text box can ever swallow it.
     pub fn handle_sdl_event(&mut self, event: &SDL_Event) -> bool {
+        // SAFETY: every SDL event starts with its type.
+        if SDL_EventType(unsafe { event.r#type }) == SDL_EVENT_WINDOW_FOCUS_GAINED {
+            self.clipboard_backend.clear_left_over();
+        }
         let Some(rt) = self.runtime.as_mut() else {
             return false;
         };

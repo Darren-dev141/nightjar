@@ -10,7 +10,7 @@ import com.limelight.utils.CrashCapture;
 
 /**
  * Application entry point installing crash capture, start-up timing, PIN lock gating, OpenPlay, startup setup
- * checks, and persistent USB forwarding permissions.
+ * checks, leftover Work copies, and persistent USB forwarding permissions.
  */
 public class NightjarApplication extends Application {
     private CrashCapture crashCapture;
@@ -36,6 +36,7 @@ public class NightjarApplication extends Application {
         com.limelight.console.SetupCard.atStartAsync(this);
         com.limelight.tips.StreamTips.followSetting(this);
         com.limelight.outside.GamesOutside.install(this);
+        com.limelight.workstation.WorkClipboardLeftovers.install(this);
         AppStart.whenUsable(() -> com.limelight.binding.usb.UsbForwarding.syncPersistentPermission(this));
     }
 }

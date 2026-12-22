@@ -1,6 +1,7 @@
 //! Unit tests for the desktop workstation coordinator (`workstation`).
 
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 
 use super::*;
 use nightjar_core::http::native_api::workstation::{
@@ -7306,4 +7307,34 @@ fn zero_generation_idle_status_tears_down_live_runtime_and_clears_cached_display
         assert_eq!(work.readiness.ready, ready);
         coord.shutdown();
     }
+}
+
+/// Without Work running, a Nightjar window that gets the focus still looks for an earlier session's copy.
+#[test]
+fn a_focused_window_clears_what_an_earlier_session_left() {
+    struct Left(Arc<AtomicU64>);
+    impl WorkClipboardBackend for Left {
+        fn get_text(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn set_text(&mut self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn clear_left_over(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let looks = Arc::new(AtomicU64::new(0));
+    let mut coord = WorkCoordinator::new();
+    coord.clipboard_backend = Box::new(Left(Arc::clone(&looks)));
+    let window = |kind: SDL_EventType| {
+        // SAFETY: `SDL_Event` is a C union; zero-initializing and setting its type is sound.
+        let mut event: SDL_Event = unsafe { std::mem::zeroed() };
+        event.window.r#type = kind;
+        event
+    };
+    assert!(!coord.handle_sdl_event(&window(SDL_EVENT_WINDOW_FOCUS_LOST)));
+    assert_eq!(looks.load(Ordering::SeqCst), 0);
+    assert!(!coord.handle_sdl_event(&window(SDL_EVENT_WINDOW_FOCUS_GAINED)));
+    assert_eq!(looks.load(Ordering::SeqCst), 1);
 }
