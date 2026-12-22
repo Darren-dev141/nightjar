@@ -39,7 +39,8 @@ pub(super) fn user_agent() -> &'static str {
     USER_AGENT.get().map_or("Nightjar", String::as_str)
 }
 
-/// A host address: an IP literal (IPv6 may carry a numeric `%scope`) or a host name.
+/// A host address: an IP literal (IPv6 may carry a `%scope`, the number of an interface or, except
+/// on Windows, its name) or a host name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Host {
     /// Without brackets or scope.
@@ -63,7 +64,11 @@ impl Host {
         let scope_id = match scope {
             Some(scope) => scope
                 .parse()
-                .map_err(|_| Error::InvalidArgument(format!("unsupported IPv6 scope: {scope}")))?,
+                .ok()
+                .or_else(|| Some(crate::wol::scope_id_from_name(scope)).filter(|id| *id != 0))
+                .ok_or_else(|| {
+                    Error::InvalidArgument(format!("unsupported IPv6 scope: {scope}"))
+                })?,
             None => 0,
         };
         // An IPv4-mapped IPv6 literal is used as plain IPv4.

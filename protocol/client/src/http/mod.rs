@@ -257,7 +257,7 @@ pub(super) enum Scheme {
 }
 
 impl HostClient {
-    /// `address` is an IP literal (IPv6 may carry a numeric scope) or a host name.
+    /// `address` is an IP literal (IPv6 may carry a scope) or a host name.
     pub fn new(
         address: &str,
         http_port: u16,
