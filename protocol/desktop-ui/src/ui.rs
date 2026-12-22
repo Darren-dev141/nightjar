@@ -288,6 +288,13 @@ pub struct Launcher {
     /// SDL can show an on-screen keyboard here (`SDL_HasScreenKeyboardSupport`), for Keyboard follows
     /// text fields' note; the main loop sets it.
     pub screen_keyboard: bool,
+    /// This device has a touch screen (Windows and Linux), for the finger taps' rows; the main loop
+    /// sets it.
+    pub touch_screen: bool,
+    /// The launcher's last input was a finger, for the way to the Control Center a stream names.
+    pub finger: bool,
+    /// The system keeps three- and four-finger touches for itself (Windows 11's own gestures).
+    pub taps_kept: bool,
     /// SDL runs on a Wayland desktop, for HDR brightness follows the desktop's note.
     pub wayland: bool,
     /// The details page's remote access check.
@@ -482,6 +489,9 @@ impl Launcher {
             look: None,
             system_light: false,
             screen_keyboard: false,
+            touch_screen: false,
+            finger: false,
+            taps_kept: false,
             wayland: false,
             remote: Default::default(),
             folders: Default::default(),

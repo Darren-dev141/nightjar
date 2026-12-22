@@ -14,6 +14,7 @@ pub mod direct_motion;
 pub mod doctor;
 pub mod doctor_v2;
 pub mod dvr;
+pub mod finger_taps;
 mod gateway;
 mod hlg;
 pub mod host_abr;
@@ -654,6 +655,8 @@ pub struct Streaming {
     shortcut_held: Option<(crate::shortcuts_runtime::Held, Instant)>,
     mouse_down: HashSet<u8>,
     touch: touch::Touch,
+    /// The system keeps three- and four-finger touches for itself (`finger_taps`), as last looked.
+    taps_kept: bool,
     touchpad: touchpad::Touchpad,
     captured: bool,
     /// Whether the window was full screen at the last pass (`follow_fullscreen`).
@@ -1066,6 +1069,12 @@ impl Streaming {
     /// Whether the optional floating Control Center button is enabled for this stream.
     pub fn floating_button_enabled(&self) -> bool {
         self.settings.floating_stream_button
+    }
+
+    /// Whether the floating button stands in for the tap that opens the Control Center, which the
+    /// system keeps from Nightjar. With neither tap set to it, the player wants no such way.
+    pub fn floating_button_stands_in(&self) -> bool {
+        self.taps_kept && finger_taps::actions(&self.settings).opens_control_center()
     }
 
     /// Whether the stream is currently in Absolute (desktop pointer) mouse mode.

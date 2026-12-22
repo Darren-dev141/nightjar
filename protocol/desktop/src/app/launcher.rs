@@ -58,7 +58,8 @@ impl App {
         let kind = LaunchKind::of_plan(plan.joined, plan.small_stream_input_only, plan.mic_only);
         // An automatic reconnect doesn't join, so the PC says that no game of this device runs. The
         // game may well run: Reconnect joins it, and finds out.
-        let body = if plan.joined && !plan.join && body == nightjar_policy::continue_here::APP_GONE {
+        let body = if plan.joined && !plan.join && body == nightjar_policy::continue_here::APP_GONE
+        {
             tr("The connection to the PC was lost.").to_owned()
         } else {
             body
@@ -748,6 +749,11 @@ impl App {
         self.window_changed |= window_needs_a_frame(SDL_EventType(unsafe { event.r#type }));
         self.follow_steam_overlay();
         let pad_allowed = self.launcher_gamepad_allowed();
+        if let Some(finger) = input_source::finger(event, input_source::is_touch_screen) {
+            self.launcher.finger = finger;
+            // One plugged in since the start, or one the system only tells of when it is touched.
+            self.launcher.touch_screen |= finger && stream::finger_taps::OFFERED;
+        }
         if let Some(source) = input_source::of(event, |id| self.pads.real_pad_type(id)) {
             if matches!(source, input_source::InputSource::Pad(_)) {
                 if pad_allowed {
@@ -789,6 +795,9 @@ impl App {
         if refreshes_hdr_display(kind) {
             if kind != SDL_EVENT_WINDOW_FOCUS_GAINED {
                 sdl::forget_swapchain_answers();
+            } else {
+                // The player may come from the system's touch settings.
+                self.launcher.taps_kept = stream::finger_taps::system_keeps_taps();
             }
             self.refresh_hdr_display();
         }
@@ -1582,13 +1591,12 @@ impl App {
             }
         }
         let teardown_pending = self.teardowns_busy();
-        self.work.set_stream_audio_suppressed(
-            ui_feedback::launcher_audio_suppressed(
+        self.work
+            .set_stream_audio_suppressed(ui_feedback::launcher_audio_suppressed(
                 self.streaming.is_some(),
                 self.attempts.is_busy(),
                 teardown_pending,
-            ),
-        );
+            ));
         let work_state_changed = self.work.poll_runtime_with_launcher(&mut self.launcher);
         if work_state_changed {
             state_changed = true;

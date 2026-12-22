@@ -512,6 +512,7 @@ impl Streaming {
             shortcut_held: None,
             mouse_down: HashSet::new(),
             touch: touch::Touch::default(),
+            taps_kept: finger_taps::system_keeps_taps(),
             touchpad: touchpad::Touchpad::default(),
             captured: false,
             fullscreen: false,

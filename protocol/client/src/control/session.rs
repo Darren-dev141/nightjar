@@ -468,7 +468,11 @@ impl ControlSession {
                     ReferenceFrameControl::Invalidate { first, last } => {
                         range = Some(match range {
                             Some((start, end)) => (
-                                if is_before32(first, start) { first } else { start },
+                                if is_before32(first, start) {
+                                    first
+                                } else {
+                                    start
+                                },
                                 if is_before32(end, last) { last } else { end },
                             ),
                             None => (first, last),
@@ -618,9 +622,9 @@ impl ControlSession {
                         ControlEvent::CursorState(state) => state.seq,
                         _ => return false,
                     };
-                    let newer = self.cursor_position_seq.is_none_or(|prev| {
-                        seq.wrapping_sub(prev).wrapping_sub(1) < u32::MAX / 2
-                    });
+                    let newer = self
+                        .cursor_position_seq
+                        .is_none_or(|prev| seq.wrapping_sub(prev).wrapping_sub(1) < u32::MAX / 2);
                     if newer {
                         self.cursor_position_seq = Some(seq);
                     }

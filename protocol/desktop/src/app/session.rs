@@ -50,6 +50,7 @@ impl App {
                 (cfg!(target_os = "tvos") && source == input_source::InputSource::Remote)
                     .then(|| tr("Play/Pause on the remote opens the Control Center").to_owned())
             })
+            .or_else(|| self.finger_menu_hint(settings))
             .or_else(|| {
                 // A finger on iOS reads as no source, which elsewhere is a mouse beside a keyboard.
                 let keys = source.names_keys()
@@ -59,6 +60,20 @@ impl App {
                     .flatten()?;
                 Some(trf("{} opens the Control Center", &[&chord.text()]))
             })
+    }
+
+    /// How a finger opens the Control Center, when one started the stream on Windows or Linux.
+    fn finger_menu_hint(&self, settings: &config::Settings) -> Option<String> {
+        (self.launcher.finger && self.launcher.touch_screen)
+            .then(|| {
+                finger_menu_hint(
+                    stream::finger_taps::actions(settings),
+                    self.launcher.taps_kept,
+                    settings.floating_stream_button,
+                )
+            })
+            .flatten()
+            .map(str::to_owned)
     }
 
     pub(crate) fn begin_stream(
@@ -90,6 +105,8 @@ impl App {
         Sc26StreamPointerButtons::default().store(&self.gui);
         // The Control Center's hints start with what started the stream.
         self.overlay.input = self.launcher.input_source;
+        self.overlay.finger = self.launcher.finger;
+        self.launcher.taps_kept = stream::finger_taps::system_keeps_taps();
         if let Some(auto) = self.autostream.as_mut() {
             auto.streaming_began();
         }
@@ -416,7 +433,8 @@ impl App {
         .or_else(|| {
             (cfg!(target_os = "tvos") && source == input_source::InputSource::Remote)
                 .then(|| tr("Play/Pause on the remote opens the Control Center").to_owned())
-        });
+        })
+        .or_else(|| self.finger_menu_hint(&settings));
         if let Some(toast) = stream_start_toast(
             settings.hide_connection_warnings,
             warning,
@@ -1344,6 +1362,14 @@ impl App {
                         streaming.needs_redraw = true;
                     }
                 }
+                // Windows has no keyboard an app can open: the PC keyboard types there.
+                // SAFETY: a query without arguments, on the main thread.
+                FingerTapAction::Keyboard
+                    if stream::finger_taps::OFFERED
+                        && !unsafe { SDL_HasScreenKeyboardSupport() } =>
+                {
+                    self.toggle_pc_keyboard();
+                }
                 FingerTapAction::Keyboard => {
                     if let Some((streaming, _)) = self.streaming.as_mut() {
                         streaming.toggle_screen_keyboard(window);
@@ -1359,16 +1385,7 @@ impl App {
                 }
                 FingerTapAction::RightClick => {
                     if let Some((streaming, _)) = self.streaming.as_mut() {
-                        streaming.session.input(|q| {
-                            let _ = q.send_mouse_button(
-                                nightjar_core::input::packets::mouse_button::RIGHT,
-                                true,
-                            );
-                            let _ = q.send_mouse_button(
-                                nightjar_core::input::packets::mouse_button::RIGHT,
-                                false,
-                            );
-                        });
+                        streaming.right_click(window, self.renderer);
                     }
                 }
                 FingerTapAction::Escape => {
@@ -2172,11 +2189,25 @@ impl App {
                 // The fingers were on the other screen, and the orb lay in another place: both start over.
                 streaming.forget_fingers(&self.pads);
             }
+            let mut released = Vec::new();
+            self.overlay.pc_keyboard.release_modifiers(&mut released);
+            if let Some((streaming, _)) = self.streaming.as_mut() {
+                Self::send_pc_keyboard_events(streaming, &released);
+            }
             self.gui.clear_touch_state();
             self.overlay.floating_orb_finger = None;
             self.overlay.floating_orb.last_rect = None;
             if self.overlay.floating_orb.reset_interaction() {
                 self.gui.pointer_gone();
+            }
+        }
+        if let Some(finger) = input_source::finger(event, input_source::is_touch_screen)
+            && finger != self.overlay.finger
+        {
+            self.overlay.finger = finger;
+            // The round button may come or go with it.
+            if let Some((streaming, _)) = self.streaming.as_mut() {
+                streaming.needs_redraw = true;
             }
         }
         if kind == SDL_EVENT_WINDOW_FOCUS_LOST {
@@ -2302,16 +2333,9 @@ impl App {
         }
         // Optional draggable floating ruby Control Center orb: when visible and targeted by the
         // mouse or touch (or mid-drag), route events to egui without leaking stray clicks to the PC.
-        let orb_visible = !self.overlay.osc_editor.active
-            && ui::stream_hud::floating_button_visible_for(
-                cfg!(target_os = "ios"),
-                streaming.floating_button_enabled(),
-                streaming.is_captured_relative(),
-                streaming.is_focused(),
-                streaming.menu_visible,
-                streaming.curtain_down(),
-                streaming.mic_only(),
-            );
+        let orb_visible = self
+            .overlay
+            .floating_button_visible(streaming, streaming.curtain_down());
         if !orb_visible
             || matches!(
                 kind,
@@ -2409,7 +2433,22 @@ impl App {
                 }
             }
         }
+        // A captured mouse has no place on the screen, so it never meets the button a finger brought;
+        // the mouse SDL makes of that finger does.
+        let placed = cfg!(target_os = "ios")
+            || !streaming.is_captured_relative()
+            // SAFETY: each member is read for its own event type.
+            || unsafe {
+                match kind {
+                    SDL_EVENT_MOUSE_MOTION => event.motion.which == SDL_TOUCH_MOUSEID,
+                    SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP => {
+                        event.button.which == SDL_TOUCH_MOUSEID
+                    }
+                    _ => false,
+                }
+            };
         if orb_visible
+            && placed
             && matches!(
                 kind,
                 SDL_EVENT_MOUSE_MOTION | SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP
@@ -2521,6 +2560,7 @@ impl App {
         );
         Self::send_pc_keyboard_events(streaming, &released);
         self.overlay.pc_keyboard.open(auto);
+        self.overlay.fingers_beside_keyboard.clear();
         self.stick_nav.clear();
         self.nav_repeat.clear();
         streaming.needs_redraw = true;
@@ -3173,9 +3213,45 @@ impl App {
         {
             self.overlay.input = source;
         }
+        if self.finger_beside_pc_keyboard(event, kind) {
+            return true;
+        }
         self.gui.handle(event, Scale::of(self.window));
         if let Some((s, _)) = self.streaming.as_mut() {
             s.needs_redraw = true;
+        }
+        true
+    }
+
+    /// Hands a finger that landed beside the open PC keyboard to the stream, until it lifts, so that
+    /// a player without a mouse can type in one window and tap the next. A finger on the keyboard is
+    /// the keyboard's, wherever it slides.
+    fn finger_beside_pc_keyboard(&mut self, event: &SDL_Event, kind: SDL_EventType) -> bool {
+        if !stream::finger_taps::OFFERED
+            || !matches!(
+                kind,
+                SDL_EVENT_FINGER_DOWN
+                    | SDL_EVENT_FINGER_MOTION
+                    | SDL_EVENT_FINGER_UP
+                    | SDL_EVENT_FINGER_CANCELED
+            )
+        {
+            return false;
+        }
+        // SAFETY: the union member matches the finger event checked above.
+        let f = unsafe { event.tfinger };
+        let scale = Scale::of(self.window);
+        let at = self
+            .gui
+            .sdl_point_to_egui(f.x * scale.size.x, f.y * scale.size.y, scale);
+        if !self
+            .overlay
+            .takes_finger_beside_keyboard((f.touchID, f.fingerID), kind, at)
+        {
+            return false;
+        }
+        if let Some((streaming, _)) = self.streaming.as_mut() {
+            streaming.handle(event, self.window, self.renderer, &mut self.pads);
         }
         true
     }
@@ -4442,6 +4518,25 @@ pub(crate) fn start_toast(
         lines.join("\n")
     } else {
         pad.or_else(|| keys.then(controls_hint)).unwrap_or_default()
+    }
+}
+
+/// How a finger opens the Control Center: the tap set to it, or the round button where the system
+/// keeps such taps (`kept`) or the player has it on (`button`).
+pub(crate) fn finger_menu_hint(
+    taps: nightjar_policy::finger_taps::TapActions,
+    kept: bool,
+    button: bool,
+) -> Option<&'static str> {
+    use nightjar_policy::touch_modes::FingerTapAction::ControlCenter;
+    if button || (kept && taps.opens_control_center()) {
+        Some(tr("The round button opens the Control Center"))
+    } else if taps.three == ControlCenter {
+        Some(tr("A tap with three fingers opens the Control Center"))
+    } else if taps.four == ControlCenter {
+        Some(tr("A tap with four fingers opens the Control Center"))
+    } else {
+        None
     }
 }
 

@@ -497,6 +497,8 @@ pub(crate) struct StreamOverlay {
     pub(crate) menu: control_center::Navigation,
     /// What was in the hand last while the Control Center was open: its hints name that device.
     pub(crate) input: input_source::InputSource,
+    /// The last input was a finger on the screen.
+    pub(crate) finger: bool,
     pub(crate) controller_audio: ControllerAudioCache,
     /// Row to restore when returning from a PC command confirmation.
     pub(crate) command_focus: Option<egui::Id>,
@@ -540,6 +542,8 @@ pub(crate) struct StreamOverlay {
     pub(crate) osc_editor: ui::onscreen_pad::EditorState,
     /// Translucent On-Screen PC Keyboard overlay state.
     pub(crate) pc_keyboard: ui::pc_keyboard::PcKeyboardState,
+    /// The fingers that landed beside the open PC keyboard, which are the PC's until they lift.
+    pub(crate) fingers_beside_keyboard: Vec<(SDL_TouchID, SDL_FingerID)>,
     /// Opens the system soft keyboard right after Control Center closes.
     pub(crate) open_soft_keyboard: bool,
     /// Set when the player edits or resets the on-screen virtual gamepad layout.
@@ -711,6 +715,49 @@ pub(crate) enum AgentBannerPointerRouting {
 }
 
 impl StreamOverlay {
+    /// Whether the floating Control Center button shows: where it is on, and while a finger plays
+    /// where the system keeps the tap that opens the Control Center. A finger also needs it while a
+    /// game has the mouse; `curtain` is the launch curtain.
+    pub(crate) fn floating_button_visible(&self, s: &Streaming, curtain: bool) -> bool {
+        !self.osc_editor.active
+            && ui::stream_hud::floating_button_visible_for(
+                cfg!(target_os = "ios") || self.finger,
+                s.floating_button_enabled() || (self.finger && s.floating_button_stands_in()),
+                s.is_captured_relative(),
+                s.is_focused(),
+                s.menu_visible,
+                curtain,
+                s.mic_only(),
+            )
+    }
+
+    /// Whether this finger is the PC's while the PC keyboard is open: it landed `at` a place beside
+    /// the keyboard, or did so before.
+    pub(crate) fn takes_finger_beside_keyboard(
+        &mut self,
+        finger: (SDL_TouchID, SDL_FingerID),
+        kind: SDL_EventType,
+        at: egui::Pos2,
+    ) -> bool {
+        let had = self.fingers_beside_keyboard.contains(&finger);
+        if kind == SDL_EVENT_FINGER_DOWN {
+            let covered = |rect: Option<egui::Rect>| rect.is_some_and(|r| r.contains(at));
+            // Before its first frame nobody knows where the keyboard is.
+            let beside = self.pc_keyboard.last_rect.is_some()
+                && !covered(self.pc_keyboard.last_rect)
+                && !covered(self.agent_banner_rect);
+            self.fingers_beside_keyboard.retain(|&f| f != finger);
+            if beside {
+                self.fingers_beside_keyboard.push(finger);
+            }
+            return beside;
+        }
+        if kind != SDL_EVENT_FINGER_MOTION {
+            self.fingers_beside_keyboard.retain(|&f| f != finger);
+        }
+        had
+    }
+
     /// Monotonic millisecond timestamp for [`nightjar_policy::radial_wheel::RadialWheelState`].
     pub(crate) fn radial_now_ms(&mut self) -> u64 {
         let origin = *self.radial_wheel_origin.get_or_insert_with(Instant::now);
@@ -1503,17 +1550,8 @@ pub(crate) fn draw_overlay(
         s.release_virtual_pad(pads);
     }
     s.mobile.osc_was_active = osc_visible;
-    let floating_orb_shown = !overlay.osc_editor.active
-        && !overlay.pc_keyboard.visible
-        && ui::stream_hud::floating_button_visible_for(
-            cfg!(target_os = "ios"),
-            s.floating_button_enabled(),
-            s.is_captured_relative(),
-            s.is_focused(),
-            s.menu_visible,
-            curtain.is_some(),
-            mic_only,
-        );
+    let floating_orb_shown =
+        !overlay.pc_keyboard.visible && overlay.floating_button_visible(s, curtain.is_some());
     if !floating_orb_shown {
         overlay.floating_orb.dragging = false;
         overlay.floating_orb.last_rect = None;
@@ -1970,6 +2008,11 @@ pub(crate) fn draw_overlay(
                 _ => None,
             };
             overlay.pc_keyboard.swap_face_buttons = pads.swap_face_buttons;
+            if overlay.pc_keyboard.last_rect.is_none() {
+                // It opens now. An iPhone's keyboard has its own sizes.
+                let finger = overlay.finger && !cfg!(target_os = "ios");
+                overlay.pc_keyboard.opened_by_finger(finger);
+            }
             let events = ui::pc_keyboard::draw(&ctx, &mut overlay.pc_keyboard);
             if !events.is_empty() {
                 let keys: Vec<(u16, bool, u8, u8)> = events

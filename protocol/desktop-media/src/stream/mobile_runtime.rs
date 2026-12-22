@@ -216,6 +216,8 @@ pub struct MobileRuntime {
     /// Reusable scratch buffer for `TouchStateMachine` output actions (zero alloc per motion).
     pub touch_actions_scratch: Vec<TouchAction>,
     pub pending_gestures: Vec<FingerTapAction>,
+    /// Where the last finger tap was, in window points, for its right click (Windows and Linux).
+    pub tapped_at: Option<(f32, f32)>,
     pub pcm_ring: Arc<SpscPcmRing>,
     pub audio_haptics_dsp: AudioHapticsDsp,
     pub rumble_mixer: RumblePriorityMixer,
@@ -263,6 +265,7 @@ impl MobileRuntime {
             resumed_at: None,
             touch_actions_scratch: Vec::new(),
             pending_gestures: Vec::new(),
+            tapped_at: None,
             pcm_ring: Arc::new(SpscPcmRing::new()),
             audio_haptics_dsp: AudioHapticsDsp::new(48_000, AudioHapticsConfig::default()),
             rumble_mixer: RumblePriorityMixer::new(),

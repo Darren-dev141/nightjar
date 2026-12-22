@@ -79,6 +79,8 @@ pub struct Touch {
     pen: Option<Pen>,
     /// The next finger event's contact across, in window points, where the device says (iPhone Duo).
     contact: Option<f32>,
+    /// Three- and four-finger taps (`stream::finger_taps`).
+    pub(super) taps: nightjar_policy::finger_taps::FingerTaps,
 }
 
 struct Pen {
@@ -234,6 +236,7 @@ impl Touch {
     }
 
     pub fn release(&mut self, queue: &mut InputQueue) {
+        self.taps.forget();
         self.flush_pending_ends(queue);
         if !self.pending_cancel_all && (!self.contacts.is_empty() || !self.pending_ends.is_empty())
         {

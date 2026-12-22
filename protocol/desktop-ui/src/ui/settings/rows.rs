@@ -625,6 +625,9 @@ pub(in crate::ui) struct Rows<'a> {
     pub(super) tv: bool,
     /// On iOS / iPadOS, hiding desktop-only rows and showing mobile rows (`super::ios`).
     pub(super) ios: bool,
+    /// A Windows or Linux computer with a touch screen, which has the finger taps' rows
+    /// (`super::finger_tap_rows`).
+    pub(super) touch_screen: bool,
     /// Whether the rows that follow are drawn: a setting they depend on or this device can rule
     /// them out (`when`).
     pub(super) shown: bool,
@@ -797,7 +800,9 @@ impl Rows<'_> {
         self.shown
             && !(self.tv && super::tv::hides(id))
             && !(self.ios && super::ios::hides(id))
-            && (self.ios || !super::ios::is_ios_only(id))
+            && (self.ios
+                || !super::ios::is_ios_only(id)
+                || super::finger_tap_rows::here(id, self.touch_screen))
             && (self.searching()
                 || self.section == self.open
                 || (self.open == ESSENTIALS && essentials::includes(id)))
@@ -1195,6 +1200,7 @@ mod tests {
                 own: "",
                 tv: false,
                 ios: false,
+                touch_screen: false,
                 section: "Advanced",
                 group: "",
                 heading: None,

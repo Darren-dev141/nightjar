@@ -1214,6 +1214,11 @@ pub(crate) fn open_window_and_renderer(
 pub(crate) fn prime_gui_touch(gui: &mut Gui) {
     // A launcher on a touch screen scrolls by dragging from the first finger: egui offers that
     // once it has seen a touch, so one is announced before the window shows (gui::prime_touch).
+    gui.prime_touch(has_touch_screen());
+}
+
+/// Whether a touch screen is here.
+pub(crate) fn has_touch_screen() -> bool {
     // SAFETY: SDL is up; the list SDL returns is freed here.
     unsafe {
         let mut count = 0;
@@ -1231,7 +1236,7 @@ pub(crate) fn prime_gui_touch(gui: &mut Gui) {
             || windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(
                 windows::Win32::UI::WindowsAndMessaging::SM_MAXIMUMTOUCHES,
             ) > 0;
-        gui.prime_touch(screen);
+        screen
     }
 }
 

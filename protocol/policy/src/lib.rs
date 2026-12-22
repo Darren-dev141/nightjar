@@ -23,6 +23,7 @@ pub mod controllers;
 pub mod cursor_mode;
 pub mod display_profile;
 pub mod doctor_v2;
+pub mod finger_taps;
 pub mod full_chroma;
 pub mod game_info;
 pub mod gamepad_constants;
