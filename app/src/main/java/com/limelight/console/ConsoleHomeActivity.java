@@ -370,7 +370,21 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         focus.setUpAmbience();
         HomeViewSheet.setUpButton(this, () -> viewSheet.show(() -> view, next -> view = next, model, isTelevision()));
         setUpSearch(listener);
+        if (search != null && HomeSearch.saved(state)) {
+            // Its covers take their width from the list, which is laid out first.
+            list.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                destinations.searchGames();
+                search.restore(state, findViewById(R.id.home_search));
+            });
+        }
         feed.bind();
+    }
+
+    @Override
+    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle out) {
+        super.onSaveInstanceState(out);
+        if (search != null) search.save(out);
     }
 
     private int countKnownHosts() {

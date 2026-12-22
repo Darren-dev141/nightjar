@@ -1,5 +1,6 @@
 package com.limelight.console;
 
+import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.KeyEvent;
@@ -37,6 +38,8 @@ import java.util.regex.Pattern;
 final class HomeSearch {
     private static final int FADE_MS = 150;
     private static final String SHELF = "search";
+    private static final String STATE_QUERY = "home_search_query";
+    private static final String STATE_FILTER = "home_search_filter";
     private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}+");
     private static final int FOLDED_CACHE_MAX = 4096;
     private static final Map<String, String> FOLDED_CACHE = new LinkedHashMap<String, String>(256, 0.75f, true) {
@@ -239,9 +242,34 @@ final class HomeSearch {
         opener = null;
     }
 
+    /** An open search goes along to the screen Android puts in this one's place: a phone that is turned makes Home again. */
+    void save(Bundle out) {
+        if (!isOpen()) return;
+        out.putString(STATE_QUERY, field.getText().toString());
+        out.putString(STATE_FILTER, activeQuickFilter);
+    }
+
+    static boolean saved(Bundle state) {
+        return state != null && state.containsKey(STATE_QUERY);
+    }
+
+    void restore(Bundle state, View from) {
+        open(from);
+        activeQuickFilter = state.getString(STATE_FILTER, HomeModel.FILTER_ALL);
+        rebuildQuickFilters();
+        field.setText(state.getString(STATE_QUERY));
+        field.setSelection(field.length());
+    }
+
     /** The library changed while the search is open: the same search over the new games. */
     void onModel() {
-        if (isOpen()) showMatches();
+        if (!isOpen()) return;
+        // A search that came back with its screen is open before the games are there.
+        if (filtersScroll != null && filtersScroll.getVisibility() != View.VISIBLE) {
+            rebuildQuickFilters();
+            if (placed) applyPlacement();
+        }
+        showMatches();
     }
 
     /**
@@ -309,12 +337,14 @@ final class HomeSearch {
         quickFilters.removeAllViews();
         android.view.LayoutInflater inflater = android.view.LayoutInflater.from(activity);
         int limit = Math.min(m.filters.size(), 6);
+        boolean chosen = false;
         for (int i = 0; i < limit; i++) {
             HomeModel.Filter f = m.filters.get(i);
             com.google.android.material.button.MaterialButton chip =
                     (com.google.android.material.button.MaterialButton) inflater.inflate(R.layout.view_filter_chip, quickFilters, false);
             chip.setText(AllGamesActivity.labelOf(activity, f));
             chip.setSelected(f.key.equals(activeQuickFilter));
+            chosen |= chip.isSelected();
             String store = f.key.startsWith(HomeModel.STORE_FILTER) ? f.key.substring(HomeModel.STORE_FILTER.length()) : null;
             int glyph = Stores.glyph(store);
             if (glyph != 0) chip.setIconResource(glyph);
@@ -326,6 +356,10 @@ final class HomeSearch {
                 showMatches();
             });
             quickFilters.addView(chip);
+        }
+        if (!chosen) {
+            activeQuickFilter = m.filters.get(0).key;
+            quickFilters.getChildAt(0).setSelected(true);
         }
         filtersScroll.setVisibility(View.VISIBLE);
     }
