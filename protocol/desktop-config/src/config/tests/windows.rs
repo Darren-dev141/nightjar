@@ -846,7 +846,8 @@ impl Drop for Window {
 fn another_window(dir: &std::path::Path, part: &str) -> Window {
     let (_, module) = module_path!().split_once("::").unwrap();
     let child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([&format!("{module}::another_window_of_a_test"), "--exact"])
+        .arg(format!("{module}::another_window_of_a_test"))
+        .arg("--exact")
         .env(PART, part)
         .env(FOLDER, dir)
         .stdout(std::process::Stdio::null())
@@ -869,8 +870,9 @@ fn two_processes_that_save_at_the_same_time_lose_nothing() {
     let last = (settings.fps, settings.overlay_opacity);
     assert_eq!(last, (60 + SAVES, 10 + SAVES));
     let saved: BTreeSet<String> = store.hosts().into_iter().map(|pc| pc.unique_id).collect();
-    let all = ["a", "b"].map(|part| (1..=SAVES).map(move |n| format!("{part}{n}")));
-    assert_eq!(saved, all.into_iter().flatten().collect());
+    let of = |part| (1..=SAVES).map(move |n| format!("{part}{n}"));
+    let all: BTreeSet<String> = of("a").chain(of("b")).collect();
+    assert_eq!(saved, all);
     std::fs::remove_dir_all(dir).ok();
 }
 
