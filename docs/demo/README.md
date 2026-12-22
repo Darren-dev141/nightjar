@@ -216,17 +216,20 @@ shot's start time.
 `mpdecimate=hi=64*4:lo=64*2:frac=0.2`. Motion (a scroll, a transition, the game) should stay close to 60; a
 still screen shows 1.
 
-## README assets
+## Pictures
 
-```powershell
-.\scripts\demo\readme-assets.ps1 -Docs C:\path\to\readme-checkout   # shots/*.png under docs/assets
-.\scripts\demo\readme-preview.ps1 -Docs C:\path\to\readme-checkout  # 1440 px and 393 px README previews
+The pictures in both READMEs and on both websites come from the apps' own tests, without a device or a PC. Each test
+reads the scenes it draws from `scenes.txt` in its output folder: `DesignShotsTest` and `OverlayShotsTest` on Android
+(`NIGHTJAR_PREVIEW_OUTPUT`), `scene_screenshots`, `work_screenshots` and their neighbours in
+`protocol/desktop-ui/src/ui/tests` on the desktop (`NIGHTJAR_SHOTS`).
+
+```sh
+python scripts/demo/pictures.py --list anything            # the scenes it needs
+python scripts/demo/pictures.py <screenshots>              # READMEs, website and the first picture
+node scripts/demo/social-card.mjs                          # the website's link preview, afterwards
 ```
 
-`readme-assets.ps1` builds the four phone shots (PCs, library, the landscape stream's top-left slice with the
-compact overlay, picture-in-picture) from the stills. The README's animated teaser comes from the [trailer](#trailer).
-`readme-preview.ps1` renders the README with GitHub's own markdown renderer
-(read-only) in headless Edge so legibility can be checked at phone width before pushing.
+A scene marked `film` in `scenes.txt` is saved frame by frame at 20 fps; the README's film of the desktop is made of these.
 
 ## Regenerate bundled assets
 
