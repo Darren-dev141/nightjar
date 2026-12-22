@@ -317,9 +317,7 @@ public final class HomeDestinations {
         }
         uuid = next;
         boolean eligible = offered(pc);
-        if (!workspacesOffered(pc)) {
-            clearPanel();
-        }
+        if (!workspacesOffered(pc)) retirePanel();
         if (preferWork && eligible) {
             preferWork = false;
             choices.edit().putBoolean(uuid, true).apply();
@@ -460,11 +458,8 @@ public final class HomeDestinations {
         ShellPc.publishWork(uuid, eligible);
         if (eligible == available && showingWork == selected) {
             if (selected && pc != null) {
-                boolean retires = !workspacesOffered(pc), hadFocus = retires && workView.contentSlot().hasFocus();
-                if (retires) clearPanel();
+                if (!workspacesOffered(pc)) retirePanel();
                 bindWorkView(pc);
-                // The keys stay on the page they were on, not on whatever stands next to the panel that left.
-                if (hadFocus && !tabs.isInTouchMode()) workView.refreshButton().requestFocus();
             }
             return;
         }
@@ -542,6 +537,13 @@ public final class HomeDestinations {
                 work.requestFocus();
             }
         }
+    }
+
+    /** Drops the panel of a PC that offers no workspaces now. The keys stay on the page they were on, not on what stands next to it. */
+    private void retirePanel() {
+        boolean hadFocus = workView.contentSlot().hasFocus();
+        clearPanel();
+        if (hadFocus && !tabs.isInTouchMode()) workView.refreshButton().requestFocus();
     }
 
     private void clearPanel() {

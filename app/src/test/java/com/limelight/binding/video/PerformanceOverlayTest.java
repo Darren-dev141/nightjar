@@ -422,7 +422,8 @@ public class PerformanceOverlayTest {
         assertEquals(PerformanceOverlay.Health.POOR, PerformanceOverlay.health(80, 120, 8, 0, 4));
         assertEquals(PerformanceOverlay.Health.UNKNOWN, PerformanceOverlay.health(-1, 60, -1, -1, 4));
         CharSequence poor = PerformanceOverlay.compactText(context(Locale.US), 30, 60, 120, 7, 4);
-        assertEquals(color(R.color.nj_color_error), dotColor(poor));
+        // The lighter red of everything that stands over video.
+        assertEquals(color(R.color.media_error), dotColor(poor));
         assertTrue(PerformanceOverlay.describeCompact(context(Locale.US), poor).startsWith("Stream poor: "));
         // Shape says it as well as colour: a triangle for fair, a cross for poor.
         assertTrue(poor.toString().startsWith("✕ "));

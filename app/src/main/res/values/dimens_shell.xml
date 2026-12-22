@@ -10,6 +10,9 @@
          keep out of the overscan. -->
     <dimen name="shelf_head_side">10dp</dimen>
     <dimen name="shelf_view_end">-13dp</dimen>
+    <!-- Where the look of a heading's target starts inside it: past its words at the sides, and clear of its neighbours above and below. -->
+    <dimen name="shelf_head_look_side">0dp</dimen>
+    <dimen name="shelf_head_look_edge">7dp</dimen>
     <!-- Where a shell screen's bar, title and header text start inside its overscan padding: the screen gutter on
          phones and tablets; on a TV the 8dp the shelves, All games and the game page start their content at. -->
     <dimen name="shell_inset">@dimen/screen_gutter</dimen>

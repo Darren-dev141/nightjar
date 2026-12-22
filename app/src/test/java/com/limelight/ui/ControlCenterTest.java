@@ -751,7 +751,7 @@ public class ControlCenterTest {
 
     @Test
     @Config(qualifiers = "w673dp-h841dp-port-xhdpi")
-    public void resizingDockOnShortcutsPagePreservesCompactShortcutTiles() throws Exception {
+    public void resizingDockFitsTheShortcutCardsAndLeavesTheKeyCapsAlone() throws Exception {
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
             Activity activity = controller.get();
             StreamMenu menu = open(activity, everything(NvApp.Role.STREAM), new ArrayList<>(), null);
@@ -774,17 +774,38 @@ public class ControlCenterTest {
                     shortcutTile = (TileGrid.Tile) ((TileGrid) child).getChildAt(0);
                 }
             }
-            assertNotNull("Shortcuts page rendered compact shortcut tiles", shortcutTile);
-            
-            int minHeightBefore = shortcutTile.getMinimumHeight();
+            assertNotNull("Shortcuts page rendered shortcut cards", shortcutTile);
             int padTopBefore = shortcutTile.getPaddingTop();
+            assertEquals("a shortcut is a card like any other", ControlCenterCards.cardHeight(shortcutTile.getContext(), 841), shortcutTile.getMinimumHeight());
 
             float density = activity.getResources().getDisplayMetrics().density;
             dock.onResized(Math.round(841 * density), Math.round(400 * density));
-            assertEquals("resizing dock does not overwrite shortcut tile minHeight", minHeightBefore, shortcutTile.getMinimumHeight());
+            assertEquals("and takes the low window's height with them", ControlCenterCards.cardHeight(shortcutTile.getContext(), 400), shortcutTile.getMinimumHeight());
             assertEquals("resizing dock does not overwrite shortcut tile top padding", padTopBefore, shortcutTile.getPaddingTop());
+
+            // The editor's key caps are no cards: they keep the touch target they have.
+            TileGrid shortcuts = (TileGrid) shortcutTile.getParent();
+            shortcuts.getChildAt(shortcuts.getChildCount() - 1).performClick();
+            settle();
+            TileGrid.Tile cap = keyCap(page.content());
+            assertNotNull("the editor shows its key caps", cap);
+            int touch = activity.getResources().getDimensionPixelSize(R.dimen.nj_size_touch_min);
+            assertEquals(touch, cap.getMinimumHeight());
+            dock.onResized(Math.round(673 * density), Math.round(841 * density));
+            assertEquals("resizing dock does not overwrite a key cap's height", touch, cap.getMinimumHeight());
             dock.dismiss();
         }
+    }
+
+    /** The first tile under {@code group} that is not a card. */
+    private static TileGrid.Tile keyCap(ViewGroup group) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof TileGrid.Tile && !((TileGrid.Tile) child).isCard()) return (TileGrid.Tile) child;
+            TileGrid.Tile found = child instanceof ViewGroup ? keyCap((ViewGroup) child) : null;
+            if (found != null) return found;
+        }
+        return null;
     }
 
     // nightjar#225: TV Control Center options must not truncate across any tab, and two card rows stay visible above the footer.

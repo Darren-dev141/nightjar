@@ -237,7 +237,12 @@ final class PcViewChrome {
         if (form != GlassForm.TELEVISION || page == Page.FOUND) return false;
         Configuration config = view.getResources().getConfiguration();
         int above = top + metrics.px(OVER_HEAD_DP + UNDER_HEAD_DP) + view.getResources().getDimensionPixelSize(R.dimen.touch_target);
-        return metrics.px(config.screenHeightDp) - above - bottom - HomeHints.foot(metrics) - metrics.px(UNDER_HEAD_DP) >= card(config);
+        return metrics.px(config.screenHeightDp) - above - bottom - keysFoot() - metrics.px(UNDER_HEAD_DP) >= card(config);
+    }
+
+    /** What a TV's keys take at the page's foot. */
+    private int keysFoot() {
+        return HomeHints.foot(metrics, view.findViewById(R.id.pc_options_hint));
     }
 
     private int card(Configuration config) {
@@ -302,7 +307,7 @@ final class PcViewChrome {
         ViewGroup.MarginLayoutParams list = (ViewGroup.MarginLayoutParams) listFrame.getLayoutParams();
         // A fixed head's rows keep the room for the first one's ring inside their own frame.
         int ring = metrics.px(UNDER_HEAD_DP), listTop = fixed ? foot - ring : 0;
-        int listBottom = bottom + (television ? HomeHints.foot(metrics) : 0);
+        int listBottom = bottom + (television ? keysFoot() : 0);
         if (list.topMargin != listTop || list.bottomMargin != listBottom) {
             list.topMargin = listTop;
             list.bottomMargin = listBottom;
@@ -376,7 +381,7 @@ final class PcViewChrome {
         Configuration config = view.getResources().getConfiguration();
         int width = noPcFoundLayout.getWidth() > 0 ? noPcFoundLayout.getWidth() : metrics.px(config.screenWidthDp);
         int height = frame.getHeight() > 0 ? frame.getHeight() : metrics.px(config.screenHeightDp);
-        int room = height - bottom - (form == GlassForm.TELEVISION ? HomeHints.foot(metrics) : 0);
+        int room = height - bottom - (form == GlassForm.TELEVISION ? keysFoot() : 0);
         return room - noPcFoundLayout.headHeight(width) >= card(config) ? Page.FOUND : Page.LIST;
     }
 

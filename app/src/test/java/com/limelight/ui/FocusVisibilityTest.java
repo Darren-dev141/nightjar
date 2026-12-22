@@ -66,8 +66,8 @@ public class FocusVisibilityTest {
     }
 
     private static Bitmap draw(View view) {
-        // A glass button's ring and a PC card's lie outside their bounds; a link has no fill inside them to show it instead.
-        int reach = view instanceof GlassButton || view instanceof PcRow ? Math.round(8 * view.getResources().getDisplayMetrics().density) : 0;
+        // The one focus ring lies outside the bounds of what it is for (FocusRing).
+        int reach = Math.round(8 * view.getResources().getDisplayMetrics().density);
         int width = Math.max(view.getWidth(), 1) + 2 * reach;
         int height = Math.max(view.getHeight(), 1) + 2 * reach;
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
@@ -351,11 +351,15 @@ public class FocusVisibilityTest {
             details.state = com.limelight.nvstream.http.ComputerDetails.State.OFFLINE;
             adapter.addComputer(new com.limelight.PcView.ComputerObject(details));
             content.addView(grid);
+            View elsewhere = new View(screen.get());
+            elsewhere.setFocusable(true);
+            content.addView(elsewhere, new ViewGroup.LayoutParams(10, 10));
             grid.setColumnPolicy(true, false);
             grid.setAdapter(adapter);
             TvScreensPreviewTest.leaveTouchMode(screen.get());
             org.robolectric.shadows.ShadowLooper.idleMainLooper();
-            grid.clearFocus();
+            // Without another place for it the window gives the focus straight back to the grid.
+            assertTrue(elsewhere.requestFocus());
             Bitmap plain = draw(grid.getChildAt(0));
             grid.requestFocus();
             grid.setSelection(0);

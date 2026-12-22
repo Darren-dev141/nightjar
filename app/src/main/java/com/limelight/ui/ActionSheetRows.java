@@ -425,7 +425,7 @@ final class ActionSheetRows {
 
     static MaterialButton addAction(Context context, android.view.ViewGroup parent, int icon, CharSequence label,
                                     int textColor, int iconColor, int spacing, boolean television) {
-        MaterialButton button = new MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        MaterialButton button = new ChoiceButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle);
         button.setText(label);
         button.setTextAppearance(context, R.style.TextAppearance_Nightjar_RowName);
         button.setTextColor(MaterialColors.getColor(context, textColor, 0));

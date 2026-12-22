@@ -37,6 +37,13 @@ public final class KeyCaps {
         return line.length() == 0 ? null : line;
     }
 
+    /** How high a line with keys in it stands in this type. */
+    public static int lineHeight(Paint paint) {
+        Paint.FontMetricsInt line = new Paint.FontMetricsInt();
+        KeyCapSpan.makeRoom(paint, line);
+        return line.bottom - line.top;
+    }
+
     private static void add(SpannableStringBuilder line, CharSequence text, ReplacementSpan span) {
         int from = line.length();
         line.append(text);
@@ -99,19 +106,21 @@ public final class KeyCaps {
 
         @Override
         public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
-            if (fm != null) {
-                paint.getFontMetricsInt(fm);
-                // The line makes room for the whole cap, so none is cut at its top or bottom at any density or text size (nightjar#247).
-                float half = height(paint.getTextSize()) / 2f;
-                float middle = (fm.ascent + fm.descent) / 2f;
-                int top = (int) Math.floor(middle - half);
-                int bottom = (int) Math.ceil(middle + half);
-                fm.ascent = Math.min(fm.ascent, top);
-                fm.top = Math.min(fm.top, top);
-                fm.descent = Math.max(fm.descent, bottom);
-                fm.bottom = Math.max(fm.bottom, bottom);
-            }
+            if (fm != null) makeRoom(paint, fm);
             return (int) Math.ceil(width(paint, text, start, end));
+        }
+
+        /** The line makes room for the whole cap, so none is cut at its top or bottom at any density or text size (nightjar#247). */
+        static void makeRoom(Paint paint, Paint.FontMetricsInt fm) {
+            paint.getFontMetricsInt(fm);
+            float half = height(paint.getTextSize()) / 2f;
+            float middle = (fm.ascent + fm.descent) / 2f;
+            int top = (int) Math.floor(middle - half);
+            int bottom = (int) Math.ceil(middle + half);
+            fm.ascent = Math.min(fm.ascent, top);
+            fm.top = Math.min(fm.top, top);
+            fm.descent = Math.max(fm.descent, bottom);
+            fm.bottom = Math.max(fm.bottom, bottom);
         }
 
         @Override

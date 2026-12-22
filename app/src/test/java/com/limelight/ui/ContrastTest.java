@@ -198,7 +198,9 @@ public class ContrastTest {
     public void aTonalButtonHasAnOutlineAtRestOnlyInHighContrast() {
         Context normal = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.OledBlackTheme);
         android.graphics.Bitmap plain = draw(normal, R.attr.nightjarButtonTonalStyle, REST);
-        assertEquals("no outline at rest normally", fill(plain), rim(plain));
+        // The clear stroke leaves the fill's edge half a pixel soft; an outline would stand out from it.
+        assertTrue("no outline at rest normally", ColorUtils.calculateLuminance(rim(plain)) <= ColorUtils.calculateLuminance(fill(plain)));
+        assertEquals("nor inside its edge", fill(plain), plain.getPixel(REACH + WIDTH / 2, REACH + 1));
 
         Context high = highContrast(R.style.OledBlackTheme, false);
         int ring = color(high, R.attr.glassRing);

@@ -589,6 +589,8 @@ public class AppViewLifecycleTest {
         try {
             Library screen = controller.get();
             savedLibraryOffline(screen, 4);
+            screen.getFragmentManager().beginTransaction()
+                    .replace(R.id.appFragmentContainer, new com.limelight.ui.AdapterFragment()).commitNow();
             com.limelight.ui.TvScreensPreviewTest.settle(screen);
             com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(screen);
             View retry = screen.findViewById(R.id.library_retry_banner), grid = screen.findViewById(R.id.fragmentView);

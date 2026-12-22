@@ -85,7 +85,7 @@ public final class PageHead extends ViewGroup {
                 com.google.android.material.R.attr.colorOnSurfaceVariant);
         // A cover can take focus while the page is being laid out. What is asked for then gets lost, and the words would keep their
         // old places.
-        if (isInLayout()) post(this::requestLayout);
+        post(this::requestLayout);
     }
 
     /** The name of the game the keys are on. */

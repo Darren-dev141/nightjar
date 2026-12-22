@@ -210,7 +210,14 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
             showFocused(item.game);
         };
         adapter = new ShelfAdapter(env);
-        grid = new GridLayoutManager(this, 2);
+        grid = new GridLayoutManager(this, 2) {
+            // The filters stand at the head's far end, where a search from the first columns finds the bar over them instead.
+            @Override public View onInterceptFocusSearch(View focused, int direction) {
+                View card = direction == View.FOCUS_UP ? findContainingItemView(focused) : null;
+                boolean first = card != null && getPosition(card) >= 0 && getPosition(card) < getSpanCount();
+                return first && head.getVisibility() == View.VISIBLE ? platformTrigger : super.onInterceptFocusSearch(focused, direction);
+            }
+        };
         list.setLayoutManager(grid);
         list.setItemAnimator(null);
         list.setAdapter(adapter);
@@ -252,6 +259,7 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
         hints = new HomeHints(this, GlassForm.of(this) == GlassForm.PHONE ? null : findViewById(R.id.all_games_hints), start);
         list.getViewTreeObserver().addOnGlobalFocusChangeListener((before, now) -> {
             boolean card = now != null && list.findContainingItemView(now) != null;
+            if (now != null && now.getParent() == platformTrigger.getParent() && !now.isInTouchMode()) frame.bringHeadBack();
             hints.onFocus(card ? getString(R.string.console_hint_open) : null, card ? getString(R.string.console_hint_options) : null);
         });
     }

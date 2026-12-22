@@ -193,7 +193,7 @@ public class ShellNavigationTest {
             ViewGroup bar = controller.get().findViewById(R.id.shell_bar);
             assertEquals(java.util.Arrays.asList(R.id.shell_home, R.id.shell_pcs, R.id.shell_settings),
                     visibleButtons(controller.get(), bar));
-            assertEquals(controller.get().getString(R.string.console_title),
+            assertEquals(controller.get().getString(R.string.home_games),
                     ((android.widget.TextView) bar.findViewById(R.id.shell_home)).getText().toString());
         } finally {
             controller.pause().stop().destroy();
@@ -325,10 +325,8 @@ public class ShellNavigationTest {
             assertFalse(screen.isFinishing());
             assertEquals(View.VISIBLE, bar.getVisibility());
 
-            screen.onBackPressed();
-            assertNull("Back from the categories returns to Essentials", nextStarted(screen));
-            assertFalse(screen.isFinishing());
-            assertEquals(screen.getString(R.string.settings), screen.getTitle());
+            assertEquals("the page the bar opens, with every section", screen.getString(R.string.settings), screen.getTitle());
+
             screen.onBackPressed();
             Intent root = nextStarted(screen);
             assertEquals(PcView.class.getName(), root.getComponent().getClassName());
@@ -397,7 +395,16 @@ public class ShellNavigationTest {
         ActivityController<PcViewLifecycleTest.Library> pcs = pcs();
         ActivityController<StreamSettings> settings = Robolectric.buildActivity(StreamSettings.class).setup().visible();
         try {
-            assertOverscan(context, (ViewGroup) pcs.get().findViewById(R.id.home_toolbar).getParent(), 48, 27);
+            assertEquals(48 * context.getResources().getDisplayMetrics().density, context.getResources().getDimension(R.dimen.shell_overscan_horizontal), 0.5f);
+            assertEquals(27 * context.getResources().getDisplayMetrics().density, context.getResources().getDimension(R.dimen.shell_overscan_vertical), 0.5f);
+            // The page is as wide as the window; its words and its keys' line keep the margin themselves.
+            ViewGroup root = pcs.get().findViewById(android.R.id.content);
+            layOut(root);
+            assertEquals(Math.round(48 * context.getResources().getDisplayMetrics().density), contentLeft(root, pcs.get().findViewById(R.id.discovery_message)));
+            View keys = pcs.get().findViewById(R.id.pc_options_hint);
+            assertEquals(Math.round(48 * context.getResources().getDisplayMetrics().density), keys.getPaddingLeft());
+            assertEquals(Math.round(48 * context.getResources().getDisplayMetrics().density), keys.getPaddingRight());
+            assertTrue(keys.getPaddingBottom() >= Math.round(27 * context.getResources().getDisplayMetrics().density));
             // Settings' columns start on the same margin, and its rail's last row stays clear of the edge.
             float density = context.getResources().getDisplayMetrics().density;
             View frame = settings.get().findViewById(R.id.settings_frame);

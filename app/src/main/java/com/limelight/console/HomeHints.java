@@ -50,6 +50,11 @@ public final class HomeHints {
         return metrics.px(LINE_DP + bottomDp(metrics));
     }
 
+    /** The same for this very line: large type makes it higher than the room every page keeps. */
+    public static int foot(PageMetrics metrics, TextView line) {
+        return Math.max(foot(metrics), KeyCaps.lineHeight(line.getPaint()) + metrics.px(bottomDp(metrics)));
+    }
+
     /** The line's place at the page's foot, between what the window and the page's margin take. */
     public static void place(TextView line, PageMetrics metrics, int left, int right, int bottom) {
         line.setPadding(left + metrics.marginPx(), metrics.px(FADE_DP), right + metrics.marginPx(), bottom + metrics.px(bottomDp(metrics)));

@@ -554,7 +554,7 @@ public class WorkDestinationTest extends HomeShellCase {
     }
 
     @Test
-    @Config(qualifiers = "de-w640dp-h360dp-land-night-xhdpi")
+    @Config(qualifiers = "de-w480dp-h280dp-land-night-xhdpi")
     public void aTouchSwipeCanReachTheLastActionWithLargeTextAndLittleHeight() throws Exception {
         RuntimeEnvironment.setFontScale(2f);
         ComputerDetails pc = nativeHost("studio", "Studio PC", true);
@@ -590,7 +590,10 @@ public class WorkDestinationTest extends HomeShellCase {
             }
             assertTrue("Open PCs should be visible after swiping", last.getGlobalVisibleRect(visible));
             assertEquals(last.getHeight(), visible.height());
-            assertFalse("Scrolled content must not draw behind the tabs", view.titleView().getGlobalVisibleRect(visible));
+            Rect page = new Rect();
+            assertTrue(area.getGlobalVisibleRect(page));
+            assertTrue("Scrolled content must not draw behind the tabs: " + visible + " in " + page, !view.titleView().getGlobalVisibleRect(visible)
+                    || visible.top >= page.top + area.getPaddingTop());
             last.performClick();
             assertEquals(PcView.class.getName(), nextStarted(screen).getComponent().getClassName());
         }

@@ -16,7 +16,6 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -26,14 +25,13 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.AppCompatEditText;
-import androidx.core.view.AccessibilityDelegateCompat;
 import androidx.core.view.ViewCompat;
-import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 
 import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
 import com.limelight.ui.ActionSheet;
 import com.limelight.ui.AppTheme;
+import com.limelight.ui.ChoiceButton;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -1077,19 +1075,9 @@ public class WorkspacePanel extends LinearLayout {
         return chip;
     }
 
-    /** A button that says whether it is on: the shared buttons have a look of their own and no checked state to say. */
-    private static void announceChecked(@NonNull View view, @NonNull BooleanSupplier on) {
-        ViewCompat.setAccessibilityDelegate(view, new AccessibilityDelegateCompat() {
-            @Override
-            public void onInitializeAccessibilityNodeInfo(@NonNull View host,
-                                                          @NonNull AccessibilityNodeInfoCompat info) {
-                super.onInitializeAccessibilityNodeInfo(host, info);
-                info.setClassName(Button.class.getName());
-                info.setCheckable(true);
-                info.setChecked(on.getAsBoolean());
-                info.setSelected(on.getAsBoolean());
-            }
-        });
+    /** Every choice and menu action here is one that can say whether it is on. */
+    private static void announceChecked(@NonNull MaterialButton button, @NonNull BooleanSupplier on) {
+        ((ChoiceButton) button).announceChecked(on);
     }
 
     private String formatEntryMetadata(@NonNull Entry entry) {

@@ -13,6 +13,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 
 import java.util.Locale;
 
@@ -20,6 +21,7 @@ import static org.junit.Assert.*;
 
 /** A settings row's words: the first sentence of an explanation, a value apart from its note, and a control that never squeezes the name. */
 @RunWith(RobolectricTestRunner.class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = 34, application = Application.class, qualifiers = "w393dp-h852dp-port-mdpi")
 public class SettingRowTest {
     @Test

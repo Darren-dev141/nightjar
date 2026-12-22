@@ -39,6 +39,7 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.jni.Json;
 import com.limelight.workstation.WorkSessionBridge;
 import com.limelight.workstation.WorkSessionController;
+import com.limelight.ui.TvScreensPreviewTest;
 import com.limelight.workstation.WorkSubViews;
 import com.limelight.workstation.WorkspaceBindings;
 
@@ -268,9 +269,13 @@ public class HomeDestinationsTest extends HomeShellCase {
         try (ActivityController<HomeShellTest.Home> controller = home()) {
             HomeShellTest.Home screen = controller.get();
             show(screen, pc);
+            // The page takes the focus on what is laid out.
+            TvScreensPreviewTest.leaveTouchMode(screen);
+            TvScreensPreviewTest.settle(screen);
             View picker = screen.findViewById(R.id.home_pc);
             assertTrue(picker.requestFocus());
             assertTrue(screen.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)));
+            TvScreensPreviewTest.settle(screen);
             assertFalse("the page takes it from the frame", isInside(screen.findViewById(R.id.shell_top), screen.getWindow().getDecorView().findFocus()));
             View work = screen.findViewById(R.id.shell_work);
             assertTrue(work.requestFocus());

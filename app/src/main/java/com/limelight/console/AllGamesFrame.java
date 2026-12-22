@@ -125,6 +125,11 @@ final class AllGamesFrame {
         follow();
     }
 
+    /** The head may have scrolled away when a key goes to one of its filters. */
+    void bringHeadBack() {
+        if (head.getTranslationY() != 0f) list.scrollToPosition(0);
+    }
+
     /** The head and a phone's top row leave with the covers, and the canvas comes up behind the bar. */
     private void follow() {
         if (television || searching()) {
