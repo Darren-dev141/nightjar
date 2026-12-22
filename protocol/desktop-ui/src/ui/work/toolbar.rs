@@ -1,29 +1,30 @@
 //! Compact, auto-hiding opaque stream toolbar for Nightjar 8.0 Workstation Mode.
 //!
-//! Draws strictly on neutral opaque surfaces with fine hairline dividers and ruby accents
+//! Draws strictly on one neutral opaque surface with hairlines and one ruby action
 //! (**zero stream-time blur**). Remains reachable by keyboard, pointer, and controller at all
 //! times, including an always-usable local input release action.
 
 use egui::{
-    Align, Align2, Area, Color32, Context, Frame, Id, Key, Label, Layout, Margin, Order, RichText,
-    Sense, Shape, Stroke, StrokeKind, Ui, vec2,
+    Align2, Area, Color32, Context, Frame, Id, Key, Margin, Order, RichText, Sense, Shape, Stroke,
+    Ui, vec2,
 };
 
 use crate::strings::{tr, trf};
 use crate::theme::{
-    self, ACCENT_TEXT, ERROR, ERROR_CONTAINER, MOON, ON_ERROR_CONTAINER, ON_MOON, ON_SURFACE,
-    ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT, SURFACE_HIGH, SURFACE_LOW, SURFACE_LOWEST, WARN,
-    high_contrast, regular, semibold, space, text,
+    ERROR, OK, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT, SURFACE_LOW,
+    SURFACE_LOWEST, WARN, high_contrast, regular, semibold, space, text,
 };
 use crate::ui::Icon;
 use crate::ui::design_tokens as t;
-use crate::ui::widgets::{Size, Tone, button_with, focus_ring};
+use crate::ui::glass;
+use crate::ui::widgets::{Size, Tone, button_with};
 
 use super::dialogs::{WorkDialog, WorkDialogState};
 use super::model::{
     PresentationMode, WorkDisplayEntry, WorkHostState, WorkIntent, WorkMember, WorkRole,
     WorkSessionPhase, WorkTab,
 };
+use super::rows::{self, Act};
 
 pub const TOOLBAR_AREA_ID: &str = "work-stream-toolbar";
 pub const TOOLBAR_REVEAL_ID: &str = "work-toolbar-reveal";
@@ -464,40 +465,20 @@ impl WorkToolbar {
             .as_ref()
             .filter(|(msg, _)| !msg.trim().is_empty())
         {
-            let (fill, rim, ink) = if *is_error {
-                (*ERROR_CONTAINER, *ERROR, *ON_ERROR_CONTAINER)
-            } else {
-                (*SURFACE_LOW, *OUTLINE_VARIANT, *ON_SURFACE)
-            };
+            let ink = if *is_error { *ERROR } else { *ON_SURFACE };
             Area::new(Id::unique("work-agent-feedback"))
                 .order(Order::Foreground)
                 .interactable(false)
                 .fade_in(false)
                 .anchor(Align2::CENTER_TOP, vec2(0.0, feedback_y))
                 .show(ctx, |ui| {
-                    let place = ui.painter().add(Shape::Noop);
-                    let frame =
-                        Frame::new()
-                            .inner_margin(Margin::symmetric(12, 6))
-                            .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new(message)
-                                        .font(semibold(text::CAPTION))
-                                        .color(ink),
-                                );
-                            });
-                    ui.painter().set(
-                        place,
-                        Shape::Vec(vec![
-                            Shape::rect_filled(frame.response.rect, 10.0, fill),
-                            Shape::rect_stroke(
-                                frame.response.rect,
-                                10.0,
-                                Stroke::new(if high_contrast() { 2.0 } else { 1.0 }, rim),
-                                StrokeKind::Inside,
-                            ),
-                        ]),
-                    );
+                    opaque_bar_surface(ui, Margin::symmetric(14, 8), |ui| {
+                        ui.label(
+                            RichText::new(message)
+                                .font(semibold(text::LABEL))
+                                .color(ink),
+                        );
+                    });
                 });
         }
 
@@ -522,9 +503,6 @@ impl WorkToolbar {
             return;
         }
         let focus_cancel = std::mem::take(&mut self.focus_handoff_cancel);
-        let screen = ctx.content_rect();
-        let margin = crate::ui::DIALOG_MARGIN;
-        let inner_width = (screen.width() - 2.0 * (margin + space::M)).clamp(240.0, 480.0);
         let (title, body, confirm_label) = if state.role == WorkRole::Control {
             (
                 tr("Hand off control"),
@@ -542,107 +520,20 @@ impl WorkToolbar {
                 tr("Continue here"),
             )
         };
-        let mut cancelled = false;
-        let mut confirmed = false;
-
-        let modal = egui::Modal::new(Id::unique(TOOLBAR_HANDOFF_MODAL_ID))
-            .backdrop_color(t::COLOR_PAGE_DIM)
-            .frame(Frame::new().inner_margin(Margin::ZERO))
-            .show(ctx, |ui| {
-                let place = ui.painter().add(Shape::Noop);
-                let rect = Frame::new()
-                    .inner_margin(Margin::same(margin as i8))
-                    .show(ui, |ui| {
-                        ui.set_width(inner_width);
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = space::S;
-                            let (area, _) = ui.allocate_exact_size(
-                                egui::Vec2::splat(text::TITLE),
-                                Sense::hover(),
-                            );
-                            crate::ui::icons::paint(ui.painter(), Icon::Link, area, *ACCENT_TEXT);
-                            ui.add(
-                                Label::new(
-                                    RichText::new(title)
-                                        .font(theme::bold(text::TITLE))
-                                        .color(*ON_SURFACE),
-                                )
-                                .wrap(),
-                            );
-                        });
-                        ui.add_space(space::S);
-                        ui.add(
-                            Label::new(
-                                RichText::new(body)
-                                    .font(regular(text::BODY))
-                                    .color(*ON_SURFACE),
-                            )
-                            .wrap(),
-                        );
-                        ui.add_space(space::L);
-                        ui.separator();
-                        ui.add_space(space::M);
-                        let size = Size {
-                            height: t::SIZE_TOUCH_MIN,
-                            ..Size::CONTROL
-                        };
-                        ui.allocate_ui_with_layout(
-                            vec2(ui.available_width(), size.height),
-                            Layout::right_to_left(Align::Center),
-                            |ui| {
-                                ui.spacing_mut().item_spacing.x = space::S;
-                                let confirm = button_with(
-                                    ui,
-                                    Some(Id::unique(TOOLBAR_HANDOFF_CONFIRM_ID)),
-                                    None,
-                                    confirm_label,
-                                    None,
-                                    Tone::Primary,
-                                    size,
-                                );
-                                confirmed = confirm.clicked();
-                                let cancel = button_with(
-                                    ui,
-                                    Some(Id::unique(TOOLBAR_HANDOFF_CANCEL_ID)),
-                                    None,
-                                    tr("Cancel"),
-                                    None,
-                                    Tone::Quiet,
-                                    size,
-                                );
-                                cancelled = cancel.clicked();
-                                if focus_cancel {
-                                    cancel.request_focus();
-                                    cancel.scroll_to_me(None);
-                                }
-                            },
-                        );
-                    })
-                    .response
-                    .rect;
-                let (fill, rim, stroke_w) = if high_contrast() {
-                    (*SURFACE_LOWEST, *OUTLINE, 2.0)
-                } else {
-                    (*SURFACE_LOW, *OUTLINE_VARIANT, 1.0)
-                };
-                ui.painter().set(
-                    place,
-                    Shape::Vec(vec![
-                        Shape::rect_filled(rect, t::RADIUS_PANEL, fill),
-                        Shape::rect_stroke(
-                            rect,
-                            t::RADIUS_PANEL,
-                            Stroke::new(stroke_w, rim),
-                            StrokeKind::Inside,
-                        ),
-                    ]),
-                );
-            });
-
-        if confirmed {
-            self.handoff_confirm_open = false;
+        let mut answer = None;
+        let should_close = rows::question(ctx, TOOLBAR_HANDOFF_MODAL_ID, |ui| {
+            rows::asks(ui, title);
+            rows::body(ui, body, *ON_SURFACE);
+            let acts = [
+                Act::new(Id::unique(TOOLBAR_HANDOFF_CANCEL_ID), tr("Cancel")),
+                Act::new(Id::unique(TOOLBAR_HANDOFF_CONFIRM_ID), confirm_label).tone(Tone::Primary),
+            ];
+            answer = rows::answers(ui, &acts, focus_cancel);
+        });
+        if answer == Some(1) {
             intents.push(WorkIntent::Handoff);
-        } else if cancelled || modal.should_close() {
+        }
+        if answer.is_some() || should_close {
             self.handoff_confirm_open = false;
         }
     }
@@ -654,20 +545,20 @@ impl WorkToolbar {
         now: f64,
         intents: &mut Vec<WorkIntent>,
     ) {
-        opaque_bar_surface(ui, Margin::symmetric(10, 5), 16.0, |ui| {
+        opaque_bar_surface(ui, Margin::same(6), |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = space::S;
                 if state.recording_active {
                     status_dot(ui, *ERROR, tr("Recording active"));
                 } else if state.sharing_active {
-                    status_dot(ui, *MOON, tr("Sharing active"));
+                    status_dot(ui, *OK, tr("Sharing active"));
                 }
                 let reveal = compact_button(
                     ui,
                     Id::unique(TOOLBAR_REVEAL_ID),
                     Some(Icon::Down),
                     tr("Work toolbar"),
-                    Tone::Quiet,
+                    Tone::Bare,
                 );
                 if reveal.clicked() {
                     self.reveal(now);
@@ -702,7 +593,7 @@ impl WorkToolbar {
     ) {
         let max_w = (ui.ctx().content_rect().width() - 24.0).max(320.0);
         ui.set_max_width(max_w);
-        opaque_bar_surface(ui, Margin::symmetric(12, 8), 14.0, |ui| {
+        opaque_bar_surface(ui, Margin::symmetric(10, 8), |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
 
@@ -741,7 +632,7 @@ impl WorkToolbar {
                     if desktop_selected {
                         Tone::Selected
                     } else {
-                        Tone::Quiet
+                        Tone::Bare
                     },
                     can_desktop || desktop_selected,
                 );
@@ -773,7 +664,7 @@ impl WorkToolbar {
                     if apps_selected {
                         Tone::Selected
                     } else {
-                        Tone::Quiet
+                        Tone::Bare
                     },
                     can_apps || apps_selected,
                 );
@@ -800,7 +691,7 @@ impl WorkToolbar {
                             Id::unique(("work-toolbar-display", disp.id)),
                             None,
                             &label,
-                            if active { Tone::Selected } else { Tone::Quiet },
+                            if active { Tone::Selected } else { Tone::Bare },
                             can_desktop || active,
                         );
                         if btn.clicked() && can_desktop {
@@ -837,13 +728,13 @@ impl WorkToolbar {
 
                 // 3. Live audio, mic, sharing, recording & quick access (Files / Clipboard).
                 if state.sharing_active {
-                    status_pill(ui, *MOON, *ON_MOON, tr("Sharing"));
+                    status_words(ui, *OK, tr("Sharing"));
                 }
                 if state.recording_active {
-                    status_pill(ui, *ERROR_CONTAINER, *ON_ERROR_CONTAINER, tr("Recording"));
+                    status_words(ui, *ERROR, tr("Recording"));
                 }
                 if state.playback_active {
-                    status_pill(ui, *SURFACE_HIGH, *ON_SURFACE, tr("Audio"));
+                    status_words(ui, *OK, tr("Audio"));
                 }
                 if state.mic_active && state.can_control {
                     let mic_label = if state.mic_muted {
@@ -859,7 +750,7 @@ impl WorkToolbar {
                         if state.mic_muted {
                             Tone::Selected
                         } else {
-                            Tone::Quiet
+                            Tone::Bare
                         },
                     );
                     if mic_btn.clicked() {
@@ -881,7 +772,7 @@ impl WorkToolbar {
                     if state.active_transfers > 0 {
                         Tone::Selected
                     } else {
-                        Tone::Quiet
+                        Tone::Bare
                     },
                 );
                 if files_btn.clicked() {
@@ -901,7 +792,7 @@ impl WorkToolbar {
                     if state.clipboard_active {
                         Tone::Selected
                     } else {
-                        Tone::Quiet
+                        Tone::Bare
                     },
                 );
                 if clip_btn.clicked() {
@@ -929,7 +820,7 @@ impl WorkToolbar {
                     if self.viewers_open {
                         Tone::Selected
                     } else {
-                        Tone::Quiet
+                        Tone::Bare
                     },
                 );
                 if viewers_btn.clicked() {
@@ -950,7 +841,7 @@ impl WorkToolbar {
                         } else {
                             tr("Continue here")
                         },
-                        Tone::Quiet,
+                        Tone::Bare,
                     );
                     if handoff.clicked() {
                         self.last_activity_secs = Some(now);
@@ -964,7 +855,7 @@ impl WorkToolbar {
                     Id::unique(TOOLBAR_DISCONNECT_ID),
                     Some(Icon::Unlink),
                     tr("Disconnect"),
-                    Tone::Quiet,
+                    Tone::Bare,
                 )
                 .on_hover_text(tr(
                     "Disconnects this device. Your workstation keeps running on the PC.",
@@ -980,7 +871,7 @@ impl WorkToolbar {
                         Id::unique(TOOLBAR_RESTART_ID),
                         Some(Icon::Refresh),
                         tr("Restart workstation"),
-                        Tone::Quiet,
+                        Tone::Bare,
                     )
                     .on_hover_text(tr(
                         "Restarts workstation applications only. Never reboots the PC.",
@@ -1027,7 +918,7 @@ impl WorkToolbar {
                     Id::unique(TOOLBAR_PIN_ID),
                     Some(if self.pinned { Icon::Eye } else { Icon::Lock }),
                     pin_label,
-                    Tone::Quiet,
+                    Tone::Bare,
                 );
                 if pin.clicked() {
                     self.last_activity_secs = Some(now);
@@ -1153,28 +1044,30 @@ impl WorkToolbar {
     }
 }
 
-fn opaque_bar_surface(ui: &mut Ui, margin: Margin, radius: f32, add: impl FnOnce(&mut Ui)) {
+fn opaque_bar_surface(ui: &mut Ui, margin: Margin, add: impl FnOnce(&mut Ui)) {
     let place = ui.painter().add(Shape::Noop);
     let rect = Frame::new()
         .inner_margin(margin)
         .show(ui, add)
         .response
         .rect;
-    // Opaque neutral surface with hairline border; zero stream-time blur.
-    let (fill, rim, stroke_w) = if high_contrast() {
-        (*SURFACE_LOWEST, *OUTLINE, 2.0)
-    } else if theme::look() == theme::Look::Day {
-        (*SURFACE_LOWEST, *OUTLINE_VARIANT, 1.0)
+    // Opaque over the video, with a hairline: nothing is blurred while a stream runs.
+    let fill = if high_contrast() {
+        *SURFACE_LOWEST
     } else {
-        (*SURFACE_LOW, *OUTLINE_VARIANT, 1.0)
+        *SURFACE_LOW
     };
-    ui.painter().set(
-        place,
-        Shape::Vec(vec![
-            Shape::rect_filled(rect, radius, fill),
-            Shape::rect_stroke(rect, radius, Stroke::new(stroke_w, rim), StrokeKind::Inside),
-        ]),
-    );
+    let (width, ink) = if high_contrast() {
+        (2.0, *OUTLINE)
+    } else {
+        (1.0, *OUTLINE_VARIANT)
+    };
+    let mut shapes = Vec::new();
+    glass::solid(&mut shapes, ui.ctx(), rect, t::RADIUS_PANEL, fill);
+    glass::rim(&mut shapes, ui.ctx(), rect, t::RADIUS_PANEL, width, &|_| {
+        ink
+    });
+    ui.painter().set(place, Shape::Vec(shapes));
 }
 
 fn bar_divider(ui: &mut Ui) {
@@ -1216,48 +1109,22 @@ fn compact_button_enabled(
     })
 }
 
-fn status_pill(ui: &mut Ui, bg: Color32, fg: Color32, text_label: &str) {
-    let fill = if high_contrast() { *SURFACE_LOWEST } else { bg };
-    let ink = if high_contrast() {
-        *ON_SURFACE
-    } else {
-        super::contrast_safe_ink(fill, fg)
-    };
+/// A state of the stream: a dot and its word, in the height of the buttons beside it.
+fn status_words(ui: &mut Ui, dot: Color32, words: &str) {
+    const DOT: f32 = 8.0;
+    const PAD: f32 = 6.0;
     let galley = ui
         .painter()
-        .layout_no_wrap(text_label.to_owned(), semibold(text::CAPTION), ink);
-    let pill_h = 26.0;
-    let dot_room = 10.0;
-    let size = vec2(galley.size().x + dot_room + 18.0, t::SIZE_TOUCH_MIN);
-    let (id, slot) = ui.allocate_space(size);
-    let rect = egui::Rect::from_center_size(slot.center(), vec2(size.x, pill_h));
-    let resp = ui.interact(rect, id, Sense::hover());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text_label));
-    ui.painter().rect_filled(rect, 13.0, fill);
-    ui.painter().rect_stroke(
-        rect,
-        13.0,
-        Stroke::new(
-            if high_contrast() { 1.5 } else { 1.0 },
-            if high_contrast() {
-                *OUTLINE
-            } else {
-                *OUTLINE_VARIANT
-            },
-        ),
-        StrokeKind::Inside,
-    );
-    ui.painter()
-        .circle_filled(egui::pos2(rect.left() + 11.0, rect.center().y), 3.0, ink);
-    ui.painter().galley(
-        egui::pos2(
-            rect.left() + 11.0 + dot_room,
-            rect.center().y - galley.size().y / 2.0,
-        ),
-        galley,
-        ink,
-    );
-    focus_ring(ui, rect, &resp, 13);
+        .layout_no_wrap(words.to_owned(), semibold(text::LABEL), *ON_SURFACE);
+    let from = PAD + DOT + PAD;
+    let size = vec2(from + galley.size().x + PAD, t::SIZE_TOUCH_MIN);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+    let middle = rect.center().y;
+    let at = egui::pos2(rect.left() + PAD + DOT / 2.0, middle);
+    ui.painter().circle_filled(at, DOT / 2.0, dot);
+    let at = egui::pos2(rect.left() + from, middle - galley.size().y / 2.0);
+    ui.painter().galley(at, galley, *ON_SURFACE);
 }
 
 fn status_dot(ui: &mut Ui, color: Color32, accessible_label: &str) {
@@ -1269,6 +1136,7 @@ fn status_dot(ui: &mut Ui, color: Color32, accessible_label: &str) {
 #[cfg(test)]
 mod agent_hud_tests {
     use super::*;
+    use crate::theme;
     use rubylight_native_api::mcp_ipc::{
         AgentActionEntry, AgentActionOutcome, AgentHudSnapshot, AgentState, DEFAULT_PANIC_HOTKEY,
     };

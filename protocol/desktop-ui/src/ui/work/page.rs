@@ -1,200 +1,200 @@
 //! The Work page: the PC with its state, then the session it has open or how to get to one.
 
-use crate::ui::*;
 use nightjar_policy::workstation::panel::{State as PanelState, WorkspaceUi};
+
+use super::head::{self, DETAILS_ID, Head};
+use super::rows::{self, Act, Line};
+use crate::ui::frame::Form;
+use crate::ui::stage;
+use crate::ui::*;
+
+const CHECK: &str = "work-check";
+const GAMES: &str = "work-games";
+const PCS: &str = "work-pcs";
+const WEB: &str = "work-web";
 
 impl Launcher {
     /// The PC offers Work. Only a live controller view can supply a session and its actions.
     pub(in crate::ui) fn work_page(&mut self, ui: &mut Ui, pc: &Host, commands: &mut Vec<Command>) {
-        let page_width = ui.available_width();
-        let width = page_width.min(design_tokens::LAYOUT_SETTINGS_MAX_WIDTH);
-        let inset = (page_width - width) / 2.0;
-        let area = ui.available_rect_before_wrap().shrink2(vec2(inset, 0.0));
-        let in_library = matches!(self.screen, Screen::Apps(_));
-        let height = ui.ctx().content_rect().height();
-        let roomy = width >= 540.0 && height >= 580.0;
-        ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
-            ui.set_width(width);
-            ui.spacing_mut().item_spacing =
-                vec2(space::M, if roomy { space::S } else { space::XS });
-            if roomy && !in_library {
-                ui.add_space(((height - 600.0) * 0.24).clamp(space::L, 112.0));
-            }
-            if self.work_pc_heading(ui, pc) {
-                self.open(Screen::HostDetails(pc.id));
-                return;
-            }
-            divider(ui, roomy);
-
-            if let Some(work) = pc.native.work.as_ref() {
-                self.work_check = None;
-                self.focus_screen = false;
-                let intents =
-                    self.work_ui
-                        .show_bound(ui, pc, work, &mut self.workspace_panel, self.tv);
-                self.work_intents.extend(intents);
-            } else {
-                self.work_ui.reset();
-                let connection = pc
-                    .native
-                    .workspace
-                    .as_deref()
-                    .map(|session| session as &dyn WorkspaceUi);
-                if self
-                    .workspace_panel
-                    .show_on_page(ui, connection, session_heading)
-                {
-                    self.work_check = None;
-                    self.focus_screen = false;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if let Some(work) = pc.native.work.as_ref() {
+            self.work_check = None;
+            self.focus_screen = false;
+            let intents = self
+                .work_ui
+                .show_bound(ui, pc, work, &mut self.workspace_panel, self.tv);
+            self.work_intents.extend(intents);
+            let details = self.work_ui.take_details();
+            self.after_details(ui, pc, details);
+            return;
+        }
+        self.work_ui.reset();
+        let connection = pc
+            .native
+            .workspace
+            .as_deref()
+            .map(|session| session as &dyn WorkspaceUi);
+        let mut details = false;
+        let width = rows::section_width(ui.available_width());
+        let shown = self
+            .workspace_panel
+            .show_on_page(ui, connection, |ui, state| {
+                // Loading or retrying has its own status in the panel.
+                let connected = matches!(state, PanelState::Ready | PanelState::Saving);
+                let status = if connected {
+                    stage::Line::new(tr("Work session connected"), *ON_SURFACE).dot(*OK)
                 } else {
-                    self.work_without_session(ui, pc, roomy, commands);
+                    head::online(pc)
+                };
+                details = Head {
+                    status,
+                    busy: false,
+                    lines: Vec::new(),
                 }
-            }
-        });
-    }
-
-    /// Keep a running game's title out of the PC status. The route and the PC
-    /// name remain available to assistive technology even if the name is long.
-    fn work_pc_heading(&mut self, ui: &mut Ui, pc: &Host) -> bool {
-        let details = Action::Details;
-        let gap = ui.spacing().item_spacing.x;
-        let details_width = details.width(ui, self.tv);
-        let line = pc
-            .path()
-            .map(|path| trf("Online · {}", &[&tr(pcs::path_words(path))]));
-        let status = line.as_deref().unwrap_or_else(|| tr("Online"));
-        let height = button_size(self.tv).height;
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-        // Keep enough room for the name and status when a translated Details label
-        // would take most of the row.
-        let compact = row.width() - details_width - gap < 120.0;
-        let button = row.with_min_x(row.right() - if compact { height } else { details_width });
-        let mut left = row.left();
-        let right = button.left() - gap;
-        if right - left >= 285.0 {
-            icons::paint(
-                ui.painter(),
-                Icon::Monitor,
-                Rect::from_center_size(pos2(left + 20.0, row.center().y), Vec2::splat(40.0)),
-                *ACCENT_TEXT,
-            );
-            left += 40.0 + gap;
-        }
-        let name_w = (right - left).max(0.0);
-        let text_rect = Rect::from_min_size(pos2(left, row.top()), vec2(name_w, row.height()));
-        let title = ui.interact(text_rect, Id::unique("work-pc-title"), Sense::hover());
-        title.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::Role::Heading,
-                true,
-                format!("{}, {status}", pc.display_name()),
-            )
-        });
-        let mut job = egui::text::LayoutJob::simple_singleline(
-            pc.display_name().to_owned(),
-            bold(text::TITLE),
-            *ON_SURFACE,
-        );
-        job.wrap = egui::text::TextWrapping::truncate_at_width(name_w);
-        let name = ui.painter().layout_job(job);
-        if name.elided {
-            title.on_hover_text(pc.display_name());
-        }
-        let status = if chrome::measure(ui, status, regular(text::LABEL)) + space::L <= name_w {
-            status
+                .show(ui, pc);
+                ui.add_space(space::L);
+                ui.set_max_width(width);
+            });
+        self.work_ui.overlay_open =
+            rows::menu_is_open(ui.ctx()) || self.workspace_panel.is_asking();
+        if shown {
+            self.work_check = None;
+            self.focus_screen = false;
         } else {
-            tr("Online")
-        };
-        let y = row.center().y;
-        ui.painter().galley(pos2(left, y - 25.0), name, *ON_SURFACE);
-        let at = pos2(left, y + 15.0);
-        ui.painter().circle_filled(at + vec2(4.0, 0.0), 4.0, *OK);
-        ui.painter().text(
-            at + vec2(space::L, 0.0),
-            Align2::LEFT_CENTER,
-            status,
-            regular(text::LABEL),
-            *ON_SURFACE_VARIANT,
-        );
-        if compact {
-            let (key, icon, words) = details.parts();
-            let response = quiet_icon(ui, button, Id::unique(key), icon, words, ui.is_enabled());
-            self.focus_item(&response, key, false);
-            return response.clicked();
+            details = self.work_without_session(ui, pc, commands);
         }
-        ui.scope_builder(UiBuilder::new().max_rect(button), |ui| {
-            self.work_action(ui, details, 0.0)
-        })
-        .inner
+        self.after_details(ui, pc, details);
     }
 
-    /// Work on a PC no session is open on: what that means, and the ways on.
+    /// The way to the PC's own page, which keeps the focus for the way back.
+    fn after_details(&mut self, ui: &Ui, pc: &Host, used: bool) {
+        self.note_focus(ui, DETAILS_ID, false);
+        if used {
+            self.open(Screen::HostDetails(pc.id));
+        }
+    }
+
+    fn note_focus(&mut self, ui: &Ui, key: &'static str, first: bool) {
+        if let Some(response) = ui.ctx().read_response(Id::unique(key)) {
+            self.focus_item(&response, key, first);
+        }
+    }
+
+    /// Work on a PC no session is open on: what that means, and the ways on. Answers whether Details was
+    /// used.
     fn work_without_session(
         &mut self,
         ui: &mut Ui,
         pc: &Host,
-        roomy: bool,
         commands: &mut Vec<Command>,
-    ) {
-        let offers_control = pc
-            .native
-            .capabilities
-            .as_ref()
-            .is_some_and(nightjar_policy::http::NativeCapabilities::offers_workstation_control)
-            && pc.info.as_ref().is_some_and(|info| {
-                info.capabilities
-                    .has(nightjar_policy::http::Feature::WorkstationControl)
-            });
-        let (title, body) = if pc.native.loading {
-            (
-                tr("Checking Work availability…"),
-                tr("Waiting for this PC to report its Work capabilities and active session."),
-            )
-        } else if pc.work_available() && offers_control {
-            (
-                tr("No active Work session"),
-                tr(
-                    "Work is available on this PC, but no controller is attached yet. Check again to refresh.",
-                ),
-            )
-        } else {
-            (
-                tr("No active Work session"),
-                tr("This version of Nightjar can’t start a Work session."),
-            )
-        };
-        let title_size = if roomy {
-            design_tokens::TYPE_HERO_SIZE
-        } else {
-            // Keep at least thirteen full-width characters on one line on
-            // narrow screens, without making the heading smaller than the PC.
-            (ui.available_width() / 13.0).clamp(text::TITLE, text::LARGE_TITLE)
-        };
-        ui.heading(
-            RichText::new(title)
-                .font(bold(title_size))
-                .color(ON_SURFACE),
-        );
-        ui.label(
-            RichText::new(body)
-                .font(regular(text::BODY))
-                .color(ON_SURFACE_VARIANT),
-        );
-        ui.add_space(if roomy { space::M } else { space::S });
+    ) -> bool {
         // The user-requested check covers the initial PC poll and its native read.
         // Regular background reads never put the button into a busy state.
         let checking = pc.checking || (self.work_check == Some(pc.id) && pc.native.loading);
         let web_ui = crate::host_page::web_ui_url(pc);
-        let lost_link =
-            !matches!(web_ui, Some(Ok(_))) && self.focused_key.as_deref() == Some("work-web");
-        let lost_control = match ui.ctx().read_response(Id::unique("work-check")) {
+        self.keep_work_focus(ui, checking, matches!(web_ui, Some(Ok(_))));
+        if !checking {
+            self.work_check = None;
+        }
+
+        let (title, body) = without_session(pc);
+        let details = Head {
+            status: head::online(pc),
+            busy: false,
+            lines: vec![
+                stage::Line::new(title, *ON_SURFACE).rows(2),
+                head::note(body),
+            ],
+        }
+        .show(ui, pc);
+
+        let words = if checking {
+            tr("Checking…")
+        } else {
+            tr("Check again")
+        };
+        let check = |words| {
+            Act::new(Id::unique(CHECK), words)
+                .icon(Icon::Refresh)
+                .tone(Tone::Primary)
+                .size(Size::PLAY)
+        };
+        let least = check(tr("Checking…"))
+            .width(ui)
+            .max(check(tr("Check again")).width(ui));
+        let games = Act::new(Id::unique(GAMES), tr("Games")).icon(Icon::Gamepad);
+        let pcs = Act::new(Id::unique(PCS), tr("Go to PCs")).icon(Icon::Monitor);
+        let acts = [
+            check(words).least(least).enabled(!checking),
+            games.size(Size::STAGE),
+            pcs.size(Size::STAGE),
+        ];
+        let used = rows::acts(ui, &acts, Form::of(ui.ctx()) == Form::Phone);
+        for (key, first) in [(CHECK, true), (GAMES, false), (PCS, false)] {
+            self.note_focus(ui, key, first);
+        }
+        match used {
+            Some(0) => {
+                self.work_check = Some(pc.id);
+                commands.push(Command::Refresh(pc.id));
+            }
+            Some(1) => self.select_side(ui, pc.id, false, commands),
+            Some(_) => self.go_destination(Screen::Hosts, commands),
+            None => {}
+        }
+        // The web UI is a separate capability. Never infer a missing grant, or
+        // offer a link the PC or the current device cannot open.
+        if let Some(web_ui) = web_ui {
+            self.work_web_ui(ui, pc, web_ui.ok(), commands);
+        }
+        details
+    }
+
+    /// Where on the PC the access is given, with the way there if this device can open it.
+    fn work_web_ui(
+        &mut self,
+        ui: &mut Ui,
+        pc: &Host,
+        url: Option<String>,
+        commands: &mut Vec<Command>,
+    ) {
+        let tight = ui.ctx().content_rect().height() < 800.0;
+        let gap = if tight { space::L } else { space::XXXL };
+        ui.add_space(gap);
+        let width = rows::section_width(ui.available_width());
+        ui.scope(|ui| {
+            ui.set_max_width(width);
+            let guidance = trf(
+                "On {}, open Workstations → Device access and check access for this device.",
+                &[&pc.display_name()],
+            );
+            let mut lines = vec![Line::facts(guidance)];
+            let opens = crate::device::HAS_BROWSER;
+            lines.extend(url.clone().filter(|_| !opens).map(Line::plain));
+            rows::row(ui, tr("The PC’s web UI"), &lines, &[]);
+            flush_group_run(ui.ctx());
+            let Some(url) = url.filter(|_| opens) else {
+                return;
+            };
+            ui.add_space(space::M);
+            let open = Act::new(Id::unique(WEB), tr("Open in browser")).icon(Icon::Link);
+            if rows::acts(ui, &[open], false).is_some() {
+                commands.push(Command::OpenWebUi(url));
+            }
+            self.note_focus(ui, WEB, false);
+        });
+    }
+
+    /// A dropped controller view, a completed check or a vanished browser link can remove the focused widget.
+    /// Then the page's first action takes it, but never from a user who already moved to another one while the
+    /// PC was being checked.
+    fn keep_work_focus(&mut self, ui: &Ui, checking: bool, has_link: bool) {
+        let lost_link = !has_link && self.focused_key.as_deref() == Some(WEB);
+        let lost_control = match ui.ctx().read_response(Id::unique(CHECK)) {
             // egui retires the previous panel's focus at the end of this frame.
-            None => !ui.memory(|m| m.has_focus(Id::unique("work-pc-details"))),
+            None => !ui.memory(|m| m.has_focus(Id::unique(DETAILS_ID))),
             Some(check) => !check.enabled() && ui.memory(|m| m.focused().is_none()),
         };
-        // A dropped controller view, a completed check or a vanished browser
-        // link can remove the focused widget. Don't take focus back from a user
-        // who already moved to another action while the PC was being checked.
         if !checking
             && ui.is_enabled()
             && matches!(self.dialog, Dialog::None)
@@ -202,168 +202,36 @@ impl Launcher {
         {
             self.focus_screen = true;
         }
-        if !checking {
-            self.work_check = None;
-        }
-        let check_width = Action::Check
-            .width(ui, self.tv)
-            .max(Action::Checking.width(ui, self.tv))
-            .max(168.0);
-        let gap = ui.spacing().item_spacing.x;
-        let width = ui.available_width();
-        let games_w = Action::Games.width(ui, self.tv);
-        let pcs_w = Action::Pcs.width(ui, self.tv);
-        let stack = check_width + games_w + pcs_w + 2.0 * gap > width;
-        let (games_w, pcs_w) = if !stack {
-            (games_w, pcs_w)
-        } else if games_w + pcs_w + gap <= width {
-            let games = ((width - gap) / 2.0).max(games_w).min(width - gap - pcs_w);
-            (games, width - gap - games)
-        } else {
-            (width, width)
-        };
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.y = space::M;
-            let check = if checking {
-                Action::Checking
-            } else {
-                Action::Check
-            };
-            if self.work_action(ui, check, if stack { width } else { check_width }) {
-                self.work_check = Some(pc.id);
-                commands.push(Command::Refresh(pc.id));
-            }
-            if self.work_action(ui, Action::Games, games_w) {
-                self.select_side(ui, pc.id, false, commands);
-            }
-            if self.work_action(ui, Action::Pcs, pcs_w) {
-                self.go_destination(Screen::Hosts, commands);
-            }
-        });
-        // The web UI is a separate capability. Never infer a missing grant, or
-        // offer a link the PC or the current device cannot open.
-        if let Some(web_ui) = web_ui {
-            divider(ui, roomy);
-            icon_label(ui, Icon::Key, *ACCENT_TEXT, tr("The PC’s web UI"));
-            let guidance = trf(
-                "On {}, open Workstations → Device access and check access for this device.",
-                &[&pc.display_name()],
-            );
-            ui.label(
-                RichText::new(guidance)
-                    .font(regular(text::BODY))
-                    .color(ON_SURFACE_VARIANT),
-            );
-            if let Ok(url) = web_ui {
-                if crate::device::HAS_BROWSER {
-                    ui.add_space(space::XS);
-                    if self.work_action(ui, Action::Web, if stack { width } else { 0.0 }) {
-                        commands.push(Command::OpenWebUi(url));
-                    }
-                } else {
-                    ui.label(
-                        RichText::new(url)
-                            .font(semibold(text::BODY))
-                            .color(ON_SURFACE),
-                    );
-                }
-            }
-        }
-    }
-
-    fn work_action(&mut self, ui: &mut Ui, action: Action, min_width: f32) -> bool {
-        let (key, icon, words) = action.parts();
-        let tone = if action == Action::Check {
-            Tone::Primary
-        } else {
-            Tone::Quiet
-        };
-        let size = button_size(self.tv);
-        let response = ui.add_enabled(action != Action::Checking, |ui: &mut Ui| {
-            button_at_least(
-                ui,
-                Some(Id::unique(key)),
-                Some(icon),
-                words,
-                None,
-                tone,
-                size,
-                min_width,
-            )
-        });
-        self.focus_item(&response, key, action == Action::Check);
-        response.clicked()
     }
 }
 
-fn session_heading(ui: &mut Ui, state: PanelState) {
-    // Loading or retrying has its own status in the panel.
-    if matches!(state, PanelState::Ready | PanelState::Saving) {
-        icon_label(ui, Icon::Check, *OK, tr("Work session connected"));
-        ui.add_space(space::S);
-    }
-}
-
-fn divider(ui: &mut Ui, roomy: bool) {
-    let gap = if roomy {
-        space::L
-    } else if ui.available_width() >= 420.0 || ui.ctx().content_rect().height() >= 800.0 {
-        space::S
+/// What it means that no session is open, and why.
+fn without_session(pc: &Host) -> (&'static str, &'static str) {
+    let offers_control = pc
+        .native
+        .capabilities
+        .as_ref()
+        .is_some_and(nightjar_policy::http::NativeCapabilities::offers_workstation_control)
+        && pc.info.as_ref().is_some_and(|info| {
+            info.capabilities
+                .has(nightjar_policy::http::Feature::WorkstationControl)
+        });
+    if pc.native.loading {
+        (
+            tr("Checking Work availability…"),
+            tr("Waiting for this PC to report its Work capabilities and active session."),
+        )
+    } else if pc.work_available() && offers_control {
+        (
+            tr("No active Work session"),
+            tr(
+                "Work is available on this PC, but no controller is attached yet. Check again to refresh.",
+            ),
+        )
     } else {
-        space::XS
-    };
-    ui.add_space(gap);
-    ui.separator();
-    ui.add_space(gap);
-}
-
-fn icon_label(ui: &mut Ui, icon: Icon, ink: Color32, words: &str) {
-    ui.horizontal(|ui| {
-        let (area, _) = ui.allocate_exact_size(Vec2::splat(text::TITLE), Sense::hover());
-        icons::paint(ui.painter(), icon, area, ink);
-        ui.add(
-            egui::Label::new(
-                RichText::new(words)
-                    .font(semibold(text::SECTION))
-                    .color(ON_SURFACE),
-            )
-            .wrap(),
-        );
-    });
-}
-
-fn button_size(tv: bool) -> Size {
-    Size {
-        height: design_tokens::SIZE_TOUCH_MIN * if tv { 1.5 } else { 1.0 },
-        font: if tv { text::SECTION } else { text::LABEL },
-        ..Size::CONTROL
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Action {
-    Details,
-    Check,
-    Checking,
-    Games,
-    Pcs,
-    Web,
-}
-
-impl Action {
-    fn parts(self) -> (&'static str, Icon, &'static str) {
-        match self {
-            Self::Details => ("work-pc-details", Icon::Info, tr("Details")),
-            Self::Check => ("work-check", Icon::Refresh, tr("Check again")),
-            Self::Checking => ("work-check", Icon::Refresh, tr("Checking…")),
-            Self::Games => ("work-games", Icon::Gamepad, tr("Games")),
-            Self::Pcs => ("work-pcs", Icon::Monitor, tr("Go to PCs")),
-            Self::Web => ("work-web", Icon::Link, tr("Open in browser")),
-        }
-    }
-
-    fn width(self, ui: &Ui, tv: bool) -> f32 {
-        let size = button_size(tv);
-        2.0 * size.pad + 18.0 + space::S + chrome::measure(ui, self.parts().2, semibold(size.font))
+        (
+            tr("No active Work session"),
+            tr("This version of Nightjar can’t start a Work session."),
+        )
     }
 }
