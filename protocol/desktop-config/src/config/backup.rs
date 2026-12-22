@@ -14,7 +14,7 @@ use super::files::{LAST_WAIT, turn};
 use super::store::{
     HOTKEYS_FILE, PAD_SHORTCUTS_FILE, back_up, back_up_copy, keep_readable_controller_mappings,
     keep_readable_hosts, keep_readable_profiles, keep_readable_settings, parse_favourites,
-    put_in_place, read_hotkeys, read_text, write_private,
+    put_in_place, read_hotkeys, read_text, unless_held, write_private,
 };
 use super::{Profiles, Settings};
 
@@ -297,7 +297,7 @@ pub fn apply_pending(dir: &Path) -> Result<bool, RestoreError> {
 /// Removes the waiting restore, or empties it where a program has it open.
 fn forget(dir: &Path) {
     let path = dir.join(PENDING);
-    match std::fs::remove_file(&path) {
+    match unless_held(|| std::fs::remove_file(&path)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
             if let Err(e) = write_private(&path, b"{}") {
                 eprintln!("nightjar: cannot remove {}: {e}", path.display());
@@ -319,7 +319,8 @@ struct Step {
 
 /// Replaces the files of `dir` by `files`. Everything that needs room on the disk comes first, so a
 /// full one replaces nothing; `put` then renames each new file into place. If one can't be, those
-/// before it get their old contents back.
+/// before it get their old contents back. A file that has the backup's contents already may have them
+/// from a try that was cut off, so a failure then doesn't count as everything being as before.
 fn replace(
     dir: &Path,
     mut files: Map<String, Value>,
@@ -327,10 +328,18 @@ fn replace(
 ) -> Result<(), RestoreError> {
     files.retain(|name, _| name == IDENTITY || FILES.contains(&name.as_str()));
     keep_computer_use(dir, &mut files);
+    let cut_off = files.iter().any(|(name, value)| {
+        let bytes = serde_json::to_vec_pretty(value);
+        bytes.is_ok_and(|bytes| std::fs::read(dir.join(name)).is_ok_and(|had| had == bytes))
+    });
     let mut steps = Vec::new();
     let done = prepare(dir, &files, &mut steps)
         .map_err(RestoreError::from)
-        .and_then(|()| put_all(&steps, put));
+        .and_then(|()| put_all(&steps, put))
+        .map_err(|e| RestoreError {
+            as_before: e.as_before && !cut_off,
+            ..e
+        });
     if done.is_err() {
         // The key may be in one of them.
         for step in &steps {
@@ -598,6 +607,29 @@ mod tests {
         };
         assert!(!replace(&new.0, files, stuck).unwrap_err().as_before);
         assert_eq!(new.json("hosts.json.before-restore")[0]["name"], "Mine");
+    }
+
+    /// The power fails between two files, and at the next start one can't be replaced.
+    #[test]
+    fn a_restore_that_was_cut_off_and_then_fails_does_not_say_all_is_as_before() {
+        let (new, contents) = half_set_up("cut-off");
+        contents.stage(&new.0, true).unwrap();
+        let Some(Value::Object(files)) = read(&new.0, PENDING).unwrap() else {
+            panic!("the waiting restore");
+        };
+        // The PCs are the backup's already, the settings are still the old ones.
+        let hosts = new.0.join(HOSTS);
+        back_up(&hosts, "before-restore").unwrap();
+        std::fs::write(&hosts, serde_json::to_vec_pretty(&files[HOSTS]).unwrap()).unwrap();
+        let held = |from: &Path, to: &Path| {
+            if to.ends_with(SETTINGS) {
+                return Err(std::io::Error::other("held by another program"));
+            }
+            put_in_place(from, to)
+        };
+        assert!(!replace(&new.0, files, held).unwrap_err().as_before);
+        assert_eq!(new.json("hosts.json.before-restore")[0]["name"], "Mine");
+        assert_eq!(new.json(SETTINGS)["fps"], 60);
     }
 
     /// The question before a restore speaks of settings, not of other programs using the PCs.

@@ -179,7 +179,7 @@ fn hotkeys_to_save(bindings: &nightjar_policy::shortcuts::HotkeyBindings) -> ser
 /// Copies `path` to `<path>.<suffix>` (`.<suffix>.2` and on beside earlier, different copies),
 /// unless a copy already holds the same bytes. Returns the copy.
 pub(super) fn back_up(path: &Path, suffix: &str) -> std::io::Result<PathBuf> {
-    let bytes = std::fs::read(path)?;
+    let bytes = unless_held(|| std::fs::read(path))?;
     let name = path
         .file_name()
         .unwrap_or_default()
@@ -191,7 +191,7 @@ pub(super) fn back_up(path: &Path, suffix: &str) -> std::io::Result<PathBuf> {
         } else {
             format!("{name}.{suffix}.{n}")
         });
-        match std::fs::read(&copy) {
+        match unless_held(|| std::fs::read(&copy)) {
             Ok(earlier) if earlier == bytes => return Ok(copy),
             Ok(_) => continue,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -209,9 +209,9 @@ pub(super) fn back_up(path: &Path, suffix: &str) -> std::io::Result<PathBuf> {
     unreachable!("a free name")
 }
 
-/// Opens, reads or replaces a file. Windows refuses that while a program has the file for itself, as
+/// Opens, reads, replaces or removes a file. Windows refuses that while a program has the file for itself, as
 /// virus scanners and backup programs do for a moment, so there it is tried again for up to 70 ms.
-fn unless_held<T>(work: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+pub(super) fn unless_held<T>(work: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
     // Only Windows refuses it; elsewhere an open file can be read and replaced.
     #[cfg(windows)]
     for wait in [10, 20, 40] {

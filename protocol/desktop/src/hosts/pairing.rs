@@ -182,6 +182,7 @@ impl Hosts {
 
     fn begin_pairing(&mut self, id: u64, secret: Secret) {
         let request = self.pairing_generation;
+        self.use_saved_identity();
         let Some(identity) = self.identity.clone() else {
             let _ = self.sender.send(Event::Paired {
                 id,

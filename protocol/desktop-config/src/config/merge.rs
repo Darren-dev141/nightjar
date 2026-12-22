@@ -33,6 +33,8 @@ pub(super) enum Rule {
 
 /// How the entries of two windows are found again where their IDs come and go.
 pub(super) struct IdChange {
+    /// Whether an entry has no ID of its own yet.
+    pub unnamed: fn(&Value) -> bool,
     /// Whether `now` is the entry `was` under another ID.
     pub same: fn(was: &Value, now: &Value) -> bool,
     /// An entry nothing was set in yet. Where two windows found the same one, only what differs from
@@ -156,13 +158,15 @@ fn common<'a>(list: &'a [Entry], other: &[Entry]) -> Vec<&'a str> {
         .collect()
 }
 
-/// Gives an entry whose ID changed since `was`, here or in the file, its new ID in every list. One
-/// that a list has under both IDs is left alone.
+/// Gives an entry whose ID changed since `was` its new ID in every list. This window's own change is
+/// followed always. In the file only an entry that had no ID yet is looked for: beside one that has
+/// its ID, another in the same place is another one. An entry that a list has under both IDs is left
+/// alone.
 fn follow<'a>(
     was: &mut [Entry<'a>],
     now: &mut [Entry<'a>],
     saved: &mut [Entry<'a>],
-    same: fn(&Value, &Value) -> bool,
+    changes: &IdChange,
 ) {
     for n in 0..was.len() {
         let (old, entry) = was[n].clone();
@@ -171,10 +175,14 @@ fn follow<'a>(
                 return None;
             }
             list.iter()
-                .find(|(id, other)| find(was, id).is_none() && same(entry, other))
+                .find(|(id, other)| find(was, id).is_none() && (changes.same)(entry, other))
                 .map(|(id, _)| id.clone())
         };
-        let Some(new) = new_id(now).or_else(|| new_id(saved)) else {
+        let mut new = new_id(now);
+        if new.is_none() && (changes.unnamed)(entry) {
+            new = new_id(saved);
+        }
+        let Some(new) = new else {
             continue;
         };
         let has_both = |list: &[Entry]| find(list, &old).is_some() && find(list, &new).is_some();
@@ -202,7 +210,7 @@ fn entries(
     let mut was = with_ids(id, was.map(Vec::as_slice).unwrap_or_default());
     let (mut now, mut saved) = (with_ids(id, now?), with_ids(id, saved?));
     if let Some(changes) = changes {
-        follow(&mut was, &mut now, &mut saved, changes.same);
+        follow(&mut was, &mut now, &mut saved, changes);
     }
     let blank = changes.map(|changes| (changes.blank)());
     // The file's order, unless this window sorted the list. What only the other list has goes
@@ -330,6 +338,7 @@ mod tests {
     #[test]
     fn an_entry_that_got_another_id_is_still_the_same_one() {
         static CHANGE: IdChange = IdChange {
+            unnamed: |entry| entry["id"] == "",
             same: |was, now| was["at"] == now["at"],
             blank: || json!({"id": "", "at": "", "key": null, "name": null}),
         };
@@ -360,6 +369,12 @@ mod tests {
         assert_eq!(
             merged(&rule, was.clone(), met.clone(), json!([])),
             json!([])
+        );
+        // The file has another one in the place of one that has its ID: both are kept apart.
+        let other = json!([{"id": "8", "at": "x", "key": "K8", "name": null}]);
+        assert_eq!(
+            merged(&rule, met.clone(), met.clone(), other.clone()),
+            other
         );
         // The file has it under both IDs: neither takes the other's place.
         let twice = json!([was[0], both[0]]);

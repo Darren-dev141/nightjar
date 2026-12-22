@@ -1131,6 +1131,7 @@ fn init_app_inner(
         Hosts::new(records, waker.clone())
     };
     hosts.set_wake_on_lan(launcher.wake_enabled_for(None));
+    hosts.pair_with_key_of(identity_store.clone());
     let mut by_command_line = false;
     let cli = match launch {
         Some(_) if std::env::var_os("NIGHTJAR_AUTOSTREAM").is_some() => {

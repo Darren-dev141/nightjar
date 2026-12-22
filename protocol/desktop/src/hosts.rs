@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use nightjar_core::hosts::IdentityStore;
 use nightjar_core::hosts::client_pool::PooledHostClient;
 use nightjar_core::hosts::pairing::PairSecret as Secret;
 #[cfg(test)]
@@ -130,6 +131,8 @@ const SLEEP_TOKEN_REFRESH: Duration =
 pub struct Hosts {
     pub list: Vec<Host>,
     identity: Option<Arc<ClientIdentity>>,
+    /// Where the key is saved, for [`Self::use_saved_identity`].
+    identity_store: Option<IdentityStore>,
     events: Receiver<Event>,
     sender: Sender<Event>,
     waker: Waker,
@@ -339,6 +342,7 @@ impl Hosts {
         let mut hosts = Self {
             list: Vec::new(),
             identity: None,
+            identity_store: None,
             events,
             sender,
             waker,
@@ -403,6 +407,25 @@ impl Hosts {
 
     pub fn identity(&self) -> Option<&Arc<ClientIdentity>> {
         self.identity.as_ref()
+    }
+
+    /// Every pairing from here on uses the key `store` has then.
+    pub fn pair_with_key_of(&mut self, store: IdentityStore) {
+        self.identity_store = Some(store);
+    }
+
+    /// Before a pairing: another window may have taken over Moonlight's key since this one started,
+    /// or a backup brought one, and the PC has to know the key the next start will use.
+    fn use_saved_identity(&mut self) {
+        let (Some(store), Some(own)) = (&self.identity_store, &self.identity) else {
+            return;
+        };
+        if let Ok(Some(saved)) = store.load_existing_client()
+            && saved.certificate_pem() != own.certificate_pem()
+        {
+            eprintln!("nightjar: another window changed the pairing key; this one uses it too");
+            self.set_identity(Arc::new(saved));
+        }
     }
 
     fn insert(&mut self, record: HostRecord) -> u64 {
@@ -549,6 +572,7 @@ impl Hosts {
             (self.waker)();
             return;
         }
+        self.use_saved_identity();
         let Some(identity) = self.identity.clone() else {
             let _ = self.sender.send(Event::Invited {
                 result: Err(tr(

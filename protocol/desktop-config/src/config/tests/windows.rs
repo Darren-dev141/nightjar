@@ -444,6 +444,31 @@ fn a_pairing_with_a_pc_set_up_anew_is_not_undone_by_the_old_one() {
     }
 }
 
+/// The address of a PC that was typed in goes to another PC before the second window asks there.
+#[test]
+fn two_pcs_that_answered_at_one_address_stay_two() {
+    let (dir, launcher, stream) = windows("moved-address");
+    launcher.save_hosts(&[typed()]).unwrap();
+    assert_eq!(stream.hosts(), [typed()]);
+    let at_the_address = |id: &str, certificate: Option<&str>| HostRecord {
+        unique_id: id.into(),
+        name: id.into(),
+        server_certificate: certificate.map(Into::into),
+        ..typed()
+    };
+    let first = at_the_address("first", Some("first's"));
+    launcher.save_hosts(&[first.clone()]).unwrap();
+    stream
+        .save_hosts(&[at_the_address("second", None)])
+        .unwrap();
+    let second = at_the_address("second", Some("second's"));
+    stream.save_hosts(&[second.clone()]).unwrap();
+    let saved = Store::at(dir.clone()).unwrap().hosts();
+    assert_eq!(saved.len(), 2);
+    assert!(saved.contains(&first) && saved.contains(&second));
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// Taking over Moonlight's key asks this: a PC paired in any window knows only Nightjar's own.
 #[test]
 fn a_pc_paired_in_the_other_window_counts_as_paired() {

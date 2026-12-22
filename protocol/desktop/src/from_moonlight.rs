@@ -9,10 +9,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::channel;
 
-use nightjar_core::hosts::IdentityFile;
 use nightjar_core::hosts::moonlight::{self, KeyUse, MoonlightSettings};
+use nightjar_core::hosts::{IdentityFile, IdentityStore};
 use nightjar_core::http::ClientIdentity;
 
+use crate::config::Store;
+use crate::hosts::Hosts;
 use crate::strings::{en, tr, trf};
 use crate::ui::{Command, FromMoonlight};
 use crate::{App, sdl};
@@ -363,6 +365,38 @@ fn file_of(identity: &ClientIdentity) -> IdentityFile {
     }
 }
 
+/// Takes over what `settings` knows: how the key went and how many PCs are new. Saves the key first;
+/// the caller saves the PCs after it: a stop in between leaves no PC paired, and the offer comes back.
+/// A PC paired meanwhile, here or in another window, keeps Nightjar's own key.
+fn take(
+    settings: &MoonlightSettings,
+    store: &Store,
+    keys: &IdentityStore,
+    hosts: &mut Hosts,
+) -> std::io::Result<(KeyUse, usize)> {
+    let own = hosts.identity().map(|own| own.unique_id().to_owned());
+    let own = own.unwrap_or_default();
+    let paired = hosts.has_paired_pc();
+    // No other window can save a pairing between the look and the new key.
+    let import = store.alone(|| {
+        let import = settings.import(&own, paired || store.has_paired_pc_saved());
+        if let Some(identity) = &import.identity {
+            keys.replace_identity(&file_of(identity))?;
+        }
+        std::io::Result::Ok(import)
+    })?;
+    if let Some(identity) = import.identity {
+        hosts.set_identity(Arc::new(identity));
+    }
+    let found = import.hosts.len();
+    let added = hosts.adopt(&import.hosts);
+    eprintln!(
+        "nightjar: Moonlight knows {found} PCs, {added} taken over ({:?})",
+        import.key
+    );
+    Ok((import.key, added))
+}
+
 impl App {
     /// Starts reading Moonlight's settings: the ones on this computer, or the chosen `file`.
     pub(crate) fn from_moonlight(&mut self, file: Option<PathBuf>) {
@@ -465,31 +499,8 @@ impl App {
         }
     }
 
-    /// Before a pairing: another window may have taken over Moonlight's key since this one started,
-    /// and the PC has to know the key that is saved. Only while no PC is paired with the old one.
-    pub(crate) fn use_saved_identity(&mut self) {
-        if self.hosts.has_paired_pc() {
-            return;
-        }
-        let Some(own) = self.hosts.identity() else {
-            return;
-        };
-        if let Ok(Some(saved)) = self.identity_store.load_existing_client()
-            && saved.certificate_pem() != own.certificate_pem()
-        {
-            eprintln!("nightjar: another window changed the pairing key; this one uses it too");
-            self.hosts.set_identity(Arc::new(saved));
-        }
-    }
-
-    /// Saves the key first and the PCs after it: a stop in between leaves no PC paired, and the
-    /// offer comes back. A PC paired meanwhile, here or in another window, keeps Nightjar's own key.
     fn take_from_moonlight(&mut self, settings: &MoonlightSettings) -> Notice {
-        let Some(own) = self
-            .hosts
-            .identity()
-            .map(|identity| identity.unique_id().to_owned())
-        else {
+        if self.hosts.identity().is_none() {
             return Notice::Message(
                 tr(NOT_READ),
                 tr("Nightjar has no client identity yet. Restart Nightjar and try again.")
@@ -502,38 +513,23 @@ impl App {
                 tr("A PC is being paired. Finish that first, then try again.").to_owned(),
             );
         }
-        let paired = self.hosts.has_paired_pc();
-        // No other window can save a pairing between the look and the new key.
-        let (import, replaced) = self.store.alone(|| {
-            let import = settings.import(&own, paired || self.store.has_paired_pc_saved());
-            let replaced = match &import.identity {
-                Some(identity) => self.identity_store.replace_identity(&file_of(identity)),
-                None => Ok(()),
-            };
-            (import, replaced)
-        });
-        if let Some(identity) = import.identity {
-            if let Err(e) = replaced {
+        let taken = take(settings, &self.store, &self.identity_store, &mut self.hosts);
+        let (key, added) = match taken {
+            Ok(taken) => taken,
+            Err(e) => {
                 eprintln!("nightjar: Moonlight's pairing was not taken over: {e}");
                 return Notice::Message(
                     tr("Changes could not be saved"),
                     trf("Nothing was taken over from Moonlight: {}", &[&e]),
                 );
             }
-            self.hosts.set_identity(Arc::new(identity));
-        }
-        let found = import.hosts.len();
-        let added = self.hosts.adopt(&import.hosts);
-        eprintln!(
-            "nightjar: Moonlight knows {found} PCs, {added} taken over ({:?})",
-            import.key
-        );
+        };
         if added > 0 {
             self.save_hosts();
             self.launcher.settings.moonlight_offer_seen = true;
             self.command(Command::SaveSettings);
         }
-        notice_of(import.key, added)
+        notice_of(key, added)
     }
 }
 
@@ -623,6 +619,57 @@ mod tests {
             Err(Problem::Unreadable(_))
         ));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The PC the other window paired knows only Nightjar's own key.
+    #[test]
+    fn moonlights_key_is_not_taken_beside_a_pc_paired_in_another_window() {
+        let key = |name: &str| {
+            let read = |ending: &str| {
+                let fixtures =
+                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../client/tests/fixtures/tls");
+                std::fs::read_to_string(fixtures.join(format!("{name}.{ending}"))).unwrap()
+            };
+            ClientIdentity::from_pem("0123456789abcdef", &read("pem"), &read("key")).unwrap()
+        };
+        let (own, moonlights) = (Arc::new(key("client")), key("other"));
+        let bytes = |pem: &str| format!("\"@ByteArray({})\"", pem.replace('\n', "\\n"));
+        let file = format!(
+            "[General]\ncertificate={}\nkey={}\n\n[hosts]\n1\\localaddress=192.0.2.9\n1\\srvcert={}\n1\\uuid=den\nsize=1\n",
+            bytes(moonlights.certificate_pem()),
+            bytes(moonlights.private_key_pem()),
+            bytes(own.certificate_pem()),
+        );
+        for paired_there in [false, true] {
+            let dir = temp(if paired_there { "paired-there" } else { "free" });
+            let path = dir.join("Moonlight.conf");
+            std::fs::write(&path, &file).unwrap();
+            let settings = read(&Source::File(path)).unwrap();
+            let (here, there) = (Store::at(dir.clone()), Store::at(dir.clone()));
+            let (here, there) = (here.unwrap(), there.unwrap());
+            let keys = IdentityStore::open(&dir);
+            keys.save_identity(&file_of(&own)).unwrap();
+            let mut hosts = Hosts::without_discovery(here.hosts(), Arc::new(|| {}));
+            hosts.set_identity(own.clone());
+            let pc = crate::config::HostRecord {
+                unique_id: "attic".into(),
+                address: "192.0.2.10".into(),
+                server_certificate: paired_there.then(|| own.certificate_pem().to_owned()),
+                ..Default::default()
+            };
+            there.save_hosts(&[pc]).unwrap();
+
+            let (used, added) = take(&settings, &here, &keys, &mut hosts).unwrap();
+            assert_eq!(added, 1);
+            let expected = if paired_there { &*own } else { &moonlights };
+            assert_eq!(used == KeyUse::Taken, !paired_there);
+            let saved = keys.identity().unwrap().unwrap();
+            assert_eq!(saved.certificate_pem, expected.certificate_pem());
+            let in_use = hosts.identity().unwrap();
+            assert_eq!(in_use.certificate_pem(), expected.certificate_pem());
+            assert_eq!(hosts.has_paired_pc(), !paired_there);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

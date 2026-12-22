@@ -329,6 +329,7 @@ fn pc_id(pc: &Value) -> String {
 
 /// A PC gets its ID with its first answer, in each window when that one asks it.
 static PC_ANSWERS: IdChange = IdChange {
+    unnamed: |pc| pc["unique_id"].as_str().is_none_or(str::is_empty),
     same: same_pc,
     blank: || serde_json::to_value(HostRecord::default()).unwrap_or_default(),
 };

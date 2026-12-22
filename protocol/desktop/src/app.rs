@@ -476,7 +476,6 @@ impl App {
             host: id,
             pin: String::new(),
         });
-        self.use_saved_identity();
         self.hosts.pair_link(id, link);
     }
 
