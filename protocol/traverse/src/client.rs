@@ -40,6 +40,9 @@ pub struct ClientConfig {
     pub known: Option<HostInfo>,
     pub stun_servers: Vec<String>,
     pub bootstrap: Vec<String>,
+    /// How long the tunnel stays silent first, asking no server and sending nothing. Stopped
+    /// within it, it never was.
+    pub head_start: Duration,
 }
 
 impl ClientConfig {
@@ -56,6 +59,7 @@ impl std::fmt::Debug for ClientConfig {
             .field("known", &self.known)
             .field("stun_servers", &self.stun_servers)
             .field("bootstrap", &self.bootstrap)
+            .field("head_start", &self.head_start)
             .finish_non_exhaustive()
     }
 }
@@ -325,6 +329,16 @@ impl ClientTunnel {
     }
 
     fn connect(&self, config: ClientConfig) -> Result<(), String> {
+        let begins = Instant::now() + config.head_start;
+        while Instant::now() < begins {
+            if self.stopped() {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(25).min(begins - Instant::now()));
+        }
+        if self.stopped() {
+            return Ok(());
+        }
         let node = Node::bind(any_dual_stack(), config.bootstrap.clone())
             .map_err(|error| format!("no UDP socket for the internet path: {error}"))?;
         *self.shared.node.lock().unwrap() = Some(node.clone());

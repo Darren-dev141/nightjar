@@ -62,6 +62,14 @@ fn a_frames_drawing_ends_at_the_present_call() {
     assert_eq!(super::frame_shares(1_000, 1_000, 1_000), (0, 0));
     // Clocks that step back count nothing rather than wrap.
     assert_eq!(super::frame_shares(2_000, 1_500, 1_400), (0, 0));
+    // Decoded at 200, drawn from 1,000 to 1,600, presented until 9,900: 800 + 8,300 of waiting, so
+    // drawing and waiting together are the whole time from decoded to handed over.
+    assert_eq!(
+        super::display_wait_us(200, 1_000, 1_600, 9_900),
+        Some(9_100)
+    );
+    assert_eq!(super::display_wait_us(1_000, 1_000, 1_600, 1_600), Some(0));
+    assert_eq!(super::display_wait_us(0, 1_000, 1_600, 9_900), None);
 }
 
 /// `pump`'s crop over a stream: pictures of `coded` size arriving at `t0 + ms`, with `asked`

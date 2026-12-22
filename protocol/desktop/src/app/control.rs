@@ -53,6 +53,7 @@ impl App {
                 // not do while it shows frames, and a stream's controllers keep the settings the
                 // stream has: Command::SaveSettings would do both.
                 change.apply(&mut self.launcher.settings);
+                self.store.take_over_settings(|seen| change.apply(seen));
                 // An open settings page shows the change.
                 self.window_changed = true;
                 Answer::Done

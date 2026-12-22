@@ -14,6 +14,8 @@ import java.util.Locale;
  */
 class FrameLatencyStats {
     static final int WINDOW_SIZE = 600;
+    /** The two one-second windows Artemis and Moonlight average their overlay's values over. */
+    static final long STATISTICS_WINDOW_NS = 2_000_000_000L;
     // Cover the five-second callback timeout at the maximum 1000 FPS stream rate.
     static final int MAX_PENDING = 8192;
     static final long CALLBACK_TIMEOUT_NS = 5000000000L;
@@ -917,6 +919,14 @@ class FrameLatencyStats {
     /** As summarize(), with each stage's median added as a fifth value: what the debug overlay shows. */
     double[][] summarizeWithMedian() {
         return summarize(0, 0, false, true);
+    }
+
+    /**
+     * The averages of the overlay's Statistics lines: the last two seconds, as its decode time and host processing.
+     * The last-N-frame summary keeps a stream's slow first pictures, or one spike, for ten seconds at 60 FPS.
+     */
+    double[][] summarizeForStatistics(long nowNs) {
+        return summarizeRecent(nowNs, STATISTICS_WINDOW_NS);
     }
 
     // Unlike the overlay's last-N-frame summary, a diagnostic tick must not revive a stage

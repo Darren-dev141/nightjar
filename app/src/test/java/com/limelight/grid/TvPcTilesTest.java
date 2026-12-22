@@ -151,7 +151,7 @@ public class TvPcTilesTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h891dp-port-notelevision-xxhdpi")
+    @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
     public void aPhonesCardHasTheGear() {
         MotionTest.Screen screen = screen();
         assertEquals(View.VISIBLE, gear(screen).getVisibility());

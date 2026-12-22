@@ -18,6 +18,8 @@ pub mod store;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_away;
+#[cfg(test)]
 mod tests_moonlight;
 #[cfg(test)]
 mod tests_regressions;

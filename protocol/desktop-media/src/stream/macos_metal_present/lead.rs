@@ -8,6 +8,10 @@
 //! A picture shown later than expected has two possible reasons: the display needs it earlier, or it
 //! waited behind another picture. If the refresh before its own stayed without a new picture, nothing
 //! was in front of it, so only the first is left.
+//!
+//! One shown sooner than expected proves a shorter way only if it took clearly less than the known one.
+//! Otherwise it was the queue that was shorter than supposed: a picture a few microseconds too late by
+//! the known way can still make its refresh, and then all behind it come a refresh sooner than expected.
 
 use std::collections::VecDeque;
 
@@ -15,7 +19,7 @@ use std::collections::VecDeque;
 pub const PRESENT_LEAD_US: i64 = 3_000;
 const LEAST_LEAD_US: i64 = 500;
 /// A picture needed this much of a refresh early more likely takes a whole refresh longer: phase lock
-/// asks for none earlier than that (`OneWaiting::deadline_us`). A display that does need 6 ms at 120 Hz
+/// could hardly ask for it in time (`OneWaiting::deadline_us`). A display that does need 6 ms at 120 Hz
 /// is below it. Taken for a refresh more, it was corrected in small steps for the rest of a stream,
 /// with pictures giving way meanwhile.
 const WHOLE_REFRESH_PERCENT: i64 = 80;
@@ -158,12 +162,21 @@ impl Lead {
         if late < -sent.period_us / 2 {
             self.queued = 0;
             self.longer.clear();
+            let known_us = self.refreshes * sent.period_us + self.lead_us;
+            if way_us + ROOM_US >= known_us {
+                return Told::Nothing;
+            }
             self.shorter.push(way_us);
             if self.shorter.len() < SHORTER_AFTER {
                 return Told::Nothing;
             }
             // Each of them made it in its time, so the longest of those times is enough.
-            let enough = self.shorter.drain(..).max().unwrap_or(way_us);
+            let mut enough = self.shorter.drain(..).max().unwrap_or(way_us);
+            if enough >= sent.period_us {
+                // They may have waited for each other, up to nearly the known way. What is certain is
+                // the refresh less.
+                enough = enough.min(known_us - sent.period_us);
+            }
             return self.learn(enough, sent.period_us);
         }
         if late <= sent.period_us / 2 {

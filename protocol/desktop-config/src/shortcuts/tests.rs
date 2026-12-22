@@ -22,13 +22,9 @@ fn android_document_round_trips_and_refusals_are_worded_without_replacing_entrie
         "VK_LCONTROL + PRINTSCREEN + F01",
     )
     .unwrap();
-    assert_eq!(
-        (shortcuts.data[1].id.as_str(), &shortcuts.data[1].keys[..]),
-        (
-            "desktop-1",
-            &["CTRL".to_owned(), "SYSRQ".into(), "F1".into()][..]
-        )
-    );
+    assert!(shortcuts.data[1].id.starts_with("desktop-"));
+    assert_eq!(shortcuts.data[1].keys, ["CTRL", "SYSRQ", "F1"]);
+    assert_eq!(parse(&shortcuts.encode()).unwrap(), shortcuts);
 }
 
 #[test]

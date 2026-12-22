@@ -493,7 +493,7 @@ fn mobile_data_is_never_told_to_use_more() {
 fn a_router_that_leaves_its_channel_is_named_whatever_the_settings_are() {
     let scanned = |day: u64, seen: bool| Record {
         router_scan_ms: seen.then_some(5_000 + day as u32),
-        ..stream(day, if day % 2 == 0 { setup() } else { hevc() })
+        ..stream(day, if day.is_multiple_of(2) { setup() } else { hevc() })
     };
     let (mut often, now) = book((0..5).map(|day| scanned(day, day != 1)));
     let finding = often.show(&here(), now).unwrap();

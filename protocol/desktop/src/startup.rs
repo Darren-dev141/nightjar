@@ -656,8 +656,10 @@ pub(crate) fn utc_offset(secs: u64) -> i64 {
             return (local as i64).wrapping_sub(ticks as i64) / 10_000_000;
         }
     }
-    // Unix (Linux and Apple systems): `localtime_r` says the offset with the local time.
+    // Unix (Linux and Apple systems): `localtime_r` says the offset with the local time, in a
+    // number that is shorter on 32-bit systems.
     #[cfg(unix)]
+    #[allow(clippy::useless_conversion)]
     {
         if let Ok(t) = libc::time_t::try_from(secs) {
             // SAFETY: zeroed `libc::tm` written by thread-safe POSIX `localtime_r`.

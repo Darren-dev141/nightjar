@@ -1210,6 +1210,7 @@ fn from_another_network_an_unreachable_pc_says_what_to_do_instead_of_checking_th
         (Advice::TurnOnHere, "Turn on Play over the internet"),
         (Advice::PcSilent, "didn’t answer over the internet"),
         (Advice::NetworkBlocks, "Try another network"),
+        (Advice::Looking, "is looking for the PC over the internet"),
     ] {
         f.hosts.list[0].away_advice = Some(advice);
         f.settle();
@@ -1217,4 +1218,21 @@ fn from_another_network_an_unreachable_pc_says_what_to_do_instead_of_checking_th
         assert!(said.contains(words), "{said}");
         assert!(shows(&f, said) && !shows(&f, at_home), "{said}");
     }
+}
+
+#[test]
+fn a_pc_still_looked_for_over_the_internet_reads_offline_and_says_so() {
+    use crate::ui::pcs::{PcLine, pc_line_of};
+    use nightjar_policy::away::Advice;
+    let (mut f, _) = offline();
+    f.settle();
+    let host = &mut f.hosts.list[0];
+    assert_eq!(pc_line_of(host), PcLine::Offline);
+    host.away_advice = Some(Advice::Looking);
+    assert_eq!(
+        pc_line_of(host).words(),
+        "Offline · Looking over the internet…"
+    );
+    host.away_advice = Some(Advice::PcSilent);
+    assert_eq!(pc_line_of(host), PcLine::Offline);
 }

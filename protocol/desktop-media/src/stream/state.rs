@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use nightjar_core::http::AppRole;
 use nightjar_core::session;
-use rubylight_protocol::control::Reconfigure;
+use rubylight_protocol::control::{HostTiming, HostTimingExtra, Reconfigure};
 use sdl3_sys::everything::SDL_EventType;
 
 use crate::config::Settings;
@@ -191,6 +191,10 @@ pub(super) struct Window {
     /// Their present calls, which are the system's.
     pub(super) present_us: u64,
     pub(super) hold_us: i64,
+    /// Decoded to handed to the display, without the drawing (`render::display_wait_us`), and the
+    /// frames that had both times.
+    pub(super) display_wait_us: u64,
+    pub(super) display_wait_n: u32,
     pub(super) latency_us: i64,
     pub(super) latency_n: u32,
     /// The header's processing times (100 us units) and the frames that carried one, over this
@@ -202,6 +206,22 @@ pub(super) struct Window {
     pub(super) timing_host_us: u64,
     pub(super) timing_encode_us: u64,
     pub(super) timing_n: u32,
+    /// The reports' present to the picture taken by the capture, from a PC that splits it out.
+    pub(super) capture_us: u64,
+    pub(super) capture_n: u32,
+}
+
+impl Window {
+    /// One frame of a host timing report.
+    pub(super) fn host_timing(&mut self, timing: &HostTiming, extra: Option<&HostTimingExtra>) {
+        self.timing_host_us += u64::from(timing.host_us);
+        self.timing_encode_us += u64::from(timing.encode_us);
+        self.timing_n += 1;
+        if let Some(extra) = extra {
+            self.capture_us += u64::from(extra.capture_us);
+            self.capture_n += 1;
+        }
+    }
 }
 
 /// Artemis and Moonlight average the header's processing time over the frames received in the last

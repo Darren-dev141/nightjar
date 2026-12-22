@@ -2,7 +2,7 @@
     <string name="touch_gyro">Jiroskopla nişan alma</string>
     <string name="touch_gyro_off">Kapalı</string>
     <string name="touch_gyro_always">Oyun sırasında her zaman</string>
-    <string name="touch_gyro_hold">Seçilen düğmelerden biri basılıyken</string>
+    <string name="touch_gyro_hold">Seçilen düğmelerden biri basılı veya açıkken</string>
     <string name="touch_gyro_move">Jiroskopla nişan alma bu bölgeye taşınsın mı?</string>
     <string name="touch_gyro_add">Önce özel bir düğme ekleyin.</string>
     <string name="touch_gyro_sensitivity">Jiroskop hassasiyeti</string>

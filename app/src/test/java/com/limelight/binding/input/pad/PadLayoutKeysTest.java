@@ -30,6 +30,8 @@ public class PadLayoutKeysTest {
         assertEquals("editor-panel:landscape", PadLayoutKeys.panelKey(true));
         assertEquals("editor-panel:portrait", PadLayoutKeys.panelKey(false));
         assertFalse(PadLayoutKeys.ours(PadLayoutKeys.panelKey(true)));
+        assertNotEquals(PadLayoutKeys.barKey(true), PadLayoutKeys.barKey(false));
+        assertFalse(PadLayoutKeys.ours(PadLayoutKeys.barKey(true)));
     }
 
     @Test public void theTwoOrientationsNeverShareAKey() {

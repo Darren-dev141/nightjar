@@ -34,19 +34,6 @@ pub struct FromMoonlight {
 }
 
 impl FromMoonlight {
-    /// Whether the first run offers it. A computer without Moonlight gets no card.
-    fn worth_a_card(&self) -> bool {
-        self.found || self.folder.is_some()
-    }
-
-    fn command(&self) -> Command {
-        if self.found {
-            Command::FromMoonlight
-        } else {
-            Command::ChooseMoonlightFile
-        }
-    }
-
     /// Which file to choose, where Nightjar has to be shown it.
     fn file_words(&self) -> Option<String> {
         let folder = self.folder.as_ref().filter(|_| !self.found)?;
@@ -54,22 +41,6 @@ impl FromMoonlight {
             "Choose the file Moonlight.conf. It is usually in {}.",
             &[folder],
         ))
-    }
-
-    /// The card's heading and its words. No PC is paired here while it shows.
-    fn card_words(&self) -> (&'static str, String) {
-        let file = self.file_words();
-        let title = if file.is_some() {
-            tr("Do you use Moonlight on this computer?")
-        } else {
-            tr("Moonlight is on this computer")
-        };
-        let words: Vec<String> = [NO_PIN, ONE_DEVICE]
-            .into_iter()
-            .map(|words| tr(words).to_owned())
-            .chain(file)
-            .collect();
-        (title, words.join("\n"))
     }
 
     /// The dialog's paragraphs. With a PC paired here (`paired`) Nightjar's own key stays.
@@ -105,12 +76,10 @@ pub(super) struct Card {
 }
 
 impl Card {
-    /// None once it was answered, and while Nightjar has no key it could replace.
+    /// None where no Moonlight was found, which a sandboxed Nightjar can't tell, once it was
+    /// answered, and while Nightjar has no key it could replace.
     pub(super) fn of(ui: &Ui, launcher: &Launcher) -> Option<Self> {
-        let offer = launcher
-            .from_moonlight
-            .as_ref()
-            .filter(|offer| offer.worth_a_card())?;
+        launcher.from_moonlight.as_ref().filter(|m| m.found)?;
         if launcher.settings.moonlight_offer_seen
             || !launcher.identity_ready
             || launcher.identity_error.is_some()
@@ -120,7 +89,9 @@ impl Card {
         let width = ui.max_rect().width().min(CARD_W);
         let room = (width - 2.0 * PAD).max(120.0);
         let lay = |words: String, font, ink| ui.painter().layout(words, font, ink, room);
-        let (title, body) = offer.card_words();
+        let title = tr("Moonlight is on this computer").to_owned();
+        // No PC is paired here while the card shows.
+        let body = [tr(NO_PIN), tr(ONE_DEVICE)].join("\n");
         let action = |words, tone, key| Action {
             icon: None,
             words,
@@ -129,14 +100,13 @@ impl Card {
             id: Id::unique(key),
             key,
         };
-        let take = tr(if offer.found { TAKE } else { CHOOSE });
         let actions = vec![
-            action(take, Tone::Quiet, TAKE_KEY),
+            action(tr(TAKE), Tone::Quiet, TAKE_KEY),
             action(tr("Not now"), Tone::Bare, LATER_KEY),
         ];
         let places = first_run::rows(ui, &actions, room);
         Some(Self {
-            title: lay(title.to_owned(), bold(text::SECTION), *ON_SURFACE),
+            title: lay(title, bold(text::SECTION), *ON_SURFACE),
             body: lay(body, regular(text::BODY), *ON_SURFACE_VARIANT),
             actions,
             places,
@@ -181,7 +151,7 @@ impl Launcher {
             }
             if action.key == TAKE_KEY {
                 self.focused_key = Some(TAKE_KEY.into());
-                commands.extend(self.from_moonlight.as_ref().map(FromMoonlight::command));
+                commands.push(Command::FromMoonlight);
             } else {
                 self.settings.moonlight_offer_seen = true;
                 // The button goes with its card: the focus moves to the page's first.

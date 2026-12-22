@@ -166,6 +166,8 @@ pub(super) enum PcLine {
     /// Online through the internet rather than the local network: the words name the path.
     Away(String),
     Offline,
+    /// Offline as far as its own addresses go, and still being looked for over the internet.
+    Looking,
     NotPaired,
     Checking,
 }
@@ -173,6 +175,7 @@ pub(super) enum PcLine {
 pub(super) fn pc_line_of(host: &Host) -> PcLine {
     match (host.reach, host.paired()) {
         (Reach::Offline, _) if host.checking => PcLine::Checking,
+        (Reach::Offline, _) if host.away_advice == Some(Advice::Looking) => PcLine::Looking,
         (Reach::Offline, _) => PcLine::Offline,
         (Reach::Unknown, _) => PcLine::Checking,
         (Reach::Online, false) => PcLine::NotPaired,
@@ -214,6 +217,9 @@ fn away_advice_words(advice: Advice) -> &'static str {
         ),
         Advice::NetworkBlocks => tr(
             "No direct connection to the PC is possible from this network. Try another network or a phone’s hotspot, or use a VPN such as Tailscale.",
+        ),
+        Advice::Looking => tr(
+            "This device isn’t on this PC’s network, so Nightjar is looking for the PC over the internet. This can take a minute or two.",
         ),
     }
 }
@@ -280,6 +286,7 @@ impl PcLine {
             Self::Away(words) => words,
             Self::Online => tr("Online"),
             Self::Offline => tr("Offline"),
+            Self::Looking => tr("Offline · Looking over the internet…"),
             Self::NotPaired => tr("Not paired"),
             Self::Checking => tr("Checking…"),
         }
