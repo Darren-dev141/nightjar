@@ -49,6 +49,9 @@ pub struct LaunchPlan {
     /// user chose Stream here too. `/resume` starts nothing, so a closed game stays closed.
     /// Only that start: a reconnect of it checks as any other (`rejoin`).
     pub join: bool,
+    /// The user joined this game when the stream began, however often it reconnected since: only
+    /// joining it again leads back, as the PC names the game to its owner alone.
+    pub joined: bool,
     /// Input-only on a PC without its own mode: an ordinary small stream, shown and played nowhere.
     pub small_stream_input_only: bool,
     /// An input-only session that carries only this device's microphone (`Feature::MicOnly`):

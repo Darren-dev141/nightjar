@@ -321,6 +321,7 @@ mod tests {
             resume: false,
             reconnecting: false,
             join: false,
+            joined: false,
             confirm_replace: false,
             network: crate::network::Network::default(),
             host_link_mbps: 0,

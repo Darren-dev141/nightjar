@@ -509,14 +509,17 @@ impl App {
     /// Starts pairing with a PC added by its address once it answers, as Android and webOS do, or
     /// says that nothing answered. Whether anything changed on screen.
     pub(crate) fn pair_added_step(&mut self) -> bool {
-        let Some((id, until)) = self.added else {
+        let Some((id, page, until)) = self.added else {
             return false;
         };
         let id = self.hosts.canonical_id(id);
         let step = added_step(
             self.hosts.get(id).map(|pc| (pc.reach, pc.paired())),
             self.hosts.identity().is_none() || self.hosts.polling_seq(id).is_some(),
-            !self.launch_pending() && self.launcher.can_open_link(),
+            self.launcher.screen == page
+                && !self.start_waits()
+                && self.launcher.can_open_link()
+                && !self.launcher.pin.as_ref().is_some_and(|pin| pin.up()),
             Instant::now() >= until,
         );
         match step {
@@ -524,7 +527,7 @@ impl App {
             AddedStep::Pair => self.command(Command::Pair(id)),
             AddedStep::NoAnswer => self
                 .launcher
-                .toast(nightjar_desktop_config::failure_text::unreachable_text()),
+                .toast(nightjar_desktop_config::failure_text::no_pc_there_text()),
             AddedStep::Done => {}
         }
         self.added = None;
@@ -537,7 +540,7 @@ impl App {
         match hosts::parse_entry(text) {
             Ok(hosts::Entry::Address(address, port)) => {
                 let id = self.hosts.add_manual(&address, port);
-                self.added = Some((id, Instant::now() + ADDED_WAIT));
+                self.added = Some((id, self.launcher.screen, Instant::now() + ADDED_WAIT));
                 self.save_hosts();
             }
             Ok(hosts::Entry::Link(link)) => self.pair_link(*link),
@@ -583,7 +586,10 @@ pub(crate) fn added_step(
         None | Some((_, true)) => AddedStep::Done,
         Some(_) if !free => AddedStep::Done,
         Some((hosts::Reach::Online, _)) if !busy => AddedStep::Pair,
-        Some((hosts::Reach::Offline, _)) if !busy => AddedStep::NoAnswer,
+        // Apple's systems refuse the first try while they still ask about the local network.
+        Some((hosts::Reach::Offline, _)) if !busy && !cfg!(target_vendor = "apple") => {
+            AddedStep::NoAnswer
+        }
         Some(_) if late => AddedStep::NoAnswer,
         Some(_) => AddedStep::Wait,
     }

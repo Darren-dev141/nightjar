@@ -144,6 +144,10 @@ impl<'a> App<'a> {
                 self.sync_model();
                 match result {
                     Ok(pc) => self.added(&pc),
+                    // Never behind a stream, where the form would wait unseen.
+                    Err(e) if self.connecting.is_some() || self.running.is_some() => {
+                        logf!("the PC at {address} was not added: {e}");
+                    }
                     // The typed address stays: one wrong digit is not the whole address again.
                     Err(e) => self.launcher.ask_after(Dialog::AddHost {
                         text: address,
@@ -183,6 +187,14 @@ impl<'a> App<'a> {
                                 }
                             }
                             host.apps = Apps::Loaded(Arc::new(apps));
+                        }
+                        // A loaded list stays: the PC may be away only for a moment, and Reconnect
+                        // finds its game there.
+                        Err(e) if matches!(host.apps, Apps::Loaded(_)) => {
+                            logf!("reading the games of {uuid} again failed: {e}");
+                            if matches!(self.launcher.dialog, Dialog::None) {
+                                self.launcher.toast(e);
+                            }
                         }
                         Err(e) => host.apps = Apps::Failed(e),
                     }

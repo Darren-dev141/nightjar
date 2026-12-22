@@ -28,6 +28,11 @@ impl App {
             || self.attempts.is_connecting()
     }
 
+    /// Whether a start is under way or waits for a PIN or for another game to close.
+    pub(crate) fn start_waits(&self) -> bool {
+        self.launch_pending() || self.pending_launch.is_some() || self.pin_pending.is_some()
+    }
+
     /// Resends the wake packets while the PC stays away, and ends the wait when it answers or the
     /// time is up.
     pub(crate) fn wake_step(&mut self) {
@@ -325,6 +330,9 @@ impl App {
             self.forget_pin_grant();
             return;
         }
+        if from != LaunchFrom::Retry {
+            self.muted_again = false;
+        }
         // The quit-and-start prompt's start was let through with its quit.
         if from != LaunchFrom::Replace
             && self.pin_holds(
@@ -362,7 +370,22 @@ impl App {
         mode: Option<(u32, u32, u32, u32)>,
         body: String,
     ) {
-        let (host_id, app_id, ..) = launch;
+        self.show_failure(launch, name, mode, body, ui::Failure::Start);
+    }
+
+    /// The failure card for `launch`, which its first button starts.
+    pub(crate) fn show_failure(
+        &mut self,
+        launch: (u64, i32, bool, LaunchKind),
+        name: Option<String>,
+        mode: Option<(u32, u32, u32, u32)>,
+        body: String,
+        failure: ui::Failure,
+    ) {
+        let (host_id, app_id, resume, kind) = launch;
+        // The poll after a stream can merge its PC into another entry.
+        let host_id = self.hosts.canonical_id(host_id);
+        let launch = (host_id, app_id, resume, kind);
         let host = self.hosts.get(host_id);
         let mode = mode.or_else(|| {
             let host = host?;
@@ -401,8 +424,12 @@ impl App {
             notice: None,
         };
         self.failed_launch = Some(launch);
+        // A microphone-only session has no picture to set up.
+        let settings = mode
+            .filter(|_| kind != LaunchKind::MicOnly)
+            .map(ui::settings_line);
         self.launcher
-            .start_failed(view, body, mode.map(ui::settings_line));
+            .connection_failed(view, body, settings, failure);
     }
 
     /// This device cannot show what `settings` ask for: the card says `what` and `advice`, and its
@@ -439,6 +466,7 @@ impl App {
             kind.log_suffix()
         );
         self.full_chroma_off = Some(ChromaRetry::HostRefused(plan.host_id));
+        self.muted_again = plan.microphone_muted;
         // A microphone-only start launches nothing to resume.
         self.launch_ready(plan.host_id, plan.app.id, kind != LaunchKind::MicOnly, kind);
     }
@@ -1036,7 +1064,7 @@ impl App {
                     let advice = match self.gpu_missing(strings::en("PyroWave")) {
                         Some(why) => format!("{reason}. {why}"),
                         None => trf(
-                            "{}. Switch the PyroWave decoder to CPU in the settings, or pick another codec.",
+                            "{}. Choose another Video codec. To keep PyroWave, set PyroWave decoder to CPU in Settings › Debug.",
                             &[&reason],
                         ),
                     };
@@ -1249,6 +1277,7 @@ impl App {
             reconnecting: false,
             negotiated_packet_size: 0,
             join: kind == LaunchKind::JoinRunning,
+            joined: kind == LaunchKind::JoinRunning,
             small_stream_input_only: small,
             mic_only,
             settings: settings.clone(),
@@ -1282,7 +1311,7 @@ impl App {
                     .network
                     .kind(&self.launcher.profiles.home_wifi),
             ),
-            microphone_muted: false,
+            microphone_muted: self.muted_again,
             recovery: None,
             video_shown: false,
             confirm_replace: false,

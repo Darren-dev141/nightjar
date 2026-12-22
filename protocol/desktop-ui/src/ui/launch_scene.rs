@@ -304,6 +304,7 @@ impl Launcher {
     ) {
         let ctx = ui.ctx().clone();
         let screen = ctx.content_rect();
+        let ended: String;
         // A start under way takes precedence over a previous failure. Keep the PC and
         // game of the request, irrespective of changes to the library under the scene.
         let (launch, failed) = match (&view.connecting, &mut self.dialog) {
@@ -327,7 +328,14 @@ impl Launcher {
                         Err(std::sync::mpsc::TryRecvError::Empty) => {}
                     }
                 }
-                let (body, primary) = remedy(view.hosts.get(launch.host_id), body);
+                let (advice, primary) = remedy(view.hosts.get(launch.host_id), body);
+                // Why a stream ended stays above what stands in the way of going back to it.
+                let body = if *failure == Failure::Stream && advice != tr(body) {
+                    ended = format!("{}\n\n{advice}", tr(body));
+                    &ended
+                } else {
+                    advice
+                };
                 let card = FailureCard {
                     launch,
                     failure: *failure,
@@ -381,7 +389,7 @@ impl Launcher {
         }
 
         if let Some(card) = failed {
-            let host = launch.host_id;
+            let (host, app) = (launch.host_id, launch.app_id);
             let action = card.draw(ui, std::mem::take(&mut self.focus_dialog));
             // A simultaneous Enter or pointer release must not retry a card dismissed with B.
             let action = if escape { Some(Remedy::Back) } else { action };
@@ -393,13 +401,39 @@ impl Launcher {
                     Remedy::Retry => commands.push(Command::RetryLaunch),
                     Remedy::Apps => commands.push(Command::OpenApps(host)),
                     Remedy::Pair => commands.push(Command::Pair(host)),
-                    Remedy::Settings => self.open_settings_section(en("Video")),
+                    Remedy::Settings => {
+                        self.open_stream_settings(view.hosts.get(host), app, commands)
+                    }
                     Remedy::Test => commands.push(Command::TestConnection),
                     Remedy::Back => {}
                 }
             }
         } else if Self::connecting_words(ui, screen, cover, launch, self.reconnecting) || escape {
             commands.push(Command::CancelConnect);
+        }
+    }
+
+    /// The settings this start used, where they can be changed: the game's own, else its PC's, else
+    /// the profile's in use, else the main ones.
+    fn open_stream_settings(&mut self, host: Option<&Host>, app: i32, commands: &mut Vec<Command>) {
+        if let Some(host) = host {
+            let game = match &host.apps {
+                Apps::Loaded(apps) => apps.iter().find(|a| a.id == app),
+                _ => None,
+            };
+            let own = |o: Option<&crate::config::Overrides>| o.is_some_and(|o| !o.is_empty());
+            if let Some(game) =
+                game.filter(|game| own(host.record.app_settings(&game.uuid, game.id)))
+            {
+                return self.open_app_settings(host.id, host, game.clone());
+            }
+            if own(host.record.settings.as_ref()) {
+                return self.open_host_settings(host.id, host);
+            }
+        }
+        match self.active_profile().map(|profile| profile.id) {
+            Some(profile) => commands.push(Command::ProfileSettings(profile)),
+            None => self.open_settings_section(en("Video")),
         }
     }
 

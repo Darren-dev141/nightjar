@@ -49,11 +49,11 @@ pub(crate) struct PendingEnd {
     pub(crate) until: Instant,
 }
 
-/// The start that goes back to a stream that ended with an error, as its card shows and offers it.
+/// The start that goes back to a stream that ended with an error, as its card offers it.
 pub(crate) struct StreamAgain {
     launch: (u64, i32, bool, LaunchKind),
-    view: ConnectingView,
-    settings: Option<String>,
+    app: String,
+    muted: bool,
 }
 
 impl StreamAgain {
@@ -64,19 +64,11 @@ impl StreamAgain {
             return None;
         }
         let plan = streaming.reconnect_plan(false, false)?;
-        let kind = LaunchKind::of_plan(plan.join, plan.small_stream_input_only, plan.mic_only);
+        let kind = LaunchKind::of_plan(plan.joined, plan.small_stream_input_only, plan.mic_only);
         Some(Self {
             launch: (plan.host_id, plan.app.id, plan.resume, kind),
-            view: ConnectingView {
-                host_id: plan.host_id,
-                app_id: plan.app.id,
-                app: streaming.facts.app_name.clone(),
-                host: streaming.facts.host_name.clone(),
-                stage: String::new(),
-                notice: None,
-            },
-            settings: (!plan.mic_only)
-                .then(|| ui::settings_line(stream::stream_mode(&plan.settings, plan.display))),
+            app: streaming.facts.app_name.clone(),
+            muted: plan.microphone_muted,
         })
     }
 }
@@ -137,7 +129,8 @@ impl App {
         let Some(pending) = &self.pending_end else {
             return;
         };
-        let answered = self.hosts.failure_after(pending.host, pending.seq);
+        let host = self.hosts.canonical_id(pending.host);
+        let answered = self.hosts.failure_after(host, pending.seq);
         if answered.is_none() && Instant::now() < pending.until {
             return;
         }
@@ -168,14 +161,15 @@ impl App {
         let body = stream::doctor::with_host_reason(body, reason);
         // The card's button starts what `failed_launch` holds: never beside another start or
         // under another prompt, whose answer may start something else.
-        let alone = matches!(self.launcher.dialog, Dialog::None) && !self.launch_pending();
+        let alone = matches!(self.launcher.dialog, Dialog::None) && !self.start_waits();
         match again.filter(|_| failed && alone) {
             Some(again) => {
-                self.failed_launch = Some(again.launch);
-                self.launcher.connection_failed(
-                    again.view,
+                self.muted_again = again.muted;
+                self.show_failure(
+                    again.launch,
+                    Some(again.app),
+                    None,
                     body,
-                    again.settings,
                     ui::Failure::Stream,
                 );
             }

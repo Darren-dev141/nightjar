@@ -26,7 +26,11 @@ fn a_pc_added_by_address_is_paired_once_it_answers() {
     );
     assert_eq!(
         step(Some((Offline, false)), false, true, false),
-        AddedStep::NoAnswer
+        if cfg!(target_vendor = "apple") {
+            AddedStep::Wait
+        } else {
+            AddedStep::NoAnswer
+        }
     );
     assert_eq!(
         step(Some((Unknown, false)), true, true, true),
@@ -1283,6 +1287,7 @@ fn dock_vrr_recovery_does_not_force_vrr_pacing_and_refresh_recomputes_plan_vrr()
         reconnecting: false,
         negotiated_packet_size: 0,
         join: false,
+        joined: false,
         small_stream_input_only: false,
         mic_only: false,
         settings,

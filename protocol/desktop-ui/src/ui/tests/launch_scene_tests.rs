@@ -195,6 +195,80 @@ fn a_removed_or_unpaired_pc_cannot_be_retried_from_a_stale_card() {
 }
 
 #[test]
+fn why_a_stream_ended_outlasts_a_late_notice_and_what_blocks_going_back() {
+    for failure in [Failure::Stream, Failure::Start] {
+        let (mut f, launch) = launching();
+        f.connecting = None;
+        let why = "The connection to the PC was lost.";
+        f.l.connection_failed(launch, why.into(), None, failure);
+        f.settle();
+        f.hosts.list[0].record.server_certificate = None;
+        f.settle();
+        assert!(shows(&f, "Pair"), "{:?}", f.drawn);
+        let both = f
+            .drawn
+            .iter()
+            .any(|t| t.contains(why) && t.contains("Pair with this PC first"));
+        assert_eq!(both, failure == Failure::Stream, "{:?}", f.drawn);
+        // The notice of a controller, say, waits behind the end of a stream.
+        f.l.notify(
+            "Controller not connected",
+            "Unplug it and plug it in again.",
+        );
+        f.settle();
+        let stays = matches!(f.l.dialog, Dialog::ConnectFailed { .. });
+        assert_eq!(stays, failure == Failure::Stream);
+        f.press(Key::Escape);
+        f.settle();
+        assert_eq!(
+            shows(&f, "Controller not connected"),
+            stays,
+            "{:?}",
+            f.drawn
+        );
+    }
+}
+
+/// Changing the main settings would not help where the game or its PC has its own.
+#[test]
+fn stream_settings_opens_the_layer_that_decides() {
+    let own = || serde_json::from_str::<crate::config::Overrides>(r#"{"hdr":true}"#).unwrap();
+    for layer in ["main", "pc", "game"] {
+        let (mut f, launch) = launching();
+        f.connecting = None;
+        let (host, app) = (launch.host_id, launch.app_id);
+        let Apps::Loaded(apps) = &f.hosts.list[0].apps else {
+            panic!("the PC's games are loaded");
+        };
+        let game = apps.iter().find(|a| a.id == app).unwrap().clone();
+        let record = &mut f.hosts.list[0].record;
+        if layer != "main" {
+            record.settings = Some(own());
+        }
+        if layer == "game" {
+            record.save_app_settings(&game.uuid, game.id, own());
+        }
+        let line = Some(settings_line((1920, 1080, 60, 20_000)));
+        f.l.start_failed(launch, "HDR output unavailable", line);
+        f.settle();
+        let at = f
+            .ctx
+            .read_response(Id::unique("launch-settings"))
+            .unwrap()
+            .rect
+            .center();
+        f.click_at(at, egui::PointerButton::Primary);
+        let expected = match layer {
+            "main" => Screen::Settings,
+            "pc" => Screen::HostSettings(host),
+            _ => Screen::AppSettings(host),
+        };
+        assert_eq!(f.l.screen, expected, "{layer}");
+        assert!(f.no_dialog());
+    }
+}
+
+#[test]
 fn a_decoder_blocker_points_to_stream_settings() {
     let (mut f, launch) = launching();
     f.connecting = None;

@@ -63,7 +63,6 @@ impl SelectedClient {
 }
 
 const NOT_PAIRED: &str = "This PC is not paired.";
-const NO_PC_THERE: &str = "No PC answered at this address. Check it, and that the PC is on and its streaming app is running.";
 
 /// A request to the PC that failed, for the player; the error itself goes to the log.
 pub fn request_text(error: &HttpError) -> String {
@@ -80,7 +79,7 @@ pub fn request_text(error: &HttpError) -> String {
 
 fn verify_identity(server_id: &str, info: &ServerInfo) -> Result<(), String> {
     if server_id.is_empty() || info.unique_id != server_id {
-        return Err("Another PC answered at this address. Check the address of this PC.".into());
+        return Err(tr("A different PC answered at this address.").into());
     }
     if !info.paired {
         return Err(tr(NOT_PAIRED).into());
@@ -506,7 +505,7 @@ fn add_in_background(
                     uuid: s.entry.shared.unique_id,
                     name: s.entry.shared.name,
                 })
-                .ok_or_else(|| NO_PC_THERE.to_owned());
+                .ok_or_else(|| failure_text::no_pc_there_text().to_owned());
             let address = typed_address(&endpoint);
             send_event(&events, Event::Added { address, result });
         }

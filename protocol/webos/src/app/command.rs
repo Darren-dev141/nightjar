@@ -501,8 +501,18 @@ impl<'a> App<'a> {
         let Some(address) = self.hosts.address(&uuid) else {
             return;
         };
-        // The PC's and the game's own settings over the shared ones, as the desktop starts them.
-        let mut settings = h.record.settings(&self.launcher.settings);
+        // The PC's and the game's own settings over the profile in use and the shared ones, as the
+        // desktop starts them.
+        let network = self
+            .launcher
+            .network
+            .kind(&self.launcher.profiles.home_wifi);
+        let mut settings = h.record.settings(
+            &self
+                .launcher
+                .profiles
+                .settings(&self.launcher.settings, network),
+        );
         if let Some(overrides) = h.record.app_settings(&app.uuid, app.id) {
             settings = overrides.apply(&settings);
         }

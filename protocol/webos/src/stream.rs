@@ -663,7 +663,18 @@ fn connect(
         logf!("the stream could not start: {e}");
         let detail = shared.take_error();
         if detail.is_empty() {
-            failure_text::stage_failed_text(e.stage.name(), e.code, info.external_port, || None)
+            // A handshake the PC refused looks like a blocked port: ask the PC first.
+            failure_text::stage_failed_text(e.stage.name(), e.code, info.external_port, || {
+                nightjar_policy::launch::refused_in_handshake(Some(e.stage.name()))
+                    .then(|| {
+                        client
+                            .server_info(false)
+                            .ok()
+                            .filter(|now| now.unique_id == info.unique_id)?
+                            .last_failure
+                    })
+                    .flatten()
+            })
         } else {
             format!("The stream could not start: {detail}")
         }

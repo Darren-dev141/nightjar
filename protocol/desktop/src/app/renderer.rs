@@ -1866,6 +1866,7 @@ mod device_loss_tests {
             reconnecting: false,
             negotiated_packet_size: 0,
             join: false,
+            joined: false,
             small_stream_input_only: false,
             mic_only: false,
             settings,
