@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Settings on a TV, in the frame: Search and the sections at the start, the chosen section beside them, as on a tablet (layout-w840dp). -->
-<com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/glass_host" android:layout_width="match_parent" android:layout_height="match_parent">
+<com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" android:id="@+id/glass_host" android:layout_width="match_parent" android:layout_height="match_parent">
     <LinearLayout android:id="@+id/settings_frame" android:layout_width="match_parent" android:layout_height="match_parent"
         android:orientation="horizontal" android:baselineAligned="false" android:clipChildren="false" android:clipToPadding="false">
         <LinearLayout android:layout_width="@dimen/settings_side_width" android:layout_height="match_parent" android:orientation="vertical" android:clipChildren="false">
@@ -11,7 +11,7 @@
                 <View android:id="@+id/settings_rail_bar" android:layout_width="match_parent" android:layout_height="@dimen/settings_entry_height"
                     android:layout_marginStart="@dimen/settings_list_inset" android:layout_marginEnd="@dimen/settings_list_inset"
                     android:background="@drawable/tv_rail_bar" android:visibility="invisible" android:importantForAccessibility="no" />
-                <FrameLayout android:id="@+id/settings_sections" android:layout_width="match_parent" android:layout_height="match_parent"
+                <FrameLayout android:id="@+id/settings_sections" android:focusedByDefault="true" tools:targetApi="o" android:layout_width="match_parent" android:layout_height="match_parent"
                     android:nextFocusRight="@id/stream_settings" />
             </FrameLayout>
         </LinearLayout>

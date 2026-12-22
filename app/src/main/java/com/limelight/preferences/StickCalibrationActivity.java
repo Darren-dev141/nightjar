@@ -153,7 +153,9 @@ public class StickCalibrationActivity extends NightjarActivity
         root.addView(stickView, stickParams);
 
         readoutView = new TextView(this);
-        readoutView.setTextAppearance(this, R.style.TextAppearance_Nightjar_Mono);
+        readoutView.setTextAppearance(this, R.style.TextAppearance_Nightjar_Supporting);
+        // Figures of one width, so the line does not move while the sticks do.
+        readoutView.setFontFeatureSettings("tnum");
         readoutView.setPadding(0, 0, 0, gap);
         root.addView(readoutView);
 

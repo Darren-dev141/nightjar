@@ -159,7 +159,14 @@ final class StreamSettingsChrome {
         activity.findViewById(R.id.settings_scope).setVisibility(root || searching ? View.GONE : View.VISIBLE);
         linkLists();
         if (activity.twoPane) return;
-        activity.findViewById(R.id.settings_root_title).setVisibility(root ? View.VISIBLE : View.GONE);
+        View rootTitle = activity.findViewById(R.id.settings_root_title);
+        rootTitle.setVisibility(root ? View.VISIBLE : View.GONE);
+        ViewGroup.MarginLayoutParams beside = (ViewGroup.MarginLayoutParams) rootTitle.getLayoutParams();
+        int gap = topLevel ? 0 : activity.getResources().getDimensionPixelSize(R.dimen.space_m);
+        if (beside.getMarginStart() != gap) {
+            beside.setMarginStart(gap);
+            rootTitle.setLayoutParams(beside);
+        }
         activity.findViewById(R.id.settings_top_space).setVisibility(root || searching ? View.GONE : View.VISIBLE);
         activity.findViewById(R.id.settings_search_button).setVisibility(root ? View.VISIBLE : View.GONE);
     }
@@ -408,13 +415,21 @@ final class StreamSettingsChrome {
         return false;
     }
 
+    /**
+     * Whether a search under way keeps the focus. The field over a wide page's sections is there from the start, so the window may
+     * have picked it: empty, it gives the focus to the sections.
+     */
+    private static boolean searchHolds(StreamSettings settings, View search, boolean contentPane) {
+        return search != null && search.hasFocus() && (contentPane || !settings.twoPane || !settings.searchQuery.isEmpty());
+    }
+
     static void stylePreferenceList(View view, Activity activity, boolean contentPane) {
         ListView list = GroupedListView.adopt(view);
         com.limelight.ui.UiNavigation.bindPreferencesWhenReady(list);
         View search = activity.findViewById(R.id.settings_search);
         ((StreamSettings) activity).ui.linkUp(list, contentPane);
         // The first focus lands on content, never on the toolbar; with two panes only one list takes it.
-        if (((StreamSettings) activity).takesFocus(contentPane) && (search == null || !search.hasFocus())) {
+        if (((StreamSettings) activity).takesFocus(contentPane) && !searchHolds((StreamSettings) activity, search, contentPane)) {
             list.requestFocus();
             // The window may hand focus to the first focusable (the toolbar) once it is laid out; take it back.
             list.post(() -> {
@@ -424,7 +439,9 @@ final class StreamSettingsChrome {
                     return;
                 }
                 View owner = activity.findViewById(android.R.id.content).findFocus();
-                if (!list.hasFocus() && yieldsFirstFocus(activity, owner) && list.isAttachedToWindow()) list.requestFocus();
+                boolean free = search != null && search.hasFocus() ? !searchHolds((StreamSettings) activity, search, contentPane)
+                        : yieldsFirstFocus(activity, owner);
+                if (!list.hasFocus() && free && list.isAttachedToWindow()) list.requestFocus();
             });
         }
         list.setDivider(null);
@@ -434,7 +451,9 @@ final class StreamSettingsChrome {
         StreamSettings settings = (StreamSettings) activity;
         GlassForm form = GlassForm.of(activity);
         int foot = settings.ui.listFoot > 0 ? settings.ui.contentFoot(contentPane && settings.twoPane, form) : 0;
-        list.setPadding(0, 0, 0, foot > 0 ? foot : view.getResources().getDimensionPixelSize(R.dimen.grid_padding_bottom));
+        // A phone's list of sections has no heading that would keep it from the title.
+        int over = contentPane || settings.twoPane ? 0 : view.getResources().getDimensionPixelSize(R.dimen.settings_first_gap);
+        list.setPadding(0, over, 0, foot > 0 ? foot : view.getResources().getDimensionPixelSize(R.dimen.grid_padding_bottom));
         list.setClipToPadding(false);
         boolean tvRail = !contentPane && settings.twoPane && form == GlassForm.TELEVISION;
         if (list instanceof GroupedListView) {

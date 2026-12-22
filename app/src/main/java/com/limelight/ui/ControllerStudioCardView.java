@@ -642,6 +642,9 @@ public final class ControllerStudioCardView extends FrameLayout {
         rumbleButton.setMinHeight(minTouch);
         rumbleButton.setMinimumHeight(minTouch);
         rumbleButton.setOnClickListener(v -> triggerRumblePreview());
+        // Its focus ring stands outside it.
+        setClipChildren(false);
+        setClipToPadding(false);
         addView(rumbleButton, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
         resolveThemeColors();

@@ -67,7 +67,11 @@ public class ControllerMappingActivity extends NightjarActivity {
         ViewCompat.setAccessibilityLiveRegion(deviceView, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE);
 
         studio = new ControllerStudioCardView(this);
-        root.addView(studio);
+        // The card keeps 8 dp free around it, for its place in a list; here it stands on the page's margin.
+        LinearLayout.LayoutParams card = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        card.setMarginStart(getResources().getDimensionPixelOffset(R.dimen.settings_list_outset));
+        card.setMarginEnd(getResources().getDimensionPixelOffset(R.dimen.settings_list_outset));
+        root.addView(studio, card);
 
         com.limelight.ui.WrapRow buttons = rows.buttons();
         rows.button(buttons, R.string.controller_mapping_capture, true, () -> {

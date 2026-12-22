@@ -103,15 +103,20 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
         page.text(getText(R.string.keyboard_shortcuts_help));
         boolean busy = Boolean.TRUE.equals(work.busy.getValue());
         List<Shortcut> entries = KeyboardShortcuts.load(this);
+        LinearLayout last = null;
         if (!entries.isEmpty()) {
             RowGroup rows = page.group(null);
             // The lines start at the names, behind the handles.
-            rows.setSeparatorStart(getResources().getDimensionPixelSize(R.dimen.touch_target) + getResources().getDimensionPixelSize(R.dimen.space_xs));
-            for (int i = 0; i < entries.size(); i++) rows.addView(shortcutRow(page, rows, entries.get(i), !busy, i, entries.size()));
+            rows.setSeparatorStart(getResources().getDimensionPixelSize(R.dimen.touch_target) + 2 * getResources().getDimensionPixelSize(R.dimen.space_s));
+            for (int i = 0; i < entries.size(); i++) {
+                last = shortcutRow(page, rows, entries.get(i), !busy, i, entries.size());
+                rows.addView(last);
+            }
         }
         WrapRow buttons = page.buttons();
-        page.button(buttons, R.string.keyboard_shortcuts_add, true, () -> edit(null))
-                .setEnabled(!busy && entries.size() < KeyboardShortcuts.MAX_SHORTCUTS);
+        View add = page.button(buttons, R.string.keyboard_shortcuts_add, true, () -> edit(null));
+        add.setEnabled(!busy && entries.size() < KeyboardShortcuts.MAX_SHORTCUTS);
+        if (last != null) for (int i = 0; i < last.getChildCount(); i++) RowPage.downTo(last.getChildAt(i), add);
         page.button(buttons, R.string.keyboard_shortcuts_import, false, () -> chooseFile(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
                 .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/json", "text/plain", "application/octet-stream"}), IMPORT)).setEnabled(!busy);
@@ -183,7 +188,9 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
         if (entry.id.equals(heldId)) showHeld(row, true);
         handle.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
         LinearLayout.LayoutParams grip = new LinearLayout.LayoutParams(getResources().getDimensionPixelSize(R.dimen.touch_target), LinearLayout.LayoutParams.WRAP_CONTENT);
-        grip.setMarginStart(getResources().getDimensionPixelSize(R.dimen.space_xs));
+        // The handle's focus ring has room on both sides.
+        grip.setMarginStart(getResources().getDimensionPixelSize(R.dimen.space_s));
+        grip.setMarginEnd(getResources().getDimensionPixelSize(R.dimen.space_s));
         handle.setPaddingRelative(0, handle.getPaddingTop(), 0, handle.getPaddingBottom());
         row.addView(handle, grip);
         View edit = page.action(row, entry.name, KeyboardShortcuts.format(entry.keys()), page.open(row), () -> edit(entry));

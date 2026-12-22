@@ -4,7 +4,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:clipChildren="false" android:orientation="vertical">
+    android:clipChildren="false" android:clipToPadding="false" android:orientation="vertical">
 
     <TextView android:id="@+id/controller_test_device"
         android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -24,6 +24,7 @@
         android:text="@string/controller_live_start" app:glassMoon="true" />
     <com.limelight.ui.ControllerStudioCardView
         android:id="@+id/controller_live_card"
+        android:layout_marginStart="@dimen/settings_list_outset" android:layout_marginEnd="@dimen/settings_list_outset"
         android:layout_width="match_parent" android:layout_height="wrap_content" />
     <com.limelight.ui.GlassButton
         android:id="@+id/controller_live_tune" style="@style/Widget.Nightjar.Glass.Control"
@@ -95,9 +96,9 @@
         android:layout_marginTop="@dimen/space_s"
         android:importantForAccessibility="no" />
     <TextView android:id="@+id/controller_test_stick_values" style="@style/HelpTopic.Body"
-        android:textAppearance="@style/TextAppearance.Nightjar.Mono" />
+        android:fontFeatureSettings="tnum" />
     <TextView android:id="@+id/controller_test_axes" style="@style/HelpTopic.Body"
-        android:textAppearance="@style/TextAppearance.Nightjar.Mono" />
+        android:fontFeatureSettings="tnum" />
 
     <TextView style="@style/HelpTopic.Heading" android:text="@string/controller_test_rumble"
         android:accessibilityHeading="true" tools:targetApi="p" />
