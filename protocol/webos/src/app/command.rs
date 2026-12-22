@@ -455,7 +455,7 @@ impl<'a> App<'a> {
                 if let (Some(uuid), Some(h)) = (uuid, self.model.get_mut(host))
                     && let Some(version) = h.begin_art(app, &version)
                 {
-                    self.hosts.load_cover(&uuid, app, &version);
+                    self.hosts.load_cover(self.art_frame, &uuid, app, &version);
                 }
             }
             Command::RequestHeroArt { host, app, version } => {
@@ -463,7 +463,8 @@ impl<'a> App<'a> {
                 if let (Some(uuid), Some(h)) = (uuid, self.model.get_mut(host))
                     && let Some(version) = h.begin_hero_art(app, &version)
                 {
-                    self.hosts.load_wide_art(&uuid, app, &version);
+                    self.hosts
+                        .load_wide_art(self.art_frame, &uuid, app, &version);
                 }
             }
             Command::SaveSettings => {
