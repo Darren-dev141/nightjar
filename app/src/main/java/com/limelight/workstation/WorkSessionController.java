@@ -3908,7 +3908,10 @@ public final class WorkSessionController implements WorkHostState.Listener {
             host.onWorkError(action, error);
             return;
         }
-        if (error.isUnreachable() || error.getKind() == NativeApiException.Kind.TLS
+        // A request that got no answer on a weak network, or that this device gave up itself, says nothing about the
+        // session while its own connection is up. When that goes too, the transport loss keeps it for a resume.
+        if ((error.isUnreachable() && !bridge.isConnected())
+                || error.getKind() == NativeApiException.Kind.TLS
                 || error.getKind() == NativeApiException.Kind.CERTIFICATE_MISMATCH
                 || error.getHttpStatus() == 401 || error.getHttpStatus() == 403) {
             if (error.getHttpStatus() == 401 || error.getHttpStatus() == 403) {
