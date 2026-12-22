@@ -709,8 +709,7 @@ impl WorkSessionState {
                         frame_number: frame.number,
                         bytes,
                     };
-                    push_video_frame(frames, total_bytes, queued_frame);
-                    true
+                    push_video_frame(frames, total_bytes, queued_frame)
                 })
             };
             match present {
@@ -3267,25 +3266,42 @@ pub fn control_channel(handle: i64, op_json: &str) -> Result<SessionSnapshotDto,
         .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
 }
 
+/// Queues a picture for Java's decoder, or returns `false` when the full queue has no room for
+/// it. Room comes only from pictures that a later keyframe of their surface replaces. Giving
+/// up any other picture would hand the decoder deltas whose reference it never saw.
 fn push_video_frame(
     frames: &mut VecDeque<QueuedVideoFrame>,
     total_bytes: &mut usize,
     frame: QueuedVideoFrame,
-) {
+) -> bool {
     if frame.bytes.is_empty() || frame.bytes.len() > MAX_SINGLE_VIDEO_FRAME_BYTES {
-        return;
+        return false;
     }
-    while frames.len() >= MAX_VIDEO_QUEUE_FRAMES
-        || total_bytes.saturating_add(frame.bytes.len()) > MAX_VIDEO_QUEUE_BYTES
-    {
-        let Some(dropped) = frames.pop_front() else {
-            break;
-        };
-        *total_bytes = total_bytes.saturating_sub(dropped.bytes.len());
-        // `dropped` is wiped by `QueuedVideoFrame::drop`.
+    let full = |frames: &VecDeque<QueuedVideoFrame>, total_bytes: usize| {
+        frames.len() >= MAX_VIDEO_QUEUE_FRAMES
+            || total_bytes.saturating_add(frame.bytes.len()) > MAX_VIDEO_QUEUE_BYTES
+    };
+    if full(frames, *total_bytes) {
+        let mut restarted: Vec<SurfaceKeyDto> = Vec::new();
+        restarted.extend(frame.idr.then_some(frame.surface));
+        for index in (0..frames.len()).rev() {
+            let (surface, idr) = (frames[index].surface, frames[index].idr);
+            if restarted.contains(&surface) {
+                // The removed picture is wiped by `QueuedVideoFrame::drop`.
+                if let Some(replaced) = frames.remove(index) {
+                    *total_bytes = total_bytes.saturating_sub(replaced.bytes.len());
+                }
+            } else if idr {
+                restarted.push(surface);
+            }
+        }
+        if full(frames, *total_bytes) {
+            return false;
+        }
     }
     *total_bytes = total_bytes.saturating_add(frame.bytes.len());
     frames.push_back(frame);
+    true
 }
 
 fn codec_id(format: u32) -> Option<u8> {
@@ -6646,6 +6662,86 @@ mod tests {
         assert!(parse_rwvd(b"RWFT000000000000000000000000000000", 41).is_none());
     }
 
+    /// A burst after a network hiccup brings more pictures than the queue holds between two
+    /// drains. The decoder must never get a delta whose reference was dropped.
+    #[test]
+    fn a_full_video_queue_never_orphans_a_delta() {
+        let picture = |window: u64, number: u32, idr: bool| QueuedVideoFrame {
+            surface: SurfaceKeyDto {
+                window,
+                incarnation: 1,
+            },
+            codec: 1,
+            width: 1280,
+            height: 720,
+            timestamp_us: u64::from(number) * 16_666,
+            idr,
+            revision: u64::from(number),
+            frame_number: number,
+            bytes: vec![1; 8],
+        };
+        let numbers = |frames: &VecDeque<QueuedVideoFrame>| {
+            frames
+                .iter()
+                .map(|f| (f.surface.window, f.frame_number))
+                .collect::<Vec<_>>()
+        };
+        let (mut frames, mut bytes) = (VecDeque::new(), 0);
+        for number in 1..=MAX_VIDEO_QUEUE_FRAMES as u32 {
+            assert!(push_video_frame(
+                &mut frames,
+                &mut bytes,
+                picture(1, number, number == 1)
+            ));
+        }
+        let queued = numbers(&frames);
+        assert!(!push_video_frame(
+            &mut frames,
+            &mut bytes,
+            picture(1, 7, false)
+        ));
+        assert_eq!(numbers(&frames), queued, "nothing gave way to a delta");
+        // Another surface's keyframe replaces nothing here.
+        assert!(!push_video_frame(
+            &mut frames,
+            &mut bytes,
+            picture(2, 1, true)
+        ));
+        assert_eq!(numbers(&frames), queued);
+        // The surface's own keyframe replaces all of its queue.
+        assert!(push_video_frame(
+            &mut frames,
+            &mut bytes,
+            picture(1, 8, true)
+        ));
+        assert_eq!(numbers(&frames), [(1, 8)]);
+        assert_eq!(bytes, 8);
+
+        // A queued keyframe makes room for a delta that follows it, and keeps the other surface.
+        let (mut frames, mut bytes) = (VecDeque::new(), 0);
+        for (window, number, idr) in [
+            (1, 1, true),
+            (2, 1, true),
+            (1, 2, false),
+            (1, 3, true),
+            (1, 4, false),
+            (2, 2, false),
+        ] {
+            assert!(push_video_frame(
+                &mut frames,
+                &mut bytes,
+                picture(window, number, idr)
+            ));
+        }
+        assert!(push_video_frame(
+            &mut frames,
+            &mut bytes,
+            picture(1, 5, false)
+        ));
+        assert_eq!(numbers(&frames), [(2, 1), (1, 3), (1, 4), (2, 2), (1, 5)]);
+        assert_eq!(bytes, 5 * 8);
+    }
+
     #[test]
     fn media_queues_are_bounded_drained_and_cleared_on_release_and_close() {
         let token = "android_work_media_tok";
@@ -6666,7 +6762,7 @@ mod tests {
                 });
                 state.enqueue_audio_block(vec![1, 2, 3, 4]);
                 for i in 0..(MAX_VIDEO_QUEUE_FRAMES + 2) {
-                    push_video_frame(
+                    let queued = push_video_frame(
                         &mut state.video_frames,
                         &mut state.video_bytes,
                         QueuedVideoFrame {
@@ -6684,6 +6780,7 @@ mod tests {
                             bytes: vec![0xA0 + i as u8; 8],
                         },
                     );
+                    assert_eq!(queued, i < MAX_VIDEO_QUEUE_FRAMES);
                 }
             })
             .unwrap();
@@ -6697,15 +6794,15 @@ mod tests {
             .unwrap();
         assert_eq!(count, MAX_VIDEO_QUEUE_FRAMES);
 
-        // Oldest two frames were dropped; the first drain is frame index 2.
+        // The last two were refused: no queued picture gave way to them.
         let meta = peek_video_frame(opened.handle).unwrap().unwrap();
-        assert_eq!(meta.window, 102);
+        assert_eq!(meta.window, 100);
         assert_eq!(meta.codec, "h264");
         assert_eq!(meta.length, 8);
         let mut out = [0u8; 8];
         let drained = drain_video_frame(opened.handle, &mut out).unwrap().unwrap();
-        assert_eq!(drained.frame_number, 3);
-        assert_eq!(out, [0xA2u8; 8]);
+        assert_eq!(drained.frame_number, 1);
+        assert_eq!(out, [0xA0u8; 8]);
         assert!(peek_video_frame(opened.handle).unwrap().is_some());
 
         let mut pcm = [0i16; 4];
