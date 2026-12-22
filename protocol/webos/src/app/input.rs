@@ -521,6 +521,10 @@ impl<'a> App<'a> {
         if nav == Some(Nav::Ok) && key.keycode == 0x20 && self.keyboard.typing() {
             nav = None;
         }
+        // An OK held since the game presses nothing that comes up under it.
+        if key.repeat && nav == Some(Nav::Ok) {
+            return;
+        }
         match nav {
             Some(Nav::Digit(d)) => {
                 if down {

@@ -61,7 +61,7 @@ impl App {
             notice: None,
         };
         self.failed_launch = Some((plan.host_id, plan.app.id, plan.resume, kind));
-        self.muted_again = plan.microphone_muted;
+        self.kept = StreamKept::of(plan);
         self.launcher.connection_failed(
             view,
             body,

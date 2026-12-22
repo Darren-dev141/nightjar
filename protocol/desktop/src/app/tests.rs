@@ -1332,6 +1332,16 @@ fn dock_vrr_recovery_does_not_force_vrr_pacing_and_refresh_recomputes_plan_vrr()
         resume_bitrate_kbps: None,
         resume_quality: None,
     };
+    // Reconnect takes the menu's values along; a start that never streamed has none.
+    assert!(StreamKept::of(&plan).menu.is_none());
+    plan.reconnecting = true;
+    plan.microphone_muted = true;
+    plan.settings.video_scaling = config::VideoScaling::Fill;
+    let kept = StreamKept::of(&plan);
+    let mut again = config::Settings::default();
+    kept.menu.expect("a stream ran").apply(&mut again);
+    assert!(kept.muted && again.video_scaling == config::VideoScaling::Fill);
+
     assert!(plan.vrr);
     assert_eq!(plan.pacing, PacingMode::HostTimes);
 
