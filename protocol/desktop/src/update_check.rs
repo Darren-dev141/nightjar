@@ -134,8 +134,15 @@ pub struct Updates {
 impl Updates {
     /// Starts the check on its own thread; `wake` redraws the launcher when it has an answer. With
     /// the setting off the thread only clears what an earlier update left.
+    /// `launcher` is false for a launch that goes straight into a stream: an update that didn't
+    /// install is reported by the next one that shows the launcher.
     /// `skip_file` keeps the version the user skipped.
-    pub fn start(enabled: bool, wake: crate::hosts::Waker, skip_file: PathBuf) -> Self {
+    pub fn start(
+        enabled: bool,
+        launcher: bool,
+        wake: crate::hosts::Waker,
+        skip_file: PathBuf,
+    ) -> Self {
         let copy = self_update::current();
         if !copy.checks() {
             return Self::default();
@@ -147,6 +154,7 @@ impl Updates {
         let last_check_file = skip_file.with_file_name("update-last-check.txt");
         Self::begin_inner(
             enabled,
+            launcher,
             copy.clone(),
             net,
             steps,
@@ -199,14 +207,15 @@ impl Updates {
         online: fn() -> bool,
         wake: crate::hosts::Waker,
     ) -> Self {
-        Self::begin_inner(enabled, copy, net, steps, current, online, wake, None)
+        Self::begin_inner(enabled, true, copy, net, steps, current, online, wake, None)
     }
 
-    // Eight arguments mirror the Asker fields plus enabled/steps/wake; bundling them would
+    // Nine arguments mirror the Asker fields plus enabled/launcher/steps/wake; bundling them would
     // churn the test call sites for no gain at this single production caller.
     #[allow(clippy::too_many_arguments)]
     fn begin_inner(
         enabled: bool,
+        launcher: bool,
         copy: CopyKind,
         net: Arc<dyn Transport>,
         steps: Option<Steps>,
@@ -216,9 +225,10 @@ impl Updates {
         last_check_file: Option<PathBuf>,
     ) -> Self {
         let (mut found, mut failure) = (None, None);
+        // Also with the check off: the user chose that update, from Check for updates now.
         if let Some(attempt) = steps
             .as_ref()
-            .filter(|_| enabled)
+            .filter(|_| launcher)
             .and_then(|s| s.marker.as_deref())
             .and_then(|marker| failed_attempt(marker, current))
         {
@@ -284,8 +294,10 @@ impl Updates {
         if !enabled {
             return Self {
                 asker: Some(asker),
+                found,
                 steps,
                 wake: Some(wake),
+                failure,
                 ..Self::default()
             };
         }

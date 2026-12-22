@@ -137,6 +137,7 @@ fn downloads_the_real_setup() {
 fn off_is_off_and_no_request_is_made() {
     let updates = Updates::start(
         false,
+        false,
         Arc::new(|| {}),
         folder("start").join("update-skipped.txt"),
     );
@@ -1079,6 +1080,39 @@ fn a_setup_that_did_not_install_says_so_on_the_next_launch() {
     frame(&mut updates, &egui::Context::default());
 }
 
+#[test]
+fn a_failed_setup_is_reported_with_the_check_off_but_only_where_the_launcher_shows_it() {
+    let installer = Installer::new("failed-setup-off");
+    let attempt = Attempt {
+        version: "4.1.0".into(),
+        url: "https://github.com/RamazanKara/nightjar/releases/tag/v4.1.0".into(),
+    };
+    self_update::write_attempt(&installer.marker(), &attempt).unwrap();
+    let count = Arc::new(Counting::default());
+    let launch = |launcher| {
+        let net: Arc<dyn Transport> = count.clone();
+        Updates::begin_inner(
+            false,
+            launcher,
+            CopyKind::Installed,
+            net.clone(),
+            Some(installer.steps(net, local)),
+            "4.0.0",
+            || true,
+            Arc::new(|| {}),
+            None,
+        )
+    };
+    let streaming = launch(false);
+    assert!(streaming.failure.is_none() && installer.marker().exists());
+    let shown = launch(true);
+    assert_eq!(shown.failure, Some(Failure::NotInstalled));
+    assert_eq!(shown.found.unwrap().version, "4.1.0");
+    assert!(!installer.marker().exists(), "it says so once");
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(count.gets.load(Ordering::Relaxed), 0, "no request");
+}
+
 /// The launch's check is up to 12 hours away after the one that found the update.
 #[test]
 fn update_now_after_a_failed_setup_asks_again_instead_of_repeating_the_failure() {
@@ -1096,6 +1130,7 @@ fn update_now_after_a_failed_setup_asks_again_instead_of_repeating_the_failure()
         answer("v4.1.0", false, false, &setup_asset(&github_url(), &digest));
     let net: Arc<dyn Transport> = count.clone();
     let mut updates = Updates::begin_inner(
+        true,
         true,
         CopyKind::Installed,
         net.clone(),
@@ -1374,6 +1409,7 @@ fn an_automatic_check_inside_twelve_hours_asks_nothing_and_a_due_one_records_its
     let net: Arc<dyn Transport> = count.clone();
     let mut updates = Updates::begin_inner(
         true,
+        true,
         CopyKind::Portable,
         net.clone(),
         None,
@@ -1395,6 +1431,7 @@ fn an_automatic_check_inside_twelve_hours_asks_nothing_and_a_due_one_records_its
     let old = now - nightjar_policy::update::CHECK_INTERVAL_MS - 1;
     std::fs::write(&file, old.to_string()).unwrap();
     let mut due = Updates::begin_inner(
+        true,
         true,
         CopyKind::Portable,
         net,

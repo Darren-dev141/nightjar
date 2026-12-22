@@ -1061,11 +1061,12 @@ fn init_app_inner(
     pads.mappings = mappings;
     pads.configure(&settings);
     pads.set_sc26_waker(Some(waker.clone()));
+    let shows_launcher = !cfg!(feature = "demo-library")
+        && cli.is_none()
+        && std::env::var_os("NIGHTJAR_AUTOSTREAM").is_none();
     let updates = update_check::Updates::start(
-        settings.check_updates
-            && !cfg!(feature = "demo-library")
-            && cli.is_none()
-            && std::env::var_os("NIGHTJAR_AUTOSTREAM").is_none(),
+        settings.check_updates && shows_launcher,
+        shows_launcher,
         waker.clone(),
         store.dir().join("update-skipped.txt"),
     );
