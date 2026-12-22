@@ -104,7 +104,8 @@ public final class StageArt extends View {
         }
 
         static void draw(Canvas canvas, StageArt art, Layer layer, float alpha) {
-            if (layer.kept == null) layer.kept = new Kept(art, layer, art.getWidth(), art.getHeight());
+            // The platform empties a kept drawing when its window stops or its view is hidden.
+            if (layer.kept == null || !layer.kept.node.hasDisplayList()) layer.kept = new Kept(art, layer, art.getWidth(), art.getHeight());
             layer.kept.node.setAlpha(alpha);
             canvas.drawRenderNode(layer.kept.node);
         }

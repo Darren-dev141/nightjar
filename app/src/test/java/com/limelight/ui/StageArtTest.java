@@ -249,14 +249,23 @@ public class StageArtTest {
         try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
             GameStage stage = stage(controller.get());
             show(stage, plain(Color.rgb(200, 120, 40)), false);
-            Bitmap painted = drawn(stage), kept = drawnByTheGpu(stage);
-            for (int y = 2; y < painted.getHeight() - 2; y += 7) {
-                for (int x = 2; x < painted.getWidth() - 2; x += 11) {
-                    int a = painted.getPixel(x, y), b = kept.getPixel(x, y);
-                    int apart = Math.max(Math.abs(Color.red(a) - Color.red(b)),
-                            Math.max(Math.abs(Color.green(a) - Color.green(b)), Math.abs(Color.blue(a) - Color.blue(b))));
-                    assertTrue("at " + x + "," + y + ": " + Integer.toHexString(a) + " and " + Integer.toHexString(b), apart <= 4);
-                }
+            Bitmap painted = drawn(stage);
+            assertLooksAlike(painted, drawnByTheGpu(stage));
+            // The platform empties the kept drawing when the window stops or the stage is hidden: a stream, a game's page, the search.
+            RenderNode node = org.robolectric.util.ReflectionHelpers.getField(keptAfterAFrame(stage), "node");
+            node.discardDisplayList();
+            assertFalse(node.hasDisplayList());
+            assertLooksAlike(painted, drawnByTheGpu(stage));
+        }
+    }
+
+    private static void assertLooksAlike(Bitmap painted, Bitmap kept) {
+        for (int y = 2; y < painted.getHeight() - 2; y += 7) {
+            for (int x = 2; x < painted.getWidth() - 2; x += 11) {
+                int a = painted.getPixel(x, y), b = kept.getPixel(x, y);
+                int apart = Math.max(Math.abs(Color.red(a) - Color.red(b)),
+                        Math.max(Math.abs(Color.green(a) - Color.green(b)), Math.abs(Color.blue(a) - Color.blue(b))));
+                assertTrue("at " + x + "," + y + ": " + Integer.toHexString(a) + " and " + Integer.toHexString(b), apart <= 4);
             }
         }
     }
