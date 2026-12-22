@@ -1193,6 +1193,13 @@ fn a_pc_that_was_set_up_again_takes_the_place_of_its_old_card() {
     hosts.list[0].reach = hosts::Reach::Offline;
     hosts.list[0].error = Some(hosts::ANOTHER_PC_ANSWERS.into());
     assert_eq!(replace(&mut hosts, ids[1]), 3, "another PC");
+    hosts.list[0].record.wake_macs = vec!["00:1A:2B:3C:4D:5F".into()];
+    hosts.list[2].record.wake_macs = vec!["00:1a:2b:3c:4d:60".into()];
+    assert_eq!(replace(&mut hosts, ids[2]), 3, "another PC of that name");
+    hosts.list[2]
+        .record
+        .wake_macs
+        .push("00:1a:2b:3c:4d:5f".into());
     assert_eq!(replace(&mut hosts, ids[2]), 2);
 
     let new = &hosts.get(ids[2]).unwrap().record;

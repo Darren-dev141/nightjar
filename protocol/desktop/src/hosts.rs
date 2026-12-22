@@ -852,7 +852,7 @@ impl Hosts {
 
     /// Gives PC `new` what the user chose for `old`, when both have one name and something else
     /// answers where `old` was: it is that PC, set up again. Their keys in the saved lists, or None
-    /// when it may be another PC.
+    /// when it may be another PC, as one with other network adapters is.
     pub fn take_over(&mut self, old: u64, new: u64) -> Option<(String, String)> {
         let gone = self.get(old).filter(|h| {
             h.id != new
@@ -862,7 +862,15 @@ impl Hosts {
         let before = gone.record.clone();
         let host = self
             .get_mut(new)
-            .filter(|h| !before.name.is_empty() && h.record.name == before.name)?;
+            .filter(|h| !before.name.is_empty() && h.record.name == before.name)
+            .filter(|h| {
+                let (was, is) = (&before.wake_macs, &h.record.wake_macs);
+                was.is_empty()
+                    || is.is_empty()
+                    || is
+                        .iter()
+                        .any(|mac| was.iter().any(|w| w.eq_ignore_ascii_case(mac)))
+            })?;
         let now = &mut host.record;
         now.alias = now.alias.take().or(before.alias);
         now.pace = now.pace.take().or(before.pace);

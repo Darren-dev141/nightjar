@@ -61,6 +61,15 @@ fn a_network_with_very_many_pcs_lists_only_so_many() {
     assert!(mine.iter().all(|id| hosts.get(*id).is_some()));
     assert_eq!(hosts.list.len(), 2 + MOST_FOUND);
 
+    // At one address too, where only one of that address leaves.
+    let there = |h: &&Host| h.record.address == "192.0.2.77";
+    let silent = hosts.list.iter().find(there).unwrap().id;
+    no_answer(&mut hosts, silent);
+    announce(&mut hosts, "192.0.2.77", 3000);
+    assert!(hosts.get(silent).is_none());
+    assert_eq!(count(&hosts, "192.0.2.77"), MOST_AT_ONE_ADDRESS);
+    assert_eq!(hosts.list.len(), 2 + MOST_FOUND);
+
     // What the user adds always has a place.
     let added = hosts.add_typed("198.51.100.200", None);
     assert!(hosts.get(added).is_some());

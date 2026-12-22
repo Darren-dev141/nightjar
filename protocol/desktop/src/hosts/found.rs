@@ -36,17 +36,17 @@ impl Hosts {
         let next = self.pending_pair.as_ref().map(|(target, _)| target.id);
         let here = found().filter(|h| h.record.address == address).count();
         let full = found().count() >= MOST_FOUND;
+        let crowded = here >= MOST_AT_ONE_ADDRESS;
+        if !full && !crowded {
+            return true;
+        }
         let silent = found()
+            .filter(|h| !crowded || h.record.address == address)
             .find(|h| h.reach == Reach::Offline && ![pairing, next].contains(&Some(h.id)))
             .map(|h| h.id);
-        if here < MOST_AT_ONE_ADDRESS {
-            if !full {
-                return true;
-            }
-            if let Some(id) = silent {
-                self.remove(id);
-                return true;
-            }
+        if let Some(id) = silent {
+            self.remove(id);
+            return true;
         }
         if !std::mem::replace(&mut self.found_full, true) {
             eprintln!("nightjar: {MOST_FOUND} found PCs are listed; more can be added by address");

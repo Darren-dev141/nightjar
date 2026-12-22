@@ -2,6 +2,7 @@
 //! formatting/parsing, bidirectional `SharedHostFields` <-> `HostSlots` sync, and site-local
 //! address classification shared across Nightjar clients.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr};
 
@@ -9,9 +10,11 @@ use serde::{Deserialize, Serialize};
 
 use super::record::SharedHostFields;
 
-/// How many of the addresses a router or network hands out stay among a PC's others once the PC
-/// has moved on: enough for a PC with several adapters that is used in a few places.
-pub const MAX_FORMER_ADDRESSES: usize = 8;
+/// How many of the addresses one network hands out stay among a PC's others once the PC has moved
+/// on: enough for a PC with several adapters.
+pub const MAX_FORMER_ADDRESSES: usize = 4;
+/// And of all networks together: enough for a PC that is used in a few places.
+pub const MAX_FORMER_IN_ALL: usize = 24;
 
 /// Default HTTP port when a legacy entry specifies `0`.
 pub const DEFAULT_HTTP_PORT: u16 = 47989;
@@ -140,31 +143,51 @@ pub fn sync_shared_from_slots(shared: &mut SharedHostFields, slots: &HostSlots) 
     shared.pinned_address = slots.pinned.as_ref().map(|p| p.address.clone());
 }
 
-/// Keeps the newest [`MAX_FORMER_ADDRESSES`] of the addresses in `others` (oldest first) that a
-/// router or network handed out. A PC whose address changes every day would otherwise get one more
-/// each day, and every poll and wake asks all of them. An address `in_use`, a name, a VPN's and a
-/// public IPv4 address stay: the player may have typed them, and nothing finds them again.
+/// Keeps the newest few of the addresses in `others` (oldest first) that a router or network handed
+/// out: [`MAX_FORMER_ADDRESSES`] of one network, [`MAX_FORMER_IN_ALL`] altogether. A PC whose
+/// address changes every day would otherwise get one more each day, and every poll and wake asks all
+/// of them. An address `in_use`, a name, a VPN's and a public IPv4 address stay: the player may have
+/// typed them, and nothing finds them again. So may one in a network of its own (WireGuard, a routed
+/// one at work), which is why changes in one network don't push out another's.
 pub fn drop_former_addresses(others: &mut Vec<String>, in_use: impl Fn(&str) -> bool) {
-    let former = |address: &String| handed_out(address) && !in_use(address);
-    let mut excess = others
+    let mut kept: HashMap<Network, usize> = HashMap::new();
+    let mut in_all = 0;
+    let mut newest_first: Vec<bool> = others
         .iter()
-        .filter(|address| former(address))
-        .count()
-        .saturating_sub(MAX_FORMER_ADDRESSES);
-    others.retain(|address| {
-        let drop = excess > 0 && former(address);
-        excess -= usize::from(drop);
-        !drop
-    });
+        .rev()
+        .map(|address| {
+            let Some(network) = handed_out_in(address).filter(|_| !in_use(address)) else {
+                return true;
+            };
+            let here = kept.entry(network).or_default();
+            let stays = *here < MAX_FORMER_ADDRESSES && in_all < MAX_FORMER_IN_ALL;
+            *here += usize::from(stays);
+            in_all += usize::from(stays);
+            stays
+        })
+        .collect();
+    others.retain(|_| newest_first.pop() == Some(true));
 }
 
-/// Whether a home router or an IPv6 network gave out this address: discovery finds the PC's next one.
-fn handed_out(address: &str) -> bool {
+/// Where a handed-out address comes from. An IPv6 prefix can change every day like the address
+/// itself, so those count as one network.
+#[derive(PartialEq, Eq, Hash)]
+enum Network {
+    V4([u8; 3]),
+    V6,
+}
+
+/// The network of an address a home router or an IPv6 network gave out: discovery finds the PC's
+/// next one there. None for every other address.
+fn handed_out_in(address: &str) -> Option<Network> {
     let literal = address.split_once('%').map_or(address, |(ip, _)| ip);
-    match literal.parse::<IpAddr>() {
-        Ok(IpAddr::V4(v4)) => v4.is_private() || v4.is_link_local(),
-        Ok(v6) => !is_overlay_ip(v6),
-        Err(_) => false,
+    match literal.parse().ok()? {
+        IpAddr::V4(v4) if v4.is_private() || v4.is_link_local() => {
+            let [a, b, c, _] = v4.octets();
+            Some(Network::V4([a, b, c]))
+        }
+        IpAddr::V4(_) => None,
+        v6 => (!is_overlay_ip(v6)).then_some(Network::V6),
     }
 }
 
@@ -341,7 +364,8 @@ mod tests {
             "today's: {others:?}"
         );
         assert!(others.contains(&"2001:db8:c7::5".to_owned()), "yesterday's");
-        assert_eq!(others.len(), typed.len() + MAX_FORMER_ADDRESSES + 1);
+        // Four of each network, and today's IPv6 address.
+        assert_eq!(others.len(), typed.len() + 2 * MAX_FORMER_ADDRESSES + 1);
         // Nothing left to change: the PC is not saved again at every poll.
         let before = shared.clone();
         sync_shared_from_slots(&mut shared, &slots);
@@ -350,26 +374,39 @@ mod tests {
 
     #[test]
     fn only_addresses_that_were_handed_out_are_forgotten() {
-        for (address, forgotten) in [
-            ("192.168.1.20", true),
-            ("10.0.0.7", true),
-            ("169.254.3.4", true),
-            ("2001:db8::7", true),
-            ("fd12::7", true),
-            ("fe80::7%wlan0", true),
-            ("100.64.0.9", false),
-            ("fd7a:115c:a1e0::9", false),
-            ("203.0.113.9", false),
-            ("gaming-pc", false),
-            ("gaming-pc.fritz.box", false),
+        for (address, network, forgotten) in [
+            ("192.168.1.20", "192.168.1.", true),
+            ("10.0.0.7", "10.0.0.", true),
+            ("169.254.3.4", "169.254.3.", true),
+            ("2001:db8::7", "2001:db8:1::", true),
+            ("fd12::7", "2001:db8:1::", true),
+            ("fe80::7%wlan0", "2001:db8:1::", true),
+            // Typed, perhaps: a network of its own.
+            ("10.8.0.2", "192.168.1.", false),
+            ("192.168.1.20", "2001:db8:1::", false),
+            ("100.64.0.9", "100.64.0.", false),
+            ("fd7a:115c:a1e0::9", "2001:db8:1::", false),
+            ("203.0.113.9", "203.0.113.", false),
+            ("gaming-pc", "192.168.1.", false),
+            ("gaming-pc.fritz.box", "192.168.1.", false),
         ] {
             let mut others = vec![address.to_owned()];
-            others.extend((1..=MAX_FORMER_ADDRESSES).map(|i| format!("172.16.0.{i}")));
+            others.extend((1..=MAX_FORMER_ADDRESSES).map(|i| format!("{network}{i}")));
             let mut used = others.clone();
             drop_former_addresses(&mut others, |_| false);
             assert_eq!(!others.iter().any(|a| a == address), forgotten, "{address}");
             drop_former_addresses(&mut used, |a| a == address);
             assert!(used.iter().any(|a| a == address), "{address} is in use");
         }
+    }
+
+    #[test]
+    fn a_pc_that_travels_keeps_the_addresses_of_its_last_networks() {
+        let mut others: Vec<String> = (0..100).map(|n| format!("10.0.{n}.5")).collect();
+        drop_former_addresses(&mut others, |_| false);
+        let last: Vec<String> = (100 - MAX_FORMER_IN_ALL..100)
+            .map(|n| format!("10.0.{n}.5"))
+            .collect();
+        assert_eq!(others, last);
     }
 }
