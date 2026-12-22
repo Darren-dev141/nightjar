@@ -59,6 +59,7 @@ fn the_section_key_table_is_what_the_page_draws() {
         upscaling: crate::config::Upscaling::Fsr1,
         virtual_display: true,
         controller_mouse: true,
+        gamepad_radial_wheel: true,
         microphone: true,
         overlay: true,
         client_roaming: true,
