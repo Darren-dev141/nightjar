@@ -63,7 +63,6 @@ README_PICTURES = [
     ('phone-center', 'cc-quick-phone-dark-en-1-game', PHONE, True),
     ('tablet-home', 'tablet-home', DESKTOP, False),
     ('handheld-home', 'handheld-home', WIDE, False),
-    ('handheld-light', 'handheld-home-light', WIDE, False),
     ('tv-home', 'tv-home', WIDE, False),
     ('control-center', 'cc-picture-handheld-dark-en-1-game', WIDE, True),
 ]
