@@ -63,13 +63,14 @@ final class GameCallNotice {
         View notice = game.findViewById(R.id.callNotice);
         if (notice == null || showing()) return;
         game.overlays.dismissStreamMenuHint(false);
-        ((TextView) notice.findViewById(R.id.callNoticeText)).setText(text());
         View keep = notice.findViewById(R.id.callNoticeKeep);
         keep.setVisibility(canKeep ? View.VISIBLE : View.GONE);
         keep.setOnClickListener(view -> game.lifecycle.keepPlayingDuringCall());
         // The game's own touch buttons cover the whole stream and would send a tap on Keep playing to the PC.
         notice.bringToFront();
         notice.setVisibility(View.VISIBLE);
+        // TalkBack reads a text that changes on the screen, not one that was set before it was shown.
+        ((TextView) notice.findViewById(R.id.callNoticeText)).setText(text());
         game.overlays.placeStreamMenuHint();
         game.bitrateHandler.postDelayed(expire, showMs());
     }

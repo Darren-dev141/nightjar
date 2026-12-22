@@ -13,6 +13,8 @@ import android.content.Intent;
 import android.media.AudioManager;
 import android.os.Looper;
 import android.preference.PreferenceManager;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.View;
 import android.widget.TextView;
 
@@ -32,6 +34,7 @@ import org.robolectric.util.ReflectionHelpers;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
@@ -276,6 +279,23 @@ public class GameCallTest {
         game.callNotice.refresh();
         assertEquals("not said twice", View.GONE, notice(game).getVisibility());
         assertTrue("still offered in the Control Center", game.callNotice.canKeep());
+    }
+
+    /** TalkBack hears of a text that changes on the screen only. */
+    @Test
+    public void theMessageGetsItsTextOnceItIsShown() {
+        Game game = stream();
+        List<Integer> shown = new ArrayList<>();
+        ((TextView) game.findViewById(R.id.callNoticeText)).addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
+                shown.add(notice(game).getVisibility());
+            }
+            @Override public void afterTextChanged(Editable text) { }
+        });
+        mode(AudioManager.MODE_IN_COMMUNICATION, game);
+        mode(AudioManager.MODE_IN_CALL, game);
+        assertEquals(Arrays.asList(View.VISIBLE, View.VISIBLE), shown);
     }
 
     @Test
