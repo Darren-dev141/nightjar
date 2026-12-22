@@ -2933,3 +2933,4 @@
 ["In the game: {}", "У грі: {}"]
 ["The PC’s name was not changed: it could not be saved. The storage may be full.", "Назву ПК не змінено: її не вдалося зберегти. Можливо, сховище заповнене."]
 ["The PC’s address was not changed: it could not be saved. The storage may be full.", "Адресу ПК не змінено: її не вдалося зберегти. Можливо, сховище заповнене."]
+["The TV’s decoder took no picture of this stream. Close other apps that play video, or choose another Video codec in Settings.", "Декодер телевізора не прийняв жодного кадру цієї трансляції. Закрийте інші програми, що відтворюють відео, або виберіть інший відеокодек у налаштуваннях."]

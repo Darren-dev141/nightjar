@@ -2933,3 +2933,4 @@
 ["In the game: {}", "遊戲中：{}"]
 ["The PC’s name was not changed: it could not be saved. The storage may be full.", "電腦名稱未變更：無法儲存。儲存空間可能已滿。"]
 ["The PC’s address was not changed: it could not be saved. The storage may be full.", "電腦位址未變更：無法儲存。儲存空間可能已滿。"]
+["The TV’s decoder took no picture of this stream. Close other apps that play video, or choose another Video codec in Settings.", "電視的解碼器沒有接受此串流的任何畫面。請關閉其他正在播放影片的應用程式，或在設定中選擇其他視訊編解碼器。"]

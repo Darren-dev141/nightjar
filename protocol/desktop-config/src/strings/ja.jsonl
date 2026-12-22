@@ -2933,3 +2933,4 @@
 ["In the game: {}", "ゲーム中：{}"]
 ["The PC’s name was not changed: it could not be saved. The storage may be full.", "PC の名前は変更されませんでした。保存できませんでした。ストレージの空きがない可能性があります。"]
 ["The PC’s address was not changed: it could not be saved. The storage may be full.", "PC のアドレスは変更されませんでした。保存できませんでした。ストレージの空きがない可能性があります。"]
+["The TV’s decoder took no picture of this stream. Close other apps that play video, or choose another Video codec in Settings.", "テレビのデコーダーがこのストリームの映像を受け付けませんでした。動画を再生しているほかのアプリを閉じるか、設定で別の映像コーデックを選んでください。"]
