@@ -36,21 +36,22 @@ impl Launcher {
             for (index, shortcut) in self.shortcuts.data.iter().enumerate() {
                 row(ui, &shortcut.name, &shortcut.keys.join(" + "), |ui| {
                     button_line(ui, |ui| {
-                        if ui
+                        let up = ui
                             .add_enabled_ui(index > 0, |ui| quiet_button(ui, "Move up"))
-                            .inner
-                            .clicked()
-                        {
+                            .inner;
+                        name_for_item(ui, &up, &shortcut.name);
+                        if up.clicked() {
                             moved = Some((shortcut.id.clone(), index - 1));
                         }
-                        if ui
+                        let down = ui
                             .add_enabled_ui(index < last, |ui| quiet_button(ui, "Move down"))
-                            .inner
-                            .clicked()
-                        {
+                            .inner;
+                        name_for_item(ui, &down, &shortcut.name);
+                        if down.clicked() {
                             moved = Some((shortcut.id.clone(), index + 1));
                         }
                         let edit = quiet_button(ui, "Edit");
+                        name_for_item(ui, &edit, &shortcut.name);
                         openers.push((format!("shortcut-edit:{}", shortcut.id), edit.clone()));
                         if edit.clicked() {
                             self.dialog = Dialog::Shortcut {
@@ -62,6 +63,7 @@ impl Launcher {
                             self.focus_dialog = true;
                         }
                         let button = quiet_button(ui, "Delete");
+                        name_for_item(ui, &button, &shortcut.name);
                         openers.push((format!("shortcut-delete:{}", shortcut.id), button.clone()));
                         if button.clicked() {
                             self.dialog = Dialog::DeleteShortcut {
@@ -109,6 +111,8 @@ impl Launcher {
                     button_line(ui, |ui| {
                         let change = quiet_button(ui, "Change");
                         self.focus_item(&change, &format!("hotkey:{}", bound.id), n == 0);
+                        let name = tr(action.label());
+                        name_for_item(ui, &change, &format!("{name}, {keys}"));
                         if change.clicked() {
                             self.dialog = Dialog::StreamHotkey {
                                 id: bound.id,
@@ -118,21 +122,21 @@ impl Launcher {
                         }
                         // A refusal (the last way out, a default another action has now) is said in
                         // a toast; nothing changes.
-                        if ui
+                        let off = ui
                             .add_enabled_ui(bound.keys.is_some(), |ui| quiet_button(ui, "Off"))
-                            .inner
-                            .clicked()
-                        {
+                            .inner;
+                        name_for_item(ui, &off, name);
+                        if off.clicked() {
                             match shortcuts::turn_off_hotkey(bound.id) {
                                 Ok(()) => commands.push(Command::SaveHotkeys),
                                 Err(message) => self.toast(message),
                             }
                         }
-                        if ui
+                        let reset = ui
                             .add_enabled_ui(bound.changed, |ui| quiet_button(ui, "Reset"))
-                            .inner
-                            .clicked()
-                        {
+                            .inner;
+                        name_for_item(ui, &reset, name);
+                        if reset.clicked() {
                             match shortcuts::reset_hotkey(bound.id) {
                                 Ok(()) => commands.push(Command::SaveHotkeys),
                                 Err(message) => self.toast(message),
@@ -1163,6 +1167,7 @@ impl Launcher {
                             let del = ui
                                 .add_enabled_ui(!busy_delete, |ui| text_button(ui, "Delete"))
                                 .inner;
+                            name_for_item(ui, &del, title);
                             if del.clicked() {
                                 ask_delete = Some(clip.id.clone());
                             }
@@ -1219,24 +1224,37 @@ pub(super) fn folder_line(
                 .color(ON_SURFACE_VARIANT),
         );
         let response = control(ui);
+        name_for_item(ui, &response, name);
         ui.add_space(space::S);
         return response;
     }
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(name)
-                .font(semibold(text::BODY))
-                .color(ON_SURFACE),
-        );
-        ui.label(
-            RichText::new(info)
-                .font(regular(text::CAPTION))
-                .color(ON_SURFACE_VARIANT),
-        );
-        ui.with_layout(Layout::right_to_left(Align::Center), control)
-            .inner
-    })
-    .inner
+    let response = ui
+        .horizontal(|ui| {
+            ui.label(
+                RichText::new(name)
+                    .font(semibold(text::BODY))
+                    .color(ON_SURFACE),
+            );
+            ui.label(
+                RichText::new(info)
+                    .font(regular(text::CAPTION))
+                    .color(ON_SURFACE_VARIANT),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), control)
+                .inner
+        })
+        .inner;
+    name_for_item(ui, &response, name);
+    response
+}
+
+/// Tells a screen reader which row a button is for, where every row has the same ones. `name` is as
+/// the PC or the player wrote it, never translated.
+fn name_for_item(ui: &Ui, button: &Response, name: &str) {
+    if button.sense.senses_click() {
+        ui.ctx()
+            .accesskit_node_builder(button.id, |node| node.set_description(name));
+    }
 }
 
 /// What the remote access check found; an error as it came.

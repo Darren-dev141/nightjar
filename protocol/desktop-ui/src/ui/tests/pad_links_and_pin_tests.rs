@@ -519,3 +519,29 @@ fn a_kept_shortcut_gives_the_focus_back_and_a_deleted_one_passes_it_on() {
         "the row has gone: the page's first button"
     );
 }
+
+#[test]
+fn a_screen_reader_hears_which_shortcut_and_hotkey_a_button_is_for() {
+    let mut f = Frames::new(record("Studio", true, false), Reach::Online);
+    f.ctx.enable_accesskit();
+    crate::shortcuts::save(&mut f.l.shortcuts, None, "Task manager", "CTRL + A")
+        .expect("it is valid");
+    let said = |f: &Frames, label: &str, row: &str| {
+        f.access.as_ref().unwrap().nodes.iter().any(|(_, n)| {
+            n.label() == Some(label) && n.description().is_some_and(|d| d.starts_with(row))
+        })
+    };
+    f.l.go(Screen::Shortcuts);
+    f.settle();
+    for button in ["Move up", "Move down", "Edit", "Delete"] {
+        assert!(said(&f, button, "Task manager"), "{button}");
+    }
+    f.l.go(Screen::StreamHotkeys);
+    f.settle();
+    let row = tr(crate::shortcuts::Action::from_hotkey("overlay")
+        .expect("a hotkey")
+        .label());
+    for button in ["Change", "Off", "Reset"] {
+        assert!(said(&f, button, row), "{button}");
+    }
+}
