@@ -91,7 +91,7 @@ with tearing. How the wait is done depends on the system:
 ## How it works
 
 **On the PC.** For a VRR stream to a virtual display, Rubylight runs that display at 1000 Hz
-(unless its **Virtual display refresh** is Off), so each frame is captured the moment the game
+(unless its **Virtual display refresh rate** is Off), so each frame is captured the moment the game
 draws it rather than on the next refresh of a 120 Hz display. With automatic capture it uses
 Windows Graphics Capture and
 stamps each frame with the moment the game called present, which it reads from DXGI's event

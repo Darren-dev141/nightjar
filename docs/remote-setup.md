@@ -27,7 +27,7 @@ A VPN still works where this cannot: two routers that both change ports per dest
 Wake-on-LAN's magic packets don't cross the internet, so a sleeping PC can't be woken from away on its own. With a Rubylight PC that offers it, a wake relay does it for you: an always-on computer on the PC's network, such as a Linux mini PC, that runs desktop Nightjar's `nightjar wake-relay` ([how to run one](../protocol/desktop/README.md#away-wake-relay)). Set it up once:
 
 1. Pair the relay computer with the PC in Nightjar, on the PC's network.
-2. In the Rubylight console, turn on **Host control** for the relay and **Away wake relay** with Play over the internet ([the PC's side](https://github.com/RamazanKara/Rubylight/blob/main/docs/internet-play.md#away-wake-relay)).
+2. In the Rubylight console, turn on **Host control** for the relay and **Remote wake relay** with Play over the internet ([the PC's side](https://github.com/RamazanKara/Rubylight/blob/main/docs/internet-play.md#away-wake-relay)).
 3. Keep `nightjar wake-relay` running on it.
 4. Connect this device once on the home network, so the PC gives it its wake access.
 
