@@ -1,0 +1,183 @@
+# The screens the pictures job of nightjar-android.yml draws on a branch that asks for them, and what the shots tests draw from a
+# scenes.txt in NIGHTJAR_PREVIEW_OUTPUT. DesignShotsTest reads the plain lines, SmallPagesShotsTest "#page", OverlayShotsTest
+# "#overlay"; their class comments say what a line may hold. Everything shown is the demo's: no real PC, game or person.
+
+# Home, All games, a PC's library, search
+phone-home phone state=home host=native
+phone-home-day phone state=home host=native look=day
+phone-home-oled phone state=home host=native look=oled
+phone-home-hc phone state=home host=native look=contrast
+phone-home-idle phone state=home host=native session=idle
+phone-home-noart phone state=home host=native session=idle noart=true
+phone-home-empty phone state=home host=native noapps=true
+phone-home-scrolled phone state=home host=native scroll=console_list:420
+phone-home-font2 phone393 state=home host=native font=2
+phone-home-de phone393 state=home host=native lang=de font=1.3
+phone-home-ja phone393 state=home host=native lang=ja
+phone-home-land phoneland state=home host=native
+phone-setupcard phone state=home host=native setupcard=true
+phone-search phone state=home host=native click=home_search
+phone-options phone state=options host=native
+phone-picker phone state=home host=native fourth=true click=home_pc
+phone-allgames phone state=allgames host=native
+phone-allgames-de phone393 state=allgames host=native lang=de font=1.3
+phone-library phone state=library
+hh-home handheld state=home host=native input=pad
+hh-home-day handheld state=home host=native look=day input=pad
+hh-home-noart handheldsmall state=home host=native session=idle noart=true input=pad
+hh-allgames handheld state=allgames host=native input=pad
+hh-library handheld state=library input=pad
+tablet-home tablet state=home host=native
+tablet-home-port tabletport state=home host=native
+tablet-allgames tablet state=allgames host=native
+tv-home tv state=home host=native
+tv-home-day tv state=home host=native look=day
+tv-home-hc tv state=home host=native look=contrast
+tv-home-shelf tv state=home host=native keys=DPAD_DOWN,DPAD_RIGHT,DPAD_RIGHT
+tv-home-second tv state=home host=native keys=DPAD_DOWN,DPAD_DOWN
+tv-home-heading tv state=home host=native keys=DPAD_DOWN,DPAD_DOWN,DPAD_UP
+tv-home-noart tv state=home host=native session=idle noart=true
+tv-home-empty tv state=home host=native noapps=true
+tv-search tv state=home host=native click=home_search
+tv-allgames tv state=allgames host=native
+tv-library tv state=library
+
+# A game's page
+game-phone-running phone state=detail host=native app=2 facts=true
+game-phone-idle phone state=detail host=native app=3 session=idle facts=true
+game-phoneland-running phoneland state=detail host=native app=2 facts=true
+game-phoneland-idle phoneland state=detail host=native app=3 session=idle facts=true
+game-handheld-running handheld state=detail host=native app=2 facts=true
+game-handheld-idle handheld state=detail host=native app=3 session=idle facts=true
+game-tablet-running tablet state=detail host=native app=2 facts=true
+game-tablet-idle tablet state=detail host=native app=3 session=idle facts=true
+game-tabletport-running tabletport state=detail host=native app=2 facts=true
+game-tabletport-idle tabletport state=detail host=native app=3 session=idle facts=true
+game-tv-running tv state=detail host=native app=2 facts=true
+game-tv-idle tv state=detail host=native app=3 session=idle facts=true
+game-phone-day phone state=detail host=native app=2 facts=true look=day
+game-phone-hc phone state=detail host=native app=2 facts=true look=contrast
+game-phone-long-de phone state=detail host=native app=3 longtitle=true facts=true lang=de font=1.3
+game-phone-offline phone state=detail asleep=true
+game-phone-notinstalled phone state=detail host=native app=13
+game-phone-noart phone state=detail host=native app=3 noart=true session=idle
+game-tablet-day tablet state=detail host=native app=2 facts=true look=day
+game-tablet-hc tablet state=detail host=native app=2 facts=true look=contrast
+game-tablet-long-de tablet state=detail host=native app=3 longtitle=true facts=true lang=de font=1.3
+game-tablet-offline tablet state=detail asleep=true
+game-tablet-notinstalled tablet state=detail host=native app=13
+game-tablet-noart tablet state=detail host=native app=3 noart=true session=idle
+game-tv-day tv state=detail host=native app=2 facts=true look=day
+game-tv-hc tv state=detail host=native app=2 facts=true look=contrast
+game-tv-long-de tv state=detail host=native app=3 longtitle=true facts=true lang=de font=1.3
+game-tv-offline tv state=detail asleep=true
+game-tv-notinstalled tv state=detail host=native app=13
+game-tv-noart tv state=detail host=native app=3 noart=true session=idle
+game-small-offline-es handheldsmall state=detail asleep=true lang=es font=1.5
+game-phone-font2 phone393 state=detail host=native app=2 facts=true font=2
+game-phone-ja phone393 state=detail host=native app=2 facts=true lang=ja
+game-phone-fr phone393 state=detail host=native app=2 facts=true lang=fr
+game-phone-foot phone393 state=detail host=native app=2 facts=true scroll=detail_scroll:600
+game-tv-rows tv state=detail host=native app=2 facts=true keys=DPAD_DOWN,DPAD_DOWN
+game-tv-options tv state=detail host=native app=2 click=detail_options
+game-handheld-pad handheld state=detail host=native app=3 facts=true input=pad keys=DPAD_RIGHT
+
+# PCs and the first run
+phone-pcs phone state=pcs host=native fourth=true
+phone-pcs-day phone393 state=pcs host=native fourth=true look=day
+phone-pcs-hc phone state=pcs host=native fourth=true look=contrast
+phone-pcs-font2 phone393 state=pcs host=native fourth=true font=2 lang=de
+phone-pcs-ja phone state=pcs host=native fourth=true lang=ja
+phoneland-pcs phoneland state=pcs host=native fourth=true
+hh-pcs handheld state=pcs host=native fourth=true
+tablet-pcs tablet state=pcs host=native fourth=true
+tabletport-pcs tabletport state=pcs host=native fourth=true
+tv-pcs tv state=pcs host=native fourth=true
+tv-pcs-more tv state=pcs host=native fourth=true keys=DPAD_DOWN,DPAD_RIGHT
+tv-pcs-font13 tv state=pcs host=native fourth=true font=1.3 lang=de
+phone-nopcs phone state=pcs nopcs=true
+tv-nopcs tv state=pcs nopcs=true
+
+# Settings
+p-list phone393 state=settings
+p-ess phone393 state=settings page=essentials
+p-video phone393 state=settings page=video
+p-input-de phone393 state=settings page=input lang=de
+p-ess-day phone393 state=settings page=essentials look=day
+p-ess-hc phone393 state=settings page=essentials look=contrast
+p-ess-f2 phone393 state=settings page=essentials font=2
+t-ess tv state=settings page=essentials
+t-video tv state=settings page=video keys=RIGHT,DOWN
+h-ess handheld state=settings page=essentials
+tab-ess tablet state=settings page=essentials
+land-ess phoneland state=settings page=essentials
+p-pc phone393 state=pc-settings
+t-pc tv state=pc-settings
+p-ctl phone393 state=controller
+p-gpu phone393 state=gpu-driver
+phone-settings phone state=settings host=native
+hh-settings handheld state=settings host=native
+tablet-settings tablet state=settings host=native
+tv-settings tv state=settings host=native
+
+# The pages under Settings
+#page s-hotkeys phone393 page=hotkeys
+#page s-hotkeys-t tv page=hotkeys
+#page s-shortcuts phone393 page=shortcuts
+#page s-shortcuts-de phone393 page=shortcuts lang=de font=1.3
+#page s-shortcuts-t tv page=shortcuts
+#page s-gpu phone393 page=gpu
+#page s-gpu-t tv page=gpu
+#page s-gpu-tab tablet page=gpu look=day
+#page s-lut phone393 page=lut
+#page s-mapping phone393 page=mapping
+#page s-mapping-t tv page=mapping
+#page s-tester phone393 page=tester
+#page s-tester-h handheld page=tester
+#page s-stick phone393 page=stick
+#page s-profiles phone393 page=profiles
+#page s-profiles-t tv page=profiles
+#page s-profiles-hc phone393 page=profiles look=hc
+#page s-game phone393 page=game
+#page s-game-t tv page=game
+#page s-game-tab tablet page=game
+#page s-help phone393 page=help
+#page s-latency phone393 page=latency
+#page s-widget-config phone393 page=widget-config
+#page s-widget phone393 page=widget
+#page phone-clips-full phone393 page=clips-full
+#page phone-files-full phone393 page=files-full
+#page tablet-clips-full tablet page=clips-full
+#page tablet-files-full tablet page=files-full
+#page tv-clips-full tv page=clips-full
+#page tv-files-full tv page=files-full
+#page phone-clips-empty phone393 page=clips-empty
+#page phone-files-empty phone393 page=files-empty
+#page tv-latency tv page=latency
+#page tablet-stick tablet page=stick
+
+# Around and over a stream
+phone-conn-error phone state=conn-error
+phone-connecting phone state=connecting
+#overlay connecting phone,phoneland,tv,handheld dark,day en 1 wide
+#overlay connecting phone,tv,handheld dark en 1 cover
+#overlay hint,signin,start phone,tv,handheld dark en 1 wide
+#overlay hint,signin,start,ended phone,handheld dark de 1.3 cover
+#overlay start,pairing,blocked,resolution phone393,tablet day en 1 wide
+#overlay connecting,start phone,tv hc en 1 white
+#overlay connecting,ended small,phoneland dark de 2 white
+#overlay connecting,start phone,tv oled ja 1 none
+#overlay cc-quick,cc-picture phone,phone393,phoneland,handheld,tablet,tv dark en 1 wide
+#overlay cc-audio,cc-clips,cc-pc,cc-controller,cc-power phone,tv dark en 1 wide
+#overlay cc-shortcuts,cc-overlay,cc-guests phone,tv,handheld dark en 1 wide
+#overlay cc-quick,cc-controller phone,handheld,tv dark de,ja 1.3 white
+#overlay cc-quick,cc-picture phone,tv hc en 1 white
+#overlay cc-picture+300,cc-quick small,phoneland dark de 2 black
+#overlay stats-mini,stats-standard,stats-detailed,stats-graph,stats-classic phone,tv dark en 1 white
+#overlay stats-standard,stats-dialog,wheel phone,handheld dark,hc de 1.3 wide
+#overlay cc-problems,cc-call,cc-phonecall phone,tv,handheld dark en 1 wide
+#overlay cc-problems,cc-call phone,tv hc,dark de 1.3 white
+#overlay nocontroller tv dark,day en,de,es 1 wide
+#overlay stats-call phone,tv dark,hc en,de 1 white
+#overlay cc-quick,cc-controller,cc-pc low,small dark en,de 1 wide
+#overlay cc-pc,cc-power handheld,tv dark de 1.3 white

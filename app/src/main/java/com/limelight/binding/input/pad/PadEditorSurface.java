@@ -138,7 +138,7 @@ final class PadEditorSurface extends View {
         hudText.setColor(0xFFFFFFFF);
         hudText.setTextAlign(Paint.Align.CENTER);
         hudText.setTextSize(12f * density);
-        hudText.setTypeface(AppTheme.uiTypeface(context, true, Typeface.create("sans-serif-medium", Typeface.NORMAL)));
+        hudText.setTypeface(AppTheme.strongFace(context));
         // Every control's touch box, faintly; the picked one's in the studio's accent over a dark hairline.
         faint.setStyle(Paint.Style.STROKE);
         faint.setStrokeWidth(Math.max(1, (highContrast ? 1.5f : 1f) * density));

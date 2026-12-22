@@ -1,6 +1,6 @@
-//! Tests of the Obsidian Ruby 4-tab Control Center drawer: placement, 4-pill top tab bar,
-//! LB/RB & LT/RT & Ctrl+Tab stepping, focus memory, night lock, zero stream-time blur, contrast
-//! over a white frame, and screenshots.
+//! Tests of the Control Center: placement, the modules' grid, stepping with LB/RB, LT/RT and Ctrl+Tab,
+//! focus memory, night in every theme, zero stream-time blur, contrast over a white frame, and
+//! screenshots.
 
 use super::*;
 use crate::menu_style;
@@ -57,10 +57,13 @@ struct Demo {
     headphone_surround: bool,
     adaptive_bitrate: bool,
     keep_bitrate: bool,
+    /// The app's row right under the bitrate, when it has one.
+    bitrate_row: Option<&'static str>,
     picture_switches: bool,
     audio_surround_row: bool,
     usb_panel: Option<crate::stream_overlay_widgets::UsbPanelView>,
     controller_settings_note: bool,
+    guests: nightjar_policy::http::SessionGuests,
     lang: Option<crate::strings::Lang>,
     chosen: Option<Chosen>,
     leave: Option<Leave>,
@@ -111,10 +114,12 @@ impl Demo {
             headphone_surround: false,
             adaptive_bitrate: false,
             keep_bitrate: true,
+            bitrate_row: None,
             picture_switches: false,
             audio_surround_row: false,
             usb_panel: None,
             controller_settings_note: false,
+            guests: Default::default(),
             lang: None,
             chosen: None,
             leave: None,
@@ -201,7 +206,7 @@ impl Demo {
                 input: self.input,
                 sub_page: self.sub_page.is_some(),
             };
-            let (saved, kbps, night_mode, headphone_surround, adaptive_bitrate, keep_bitrate, picture_switches, audio_surround_row, usb_panel, controller_settings_note, notice, host_update, confirm_host_update, sub_page) = (
+            let (saved, kbps, night_mode, headphone_surround, adaptive_bitrate, keep_bitrate, picture_switches, audio_surround_row, usb_panel, controller_settings_note, notice, host_update, confirm_host_update, sub_page, guests) = (
                 &self.saved,
                 &mut self.kbps,
                 &mut self.night_mode,
@@ -216,6 +221,7 @@ impl Demo {
                 self.host_update,
                 self.confirm_host_update,
                 self.sub_page,
+                &self.guests,
             );
             let (mut chosen, mut leave) = (None, None);
             self.shown = show(
@@ -239,57 +245,84 @@ impl Demo {
                         stream_menu::shortcuts_page(ui, saved, focus_first);
                         return;
                     }
-                    if tab == DrawerTab::Quick && let Some(notice) = notice {
-                        cards::notice_row(ui, notice);
-                        ui.add_space(cards::GAP);
+                    let gap = cards::GAP - ui.spacing().item_spacing.y;
+                    if tab == Module::Quick {
+                        if let Some(notice) = notice {
+                            cards::notice_row(ui, notice);
+                            ui.add_space(gap);
+                        }
+                        if let Some(ver) = host_update {
+                            let title = crate::strings::trf("Update host to {}", &[&ver]);
+                            let id = egui::Id::unique("control-center-host-update");
+                            let detail = tr("Ends stream and restarts the PC’s streaming app");
+                            cards::update_banner(ui, id, &title, detail);
+                            ui.add_space(gap);
+                        }
                     }
-                    chosen = stream_menu::tab_cards(ui, &dock, tab, saved, None, focus_first);
-                    let has_cards = tab
-                        .modules()
-                        .iter()
-                        .filter_map(|m| dock.page(*m))
-                        .flat_map(|p| p.cards.iter())
-                        .any(|cell| !matches!(cell, nightjar_policy::stream_menu::Cell::Tile { id, .. } if *id == stream_menu::SLIDER));
-                    if has_cards {
-                        ui.add_space(cards::GAP);
-                    }
-                    if tab == DrawerTab::Quick && self.desktop_demo {
-                        cards::card(ui, Id::unique("control-center-screenshot"), ui.available_width(), &cards::Card {
-                            icon: glyphs::Icon::Image,
-                            label: tr("Screenshot"),
-                            state: None,
-                            on: None,
-                            cap: None,
-                        });
-                        ui.add_space(cards::GAP);
-                    }
-                    if matches!(tab, DrawerTab::Quick | DrawerTab::Picture) && self.available.quality {
-                        cards::wide(ui, glyphs::Icon::Gauge, tr("Bitrate"), None, |ui| {
-                            crate::stream_overlay_widgets::bitrate_slider_bar(ui, kbps, true);
-                        });
-                        ui.add_space(cards::GAP);
-                    }
-                    if tab == DrawerTab::Quick && let Some(ver) = host_update {
-                        let title = crate::strings::trf("Update host to {}", &[&ver]);
-                        cards::update_banner(
-                            ui,
-                            egui::Id::unique("control-center-host-update"),
-                            &title,
-                            tr("Ends stream and restarts the PC’s streaming app"),
-                        );
-                        ui.add_space(cards::GAP);
-                    }
-                    if tab == DrawerTab::Picture && picture_switches {
-                        menu_style::group(ui, |ui| {
+                    let tile = |id: &'static str, icon: glyphs::Icon, label: &'static str, on: Option<bool>| stream_menu::AppTile {
+                        id,
+                        icon,
+                        label,
+                        state: on.map(|on| if on { tr("On") } else { tr("Off") }),
+                        on,
+                        enabled: true,
+                    };
+                    let own = match tab {
+                        _ if !self.desktop_demo => Vec::new(),
+                        Module::Quick => vec![tile("screenshot", glyphs::Icon::Image, tr("Screenshot"), None)],
+                        Module::Audio => vec![tile("mute_audio", glyphs::Icon::Speaker, tr("Mute audio"), Some(false))],
+                        Module::Pc => vec![tile("privacy_curtain", glyphs::Icon::Screen, tr("Privacy curtain"), Some(true))],
+                        _ => Vec::new(),
+                    };
+                    // As the app's page: rows that do something at once are tiles.
+                    let app: Vec<_> = dock
+                        .page(tab)
+                        .into_iter()
+                        .flat_map(|page| page.rows.iter())
+                        .filter_map(|id| stream_menu::row_tile(id))
+                        .chain(own)
+                        .collect();
+                    chosen = stream_menu::tab_cards_for_platform(
+                        ui,
+                        &dock,
+                        tab,
+                        saved,
+                        None,
+                        focus_first,
+                        nightjar_policy::http::HostPlatform::Windows,
+                        &app,
+                    );
+                    if tab == Module::Picture {
+                        if self.available.quality {
+                            cards::wide(ui, glyphs::Icon::Gauge, tr("Bitrate"), None, |ui| {
+                                crate::stream_overlay_widgets::bitrate_slider_bar(ui, kbps, true);
+                            });
+                            if let Some(label) = self.bitrate_row {
+                                menu_style::action(ui, glyphs::Icon::Gauge, label, None);
+                            }
+                        }
+                        if picture_switches {
                             menu_style::switch(ui, glyphs::Icon::Gauge, tr("Adaptive bitrate"), adaptive_bitrate);
                             menu_style::switch(ui, glyphs::Icon::Gauge, tr("Keep my bitrate"), keep_bitrate);
+                        }
+                        if self.desktop_demo {
+                            menu_style::fold(ui, "rate-change", tr("Change bitrate / frame rate"), |_| {});
+                            menu_style::fold(ui, "stream-health", tr("Why did my stream stutter?"), |_| {});
+                            menu_style::caption(ui, tr("Active monitor"));
+                            for (n, name) in ["LG UltraGear OLED · 2560×1440", "Dell 4K Studio · 3840×2160"].into_iter().enumerate() {
+                                let state = (n == 0).then(|| tr("Active"));
+                                cards::option(ui, Id::unique(("monitor", n)), name, state, n == 0);
+                            }
+                        }
+                        cards::status_row(ui, tr("Video encoder"), "62%");
+                    }
+                    if tab == Module::Audio && self.desktop_demo {
+                        let mut volume = 75u32;
+                        cards::wide(ui, glyphs::Icon::Speaker, tr("Stream volume"), None, |ui| {
+                            theme::column_slider(ui, &mut volume, 0..=100, 5.0, theme::percent, |rail| rail, |field| field.suffix("%"));
                         });
-                        ui.add_space(cards::GAP);
                     }
-                    if tab == DrawerTab::Picture {
-                        cards::status_row(ui, glyphs::Icon::Pulse, tr("Video encoder"), "62%");
-                    }
-                    if tab == DrawerTab::Quick && self.desktop_demo {
+                    if tab == Module::Clips && self.desktop_demo {
                         stream_menu::dvr::notes(ui, &[(
                             rubylight_protocol::stream_dvr::Op::SaveClip,
                             tr("Save clip"),
@@ -298,11 +331,11 @@ impl Demo {
                             true,
                         )]);
                     }
-                    let rows: Vec<&'static str> = tab
-                        .modules()
-                        .iter()
-                        .filter_map(|m| dock.page(*m))
+                    let rows: Vec<&'static str> = dock
+                        .page(tab)
+                        .into_iter()
                         .flat_map(|p| p.rows.iter().copied())
+                        .filter(|id| stream_menu::row_tile(id).is_none())
                         .collect();
                     if rows.is_empty() {
                         return;
@@ -311,13 +344,13 @@ impl Demo {
                         for id in rows {
                             match id {
                                 "picture" => {
-                                    cards::stacked(ui, glyphs::Icon::Overlay, tr("Performance overlay"), |ui, width| {
+                                    cards::choice(ui, tr("Performance overlay"), |ui, width| {
                                         crate::ui::Combo::from_id_salt("stream-overlay")
                                             .width(width)
                                             .selected_text(tr("Off"))
                                             .show_ui(ui, |_ui| {});
                                     });
-                                    cards::stacked(ui, glyphs::Icon::Screen, tr("Video scaling"), |ui, width| {
+                                    cards::choice(ui, tr("Video scaling"), |ui, width| {
                                         crate::ui::Combo::from_id_salt("stream-scaling")
                                             .width(width)
                                             .selected_text(tr("Fit"))
@@ -330,17 +363,10 @@ impl Demo {
                                         menu_style::switch(ui, glyphs::Icon::Speaker, tr("Headphone surround"), headphone_surround);
                                     }
                                 }
-                                "image_clipboard_send" => {
-                                    menu_style::action(ui, glyphs::Icon::Image, tr("Send image to PC"), None);
-                                }
-                                "image_clipboard_receive" => {
-                                    menu_style::action(ui, glyphs::Icon::Image, tr("Copy PC image here"), None);
-                                }
                                 "controller_audio" => {
                                     menu_style::fold(
                                         ui,
                                         "controller-audio",
-                                        glyphs::Icon::Controller,
                                         tr("DualSense USB audio and waveform haptics"),
                                         |_ui| {},
                                     );
@@ -349,18 +375,18 @@ impl Demo {
                                     menu_style::action(ui, glyphs::Icon::Download, tr("Export statistics (last hour)"), None);
                                 }
                                 "help" => {
-                                    menu_style::action(ui, glyphs::Icon::Help, tr(HELP), Some(crate::shortcuts::Action::StreamShortcuts));
+                                    menu_style::lead(ui, stream_menu::card_id("help"), tr(HELP), None, Some(crate::shortcuts::Action::StreamShortcuts));
                                 }
                                 "usb_devices" => {
                                     if let Some(panel) = usb_panel {
                                         let id = ui.make_persistent_id("usb");
                                         egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
                                             .store(ui.ctx());
-                                        menu_style::fold(ui, "usb", glyphs::Icon::Usb, tr("USB devices"), |ui| {
+                                        menu_style::fold(ui, "usb", tr("USB devices"), |ui| {
                                             crate::stream_overlay_widgets::usb_show(ui, panel);
                                         });
                                     } else {
-                                        menu_style::action(ui, glyphs::Icon::Usb, tr("USB devices"), None);
+                                        menu_style::fold(ui, "usb", tr("USB devices"), |_| {});
                                     }
                                 }
                                 "controller_settings" => {
@@ -368,7 +394,7 @@ impl Demo {
                                         menu_style::note(ui, tr("Opening controller settings leaves the stream; the game keeps running on the PC."));
                                         menu_style::action(ui, glyphs::Icon::Controller, tr("Leave and open controller settings"), None);
                                     } else {
-                                        menu_style::action(ui, glyphs::Icon::Controller, tr("Controller settings"), None);
+                                        menu_style::lead(ui, stream_menu::card_id("controller_settings"), tr("Controller settings"), None, None);
                                     }
                                 }
                                 "session" => {
@@ -377,16 +403,10 @@ impl Demo {
                                 "guests" => {
                                     crate::stream_overlay_widgets::show_guests(
                                         ui,
-                                        &nightjar_policy::http::SessionGuests::default(),
-                                        false,
+                                        guests,
+                                        !guests.guests.is_empty(),
                                         crate::stream_overlay_widgets::GuestsInviteView::None,
                                     );
-                                }
-                                "reconnect" => {
-                                    menu_style::action(ui, glyphs::Icon::Reconnect, tr("Reconnect"), None);
-                                }
-                                "end_host_session" => {
-                                    menu_style::action(ui, glyphs::Icon::Power, tr("End session"), None);
                                 }
                                 other => panic!("unhandled Control Center row in Demo: {other}"),
                             }
@@ -486,6 +506,8 @@ fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, Color32)> {
                             .first()
                             .map(|section| section.format.color)
                     })
+                    // The shared buttons lay their words out without a colour.
+                    .filter(|ink| *ink != Color32::PLACEHOLDER)
                     .unwrap_or(text.fallback_color);
                 out.push((text.galley.text().to_owned(), ink));
             }
@@ -499,7 +521,23 @@ fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, Color32)> {
     out
 }
 
-const HELP: &str = "Shortcuts & help";
+/// Every text drawn, with where it stands.
+fn texts_at(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, Rect)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+        match shape {
+            egui::Shape::Vec(list) => list.iter().for_each(|shape| walk(shape, out)),
+            egui::Shape::Text(t) => {
+                out.push((t.galley.text().to_owned(), t.visual_bounding_rect()));
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+    out
+}
+
+const HELP: &str = "Help";
 
 fn paint(ctx: &Context, demo: &mut Demo) -> crate::shot::Canvas {
     let mut shapes = Vec::new();
@@ -517,18 +555,19 @@ fn paint(ctx: &Context, demo: &mut Demo) -> crate::shot::Canvas {
 }
 
 #[test]
-fn the_dock_sits_at_the_right_edge_and_uses_full_width_without_a_vertical_rail() {
+fn the_panel_floats_at_the_right_edge_and_its_content_has_the_whole_width() {
     let window = |w: f32, h: f32| geometry(Rect::from_min_size(egui::Pos2::ZERO, vec2(w, h)));
     let wide = window(1280.0, 800.0);
     assert_eq!(wide.placement, Placement::Dock);
     assert_eq!(
         (wide.panel.width(), wide.panel.right(), wide.panel.height()),
-        (tokens::SIZE_CONTROL_CENTER_WIDTH, 1280.0, 800.0)
+        (tokens::SIZE_CONTROL_CENTER_WIDTH, 1268.0, 776.0),
+        "12 points from the window's edges"
     );
     assert_eq!(
         wide.content.width(),
         tokens::SIZE_CONTROL_CENTER_WIDTH - 2.0 * MARGIN,
-        "full drawer width goes to the 4-tab content"
+        "the whole width goes to the modules and their page"
     );
     let small = window(720.0, 480.0);
     assert_eq!(
@@ -537,10 +576,11 @@ fn the_dock_sits_at_the_right_edge_and_uses_full_width_without_a_vertical_rail()
     );
     let tall = window(480.0, 900.0);
     assert_eq!(tall.placement, Placement::Sheet);
-    assert_eq!((tall.panel.width(), tall.panel.bottom()), (480.0, 900.0));
+    assert_eq!((tall.panel.width(), tall.panel.bottom()), (456.0, 868.0));
     assert!(tall.panel.top() > 200.0);
     assert_eq!(window(540.0, 400.0).placement, Placement::Dock);
-    assert_eq!(window(300.0, 200.0).panel.width(), 300.0);
+    assert_eq!(window(300.0, 200.0).panel.width(), 276.0);
+    assert!(!wide.compact && small.compact && !tall.compact);
 }
 
 #[test]
@@ -555,7 +595,7 @@ fn german_tv_quick_keeps_the_focused_row_and_pinned_actions_in_view() {
         demo.down_to_return(&ctx);
         let shapes = demo.settle(&ctx);
         let page = demo.state.page_area.unwrap();
-        for tab in DrawerTab::ALL {
+        for tab in Module::ALL {
             let hit = ctx.read_response(tab_id(tab)).unwrap().rect;
             assert!(
                 hit.width().min(hit.height()) >= tokens::LAYOUT_TOUCH_MIN,
@@ -563,12 +603,7 @@ fn german_tv_quick_keeps_the_focused_row_and_pinned_actions_in_view() {
             );
             assert!(hit.bottom() <= page.top());
         }
-        for label in [
-            "Tastenkürzel & Hilfe",
-            "Zurück zum Stream",
-            "Trennen",
-            "Spiel beenden",
-        ] {
+        for label in ["Hilfe", "Zurück zum Stream", "Trennen", "Spiel beenden"] {
             let text = shapes
                 .iter()
                 .find_map(|s| match &s.shape {
@@ -581,7 +616,7 @@ fn german_tv_quick_keeps_the_focused_row_and_pinned_actions_in_view() {
                 !text.galley.elided && g.content.contains_rect(bounds),
                 "{label}: {bounds:?}"
             );
-            if label == "Tastenkürzel & Hilfe" {
+            if label == "Hilfe" {
                 assert_eq!(text.galley.rows.len(), 1);
                 assert!(page.contains_rect(bounds));
             } else {
@@ -592,25 +627,25 @@ fn german_tv_quick_keeps_the_focused_row_and_pinned_actions_in_view() {
 }
 
 #[test]
-fn the_four_pill_top_tab_bar_groups_available_modules_cleanly() {
+fn the_grid_shows_the_modules_that_have_something() {
     let ctx = context();
     let mut demo = Demo::new();
+    demo.available.dvr = Some(false);
     demo.settle(&ctx);
-    let shown: Vec<DrawerTab> = DrawerTab::ALL
-        .into_iter()
-        .filter(|tab| ctx.read_response(tab_id(*tab)).is_some())
-        .collect();
-    assert_eq!(
-        shown,
-        [
-            DrawerTab::Quick,
-            DrawerTab::Picture,
-            DrawerTab::Audio,
-            DrawerTab::ControlsPc
-        ]
-    );
+    let place = |tab: Module| ctx.read_response(tab_id(tab)).expect("a module").rect;
+    let [first, second] = [&Module::ALL[..4], &Module::ALL[4..]];
+    for row in [first, second] {
+        for pair in row.windows(2) {
+            let (a, b) = (place(pair[0]), place(pair[1]));
+            assert!(
+                a.top() == b.top() && a.right() <= b.left() + 0.5,
+                "{pair:?}"
+            );
+        }
+    }
+    assert!(place(first[0]).bottom() <= place(second[0]).top() + 0.5);
 
-    // A plain stream without audio switches omits the Audio tab cleanly.
+    // A plain stream shows neither Audio nor what else it has nothing for.
     let (ctx, mut plain) = (context(), Demo::new());
     plain.available = Available {
         overlay: true,
@@ -619,13 +654,18 @@ fn the_four_pill_top_tab_bar_groups_available_modules_cleanly() {
         ..Default::default()
     };
     plain.settle(&ctx);
-    let shown: Vec<DrawerTab> = DrawerTab::ALL
+    let shown: Vec<Module> = Module::ALL
         .into_iter()
         .filter(|tab| ctx.read_response(tab_id(*tab)).is_some())
         .collect();
     assert_eq!(
         shown,
-        [DrawerTab::Quick, DrawerTab::Picture, DrawerTab::ControlsPc]
+        [
+            Module::Quick,
+            Module::Picture,
+            Module::Controller,
+            Module::Power
+        ]
     );
 }
 
@@ -633,24 +673,28 @@ fn the_four_pill_top_tab_bar_groups_available_modules_cleanly() {
 fn party_mix_card_reaches_audio_tab_only_behind_its_gate() {
     let ctx = context();
     let mut demo = Demo::new();
-    assert_eq!(demo.dock().tab_of("party_mix"), None, "off by default");
+    let on_audio = |demo: &Demo| {
+        let dock = demo.dock();
+        let page = dock.page(Module::Audio).expect("Audio has a page");
+        page.cards.iter().any(|cell| {
+            matches!(cell, nightjar_policy::stream_menu::Cell::Tile { id, .. } if *id == "party_mix")
+        })
+    };
+    assert!(!on_audio(&demo), "off by default");
 
     demo.available.party_audio = true;
-    assert_eq!(
-        demo.dock().tab_of("party_mix"),
-        Some(nightjar_policy::control_center::DrawerTab::Audio)
-    );
-    demo.state.select_tab(&ctx, DrawerTab::Audio);
+    assert!(on_audio(&demo));
+    demo.state.select(&ctx, Module::Audio);
     let shapes = demo.settle(&ctx);
     let all = texts(&shapes);
     assert!(
         all.iter().any(|(text, _)| text == "Party audio"),
-        "Audio tab draws Party audio card: {all:?}"
+        "Audio draws Party audio: {all:?}"
     );
 }
 
 #[test]
-fn opening_puts_the_focus_on_the_first_card_and_up_reaches_the_top_tab_bar() {
+fn opening_puts_the_focus_on_the_first_card_and_up_reaches_the_modules() {
     let ctx = context();
     let mut demo = Demo::new();
     demo.settle(&ctx);
@@ -663,40 +707,75 @@ fn opening_puts_the_focus_on_the_first_card_and_up_reaches_the_top_tab_bar() {
     demo.settle(&ctx);
     assert_eq!(
         focused(&ctx),
-        Some(tab_id(DrawerTab::Quick)),
-        "Up from top row lands on the active tab"
+        Some(tab_id(Module::Quick)),
+        "Up from the first row lands on the chosen module"
     );
-    assert_eq!(demo.state.tab, DrawerTab::Quick);
-    // Moving right along the 4-pill top tab bar turns to Picture immediately.
+    assert_eq!(demo.state.tab, Module::Quick);
+    // Moving right along the modules turns to Picture at once.
     demo.frame(&ctx, key(Key::ArrowRight, Modifiers::NONE));
     demo.settle(&ctx);
     assert_eq!(
         (focused(&ctx), demo.state.tab),
-        (Some(tab_id(DrawerTab::Picture)), DrawerTab::Picture)
+        (Some(tab_id(Module::Picture)), Module::Picture)
     );
     // Moving down enters the Picture page while keeping Picture selected.
     demo.frame(&ctx, key(Key::ArrowDown, Modifiers::NONE));
     demo.settle(&ctx);
     let on_page = focused(&ctx).expect("Down goes into the page");
-    assert!(DrawerTab::ALL.iter().all(|tab| tab_id(*tab) != on_page));
-    assert_eq!(demo.state.tab, DrawerTab::Picture, "and the tab stays");
+    assert!(Module::ALL.iter().all(|tab| tab_id(*tab) != on_page));
+    assert_eq!(demo.state.tab, Module::Picture, "and the module stays");
+}
+
+/// Right goes past the end of the first row to the second, Down never turns the page, and Up from the
+/// second row goes to the module above.
+#[test]
+fn the_arrows_walk_every_module_and_down_enters_the_page() {
+    let ctx = context();
+    let mut demo = Demo::new();
+    demo.available.dvr = Some(false);
+    demo.settle(&ctx);
+    let press = |demo: &mut Demo, k: Key| {
+        demo.frame(&ctx, key(k, Modifiers::NONE));
+        demo.settle(&ctx);
+    };
+    press(&mut demo, Key::ArrowUp);
+    for tab in &Module::ALL[1..] {
+        press(&mut demo, Key::ArrowRight);
+        assert_eq!((focused(&ctx), demo.state.tab), (Some(tab_id(*tab)), *tab));
+    }
+    press(&mut demo, Key::ArrowRight);
+    assert_eq!(demo.state.tab, Module::Power, "it stops at the end");
+    press(&mut demo, Key::ArrowUp);
+    assert_eq!(demo.state.tab, Module::Clips, "the one above Power");
+    press(&mut demo, Key::ArrowLeft);
+    assert_eq!(demo.state.tab, Module::Audio);
+    press(&mut demo, Key::ArrowDown);
+    assert_eq!(demo.state.tab, Module::Audio, "Down turned the page");
+    let on_page = focused(&ctx).expect("Down goes into the page");
+    assert!(Module::ALL.iter().all(|tab| tab_id(*tab) != on_page));
+    press(&mut demo, Key::ArrowUp);
+    assert_eq!(
+        (focused(&ctx), demo.state.tab),
+        (Some(tab_id(Module::Audio)), Module::Audio),
+        "Up from the page lands on its own module"
+    );
 }
 
 #[test]
-fn ctrl_tab_and_bumpers_or_triggers_step_through_the_four_tabs_and_stop_at_ends() {
+fn ctrl_tab_and_bumpers_or_triggers_step_through_the_modules_and_stop_at_the_ends() {
     let ctx = context();
     let mut demo = Demo::new();
     demo.settle(&ctx);
     demo.frame(&ctx, key(Key::Tab, Modifiers::CTRL));
     demo.settle(&ctx);
-    assert_eq!(demo.state.tab, DrawerTab::Picture);
+    assert_eq!(demo.state.tab, Module::Picture);
     assert!(
         focused(&ctx).is_some(),
         "the focus is not lost with the page"
     );
     demo.frame(&ctx, key(Key::Tab, Modifiers::CTRL | Modifiers::SHIFT));
     demo.settle(&ctx);
-    assert_eq!(demo.state.tab, DrawerTab::Quick);
+    assert_eq!(demo.state.tab, Module::Quick);
     assert_eq!(
         focused(&ctx),
         Some(stream_menu::card_id("controller_mouse"))
@@ -704,25 +783,25 @@ fn ctrl_tab_and_bumpers_or_triggers_step_through_the_four_tabs_and_stop_at_ends(
     // Bumpers/triggers ask through the state; before Quick there is nothing.
     demo.state.request_step(false);
     demo.settle(&ctx);
-    assert_eq!(demo.state.tab, DrawerTab::Quick);
-    for _ in 0..DrawerTab::ALL.len() + 2 {
+    assert_eq!(demo.state.tab, Module::Quick);
+    for _ in 0..Module::ALL.len() + 2 {
         demo.state.request_step(true);
         demo.frame(&ctx, Vec::new());
     }
     assert_eq!(
         demo.state.tab,
-        DrawerTab::ControlsPc,
-        "Controls & PC is where stepping stops"
+        Module::Power,
+        "Power is where stepping stops"
     );
     // A sub-page holds the active tab while bumpers/triggers rest.
     demo.sub_page = Some("Shortcuts");
     demo.state.request_step(false);
     demo.frame(&ctx, key(Key::Tab, Modifiers::CTRL | Modifiers::SHIFT));
-    assert_eq!(demo.state.tab, DrawerTab::ControlsPc);
+    assert_eq!(demo.state.tab, Module::Power);
 }
 
 #[test]
-fn quick_tab_surfaces_live_bitrate_slider_and_telemetry_header() {
+fn the_header_says_how_the_stream_runs_and_only_picture_has_the_bitrate() {
     let ctx = context();
     let mut demo = Demo::new();
     let shapes = demo.settle(&ctx);
@@ -732,14 +811,89 @@ fn quick_tab_surfaces_live_bitrate_slider_and_telemetry_header() {
             .any(|(text, _)| text == "120 FPS · 4 ms · 1440p HEVC HDR"),
         "live telemetry header shown: {all:?}"
     );
-    assert!(
-        all.iter().any(|(text, _)| text == "Bitrate"),
-        "live Bitrate slider card sits directly on Quick"
-    );
-    assert!(
-        all.iter().any(|(text, _)| text == "40 Mbps"),
-        "live bitrate readout shown on Quick: {all:?}"
-    );
+    for tab in Module::ALL {
+        demo.state.select(&ctx, tab);
+        let all = texts(&demo.settle(&ctx));
+        let bitrate = |wanted: &str| all.iter().any(|(text, _)| text == wanted);
+        let here = tab == Module::Picture;
+        assert_eq!(bitrate("Bitrate"), here, "{tab:?}: {all:?}");
+        assert_eq!(bitrate("40 Mbps"), here, "{tab:?}: {all:?}");
+    }
+}
+
+/// The ring around Return to stream stays clear of the ways out under it.
+#[test]
+fn the_ring_around_return_to_stream_touches_nothing() {
+    let ctx = context();
+    let mut demo = Demo::new();
+    demo.down_to_return(&ctx);
+    let back = ctx.read_response(focused(&ctx).unwrap()).unwrap().rect;
+    let out: Vec<Rect> = texts_at(&demo.settle(&ctx))
+        .into_iter()
+        .filter(|(text, _)| ["Disconnect", "Quit game"].contains(&text.as_str()))
+        .map(|(_, rect)| rect)
+        .collect();
+    assert_eq!(out.len(), 2);
+    let reach = glass::focus_reach(&ctx);
+    for words in out {
+        let top = words.center().y - tokens::LAYOUT_TOUCH_MIN / 2.0;
+        assert!(
+            top - back.bottom() >= reach + 3.0,
+            "{back:?} with a ring of {reach} over a button at {top}"
+        );
+    }
+}
+
+/// Reconnect, End session and the clipboard's images are done at once, so they are tiles; what opens
+/// more keeps its row.
+#[test]
+fn what_is_done_at_once_is_a_tile() {
+    let ctx = context();
+    let mut demo = Demo::new();
+    for (module, ids) in [
+        (Module::Power, ["reconnect", "end_host_session"]),
+        (
+            Module::Pc,
+            ["image_clipboard_send", "image_clipboard_receive"],
+        ),
+    ] {
+        demo.state.select(&ctx, module);
+        demo.settle(&ctx);
+        for id in ids {
+            let tile = ctx.read_response(stream_menu::card_id(id)).expect(id);
+            assert_eq!(tile.rect.height(), cards::CARD_H, "{id}");
+        }
+    }
+    for id in ["usb_devices", "controller_settings", "help", "picture"] {
+        assert!(stream_menu::row_tile(id).is_none(), "{id}");
+    }
+}
+
+/// A row right under the bitrate that says what it did once pressed keeps its place and the focus.
+#[test]
+fn a_row_under_the_bitrate_keeps_the_focus_when_its_words_change() {
+    let ctx = context();
+    let mut demo = Demo::new();
+    demo.state.tab = Module::Picture;
+    demo.bitrate_row = Some("Start with this bitrate from now on");
+    demo.settle(&ctx);
+    ctx.memory_mut(|m| m.request_focus(tab_id(Module::Picture)));
+    demo.settle(&ctx);
+    // The slider first, then the row.
+    let mut walked = Vec::new();
+    for _ in 0..2 {
+        demo.frame(&ctx, key(Key::ArrowDown, Modifiers::NONE));
+        demo.settle(&ctx);
+        walked.push(focused(&ctx).expect("a row"));
+    }
+    let row = ctx.read_response(walked[1]).expect("the row").rect;
+    let slider = ctx.read_response(walked[0]).expect("the slider").rect;
+    assert!(row.height() >= tokens::LAYOUT_TOUCH_MIN && row.top() >= slider.bottom());
+    assert!(row.top() - slider.bottom() < tokens::LAYOUT_TOUCH_MIN / 2.0);
+    demo.bitrate_row = Some("The next stream starts with 60 Mbps");
+    demo.settle(&ctx);
+    assert_eq!(focused(&ctx), Some(walked[1]));
+    assert_eq!(ctx.read_response(walked[1]).expect("the row").rect, row);
 }
 
 #[test]
@@ -765,7 +919,7 @@ fn the_focus_returns_to_where_it_was_when_it_opens_again() {
     demo.state.closed();
     demo.available.microphone = None;
     demo.settle(&ctx);
-    assert_eq!(demo.state.tab, DrawerTab::Audio, "the tab is kept");
+    assert_eq!(demo.state.tab, Module::Audio, "the tab is kept");
     assert!(focused(&ctx).is_some(), "something has the focus again");
 }
 
@@ -821,11 +975,11 @@ fn a_click_on_the_video_returns_to_the_stream_and_one_on_the_dock_does_not() {
 }
 
 #[test]
-fn the_footer_stays_under_every_tab_with_one_outlined_soft_danger_control() {
+fn the_footer_stays_under_every_module_with_one_control_in_dangers_tone() {
     let ctx = context();
     let mut demo = Demo::new();
-    for tab in [DrawerTab::Quick, DrawerTab::Picture, DrawerTab::ControlsPc] {
-        demo.state.select_tab(&ctx, tab);
+    for tab in Module::ALL {
+        demo.state.select(&ctx, tab);
         let texts = texts(&demo.settle(&ctx));
         for label in ["Return to stream", "Disconnect", "Quit game"] {
             assert_eq!(
@@ -836,7 +990,7 @@ fn the_footer_stays_under_every_tab_with_one_outlined_soft_danger_control() {
         }
         let red = texts
             .iter()
-            .filter(|(_, ink)| *ink == *theme::ERROR)
+            .filter(|(_, ink)| *ink == *theme::ERROR || *ink == *theme::ON_ERROR_CONTAINER)
             .map(|(text, _)| text.as_str())
             .collect::<Vec<_>>();
         assert_eq!(red, ["Quit game"], "the one red control on {tab:?}");
@@ -845,7 +999,7 @@ fn the_footer_stays_under_every_tab_with_one_outlined_soft_danger_control() {
     assert_eq!(demo.leave, None);
 }
 
-/// The dock is night-locked Smoked Obsidian whatever the theme; high contrast is solid black with a 2 px rim.
+/// The panel is night whatever the theme; high contrast is solid black with a 2 px rim.
 #[test]
 fn the_control_center_is_night_in_every_theme_and_black_in_high_contrast() {
     let frame_in = |look: Look| {
@@ -854,7 +1008,7 @@ fn the_control_center_is_night_in_every_theme_and_black_in_high_contrast() {
         theme::apply(&ctx);
         theme::set_over_video(&ctx, true);
         let mut demo = Demo::new();
-        demo.state.tab = DrawerTab::Audio;
+        demo.state.tab = Module::Audio;
         let inks = texts(&demo.settle(&ctx));
         (inks, paint(&ctx, &mut demo))
     };
@@ -895,7 +1049,7 @@ fn the_control_center_is_night_in_every_theme_and_black_in_high_contrast() {
         black[..3].iter().all(|c| *c < 0.004),
         "high contrast is solid black: {black:?}"
     );
-    let rim = canvas.pixel(g.panel.left() as usize, 400);
+    let rim = canvas.pixel(g.panel.left() as usize + 1, 400);
     assert!(
         rim[..3].iter().all(|c| *c > 0.5),
         "with a bright rim: {rim:?}"
@@ -918,7 +1072,7 @@ fn high_contrast_hides_the_video_under_the_dock() {
     );
     let mut demo = Demo::new();
     demo.video = Some((white.id(), Color32::WHITE));
-    demo.state.tab = DrawerTab::Audio;
+    demo.state.tab = Module::Audio;
     let g = geometry(Rect::from_min_size(egui::Pos2::ZERO, demo.size));
     for surface in [Surface::Solid, Surface::Baked, Surface::Blurred] {
         demo.surface = surface;
@@ -953,7 +1107,7 @@ fn control_center_never_requests_stream_time_blur() {
     );
 }
 
-/// Over a white frame, the worst there is, both labels keep >= 4.5:1 contrast on Smoked Obsidian.
+/// Over a white frame, the worst there is, both labels keep >= 4.5:1 contrast on the panel.
 #[test]
 fn the_labels_keep_their_contrast_over_a_white_frame() {
     let ctx = context();
@@ -967,11 +1121,8 @@ fn the_labels_keep_their_contrast_over_a_white_frame() {
     demo.video = Some((white.id(), Color32::WHITE));
     let g = geometry(Rect::from_min_size(egui::Pos2::ZERO, demo.size));
     let spots = [
-        (
-            DrawerTab::Audio,
-            g.content.center_bottom() - vec2(0.0, 160.0),
-        ),
-        (DrawerTab::Quick, g.content.left_top() + vec2(100.0, 115.0)),
+        (Module::Audio, g.content.center_bottom() - vec2(0.0, 160.0)),
+        (Module::Quick, g.content.left_top() + vec2(100.0, 115.0)),
     ];
     let linear = |c: f32| {
         if c <= 0.04045 {
@@ -1007,32 +1158,47 @@ fn the_labels_keep_their_contrast_over_a_white_frame() {
 }
 
 #[test]
-fn tab_widths_never_starve_the_final_tab_when_labels_exceed_available_width() {
-    let exact = tab_widths(&[60.0, 60.0, 60.0, 120.0], 360.0);
-    assert!((exact.iter().sum::<f32>() - 360.0).abs() < 0.01);
-    assert_eq!(exact, vec![75.0, 75.0, 75.0, 135.0]);
-
-    for (measured, avail) in [
-        (&[40.0, 40.0, 40.0, 200.0][..], 280.0),
-        (&[30.0, 30.0, 30.0, 200.0][..], 160.0),
-        (&[30.0, 30.0, 30.0, 200.0][..], 120.0),
+fn columns_are_even_until_a_name_needs_more_and_never_wider_than_the_panel() {
+    assert_eq!(
+        cell_widths(&[40.0, 60.0, 50.0, 40.0], 4, 360.0),
+        vec![90.0; 4]
+    );
+    // A name too long for a quarter takes what it needs; the others share the rest.
+    let shared = cell_widths(&[40.0, 100.0, 50.0, 40.0, 30.0, 90.0], 4, 360.0);
+    assert!((shared.iter().sum::<f32>() - 360.0).abs() < 0.01);
+    assert!(
+        shared[1] >= 100.0 + 2.0 * CELL_AIR && shared[0] == shared[3],
+        "{shared:?}"
+    );
+    for (names, room) in [
+        (&[200.0, 40.0, 40.0, 200.0][..], 280.0),
+        (&[90.0, 90.0, 90.0, 200.0][..], 160.0),
     ] {
-        let got = tab_widths(measured, avail);
-        assert_eq!(got.len(), measured.len());
-        let sum: f32 = got.iter().sum();
-        assert!(
-            (sum - avail).abs() < 0.05,
-            "sum {sum} != {avail} for {got:?}"
-        );
-        let floor = (avail / measured.len() as f32).min(36.0);
-        assert!(
-            got.iter().all(|&w| w >= floor - 0.01),
-            "pill below floor {floor}: {got:?}"
-        );
-        assert!(
-            got[3] >= got[0],
-            "longest final tab kept proportional share: {got:?}"
-        );
+        let got = cell_widths(names, 4, room);
+        assert!((got.iter().sum::<f32>() - room).abs() < 0.05, "{got:?}");
+        assert!(got.iter().all(|w| *w > 15.0), "a module starves: {got:?}");
+    }
+    assert_eq!([1, 4, 5, 6, 7, 8].map(columns), [1, 4, 3, 3, 4, 4]);
+}
+
+fn sample_guests() -> nightjar_policy::http::SessionGuests {
+    use nightjar_policy::http::{GUEST_CONTROLLER, GUEST_KEYBOARD_MOUSE, SessionGuest};
+    let guest = |id, name: &str, permission: &str, streaming| SessionGuest {
+        id,
+        name: name.into(),
+        permission: permission.into(),
+        streaming,
+        since: 0,
+        expires: None,
+    };
+    nightjar_policy::http::SessionGuests {
+        manage: true,
+        guests: vec![
+            guest(2, "Mika’s laptop", GUEST_KEYBOARD_MOUSE, true),
+            guest(3, "Living room TV", GUEST_CONTROLLER, false),
+        ],
+        keyboard_mouse: Some(2),
+        ..Default::default()
     }
 }
 
@@ -1076,7 +1242,7 @@ fn sample_usb_panel() -> crate::stream_overlay_widgets::UsbPanelView {
 }
 
 /// Issue #217 regression: in Spanish, German, and Japanese across both standard (408 px) and
-/// compact (352 px) docks, all 4 tabs, long switches (Picture / Audio), open USB devices fold,
+/// compact (352 px) panels, all modules, long switches (Picture / Audio), open USB devices fold,
 /// and controller settings note stay strictly within the panel bounds without clipping or overlap.
 #[test]
 fn spanish_german_and_japanese_control_center_tabs_and_rows_stay_inside_panel() {
@@ -1084,7 +1250,7 @@ fn spanish_german_and_japanese_control_center_tabs_and_rows_stay_inside_panel() 
     for lang in [Lang::Es, Lang::De, Lang::Ja] {
         for size in [vec2(1280.0, 800.0), vec2(720.0, 480.0)] {
             let g = geometry(Rect::from_min_size(egui::Pos2::ZERO, size));
-            for tab in [DrawerTab::Picture, DrawerTab::Audio, DrawerTab::ControlsPc] {
+            for tab in Module::ALL {
                 let ctx = context();
                 let mut demo = Demo::new();
                 demo.size = size;
@@ -1095,41 +1261,37 @@ fn spanish_german_and_japanese_control_center_tabs_and_rows_stay_inside_panel() 
                 demo.night_mode = false;
                 demo.usb_panel = Some(sample_usb_panel());
                 demo.controller_settings_note = true;
+                demo.available.dvr = Some(false);
+                demo.guests = sample_guests();
                 let shapes = demo.settle(&ctx);
 
-                // All 4 tab pills stay inside `g.content`, strictly ordered and non-overlapping.
+                // Every module stays inside `g.content`, each row in order and none over another.
                 let mut prev_right = g.content.left();
-                for pill_tab in DrawerTab::ALL {
-                    let pill = ctx.read_response(tab_id(pill_tab)).expect("tab pill").rect;
+                for (n, pill_tab) in Module::ALL.into_iter().enumerate() {
+                    let pill = ctx.read_response(tab_id(pill_tab)).expect("a module").rect;
+                    if n % 4 == 0 {
+                        prev_right = g.content.left();
+                    }
                     assert!(
                         pill.left() >= prev_right - 0.5,
-                        "{lang:?} {size:?}: tab {pill_tab:?} overlaps previous: {pill:?}"
+                        "{lang:?} {size:?}: {pill_tab:?} overlaps the one before: {pill:?}"
                     );
                     assert!(
                         pill.right() <= g.content.right() + 0.5,
-                        "{lang:?} {size:?}: tab {pill_tab:?} overflows bar: {pill:?} in {:?}",
+                        "{lang:?} {size:?}: {pill_tab:?} leaves the panel: {pill:?} in {:?}",
                         g.content
                     );
                     prev_right = pill.right();
                 }
 
                 // Every drawn text bounding rect stays inside the drawer panel horizontally.
-                fn walk_texts(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
-                    match shape {
-                        egui::Shape::Vec(list) => list.iter().for_each(|s| walk_texts(s, out)),
-                        egui::Shape::Text(t) => {
-                            out.push((t.galley.text().to_owned(), t.visual_bounding_rect()))
-                        }
-                        _ => {}
-                    }
-                }
-                let mut drawn = Vec::new();
-                shapes.iter().for_each(|c| walk_texts(&c.shape, &mut drawn));
+                let drawn = texts_at(&shapes);
                 assert!(
                     !drawn.is_empty(),
                     "{lang:?} {size:?} {tab:?}: expected text shapes"
                 );
-                for (text, bounds) in &drawn {
+                // An empty text has no bounds.
+                for (text, bounds) in drawn.iter().filter(|(text, _)| !text.is_empty()) {
                     assert!(
                         bounds.left() >= g.panel.left() - 1.0
                             && bounds.right() <= g.panel.right() + 1.0,
@@ -1184,7 +1346,66 @@ fn shoot(
     theme::own_palette();
 }
 
-/// Visual review screenshots of the 4-tab Obsidian Ruby Control Center:
+/// Loads `NIGHTJAR_SHOTS_JA_FONT`: headless rendering has no OS font loader.
+fn japanese_font(ctx: &Context) {
+    let Some(path) = std::env::var_os("NIGHTJAR_SHOTS_JA_FONT") else {
+        return;
+    };
+    let face = egui::FontData::from_owned(std::fs::read(path).unwrap());
+    theme::fonts_for(ctx, crate::strings::Lang::En);
+    ctx.data_mut(|d| d.insert_temp(theme::fonts_key(), crate::strings::Lang::Ja));
+    ctx.set_fonts(theme::definitions(theme::SystemFonts {
+        regular: Some(face.clone()),
+        semibold: Some(face),
+        ..Default::default()
+    }));
+}
+
+/// Every module in the sizes, looks and languages that press it the most:
+/// `NIGHTJAR_SHOTS=<dir> cargo test -p nightjar-desktop-ui --lib every_module_screenshots -- --ignored`.
+#[test]
+#[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
+fn every_module_screenshots() {
+    use crate::strings::Lang::{De, En, Ja};
+    let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).expect("the folder for the screenshots");
+    let japanese = std::env::var_os("NIGHTJAR_SHOTS_JA_FONT").is_some();
+    for (name, size, look, lang, bright) in [
+        ("de-720", (1280.0, 720.0, 1.0), Look::Night, De, false),
+        ("de-tv", (960.0, 540.0, 2.0), Look::Night, De, true),
+        (
+            "contrast",
+            (1280.0, 800.0, 1.0),
+            Look::HighContrast,
+            En,
+            true,
+        ),
+        ("ja-small", (720.0, 480.0, 1.0), Look::Day, Ja, false),
+    ] {
+        if lang == Ja && !japanese {
+            continue;
+        }
+        for tab in Module::ALL {
+            let name = format!("module-{name}-{}", tab.key());
+            shoot(&dir, &name, size, look, bright, |demo, ctx| {
+                demo.desktop_stream(lang);
+                if lang == Ja {
+                    japanese_font(ctx);
+                }
+                demo.state.tab = tab;
+                demo.picture_switches = true;
+                demo.bitrate_row = Some("The next stream starts with 60 Mbps");
+                demo.audio_surround_row = true;
+                demo.available.party_audio = true;
+                demo.guests = sample_guests();
+            });
+        }
+    }
+}
+
+/// Visual review screenshots of the Control Center:
 /// `NIGHTJAR_SHOTS=<dir> cargo test -p nightjar-desktop-ui --lib control_center_screenshots -- --ignored`.
 /// Set `NIGHTJAR_SHOTS_JA_FONT` to a Japanese font file to include the handheld capture.
 #[test]
@@ -1217,18 +1438,8 @@ fn control_center_screenshots() {
         if wanted(&name) && (lang != Ja || japanese.is_some()) {
             shoot(&dir, &name, size, look, true, |demo, ctx| {
                 demo.desktop_stream(lang);
-                if lang == Ja
-                    && let Some(path) = &japanese
-                {
-                    // Headless rendering has no OS font loader.
-                    let face = egui::FontData::from_owned(std::fs::read(path).unwrap());
-                    theme::fonts_for(ctx, crate::strings::Lang::En);
-                    ctx.data_mut(|d| d.insert_temp(theme::fonts_key(), lang));
-                    ctx.set_fonts(theme::definitions(theme::SystemFonts {
-                        regular: Some(face.clone()),
-                        semibold: Some(face),
-                        ..Default::default()
-                    }));
+                if lang == Ja {
+                    japanese_font(ctx);
                 }
                 if scroll {
                     demo.down_to_return(ctx);
@@ -1236,7 +1447,7 @@ fn control_center_screenshots() {
             });
         }
     }
-    for tab in DrawerTab::ALL {
+    for tab in Module::ALL {
         for bright in [true, false] {
             let name = format!(
                 "cc-{}-{}",
@@ -1252,6 +1463,11 @@ fn control_center_screenshots() {
                         "The game started at 1920×1080: the PC could not switch its display to 2560×1440.",
                     );
                     demo.input = InputSource::Pad(glyphs::Style::Xbox);
+                    demo.desktop_demo = true;
+                    demo.picture_switches = true;
+                    demo.audio_surround_row = true;
+                    demo.available.party_audio = true;
+                    demo.guests = sample_guests();
                 });
             }
         }
@@ -1324,25 +1540,20 @@ fn control_center_screenshots() {
             "cc-es-controls-usb",
             deck,
             crate::strings::Lang::Es,
-            DrawerTab::ControlsPc,
+            Module::Controller,
         ),
-        (
-            "cc-es-audio",
-            deck,
-            crate::strings::Lang::Es,
-            DrawerTab::Audio,
-        ),
+        ("cc-es-audio", deck, crate::strings::Lang::Es, Module::Audio),
         (
             "cc-es-picture",
             deck,
             crate::strings::Lang::Es,
-            DrawerTab::Picture,
+            Module::Picture,
         ),
         (
             "cc-de-compact-picture",
             (720.0, 480.0, 1.0),
             crate::strings::Lang::De,
-            DrawerTab::Picture,
+            Module::Picture,
         ),
     ];
     for (name, size, lang, tab) in i18n_cases {
@@ -1364,9 +1575,9 @@ fn control_center_screenshots() {
 
 /// Regression test for nightjar#256: on TV 960x540 (1080p @ 200% zoom), pressing Right from
 /// the first Quick card must move focus to the right-hand card in the same row instead of
-/// jumping diagonally up into the Audio tab pill.
+/// jumping diagonally up into a module.
 #[test]
-fn right_arrow_from_first_quick_card_reaches_second_card_not_tab_bar() {
+fn right_arrow_from_first_quick_card_reaches_second_card_not_the_modules() {
     let ctx = context();
     let mut demo = Demo::new();
     demo.size = vec2(960.0, 540.0);
@@ -1399,7 +1610,7 @@ fn right_arrow_from_first_quick_card_reaches_second_card_not_tab_bar() {
     assert!(!demo.state.on_tabs, "Right must not jump onto the tab bar");
     assert_eq!(
         demo.state.tab,
-        DrawerTab::Quick,
+        Module::Quick,
         "Right must stay on the Quick tab"
     );
     assert!(
@@ -1416,7 +1627,7 @@ fn right_arrow_from_first_quick_card_reaches_second_card_not_tab_bar() {
 fn all_control_center_tabs_render_localized_rows_with_no_raw_keys() {
     use crate::strings::Lang;
     for lang in [Lang::En, Lang::De, Lang::Es, Lang::Ja] {
-        for tab in DrawerTab::ALL {
+        for tab in Module::ALL {
             let ctx = context();
             let mut demo = Demo::new();
             demo.lang = Some(lang);
@@ -1426,13 +1637,17 @@ fn all_control_center_tabs_render_localized_rows_with_no_raw_keys() {
             demo.controller_settings_note = true;
             let shapes = demo.settle(&ctx);
             let drawn: Vec<String> = texts(&shapes).into_iter().map(|(t, _)| t).collect();
+            // "Guests" is a module's name, in its language.
+            let guests = (lang != Lang::En).then_some("Guests");
             for raw in [
                 "picture",
                 "export_statistics",
                 "controller_audio",
                 "Video encoder load",
-                "Guests",
-            ] {
+            ]
+            .into_iter()
+            .chain(guests)
+            {
                 assert!(
                     !drawn.iter().any(|t| t == raw),
                     "{lang:?} {tab:?}: found raw/untranslated label {raw:?} in {drawn:?}"
@@ -1443,14 +1658,15 @@ fn all_control_center_tabs_render_localized_rows_with_no_raw_keys() {
 }
 
 /// D-2 regression: only pages that overflow need a scroll fade, with >= 16 px clearance above
-/// the footer. Quick with a notice fits on desktop, while the full Controls & PC page scrolls.
+/// the footer. Quick with a notice fits on desktop, while a full Picture page scrolls in a low window.
+/// In a window too low for both, the footer scrolls with the page and the fade is at the panel's end.
 #[test]
 fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
     for (size, tab, overflows) in [
-        (vec2(512.0, 288.0), DrawerTab::Quick, true),
-        (vec2(720.0, 480.0), DrawerTab::Quick, true),
-        (vec2(1280.0, 800.0), DrawerTab::Quick, false),
-        (vec2(1280.0, 800.0), DrawerTab::ControlsPc, true),
+        (vec2(512.0, 288.0), Module::Quick, true),
+        (vec2(720.0, 480.0), Module::Quick, true),
+        (vec2(1280.0, 800.0), Module::Quick, false),
+        (vec2(1280.0, 560.0), Module::Picture, true),
     ] {
         let ctx = context();
         let mut demo = Demo::new();
@@ -1458,6 +1674,7 @@ fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
         demo.state.tab = tab;
         demo.available.mouse = Some(true);
         demo.available.dvr = Some(true);
+        demo.picture_switches = true;
         demo.notice = Some(
             "The game started at 1920×1080: the PC could not switch its display to 2560×1440.",
         );
@@ -1466,7 +1683,7 @@ fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
         let g = geometry(Rect::from_min_size(egui::Pos2::ZERO, size));
         let footer_h: f32 = ctx
             .data(|d| d.get_temp(Id::unique("control-center-footer-height")))
-            .unwrap_or(108.0);
+            .unwrap_or(FOOTER_H);
         let footer_top = g.content.bottom() - footer_h;
 
         fn walk_fades(shape: &egui::Shape, out: &mut Vec<Rect>) {
@@ -1494,7 +1711,13 @@ fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
             overflows,
             "{size:?} {tab:?}: only overflowing pages need a fade"
         );
+        let page = demo.state.page_area.expect("the page shows");
+        assert!(page.height() >= LEAST_PAGE, "{size:?}: {page:?}");
         for fade in &fades {
+            if page.bottom() > footer_top {
+                assert!(fade.bottom() <= page.bottom() + 0.5 && size.y < 300.0);
+                continue;
+            }
             assert!(
                 fade.bottom() <= footer_top - 16.0 + 0.5,
                 "{size:?}: scroll fade {fade:?} must stay >= 16 px above footer_top {footer_top}"
@@ -1524,7 +1747,7 @@ fn on_a_half_open_duo_the_control_center_keeps_to_one_side_of_the_fold() {
     .expect("half open");
     assert_eq!(
         (g.placement, g.panel.top()),
-        (Placement::Sheet, across.bottom())
+        (Placement::Sheet, across.bottom() + FLOAT)
     );
     assert!(g.panel.contains_rect(g.content) && g.content.bottom() <= 951.0 - 34.0);
     let sideways = Rect::from_min_size(pos2(0.0, 0.0), vec2(951.0, 669.0));
@@ -1540,7 +1763,7 @@ fn on_a_half_open_duo_the_control_center_keeps_to_one_side_of_the_fold() {
     .expect("half open");
     assert_eq!(
         (g.placement, g.panel.left()),
-        (Placement::Dock, upright.right())
+        (Placement::Dock, upright.right() + FLOAT)
     );
     assert!(duo_geometry(sideways, safe, Duo::default()).is_none());
 }
@@ -1557,12 +1780,12 @@ fn down_walks_a_scrolling_page_to_its_end_before_the_footer_and_never_back() {
     demo.picture_switches = true;
     demo.audio_surround_row = true;
     demo.settle(&ctx);
-    // Onto the Picture tab, then into its page.
+    // Onto Picture, then into its page.
     for k in [Key::ArrowUp, Key::ArrowRight, Key::ArrowDown] {
         demo.frame(&ctx, key(k, Modifiers::NONE));
         demo.settle(&ctx);
     }
-    assert_eq!(demo.state.tab, DrawerTab::Picture);
+    assert_eq!(demo.state.tab, Module::Picture);
     let page = demo.state.page_area.expect("the page showed");
     let rows = |ctx: &Context| -> Vec<egui::WidgetRect> {
         ctx.viewport(|v| {

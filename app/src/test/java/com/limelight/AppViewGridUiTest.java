@@ -263,20 +263,20 @@ public class AppViewGridUiTest {
     }
 
     @Test
-    public void onAPhoneResumeStaysReachableAndSearchSitsBesideThePc() {
+    public void onAPhoneResumeStandsOverTheCoversAndSearchBesideTheWayBack() {
         ActivityController<Library> controller = runningLibrary();
         try {
             Library screen = controller.get();
             android.widget.GridView grid = libraryWithRunningGame(screen, "sunshine-serverinfo.xml");
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-            assertSame("Up from the grid reaches Back", screen.findViewById(R.id.library_back), grid.focusSearch(View.FOCUS_UP));
-            assertEquals(R.id.library_back, grid.getAccessibilityTraversalAfter());
+            assertSame("Up from the grid reaches Resume", screen.findViewById(R.id.library_resume_button), grid.focusSearch(View.FOCUS_UP));
+            assertEquals(R.id.library_games_header, grid.getAccessibilityTraversalAfter());
             assertEquals(View.VISIBLE, screen.findViewById(R.id.library_resume).getVisibility());
             assertEquals("Racing Game", ((TextView) screen.findViewById(R.id.library_resume_name)).getText().toString());
             assertEquals(screen.getString(R.string.applist_menu_resume), ((TextView) screen.findViewById(R.id.library_resume_button)).getText().toString());
-            assertSame(screen.findViewById(R.id.library_top_row), screen.findViewById(R.id.library_search_button).getParent());
-            assertEquals(View.VISIBLE, screen.findViewById(R.id.library_back).getVisibility());
-            assertEquals("no hero on a phone", View.GONE, screen.findViewById(R.id.library_focus_title).getVisibility());
+            assertSame(screen.findViewById(R.id.home_top_row), screen.findViewById(R.id.home_search).getParent());
+            assertEquals(View.VISIBLE, screen.findViewById(R.id.shell_back).getVisibility());
+            assertEquals("a phone's games carry their names", View.GONE, screen.findViewById(R.id.page_name).getVisibility());
         } finally {
             controller.pause().stop().destroy();
         }
@@ -303,7 +303,7 @@ public class AppViewGridUiTest {
             libraryWithRunningGame(screen, "sunshine-serverinfo.xml");
             org.robolectric.shadows.ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS);
             assertEquals(View.GONE, screen.findViewById(R.id.library_resume).getVisibility());
-            assertEquals("Racing Game", ((TextView) screen.findViewById(R.id.library_focus_title)).getText().toString());
+            assertEquals("Racing Game", ((TextView) screen.findViewById(R.id.page_name)).getText().toString());
             String line = ((TextView) screen.findViewById(R.id.library_focus_status)).getText().toString();
             assertTrue(line, line.startsWith(screen.getString(R.string.app_running)));
             assertTrue(line, line.contains(screen.getString(R.string.applist_menu_resume)));
@@ -325,10 +325,10 @@ public class AppViewGridUiTest {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             assertEquals(Collections.emptyList(), com.limelight.ui.TvAudit.findings(screen));
             com.limelight.ui.TvScreensPreviewTest.previewIfRequested(screen, "AppView-library");
-            // The chrome stays one press away: Up from the first row reaches it. The tabs name the page, so a TV has no Back button:
-            // Right walks from the capsule to search, and Left walks back.
-            assertEquals(View.GONE, screen.findViewById(R.id.library_back).getVisibility());
-            View search = screen.findViewById(R.id.library_search_button);
+            // The head's tools stay one press away: Up from the first row reaches them or the bar. A remote has Back, so the page has none:
+            // Right walks from Refresh to the options, and Left walks back.
+            assertNull(screen.findViewById(R.id.shell_back));
+            View refresh = screen.findViewById(R.id.library_refresh);
             View options = screen.findViewById(R.id.library_options);
             com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(screen);
             assertTrue(grid.requestFocus());
@@ -337,9 +337,10 @@ public class AppViewGridUiTest {
             View up = grid.focusSearch(View.FOCUS_UP);
             boolean inTabs = false;
             for (android.view.ViewParent at = up.getParent(); at != null; at = at.getParent()) inTabs |= at == screen.findViewById(R.id.shell_bar);
-            assertTrue("Up from the grid reaches the chrome: " + up, up == search || up == options || inTabs);
-            assertSame(search, options.focusSearch(View.FOCUS_RIGHT));
-            assertSame(options, search.focusSearch(View.FOCUS_LEFT));
+            assertTrue("Up from the grid reaches the page's head: " + up, up == refresh || up == options || inTabs);
+            assertSame(options, refresh.focusSearch(View.FOCUS_RIGHT));
+            assertSame(refresh, options.focusSearch(View.FOCUS_LEFT));
+            assertSame("Down goes back to the covers", grid, refresh.focusSearch(View.FOCUS_DOWN));
         } finally {
             controller.pause().stop().destroy();
         }
@@ -419,8 +420,7 @@ public class AppViewGridUiTest {
         }
     }
 
-    /** The grid's clip cut the selected card's halo in a straight line under the hints; it reaches past the grid's top now. */
-    /** A remote reaches the PC capsule and search from the tabs, and they end in a wall. */
+    /** A remote reaches Search and the PC picker from the destinations, and they end in a wall. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void onATelevisionRightWalksTheTopRow() {
@@ -429,24 +429,24 @@ public class AppViewGridUiTest {
         ActivityController<Library> controller = Robolectric.buildActivity(Library.class, intent).setup();
         try {
             Library screen = controller.get();
-            assertEquals(R.id.library_options, screen.findViewById(R.id.shell_settings).getNextFocusRightId());
-            assertEquals(R.id.library_search_button, screen.findViewById(R.id.library_options).getNextFocusRightId());
-            assertEquals(R.id.library_search_button, screen.findViewById(R.id.library_search_button).getNextFocusRightId());
+            assertEquals(R.id.home_search, screen.findViewById(R.id.shell_settings).getNextFocusRightId());
+            assertEquals(R.id.home_pc, screen.findViewById(R.id.home_search).getNextFocusRightId());
+            assertEquals(R.id.home_pc, screen.findViewById(R.id.home_pc).getNextFocusRightId());
         } finally {
             controller.pause().stop().destroy();
         }
     }
 
-    /** Resume's glow reaches past the button; a clip on the way up left its corners square in the capsule. */
+    /** Resume's ring reaches past the button; a clip on the way up would cut it. */
     @Test
-    public void resumesGlowIsNotCutInItsCapsule() {
+    public void resumesRingIsNotCutInItsLine() {
         Intent intent = new Intent(RuntimeEnvironment.getApplication(), Library.class)
                 .putExtra(AppView.NAME_EXTRA, "Tower").putExtra(AppView.UUID_EXTRA, "uuid");
         ActivityController<Library> controller = Robolectric.buildActivity(Library.class, intent).setup();
         try {
-            android.view.View capsule = controller.get().findViewById(R.id.library_resume);
+            android.view.View line = controller.get().findViewById(R.id.library_resume);
             android.view.View view = controller.get().findViewById(R.id.library_resume_button);
-            while (view != capsule) {
+            while (view != line) {
                 android.view.ViewGroup parent = (android.view.ViewGroup) view.getParent();
                 assertFalse(parent.getClipChildren());
                 view = parent;
@@ -458,7 +458,7 @@ public class AppViewGridUiTest {
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
-    public void theHaloIsNotCutWhereTheChromeEnds() {
+    public void theRingIsNotCutWhereTheHeadEnds() {
         Intent intent = new Intent(RuntimeEnvironment.getApplication(), Library.class)
                 .putExtra(AppView.NAME_EXTRA, "Tower").putExtra(AppView.UUID_EXTRA, "uuid");
         ActivityController<Library> controller = Robolectric.buildActivity(Library.class, intent).setup();
@@ -472,7 +472,7 @@ public class AppViewGridUiTest {
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
-    public void onAPhoneTheGridLeavesEnoughBottomPaddingAboveTheFloatingBar() {
+    public void onAPhoneTheGridEndsAboveTheBar() {
         Intent intent = new Intent(RuntimeEnvironment.getApplication(), Library.class)
                 .putExtra(AppView.NAME_EXTRA, "Tower").putExtra(AppView.UUID_EXTRA, "uuid");
         ActivityController<Library> controller = Robolectric.buildActivity(Library.class, intent).setup().visible();
@@ -480,7 +480,7 @@ public class AppViewGridUiTest {
             Library screen = controller.get();
             android.widget.GridView grid = libraryWithRunningGame(screen, "sunshine-serverinfo.xml");
             int minFoot = screen.getResources().getDimensionPixelSize(R.dimen.nj_size_tab_bar_height)
-                    + 3 * screen.getResources().getDimensionPixelSize(R.dimen.space_m);
+                    + screen.getResources().getDimensionPixelSize(R.dimen.space_m);
             assertTrue("grid bottom padding (" + grid.getPaddingBottom() + ") >= " + minFoot,
                     grid.getPaddingBottom() >= minFoot);
         } finally {
@@ -488,28 +488,20 @@ public class AppViewGridUiTest {
         }
     }
 
-    /** With nothing running, the phone's hint line floats alone over the foot: the grid keeps its whole height free. */
+    /** A phone's page says what its games do: the keys have no line there, whatever was in the hand last. */
     @Test
     @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
-    public void onAPhoneWithNothingRunningTheGridKeepsTheHintLinesHeightFree() {
+    public void onAPhoneThereIsNoLineForTheKeys() {
         Intent intent = new Intent(RuntimeEnvironment.getApplication(), Library.class)
                 .putExtra(AppView.NAME_EXTRA, "Tower").putExtra(AppView.UUID_EXTRA, "uuid");
         ActivityController<Library> controller = Robolectric.buildActivity(Library.class, intent).setup().visible();
         try {
             Library screen = controller.get();
-            android.widget.GridView grid = libraryWithRunningGame(screen, "sunshine-serverinfo.xml", 0);
+            libraryWithRunningGame(screen, "sunshine-serverinfo.xml", 0);
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-            View root = screen.getWindow().getDecorView();
-            int w = screen.getResources().getDisplayMetrics().widthPixels;
-            int h = screen.getResources().getDisplayMetrics().heightPixels;
-            root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
-            root.layout(0, 0, w, h);
-            View line = screen.findViewById(R.id.library_focus_status);
-            int lineBottom = ((android.widget.FrameLayout.LayoutParams) line.getLayoutParams()).bottomMargin;
-            int lineTop = lineBottom + Math.max(line.getHeight(), line.getMinimumHeight());
-            assertTrue("the hint line's top (" + lineTop + ") sits above the grid's foot ("
-                    + grid.getPaddingBottom() + ")", grid.getPaddingBottom() >= lineTop);
+            screen.dispatchKeyEvent(new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BUTTON_A, 0, 0, 1, 0, 0,
+                    android.view.InputDevice.SOURCE_GAMEPAD));
+            assertEquals(View.GONE, screen.findViewById(R.id.library_focus_status).getVisibility());
         } finally {
             controller.pause().stop().destroy();
         }
@@ -537,7 +529,7 @@ public class AppViewGridUiTest {
             TextView status = screen.findViewById(R.id.library_focus_status);
             assertEquals(View.VISIBLE, status.getVisibility());
             assertNotNull(status.getLayout());
-            int capHeight = (int) Math.ceil(status.getPaint().getTextSize() * 1.72f);
+            int capHeight = (int) Math.ceil(status.getPaint().getTextSize() * 20f / 14f);
             assertTrue("library_focus_status height (" + status.getHeight() + ") must hold KeyCapSpan capHeight (" + capHeight + ")",
                     status.getHeight() >= capHeight);
             assertTrue("library_focus_status height (" + status.getHeight() + ") must hold line bottom (" + status.getLayout().getLineBottom(0) + ")",

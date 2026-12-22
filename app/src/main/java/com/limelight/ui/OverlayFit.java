@@ -93,6 +93,7 @@ public final class OverlayFit {
                 || first.getVisibility() != View.VISIBLE) {
             return;
         }
+        if (mayBeLong) text = withGraph(text);
         View parent = scroll != null ? (View) scroll.getParent() : null;
         int margin = Math.round(16 * first.getResources().getDisplayMetrics().density);
         int width = parent != null ? parent.getWidth() - margin - scroll.getPaddingLeft() - scroll.getPaddingRight() : 0;
@@ -207,11 +208,28 @@ public final class OverlayFit {
             } else if (isGraph(out, start, i)) {
                 // The line's break shrinks with it, or the line keeps the text's height.
                 out.setSpan(new RelativeSizeSpan(COMPACT_GRAPH), start, Math.min(i + 1, out.length()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                out.setSpan(new PacingGraph(), start, i, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if (out.getSpans(start, i, PacingGraph.class).length == 0) {
+                    out.setSpan(new PacingGraph(), start, i, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
             }
             start = i + 1;
         }
         return out;
+    }
+
+    /** The text with its pacing timeline drawn as bars: its glyphs have no one width in the app's face. The text itself without one. */
+    static CharSequence withGraph(CharSequence text) {
+        int start = 0;
+        for (int i = 0; i <= text.length(); i++) {
+            if (i < text.length() && text.charAt(i) != '\n') continue;
+            if (isGraph(text, start, i)) {
+                SpannableStringBuilder out = new SpannableStringBuilder(text);
+                out.setSpan(new PacingGraph(), start, i, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                return out;
+            }
+            start = i + 1;
+        }
+        return text;
     }
 
     private static boolean isGraph(CharSequence text, int start, int end) {

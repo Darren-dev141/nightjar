@@ -9,6 +9,11 @@ use crate::shortcuts::{self, Action, Button, Chord, Press, Scope};
 
 /// Below this width the cards of a section stack instead of sitting side by side.
 const TWO_UP: f32 = 760.0;
+/// The jump chips: a full target with little at its sides, so all six stand in one line.
+const CHIP: Size = Size {
+    pad: 14.0,
+    ..Size::CONTROL
+};
 /// Room for each card's content inside its frame (left and right).
 const CARD_MARGIN: f32 = 18.0;
 
@@ -122,15 +127,15 @@ impl Launcher {
             return;
         }
         commands.extend(self.screen.save_command());
-        let destination = DESTINATIONS
-            .iter()
-            .any(|(_, screen)| *screen == self.screen);
-        if destination
-            || matches!(
-                self.screen,
-                Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_)
-            )
-        {
+        if matches!(
+            self.screen,
+            Screen::Home
+                | Screen::Hosts
+                | Screen::Settings
+                | Screen::HostSettings(_)
+                | Screen::AppSettings(_)
+                | Screen::ProfileSettings(_)
+        ) {
             self.switch(Screen::Help);
         } else {
             self.open(Screen::Help);
@@ -148,13 +153,13 @@ impl Launcher {
         let chips_id = Id::unique("help-chips-height");
         let chips_h = ctx
             .data(|d| d.get_temp::<f32>(chips_id))
-            .unwrap_or(Size::CHIP.height);
+            .unwrap_or(CHIP.height);
         let (slot, _) = ui.allocate_exact_size(vec2(width, chips_h), Sense::hover());
         ui.add_space(space::S);
-        // iPhone Duo: the chips scroll away with the page. Its narrow screens wrap them onto two rows,
-        // too much to keep over the page, and the chrome's shade would dim the upper one.
-        let duo = safe_area::duo(&ctx).is_some();
-        let below = chrome::page_top(&ctx) + if duo { 0.0 } else { chips_h + space::S };
+        // Where the chips take more than one line (a phone, iPhone Duo) they scroll away with the page:
+        // too much to keep over it.
+        let held = safe_area::duo(&ctx).is_none() && chips_h < 1.5 * CHIP.height;
+        let below = frame::page_top(&ctx) + if held { chips_h + space::S } else { 0.0 };
         let mut heads: Vec<(&'static str, f32)> = Vec::new();
         let mut head = |ui: &mut Ui, title: &'static str, jump: &mut Option<&'static str>| {
             heads.push((title, ui.cursor().top() + space::L));
@@ -191,28 +196,25 @@ impl Launcher {
             .rev()
             .find(|(_, y)| *y <= view_top + below + space::L)
             .map_or(SECTIONS[0].1, |(title, _)| *title);
-        let top = if duo {
-            slot.top()
+        let top = if held {
+            slot.top().max(view_top + frame::page_top(&ctx))
         } else {
-            slot.top().max(view_top + chrome::page_top(&ctx))
+            slot.top()
         };
         let bar = Rect::from_min_size(Pos2::new(slot.left(), top), vec2(width, chips_h));
         if top > slot.top() {
-            // Held: the page goes by under a backing of its own, not through the chips.
-            ui.painter().rect_filled(
-                bar.expand2(vec2(space::S, space::XS)),
-                CornerRadius::same(radius::CONTROL),
-                rows_fill(),
-            );
+            // Held: the page goes by under the canvas's own colour, not through the chips.
+            let backing = bar.expand2(vec2(space::S, space::XS));
+            ui.painter()
+                .rect_filled(backing, 0.0, frame::canvas(ui.ctx()));
         }
-        // iPhone Duo: wrapped rows start at the bar's top. Centred in a bar as tall as the rows of the
-        // frame before, they add to its height every frame and push the page out of reach.
-        let across = if duo { Align::Min } else { Align::Center };
+        // Wrapped lines start at the bar's top. Centred in a bar as tall as the lines of the frame before,
+        // they add to its height every frame and push the page out of reach.
         let mut chips = ui.new_child(
             UiBuilder::new()
                 .id_salt("help-chips")
                 .max_rect(bar)
-                .layout(Layout::left_to_right(across).with_main_wrap(true)),
+                .layout(Layout::left_to_right(Align::Min).with_main_wrap(true)),
         );
         chips.spacing_mut().item_spacing = vec2(space::S, space::S);
         let tv = self.tv;
@@ -224,9 +226,9 @@ impl Launcher {
             let tone = if *section == current {
                 Tone::Selected
             } else {
-                Tone::Chip
+                Tone::Plain
             };
-            let chip = button(&mut chips, None, tr(name), tone, Size::CHIP);
+            let chip = button(&mut chips, None, tr(name), tone, CHIP);
             self.focus_item(&chip, &format!("help-jump-{n}"), n == 0);
             if chip.clicked() {
                 jump = Some(section);
@@ -454,31 +456,28 @@ impl Launcher {
         let mut style = ctx
             .data(|d| d.get_temp::<Style>(style_id))
             .unwrap_or_else(|| Style::of(view.pads));
-        ui.horizontal(|ui| {
-            if safe_area::duo(ui.ctx()).is_some() {
-                // iPhone Duo: the row fits the outer screen held upright.
-                ui.spacing_mut().item_spacing.x -= 2.0;
-            }
+        let choices = [
+            (Style::Xbox, tr("Xbox")),
+            (Style::PlayStation, tr("PlayStation")),
+            (Style::Nintendo, tr("Nintendo")),
+        ];
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(space::M, space::XS);
             ui.label(
                 RichText::new(tr("Buttons as on"))
-                    .font(regular(text::LABEL))
+                    .font(regular(text::BODY))
                     .color(ON_SURFACE_VARIANT),
             );
-            ui.add_space(space::XS);
-            for (n, (choice, name)) in [
-                (Style::Xbox, en("Xbox")),
-                (Style::PlayStation, en("PlayStation")),
-                (Style::Nintendo, en("Nintendo")),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let response = segment(ui, tr(name), style == choice);
-                self.focus_item(&response, &format!("help-style-{n}"), false);
-                if response.clicked() {
-                    style = choice;
-                    ctx.data_mut(|d| d.insert_temp(style_id, choice));
-                }
+            let current = choices.iter().position(|(choice, _)| *choice == style);
+            let names = choices.map(|(_, name)| name);
+            let (picked, responses) =
+                segments(ui, Id::unique("help-pad-styles"), &names, current, None);
+            for (n, response) in responses.iter().enumerate() {
+                self.focus_item(response, &format!("help-style-{n}"), false);
+            }
+            if let Some(n) = picked {
+                style = choices[n].0;
+                ctx.data_mut(|d| d.insert_temp(style_id, style));
             }
         });
         ui.add_space(space::S);
@@ -592,7 +591,8 @@ impl Launcher {
         };
         grid(ui, "help-sharing", columns, tiles.len(), |ui, n| {
             let (icon, title, body) = tiles[n];
-            icon_tile(ui, icon);
+            let (at, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
+            glyphs::icon(ui.painter(), at, icon, *ON_SURFACE_VARIANT);
             ui.add_space(space::S);
             ui.label(
                 RichText::new(tr(title))
@@ -856,7 +856,7 @@ fn separator(ui: &mut Ui) {
 fn card_title(ui: &mut Ui, icon: Icon, title: &str) {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
-        glyphs::icon(ui.painter(), rect, icon, *ACCENT_TEXT);
+        glyphs::icon(ui.painter(), rect, icon, *ON_SURFACE_VARIANT);
         ui.add_space(space::XS);
         ui.label(
             RichText::new(title)
@@ -867,49 +867,19 @@ fn card_title(ui: &mut Ui, icon: Icon, title: &str) {
     ui.add_space(space::XS);
 }
 
-/// The number of a getting-started step in a ruby-tinted disc.
+/// The number of a getting-started step on a filled disc.
 fn step_badge(ui: &mut Ui, n: usize) {
     let (rect, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
-    ui.painter()
-        .circle_filled(rect.center(), 14.0, *MOON_CONTAINER);
+    let mut shapes = Vec::new();
+    glass::control(&mut shapes, ui.ctx(), rect, rect.height() / 2.0);
+    ui.painter().extend(shapes);
     ui.painter().text(
         rect.center(),
         Align2::CENTER_CENTER,
         n.to_string(),
         semibold(text::LABEL),
-        *ON_MOON_CONTAINER,
+        *ON_SURFACE,
     );
-}
-
-/// An icon on a tinted disc.
-fn icon_tile(ui: &mut Ui, icon: Icon) {
-    let (rect, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
-    let mut shapes = Vec::new();
-    glass::control(&mut shapes, ui.ctx(), rect, rect.height() / 2.0);
-    ui.painter().extend(shapes);
-    glyphs::icon(ui.painter(), rect.shrink(8.0), icon, *ON_SURFACE);
-}
-
-/// One choice of a segmented control: the chosen one filled and in full ink.
-fn segment(ui: &mut Ui, name: &str, chosen: bool) -> Response {
-    let ink = if chosen {
-        *ON_SURFACE
-    } else {
-        *ON_SURFACE_VARIANT
-    };
-    let button = egui::Button::new(RichText::new(name).font(semibold(text::CAPTION)).color(ink))
-        .fill(if chosen {
-            shade::TINT_SEG_ON_FILL.get()
-        } else {
-            Color32::TRANSPARENT
-        })
-        .corner_radius(CornerRadius::same(14))
-        .min_size(vec2(0.0, 28.0));
-    let response = ui.add(button);
-    response
-        .widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, name));
-    focus_ring(ui, response.rect, &response, 14);
-    response
 }
 
 /// A card: the settings rows' tint on the stage, `width` wide, at least `min_height` tall. Returns
@@ -930,7 +900,7 @@ fn card(ui: &mut Ui, width: f32, min_height: f32, add: impl FnOnce(&mut Ui)) -> 
         ui.ctx(),
         shown.response.rect,
         f32::from(radius::PANEL),
-        rows_fill(),
+        group_fill(),
     );
     ui.painter().set(place, egui::Shape::Vec(shapes));
     natural
@@ -939,7 +909,7 @@ fn card(ui: &mut Ui, width: f32, min_height: f32, add: impl FnOnce(&mut Ui)) -> 
 /// Cards in `columns` columns of equal width; the cards of a row take the tallest one's height
 /// (measured the frame before), so their edges line up.
 fn grid(ui: &mut Ui, id: &str, columns: usize, count: usize, mut cell: impl FnMut(&mut Ui, usize)) {
-    let gap = space::M;
+    let gap = space::L;
     let width = ui.available_width();
     let cell_w = ((width - gap * (columns - 1) as f32) / columns as f32).floor();
     // iPhone Duo held sideways: a column at each side of the fold, which is the gap between them.

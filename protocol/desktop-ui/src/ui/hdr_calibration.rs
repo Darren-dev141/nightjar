@@ -49,6 +49,9 @@ pub fn notice_text(notice: HdrCalibrationNotice) -> Option<&'static str> {
     }
 }
 
+/// The words over the test pattern, in every look.
+const HUD_INK: Color32 = design_tokens::SURFACE_HUD_LABEL;
+
 impl Launcher {
     /// Initializes an interactive calibration session for the current display and opens the
     /// full-screen calibration page.
@@ -196,8 +199,27 @@ impl Launcher {
             ),
         };
 
-        let hud_bg = Color32::from_rgba_unmultiplied(12, 14, 20, 215);
-        let hud_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 36));
+        // As everything that stays over a picture: flat, translucent and readable on any of it.
+        let hud = |pad: Margin| {
+            Frame::NONE
+                .fill(design_tokens::SURFACE_HUD_FILL)
+                .stroke(if high_contrast() {
+                    Stroke::new(2.0, HUD_INK)
+                } else {
+                    Stroke::new(1.0, design_tokens::SURFACE_HUD_RIM)
+                })
+                .corner_radius(CornerRadius::same(radius::PANEL))
+                .inner_margin(pad)
+        };
+        let muted = |words: &str| {
+            RichText::new(words)
+                .font(regular(text::LABEL))
+                .color(if high_contrast() {
+                    HUD_INK
+                } else {
+                    HUD_INK.gamma_multiply(0.78)
+                })
+        };
         let display_label = if self.current_display_name.is_empty() {
             tr("Current display").to_owned()
         } else {
@@ -208,83 +230,57 @@ impl Launcher {
         egui::Area::new(Id::unique("hdr-cal-top"))
             .anchor(Align2::LEFT_TOP, vec2(20.0, 20.0))
             .show(ctx, |ui| {
-                Frame::NONE
-                    .fill(hud_bg)
-                    .stroke(hud_stroke)
-                    .corner_radius(CornerRadius::same(12))
-                    .inner_margin(Margin::symmetric(16, 10))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(tr("HDR display calibration"))
-                                    .font(semibold(text::BODY))
-                                    .color(Color32::WHITE),
-                            );
-                            ui.label(
-                                RichText::new("•")
-                                    .font(regular(text::CAPTION))
-                                    .color(Color32::from_gray(160)),
-                            );
-                            ui.label(
-                                RichText::new(&display_label)
-                                    .font(regular(text::CAPTION))
-                                    .color(Color32::from_gray(210)),
-                            );
-                        });
-                        let notice = if self.hdr_calibration_output_hdr {
-                            HdrCalibrationNotice::None
-                        } else if self.hdr_calibration_notice != HdrCalibrationNotice::None {
-                            self.hdr_calibration_notice
-                        } else {
-                            HdrCalibrationNotice::OsHdrOff
-                        };
-                        if let Some(text) = notice_text(notice) {
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(text)
-                                    .font(regular(text::CAPTION))
-                                    .color(*WARN),
-                            );
-                        }
+                hud(Margin::symmetric(18, 12)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(tr("HDR display calibration"))
+                                .font(semibold(text::BODY))
+                                .color(HUD_INK),
+                        );
+                        ui.label(muted(&display_label));
                     });
+                    let notice = if self.hdr_calibration_output_hdr {
+                        HdrCalibrationNotice::None
+                    } else if self.hdr_calibration_notice != HdrCalibrationNotice::None {
+                        self.hdr_calibration_notice
+                    } else {
+                        HdrCalibrationNotice::OsHdrOff
+                    };
+                    if let Some(text) = notice_text(notice) {
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(text).font(regular(text::LABEL)).color(*WARN));
+                    }
+                });
             });
 
         // Bottom floating control bar leaving the central pattern completely unobstructed.
         egui::Area::new(Id::unique("hdr-cal-bottom"))
             .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -24.0))
             .show(ctx, |ui| {
-                Frame::NONE
-                    .fill(hud_bg)
-                    .stroke(hud_stroke)
-                    .corner_radius(CornerRadius::same(16))
-                    .inner_margin(Margin::symmetric(20, 14))
+                hud(Margin::symmetric(20, 16))
                     .show(ui, |ui| {
                         ui.set_max_width(780.0);
                         ui.horizontal(|ui| {
                             ui.label(
                                 RichText::new(step_title)
                                     .font(semibold(text::CARD_TITLE))
-                                    .color(Color32::WHITE),
+                                    .color(HUD_INK),
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(
-                                    RichText::new(trf("PQ 10-bit: {}", &[&pq10]))
-                                        .font(regular(text::CAPTION))
-                                        .color(Color32::from_gray(175)),
+                                    muted(&trf("PQ 10-bit: {}", &[&pq10])),
                                 );
                                 ui.add_space(10.0);
                                 ui.label(
                                     RichText::new(&readout)
                                         .font(semibold(text::CARD_TITLE))
-                                        .color(Color32::WHITE),
+                                        .color(HUD_INK),
                                 );
                             });
                         });
                         ui.add_space(4.0);
                         ui.label(
-                            RichText::new(instruction)
-                                .font(regular(text::CAPTION))
-                                .color(Color32::from_gray(220)),
+                            muted(instruction),
                         );
                         ui.add_space(10.0);
                         let (lo, hi) = self.hdr_calibration.current_bounds();
@@ -354,19 +350,13 @@ impl Launcher {
                                 }
                                 ui.add_space(12.0);
                                 ui.label(
-                                    RichText::new(format_volume_summary(volume))
-                                        .font(regular(text::CAPTION))
-                                        .color(Color32::from_gray(185)),
+                                    muted(&format_volume_summary(volume)),
                                 );
                             });
                         });
                         ui.add_space(6.0);
                         ui.label(
-                            RichText::new(tr(
-                                "Left/Right: fine adjust • Up/Down or LB/RB: coarse adjust • Enter/A: next or save • Esc/B: back • R/X: reset",
-                            ))
-                            .font(regular(text::CAPTION))
-                            .color(Color32::from_gray(155)),
+                            muted(tr("Left/Right: fine adjust • Up/Down or LB/RB: coarse adjust • Enter/A: next or save • Esc/B: back • R/X: reset")),
                         );
                     });
             });

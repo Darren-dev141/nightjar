@@ -4,32 +4,36 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:orientation="vertical">
+    android:clipChildren="false" android:clipToPadding="false" android:orientation="vertical">
 
     <TextView android:id="@+id/controller_test_device"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/space_m"
         android:accessibilityLiveRegion="polite"
-        android:textAppearance="@style/TextAppearance.Nightjar.Label"
-        android:textColor="?attr/colorPrimary" />
+        android:fontFamily="?attr/nightjarFaceBold"
+        android:textAppearance="@style/TextAppearance.Nightjar.Glass.Section"
+        android:textColor="?attr/colorOnSurface" />
 
     <TextView android:id="@+id/controller_live_hint"
         style="@style/HelpTopic.Body" android:accessibilityLiveRegion="polite"
         android:text="@string/controller_test_hint" />
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/controller_live_toggle"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/controller_live_start" />
+    <com.limelight.ui.GlassButton
+        android:id="@+id/controller_live_toggle" style="@style/Widget.Nightjar.Glass.Control"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_l" android:layout_marginBottom="@dimen/space_l"
+        android:text="@string/controller_live_start" app:glassMoon="true" />
     <com.limelight.ui.ControllerStudioCardView
         android:id="@+id/controller_live_card"
+        android:layout_marginStart="@dimen/settings_list_outset" android:layout_marginEnd="@dimen/settings_list_outset"
         android:layout_width="match_parent" android:layout_height="wrap_content" />
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/controller_live_tune" style="?attr/nightjarButtonTonalStyle"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
+    <com.limelight.ui.GlassButton
+        android:id="@+id/controller_live_tune" style="@style/Widget.Nightjar.Glass.Control"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_l"
         android:text="@string/controller_live_tune" />
     <LinearLayout android:id="@+id/controller_live_tuning"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:visibility="gone">
+        android:clipChildren="false" android:orientation="vertical" android:visibility="gone">
 
         <TextView style="@style/HelpTopic.Body" android:text="@string/controller_live_tune_hint" />
 
@@ -57,21 +61,22 @@
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:saveEnabled="false" />
 
-        <LinearLayout android:orientation="horizontal"
+        <LinearLayout android:orientation="horizontal" android:clipChildren="false"
             android:layout_width="match_parent" android:layout_height="wrap_content">
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/controller_live_cancel" style="?attr/nightjarButtonTonalStyle"
+            <com.limelight.ui.GlassButton
+                android:id="@+id/controller_live_cancel" style="@style/Widget.Nightjar.Glass.Control"
                 android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
                 android:layout_marginEnd="@dimen/space_s"
                 android:text="@android:string/cancel" />
-            <com.google.android.material.button.MaterialButton android:id="@+id/controller_live_save"
+            <com.limelight.ui.GlassButton android:id="@+id/controller_live_save" style="@style/Widget.Nightjar.Glass.Control"
                 android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
                 android:text="@string/controller_live_save" />
         </LinearLayout>
     </LinearLayout>
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/controller_live_remap" style="?attr/nightjarButtonTonalStyle"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
+    <com.limelight.ui.GlassButton
+        android:id="@+id/controller_live_remap" style="@style/Widget.Nightjar.Glass.Control"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_s"
         android:text="@string/controller_mapping_title" />
 
     <TextView style="@style/HelpTopic.Heading" android:text="@string/controller_test_buttons"
@@ -91,9 +96,9 @@
         android:layout_marginTop="@dimen/space_s"
         android:importantForAccessibility="no" />
     <TextView android:id="@+id/controller_test_stick_values" style="@style/HelpTopic.Body"
-        android:textAppearance="@style/TextAppearance.Nightjar.Mono" />
+        android:fontFeatureSettings="tnum" />
     <TextView android:id="@+id/controller_test_axes" style="@style/HelpTopic.Body"
-        android:textAppearance="@style/TextAppearance.Nightjar.Mono" />
+        android:fontFeatureSettings="tnum" />
 
     <TextView style="@style/HelpTopic.Heading" android:text="@string/controller_test_rumble"
         android:accessibilityHeading="true" tools:targetApi="p" />

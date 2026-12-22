@@ -45,8 +45,8 @@ import java.util.Collections;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Where a game's page puts Play: on the first screen, whatever the title's length and the text size. Held upright the
- * page is the sheet under the cover; held sideways it is Home's hero, on a screen as short as a phone's.
+ * Where a game's page puts Play: on the first screen, whatever the title's length and the text size, on every form and on a
+ * screen as short as a phone's held sideways.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, application = Application.class, shadows = PcViewLifecycleTest.NoNativeMoonBridge.class,
@@ -106,14 +106,18 @@ public class GameDetailLayoutTest {
         computer.name = "Tower";
         page.render(game(), computer);
         ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        layOut(page);
+        assertEquals(fontScale, page.getResources().getConfiguration().fontScale, 0.001f);
+        return page;
+    }
+
+    private static void layOut(GameDetailShellTest.Detail page) {
         View root = page.getWindow().getDecorView();
         int width = page.getResources().getDisplayMetrics().widthPixels;
         int height = page.getResources().getDisplayMetrics().heightPixels;
         root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, width, height);
-        assertEquals(fontScale, page.getResources().getConfiguration().fontScale, 0.001f);
-        return page;
     }
 
     private ActivityController<GameDetailShellTest.Detail> open(float fontScale) {
@@ -133,9 +137,8 @@ public class GameDetailLayoutTest {
     }
 
     private void assertPlayOnTheFirstScreen(GameDetailShellTest.Detail page) {
-        View play = page.findViewById(R.id.detail_play);
-        View scroller = (View) page.findViewById(R.id.detail_poster).getParent();
-        while (!(scroller instanceof android.widget.ScrollView)) scroller = (View) scroller.getParent();
+        View play = page.findViewById(R.id.hero_play);
+        View scroller = page.findViewById(R.id.detail_scroll);
         assertEquals("nothing is scrolled", 0, scroller.getScrollY());
         assertTrue(play.getHeight() > 0);
         assertTrue("Play ends at " + bottomOnScreen(play) + " px, the page's view at " + bottomOnScreen(scroller) + " px",
@@ -144,13 +147,13 @@ public class GameDetailLayoutTest {
 
     @Test
     @Config(qualifiers = "es-w320dp-h640dp-port-xhdpi")
-    public void narrowOfflinePhoneKeepsTheWakeAndCheckLabels() {
+    public void narrowOfflinePhoneKeepsTheWakeLabelAndTheCheck() {
         assertOfflineActionsFit();
     }
 
     @Test
     @Config(qualifiers = "es-w640dp-h320dp-land-xhdpi")
-    public void shortOfflineLandscapeWrapsTheWakeAndCheckButtons() {
+    public void shortOfflineLandscapeKeepsTheWakeLabelAndTheCheck() {
         assertOfflineActionsFit();
     }
 
@@ -170,32 +173,28 @@ public class GameDetailLayoutTest {
             feed.update(pc);
             page.render(GameDetailModel.of(ConsoleSnapshot.empty(), pc.uuid, 11, LONG_TITLE,
                     pc.name, false, false, false), pc);
-            View root = page.getWindow().getDecorView();
-            int width = page.getResources().getDisplayMetrics().widthPixels;
-            int height = page.getResources().getDisplayMetrics().heightPixels;
-            root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
-            root.layout(0, 0, width, height);
-            for (int id : new int[]{R.id.detail_play, R.id.detail_stream_options, R.id.detail_favourite}) {
+            layOut(page);
+            TextView play = page.findViewById(R.id.hero_play);
+            assertEquals(page.getString(R.string.console_wake_and_play), play.getText().toString());
+            for (int id : new int[] {R.id.hero_play, R.id.detail_check, R.id.detail_favourite, R.id.detail_options}) {
                 TextView action = page.findViewById(id);
                 assertTrue(action.isShown() && action.isFocusable() && action.isEnabled());
                 assertTrue(action.getLeft() >= 0 && action.getRight() <= ((View) action.getParent()).getWidth());
+                assertTrue("an icon alone still has its name", action.length() > 0 || action.getContentDescription().length() > 0);
+                if (action.length() == 0) continue;
                 int lastLine = action.getLineCount() - 1;
                 assertTrue(lastLine >= 0);
                 assertEquals(0, action.getLayout().getEllipsisCount(lastLine));
                 assertEquals(action.getText().length(), action.getLayout().getLineEnd(lastLine));
             }
-            assertEquals(page.getString(R.string.console_wake_and_play),
-                    ((TextView) page.findViewById(R.id.detail_play)).getText().toString());
-            assertEquals(page.getString(R.string.files_refresh),
-                    ((TextView) page.findViewById(R.id.detail_stream_options)).getText().toString());
-            if (page.findViewById(R.id.detail_sheet) != null) {
-                View check = page.findViewById(R.id.detail_stream_options);
-                View star = page.findViewById(R.id.detail_favourite);
-                assertTrue(check.getTop() > star.getBottom());
-                assertEquals(star.getWidth(), check.getWidth());
-                assertEquals(star.getId(), check.getNextFocusUpId());
-            }
+            View check = page.findViewById(R.id.detail_check);
+            assertEquals(page.getString(R.string.files_refresh), check.getContentDescription().toString());
+            assertTrue("beside Play or under it, never on it", check.getLeft() >= play.getRight() || check.getTop() >= play.getBottom());
+            // A remote reaches it from Play and comes back. Its first key ends touch mode, in which nothing but text takes the focus.
+            com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(page);
+            boolean under = check.getTop() >= play.getBottom();
+            assertEquals(check, play.focusSearch(under ? View.FOCUS_DOWN : View.FOCUS_RIGHT));
+            assertEquals(play, check.focusSearch(under ? View.FOCUS_UP : View.FOCUS_LEFT));
             assertTrue(page.findViewById(R.id.detail_profile).isFocusable());
         }
     }
@@ -210,9 +209,10 @@ public class GameDetailLayoutTest {
         ActivityController<GameDetailShellTest.Detail> controller = open(1.3f);
         try {
             GameDetailShellTest.Detail page = page(controller, 1.3f);
-            TextView title = page.findViewById(R.id.detail_title);
+            TextView title = page.findViewById(R.id.hero_title);
             assertEquals("the title is long enough to wrap", 2, title.getLineCount());
-            assertEquals(View.VISIBLE, page.findViewById(R.id.detail_chips).getVisibility());
+            assertEquals("and is whole", 0, title.getLayout().getEllipsisCount(1));
+            assertEquals("the store stands over it", "Steam", ((TextView) page.findViewById(R.id.stage_status)).getText().toString());
             assertPlayOnTheFirstScreen(page);
         } finally {
             controller.pause().stop().destroy();
@@ -230,72 +230,53 @@ public class GameDetailLayoutTest {
         }
     }
 
-    /** Held upright the page reveals unobstructed hero art above the sheet with compact horizontal poster + title and Play on the first screen. */
+    /** Held upright the title stands over the art's foot under the frame's way back, and Play and its quiet actions fill the row. */
     @Test
     @Config(qualifiers = "w360dp-h640dp-port-xhdpi")
-    public void uprightThePageIsTheSheetUnderTheCoverWithPlayOnTheFirstScreen() throws Exception {
+    public void uprightTheTitleClearsTheWayBackAndPlayIsOnTheFirstScreen() throws Exception {
         ActivityController<GameDetailShellTest.Detail> controller = open(1.3f);
         try {
             GameDetailShellTest.Detail page = page(controller, 1.3f);
-            assertNotNull("the page sits on the game's ambient", page.findViewById(R.id.detail_backdrop));
-            View spacer = page.findViewById(R.id.detail_hero_spacer);
-            View sheet = page.findViewById(R.id.detail_sheet);
-            View cover = page.findViewById(R.id.detail_poster);
-            View title = page.findViewById(R.id.detail_title);
-            View play = page.findViewById(R.id.detail_play);
-            assertNotNull(spacer);
-            assertNotNull(sheet);
-            assertTrue("the toolbar clears the title", spacer.getHeight() >= page.findViewById(R.id.detail_top_bar).getHeight());
-            assertEquals("a missing wide image reserves only enough room for Back", 76f,
-                    spacer.getHeight() / page.getResources().getDisplayMetrics().density, 1f);
-            assertTrue("hero spacer is above the sheet", bottomOnScreen(spacer) <= bottomOnScreen(sheet) - sheet.getHeight() + 2);
-            assertTrue("compact horizontal cover stands beside the title inside the sheet",
-                    cover.getRight() <= title.getLeft() + cover.getWidth());
+            TextView title = page.findViewById(R.id.hero_title);
+            View play = page.findViewById(R.id.hero_play);
+            assertTrue("the way back clears the title",
+                    bottomOnScreen(title) - title.getHeight() >= bottomOnScreen(page.findViewById(R.id.shell_back)));
+            assertEquals("the title is whole", 0, title.getLayout().getEllipsisCount(title.getLineCount() - 1));
             assertTrue(play instanceof com.limelight.ui.GlassButton);
-            assertEquals("Play spans the sheet", sheet.getWidth() - sheet.getPaddingLeft() - sheet.getPaddingRight(), play.getWidth());
-            assertEquals(View.VISIBLE, page.findViewById(R.id.detail_chips).getVisibility());
-            assertEquals(View.VISIBLE, page.findViewById(R.id.detail_store).getVisibility());
+            View row = (View) play.getParent();
+            View last = page.findViewById(R.id.detail_options);
+            assertEquals("the row is as wide as the page's content", row.getWidth(), last.getRight());
+            assertEquals(row.getWidth(), page.findViewById(R.id.detail_rows).getWidth());
+            assertTrue("Play has the most of it", play.getWidth() > last.getWidth());
             assertPlayOnTheFirstScreen(page);
-            // The sheet reaches the foot of the page however little it holds.
-            View scroller = (View) sheet.getParent().getParent();
-            assertTrue(bottomOnScreen(sheet) >= bottomOnScreen(scroller));
         } finally {
             controller.pause().stop().destroy();
         }
     }
 
+    /** Art that comes late, or none at all, never moves what the finger is about to press. */
     @Test
     @Config(qualifiers = "w412dp-h915dp-port-xhdpi")
-    public void onlyWideArtworkBeforeInteractionCanMoveThePrimaryAction() throws Exception {
+    public void artThatComesLateMovesNothing() throws Exception {
         Bitmap wide = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888);
         Bitmap portrait = Bitmap.createBitmap(120, 180, Bitmap.Config.ARGB_8888);
-        for (boolean pressed : new boolean[]{true, false}) {
-            try (ActivityController<GameDetailShellTest.Detail> controller = open(1f)) {
-                GameDetailShellTest.Detail page = page(controller, 1f);
-                page.heroStageForTest().setWorker(Runnable::run);
-                View spacer = page.findViewById(R.id.detail_hero_spacer);
-                int compact = spacer.getLayoutParams().height;
-                GameDetailView view = ReflectionHelpers.getField(page, "views");
-                arrive(view, portrait);
-                assertEquals(compact, spacer.getLayoutParams().height);
-                if (pressed) page.onUserInteraction();
-                arrive(view, wide);
-                assertEquals(!pressed, page.heroStageForTest().hasArt());
-                if (pressed) assertEquals(compact, spacer.getLayoutParams().height);
-                else assertTrue(spacer.getLayoutParams().height > compact * 2);
+        try (ActivityController<GameDetailShellTest.Detail> controller = open(1f)) {
+            GameDetailShellTest.Detail page = page(controller, 1f);
+            GameStage stage = page.findViewById(R.id.detail_stage);
+            int play = bottomOnScreen(page.findViewById(R.id.hero_play)), rows = bottomOnScreen(page.findViewById(R.id.detail_rows));
+            for (Bitmap[] art : new Bitmap[][] {{null, portrait}, {wide, null}, {null, null}}) {
+                stage.art().show("art:" + java.util.Arrays.toString(art), art[0], art[1], LONG_TITLE, false);
+                stage.showCover(art[0] == null);
+                layOut(page);
+                assertEquals(play, bottomOnScreen(page.findViewById(R.id.hero_play)));
+                assertEquals(rows, bottomOnScreen(page.findViewById(R.id.detail_rows)));
             }
         }
     }
 
-    private static void arrive(GameDetailView view, Bitmap bitmap) {
-        ReflectionHelpers.callInstanceMethod(view, "showHeader",
-                ReflectionHelpers.ClassParameter.from(Bitmap.class, bitmap),
-                ReflectionHelpers.ClassParameter.from(boolean.class, false));
-    }
-
     /**
-     * The page handles a turn itself (the manifest says so), and its two layouts differ: turned on its side, a phone's page
-     * is laid out again as the sideways page, not left as the sheet.
+     * The page handles a turn itself (the manifest says so) and is laid out from the window's size: turned on its side, a
+     * phone's page is laid out again.
      */
     @Test
     @Config(qualifiers = "w320dp-h560dp-port-xhdpi")
@@ -309,7 +290,6 @@ public class GameDetailLayoutTest {
         ActivityController<GameDetailShellTest.Detail> controller = open(1f);
         try {
             GameDetailShellTest.Detail page = page(controller, 1f);
-            assertNotNull("upright: the sheet", page.findViewById(R.id.detail_sheet));
             assertEquals(android.content.res.Configuration.ORIENTATION_PORTRAIT,
                     (int) org.robolectric.util.ReflectionHelpers.getField(page, "laidOutFor"));
             // Under 600 dp wide it is a phone's form on its side as well: no change of form lays it out again.
@@ -350,11 +330,11 @@ public class GameDetailLayoutTest {
     }
 
     private static void assertDetailTitleLineHeight(GameDetailShellTest.Detail page) {
-        TextView title = page.findViewById(R.id.detail_title);
+        TextView title = page.findViewById(R.id.hero_title);
         assertNotNull(title);
         float textSize = title.getTextSize();
         int lineHeight = title.getLineHeight();
-        assertTrue("detail_title lineHeight " + lineHeight + " must clear textSize " + textSize + " * 1.15",
+        assertTrue("the title's lineHeight " + lineHeight + " must clear textSize " + textSize + " * 1.15",
                 lineHeight >= textSize * 1.15f);
         assertTrue("long title should wrap onto at least two lines", title.getLineCount() >= 2);
         int baselineStep = title.getLayout().getLineBaseline(1) - title.getLayout().getLineBaseline(0);
@@ -376,43 +356,42 @@ public class GameDetailLayoutTest {
         }
     }
 
-    /** Regression (nightjar#319): portrait sheet title wraps with breathing room rather than inheriting LabelLarge's 20sp line height. */
+    /** Regression (nightjar#319): a phone's title wraps with breathing room rather than inheriting LabelLarge's 20sp line height. */
     @Test
     @Config(qualifiers = "w360dp-h640dp-port-xhdpi")
     public void portraitDetailTitleResolvesNonOverlappingLineHeight() throws Exception {
         ActivityController<GameDetailShellTest.Detail> controller = open(1f);
         try {
             GameDetailShellTest.Detail page = page(controller, 1f);
-            assertNotNull("portrait layout uses the sheet", page.findViewById(R.id.detail_sheet));
             assertDetailTitleLineHeight(page);
         } finally {
             controller.pause().stop().destroy();
         }
     }
 
-    /** Regression (nightjar#319): landscape hero title wraps with 46sp line height rather than inheriting LabelLarge's 20sp. */
+    /** Regression (nightjar#319): a wide window's title wraps with room between its lines rather than inheriting LabelLarge's 20sp. */
     @Test
     @Config(qualifiers = "w740dp-h336dp-land-xhdpi")
     public void landscapeDetailTitleResolvesNonOverlappingLineHeight() throws Exception {
         ActivityController<GameDetailShellTest.Detail> controller = open(1f);
         try {
             GameDetailShellTest.Detail page = page(controller, 1f);
-            assertNull("landscape layout is not the portrait sheet", page.findViewById(R.id.detail_sheet));
-            assertNotNull("landscape layout keeps the back pill", page.findViewById(R.id.detail_back));
+            assertEquals("it has one of its own", View.VISIBLE, page.findViewById(R.id.detail_back).getVisibility());
+            assertNull("a wide window goes back with its own Back", page.findViewById(R.id.shell_back));
             assertDetailTitleLineHeight(page);
         } finally {
             controller.pause().stop().destroy();
         }
     }
 
-    /** Regression (nightjar#319): TV game detail title uses Display's 44sp line height rather than HeadlineLarge's 40sp. */
+    /** Regression (nightjar#319): a TV's title wraps with room between its lines. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void tvDetailTitleResolvesNonOverlappingLineHeight() throws Exception {
         ActivityController<GameDetailShellTest.Detail> controller = open(1f);
         try {
             GameDetailShellTest.Detail page = page(controller, 1f);
-            assertNull("TV layout has no back pill", page.findViewById(R.id.detail_back));
+            assertNull("a remote has a key for the way back", page.findViewById(R.id.shell_back));
             assertDetailTitleLineHeight(page);
         } finally {
             controller.pause().stop().destroy();
@@ -446,7 +425,8 @@ public class GameDetailLayoutTest {
                 R.style.TextAppearance_Nightjar_CardChip_Compact,
                 R.style.TextAppearance_Nightjar_CardChip_Small,
                 R.style.TextAppearance_Nightjar_TileCount,
-                R.style.TextAppearance_Nightjar_TvChip,
+                R.style.TextAppearance_Nightjar_Stage_Phone,
+                R.style.TextAppearance_Nightjar_RowName,
                 R.style.TextAppearance_Nightjar_TileName,
                 R.style.TextAppearance_Nightjar_Tile,
                 R.style.TextAppearance_Nightjar_StreamMenuTitle,

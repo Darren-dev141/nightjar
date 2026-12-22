@@ -4,6 +4,7 @@ import android.app.Application;
 import android.content.Context;
 import android.content.res.Configuration;
 
+import com.limelight.R;
 import com.limelight.nvstream.av.video.HostTimingReport;
 import com.limelight.nvstream.http.HardwareMetrics;
 import com.limelight.nvstream.jni.MoonBridge;
@@ -311,7 +312,7 @@ public class PerformanceOverlayTest {
         Context context = context(Locale.US);
         CharSequence text = PerformanceOverlay.microText(context, 119.94f, 119.94f, 120, -1, 8, 0, 4.6f);
         assertEquals("● 120 · 8ms · 0%", text.toString());
-        assertEquals(0xff5fd38d, dotColor(text));
+        assertEquals(color(R.color.nj_color_ok), dotColor(text));
         assertEquals("Stream good: 120 · 8ms · 0%", PerformanceOverlay.describeCompact(context, text));
         // A little loss keeps a decimal so it never reads as none; from 1% it is whole and the mark turns amber.
         assertEquals("● 60 · 12ms · 0.4%", PerformanceOverlay.microText(context, 60, 60, 60, -1, 12, 0.4f, 4).toString());
@@ -336,7 +337,7 @@ public class PerformanceOverlayTest {
         assertFalse(text.toString().contains("\n"));
         // The figure is the measured network round trip, labelled as one: never a sum passed off as latency.
         assertFalse(text.toString().contains("13 ms"));
-        assertEquals(0xff5fd38d, dotColor(text));
+        assertEquals(color(R.color.nj_color_ok), dotColor(text));
         assertEquals("Stream good: 119.9 FPS · 8 ms RTT · 0.1% loss",
                 PerformanceOverlay.describeCompact(context(Locale.US), text));
     }
@@ -348,12 +349,12 @@ public class PerformanceOverlayTest {
         CharSequence compact = PerformanceOverlay.compactText(context, 119.94f, 120, 8, 0.14f, 4.6f);
         CharSequence with = PerformanceOverlay.withLinkNotice(context, compact, status);
         assertEquals("● 119.9 FPS · 8 ms RTT · 0.1% loss\nPC lowered the bitrate to 38 Mbps: network", with.toString());
-        assertEquals(0xff5fd38d, dotColor(with));
+        assertEquals(color(R.color.nj_color_ok), dotColor(with));
         android.text.Spanned spanned = (android.text.Spanned) with;
         android.text.style.ForegroundColorSpan[] amber = spanned.getSpans(compact.length(), with.length(),
                 android.text.style.ForegroundColorSpan.class);
         assertEquals(1, amber.length);
-        assertEquals(0xfff5d06b, amber[0].getForegroundColor());
+        assertEquals(color(R.color.nj_color_warn), amber[0].getForegroundColor());
         assertEquals(compact.length(), spanned.getSpanStart(amber[0]));
         assertSame(compact, PerformanceOverlay.withLinkNotice(context, compact, null));
         String statistics = PerformanceOverlay.statisticsText(context, "AV1", 60, 60, 20, 0, 8, 1, 2, -1, 4, 1, false).toString();
@@ -367,14 +368,14 @@ public class PerformanceOverlayTest {
         CharSequence compact = PerformanceOverlay.compactText(context, 119.94f, 120, 8, 0.14f, 4.6f);
         CharSequence withBoth = PerformanceOverlay.withCompactDeviceInfo(compact, "84%", "20:15");
         assertEquals("● 119.9 FPS · 8 ms RTT · 0.1% loss · 84% · 20:15", withBoth.toString());
-        assertEquals(0xff5fd38d, dotColor(withBoth));
+        assertEquals(color(R.color.nj_color_ok), dotColor(withBoth));
         assertEquals("Stream good: 119.9 FPS · 8 ms RTT · 0.1% loss · 84% · 20:15",
                 PerformanceOverlay.describeCompact(context, withBoth, null));
 
         // Desktop / Android TV devices with no battery still show the clock cleanly.
         CharSequence clockOnly = PerformanceOverlay.withCompactDeviceInfo(compact, null, "20:15");
         assertEquals("● 119.9 FPS · 8 ms RTT · 0.1% loss · 20:15", clockOnly.toString());
-        assertEquals(0xff5fd38d, dotColor(clockOnly));
+        assertEquals(color(R.color.nj_color_ok), dotColor(clockOnly));
 
         // Waiting-for-video empty base text stays empty so callers show the localized waiting text instead.
         assertEquals("", PerformanceOverlay.withCompactDeviceInfo("", "84%", "20:15").toString());
@@ -421,7 +422,8 @@ public class PerformanceOverlayTest {
         assertEquals(PerformanceOverlay.Health.POOR, PerformanceOverlay.health(80, 120, 8, 0, 4));
         assertEquals(PerformanceOverlay.Health.UNKNOWN, PerformanceOverlay.health(-1, 60, -1, -1, 4));
         CharSequence poor = PerformanceOverlay.compactText(context(Locale.US), 30, 60, 120, 7, 4);
-        assertEquals(0xffffb4ab, dotColor(poor));
+        // The lighter red of everything that stands over video.
+        assertEquals(color(R.color.media_error), dotColor(poor));
         assertTrue(PerformanceOverlay.describeCompact(context(Locale.US), poor).startsWith("Stream poor: "));
         // Shape says it as well as colour: a triangle for fair, a cross for poor.
         assertTrue(poor.toString().startsWith("✕ "));
@@ -533,7 +535,7 @@ public class PerformanceOverlayTest {
                 PerformanceOverlay.healthColor(context, PerformanceOverlay.Health.GOOD));
         assertEquals(androidx.core.content.ContextCompat.getColor(context, com.limelight.R.color.night_status_warn),
                 PerformanceOverlay.healthColor(context, PerformanceOverlay.Health.FAIR));
-        assertEquals(androidx.core.content.ContextCompat.getColor(context, com.limelight.R.color.night_error),
+        assertEquals(androidx.core.content.ContextCompat.getColor(context, com.limelight.R.color.media_error),
                 PerformanceOverlay.healthColor(context, PerformanceOverlay.Health.POOR));
         assertEquals(androidx.core.content.ContextCompat.getColor(context, com.limelight.R.color.night_on_surface_variant),
                 PerformanceOverlay.healthColor(context, PerformanceOverlay.Health.UNKNOWN));
@@ -544,6 +546,10 @@ public class PerformanceOverlayTest {
         CharSequence text = PerformanceOverlay.compactText(context(Locale.GERMANY), 59.94f, 60, 8, 0.14f, 4.6f);
         assertEquals("● 59,9 FPS · 8 ms RTT · 0,1 % Verlust", text.toString());
         assertTrue(PerformanceOverlay.describeCompact(context(Locale.GERMANY), text).startsWith("Stream läuft gut: "));
+    }
+
+    private static int color(int res) {
+        return RuntimeEnvironment.getApplication().getColor(res);
     }
 
     private static int dotColor(CharSequence text) {

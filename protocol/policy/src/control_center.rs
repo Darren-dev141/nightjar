@@ -78,78 +78,6 @@ impl Module {
     }
 }
 
-/// Focused 4-tab top-level drawer grouping over [`Module`], preserving full backward
-/// compatibility with [`Module`] for callers that still render the 8-module breakdown.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DrawerTab {
-    /// Everyday in-stream controls, shortcuts, live bitrate, and instant replay clips.
-    #[default]
-    Quick,
-    /// Video quality, scaling, HDR/picture options, and diagnostics.
-    Picture,
-    /// Microphone and host/client audio switches.
-    Audio,
-    /// On-screen controls, connected controllers, PC actions, guests, and session power.
-    ControlsPc,
-}
-
-impl DrawerTab {
-    pub const ALL: [DrawerTab; 4] = [
-        DrawerTab::Quick,
-        DrawerTab::Picture,
-        DrawerTab::Audio,
-        DrawerTab::ControlsPc,
-    ];
-
-    /// The tab's Android string key suffix (`control_center_<key>`) and English label.
-    pub fn label(self) -> Label {
-        let (key, en) = match self {
-            DrawerTab::Quick => ("quick", "Quick"),
-            DrawerTab::Picture => ("picture", "Picture"),
-            DrawerTab::Audio => ("audio", "Audio"),
-            DrawerTab::ControlsPc => ("controls_pc", "Controls & PC"),
-        };
-        Label { key, en }
-    }
-
-    /// Stable wire key for JNI and tests (`quick`, `picture`, `audio`, `controls_pc`).
-    pub fn key(self) -> &'static str {
-        self.label().key
-    }
-
-    pub fn parse(key: &str) -> Option<DrawerTab> {
-        DrawerTab::ALL.into_iter().find(|tab| tab.key() == key)
-    }
-
-    /// Maps any legacy 8-module value onto its focused 4-tab drawer destination.
-    pub fn from_module(module: Module) -> DrawerTab {
-        match module {
-            Module::Quick | Module::Clips => DrawerTab::Quick,
-            Module::Picture => DrawerTab::Picture,
-            Module::Audio => DrawerTab::Audio,
-            Module::Controller | Module::Pc | Module::Guests | Module::Power => {
-                DrawerTab::ControlsPc
-            }
-        }
-    }
-
-    /// Constituent modules folded into this drawer tab, in presentation order.
-    pub fn modules(self) -> &'static [Module] {
-        match self {
-            DrawerTab::Quick => &[Module::Quick, Module::Clips],
-            DrawerTab::Picture => &[Module::Picture],
-            DrawerTab::Audio => &[Module::Audio],
-            DrawerTab::ControlsPc => &[
-                Module::Controller,
-                Module::Pc,
-                Module::Guests,
-                Module::Power,
-            ],
-        }
-    }
-}
-
 /// The module a stream menu tile belongs to. The ways out that sit under every page
 /// ([`FOOTER`]) and the menu's own More and Close have none.
 pub fn module_of(tile: &str) -> Option<Module> {
@@ -351,57 +279,6 @@ impl Dock {
                 .position(|cell| matches!(cell, Cell::Tile { id: tile, .. } if *tile == id))?;
             Some((page.module, at))
         })
-    }
-
-    /// The focused 4-tab drawer tabs that have at least one constituent page, in [`DrawerTab::ALL`] order.
-    pub fn tabs(&self) -> Vec<DrawerTab> {
-        let mut shown: Vec<DrawerTab> = DrawerTab::ALL
-            .into_iter()
-            .filter(|tab| {
-                tab.modules()
-                    .iter()
-                    .any(|m| self.page(*m).is_some_and(|p| !p.is_empty()))
-            })
-            .collect();
-        if shown.is_empty() {
-            shown.push(DrawerTab::Quick);
-        }
-        shown
-    }
-
-    /// All pages belonging to `tab`, ordered by [`DrawerTab::modules`].
-    pub fn tab_pages(&self, tab: DrawerTab) -> Vec<&Page> {
-        tab.modules()
-            .iter()
-            .filter_map(|module| self.page(*module))
-            .collect()
-    }
-
-    /// Which [`DrawerTab`] holds tile `id`, or `None` for footer actions.
-    pub fn tab_of(&self, id: &str) -> Option<DrawerTab> {
-        self.pages
-            .iter()
-            .find(|page| {
-                page.cards
-                    .iter()
-                    .any(|cell| matches!(cell, Cell::Tile { id: tile, .. } if *tile == id))
-                    || page.rows.contains(&id)
-            })
-            .map(|page| DrawerTab::from_module(page.module))
-    }
-
-    /// Steps along [`Self::tabs`] from `from`, clamping at both ends.
-    pub fn step_tab(&self, from: DrawerTab, forward: bool) -> DrawerTab {
-        let tabs = self.tabs();
-        let Some(at) = tabs.iter().position(|&tab| tab == from) else {
-            return tabs[0];
-        };
-        let to = if forward {
-            (at + 1).min(tabs.len() - 1)
-        } else {
-            at.saturating_sub(1)
-        };
-        tabs[to]
     }
 }
 
@@ -973,101 +850,8 @@ mod tests {
     }
 
     #[test]
-    fn drawer_tab_partitions_every_module_cleanly() {
-        let mut seen = Vec::new();
-        for tab in DrawerTab::ALL {
-            assert_eq!(DrawerTab::parse(tab.key()), Some(tab));
-            assert!(!tab.label().en.is_empty());
-            for &module in tab.modules() {
-                assert_eq!(DrawerTab::from_module(module), tab, "{module:?}");
-                seen.push(module);
-            }
-        }
-        assert_eq!(seen.len(), Module::ALL.len());
-        for module in Module::ALL {
-            assert!(seen.contains(&module), "missing {module:?}");
-        }
-        assert_eq!(DrawerTab::parse("pc"), None);
-    }
-
-    #[test]
-    fn drawer_tabs_group_offers_and_clamp_steps() {
-        let full = dock(
-            &everything(),
-            Some(1),
-            &Buttons::new(),
-            &Gates {
-                stream_dvr: true,
-                ..Gates::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(
-            full.tabs(),
-            [
-                DrawerTab::Quick,
-                DrawerTab::Picture,
-                DrawerTab::Audio,
-                DrawerTab::ControlsPc
-            ]
-        );
-        assert_eq!(full.tab_of("keyboard"), Some(DrawerTab::Quick));
-        assert_eq!(full.tab_of("bitrate"), Some(DrawerTab::Picture));
-        assert_eq!(full.tab_of("microphone"), Some(DrawerTab::Audio));
-        assert_eq!(
-            full.tab_of("onscreen_controls"),
-            Some(DrawerTab::ControlsPc)
-        );
-        assert_eq!(full.tab_of("host_status"), Some(DrawerTab::ControlsPc));
-        assert_eq!(full.tab_of("guests"), Some(DrawerTab::ControlsPc));
-        assert_eq!(full.tab_of("reconnect"), Some(DrawerTab::ControlsPc));
-        assert_eq!(full.tab_of("disconnect"), None);
-        assert_eq!(full.step_tab(DrawerTab::Quick, false), DrawerTab::Quick);
-        assert_eq!(full.step_tab(DrawerTab::Quick, true), DrawerTab::Picture);
-        assert_eq!(full.step_tab(DrawerTab::Audio, true), DrawerTab::ControlsPc);
-        assert_eq!(
-            full.step_tab(DrawerTab::ControlsPc, true),
-            DrawerTab::ControlsPc
-        );
-        assert_eq!(full.tab_pages(DrawerTab::ControlsPc).len(), 4);
-
-        // Without audio or picture offers, Quick steps directly to Controls & PC.
-        let minimal = dock(
-            &[
-                Offer::action("keyboard"),
-                Offer::action("reconnect"),
-                Offer::action("disconnect"),
-            ],
-            None,
-            &Buttons::new(),
-            &Gates::default(),
-        )
-        .unwrap();
-        assert_eq!(minimal.tabs(), [DrawerTab::Quick, DrawerTab::ControlsPc]);
-        assert_eq!(
-            minimal.step_tab(DrawerTab::Quick, true),
-            DrawerTab::ControlsPc
-        );
-        assert_eq!(minimal.step_tab(DrawerTab::Audio, true), DrawerTab::Quick);
-
-        // Clips folds into Quick when Stream DVR is gated on.
-        let with_dvr = dock(
-            &[Offer::action("keyboard"), Offer::action("save_clip")],
-            None,
-            &Buttons::new(),
-            &Gates {
-                stream_dvr: true,
-                ..Gates::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(with_dvr.tabs(), [DrawerTab::Quick]);
-        assert_eq!(with_dvr.tab_of("save_clip"), Some(DrawerTab::Quick));
-        assert_eq!(with_dvr.tab_pages(DrawerTab::Quick).len(), 2);
-
-        // 8.0 Control Center controls route cleanly to their tabs; local stream volume keeps Audio
-        // visible on every host even without mic or host audio capabilities.
-        let volume_only = dock(
+    fn the_stream_volume_keeps_audio_on_a_pc_without_a_microphone_or_sound_of_its_own() {
+        let dock = dock(
             &[
                 Offer::action("stream_volume"),
                 Offer::action("monitor_switch"),
@@ -1079,18 +863,11 @@ mod tests {
             &Gates::default(),
         )
         .unwrap();
+        let shown: Vec<Module> = dock.pages.iter().map(|page| page.module).collect();
+        // Quick is always there: its tiles are the player's own to add.
         assert_eq!(
-            volume_only.tabs(),
-            [DrawerTab::Picture, DrawerTab::Audio, DrawerTab::ControlsPc]
-        );
-        assert_eq!(volume_only.tab_of("stream_volume"), Some(DrawerTab::Audio));
-        assert_eq!(
-            volume_only.tab_of("monitor_switch"),
-            Some(DrawerTab::Picture)
-        );
-        assert_eq!(
-            volume_only.tab_of("privacy_curtain"),
-            Some(DrawerTab::ControlsPc)
+            shown,
+            [Module::Quick, Module::Picture, Module::Audio, Module::Pc]
         );
     }
 }

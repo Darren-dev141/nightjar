@@ -357,6 +357,31 @@ impl Host {
         }
     }
 
+    /// The version of a game's wide art to ask for; None while it is here, on its way or known to be
+    /// missing. `offered` when an art service may have it where the PC has none.
+    pub fn wide_request(&self, app: i32, offered: bool) -> Option<String> {
+        let game = self
+            .library()?
+            .games
+            .iter()
+            .find(|g| g.app_id as i32 == app)?;
+        if game.artwork.hero.is_none() && !offered {
+            return None;
+        }
+        let version = game.artwork.version.as_str();
+        let known = self.hero_art_versions.get(&app);
+        if known.is_some_and(|known| known != version && !version.is_empty()) {
+            return Some(version.to_owned());
+        }
+        // Away, one look at the disk is enough: it is asked for again once the PC is back. One given up
+        // for room is on the disk.
+        let looked = known.is_some() && !matches!(self.hero_art.get(&app), Some(Art::Dropped));
+        if self.has_hero_art(app) || (self.reach != Reach::Online && looked) {
+            return None;
+        }
+        Some(version.to_owned())
+    }
+
     pub fn begin_hero_art(&mut self, app: i32, version: &str) -> Option<String> {
         let known = self.hero_art_versions.get(&app);
         if known.is_some_and(|known| !version.is_empty() && known != version) {

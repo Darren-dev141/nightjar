@@ -21,7 +21,7 @@ impl Launcher {
                 error,
             } => {
                 modal(ctx, "backup-save", |ui| {
-                    dialog_width(ui, 460.0);
+                    fit_width(ui, 460.0);
                     dialog_title(ui, tr("Save a backup"));
                     ui.label(
                         RichText::new(tr("It holds this device’s settings, PCs, profiles, shortcuts and controller buttons. Without the password nobody can open it, you neither."))
@@ -62,7 +62,7 @@ impl Launcher {
             }
             Dialog::BackupOpen { password, error } => {
                 modal(ctx, "backup-open", |ui| {
-                    dialog_width(ui, 460.0);
+                    fit_width(ui, 460.0);
                     dialog_title(ui, tr("Restore a backup"));
                     ui.label(
                         RichText::new(tr("Enter the password it was saved with."))
@@ -97,7 +97,7 @@ impl Launcher {
                 pairings,
             } => {
                 modal(ctx, "backup-review", |ui| {
-                    dialog_width(ui, 460.0);
+                    fit_width(ui, 460.0);
                     dialog_title(ui, tr("Restore this backup?"));
                     ui.label(
                         RichText::new(tr("It replaces this device’s settings, PCs, profiles, shortcuts and controller buttons. Nightjar closes, and has them when you open it again."))
@@ -179,13 +179,8 @@ fn password_field(ui: &mut Ui, password: &mut String, masked: bool, flow: &mut D
 }
 
 fn pairings_row(ui: &mut Ui, pairings: &mut bool, note: &str) {
-    ui.horizontal(|ui| {
-        toggle(ui, pairings).accessible_name(tr("Include the pairings"));
-        ui.label(RichText::new(tr("Include the pairings")).color(ON_SURFACE));
+    const NAME: &str = en("Include the pairings");
+    choice_row(ui, NAME, note, |ui| {
+        toggle(ui, pairings).accessible_name(tr(NAME))
     });
-    ui.label(
-        RichText::new(note)
-            .font(regular(text::CAPTION))
-            .color(ON_SURFACE_VARIANT),
-    );
 }

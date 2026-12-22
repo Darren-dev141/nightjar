@@ -1,5 +1,5 @@
 /**
- * Draws subtle Obsidian Ruby edge and center snap guides while dragging the Performance HUD.
+ * Draws the edge and center snap guides while dragging the Performance HUD.
  */
 package com.limelight.ui;
 
@@ -10,6 +10,10 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.util.AttributeSet;
 import android.view.View;
+
+import androidx.core.content.ContextCompat;
+
+import com.limelight.R;
 
 /** Passive visual guide overlay shown only during active Performance HUD drag gestures. */
 public final class OverlaySnapGuideView extends View {
@@ -30,12 +34,13 @@ public final class OverlaySnapGuideView extends View {
     public OverlaySnapGuideView(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
         float density = context.getResources().getDisplayMetrics().density;
-        guidePaint.setColor(0xDDFF7596);
+        guidePaint.setColor(ContextCompat.getColor(context,
+                AppTheme.isHighContrast(context) ? R.color.nj_hc_color_moon : R.color.nj_color_moon_ink));
         guidePaint.setStyle(Paint.Style.STROKE);
         guidePaint.setStrokeWidth(Math.max(1.5f, 1.5f * density));
         guidePaint.setPathEffect(new DashPathEffect(new float[] { 8f * density, 5f * density }, 0f));
 
-        safeBorderPaint.setColor(0x44F5F7FA);
+        safeBorderPaint.setColor(ContextCompat.getColor(context, R.color.nj_surface_hud_rim));
         safeBorderPaint.setStyle(Paint.Style.STROKE);
         safeBorderPaint.setStrokeWidth(Math.max(1f, density));
         setClickable(false);

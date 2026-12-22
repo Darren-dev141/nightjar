@@ -1,101 +1,96 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- One PC on the home screen: its name and what a press starts, then the three things to do with it. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_obsidian"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="@dimen/space_m">
 
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="vertical"
+        android:paddingStart="@dimen/space_xs"
+        android:paddingEnd="@dimen/space_xs">
 
         <TextView
             android:id="@+id/widget_pc_name"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:ellipsize="end"
+            android:includeFontPadding="false"
             android:maxLines="1"
             android:text="@string/widget_pc_label"
             android:textAppearance="@style/TextAppearance.Nightjar.Widget.Title"
-            android:textColor="#FFF5F7FA" />
+            android:textColor="@color/nj_color_label" />
 
         <TextView
-            android:id="@+id/widget_brand_tag"
-            android:layout_width="wrap_content"
+            android:id="@+id/widget_subtitle"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:text="@string/app_name"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
             android:textAppearance="@style/TextAppearance.Nightjar.Widget.Caption"
-            android:textColor="#FFFF7596" />
+            android:textColor="@color/nj_color_label_secondary" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/widget_subtitle"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textAppearance="@style/TextAppearance.Nightjar.Widget.Caption"
-        android:textColor="#FFB5BAC9" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="@dimen/space_xs"
         android:orientation="horizontal">
 
         <TextView
             android:id="@+id/widget_btn_launch"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="@dimen/nj_size_touch_min"
             android:layout_weight="1.3"
             android:background="@drawable/bg_widget_ruby_cta"
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="@dimen/space_s"
+            android:paddingEnd="@dimen/space_s"
             android:text="@string/widget_action_quick_launch"
             android:textAppearance="@style/TextAppearance.Nightjar.Widget.Label"
-            android:textColor="#FFFFFFFF" />
+            android:textColor="@color/nj_color_on_moon" />
 
         <TextView
             android:id="@+id/widget_btn_library"
             android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="8dp"
+            android:layout_height="@dimen/nj_size_touch_min"
+            android:layout_marginStart="@dimen/space_s"
             android:layout_weight="1"
             android:background="@drawable/bg_widget_secondary_chip"
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
+            android:paddingStart="@dimen/space_s"
+            android:paddingEnd="@dimen/space_s"
             android:text="@string/widget_action_library"
             android:textAppearance="@style/TextAppearance.Nightjar.Widget.Label"
-            android:textColor="#FFF5F7FA" />
+            android:textColor="@color/nj_color_label" />
 
         <TextView
             android:id="@+id/widget_btn_wake"
             android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="8dp"
-            android:layout_weight="0.9"
+            android:layout_height="@dimen/nj_size_touch_min"
+            android:layout_marginStart="@dimen/space_s"
+            android:layout_weight="1"
             android:background="@drawable/bg_widget_secondary_chip"
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
+            android:paddingStart="@dimen/space_s"
+            android:paddingEnd="@dimen/space_s"
             android:text="@string/widget_action_wake"
             android:textAppearance="@style/TextAppearance.Nightjar.Widget.Label"
-            android:textColor="#FFFF7596" />
+            android:textColor="@color/nj_color_label" />
     </LinearLayout>
 </LinearLayout>

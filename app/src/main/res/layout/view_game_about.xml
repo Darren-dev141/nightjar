@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a game is, on its page: the description, how it is rated and its facts, all of them IGDB's. GameAbout fills it. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/detail_about" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false" android:visibility="gone">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
+        android:layout_marginBottom="@dimen/nj_space_m" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="@string/detail_about" android:accessibilityHeading="true"
+            android:textAppearance="@style/TextAppearance.Nightjar.Glass.Section" android:textColor="?attr/colorOnSurface" />
+        <TextView android:id="@+id/detail_about_source" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/nj_space_m" android:text="IGDB.com" tools:ignore="HardcodedText"
+            android:textAppearance="@style/TextAppearance.Nightjar.Caption" android:textColor="?attr/colorOnSurfaceVariant" />
+    </LinearLayout>
+    <!-- Its padding is the room between the words and the ring, which it has only while they are cut. -->
+    <TextView android:id="@+id/detail_synopsis" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginStart="-8dp" android:layout_marginEnd="-8dp" android:layout_marginTop="-4dp" android:layout_marginBottom="12dp"
+        android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="4dp" android:paddingBottom="4dp"
+        android:ellipsize="end" android:foreground="@drawable/focus_ring_control"
+        android:textAppearance="@style/TextAppearance.Nightjar.Body" android:textColor="?attr/colorOnSurface" />
+    <com.limelight.ui.WrapRow android:id="@+id/detail_ratings" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginBottom="@dimen/nj_space_l">
+        <include android:id="@+id/detail_rating_members" layout="@layout/view_game_rating" />
+        <include android:id="@+id/detail_rating_critics" layout="@layout/view_game_rating" />
+    </com.limelight.ui.WrapRow>
+    <LinearLayout android:id="@+id/detail_facts" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" />
+</LinearLayout>

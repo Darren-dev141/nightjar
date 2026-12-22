@@ -16,9 +16,15 @@ import androidx.core.graphics.ColorUtils;
 
 import com.limelight.R;
 
-/** Flat panels for sheets, dialogs and HUDs. Only HUDs honor the player’s opacity adjustment. */
+/**
+ * Flat panels for sheets, dialogs and HUDs. A dialog and a sheet belong to the theme they open over. A panel needs no edge where its
+ * fill already stands apart: only OLED's black, high contrast and what floats over a running game have a rim. Only HUDs honor the
+ * player’s opacity adjustment.
+ */
 public final class GlassPanelDrawable extends Drawable {
     private GlassSpec spec;
+    private float rimWidth;
+    private int rimColor;
     private final float[] radii;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -35,13 +41,24 @@ public final class GlassPanelDrawable extends Drawable {
 
     private GlassPanelDrawable(Context context, float[] radii) {
         this.radii = radii;
-        AppTheme.Look look = AppTheme.look(context);
+        android.content.res.Resources res = context.getResources();
         boolean day = isDay(context);
-        spec = GlassSpec.of(context, "panel", AppTheme.isHighContrast(context) ? GlassTier.SOLID : GlassTier.BAKED, day);
-        fill.setColor(fillOn(canvas(context, look), spec.fill));
+        boolean highContrast = AppTheme.isHighContrast(context);
+        boolean oled = !highContrast && AppTheme.isOledBlack(context);
+        spec = GlassSpec.of(context, "panel", highContrast ? GlassTier.SOLID : GlassTier.BAKED, day);
+        baseFill = highContrast || oled ? 0xFF000000
+                : ResourcesCompat.getColor(res, day ? R.color.nj_day_popover_fill : R.color.nj_popover_fill, null);
+        fill.setColor(baseFill);
+        rim(highContrast ? spec.rimWidth : oled ? Math.max(1f, res.getDisplayMetrics().density) : 0f,
+                highContrast ? spec.rimTop : ResourcesCompat.getColor(res, R.color.nj_tint_separator, null));
+    }
+
+    private void rim(float width, int color) {
+        rimWidth = width;
+        rimColor = color;
         rim.setStyle(Paint.Style.STROKE);
-        rim.setStrokeWidth(spec.rimWidth);
-        rim.setColor(scaled(spec.rimTop));
+        rim.setStrokeWidth(width);
+        rim.setColor(scaled(color));
     }
 
     private GlassPanelDrawable(Context context, float radius, boolean overBlur) {
@@ -49,17 +66,14 @@ public final class GlassPanelDrawable extends Drawable {
         menuContext = context;
         overStream = true;
         useMenuRecipe(overBlur);
-        rim.setStyle(Paint.Style.STROKE);
     }
 
-    private GlassPanelDrawable(Context context, float[] radii, GlassSpec spec) {
+    private GlassPanelDrawable(GlassSpec spec, float[] radii, float rimWidth, int rimColor) {
         this.radii = radii;
         this.spec = spec;
         overStream = true;
         setFill(spec.fill);
-        rim.setStyle(Paint.Style.STROKE);
-        rim.setStrokeWidth(spec.rimWidth);
-        rim.setColor(scaled(spec.rimTop));
+        rim(rimWidth, rimColor);
     }
 
     /**
@@ -67,14 +81,16 @@ public final class GlassPanelDrawable extends Drawable {
      * over a blur, which would compose each stream frame on the GPU; high contrast is solid.
      */
     public static GlassPanelDrawable hud(Context context, float[] radii) {
-        return new GlassPanelDrawable(context, radii, AppTheme.isHighContrast(context)
-                ? GlassSpec.of(context, "menu", GlassTier.SOLID, false) : GlassSpec.hud(context));
+        if (AppTheme.isHighContrast(context)) return stream(context, radii);
+        GlassSpec hud = GlassSpec.hud(context);
+        return new GlassPanelDrawable(hud, radii, hud.rimWidth, ResourcesCompat.getColor(context.getResources(), R.color.nj_surface_hud_rim, null));
     }
 
     /** A modal surface over the stream with no blur of its own, such as the controller editor's panel: the menu's near-opaque glass. */
     public static GlassPanelDrawable stream(Context context, float[] radii) {
-        return new GlassPanelDrawable(context, radii, GlassSpec.of(context, "menu",
-                AppTheme.isHighContrast(context) ? GlassTier.SOLID : GlassTier.BAKED, false));
+        boolean highContrast = AppTheme.isHighContrast(context);
+        GlassSpec menu = GlassSpec.of(context, "menu", highContrast ? GlassTier.SOLID : GlassTier.BAKED, false);
+        return new GlassPanelDrawable(menu, radii, highContrast ? menu.rimWidth : 0f, menu.rimTop);
     }
 
     /** Whether this is a surface over a stream rather than over a page. */
@@ -117,7 +133,7 @@ public final class GlassPanelDrawable extends Drawable {
 
     private void applyOpacityScale() {
         setFill(baseFill);
-        rim.setColor(scaled(spec.rimTop));
+        rim.setColor(scaled(rimColor));
     }
 
     private int scaled(int color) {
@@ -131,7 +147,7 @@ public final class GlassPanelDrawable extends Drawable {
      * the stream; high contrast is solid.
      */
     public static GlassPanelDrawable menu(Context context, boolean overBlur) {
-        return new GlassPanelDrawable(context, context.getResources().getDimension(R.dimen.nj_radius_panel), overBlur);
+        return new GlassPanelDrawable(context, context.getResources().getDimension(R.dimen.nj_radius_sheet), overBlur);
     }
 
     /** The system turned its blur on or off while the menu is open. */
@@ -143,12 +159,12 @@ public final class GlassPanelDrawable extends Drawable {
     }
 
     private void useMenuRecipe(boolean overBlur) {
-        spec = AppTheme.isHighContrast(menuContext) ? GlassSpec.of(menuContext, "menu", GlassTier.SOLID, false)
+        boolean highContrast = AppTheme.isHighContrast(menuContext);
+        spec = highContrast ? GlassSpec.of(menuContext, "menu", GlassTier.SOLID, false)
                 : overBlur ? GlassSpec.menuWindow(menuContext) : GlassSpec.of(menuContext, "menu", GlassTier.BAKED, false);
         baseFill = spec.fill;
+        rim(highContrast ? spec.rimWidth : 0f, spec.rimTop);
         applyOpacityScale();
-        rim.setStrokeWidth(spec.rimWidth);
-        rim.setColor(scaled(spec.rimTop));
     }
 
     /** What the panel is filled with now. */
@@ -163,8 +179,19 @@ public final class GlassPanelDrawable extends Drawable {
 
     /** All corners round: a dialog. */
     public static GlassPanelDrawable dialog(Context context) {
-        float r = context.getResources().getDimension(R.dimen.nj_radius_panel);
+        float r = context.getResources().getDimension(R.dimen.nj_radius_sheet);
         return new GlassPanelDrawable(context, new float[] {r, r, r, r, r, r, r, r});
+    }
+
+    /** A small menu dropped on a page, which stays bright around it: a hairline marks its edge. */
+    public static GlassPanelDrawable menuOnPage(Context context) {
+        float r = context.getResources().getDimension(R.dimen.nj_radius_panel);
+        GlassPanelDrawable menu = new GlassPanelDrawable(context, new float[] {r, r, r, r, r, r, r, r});
+        if (menu.rimWidth == 0f) {
+            menu.rim(Math.max(1f, context.getResources().getDisplayMetrics().density), ResourcesCompat.getColor(context.getResources(),
+                    isDay(context) ? R.color.nj_day_popover_separator : R.color.nj_popover_separator, null));
+        }
+        return menu;
     }
 
     /** The top corners round: a sheet along the bottom edge. */
@@ -173,21 +200,11 @@ public final class GlassPanelDrawable extends Drawable {
         return new GlassPanelDrawable(context, new float[] {r, r, r, r, 0, 0, 0, 0});
     }
 
-    private static int canvas(Context context, AppTheme.Look look) {
-        int id = isDay(context) ? R.color.nj_day_color_canvas : R.color.nj_color_canvas;
-        return AppTheme.isOledBlack(context) ? 0xFF000000 : ResourcesCompat.getColor(context.getResources(), id, null);
-    }
-
     /** By day only on a light theme: a stream stays night in every theme, and its dialogs with it. */
     static boolean isDay(Context context) {
         android.util.TypedValue light = new android.util.TypedValue();
         return AppTheme.look(context) == AppTheme.Look.DAY
                 && context.getTheme().resolveAttribute(androidx.appcompat.R.attr.isLightTheme, light, true) && light.data != 0;
-    }
-
-    /** The material's fill, which is translucent over a backdrop, as it stands on a plain canvas. */
-    static int fillOn(int canvas, int materialFill) {
-        return ColorUtils.compositeColors(materialFill, canvas);
     }
 
     /**
@@ -209,7 +226,7 @@ public final class GlassPanelDrawable extends Drawable {
 
     @Override
     protected void onBoundsChange(Rect bounds) {
-        float inset = spec.rimWidth / 2f;
+        float inset = rimWidth / 2f;
         shape.reset();
         shape.addRoundRect(new RectF(bounds), radii, Path.Direction.CW);
         float[] inner = new float[8];
@@ -222,12 +239,12 @@ public final class GlassPanelDrawable extends Drawable {
     @Override
     public void draw(Canvas canvas) {
         canvas.drawPath(shape, fill);
-        canvas.drawPath(rimShape, rim);
+        if (rimWidth > 0f) canvas.drawPath(rimShape, rim);
     }
 
-    /** The rim keeps a black panel apart from a black page. */
+    /** The rim keeps a black panel apart from a black page; 0 where the fill does that. */
     float rimWidth() {
-        return spec.rimWidth;
+        return rimWidth;
     }
 
     /** Its shape, so the window's shadow and any clip follow the corners. */

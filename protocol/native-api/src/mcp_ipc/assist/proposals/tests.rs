@@ -119,7 +119,9 @@ fn a_newer_change_of_the_owners_wins() {
 fn a_failed_save_leaves_the_proposal_open() {
     let (mut proposals, _, id) = two_changes();
     let read = |key: &str| (key == "a").then(|| "1".to_owned());
-    let refused = proposals.apply(&id, 0, &read, &mut |_| Err("disk full".into()));
+    let refused = proposals.apply(&id, 0, &read, &mut |_| {
+        Err(Refusal::Failed("disk full".into()))
+    });
     assert_eq!(refused, Err(Refusal::Failed("disk full".into())));
     assert!(proposals.waiting(0));
 }

@@ -189,12 +189,7 @@ impl Hosts {
         self.load_art(move || {
             if let Ok(bytes) = std::fs::read(&cache) {
                 if let Some(img) = decode_image(&bytes) {
-                    return Some(Event::HeroArt {
-                        id,
-                        app,
-                        version,
-                        image: Some(hero_sized(img)),
-                    });
+                    return Some(hero_event(id, app, version, Some(img)));
                 }
                 let _ = std::fs::remove_file(&cache);
             }
@@ -202,12 +197,7 @@ impl Hosts {
                 && let Some(bytes) = info.kept_hero(lookup)
                 && let Some(img) = decode_image(&bytes)
             {
-                return Some(Event::HeroArt {
-                    id,
-                    app,
-                    version,
-                    image: Some(hero_sized(img)),
-                });
+                return Some(hero_event(id, app, version, Some(img)));
             }
             if has_host_hero {
                 if away {
@@ -227,12 +217,7 @@ impl Hosts {
                                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                                 .saved(&cache, app);
                         }
-                        return Some(Event::HeroArt {
-                            id,
-                            app,
-                            version,
-                            image: Some(hero_sized(img)),
-                        });
+                        return Some(hero_event(id, app, version, Some(img)));
                     }
                     Err(e) if e.starts_with("not found") => {}
                     Err(e) => {
@@ -244,19 +229,9 @@ impl Hosts {
             if let Some((info, lookup)) = sgd_hero
                 && let Some(img) = info.hero(&lookup)
             {
-                return Some(Event::HeroArt {
-                    id,
-                    app,
-                    version,
-                    image: Some(hero_sized(color_image(img))),
-                });
+                return Some(hero_event(id, app, version, Some(color_image(img))));
             }
-            Some(Event::HeroArt {
-                id,
-                app,
-                version,
-                image: None,
-            })
+            Some(hero_event(id, app, version, None))
         });
     }
 
@@ -631,6 +606,19 @@ pub(super) fn decode_image(bytes: &[u8]) -> Option<egui::ColorImage> {
         .ok()?;
     reader.limits(limits);
     reader.decode().ok().map(color_image)
+}
+
+/// Wide art as it lands, None when nobody has any: sized for a screen, with the soft copy a stage puts behind it.
+fn hero_event(id: u64, app: i32, version: String, image: Option<egui::ColorImage>) -> Event {
+    let image = image.map(hero_sized);
+    let prepared = image.as_ref().map(crate::ambient::PreparedCover::from_wide);
+    Event::HeroArt {
+        id,
+        app,
+        version,
+        image,
+        prepared,
+    }
 }
 
 /// Caps a wide hero banner to 1920 px wide so 4K banners stay sharp without wasting VRAM.

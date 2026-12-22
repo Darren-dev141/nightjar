@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a row's value stands on: a control's fill, with a rim in high contrast. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="@dimen/nj_radius_control" />
+    <solid android:color="?attr/glassControlFill" />
+    <stroke android:width="@dimen/nj_glass_chrome_solid_rim_width" android:color="?attr/glassControlRim" />
+</shape>

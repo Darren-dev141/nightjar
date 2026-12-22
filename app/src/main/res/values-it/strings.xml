@@ -472,7 +472,7 @@
     <string name="game_info_story">Storia</string>
     <string name="game_info_extras">Storia + extra</string>
     <string name="game_info_everything">Tutto</string>
-    <string name="game_info_hours">%1$s h</string>
+    <string name="game_info_hours">%1$s h</string>
     <string name="game_info_genre">Genere</string>
     <string name="game_info_any_genre">Qualsiasi genere</string>
     <string name="game_info_length">Durata</string>

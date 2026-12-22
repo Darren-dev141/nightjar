@@ -678,7 +678,7 @@ public class AddComputerInputTest {
             assertEquals("Desk", ((TextView) pin.findViewById(R.id.pairing_cinema_pc)).getText().toString());
             assertFalse("the form waits under the PIN", activity.isFinishing());
 
-            pin.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick();
+            pin.findViewById(R.id.pairing_cinema_cancel).performClick();
             org.robolectric.shadows.ShadowLooper.idleMainLooper();
             worker.join(5000);
             assertFalse(worker.isAlive());

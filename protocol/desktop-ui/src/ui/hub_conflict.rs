@@ -17,11 +17,8 @@ pub(super) fn draw(
     let mut close = false;
     let mut focused = false;
     modal(ctx, "hub-conflict", |ui| {
-        dialog_width(ui, 480.0);
-        name_dialog(ui.label(
-            RichText::new(tr("Profile changed on another device")).font(semibold(text::SECTION)),
-        ));
-        ui.add_space(6.0);
+        dialogs::fit_width(ui, 480.0);
+        dialogs::dialog_title(ui, tr("Profile changed on another device"));
         ui.label(
             RichText::new(tr(
                 "This profile changed on another device. Choose which version to keep.",
@@ -29,7 +26,7 @@ pub(super) fn draw(
             .font(regular(text::BODY))
             .color(*ON_SURFACE_VARIANT),
         );
-        ui.add_space(10.0);
+        ui.add_space(space::S);
         let display_name = if conflict.remote.name.is_empty() {
             conflict.local.name.as_str()
         } else {
@@ -44,14 +41,12 @@ pub(super) fn draw(
         );
         if !conflict.conflicting_fields.is_empty() {
             let fields = format_fields(&conflict.conflicting_fields);
-            ui.add_space(4.0);
             ui.label(
                 RichText::new(trf("Changed in both places: {}", &[&fields]))
                     .font(regular(text::LABEL))
                     .color(*ON_SURFACE_VARIANT),
             );
         }
-        ui.add_space(12.0);
         dialog_buttons(ui, |ui| {
             let keep = primary_button(ui, "Keep this device's changes");
             if focus_first {

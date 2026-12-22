@@ -16,8 +16,9 @@ import java.util.function.BooleanSupplier;
 /**
  * The layout manager of Home's shelves, both directions of it.
  *
- * <p>A <b>row</b> manager (vertical) holds the shelves. When a card inside one gets focus it snaps that shelf's top to the
- * list's top edge, over {@link #ROW_MS}, and an UP or DOWN press lands on the card the shelf remembers, or else on the card
+ * <p>A <b>row</b> manager (vertical) holds the shelves. When a card inside one gets focus it brings that shelf wholly into view under
+ * the frame's bar ({@link RowFocus#topOf}), over {@link #ROW_MS}, moving no more than that takes; on a TV, whose shelves are as high as
+ * the list, that puts it at the top. An UP or DOWN press lands on the card the shelf remembers, or else on the card
  * nearest the one that was focused ({@link RowFocus}). A <b>card</b> manager (horizontal) holds one shelf's cards. It keeps
  * the focused card one card short of the end, so the next card always peeks in, and scrolls over {@link #CARD_MS}. Both
  * scroll at once while {@code instant} says so (a held key, Reduce motion).
@@ -36,6 +37,11 @@ final class ShelfLayoutManager extends LinearLayoutManager {
             return null;
         }
 
+        /** Where the row at {@code position} starts when it is brought in, in pixels from the list's top: under what covers the list there. */
+        default int topOf(int position) {
+            return 0;
+        }
+
         /** What Up from the first row {@code row} goes to, or null to leave it to the search. */
         default View aboveFirst(RecyclerView rows, View row, View from) {
             return null;
@@ -47,9 +53,6 @@ final class ShelfLayoutManager extends LinearLayoutManager {
     private final Interpolator interpolator;
     private RowFocus rowFocus;
     private RecyclerView attached;
-    /** The hero's carousel: the focused cover goes to the middle of the strip, not one short of its end. */
-    private boolean centred;
-
     /** A manager for one shelf's cards when {@code orientation} is horizontal, for the shelves when it is vertical. */
     ShelfLayoutManager(Context context, int orientation, BooleanSupplier instant) {
         super(context, orientation, false);
@@ -57,10 +60,6 @@ final class ShelfLayoutManager extends LinearLayoutManager {
         this.instant = instant;
         this.interpolator = android.view.animation.AnimationUtils.loadInterpolator(context, R.interpolator.tv_std);
         if (cards) setInitialPrefetchItemCount(7);
-    }
-
-    void setCentred(boolean centred) {
-        this.centred = centred;
     }
 
     void setRowFocus(RowFocus rowFocus) {
@@ -93,10 +92,13 @@ final class ShelfLayoutManager extends LinearLayoutManager {
         }
     }
 
-    /** How far the list scrolls for a card that has just taken focus: the keyline of a shelf, the snap of a list of shelves. */
-    int shiftFor(View child, int start, int end) {
-        if (centred) return (child.getLeft() + child.getRight()) / 2 - (start + end) / 2;
-        return cards ? cardShift(child.getLeft(), child.getRight(), start, end) : child.getTop() - start;
+    /**
+     * How far a list of rows scrolls for the one at {@code top..bottom} to be wholly inside {@code start..end}: no more than that
+     * takes, and its top before its foot when it is higher than the space.
+     */
+    static int rowShift(int top, int bottom, int start, int end) {
+        if (top < start || bottom - top > end - start) return top - start;
+        return bottom > end ? bottom - end : 0;
     }
 
     /**
@@ -114,8 +116,9 @@ final class ShelfLayoutManager extends LinearLayoutManager {
     public boolean requestChildRectangleOnScreen(RecyclerView parent, View child, Rect rect, boolean immediate,
                                                  boolean focusedChildVisible) {
         int shift = cards
-                ? shiftFor(child, getPaddingLeft(), getWidth() - getPaddingRight())
-                : shiftFor(child, getPaddingTop(), 0);
+                ? cardShift(child.getLeft(), child.getRight(), getPaddingLeft(), getWidth() - getPaddingRight())
+                : rowShift(child.getTop(), child.getBottom(), Math.max(getPaddingTop(), rowFocus == null ? 0 : rowFocus.topOf(getPosition(child))),
+                        getHeight() - getPaddingBottom());
         if (shift == 0) return false;
         int dx = cards ? shift : 0;
         int dy = cards ? 0 : shift;

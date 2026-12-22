@@ -4,7 +4,6 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
@@ -386,7 +385,7 @@ public class DesktopControlsPanel extends LinearLayout {
 
     void addKeyView(LinearLayout row, MaterialButton button, float weight) {
         float opacity = Math.max(0f, Math.min(1f, config.opacityPercent / 100f));
-        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setTypeface(AppTheme.strongFace(getContext()));
         button.setTextSize(12);
         button.setPadding(0, 0, 0, 0);
         button.setBackgroundTintList(null);

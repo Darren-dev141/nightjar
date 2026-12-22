@@ -93,6 +93,7 @@ public final class DemoLauncherActivity extends Activity {
         // "--ez asleep true": the Laptop is away with a saved library and wakes a few seconds after Wake (DemoAsleep).
         boolean asleep = getIntent().getBooleanExtra("asleep", false);
         DemoFixtures.nativeApiHost = "native".equals(getIntent().getStringExtra("host")) || asleep;
+        DemoConsole.longTitle = getIntent().getBooleanExtra("longtitle", false);
         DemoConsole.hostControl = getIntent().getBooleanExtra("control", true);
         String stars = getIntent().getStringExtra("stars");
         DemoConsole.starred = stars == null || stars.isEmpty() ? new int[0]
@@ -151,6 +152,7 @@ public final class DemoLauncherActivity extends Activity {
         DemoGameActivity.forceH264 = "h264".equals(getIntent().getStringExtra("codec"));
         Intent intent = new Intent(this, target).putExtra("state", screen).putExtra("fit", getIntent().getStringExtra("fit"))
                 .putExtra("dlg", getIntent().getStringExtra("dlg"))
+                .putExtra("facts", getIntent().getBooleanExtra("facts", false))
                 .putExtra("align", getIntent().getStringExtra("align"))
                 .putExtra("pairwait", getIntent().getBooleanExtra("pairwait", false))
                 .putExtra("setupcard", getIntent().getBooleanExtra("setupcard", false))

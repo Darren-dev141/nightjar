@@ -1,12 +1,6 @@
 package com.limelight.console;
 
 import android.content.Context;
-import android.content.res.Configuration;
-import android.graphics.Canvas;
-import android.graphics.Rect;
-import android.view.View;
-
-import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
@@ -14,37 +8,18 @@ import com.limelight.nativeapi.ConsoleSnapshot;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.NvApp;
-import com.limelight.ui.CoverCard;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
 
 /**
- * The hero at the top of Home on a phone and a handheld: which games it holds and what its Play does. The games to continue;
- * without any the favourites, without any the first games of the library; with no game at all there is no hero.
+ * The games Home's stage can have on a phone and a handheld and what its Play does. The games to continue; without any the
+ * favourites, without any the first games of the library; with no game at all there is no stage.
  */
 final class HomeHero {
     static final String SHELF = "shelf:hero";
-    /** How many games a hero holds when it borrows them from the library. */
+    /** How many games there are to choose from when they come from the library. */
     private static final int FROM_LIBRARY = 5;
-    /** The middle cover's share of the width: compact 7.0 Obsidian Ruby hero (~26% shorter) so shelves sit above the fold. */
-    private static final float COVER_OF_WIDTH = 216f / 412f;
-    /**
-     * What a phone's hero takes of the window's height besides its cover, in dp, as it is laid out: the top row over it,
-     * its name and line, Play under the cover with the gaps around it and the tab bar.
-     */
-    static final int AROUND_COVER_DP = 280;
-    /** What still shows of the first shelf under the hero: its heading, and the upper half of its covers. */
-    static final int SHELF_HEADING_DP = 56;
-    static final int SHELF_HALF_DP = 132;
-    /** The cover is not lower than a shelf's own while any of the shelf's covers shows, and never lower than this share of the window. */
-    static final int COVER_USUAL_DP = 228;
-    private static final float COVER_OF_HEIGHT_LEAST = .28f;
-    /** A neighbour against the middle cover, how far its centre is, and where it scales from so its top sits 30 lower. */
-    static final float NEIGHBOUR_SCALE = 232f / 290f;
-    private static final float PITCH_OF_COVER = 258f / 290f;
-    private static final float PIVOT_OF_HEIGHT = 150f / 435f;
 
     enum Source { CONTINUE, FAVOURITES, RECENT, LIBRARY }
 
@@ -125,7 +100,7 @@ final class HomeHero {
             return;
         }
         int label = checking ? R.string.pc_checking : check ? R.string.files_refresh : saved ? R.string.title_details
-                : open ? R.string.console_hint_open : playLabel(card, listener.runsForOtherDevice(card));
+                : open ? R.string.console_hint_open : playLabel(listener.resumes(card));
         button.setIconResource(check ? R.drawable.ic_refresh : open ? R.drawable.ic_glass_right : R.drawable.ic_glass_play);
         button.setText(label);
         button.setEnabled(!checking);
@@ -164,97 +139,8 @@ final class HomeHero {
                 host.runningGameId, host.runningGameUuid);
     }
 
-    /** A running or suspended game resumes; Play says so. Another device's game is joined or taken over, as on its page. */
-    static int playLabel(HomeModel.GameCard card, boolean runsForOtherDevice) {
-        return card.badge == HomeModel.Badge.NONE || runsForOtherDevice ? R.string.library_play : R.string.applist_menu_resume;
-    }
-
-    /**
-     * The middle cover's width in this window; its height is 3/2 of it. It has the design's share of the width where the window
-     * is high enough, and in a lower one is as high as leaves the name, Play and, under them, the first shelf's heading and the
-     * upper half of its covers above the tab bar. A window too low for that gives up the shelf's covers before the hero's cover
-     * gets lower than theirs; a lower one still keeps the heading and shrinks the cover.
-     */
-    static int coverWidth(int windowWidthPx, int windowHeightPx, float density) {
-        float window = windowHeightPx / density;
-        float left = window - AROUND_COVER_DP - SHELF_HEADING_DP - SHELF_HALF_DP;
-        float height = Math.max(left, Math.min(COVER_USUAL_DP, left + SHELF_HALF_DP));
-        height = Math.max(window * COVER_OF_HEIGHT_LEAST, height);
-        return Math.round(Math.min(windowWidthPx * COVER_OF_WIDTH, height * density / 1.5f));
-    }
-
-    static int coverWidth(Context context) {
-        Configuration config = context.getResources().getConfiguration();
-        float density = context.getResources().getDisplayMetrics().density;
-        return coverWidth(Math.round(config.screenWidthDp * density), Math.round(config.screenHeightDp * density), density);
-    }
-
-    /**
-     * How far a cover is from the middle in steps of the pitch, from 0 in the middle to 1 at a neighbour's place and past it;
-     * the scale and how far it stepped back follow from this alone.
-     */
-    static float stepsFromMiddle(float centre, float middle, float pitch) {
-        return Math.min(1f, Math.abs(centre - middle) / pitch);
-    }
-
-    /**
-     * The carousel's look: covers overlap by their decoration so a neighbour's edge peeks in, and each scales and steps back
-     * with its distance from the middle. Written while the list draws, so it follows a fling frame by frame and costs
-     * nothing at rest (an unchanged cover is not touched).
-     */
-    static final class Carousel extends RecyclerView.ItemDecoration {
-        private final int overlap;
-        private final int pitch;
-        private final Consumer<Integer> onMiddle;
-        private int middle = RecyclerView.NO_POSITION;
-
-        Carousel(int coverWidth, Consumer<Integer> onMiddle) {
-            pitch = Math.round(coverWidth * PITCH_OF_COVER);
-            overlap = (coverWidth - pitch) / 2;
-            this.onMiddle = onMiddle;
-        }
-
-        int pitch() {
-            return pitch;
-        }
-
-        /** The side padding that lets the first and last cover stop in the middle. */
-        int padding(int listWidth) {
-            return Math.max(0, (listWidth - pitch) / 2);
-        }
-
-        /** The position counts as new again, for a list that changed under the carousel. */
-        void forget() {
-            middle = RecyclerView.NO_POSITION;
-        }
-
-        @Override
-        public void getItemOffsets(Rect out, View view, RecyclerView parent, RecyclerView.State state) {
-            out.set(-overlap, 0, -overlap, 0);
-        }
-
-        @Override
-        public void onDraw(Canvas canvas, RecyclerView parent, RecyclerView.State state) {
-            float centre = parent.getWidth() / 2f;
-            int nearest = RecyclerView.NO_POSITION;
-            float best = Float.MAX_VALUE;
-            for (int i = 0; i < parent.getChildCount(); i++) {
-                View child = parent.getChildAt(i);
-                float at = (child.getLeft() + child.getRight()) / 2f + child.getTranslationX();
-                float distance = Math.abs(at - centre);
-                if (distance < best) {
-                    best = distance;
-                    nearest = parent.getChildAdapterPosition(child);
-                }
-                float steps = stepsFromMiddle(at, centre, pitch);
-                child.setPivotX(child.getWidth() / 2f);
-                child.setPivotY(child.getHeight() * PIVOT_OF_HEIGHT);
-                if (child instanceof CoverCard) ((CoverCard) child).setRest(1f - steps * (1f - NEIGHBOUR_SCALE), steps);
-            }
-            if (nearest != RecyclerView.NO_POSITION && nearest != middle) {
-                middle = nearest;
-                onMiddle.accept(nearest);
-            }
-        }
+    /** A game this device left running resumes. One another device started is on the PC too, but there is nothing to resume here. */
+    static int playLabel(boolean resumes) {
+        return resumes ? R.string.applist_menu_resume : R.string.library_play;
     }
 }

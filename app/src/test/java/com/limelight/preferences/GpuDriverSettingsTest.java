@@ -105,12 +105,9 @@ public class GpuDriverSettingsTest {
     }
 
     private static MaterialButton importButton(GpuDriverSettings screen) {
-        LinearLayout content = screen.findViewById(R.id.gpu_driver_content);
-        for (int i = 0; i < content.getChildCount(); i++) {
-            View child = content.getChildAt(i);
-            if (child instanceof MaterialButton && screen.getString(R.string.gpu_driver_import)
-                    .contentEquals(((MaterialButton) child).getText())) return (MaterialButton) child;
-        }
+        java.util.ArrayList<View> found = new java.util.ArrayList<>();
+        screen.findViewById(R.id.gpu_driver_content).findViewsWithText(found, screen.getString(R.string.gpu_driver_import), View.FIND_VIEWS_WITH_TEXT);
+        for (View view : found) if (view instanceof MaterialButton) return (MaterialButton) view;
         throw new AssertionError("Import driver button is missing");
     }
 
@@ -119,7 +116,8 @@ public class GpuDriverSettingsTest {
         var controller = Robolectric.buildActivity(GpuDriverSettings.class).setup();
         try {
             View root = controller.get().findViewById(android.R.id.content);
-            View content = controller.get().findViewById(R.id.gpu_driver_root);
+            View page = controller.get().findViewById(R.id.gpu_driver_root);
+            android.view.ViewGroup scroll = (android.view.ViewGroup) controller.get().findViewById(R.id.gpu_driver_content).getParent();
             MaterialToolbar toolbar = controller.get().findViewById(R.id.gpu_driver_toolbar);
             for (int[] bounds : new int[][] {{480, 900, 0, 30, 0, 40}, {900, 480, 48, 24, 40, 0}}) {
                 root.layout(0, 0, 0, 0);
@@ -129,15 +127,18 @@ public class GpuDriverSettingsTest {
                         .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(bounds[2], 0, 0, 0)).build());
                 layout(root, bounds[0], bounds[1]);
                 shadowOf(Looper.getMainLooper()).idle();
-                assertTrue("Late padding must request another layout", content.isLayoutRequested() ||
-                        (content.getLeft() == bounds[2] && content.getTop() == bounds[3]));
+                assertTrue("Late insets must request another layout", page.isLayoutRequested() || placeIn(root, toolbar).top >= bounds[3]);
                 layout(root, bounds[0], bounds[1]);
-                assertEquals(bounds[2], content.getLeft());
-                assertEquals(bounds[3], content.getTop());
-                assertEquals(bounds[0] - bounds[4], content.getRight());
-                assertEquals(bounds[1] - bounds[5], content.getBottom());
-                assertEquals(0, toolbar.getTop());
-                assertEquals(content.getWidth(), toolbar.getWidth());
+                android.graphics.Rect head = placeIn(root, toolbar);
+                assertTrue("clear of the cutout", head.left >= bounds[2]);
+                assertTrue("clear of the bar at the side", head.right <= bounds[0] - bounds[4]);
+                assertTrue("under the status bar", head.top >= bounds[3]);
+                assertEquals("the rows are as wide as their head", toolbar.getWidth(), scroll.getWidth());
+                android.graphics.Rect rows = placeIn(root, scroll);
+                assertEquals("right under it", head.bottom, rows.top);
+                // A phone's frame has its bar at the foot.
+                View bar = controller.get().findViewById(R.id.shell_bottom);
+                assertEquals("over the bars", bar != null ? bar.getTop() : bounds[1] - bounds[5], rows.bottom);
             }
             View navigation = null;
             for (int i = 0; i < toolbar.getChildCount(); i++) {
@@ -151,6 +152,12 @@ public class GpuDriverSettingsTest {
         } finally {
             controller.pause().stop().destroy();
         }
+    }
+
+    private static android.graphics.Rect placeIn(View root, View view) {
+        android.graphics.Rect at = new android.graphics.Rect(0, 0, view.getWidth(), view.getHeight());
+        ((android.view.ViewGroup) root).offsetDescendantRectToMyCoords(view, at);
+        return at;
     }
 
     private static void layout(View view, int width, int height) {

@@ -179,7 +179,22 @@ pub fn slider<N: egui::emath::Numeric>(
     rail: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>,
     field: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> egui::Response {
-    slider_along(ui, value, range, step, false, shown, rail, field)
+    slider_along(ui, value, range, step, (false, false), shown, rail, field)
+}
+
+/// [`slider`] across a column of its own: the rail starts at the column's left edge and the number box
+/// ends at its right one. The box keeps the width of its longest value, so the rail holds still while
+/// the number changes.
+pub fn column_slider<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    step: f64,
+    shown: impl Fn(f64) -> String,
+    rail: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>,
+    field: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> egui::Response {
+    slider_along(ui, value, range, step, (false, true), shown, rail, field)
 }
 
 /// [`slider`] whose rail runs in equal ratios, for a value across orders of magnitude. The rail
@@ -193,7 +208,7 @@ pub fn log_slider<N: egui::emath::Numeric>(
     rail: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>,
     field: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> egui::Response {
-    slider_along(ui, value, range, step, true, shown, rail, field)
+    slider_along(ui, value, range, step, (true, false), shown, rail, field)
 }
 
 /// A whole percent as a slider's value shows it, `50%`.
@@ -213,6 +228,10 @@ pub const VALUE_AFTER_KEY: f64 = 1.5;
 /// What a slider leaves beside its rail for the typed field and the gap before it (`150.0 Mbps`).
 const FIELD_ROOM: f32 = 104.0;
 
+/// A slider in less room than this fills it: a phone's row. What is left beside its full length would only
+/// look like a mistake.
+const NARROW: f32 = 400.0;
+
 /// Whether a slider's value floats over its thumb: while it is dragged, and while it has the focus
 /// within [`VALUE_AFTER_KEY`] of a key step `since_step` seconds ago.
 pub(super) fn value_floats(dragged: bool, focused: bool, since_step: Option<f64>) -> bool {
@@ -228,7 +247,7 @@ pub(super) fn value_rect(thumb: egui::Pos2, label: egui::Vec2, screen: egui::Rec
     rect.translate(egui::vec2(shift, (screen.top() - rect.top()).max(0.0)))
 }
 
-/// The value over the thumb, in Android's slider label: the inverse surface, on top of everything.
+/// The value over the thumb: the inverse surface, on top of everything.
 fn paint_value(ui: &egui::Ui, thumb: egui::Pos2, shown: String) {
     let painter = ui.ctx().layer_painter(egui::LayerId::new(
         egui::Order::Tooltip,
@@ -260,17 +279,45 @@ fn slider_along<N: egui::emath::Numeric>(
     value: &mut N,
     range: std::ops::RangeInclusive<N>,
     step: f64,
-    ratios: bool,
+    (ratios, fills): (bool, bool),
     shown: impl Fn(f64) -> String,
     rail: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>,
     field: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> egui::Response {
-    ui.horizontal(|ui| {
-        let (low, high) = (range.start().to_f64(), range.end().to_f64());
-        // Fill the available width up to 240 pt (e.g. Control Center Bitrate card), while
-        // shrinking cleanly in narrow rows so the typed field never overflows the row's right edge.
-        let rail_width = (ui.available_width() - FIELD_ROOM).clamp(48.0, 240.0);
-        // egui's slider keeps the input; the rail and thumb are ours, a moon fill and a paper
+    let (low, high) = (range.start().to_f64(), range.end().to_f64());
+    // A row draws the control beside its words from its end, which would put the box before the rail.
+    let at_end = ui.layout().prefer_right_to_left();
+    // Under a narrow row's words nothing stands beside it: there it goes to the row's end too.
+    let fills = fills || (!at_end && ui.available_width() < NARROW);
+    // Across a column and at a row's end the box takes its longest value's width.
+    let boxed = (fills || at_end).then(|| {
+        let font = ui.style().drag_value_text_style.resolve(ui.style());
+        let widest = [low, value.to_f64(), high]
+            .map(|value| {
+                ui.painter()
+                    .layout_no_wrap(shown(value), font.clone(), Color32::PLACEHOLDER)
+                    .size()
+                    .x
+            })
+            .into_iter()
+            .fold(0.0, f32::max);
+        (widest + 2.0 * ui.spacing().button_padding.x).ceil()
+    });
+    let gap = ui.spacing().item_spacing.x;
+    let rail_width = match boxed {
+        // Across a column the rail takes all the rest.
+        Some(boxed) if fills => (ui.available_width() - boxed - gap).max(48.0),
+        // Up to 240 points, less in a narrow row, so the field never leaves the row.
+        _ => (ui.available_width() - FIELD_ROOM).clamp(48.0, 240.0),
+    };
+    let room = match boxed {
+        Some(boxed) if at_end => rail_width + gap + boxed,
+        _ => ui.available_width(),
+    };
+    let size = egui::vec2(room, ui.spacing().interact_size.y);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        // egui's slider keeps the input; the rail and thumb are ours, a ruby fill and a white
         // thumb, which egui's one colour for rail and thumb cannot draw.
         let slid = ui
             .scope(|ui| {
@@ -337,6 +384,9 @@ fn slider_along<N: egui::emath::Numeric>(
                 slid.mark_changed();
             }
         }
+        if let Some(boxed) = boxed {
+            ui.spacing_mut().interact_size.x = boxed;
+        }
         let typed = step_value(ui, value, range, step, field);
         let along = rail_position(value.to_f64(), low, high, ratios);
         let thumb = paint_rail(ui, &slid, along);
@@ -361,6 +411,15 @@ fn slider_along<N: egui::emath::Numeric>(
     .inner
 }
 
+/// The ruby ring inside a slider's thumb.
+const THUMB_RING: f32 = 3.0;
+
+/// The ruby part of the rail, up to the thumb. None at the lowest value: the thumb stands a little
+/// inside the rail's end, and the piece beside it would say there is some.
+pub(super) fn filled_rail(bar: egui::Rect, thumb_x: f32, along: f32) -> Option<egui::Rect> {
+    (along > 0.0).then(|| egui::Rect::from_min_max(bar.min, egui::pos2(thumb_x, bar.bottom())))
+}
+
 /// The rail and its thumb; answers where the thumb's centre is.
 fn paint_rail(ui: &egui::Ui, slid: &egui::Response, along: f32) -> egui::Pos2 {
     use crate::ui::design_tokens as t;
@@ -374,45 +433,22 @@ fn paint_rail(ui: &egui::Ui, slid: &egui::Response, along: f32) -> egui::Pos2 {
         egui::pos2(rect.right(), middle + t::SIZE_SLIDER_TRACK / 2.0),
     );
     let round = egui::CornerRadius::same((t::SIZE_SLIDER_TRACK / 2.0) as u8);
-    let high = high_contrast();
     let painter = ui.painter();
-    painter.rect_filled(
-        bar,
-        round,
-        if high {
-            *SURFACE_HIGHEST
-        } else {
-            shade::TINT_TRACK_FILL.get()
-        },
-    );
-    if high {
-        painter.rect_stroke(
-            bar,
-            round,
-            Stroke::new(1.0, t::HC_COLOR_RIM),
-            egui::StrokeKind::Outside,
-        );
+    if high_contrast() {
+        painter.rect_filled(bar, round, *SURFACE_LOWEST);
+        let edge = Stroke::new(1.0, t::HC_COLOR_RIM);
+        painter.rect_stroke(bar, round, edge, egui::StrokeKind::Outside);
+    } else {
+        painter.rect_filled(bar, round, shade::TINT_TRACK_FILL.get());
     }
-    let filled = egui::Rect::from_min_max(bar.min, egui::pos2(thumb_x, bar.bottom()));
-    painter.rect_filled(filled, round, *MOON);
+    if let Some(filled) = filled_rail(bar, thumb_x, along) {
+        painter.rect_filled(filled, round, *MOON);
+    }
     let center = egui::pos2(thumb_x, middle);
     let thumb_r = t::SIZE_SLIDER_THUMB / 2.0;
-    if !high {
-        painter.circle_filled(
-            center + egui::vec2(0.0, 1.0),
-            thumb_r,
-            Color32::from_black_alpha(70),
-        );
-    }
-    painter.circle_filled(center, thumb_r, knob());
-    let thumb_rim = if high {
-        Color32::BLACK
-    } else if look() == Look::Day {
-        Color32::from_rgba_unmultiplied(17, 19, 24, 54)
-    } else {
-        Color32::from_rgba_unmultiplied(0, 0, 0, 48)
-    };
-    painter.circle_stroke(center, thumb_r - 0.5, Stroke::new(1.0, thumb_rim));
+    // White with the fill's ruby inside its edge, so it keeps its shape on a white surface too.
+    painter.circle_filled(center, thumb_r, *MOON);
+    painter.circle_filled(center, thumb_r - THUMB_RING, knob());
     if slid.has_focus() {
         let spot = egui::Rect::from_center_size(center, egui::Vec2::splat(t::SIZE_SLIDER_THUMB));
         crate::ui::focus_ring_around(ui, spot, (t::SIZE_SLIDER_THUMB / 2.0) as u8);
@@ -420,8 +456,8 @@ fn paint_rail(ui: &egui::Ui, slid: &egui::Response, along: f32) -> egui::Pos2 {
     center
 }
 
-/// The mark as straight RGBA pixels, `size` square: the amber moon with the night bird cut
-/// out, 4x4 supersampled.
+/// The mark as straight RGBA pixels, `size` square: the ruby moon with the night bird cut out, 4x4
+/// supersampled.
 pub fn logo_rgba(size: usize) -> Vec<u8> {
     let bird = bird_polygon();
     // The mark keeps the brand colours in every palette.
@@ -448,11 +484,11 @@ pub fn logo_rgba(size: usize) -> Vec<u8> {
             if moon == 0 {
                 continue;
             }
-            // Bird pixels are the night colour; moon pixels amber; edges blend.
-            let amber = (moon - cut) as f32;
+            // Bird pixels are the night colour, moon pixels ruby; edges blend.
+            let ruby = (moon - cut) as f32;
             let night = cut as f32;
-            let total = amber + night;
-            let mix = |a: u8, n: u8| ((f32::from(a) * amber + f32::from(n) * night) / total) as u8;
+            let total = ruby + night;
+            let mix = |a: u8, n: u8| ((f32::from(a) * ruby + f32::from(n) * night) / total) as u8;
             out[i] = mix(brand_moon.r(), brand_night.r());
             out[i + 1] = mix(brand_moon.g(), brand_night.g());
             out[i + 2] = mix(brand_moon.b(), brand_night.b());

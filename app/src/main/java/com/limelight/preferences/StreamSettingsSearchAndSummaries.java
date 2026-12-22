@@ -34,6 +34,9 @@ import java.util.Map;
  * for {@link StreamSettings.SettingsFragment}.
  */
 final class StreamSettingsSearchAndSummaries {
+    /** The row that says a search found nothing. */
+    static final String NOTHING_FOUND = "search_empty";
+
     private StreamSettingsSearchAndSummaries() { }
 
     /** What an empty search offers: the connection test, the controller's buttons and Help. */
@@ -50,7 +53,7 @@ final class StreamSettingsSearchAndSummaries {
         String section = StreamSettings.normalizeSection(
                 fragment.getArguments() == null ? null : fragment.getArguments().getString(StreamSettingsFragment.ARG_SECTION));
         boolean essentials = SettingsEssentials.showing(activity);
-        String[] categories = essentials ? SettingsEssentials.GROUPS : StreamSettings.SECTIONS.get(section);
+        String[] categories = StreamSettings.SECTIONS.get(section);
         int resultCount = 0;
         if (!query.isEmpty() && SettingsSearch.matches(query, fragment.getString(R.string.stream_presets),
                 fragment.getString(R.string.stream_presets_help),
@@ -78,7 +81,11 @@ final class StreamSettingsSearchAndSummaries {
             screen.addPreference(profiles);
             resultCount++;
         }
-        if (query.isEmpty()) {
+        if (essentials) {
+            for (PreferenceCategory group : fragment.essentialGroups()) {
+                if (group.getPreferenceCount() > 0) screen.addPreference(group);
+            }
+        } else if (query.isEmpty()) {
             for (PreferenceCategory category : fragment.searchCategories.keySet()) {
                 // A group whose rows are all folded waits for its More row (showGroups).
                 if ((categories == null || Arrays.asList(categories).contains(category.getKey())) &&
@@ -89,13 +96,12 @@ final class StreamSettingsSearchAndSummaries {
         } else {
             resultCount += addResults(fragment, screen, query);
         }
-        if (essentials) SettingsEssentials.navigation(fragment, screen);
         if (screen.getPreferenceCount() == 0) {
             Preference empty = new Preference(activity);
+            empty.setKey(NOTHING_FOUND);
             empty.setTitle(R.string.settings_search_empty);
             empty.setSummary(R.string.settings_search_empty_help);
             empty.setSelectable(false);
-            empty.setLayoutResource(R.layout.settings_preference);
             screen.addPreference(empty);
             // The pages that answer most questions, in place of an empty screen.
             for (String key : INSTEAD) {
@@ -103,9 +109,8 @@ final class StreamSettingsSearchAndSummaries {
                 if (page != null && !query.isEmpty() && !fragment.hidden.contains(key)) screen.addPreference(link(fragment, page));
             }
         }
-        if (!query.isEmpty()) {
-            StreamSettingsChrome.stylePreferences(screen, activity);
-        }
+        if (!query.isEmpty()) StreamSettingsChrome.stylePreferences(screen);
+        StreamSettingsChrome.spaceGroups(screen);
         // Attach/detach header views (Controller Studio card) before binding the new PreferenceScreen adapter.
         fragment.syncStudioCard();
         fragment.setPreferenceScreen(screen);
@@ -187,9 +192,12 @@ final class StreamSettingsSearchAndSummaries {
                     summary = TextUtils.isEmpty(summary) ? reason : summary + "\n" + reason;
                 }
             }
+            CharSequence explanation = row.pref instanceof MaterialSwitchPreference ?
+                    ((MaterialSwitchPreference) row.pref).getExplanation() : null;
+            if (explanation != null && TextUtils.isEmpty(summary)) summary = HelpLine.of(activity, explanation);
             if (row.also != null) {
                 String also = fragment.getString(R.string.settings_search_also, row.also);
-                summary = TextUtils.isEmpty(summary) ? also : summary + "\n" + also;
+                summary = TextUtils.isEmpty(summary) ? also : TextUtils.concat(summary, "\n", also);
             }
             result.setSummary(summary);
             results.addPreference(result);
@@ -240,7 +248,7 @@ final class StreamSettingsSearchAndSummaries {
                 setSummaryIfChanged(pref, reason == null ? help : help + "\n" + reason);
             } else if (reason != null) {
                 CharSequence value = pref.getSummary();
-                String summary = TextUtils.isEmpty(value) ? reason : fragment.getString(R.string.settings_joined, value, reason);
+                String summary = TextUtils.isEmpty(value) ? reason : value + "\n" + reason;
                 // A list formats its summary (updateValueSummaries).
                 setSummaryIfChanged(pref, pref instanceof ListPreference ? summary.replace("%", "%%") : summary);
             }

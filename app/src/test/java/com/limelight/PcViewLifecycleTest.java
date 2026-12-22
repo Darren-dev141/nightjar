@@ -171,6 +171,47 @@ public class PcViewLifecycleTest {
     }
 
     @Test
+    public void tappingAnOfflinePcNothingCanWakeAsksItAgain() throws Exception {
+        ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
+        try {
+            Library screen = controller.get();
+            ComputerDetails lost = pc("lost", "Loft", ComputerDetails.State.OFFLINE, PairingManager.PairState.PAIRED);
+            support.report(lost);
+            GridView grid = screen.findViewById(R.id.fragmentView);
+            PcView.ComputerObject computer = rowOf(grid, "lost");
+            assertEquals(R.string.files_refresh, com.limelight.grid.PcGridAdapter.mainActionLabel(screen, computer));
+            support.answers.put("lost", lost);
+            int row = grid.getCount() - 1;
+            grid.performItemClick(null, row, row);
+            assertTrue(computer.checking);
+            grid.performItemClick(null, row, row);
+            awaitAnswer(computer);
+            assertEquals("one press at a time", java.util.List.of("lost"), support.asked);
+            assertTrue(screen.woken.isEmpty());
+            assertNull("the options are Menu's and a long press's", ShadowDialog.getLatestDialog());
+            assertEquals(screen.getString(R.string.pc_offline), com.limelight.grid.PcGridAdapter.shortStatus(screen, computer));
+
+            ComputerDetails back = new ComputerDetails(lost);
+            back.state = ComputerDetails.State.ONLINE;
+            support.answers.put("lost", back);
+            row = grid.getCount() - 1;
+            grid.performItemClick(null, row, row);
+            awaitAnswer(computer);
+            assertEquals(com.limelight.grid.PcGridAdapter.RowState.READY, rowOf(grid, "lost").rowState());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    private static void awaitAnswer(PcView.ComputerObject computer) throws InterruptedException {
+        for (int i = 0; i < 200 && computer.checking; i++) {
+            Thread.sleep(10);
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        }
+        assertFalse(computer.checking);
+    }
+
+    @Test
     public void tappingAnOfflinePcWithAMacWakesItAndTheRowSaysSo() {
         ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
         try {
@@ -356,15 +397,11 @@ public class PcViewLifecycleTest {
         ActivityController<Library> controller = Robolectric.buildActivity(Library.class).setup();
         try {
             Library screen = controller.get();
-            org.robolectric.util.ReflectionHelpers.callInstanceMethod(com.limelight.PcView.class, screen, "layOutUnderChrome",
-                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 0),
-                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 0),
-                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 0),
-                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 48));
-            android.view.View frame = screen.findViewById(R.id.pc_list_frame);
-            int frameBottomMargin = ((android.view.ViewGroup.MarginLayoutParams) frame.getLayoutParams()).bottomMargin;
-            assertTrue(frameBottomMargin + screen.findViewById(R.id.first_run).getPaddingBottom()
-                    >= 48 + screen.getResources().getDimensionPixelSize(R.dimen.space_l));
+            screen.layOutInFrame(0, 0, 0, 48);
+            android.view.View words = screen.findViewById(R.id.no_pc_found_layout);
+            int bottomMargin = ((android.view.ViewGroup.MarginLayoutParams) words.getLayoutParams()).bottomMargin;
+            assertTrue(bottomMargin + screen.findViewById(R.id.first_run).getPaddingBottom()
+                    >= 48 + screen.getResources().getDimensionPixelSize(R.dimen.nj_space_m));
         } finally {
             controller.pause().stop().destroy();
         }
@@ -372,7 +409,7 @@ public class PcViewLifecycleTest {
 
     /**
      * Cold-start API 35/36 insets at 786x1704 with a 96px bottom navigation bar must keep both
-     * no_pc_found_layout and fragmentView strictly above nav_top (1608) while pc_stage and pc_foot_fade stay edge-to-edge.
+     * no_pc_found_layout and fragmentView strictly above nav_top (1608) while the scan stays edge-to-edge.
      */
     @Test
     @Config(sdk = 35, qualifiers = "w393dp-h852dp-port-xhdpi")
@@ -387,19 +424,14 @@ public class PcViewLifecycleTest {
         ActivityController<Library> empty = Robolectric.buildActivity(Library.class).setup().visible();
         try {
             Library screen = empty.get();
-            org.robolectric.util.ReflectionHelpers.callInstanceMethod(com.limelight.PcView.class, screen, "layOutUnderChrome",
-                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 0),
-                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 64),
-                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 0),
-                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 96));
+            screen.layOutInFrame(0, 64, 0, 96);
             android.view.View decor = screen.getWindow().getDecorView();
             decor.measure(android.view.View.MeasureSpec.makeMeasureSpec(786, android.view.View.MeasureSpec.EXACTLY),
                     android.view.View.MeasureSpec.makeMeasureSpec(1704, android.view.View.MeasureSpec.EXACTLY));
             decor.layout(0, 0, 786, 1704);
             assertTrue("no_pc_found_layout must end <= 1608, got " + screen.findViewById(R.id.no_pc_found_layout).getBottom(),
                     screen.findViewById(R.id.no_pc_found_layout).getBottom() <= 1608);
-            assertEquals("pc_stage stays edge-to-edge", 1704, screen.findViewById(R.id.pc_stage).getBottom());
-            assertEquals("pc_foot_fade stays edge-to-edge", 1704, screen.findViewById(R.id.pc_foot_fade).getBottom());
+            assertEquals("the scan stays edge-to-edge", 1704, screen.findViewById(R.id.first_run_pulse).getBottom());
         } finally {
             empty.pause().stop().destroy();
         }
@@ -407,11 +439,7 @@ public class PcViewLifecycleTest {
         ActivityController<Library> populated = support.pairingScreen(new CountDownLatch(0), 47989);
         try {
             Library screen = populated.get();
-            org.robolectric.util.ReflectionHelpers.callInstanceMethod(com.limelight.PcView.class, screen, "layOutUnderChrome",
-                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 0),
-                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 64),
-                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 0),
-                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 96));
+            screen.layOutInFrame(0, 64, 0, 96);
             android.view.View decor = screen.getWindow().getDecorView();
             decor.measure(android.view.View.MeasureSpec.makeMeasureSpec(786, android.view.View.MeasureSpec.EXACTLY),
                     android.view.View.MeasureSpec.makeMeasureSpec(1704, android.view.View.MeasureSpec.EXACTLY));
@@ -423,13 +451,10 @@ public class PcViewLifecycleTest {
         }
     }
 
-    /**
-     * A real TV's first run: the large title was absent on Add PC and "PCs" on How to connect, because a focus change wrote it.
-     * With no PC there is no selection to name and the selected tab names the page, wherever focus is. The first PC brings it.
-     */
+    /** With no PC there is no list to name: the title and its Add PC come with the first of the user's own PCs, wherever focus is. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
-    public void aTvsFirstRunHasNoLargeTitleWhereverFocusIs() {
+    public void aTvsFirstRunHasNoPageTitleWhereverFocusIs() {
         Application application = RuntimeEnvironment.getApplication();
         GlPreferences gl = GlPreferences.readPreferences(application);
         gl.savedFingerprint = Build.FINGERPRINT;
@@ -437,15 +462,16 @@ public class PcViewLifecycleTest {
         gl.writePreferences();
         application.getSharedPreferences("FirstRun", 0).edit().putBoolean("pairing_guide_shown", true).commit();
         try (var empty = Robolectric.buildActivity(Library.class).setup().visible()) {
-            android.view.View title = empty.get().findViewById(R.id.pc_focus_title);
-            assertEquals(android.view.View.GONE, title.getVisibility());
+            android.view.View title = empty.get().findViewById(R.id.pc_title);
+            assertFalse(title.isShown());
             empty.get().findViewById(R.id.discovery_help).requestFocus();
             org.robolectric.shadows.ShadowLooper.shadowMainLooper().idle();
-            assertEquals(android.view.View.GONE, title.getVisibility());
+            assertFalse(title.isShown());
         }
         ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
         try {
-            assertEquals(android.view.View.VISIBLE, controller.get().findViewById(R.id.pc_focus_title).getVisibility());
+            support.report(pc("b", "Beta", ComputerDetails.State.ONLINE, PairingManager.PairState.PAIRED));
+            assertTrue(controller.get().findViewById(R.id.pc_title).isShown());
         } finally {
             controller.pause().stop().destroy();
         }
@@ -518,7 +544,7 @@ public class PcViewLifecycleTest {
             screen.onConfigurationChanged(portrait);
             assertFalse(screen.isFinishing());
             assertTrue(screen.findViewById(R.id.pc_options_hint).getLayoutParams()
-                    instanceof android.widget.LinearLayout.LayoutParams);
+                    instanceof android.widget.FrameLayout.LayoutParams);
 
             screen.hostActions().cancelPairing();
             Shadows.shadowOf(Looper.getMainLooper()).idle();

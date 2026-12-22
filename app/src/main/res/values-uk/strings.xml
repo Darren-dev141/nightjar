@@ -472,7 +472,7 @@
     <string name="game_info_story">Сюжет</string>
     <string name="game_info_extras">Сюжет + побічні квести</string>
     <string name="game_info_everything">Усе</string>
-    <string name="game_info_hours">%1$s год</string>
+    <string name="game_info_hours">%1$s год</string>
     <string name="game_info_genre">Жанр</string>
     <string name="game_info_any_genre">Будь-який жанр</string>
     <string name="game_info_length">Тривалість</string>

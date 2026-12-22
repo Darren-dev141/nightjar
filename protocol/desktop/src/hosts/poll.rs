@@ -472,6 +472,8 @@ pub enum Event {
         app: i32,
         version: String,
         image: Option<egui::ColorImage>,
+        /// What a stage draws beside it, made on the worker.
+        prepared: Option<crate::ambient::PreparedCover>,
     },
     /// Wide hero key art was not on disk while the PC was away; clear loading without a retry penalty.
     HeroArtAway {

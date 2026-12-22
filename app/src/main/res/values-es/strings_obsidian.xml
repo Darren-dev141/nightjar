@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="console_filter_all_platforms">Todas las plataformas</string>
-    <string name="detail_more_details">Más detalles</string>
-    <string name="game_info_synopsis">Sinopsis</string>
-    <string name="game_info_ratings">Valoraciones</string>
-    <string name="game_info_members">Miembros</string>
-    <string name="game_info_critics">Crítica</string>
+    <string name="game_info_members">Valoración de usuarios</string>
+    <string name="game_info_critics">Valoración de la crítica</string>
     <string name="game_info_released">Lanzamiento</string>
     <string name="game_info_publisher">Editor</string>
     <string name="game_info_ratings_count">%1$s valoraciones</string>
-    <string name="search_title">Buscar</string>
+    <string name="detail_stream_controls">Transmisión y controles</string>
+    <string name="detail_quit_on_leave">Salir del juego al irme</string>
+    <string name="detail_every_game">Se aplica a todos los juegos</string>
+    <string name="detail_active_profile">Perfil activo</string>
+    <string name="detail_about">Información</string>
+    <string name="game_info_reviews_count">%1$s reseñas</string>
 </resources>

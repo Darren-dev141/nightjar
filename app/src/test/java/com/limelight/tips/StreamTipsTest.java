@@ -15,7 +15,6 @@ import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.ContextThemeWrapper;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.TextView;
 
 import com.limelight.PcViewLifecycleTest;
@@ -356,21 +355,21 @@ public class StreamTipsTest {
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
-    public void onATvTheShelvesMakeRoomForTheCard() throws Exception {
+    public void onATvTheCardStandsOverTheArtAndMovesNothing() throws Exception {
         changed();
         ActivityController<HomeShellTest.Home> controller = Robolectric.buildActivity(HomeShellTest.Home.class).setup().visible();
         try {
             HomeShellTest.Home home = controller.get();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
-            ViewGroup.MarginLayoutParams list =
-                    (ViewGroup.MarginLayoutParams) home.findViewById(R.id.console_list).getLayoutParams();
-            View card = home.findViewById(R.id.stream_tip_card);
-            int height = card.getHeight(), top = list.topMargin;
-            assertTrue(height > 0);
+            View list = home.findViewById(R.id.console_list), card = home.findViewById(R.id.stream_tip_card);
+            int half = home.getWindow().getDecorView().getWidth() / 2, top = list.getTop();
+            // The stage's words have at most the other half.
+            assertTrue(card.getLeft() + " of " + half, card.getHeight() > 0 && card.getLeft() >= half);
             assertTrue(card.findViewById(R.id.stream_tip_leave).isFocusable());
             card.findViewById(R.id.stream_tip_leave).performClick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
-            assertTrue(list.topMargin + " " + top, list.topMargin <= top - height);
+            assertEquals(View.GONE, card.getVisibility());
+            assertEquals(top, list.getTop());
         } finally {
             controller.pause().stop().destroy();
         }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A pressable row's focus ring outside a list, by its place in the group. What holds the row must not clip it. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:drawable="@drawable/settings_row_ring" />
+    <item android:drawable="@android:color/transparent" />
+</selector>

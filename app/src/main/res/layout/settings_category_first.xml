@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The heading of a page's first group: the page's title above it already keeps the distance. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" android:id="@android:id/title"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:paddingTop="@dimen/settings_first_heading" android:paddingBottom="@dimen/settings_heading_bottom"
+    android:fontFamily="?attr/nightjarFaceBold" android:textAppearance="@style/TextAppearance.Nightjar.Glass.Section" android:textColor="?attr/colorOnSurface"
+    android:accessibilityHeading="true" tools:targetApi="p" />

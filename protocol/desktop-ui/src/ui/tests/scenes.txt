@@ -1,0 +1,129 @@
+a-desktop-home 1280x800 night | go home
+a-desktop-home-cover 1280x800 night idle art=cover | go home
+a-desktop-home-noart 1280x800 night idle art=none | go home
+a-desktop-home-day 1280x800 day | go home
+a-desktop-home-day-cover 1280x800 day idle art=cover | go home
+a-desktop-home-day-noart 1280x800 day idle art=none | go home
+a-desktop-home-empty 1280x800 night empty | go home
+a-desktop-home-hc 1280x800 hc | go home
+a-desktop-home-oled 1280x800 oled | go home
+a-desktop-home-long 1280x800 night long idle art=cover | go home
+a-desktop-home-scrolled 1280x800 night | go home; wheel -330
+a-desktop-home-small-de 720x600@2 night idle art=cover lang=German | go home
+a-desktop-home-medium-de 1000x700@2 night lang=German | go home
+a-desktop-home-ultrawide 2560x1080 night | go home
+a-desktop-game 1280x800 night | go game
+a-desktop-game-day 1280x800 day | go game
+a-desktop-game-scrolled 1280x800 night | go game; wheel -300
+a-desktop-game-small-de 720x600@2 night lang=German | go game
+a-desktop-apps 1280x800 night | go all-games
+a-desktop-apps-day 1280x800 day | go all-games
+a-desktop-apps-medium-de 1000x700@2 night lang=German | go all-games
+s-tv-home 960x540@2 night tv input=remote | go home
+s-tv-home-cover 960x540@2 night tv input=remote idle art=cover | go home
+s-tv-home-day 960x540@2 day tv input=remote | go home
+s-tv-home-noart 960x540@2 night tv input=remote idle art=none | go home
+s-tv-home-empty 960x540@2 night tv input=remote empty | go home
+s-tv-home-long 960x540@2 night tv input=remote long idle art=cover | go home
+s-tv-home-hc 960x540@2 hc tv input=remote | go home
+s-tv-game 960x540@2 night tv input=remote | go game
+s-tv-apps 960x540@2 night tv input=remote | go all-games
+s-tv-pcs 960x540@2 night tv input=remote | go pcs
+s-handheld-home 960x540@2 night input=pad | go home
+s-handheld-home-cover 960x540@2 night input=pad idle art=cover | go home
+s-handheld-home-long 960x540@2 night input=pad long idle art=cover | go home
+s-phone-home 412x915@2 night touch safe=44,24 | go home
+s-phone-home-cover 412x915@2 night touch safe=44,24 idle art=cover | go home
+s-phone-home-day 412x915@2 day touch safe=44,24 | go home
+s-phone-home-noart 412x915@2 night touch safe=44,24 idle art=none | go home
+s-phone-home-empty 412x915@2 night touch safe=44,24 empty | go home
+s-phone-home-scrolled 412x915@2 night touch safe=44,24 | go home; wheel -330
+s-phone-game 412x915@2 night touch safe=44,24 | go game
+s-phone-apps 412x915@2 night touch safe=44,24 | go all-games
+c-desktop-settings 1280x800@2 night | go settings
+c-desktop-settings-day 1280x800@2 day | go settings
+c-desktop-settings-de 1280x800@2 night lang=German | go settings
+c-desktop-settings-hc 1280x800@2 hc | go settings
+c-desktop-settings-oled 1280x800@2 oled | go settings
+c-desktop-settings-small-de 720x600@2 night lang=German | go settings
+c-desktop-settings-ultrawide 2560x1080@2 night | go settings
+c-tv-settings 960x540@2 night tv input=remote | go settings
+c-tv-settings-day 960x540@2 day tv input=remote | go settings
+c-tv-settings-de 960x540@2 night tv input=remote lang=German | go settings
+c-tv-settings-hc 960x540@2 hc tv input=remote | go settings
+c-tv-settings-scrolled 960x540@2 night tv input=remote | go settings; wheel -300
+c-phone-settings 412x915@2 night touch safe=44,24 | go settings
+c-phone-settings-day 412x915@2 day touch safe=44,24 | go settings
+c-phone-settings-de 412x915@2 night touch safe=44,24 lang=German | go settings
+c-phone-settings-hc 412x915@2 hc touch safe=44,24 | go settings
+c-phone-settings-oled 412x915@2 oled touch safe=44,24 | go settings
+c-settings-1280x720 1280x720 night | go settings
+c-settings-1280x720-ja 1280x720 day lang=Japanese | go settings
+c-settings-1920x1080 1920x1080 night | go settings
+c-settings-4k 1920x1080@2 day | go settings
+c-pc-settings 1280x800 night | go pc-settings
+c-pc-settings-phone 412x915@2 night touch safe=44,24 | go pc-settings
+c-pc-settings-tv-de 960x540@2 night tv input=remote lang=German | go pc-settings
+c-game-settings 1280x800 day | go game-settings
+c-game-settings-phone 412x915@2 night touch safe=44,24 lang=German | go game-settings
+c-profile-settings 1280x800 night | go profile-settings
+c-profiles 1280x800 night | go profiles
+c-profiles-de-small 720x600 day lang=German | go profiles
+c-profiles-phone 412x915@2 night touch safe=44,24 | go profiles
+c-profiles-hc 1280x720 hc | go profiles
+c-studio 1280x800 night | go controllers
+c-studio-day-de 1280x800 day lang=German | go controllers
+c-studio-hc 1280x720 hc | go controllers
+c-studio-phone 412x915@2 night touch safe=44,24 | go controllers
+c-studio-tv 960x540@2 night tv input=pad | go controllers
+c-studio-1080 1920x1080 night | go controllers
+c-help 1280x800 night | go help
+c-help-day-de 1280x720 day lang=German | go help
+c-help-hc 1280x800 hc | go help
+c-help-phone 412x915@2 night touch safe=44,24 | go help
+c-help-tv 960x540@2 night tv input=remote | go help
+c-help-ja 1280x800 night lang=Japanese | go help
+c-shortcuts 1280x800 night | go shortcuts
+c-hotkeys 1280x800 night | go hotkeys
+b-pcs 1280x800@1 night input=pad | go pcs
+b-pcs-day 1280x800@1 day input=pad | go pcs
+b-pcs-hc 1280x800@1 hc input=pad | go pcs
+b-pcs-oled 1280x800@1 oled | go pcs
+b-pcs-de 1280x720@1 night lang=German | go pcs
+b-pcs-ja 1280x720@1 night lang=Japanese | go pcs
+b-pcs-1080 1920x1080@1 night | go pcs
+b-pcs-small-de 720x480@1 night lang=German | go pcs
+b-pcs-tv 960x540@2 night tv input=remote | go pcs
+b-pcs-phone 390x844@2 night touch safe=47,34 | go pcs
+b-pc 1280x800@1 night | go pc
+b-pc-day 1280x800@1 day | go pc
+b-files 1280x800@1 night | go files
+b-first-run 1280x800@1 night input=pad | go first-run
+b-first-run-day 1280x800@1 day | go first-run
+b-first-run-hc 1280x800@1 hc | go first-run
+b-first-run-4k 1920x1080@2 night | go first-run
+b-first-run-small-de 720x480@1 night lang=German | go first-run
+b-first-run-tv-de 960x540@2 night tv input=remote lang=German | go first-run
+b-first-run-phone 390x844@2 night touch safe=47,34 | go first-run
+b-found 1280x800@1 night | go first-run-found
+b-found-tv 960x540@2 night tv input=remote | go first-run-found
+b-found-phone-de 390x844@2 day touch safe=47,34 lang=German | go first-run-found
+b-pair 1280x800@1 night input=pad | go dialog-pairing
+b-pair-day 1280x800@1 day | go dialog-pairing
+b-pair-hc 1280x800@1 hc | go dialog-pairing
+b-pair-ja 1280x720@1 night lang=Japanese | go dialog-pairing
+b-pair-tv-de 960x540@2 night tv input=remote lang=German | go dialog-pairing
+b-pair-phone-de 390x844@2 night touch safe=47,34 lang=German | go dialog-pairing
+b-add 1280x800@1 night | go dialog-add
+b-remove 1280x800@1 night | go dialog-remove
+b-remove-day-de 1280x800@1 day lang=German | go dialog-remove
+b-rename 720x480@1 night | go dialog-rename
+b-approve 1280x800@1 night | go dialog-approve
+b-quit 1280x800@1 night | go dialog-quit
+b-message 1280x800@1 day | go dialog-message
+b-pc-menu 1280x800@1 night input=pad | go pcs; key F2
+b-pc-menu-day 1280x800@1 day | go pcs; click 388 280
+b-pc-menu-tv 960x540@2 night tv input=remote | go pcs; key F2
+b-pin 1280x800@1 night input=pad | go pin-choose
+b-first-run-phone-de 390x844@2 night touch safe=47,34 lang=German | go first-run
+b-add-day 1280x800@1 day | go dialog-add

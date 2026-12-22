@@ -60,17 +60,20 @@ public final class TipCard extends LinearLayout {
         main.setOnClickListener(v -> onMain());
         leave.setOnClickListener(v -> onLeave());
         why.setOnClickListener(v -> onWhy());
-        if (GlassForm.of(getContext()) != GlassForm.PHONE) {
-            // Wide and low: the words beside the buttons.
-            setOrientation(HORIZONTAL);
-            LayoutParams words = (LayoutParams) findViewById(R.id.stream_tip_text).getLayoutParams();
-            words.width = 0;
-            words.weight = 1;
-            LayoutParams buttons = (LayoutParams) findViewById(R.id.stream_tip_buttons).getLayoutParams();
-            buttons.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-            buttons.topMargin = 0;
-            buttons.setMarginStart(getResources().getDimensionPixelSize(R.dimen.space_l));
-        }
+        setWide(GlassForm.of(getContext()) != GlassForm.PHONE);
+    }
+
+    /** Wide and low, with the words beside the buttons, or narrow, with the buttons under them. */
+    public void setWide(boolean wide) {
+        setOrientation(wide ? HORIZONTAL : VERTICAL);
+        LayoutParams words = (LayoutParams) findViewById(R.id.stream_tip_text).getLayoutParams();
+        words.width = wide ? 0 : ViewGroup.LayoutParams.MATCH_PARENT;
+        words.weight = wide ? 1 : 0;
+        LayoutParams buttons = (LayoutParams) findViewById(R.id.stream_tip_buttons).getLayoutParams();
+        buttons.width = wide ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT;
+        buttons.topMargin = wide ? 0 : getResources().getDimensionPixelSize(R.dimen.space_s);
+        buttons.setMarginStart(wide ? getResources().getDimensionPixelSize(R.dimen.space_l) : 0);
+        requestLayout();
     }
 
     public void attach(Page page) {
@@ -108,8 +111,36 @@ public final class TipCard extends LinearLayout {
 
     /** The button a D-pad enters the card by; null while the card is not there. */
     public View entry() {
-        if (getVisibility() != VISIBLE || getDescendantFocusability() == FOCUS_BLOCK_DESCENDANTS) return null;
-        return main;
+        return getVisibility() == VISIBLE ? main : null;
+    }
+
+    /** The card's last button, for what a screen reader reads after it. */
+    public View last() {
+        return why.getVisibility() == VISIBLE ? why : leave;
+    }
+
+    /** Up or Down inside the card: the button of its next line, where the buttons stand in more than one; else null. */
+    public View nextLine(boolean up) {
+        View from = findFocus(), best = null;
+        if (from == null) return null;
+        for (View button : new View[] {main, leave, why}) {
+            if (button.getVisibility() != VISIBLE || (up ? button.getBottom() > from.getTop() : button.getTop() < from.getBottom())) continue;
+            if (best == null || (up ? button.getTop() > best.getTop() : button.getTop() < best.getTop())) best = button;
+        }
+        return best;
+    }
+
+    /** What the page does when a key lands on a button of the card: it may have scrolled away. */
+    public void setOnButtonFocus(Runnable whenFocused) {
+        for (View button : new View[] {main, leave, why}) {
+            button.setOnFocusChangeListener((v, focused) -> {
+                if (focused && !v.isInTouchMode()) whenFocused.run();
+            });
+        }
+    }
+
+    public boolean isReachable() {
+        return getDescendantFocusability() != FOCUS_BLOCK_DESCENDANTS;
     }
 
     /** A card scrolled away is no stop for a D-pad. */

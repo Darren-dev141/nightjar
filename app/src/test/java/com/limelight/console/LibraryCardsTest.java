@@ -10,13 +10,10 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Application;
 import android.content.Context;
-import android.view.Gravity;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ContextThemeWrapper;
 import android.widget.FrameLayout;
@@ -42,7 +39,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 
-/** The TV library's cards: chips, the grey of a game not installed, the "All N" tile and the All games filters. */
+/** The library's cards: the line under a cover, the grey of a game not installed, a shelf's heading and the All games filters. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 29, application = Application.class, qualifiers = "w960dp-h540dp-television-xhdpi")
 public class LibraryCardsTest {
@@ -78,16 +75,18 @@ public class LibraryCardsTest {
                 new HashSet<>(Collections.singletonList("tower")));
     }
 
+    private final ConsoleHomeAdapter.Listener listener = new ConsoleHomeAdapter.Listener() {
+        @Override public void onGame(HomeModel.GameCard card) { games.add(card.title); }
+        @Override public void onGameMenu(HomeModel.GameCard card) { }
+        @Override public void onGameToggleFavourite(HomeModel.GameCard card) { }
+        @Override public void onHost(HomeModel.HostCard card) { }
+        @Override public void onHostOptions(HomeModel.HostCard card) { }
+        @Override public void onAllGames(String filter) { opened.add(filter); }
+    };
+
     private ConsoleHomeAdapter adapter(HomeModel model) {
-        ConsoleHomeAdapter adapter = new ConsoleHomeAdapter(context, null, uuid -> null, new ConsoleHomeAdapter.Listener() {
-            @Override public void onGame(HomeModel.GameCard card) { games.add(card.title); }
-            @Override public void onGameMenu(HomeModel.GameCard card) { }
-            @Override public void onGameToggleFavourite(HomeModel.GameCard card) { }
-            @Override public void onHost(HomeModel.HostCard card) { }
-            @Override public void onHostOptions(HomeModel.HostCard card) { }
-            @Override public void onAllGames(String filter) { opened.add(filter); }
-        });
-        adapter.setTelevision(true);
+        ConsoleHomeAdapter adapter = new ConsoleHomeAdapter(context, null, uuid -> null, listener);
+        adapter.setTelevision(com.limelight.ui.GlassForm.of(context) == com.limelight.ui.GlassForm.TELEVISION);
         adapter.submit(model);
         return adapter;
     }
@@ -119,18 +118,21 @@ public class LibraryCardsTest {
     }
 
     @Test
-    public void aGameNotInstalledIsGreyFromTheBindAndSaysSoInItsChip() throws Exception {
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    public void aGameNotInstalledIsGreyFromTheBindAndSaysSoUnderItsName() throws Exception {
         tower(Collections.emptyList(), game(1, "Portal", "steam", false, null), game(2, "Doom", "steam", true, null));
         ConsoleHomeAdapter adapter = adapter(model());
         ShelfAdapter.CardHolder doom = card(adapter, "shelf:store:steam", 0);
         ShelfAdapter.CardHolder portal = card(adapter, "shelf:store:steam", 1);
         assertNull("an installed poster keeps its colours", doom.image.getColorFilter());
         assertNotNull("a poster not installed is grey", portal.image.getColorFilter());
-        assertEquals(View.VISIBLE, portal.store.getVisibility());
-        assertEquals(context.getString(R.string.console_chip_not_installed), portal.store.getText().toString());
-        assertNull("the foot's chip has words only", portal.store.getCompoundDrawablesRelative()[0]);
-        // An installed game has nothing at its foot.
-        assertEquals(View.GONE, doom.store.getVisibility());
+        assertEquals("Portal", portal.title.getText().toString());
+        assertEquals(View.VISIBLE, portal.badge.getVisibility());
+        assertEquals(context.getString(R.string.console_chip_not_installed), portal.badge.getText().toString());
+        assertNull("no dot: it is no state", portal.badge.getCompoundDrawablesRelative()[0]);
+        // An installed game keeps the line's room, so the shelf is as high as its neighbours, and says nothing.
+        assertEquals(View.INVISIBLE, doom.badge.getVisibility());
+        assertEquals("", doom.badge.getText().toString());
         String description = portal.itemView.getContentDescription().toString();
         assertTrue(description, description.startsWith("Portal, Steam, "));
         assertTrue(description, description.contains(context.getString(R.string.console_chip_not_installed)));
@@ -143,12 +145,12 @@ public class LibraryCardsTest {
         assertNotNull(reused.image.getColorFilter());
         shelf.adapter.onBindViewHolder(reused, 0);
         assertNull("the recycled poster keeps no grey", reused.image.getColorFilter());
-        assertNotEquals(context.getString(R.string.console_chip_not_installed), reused.store.getText().toString());
+        assertNotEquals(context.getString(R.string.console_chip_not_installed), reused.badge.getText().toString());
     }
 
-    /** Collided with every logotype on the real TV ("OCEA[badge]N"): a poster is its art, the hero's line names the store. */
+    /** Collided with every logotype on the real TV ("OCEA[badge]N"): a poster is its art, the stage names the store. */
     @Test
-    public void aPosterCarriesNoStoreMarkAndTheHerosLineNamesTheStore() throws Exception {
+    public void aPosterCarriesNoStoreMarkAndTheStageNamesTheStore() throws Exception {
         tower(Collections.emptyList(),
                 "{\"install_id\":\"i1\",\"app_id\":1,\"title\":\"Tetris\",\"game_id\":\"g1\","
                         + "\"store\":{\"source\":\"itch\",\"name\":\"itch.io\"},\"installed\":true,\"running\":false}",
@@ -158,31 +160,49 @@ public class LibraryCardsTest {
         for (ShelfAdapter.CardHolder poster : new ShelfAdapter.CardHolder[] {card(adapter, "shelf:store:itch", 0), card(adapter, "shelf:store:steam", 0)}) {
             assertEquals("no words and no glyph on the art", 0, visibleChips(poster.frame));
         }
-        assertEquals("itch.io", HomeAmbience.factsOf(context, named(model, "Tetris")));
-        assertEquals("Steam", HomeAmbience.factsOf(context, named(model, "Doom")));
-        assertNull("an app of no store has nothing to say", HomeAmbience.factsOf(context, named(model, "Desktop")));
+        String where = context.getString(R.string.console_card_on_host, "Tower");
+        assertEquals("itch.io · " + where, status(named(model, "Tetris")));
+        assertEquals("Steam · " + where, status(named(model, "Doom")));
+        assertEquals("an app of no store says only where it is", where, status(named(model, "Desktop")));
+    }
+
+    /** The stage with this game on it. */
+    private GameStage stage(HomeModel.GameCard card) {
+        GameStage view = new GameStage(context);
+        new HomeStage(view, listener, () -> null, uuid -> nativeHost("tower", "Tower", true)).show(card, false, false);
+        return view;
+    }
+
+    private String status(HomeModel.GameCard card) {
+        return ((android.widget.TextView) stage(card).findViewById(R.id.stage_status)).getText().toString();
+    }
+
+    private String facts(HomeModel.GameCard card) {
+        return ((android.widget.TextView) stage(card).findViewById(R.id.hero_line)).getText().toString();
     }
 
     @Test
-    public void theHerosLineSaysRunningAfterTheStore() throws Exception {
+    public void aRunningGamesStageSaysWhereItRunsAndItsStoreUnderTheTitle() throws Exception {
         tower(Collections.emptyList(), NativeApiFixtures.game("t-1", 1, "Portal", "steam:1", true));
-        assertEquals("Steam · " + context.getString(R.string.console_badge_running), HomeAmbience.factsOf(context, named(model(), "Portal")));
+        HomeModel.GameCard portal = named(model(), "Portal");
+        assertEquals(context.getString(R.string.console_running_on, "Tower"), status(portal));
+        assertEquals("Steam", facts(portal));
     }
 
     @Test
-    public void theHerosLineIncludesGenresPlaytimeAndLastPlayed() throws Exception {
-        long nowMs = 1_700_000_000_000L;
-        long twoHoursAgoSec = (nowMs / 1000L) - 7_200L;
+    public void theStagesFactsHavePlayTimeAndTheLastTime() throws Exception {
+        long now = System.currentTimeMillis() / 1000L, twoDaysAgo = now - 2 * 86_400L;
         tower(Collections.emptyList(),
                 "{\"install_id\":\"i1\",\"app_id\":1,\"title\":\"Hades\",\"game_id\":\"g1\","
                         + "\"store\":{\"source\":\"steam\",\"name\":\"Steam\"},\"installed\":true,\"running\":false,"
-                        + "\"playtime_minutes\":150,\"last_played\":" + twoHoursAgoSec + "}");
-        HomeModel.GameCard card = named(model(), "Hades");
-        String line = HomeAmbience.factsOf(context, card, Arrays.asList("Action", "Roguelike", "Indie"), nowMs);
-        assertEquals("Steam · Action · Roguelike · 2.5 h · " + PlayedWhen.of(context, twoHoursAgoSec * 1000L, nowMs), line);
-        assertEquals("45 min", HomeAmbience.formatPlaytime(context, 45L));
-        assertEquals("42 h", HomeAmbience.formatPlaytime(context, 2520L));
-        assertNull(HomeAmbience.formatPlaytime(context, 0L));
+                        + "\"playtime_minutes\":150,\"last_played\":" + twoDaysAgo + "}");
+        assertEquals(context.getString(R.string.console_played_time, "2.5\u00a0h") + " · "
+                + ConsoleHomeListAdapter.listLine(context, null, twoDaysAgo, now), facts(named(model(), "Hades")));
+        assertEquals("45\u00a0min", HomeStage.playtime(context, 45L));
+        assertEquals("42\u00a0h", HomeStage.playtime(context, 2520L));
+        assertNull(HomeStage.playtime(context, 0L));
+        assertEquals("two genres at most", Arrays.asList("Action", "Roguelike"),
+                HomeStage.genresOf(new org.json.JSONObject("{\"genres\":[\"Action\",\"Roguelike\",\"Indie\"]}")));
     }
 
     /** "Steam 10", as the target has it: a TV's headings count their games too. */
@@ -216,7 +236,8 @@ public class LibraryCardsTest {
     }
 
     @Test
-    public void aRunningGameHasTheLiveDotAndAStarredOneItsStar() throws Exception {
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    public void aRunningGameHasTheLiveDotAndAStarredOneSaysSoToAScreenReader() throws Exception {
         tower(Collections.emptyList(), NativeApiFixtures.game("t-1", 1, "Portal", "steam:1", true));
         rig.repository.setFavourite("tower", "Tower", "t-1", 1, "Portal", true);
         ConsoleHomeAdapter adapter = adapter(model());
@@ -224,29 +245,30 @@ public class LibraryCardsTest {
         assertEquals(View.VISIBLE, portal.badge.getVisibility());
         assertEquals(context.getString(R.string.console_badge_running), portal.badge.getText().toString());
         assertNotNull("Running has the green dot", portal.badge.getCompoundDrawablesRelative()[0]);
-        assertEquals(View.VISIBLE, portal.star.getVisibility());
+        String description = portal.itemView.getContentDescription().toString();
+        assertTrue(description, description.contains(context.getString(R.string.console_favourite_description)));
     }
 
     @Test
-    public void aRowPastTwentyEndsInAnAllTileThatOpensAllGamesUnderItsFilter() throws Exception {
+    public void aRowPastTwentyShowsTwentyAndItsHeadingOpensThemAll() throws Exception {
         String[] list = new String[23];
         for (int i = 0; i < list.length; i++) list[i] = game(i + 1, String.format("Game %02d", i), "steam", true, null);
         tower(Collections.emptyList(), list);
         ConsoleHomeAdapter adapter = adapter(model());
-        assertEquals("twenty posters and the tile", HomeModel.ROW_CAP + 1, count(adapter, "shelf:store:steam"));
-        ShelfAdapter.CardHolder tile = card(adapter, "shelf:store:steam", HomeModel.ROW_CAP);
-        assertTrue(tile.tile);
-        assertEquals("23", tile.allCount.getText().toString());
-        assertEquals("Steam", tile.allName.getText().toString());
-        assertEquals(View.VISIBLE, tile.allGlyph.getVisibility());
+        assertEquals(HomeModel.ROW_CAP, count(adapter, "shelf:store:steam"));
+        ConsoleHomeAdapter.ShelfHolder steam = shelf(adapter, "shelf:store:steam");
+        assertEquals("Steam", steam.title.getText().toString());
+        assertEquals("the heading counts them all", "23", steam.count.getText().toString());
+        assertEquals("and has the chevron", View.VISIBLE, steam.more.getVisibility());
+        assertTrue(steam.head.isFocusable() && steam.head.isClickable());
         assertEquals(context.getResources().getQuantityString(R.plurals.console_all_tile_description, 23, "Steam", 23),
-                tile.itemView.getContentDescription().toString());
-        tile.itemView.performClick();
+                steam.head.getContentDescription().toString());
+        steam.head.performClick();
         assertEquals(Collections.singletonList("store:steam"), opened);
     }
 
     @Test
-    public void aRowOfTwentyHasNoTile() throws Exception {
+    public void aRowOfTwentyShowsThemAll() throws Exception {
         String[] list = new String[20];
         for (int i = 0; i < list.length; i++) list[i] = game(i + 1, "Game " + i, "steam", true, null);
         tower(Collections.emptyList(), list);
@@ -259,7 +281,7 @@ public class LibraryCardsTest {
         HomeModel model = model();
         ShelfAdapter.CardHolder hades = card(adapter(model), "shelf:unadded", 0);
         assertFalse(model.row("shelf:unadded").cards.get(0).addable);
-        assertEquals(context.getString(R.string.console_add_on_pc), hades.store.getText().toString());
+        assertEquals(context.getString(R.string.console_add_on_pc), hades.badge.getText().toString());
         assertEquals("Hades", hades.imageText.getText().toString());
         assertTrue(hades.itemView.getContentDescription().toString()
                 .contains(context.getString(R.string.console_add_on_pc)));
@@ -271,7 +293,7 @@ public class LibraryCardsTest {
         HomeModel model = model();
         assertTrue(model.row("shelf:unadded").cards.get(0).addable);
         assertEquals(context.getString(R.string.console_chip_not_added),
-                card(adapter(model), "shelf:unadded", 0).store.getText().toString());
+                card(adapter(model), "shelf:unadded", 0).badge.getText().toString());
     }
 
     @Test
@@ -322,7 +344,7 @@ public class LibraryCardsTest {
                 new HashSet<>(Collections.singletonList("tower")), new HashSet<>(Collections.singletonList("tower")));
         assertFalse(model.row("shelf:unadded").cards.get(0).addable);
         assertEquals(context.getString(R.string.console_add_on_pc),
-                card(adapter(model), "shelf:unadded", 0).store.getText().toString());
+                card(adapter(model), "shelf:unadded", 0).badge.getText().toString());
 
         ComputerDetails denied = nativeHost("tower", "Tower", true);
         denied.permission = ComputerDetails.PERMISSION_LIST;
@@ -349,14 +371,6 @@ public class LibraryCardsTest {
     }
 
     @Test
-    public void allGamesFitsSixPostersAcrossATvAndFewerOnANarrowScreen() {
-        assertEquals(6, AllGamesActivity.columnsFor(864, 144));
-        assertEquals(6, AllGamesActivity.columnsFor(1800, 144));
-        assertEquals(2, AllGamesActivity.columnsFor(300, 144));
-        assertEquals(4, AllGamesActivity.columnsFor(600, 144));
-    }
-
-    @Test
     public void aGridSetsTheWidthOfItsCardsAndTheirCovers() throws Exception {
         tower(Collections.emptyList(), game(1, "Portal", "steam", true, null));
         HomeModel.GameCard portal = model().allGames.get(0);
@@ -368,13 +382,14 @@ public class LibraryCardsTest {
         FrameLayout parent = new FrameLayout(context);
         ShelfAdapter.CardHolder holder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(0));
         adapter.onBindViewHolder(holder, 0);
-        assertEquals(250, holder.itemView.getLayoutParams().width);
+        // The width is the column's: the card itself leaves its margins to the neighbours.
         int inset = context.getResources().getDimensionPixelSize(R.dimen.cover_inset);
+        assertEquals(250 - 2 * inset, holder.itemView.getLayoutParams().width);
         assertEquals((250 - 2 * inset) * 3 / 2, holder.itemView.findViewById(R.id.console_cover_frame).getLayoutParams().height);
         // A narrower screen: the holder already made takes the new width when bound again.
         env.cardWidthPx = 200;
         adapter.onBindViewHolder(holder, 0);
-        assertEquals(200, holder.itemView.getLayoutParams().width);
+        assertEquals(200 - 2 * inset, holder.itemView.getLayoutParams().width);
     }
 
     /** Emulator run: All games on a phone had its cards touching, as each card's margin spilled past its column. */
@@ -403,16 +418,6 @@ public class LibraryCardsTest {
         assertCardsKeepTheirMarginsInsideTheirSlot();
     }
 
-    /** TV screenshot: a PC's monitor touched the card's left border; the inset keeps it inside the thumb. */
-    @Test
-    public void aPcCardsMonitorSitsInsideItsThumb() {
-        View card = LayoutInflater.from(context).inflate(R.layout.console_card_host, null);
-        View thumb = card.findViewById(R.id.console_thumb);
-        int inset = context.getResources().getDimensionPixelSize(R.dimen.space_s);
-        assertEquals(inset, thumb.getPaddingStart());
-        assertEquals(inset, thumb.getPaddingTop());
-    }
-
     private void assertCardsKeepTheirMarginsInsideTheirSlot() {
         ShelfAdapter.Env env = new ShelfAdapter.Env(context, null, uuid -> null, null);
         ShelfAdapter adapter = new ShelfAdapter(env);
@@ -432,18 +437,6 @@ public class LibraryCardsTest {
                 ? ((android.view.ViewGroup.MarginLayoutParams) cover).leftMargin
                         + ((android.view.ViewGroup.MarginLayoutParams) cover).rightMargin : 0;
         assertEquals("a cover's margins and width fill its slot", 250, cover.width + sides);
-    }
-
-    @Test
-    public void theStarAndTheDotSitAtTheFootsEndAndNotInstalledAtItsStart() throws Exception {
-        tower(Collections.emptyList(), game(1, "Portal", "steam", false, null));
-        ShelfAdapter.CardHolder portal = card(adapter(model()), "shelf:store:steam", 0);
-        // A cover's own title art is mostly at its top: nothing sits over it.
-        View marks = (View) portal.star.getParent();
-        assertEquals(R.id.console_marks, marks.getId());
-        assertEquals(Gravity.BOTTOM | Gravity.END, ((FrameLayout.LayoutParams) marks.getLayoutParams()).gravity);
-        assertSame("the dot sits beside the star", marks, portal.badge.getParent());
-        assertEquals(Gravity.BOTTOM | Gravity.START, ((FrameLayout.LayoutParams) portal.store.getLayoutParams()).gravity);
     }
 
     private static List<String> titles(List<HomeModel.GameCard> cards) {

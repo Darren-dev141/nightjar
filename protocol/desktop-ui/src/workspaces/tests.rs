@@ -1,5 +1,6 @@
 //! Headless desktop workspace controls, focus, accessibility and privacy.
 use super::*;
+use crate::ui::design_tokens as t;
 use egui::{Context, Event, Id, Key, Modifiers, PointerButton, Pos2, Rect, Vec2};
 
 fn tap_key(key: Key) -> [Event; 2] {
@@ -51,6 +52,12 @@ fn state_view(state: State, entries: Vec<Item>) -> View {
         can_restore: true,
         entries,
     }
+}
+
+/// The choice of `template` in the form.
+fn template_chip_id(template: Template) -> Id {
+    let n = TEMPLATES.iter().position(|t| *t == template).unwrap();
+    rows::choice_id(Id::unique(TEMPLATE_ID), n)
 }
 
 fn collect_text(shape: &egui::Shape, out: &mut Vec<String>) {
@@ -172,6 +179,57 @@ impl Harness {
     fn has_text(&self, text: &str) -> bool {
         self.drawn.iter().any(|drawn| drawn == text)
     }
+
+    /// Opens the form for a new workspace. Its field has the focus then.
+    fn add(&mut self, view: &View) {
+        assert!(self.click(view, Id::unique(ADD_ID)).is_none());
+        let _ = self.frame(Some(view), Vec::new());
+        assert_eq!(self.focused(), Some(Id::unique(NEW_NAME_ID)));
+    }
+
+    fn focused(&self) -> Option<Id> {
+        self.ctx.memory(|memory| memory.focused())
+    }
+
+    /// Opens the menu of the workspace `key`.
+    fn open_menu(&mut self, view: &View, key: &str) {
+        assert!(self.activate(view, row_button_id(key, "more")).is_none());
+        // It is measured before it shows.
+        for _ in 0..2 {
+            let _ = self.frame(Some(view), Vec::new());
+        }
+        assert!(rows::menu_is_open(&self.ctx));
+    }
+
+    /// The entry `entry` of the menu that is open on the workspace `key`.
+    fn entry(&self, key: &str, entry: &str) -> Option<Id> {
+        (0..5)
+            .map(|n| rows::menu_entry(row_button_id(key, "more"), n, entry))
+            .find(|id| self.ctx.read_response(*id).is_some())
+    }
+
+    /// What the menu of the workspace `key` offers. Closes it again.
+    fn offers(&mut self, view: &View, key: &str) -> Vec<&'static str> {
+        self.open_menu(view, key);
+        let entries = ["update", "autosave", "rename", "delete"];
+        let offered = entries
+            .into_iter()
+            .filter(|entry| self.entry(key, entry).is_some())
+            .collect();
+        assert!(self.key(view, Key::Escape).is_none());
+        let _ = self.frame(Some(view), Vec::new());
+        offered
+    }
+
+    /// Uses the entry `entry` in the menu of the workspace `key`.
+    fn pick(&mut self, view: &View, key: &str, entry: &str) -> Option<Action> {
+        self.open_menu(view, key);
+        let id = self.entry(key, entry).expect("the menu offers it");
+        let action = self.click(view, id);
+        let _ = self.frame(Some(view), Vec::new());
+        assert!(!rows::menu_is_open(&self.ctx), "a pick closes the menu");
+        action
+    }
 }
 
 #[test]
@@ -179,14 +237,12 @@ fn none_clears_everything_and_draws_nothing() {
     let mut h = Harness::new();
     let view = ready("v1", vec![item("one", "Desk", Template::Office, 2, 1)]);
     let _ = h.frame(Some(&view), Vec::new());
-    assert_eq!(
-        h.ctx.memory(|memory| memory.focused()),
-        Some(Id::unique(NEW_NAME_ID))
-    );
+    assert_eq!(h.focused(), None, "a list that appears takes no focus");
+    h.add(&view);
     let _ = h.text(&view, "Secret");
     assert_eq!(h.panel.save_name, "Secret");
 
-    let _ = h.activate(&view, row_button_id("one", "rename"));
+    let _ = h.pick(&view, "one", "rename");
     let _ = h.frame(Some(&view), Vec::new());
     assert!(h.panel.rename_key.is_some());
 
@@ -204,6 +260,7 @@ fn none_clears_everything_and_draws_nothing() {
 
     let next = ready("v2", Vec::new());
     let _ = h.frame(Some(&next), Vec::new());
+    h.add(&next);
     let _ = h.text(&next, "Other");
     assert_eq!(h.panel.save_name, "Other");
     h.panel.clear();
@@ -212,7 +269,7 @@ fn none_clears_everything_and_draws_nothing() {
 }
 
 #[test]
-fn ready_shows_the_save_form_and_entries_with_separate_counts() {
+fn ready_shows_the_entries_with_their_facts_and_the_save_form_on_demand() {
     let mut h = Harness::new();
     let view = ready(
         "v1",
@@ -225,27 +282,31 @@ fn ready_shows_the_save_form_and_entries_with_separate_counts() {
 
     for expected in [
         "Workspaces",
+        "Save workspace",
+        "Build Lab",
+        "Development · 3 apps · 2 displays",
+        "Writing",
+        "Office · 1 app · 4 displays",
+    ] {
+        assert!(h.has_text(expected), "{expected:?} is drawn: {:?}", h.drawn);
+    }
+    assert!(!h.has_text("Workspace name"));
+    h.add(&view);
+    for expected in [
         "Workspace name",
         "Save workspace",
-        "Refresh",
         "Development",
         "Office",
         "Creative",
         "General",
-        "Build Lab",
-        "Writing",
-        "Apps",
-        "Displays",
-        "3",
-        "2",
-        "1",
-        "4",
     ] {
         assert!(h.has_text(expected), "{expected:?} is drawn: {:?}", h.drawn);
     }
+    assert!(h.click(&view, Id::unique(ADD_CANCEL_ID)).is_none());
+    let _ = h.frame(Some(&view), Vec::new());
+    assert!(!h.has_text("Workspace name"));
+    assert_eq!(h.focused(), Some(Id::unique(ADD_ID)));
     assert!(!h.has_text("No saved workspaces"));
-    assert!(!h.drawn.iter().any(|text| text.contains("Apps 3")));
-    assert!(!h.drawn.iter().any(|text| text.contains("Displays 2")));
 
     let empty = ready("v2", Vec::new());
     let _ = h.frame(Some(&empty), Vec::new());
@@ -257,10 +318,7 @@ fn save_workspace_trims_the_name_and_uses_the_selected_template() {
     let mut h = Harness::new();
     let view = ready("v1", Vec::new());
     let _ = h.frame(Some(&view), Vec::new());
-    assert_eq!(
-        h.ctx.memory(|memory| memory.focused()),
-        Some(Id::unique(NEW_NAME_ID))
-    );
+    h.add(&view);
 
     let _ = h.text(&view, "  Build  ");
     assert_eq!(h.panel.save_name, "  Build  ");
@@ -303,6 +361,7 @@ fn pointer_click_saves_with_default_general_template_and_enter_submits() {
     let mut h = Harness::new();
     let view = ready("v1", Vec::new());
     let _ = h.frame(Some(&view), Vec::new());
+    h.add(&view);
     let _ = h.text(&view, "Notes");
     let action = h.click(&view, Id::unique(SAVE_ID)).expect("pointer save");
     assert_eq!(action.version, "v1");
@@ -313,6 +372,7 @@ fn pointer_click_saves_with_default_general_template_and_enter_submits() {
 
     let next = ready("v2", Vec::new());
     let _ = h.frame(Some(&next), Vec::new());
+    h.add(&next);
     let _ = h.text(&next, "Quick");
     let action = h
         .key(&next, Key::Enter)
@@ -329,6 +389,7 @@ fn save_requires_a_name_and_respects_can_save() {
     let mut h = Harness::new();
     let view = ready("v1", Vec::new());
     let _ = h.frame(Some(&view), Vec::new());
+    h.add(&view);
     assert!(h.activate(&view, Id::unique(SAVE_ID)).is_none());
     assert!(h.panel.save_name.is_empty());
 
@@ -341,14 +402,17 @@ fn save_requires_a_name_and_respects_can_save() {
     locked.can_save = false;
     let _ = h.frame(Some(&locked), Vec::new());
     assert!(h.panel.save_name.is_empty());
+    let _ = h.frame(Some(&locked), Vec::new());
+    assert!(h.ctx.read_response(Id::unique(SAVE_ID)).is_none());
     assert!(
         h.ctx
-            .read_response(Id::unique(SAVE_ID))
+            .read_response(Id::unique(ADD_ID))
             .is_some_and(|response| !response.enabled())
     );
     let _ = h.text(&locked, "Blocked");
     assert!(h.panel.save_name.is_empty());
-    assert!(h.activate(&locked, Id::unique(SAVE_ID)).is_none());
+    assert!(h.activate(&locked, Id::unique(ADD_ID)).is_none());
+    assert!(!h.panel.adding);
 }
 
 #[test]
@@ -414,7 +478,7 @@ fn rename_edits_inline_saves_cancels_and_clears_egui_text_state() {
     let mut h = Harness::new();
     let view = ready("v1", vec![item("one", "Desk", Template::Office, 2, 1)]);
     let _ = h.frame(Some(&view), Vec::new());
-    let action = h.activate(&view, row_button_id("one", "rename"));
+    let action = h.pick(&view, "one", "rename");
     assert!(action.is_none());
     let _ = h.frame(Some(&view), Vec::new());
     assert!(h.panel.rename_key.as_deref() == Some("one"));
@@ -437,7 +501,7 @@ fn rename_edits_inline_saves_cancels_and_clears_egui_text_state() {
     assert!(h.panel.rename_name.is_empty());
     assert!(egui::TextEdit::load_state(&h.ctx, Id::unique(RENAME_NAME_ID)).is_none());
 
-    let _ = h.activate(&view, row_button_id("one", "rename"));
+    let _ = h.pick(&view, "one", "rename");
     let _ = h.frame(Some(&view), Vec::new());
     let action = h.click(&view, Id::unique(RENAME_CANCEL_ID));
     assert!(action.is_none());
@@ -451,7 +515,7 @@ fn update_layout_confirms_with_cancel_escape_and_action() {
     let mut h = Harness::new();
     let view = ready("v1", vec![item("one", "Desk", Template::Office, 2, 1)]);
     let _ = h.frame(Some(&view), Vec::new());
-    let _ = h.activate(&view, row_button_id("one", "update"));
+    let _ = h.pick(&view, "one", "update");
     assert!(h.has_text("Replace the saved layout for this device?"));
     assert_eq!(
         h.ctx.memory(|memory| memory.focused()),
@@ -464,12 +528,12 @@ fn update_layout_confirms_with_cancel_escape_and_action() {
     let _ = h.frame(Some(&view), Vec::new());
     assert!(!h.has_text("Replace the saved layout for this device?"));
 
-    let _ = h.activate(&view, row_button_id("one", "update"));
+    let _ = h.pick(&view, "one", "update");
     assert!(h.has_text("Replace the saved layout for this device?"));
     assert!(h.key(&view, Key::Escape).is_none());
     assert!(h.panel.confirm.is_none());
 
-    let _ = h.activate(&view, row_button_id("one", "update"));
+    let _ = h.pick(&view, "one", "update");
     let action = h
         .click(&view, Id::unique(CONFIRM_ACTION_ID))
         .expect("Update layout");
@@ -507,7 +571,7 @@ fn delete_confirms_on_all_devices() {
     let mut h = Harness::new();
     let view = ready("v1", vec![item("one", "Desk", Template::Office, 2, 1)]);
     let _ = h.frame(Some(&view), Vec::new());
-    let _ = h.activate(&view, row_button_id("one", "delete"));
+    let _ = h.pick(&view, "one", "delete");
     assert!(h.has_text("Delete this workspace on all devices?"));
     assert!(h.has_text("Desk"));
     let action = h
@@ -526,13 +590,12 @@ fn autosave_layout_confirms_with_cancel_escape_and_action() {
     let mut h = Harness::new();
     let view = ready("v1", vec![item("one", "Desk", Template::Office, 2, 1)]);
     let _ = h.frame(Some(&view), Vec::new());
+    h.open_menu(&view, "one");
     assert!(h.has_text("Autosave layout"));
     assert!(!h.has_text("Stop autosaving"));
+    let _ = h.key(&view, Key::Escape);
 
-    assert!(
-        h.activate(&view, row_button_id("one", "autosave"))
-            .is_none()
-    );
+    assert!(h.pick(&view, "one", "autosave").is_none());
     assert!(
         h.has_text("Save future layout changes to this workspace on this device until disconnect?")
     );
@@ -552,20 +615,14 @@ fn autosave_layout_confirms_with_cancel_escape_and_action() {
         )
     );
 
-    assert!(
-        h.activate(&view, row_button_id("one", "autosave"))
-            .is_none()
-    );
+    assert!(h.pick(&view, "one", "autosave").is_none());
     assert!(
         h.has_text("Save future layout changes to this workspace on this device until disconnect?")
     );
     assert!(h.key(&view, Key::Escape).is_none());
     assert!(h.panel.confirm.is_none());
 
-    assert!(
-        h.activate(&view, row_button_id("one", "autosave"))
-            .is_none()
-    );
+    assert!(h.pick(&view, "one", "autosave").is_none());
     let action = h
         .click(&view, Id::unique(CONFIRM_ACTION_ID))
         .expect("Autosave layout");
@@ -592,29 +649,16 @@ fn stop_autosaving_is_immediate_without_can_update_and_only_in_ready() {
     );
     view.can_update = false;
     let _ = h.frame(Some(&view), Vec::new());
+    assert!(h.has_text("Autosave layout: On"));
+    h.open_menu(&view, "one");
     assert!(h.has_text("Stop autosaving"));
-    assert!(h.has_text("Autosave layout"));
-    assert!(
-        h.ctx
-            .read_response(row_button_id("one", "autosave"))
-            .expect("stop autosaving drawn")
-            .enabled()
-    );
-    assert!(
-        !h.ctx
-            .read_response(row_button_id("two", "autosave"))
-            .expect("autosave drawn")
-            .enabled()
-    );
-
-    assert!(
-        h.activate(&view, row_button_id("two", "autosave"))
-            .is_none()
-    );
-    assert!(h.panel.confirm.is_none());
+    let _ = h.key(&view, Key::Escape);
+    // What is on can always be stopped; without can_update nothing else can be started.
+    assert_eq!(h.offers(&view, "one"), ["autosave", "rename", "delete"]);
+    assert_eq!(h.offers(&view, "two"), ["rename", "delete"]);
 
     let action = h
-        .click(&view, row_button_id("one", "autosave"))
+        .pick(&view, "one", "autosave")
         .expect("Stop autosaving emits immediately");
     assert_eq!(action.version, "v1");
     assert!(matches!(
@@ -634,10 +678,7 @@ fn stop_autosaving_is_immediate_without_can_update_and_only_in_ready() {
         ],
     );
     let _ = h.frame(Some(&next), Vec::new());
-    assert!(
-        h.activate(&next, row_button_id("two", "autosave"))
-            .is_none()
-    );
+    assert!(h.pick(&next, "two", "autosave").is_none());
     let switch = h
         .click(&next, Id::unique(CONFIRM_ACTION_ID))
         .expect("Confirm autosave on another entry");
@@ -682,10 +723,7 @@ fn autosave_confirmation_drops_on_stale_version_state_capability_or_active_chang
     let _ = h.frame(Some(&view), Vec::new());
 
     // Losing can_update closes the pending confirmation even on the same version.
-    assert!(
-        h.activate(&view, row_button_id("one", "autosave"))
-            .is_none()
-    );
+    assert!(h.pick(&view, "one", "autosave").is_none());
     assert!(matches!(h.panel.confirm, Some(Confirm::Autosave { .. })));
     let mut locked = view.clone();
     locked.can_update = false;
@@ -695,10 +733,7 @@ fn autosave_confirmation_drops_on_stale_version_state_capability_or_active_chang
     let _ = h.frame(Some(&view), Vec::new());
 
     // Becoming active closes the pending enable confirmation even on the same version.
-    assert!(
-        h.activate(&view, row_button_id("one", "autosave"))
-            .is_none()
-    );
+    assert!(h.pick(&view, "one", "autosave").is_none());
     assert!(matches!(h.panel.confirm, Some(Confirm::Autosave { .. })));
     let active = ready(
         "v1",
@@ -707,14 +742,11 @@ fn autosave_confirmation_drops_on_stale_version_state_capability_or_active_chang
     assert!(h.frame(Some(&active), Vec::new()).is_none());
     assert!(h.panel.confirm.is_none());
     assert!(!h.has_text(prompt));
-    assert!(h.has_text("Stop autosaving"));
+    assert!(h.has_text("Autosave layout: On"));
     let _ = h.frame(Some(&view), Vec::new());
 
     // Removing the entry closes the pending confirmation.
-    assert!(
-        h.activate(&view, row_button_id("one", "autosave"))
-            .is_none()
-    );
+    assert!(h.pick(&view, "one", "autosave").is_none());
     let empty = ready("v1", Vec::new());
     assert!(h.frame(Some(&empty), Vec::new()).is_none());
     assert!(h.panel.confirm.is_none());
@@ -722,10 +754,7 @@ fn autosave_confirmation_drops_on_stale_version_state_capability_or_active_chang
     let _ = h.frame(Some(&view), Vec::new());
 
     // A version change drops the pending confirmation.
-    assert!(
-        h.activate(&view, row_button_id("one", "autosave"))
-            .is_none()
-    );
+    assert!(h.pick(&view, "one", "autosave").is_none());
     let next = ready("v2", vec![item("one", "Desk", Template::Office, 2, 1)]);
     assert!(h.frame(Some(&next), Vec::new()).is_none());
     assert!(h.panel.confirm.is_none());
@@ -733,10 +762,7 @@ fn autosave_confirmation_drops_on_stale_version_state_capability_or_active_chang
     let _ = h.frame(Some(&next), Vec::new());
 
     // Leaving Ready drops the pending confirmation.
-    assert!(
-        h.activate(&next, row_button_id("one", "autosave"))
-            .is_none()
-    );
+    assert!(h.pick(&next, "one", "autosave").is_none());
     let mut saving = next.clone();
     saving.state = State::Saving;
     assert!(h.frame(Some(&saving), Vec::new()).is_none());
@@ -745,19 +771,14 @@ fn autosave_confirmation_drops_on_stale_version_state_capability_or_active_chang
 }
 
 #[test]
-fn capabilities_disable_their_controls() {
+fn capabilities_withhold_their_controls() {
     let mut h = Harness::new();
     let mut view = ready("v1", vec![item("one", "Desk", Template::Office, 1, 1)]);
     view.can_save = false;
     view.can_update = false;
     view.can_restore = false;
     let _ = h.frame(Some(&view), Vec::new());
-    for id in [
-        Id::unique(SAVE_ID),
-        row_button_id("one", "restore"),
-        row_button_id("one", "update"),
-        row_button_id("one", "autosave"),
-    ] {
+    for id in [Id::unique(ADD_ID), row_button_id("one", "restore")] {
         let response = h.ctx.read_response(id).expect("control drawn");
         assert!(
             !response.enabled(),
@@ -768,15 +789,8 @@ fn capabilities_disable_their_controls() {
     assert!(h.panel.save_name.is_empty());
     // Creation can be unavailable at capacity or before the scene arrives.
     // The owner must still be able to rename a workspace and free a slot.
-    for op in ["rename", "delete"] {
-        assert!(
-            h.ctx
-                .read_response(row_button_id("one", op))
-                .unwrap()
-                .enabled()
-        );
-    }
-    let _ = h.activate(&view, row_button_id("one", "delete"));
+    assert_eq!(h.offers(&view, "one"), ["rename", "delete"]);
+    let _ = h.pick(&view, "one", "delete");
     assert!(matches!(h.panel.confirm, Some(Confirm::Delete { .. })));
 
     let mut update_locked = ready("v2", vec![item("one", "Desk", Template::Office, 1, 1)]);
@@ -784,31 +798,29 @@ fn capabilities_disable_their_controls() {
     let _ = h.frame(Some(&update_locked), Vec::new());
     // Modal input capture clears at the next frame boundary.
     let _ = h.frame(Some(&update_locked), Vec::new());
-    assert!(
-        !h.ctx
-            .read_response(row_button_id("one", "update"))
-            .expect("update drawn")
-            .enabled()
-    );
-    assert!(
-        !h.ctx
-            .read_response(row_button_id("one", "autosave"))
-            .expect("autosave drawn")
-            .enabled()
-    );
+    assert_eq!(h.offers(&update_locked, "one"), ["rename", "delete"]);
     assert!(
         h.ctx
             .read_response(row_button_id("one", "restore"))
             .expect("restore drawn")
             .enabled()
     );
-    let _ = h.activate(&update_locked, row_button_id("one", "update"));
-    assert!(h.panel.confirm.is_none());
-    let _ = h.activate(&update_locked, row_button_id("one", "autosave"));
-    assert!(h.panel.confirm.is_none());
+
+    // An entry that is lost while the menu is open does nothing any more.
+    let unlocked = ready("v2", vec![item("one", "Desk", Template::Office, 1, 1)]);
+    h.open_menu(&unlocked, "one");
+    let update = h.entry("one", "update").expect("the menu offers it");
+    h.ctx.memory_mut(|m| m.request_focus(update));
+    assert!(h.key(&update_locked, Key::Enter).is_none());
+    assert!(!matches!(
+        h.panel.confirm,
+        Some(Confirm::Update { .. } | Confirm::Autosave { .. })
+    ));
+    let _ = h.key(&update_locked, Key::Escape);
 
     let mut restore_locked = ready("v3", vec![item("one", "Desk", Template::Office, 1, 1)]);
     restore_locked.can_restore = false;
+    let _ = h.frame(Some(&restore_locked), Vec::new());
     // read_response reports the last completed widget pass. Exercise
     // activation on the actual transition before inspecting the new pass.
     h.ctx
@@ -822,17 +834,9 @@ fn capabilities_disable_their_controls() {
             .expect("restore drawn")
             .enabled()
     );
-    assert!(
-        h.ctx
-            .read_response(row_button_id("one", "update"))
-            .expect("update drawn")
-            .enabled()
-    );
-    assert!(
-        h.ctx
-            .read_response(row_button_id("one", "autosave"))
-            .expect("autosave drawn")
-            .enabled()
+    assert_eq!(
+        h.offers(&restore_locked, "one"),
+        ["update", "autosave", "rename", "delete"]
     );
     let _ = h.activate(&restore_locked, row_button_id("one", "restore"));
     assert!(h.panel.confirm.is_none());
@@ -843,6 +847,7 @@ fn version_and_state_changes_drop_edits_confirmations_and_stale_actions() {
     let mut h = Harness::new();
     let view = ready("v1", vec![item("one", "Desk", Template::Office, 1, 1)]);
     let _ = h.frame(Some(&view), Vec::new());
+    h.add(&view);
     let _ = h.text(&view, "Draft");
     assert_eq!(h.panel.save_name, "Draft");
 
@@ -853,15 +858,16 @@ fn version_and_state_changes_drop_edits_confirmations_and_stale_actions() {
     assert!(h.has_text("Saving changes…"));
 
     let _ = h.frame(Some(&view), Vec::new());
-    let _ = h.activate(&view, row_button_id("one", "delete"));
+    let _ = h.pick(&view, "one", "delete");
     assert!(h.panel.confirm.is_some());
     assert!(h.frame(Some(&saving), Vec::new()).is_none());
     assert!(h.panel.confirm.is_none());
     assert!(!h.has_text("Delete this workspace on all devices?"));
 
     let _ = h.frame(Some(&view), Vec::new());
+    h.add(&view);
     let _ = h.text(&view, "Draft2");
-    let _ = h.activate(&view, row_button_id("one", "rename"));
+    let _ = h.pick(&view, "one", "rename");
     let _ = h.frame(Some(&view), Vec::new());
     assert!(h.panel.rename_key.is_some());
 
@@ -885,6 +891,20 @@ fn narrow_viewport_wraps_every_control_inside_the_panel() {
         vec![item("long-key", long_name, Template::Creative, 12, 3)],
     );
     let _ = h.frame(Some(&view), Vec::new());
+    let fits = |h: &Harness, id: Id| {
+        let rect = h.ctx.read_response(id).expect("control drawn").rect;
+        assert!(
+            rect.left() >= -0.5 && rect.right() <= h.size.x + 0.5,
+            "control outside narrow panel: {rect:?}"
+        );
+    };
+    fits(&h, Id::unique(ADD_ID));
+    h.open_menu(&view, "long-key");
+    for entry in ["update", "autosave", "rename", "delete"] {
+        fits(&h, h.entry("long-key", entry).expect("entry drawn"));
+    }
+    let _ = h.key(&view, Key::Escape);
+    h.add(&view);
     for id in [
         Id::unique(REFRESH_ID),
         Id::unique(NEW_NAME_ID),
@@ -894,16 +914,9 @@ fn narrow_viewport_wraps_every_control_inside_the_panel() {
         template_chip_id(Template::Creative),
         template_chip_id(Template::General),
         row_button_id("long-key", "restore"),
-        row_button_id("long-key", "update"),
-        row_button_id("long-key", "autosave"),
-        row_button_id("long-key", "rename"),
-        row_button_id("long-key", "delete"),
+        row_button_id("long-key", "more"),
     ] {
-        let rect = h.ctx.read_response(id).expect("control drawn").rect;
-        assert!(
-            rect.left() >= -0.5 && rect.right() <= h.size.x + 0.5,
-            "control outside narrow panel: {rect:?}"
-        );
+        fits(&h, id);
     }
     for (text, rect) in &h.placed {
         assert!(
@@ -912,7 +925,7 @@ fn narrow_viewport_wraps_every_control_inside_the_panel() {
         );
     }
 
-    let _ = h.activate(&view, row_button_id("long-key", "delete"));
+    let _ = h.pick(&view, "long-key", "delete");
     let _ = h.frame(Some(&view), Vec::new());
     for id in [Id::unique(CONFIRM_CANCEL_ID), Id::unique(CONFIRM_ACTION_ID)] {
         let rect = h.ctx.read_response(id).expect("modal button drawn").rect;
@@ -930,7 +943,7 @@ fn narrow_viewport_wraps_every_control_inside_the_panel() {
 
     let _ = h.key(&view, Key::Escape);
     let _ = h.frame(Some(&view), Vec::new());
-    let _ = h.activate(&view, row_button_id("long-key", "autosave"));
+    let _ = h.pick(&view, "long-key", "autosave");
     let _ = h.frame(Some(&view), Vec::new());
     for id in [Id::unique(CONFIRM_CANCEL_ID), Id::unique(CONFIRM_ACTION_ID)] {
         let rect = h.ctx.read_response(id).expect("modal button drawn").rect;
@@ -953,6 +966,7 @@ fn keyboard_and_controller_directions_move_focus_inside_the_panel() {
     h.size = Vec2::new(360.0, 640.0);
     let view = ready("v1", vec![item("one", "Desk", Template::Office, 2, 1)]);
     let _ = h.frame(Some(&view), Vec::new());
+    h.add(&view);
     let name = Id::unique(NEW_NAME_ID);
     assert_eq!(h.ctx.memory(|memory| memory.focused()), Some(name));
 
@@ -982,6 +996,7 @@ fn accessibility_names_controls_and_exposes_template_selection() {
     h.ctx.enable_accesskit();
     let view = ready("v1", vec![item("one", "Desk", Template::Office, 2, 1)]);
     let _ = h.frame(Some(&view), Vec::new());
+    h.add(&view);
     let tree = h.access.as_ref().expect("AccessKit update");
     let nodes: Vec<&egui::accesskit::Node> = tree.nodes.iter().map(|(_, node)| node).collect();
     fn text(node: &egui::accesskit::Node) -> Option<&str> {
@@ -1008,8 +1023,11 @@ fn accessibility_names_controls_and_exposes_template_selection() {
             && node.toggled() == Some(egui::accesskit::Toggled::False)
     }));
     assert!(nodes.iter().any(|node| text(node) == Some("Desk")));
-    assert!(nodes.iter().any(|node| text(node) == Some("Apps")));
-    assert!(nodes.iter().any(|node| text(node) == Some("Displays")));
+    assert!(
+        nodes
+            .iter()
+            .any(|node| text(node) == Some("Office · 2 apps · 1 display"))
+    );
     assert!(nodes.iter().any(|node| {
         node.role() == egui::Role::Button && node.label() == Some("Save workspace")
     }));
@@ -1018,9 +1036,11 @@ fn accessibility_names_controls_and_exposes_template_selection() {
             .iter()
             .any(|node| { node.role() == egui::Role::Button && node.label() == Some("Restore") })
     );
-    assert!(nodes.iter().any(|node| {
-        node.role() == egui::Role::Button && node.label() == Some("Autosave layout")
-    }));
+    assert!(
+        nodes
+            .iter()
+            .any(|node| { node.role() == egui::Role::Button && node.label() == Some("More") })
+    );
 }
 
 #[test]
@@ -1028,6 +1048,7 @@ fn utf8_name_limit_applies_to_button_and_enter() {
     let mut h = Harness::new();
     let view = ready("v1", Vec::new());
     let _ = h.frame(Some(&view), Vec::new());
+    h.add(&view);
     h.panel.save_name = "界".repeat(43);
     let _ = h.frame(Some(&view), Vec::new());
     assert!(!h.ctx.read_response(Id::unique(SAVE_ID)).unwrap().enabled());
@@ -1051,6 +1072,7 @@ fn translated_workspaces_fit_on_a_narrow_screen() {
                 vec![item("one", "Notes", Template::Development, 32, 16)],
             );
             let _ = h.frame(Some(&view), Vec::new());
+            h.add(&view);
             for (text, rect) in &h.placed {
                 assert!(
                     rect.left() >= -1.0 && rect.right() <= h.size.x + 1.0,
@@ -1061,8 +1083,7 @@ fn translated_workspaces_fit_on_a_narrow_screen() {
                 Id::unique(REFRESH_ID),
                 Id::unique(NEW_NAME_ID),
                 Id::unique(SAVE_ID),
-                row_button_id("one", "update"),
-                row_button_id("one", "autosave"),
+                row_button_id("one", "more"),
                 row_button_id("one", "restore"),
                 template_chip_id(Template::General),
             ] {
@@ -1136,7 +1157,7 @@ fn workspace_panel_screenshots() {
                     let mut area = ui.max_rect().shrink(space::L);
                     area = Rect::from_center_size(
                         area.center(),
-                        Vec2::new(area.width().min(MAX_PANEL_WIDTH), area.height()),
+                        Vec2::new(area.width().min(552.0), area.height()),
                     );
                     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                         ui.label("DEMO");

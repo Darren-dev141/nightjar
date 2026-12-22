@@ -3,9 +3,7 @@ package com.limelight.preferences;
 import com.limelight.ui.NightjarActivity;
 import androidx.core.view.ViewCompat;
 import com.google.android.material.button.MaterialButton;
-import androidx.appcompat.app.AlertDialog;
 import com.limelight.ui.NavigationDialogBuilder;
-import android.content.res.TypedArray;
 import android.os.Bundle;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -25,13 +23,8 @@ import java.util.Map;
 
 /** Lets the user choose what each physical controller button sends to the host. */
 public class ControllerMappingActivity extends NightjarActivity {
-    /** A TV lays out Settings' screens at {@link com.limelight.ui.AppTheme#TV_COMPACT_PERCENT} of the interface size. */
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
     private TextView deviceView;
+    private RowPage rows;
     private LinearLayout mappingList;
     private Button resetButton;
     private String deviceKey;
@@ -63,67 +56,48 @@ public class ControllerMappingActivity extends NightjarActivity {
         super.onCreate(savedInstanceState);
         getOnBackPressedDispatcher().addCallback(this, captureBack);
         UiHelper.setLocale(this);
-        android.widget.FrameLayout page = TopAppBar.setUpPage(this, R.string.controller_mapping_title, this::finish);
+        android.widget.FrameLayout page = SubPage.alone(this, R.string.controller_mapping_title, this::finish);
 
-        float density = getResources().getDisplayMetrics().density;
-        int padding = Math.round(16 * density);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        rows = new RowPage(root);
+        rows.text(getText(R.string.controller_mapping_intro));
 
-        TextView intro = new TextView(this);
-        intro.setText(R.string.controller_mapping_intro);
-        intro.setTextAppearance(this, R.style.TextAppearance_Nightjar_Body);
-        root.addView(intro);
-
-        deviceView = new TextView(this);
+        deviceView = rows.heading("");
         ViewCompat.setAccessibilityLiveRegion(deviceView, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE);
-        deviceView.setTextAppearance(this, R.style.TextAppearance_Nightjar_Label);
-        deviceView.setTextColor(accentColor());
-        deviceView.setPadding(0, padding * 3 / 2, 0, padding / 2);
-        root.addView(deviceView);
 
         studio = new ControllerStudioCardView(this);
-        root.addView(studio);
+        // The card keeps 8 dp free around it, for its place in a list; here it stands on the page's margin.
+        LinearLayout.LayoutParams card = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        card.setMarginStart(getResources().getDimensionPixelOffset(R.dimen.settings_list_outset));
+        card.setMarginEnd(getResources().getDimensionPixelOffset(R.dimen.settings_list_outset));
+        root.addView(studio, card);
 
-        MaterialButton capture = new MaterialButton(this);
-        capture.setId(R.id.controller_mapping_capture);
-        capture.setText(R.string.controller_mapping_capture);
-        capture.setOnClickListener(v -> {
+        com.limelight.ui.WrapRow buttons = rows.buttons();
+        rows.button(buttons, R.string.controller_mapping_capture, true, () -> {
             setCapturing(true);
             deviceView.setText(R.string.controller_mapping_press);
-        });
-        root.addView(capture);
+        }).setId(R.id.controller_mapping_capture);
+        axisButton = rows.button(buttons, R.string.controller_axes_title, false, this::chooseAxis);
 
-        axisButton = new MaterialButton(this, null, R.attr.nightjarButtonTonalStyle);
-        axisButton.setText(R.string.controller_axes_title);
-        axisButton.setOnClickListener(v -> chooseAxis());
-        root.addView(axisButton);
+        mappingList = rows.group(null);
 
-        MaterialButton testButton = new MaterialButton(this, null, R.attr.nightjarButtonTonalStyle);
-        testButton.setText(R.string.controller_test_open);
-        testButton.setOnClickListener(v -> startActivity(new android.content.Intent(this, ControllerTestActivity.class)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
-        root.addView(testButton);
+        com.limelight.ui.RowGroup more = rows.group(null);
+        rows.action(more, getText(R.string.controller_test_open), null, rows.open(more),
+                () -> startActivity(new android.content.Intent(this, ControllerTestActivity.class)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
+        rows.action(more, getText(R.string.stick_calibration_title), null, rows.open(more),
+                () -> startActivity(new android.content.Intent(this, StickCalibrationActivity.class)));
 
-        MaterialButton calibrateButton = new MaterialButton(this, null, R.attr.nightjarButtonTonalStyle);
-        calibrateButton.setText(R.string.stick_calibration_title);
-        calibrateButton.setOnClickListener(v -> startActivity(new android.content.Intent(this, StickCalibrationActivity.class)));
-        root.addView(calibrateButton);
-
-        mappingList = new LinearLayout(this);
-        mappingList.setOrientation(LinearLayout.VERTICAL);
-        root.addView(mappingList);
-
-        resetButton = new MaterialButton(this, null, R.attr.nightjarButtonDestructiveStyle);
-        resetButton.setText(R.string.controller_mapping_reset);
-        resetButton.setOnClickListener(v -> {
+        com.limelight.ui.GlassButton reset = rows.button(rows.buttons(), R.string.controller_mapping_reset, false, () -> {
             map = new ControllerButtonMap();
             map.save(this, deviceKey);
             axisMap = new ControllerAxisMap();
             axisMap.save(this, deviceKey);
             refresh();
         });
-        root.addView(resetButton);
+        reset.setDanger();
+        resetButton = reset;
 
         TopAppBar.addScrollingBody(page, root);
         UiHelper.notifyNewRootView(this);
@@ -219,69 +193,25 @@ public class ControllerMappingActivity extends NightjarActivity {
         if (deviceKey == null) {
             deviceView.setText(R.string.controller_mapping_waiting);
             resetButton.setVisibility(View.GONE);
+            mappingList.setVisibility(View.GONE);
             return;
         }
         deviceView.setText(deviceName);
         resetButton.setVisibility(map.isEmpty() && axisMap.isEmpty() ? View.GONE : View.VISIBLE);
-        mappingList.addView(row(getString(R.string.controller_connect_as),
-                connectAsName(map.connectAs()), v -> chooseConnectAs()));
+        mappingList.setVisibility(View.VISIBLE);
+        rows.choice(mappingList, getText(R.string.controller_connect_as), connectAsName(map.connectAs()), this::chooseConnectAs);
         if (!axisMap.isEmpty()) {
-            mappingList.addView(row(getString(R.string.controller_axes_title),
-                    getString(R.string.controller_axes_configured), v -> chooseAxis()));
+            rows.choice(mappingList, getText(R.string.controller_axes_title), getText(R.string.controller_axes_configured), this::chooseAxis);
         }
         if (map.entries().isEmpty()) {
-            mappingList.addView(row(getString(R.string.controller_mapping_none), null, null));
+            rows.row(mappingList, getText(R.string.controller_mapping_none), null, null);
             return;
         }
         for (Map.Entry<Integer, Integer> entry : map.entries().entrySet()) {
             int source = entry.getKey();
-            mappingList.addView(row(buttonName(source),
-                    getString(R.string.controller_mapping_row, targetName(entry.getValue())),
-                    v -> chooseTarget(source)));
+            rows.choice(mappingList, buttonName(source),
+                    getString(R.string.controller_mapping_row, targetName(entry.getValue())), () -> chooseTarget(source));
         }
-    }
-
-    // Two-line rows with dividers, matching the settings list
-    private View row(String title, String summary, View.OnClickListener onClick) {
-        float density = getResources().getDisplayMetrics().density;
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        int padding = Math.round(14 * density);
-        row.setPadding(0, padding, 0, padding);
-        TextView titleView = new TextView(this);
-        titleView.setTextAppearance(this, R.style.TextAppearance_Nightjar_Body);
-        titleView.setTextColor(primaryTextColor());
-        titleView.setText(title);
-        row.addView(titleView);
-        if (summary != null) {
-            TextView summaryView = new TextView(this);
-            summaryView.setTextAppearance(this, R.style.TextAppearance_Nightjar_Supporting);
-            summaryView.setText(summary);
-            row.addView(summaryView);
-            TypedArray attrs = obtainStyledAttributes(new int[] {android.R.attr.selectableItemBackground});
-            row.setBackground(attrs.getDrawable(0));
-            attrs.recycle();
-            row.setOnClickListener(onClick);
-            row.setFocusable(true);
-            row.setMinimumHeight(Math.round(48 * density));
-            ViewCompat.setScreenReaderFocusable(row, true);
-        }
-        LinearLayout wrapper = new LinearLayout(this);
-        wrapper.setOrientation(LinearLayout.VERTICAL);
-        wrapper.addView(row);
-        View divider = new View(this);
-        divider.setBackgroundColor(com.google.android.material.color.MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorOutlineVariant, 0));
-        wrapper.addView(divider, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                Math.max(1, Math.round(density))));
-        return wrapper;
-    }
-
-    private int primaryTextColor() {
-        TypedArray attrs = obtainStyledAttributes(new int[] {android.R.attr.textColorPrimary});
-        int color = attrs.getColor(0, 0xFFFFFFFF);
-        attrs.recycle();
-        return color;
     }
 
     private void chooseConnectAs() {
@@ -352,13 +282,6 @@ public class ControllerMappingActivity extends NightjarActivity {
                     axisMap.setDpad(direction, ControllerAxisMap.DPAD_TARGETS[which]);
                     axisMap.save(this, deviceKey); refresh(); dialog.dismiss();
                 }).setNegativeButton(android.R.string.cancel, null).create());
-    }
-
-    private int accentColor() {
-        TypedArray attrs = obtainStyledAttributes(new int[] {android.R.attr.colorAccent});
-        int color = attrs.getColor(0, 0xFF80CBC4);
-        attrs.recycle();
-        return color;
     }
 
     private static boolean isControllerEvent(KeyEvent event) {

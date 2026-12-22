@@ -16,12 +16,17 @@ import java.util.List;
  * What a TV screen must get right at ten feet: no text under the TV caption size, and nothing a viewer reads or focuses
  * in the overscan band a TV may cut off (5%: 48 x 27 dp at 960 x 540 dp). A view that runs off the screen edge is a
  * row scrolling past it, a peek by design, and only text that sits wholly on screen is held to the band.
+ *
+ * <p>The frame's bar stands higher (client/design/README.md, "The frame"): its 48 dp targets start 12 dp under the edge, so the line of
+ * words in their middle begins at 26 dp and stays readable on a TV that cuts 5%; only the top of a focus ring would be lost there.
  */
 public final class TvAudit {
     /** The TV caption size: the smallest role in the TV type scale (values-television/styles.xml). */
     public static final float MIN_TEXT_SP = 14f;
     /** The 13 sp chip labels (CardChip, TvChip) sit on their own scrim or pill and are the one deliberate exception. */
     public static final float MIN_CHIP_SP = 13f;
+    /** Where the targets of the frame's bar start. */
+    private static final int BAR_TOP_DP = 12;
 
     private TvAudit() {
     }
@@ -94,6 +99,9 @@ public final class TvAudit {
 
     private static void walk(View view, Rect screen, Rect safe, List<String> out, int[] texts) {
         if (view.getVisibility() != View.VISIBLE || view.getAlpha() == 0f) return;
+        if (view.getId() == R.id.shell_top) {
+            safe = new Rect(safe.left, screen.top + Math.round(BAR_TOP_DP * view.getResources().getDisplayMetrics().density), safe.right, safe.bottom);
+        }
         if (view instanceof ViewGroup && (view.canScrollHorizontally(1) || view.canScrollHorizontally(-1))) {
             // A row that scrolls sideways peeks past the keyline on purpose, and brings a card in when it takes focus.
             safe = new Rect(screen.left, safe.top, screen.right, safe.bottom);
@@ -112,7 +120,10 @@ public final class TvAudit {
             if (sp < MIN_TEXT_SP - 0.05f && !chip) {
                 out.add(describe(view) + " text " + Math.round(sp * 10) / 10f + "sp");
             }
-            if (onScreen && !safe.contains(bounds)) out.add(describe(view) + " text in the overscan band at " + bounds.toShortString());
+            // The words themselves: a line at the page's foot may reach under them with its fade.
+            Rect words = new Rect(bounds.left + view.getPaddingLeft(), bounds.top, bounds.right - view.getPaddingRight(),
+                    bounds.bottom - view.getPaddingBottom());
+            if (onScreen && !safe.contains(words)) out.add(describe(view) + " text in the overscan band at " + words.toShortString());
         } else if (view.isFocusable() && onScreen && !fullScreen(bounds, screen) && !safe.contains(bounds)) {
             out.add(describe(view) + " focus stop in the overscan band at " + bounds.toShortString());
         }

@@ -1,10 +1,10 @@
 /**
  * Where the Control Center stands in its window ({@link ControlCenterDock}), as nightjar-policy's
  * {@code control_center::placement} says: a dock at the end edge, as tall as the screen less its margins, on everything
- * wide; a sheet from the bottom on an upright phone. It keeps the panel clear of the system bars, a cutout and a TV's
- * overscan, draws the scrim around it, closes on a tap beside it, and on the sheet follows a finger: a drag down from
- * the grabber, the rail or the footer, or one the page hands over once it is scrolled to its top, moves the sheet and
- * past a threshold closes it; a swipe across the page steps to the next module.
+ * wide; a sheet at the bottom on an upright phone. Either floats, with the game around all four sides. It keeps the panel clear of
+ * the system bars and a cutout, draws the scrim around it, closes on a tap beside it, and on the sheet follows a finger: a drag down
+ * from the header, the modules or the footer, or one the page hands over once it is scrolled to its top, moves the sheet and past a
+ * threshold closes it; a swipe across the page steps to the next module.
  */
 package com.limelight.ui;
 
@@ -51,17 +51,20 @@ final class ControlCenterFrame extends ViewGroup implements NestedScrollingParen
     }
 
     /** The share of the window's height the sheet takes, whatever its page holds: it does not jump between modules. */
-    private static final float SHEET_SHARE = 0.72f;
+    private static final float SHEET_SHARE = 0.64f;
+    /** Very large type gets this much more room, at most. */
+    private static final float MOST_TYPE_ROOM = 1.3f;
 
     private final View panel;
     private final Listener listener;
     private final Rect insets = new Rect();
-    private final int scrim, slop, margin, safeTv, topGap, dismissAt, flingAway;
+    private final int scrim, slop, margin, dockSide, dockEnds, foot, least, topGap, dismissAt, flingAway;
+    private final float typeRoom;
     private final long settleMs;
     private final Path hole = new Path();
     private final RectF holeRect = new RectF();
     private final int[] at = new int[2], mine = new int[2];
-    private boolean sheet, compact, television;
+    private boolean sheet, compact;
     private float[] radii = new float[8];
     private View page;
     // The sheet's way down from where it rests, in pixels.
@@ -80,7 +83,11 @@ final class ControlCenterFrame extends ViewGroup implements NestedScrollingParen
         scrim = ContextCompat.getColor(context, R.color.nj_surface_control_center_scrim);
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         margin = res.getDimensionPixelSize(R.dimen.control_center_margin);
-        safeTv = res.getDimensionPixelSize(R.dimen.nj_layout_safe_tv);
+        dockSide = res.getDimensionPixelSize(R.dimen.control_center_dock_side);
+        dockEnds = res.getDimensionPixelSize(R.dimen.control_center_dock_ends);
+        foot = res.getDimensionPixelSize(R.dimen.control_center_sheet_foot);
+        typeRoom = Math.max(1f, Math.min(MOST_TYPE_ROOM, res.getConfiguration().fontScale));
+        least = Math.round(res.getDimensionPixelSize(R.dimen.control_center_sheet_least) * typeRoom);
         topGap = res.getDimensionPixelSize(R.dimen.control_center_sheet_top_gap);
         dismissAt = res.getDimensionPixelSize(R.dimen.control_center_sheet_dismiss);
         flingAway = Math.round(1200 * res.getDisplayMetrics().density);
@@ -99,31 +106,27 @@ final class ControlCenterFrame extends ViewGroup implements NestedScrollingParen
     void setInsets(int left, int top, int right, int bottom) {
         if (insets.left == left && insets.top == top && insets.right == right && insets.bottom == bottom) return;
         insets.set(left, top, right, bottom);
-        padPanel();
         requestLayout();
     }
 
-    // The sheet runs to the window's bottom edge; its footer stays above the gesture bar.
-    private void padPanel() {
-        int bottom = sheet ? insets.bottom : 0;
-        if (panel.getPaddingBottom() != bottom) panel.setPadding(0, 0, 0, bottom);
+    // Above the gesture bar, and never closer to the edge than the design's foot.
+    private int sheetFoot() {
+        return Math.max(foot, insets.bottom + margin);
     }
 
     /**
-     * A sheet from the bottom, or a dock at the end edge: {@code compact} at the handheld's width, {@code television}
-     * inside a TV's safe area. {@code radii} are the panel's corners, {@code page} the part of it that scrolls.
+     * A sheet at the bottom, or a dock at the end edge, {@code compact} at a handheld's and a TV's width. {@code radii} are the
+     * panel's corners, {@code page} the part of it that scrolls.
      */
-    void place(boolean sheet, boolean compact, boolean television, float[] radii, View page) {
+    void place(boolean sheet, boolean compact, float[] radii, View page) {
         this.sheet = sheet;
         this.compact = compact;
-        this.television = television;
         this.radii = radii.clone();
         this.page = page;
         cancelSettle();
         offset = 0;
         gone = false;
         panel.setTranslationY(0);
-        padPanel();
         requestLayout();
         invalidate();
     }
@@ -141,13 +144,11 @@ final class ControlCenterFrame extends ViewGroup implements NestedScrollingParen
         return MeasureSpec.makeMeasureSpec(Math.max(0, size), MeasureSpec.EXACTLY);
     }
 
-    /** The dock's width in a window this wide: the token's, or what the window leaves. */
+    /** The dock's width in a window this wide: the token's, more for large type, or what the window leaves. */
     int dockWidth(int width) {
-        int gap = television ? safeTv : margin;
-        // A TV's is wider: its rail and cards carry the 10-foot type, so their names fit on it whole.
-        int wanted = getResources().getDimensionPixelSize(television ? R.dimen.nj_size_control_center_width_tv
-                : compact ? R.dimen.nj_size_control_center_width_compact : R.dimen.nj_size_control_center_width);
-        return Math.min(wanted, width - insets.left - insets.right - gap * 2);
+        int wanted = Math.round(typeRoom * getResources().getDimensionPixelSize(
+                compact ? R.dimen.nj_size_control_center_width_compact : R.dimen.control_center_width));
+        return Math.min(wanted, width - insets.left - insets.right - dockSide * 2);
     }
 
     @Override
@@ -155,11 +156,11 @@ final class ControlCenterFrame extends ViewGroup implements NestedScrollingParen
         int width = MeasureSpec.getSize(widthSpec), height = MeasureSpec.getSize(heightSpec);
         setMeasuredDimension(width, height);
         if (sheet) {
-            int room = height - insets.top - topGap;
-            panel.measure(exactly(width - insets.left - insets.right), exactly(Math.min(room, Math.round(height * SHEET_SHARE))));
+            int room = height - insets.top - topGap - sheetFoot();
+            int tall = Math.max(least, Math.round(height * SHEET_SHARE));
+            panel.measure(exactly(width - insets.left - insets.right - margin * 2), exactly(Math.min(room, tall)));
         } else {
-            int gap = television ? safeTv : margin;
-            panel.measure(exactly(dockWidth(width)), exactly(height - insets.top - insets.bottom - gap * 2));
+            panel.measure(exactly(dockWidth(width)), exactly(height - insets.top - insets.bottom - dockEnds * 2));
         }
     }
 
@@ -168,12 +169,12 @@ final class ControlCenterFrame extends ViewGroup implements NestedScrollingParen
         int width = r - l, height = b - t;
         int wide = panel.getMeasuredWidth(), tall = panel.getMeasuredHeight();
         if (sheet) {
-            panel.layout(insets.left, height - tall, insets.left + wide, height);
+            int foot = height - sheetFoot();
+            panel.layout(insets.left + margin, foot - tall, insets.left + margin + wide, foot);
         } else {
-            int gap = television ? safeTv : margin;
             boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
-            int left = rtl ? insets.left + gap : width - insets.right - gap - wide;
-            panel.layout(left, insets.top + gap, left + wide, insets.top + gap + tall);
+            int left = rtl ? insets.left + dockSide : width - insets.right - dockSide - wide;
+            panel.layout(left, insets.top + dockEnds, left + wide, insets.top + dockEnds + tall);
         }
         listener.onPanelMoved();
     }
@@ -326,7 +327,7 @@ final class ControlCenterFrame extends ViewGroup implements NestedScrollingParen
         if (!sheet || gone) return;
         boolean away = velocityY > flingAway || (offset > dismissAt && velocityY > -flingAway);
         if (!away && offset == 0f) return;
-        float to = away ? panel.getHeight() : 0f;
+        float to = away ? getHeight() - panel.getTop() : 0f;
         if (away) gone = true;
         cancelSettle();
         if (settleMs <= 0 || to == offset) {

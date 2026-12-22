@@ -58,8 +58,18 @@ public class ConnectingScreenTest {
         assertEquals("Starting connection", text(dialog, R.id.conn_line));
         assertTrue("the ring turns while it connects", screen.isRingTurning());
 
+        ConnectingSteps steps = dialog.findViewById(R.id.conn_steps);
+        assertEquals("the first stage is under way", 1, steps.step());
+        int[] stages = {R.string.conn_stage_finding, R.string.conn_stage_setup, R.string.conn_stage_stream,
+                R.string.conn_stage_video, R.string.conn_stage_audio, R.string.conn_stage_input};
+        for (int i = 0; i < stages.length; i++) {
+            screen.setStage(controller.get().getString(stages[i]));
+            assertEquals(controller.get().getString(stages[i]), i + 1, steps.step());
+        }
+
         screen.setStage("Starting");
         ShadowLooper.idleMainLooper();
+        assertEquals("another word leaves the bars where they are", ConnectingSteps.STEPS, steps.step());
         assertEquals("Starting", text(dialog, R.id.conn_word));
         assertEquals(View.GONE, dialog.findViewById(R.id.conn_line).getVisibility());
 
@@ -391,6 +401,40 @@ public class ConnectingScreenTest {
         return bounds;
     }
 
+    /** Large type on a small phone: a name wider than the line ends it behind its hyphen, never inside a word. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "de-w360dp-h640dp-port-xhdpi")
+    public void aLongNameBreaksAtItsHyphen() {
+        RuntimeEnvironment.setFontScale(2f);
+        try (var controller = Robolectric.buildActivity(Stream.class).setup().visible()) {
+            String game = "Landwirtschafts-Simulator 25";
+            ConnectingScreen screen = ConnectingScreen.failure(controller.get(), game, "Studio-PC", null, "Verbindung", "Nein.",
+                    new ConnectingScreen.Failure() {
+                        @Override public void onTryAgain() { }
+
+                        @Override public CharSequence testNetwork() {
+                            return "";
+                        }
+
+                        @Override public void onBack() { }
+                    });
+            screen.showFailure();
+            ShadowLooper.idleMainLooper();
+            TextView what = screen.dialog().findViewById(R.id.conn_error_what);
+            android.text.Layout lines = what.getLayout();
+            assertTrue("too wide for one line", lines.getLineCount() > 1);
+            for (int i = 0; i < lines.getLineCount() - 1; i++) {
+                char last = what.getText().charAt(lines.getLineEnd(i) - 1);
+                assertFalse("line " + i + " ends inside a word", Character.isLetterOrDigit(last));
+            }
+            assertEquals("read aloud it is one name", game + ", Studio-PC", what.getContentDescription().toString());
+            screen.dismiss();
+        } finally {
+            RuntimeEnvironment.setFontScale(1f);
+        }
+    }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "de-w360dp-h640dp-port-notnight-xhdpi")
@@ -421,7 +465,7 @@ public class ConnectingScreenTest {
             failed.showFailure();
             ShadowLooper.idleMainLooper();
             ScrollView scroll = failed.dialog().findViewById(R.id.conn_error_scroll);
-            assertEquals(AppTheme.Look.NIGHT, AppTheme.look(scroll.getContext()));
+            assertEquals("the look of the screen the game was picked on", AppTheme.Look.DAY, AppTheme.look(scroll.getContext()));
             assertTrue(scroll.getClipToPadding());
             assertEquals("the reason and the action are both visible from the top", 0, scroll.getScrollY());
             View retry = failed.dialog().findViewById(R.id.conn_retry);
@@ -546,6 +590,64 @@ public class ConnectingScreenTest {
             screen.dismiss();
         } finally {
             controller.pause().stop().destroy();
+        }
+    }
+
+    /** A TV may cut off its edge: Back, which takes focus, stands inside what every set shows. */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    public void onATvTheFailurePagesBackIsOutOfTheOverscan() {
+        try (var controller = Robolectric.buildActivity(Stream.class).setup().visible()) {
+            ConnectingScreen screen = ConnectingScreen.failure(controller.get(), "Racing Game", "PC", null, "Connection Error", "No.",
+                    new ConnectingScreen.Failure() {
+                        @Override public void onTryAgain() { }
+                        @Override public CharSequence testNetwork() { return "Fine"; }
+                        @Override public void onBack() { }
+                    });
+            screen.showFailure();
+            ShadowLooper.idleMainLooper();
+            View back = screen.dialog().findViewById(R.id.conn_back);
+            int[] at = new int[2];
+            back.getLocationInWindow(at);
+            assertTrue("Back starts at " + at[1], at[1] >= back.getResources().getDimensionPixelSize(R.dimen.shell_overscan_vertical));
+            screen.dismiss();
+        }
+    }
+
+    /** A game's wide art fills the window; a cover stands sharp beside the words, over its own colours, and never over them. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    public void aCoverStandsBesideTheWordsAndWideArtHasNoCover() {
+        try (var controller = Robolectric.buildActivity(Stream.class).setup().visible()) {
+            ConnectingScreen screen = ConnectingScreen.show(controller.get(), "Racing Game", "PC", "Connecting", null, () -> { });
+            screen.showCover(android.graphics.Bitmap.createBitmap(200, 300, android.graphics.Bitmap.Config.ARGB_8888));
+            ShadowLooper.idleMainLooper();
+            View cover = screen.dialog().findViewById(R.id.conn_cover);
+            assertEquals(View.VISIBLE, cover.getVisibility());
+            Rect art = new Rect(), words = new Rect();
+            assertTrue(cover.getGlobalVisibleRect(art));
+            assertEquals("whole", cover.getHeight(), art.height());
+            assertTrue(screen.dialog().findViewById(R.id.conn_title).getGlobalVisibleRect(words));
+            assertTrue(words.right <= art.left);
+            screen.showCover(android.graphics.Bitmap.createBitmap(320, 180, android.graphics.Bitmap.Config.ARGB_8888));
+            ShadowLooper.idleMainLooper();
+            assertEquals(View.GONE, cover.getVisibility());
+            screen.dismiss();
+        }
+    }
+
+    /** The words of a failure stay readable over any picture: both scrims together are as strong as the words need, to their end. */
+    @Test
+    public void theScrimReachesAsFarAsTheWords() {
+        for (float end : new float[] {.45f, .6f, .8f}) {
+            for (float x = 0f; x <= end; x += .05f) {
+                float t = Math.max(0f, Math.min(1f, (x - .38f) / .46f));
+                float art = .74f * (1f - t * t * (3f - 2f * t));
+                float both = 1f - (1f - art) * (1f - WordsScrim.missing(x, end, .74f));
+                assertTrue(x + " of " + end + ": " + both, both >= .739f);
+            }
+            assertEquals("the far side keeps the picture", 0f, WordsScrim.missing(1.2f, end, .74f), 0f);
         }
     }
 

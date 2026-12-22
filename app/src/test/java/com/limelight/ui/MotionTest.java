@@ -14,7 +14,6 @@ import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.widget.FrameLayout;
 
-import com.google.android.material.card.MaterialCardView;
 import com.limelight.R;
 
 import org.junit.Test;
@@ -86,41 +85,73 @@ public class MotionTest {
         assertTrue(Motion.reduced(context));
     }
 
-    /** The animators a reduced screen uses never zoom and never wait. */
+    /** Focus moves nothing on a control: its ring says it. Only a press pushes it in, and not under Reduce motion. */
     @Test
-    public void staticAnimatorsHaveNoScaleAndNoDuration() throws Exception {
-        for (String name : new String[] {"tv_card_focus_static", "tv_control_focus_static",
-                "tv_card_focus_hc_static", "tv_control_focus_hc_static"}) {
-            Document document = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-                    .parse(new File("src/main/res/animator/" + name + ".xml"));
-            NodeList animators = document.getElementsByTagName("objectAnimator");
-            assertTrue(name, animators.getLength() > 0);
-            for (int i = 0; i < animators.getLength(); i++) {
-                Element animator = (Element) animators.item(i);
-                String property = animator.getAttribute("android:propertyName");
-                assertTrue(name + " animates " + property, property.equals("strokeWidth"));
-                assertEquals(name, "0", animator.getAttribute("android:duration"));
-            }
-        }
+    public void aPressPushesAControlInAndFocusMovesNothing() throws Exception {
+        NodeList items = parse("src/main/res/animator/press.xml").getElementsByTagName("item");
+        assertEquals("pressed and at rest, no focus state", 2, items.getLength());
+        assertTrue(((Element) items.item(0)).hasAttribute("android:state_pressed"));
+        assertEquals(java.util.Map.of("scaleX", "@dimen/nj_press_scale", "scaleY", "@dimen/nj_press_scale"), moves(tween((Element) items.item(0))));
+        Element still = tween(parse("src/main/res/animator/press_still.xml"));
+        assertEquals(java.util.Map.of("scaleX", "1", "scaleY", "1"), moves(still));
+        assertEquals("0", still.getAttribute("android:duration"));
     }
 
-    /** The full animators do zoom, so the checks above and below are not vacuous. */
-    @Test
-    public void fullAnimatorsZoom() throws Exception {
-        for (String name : new String[] {"tv_card_focus", "tv_control_focus", "tv_card_focus_hc", "tv_control_focus_hc"}) {
-            Document document = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-                    .parse(new File("src/main/res/animator/" + name + ".xml"));
-            NodeList animators = document.getElementsByTagName("objectAnimator");
-            boolean zooms = false;
-            for (int i = 0; i < animators.getLength(); i++) {
-                zooms |= ((Element) animators.item(i)).getAttribute("android:propertyName").equals("scaleX");
-            }
-            assertTrue(name, zooms);
+    /** The one animator of a state; several values stand in it, and no set. */
+    private static Element tween(Element state) {
+        assertEquals("no set of animators", 0, state.getElementsByTagName("set").getLength());
+        NodeList tweens = state.getElementsByTagName("objectAnimator");
+        assertEquals("one animator per state", 1, tweens.getLength());
+        return (Element) tweens.item(0);
+    }
+
+    /** What an animator moves, and to which value. */
+    private static java.util.Map<String, String> moves(Element tween) {
+        java.util.Map<String, String> moves = new java.util.HashMap<>();
+        NodeList values = tween.getElementsByTagName("propertyValuesHolder");
+        for (int i = 0; i < values.getLength(); i++) {
+            Element value = (Element) values.item(i);
+            moves.put(value.getAttribute("android:propertyName"), value.getAttribute("android:valueTo"));
         }
+        return moves;
     }
 
     private static Element parse(String path) throws Exception {
         return DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new File(path)).getDocumentElement();
+    }
+
+    /**
+     * A page or a menu that is built again lets go of controls that were never on a screen, while their animator still runs to
+     * its first state. Android 10 and older then restarted an animator set on every frame, for as long as the app lived.
+     */
+    @Test
+    @Config(sdk = {28, 29, 34})
+    public void anAnimatorOfAControlThatWasLetGoComesToRest() throws Exception {
+        for (int animator : new int[] {R.animator.press, R.animator.press_still, R.animator.tv_poster_focus, R.animator.tv_poster_focus_static}) {
+            java.lang.ref.WeakReference<android.view.View> gone = letGo(animator);
+            for (int i = 0; i < 40 && gone.get() != null; i++) {
+                System.gc();
+                System.runFinalization();
+                Thread.sleep(25);
+            }
+            assertEquals("the control was collected", null, gone.get());
+            org.robolectric.shadows.ShadowLooper looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper());
+            int frames = 0;
+            while (frames < 500 && looper.getNextScheduledTaskTime().toMillis() > 0) {
+                looper.runOneTask();
+                frames++;
+            }
+            assertTrue(RuntimeEnvironment.getApplication().getResources().getResourceEntryName(animator) + " still runs", frames < 500);
+        }
+    }
+
+    /** A control whose animator has started and which nothing holds on to. */
+    private static java.lang.ref.WeakReference<android.view.View> letGo(int animator) {
+        android.view.View view = new android.view.View(RuntimeEnvironment.getApplication());
+        view.setStateListAnimator(android.animation.AnimatorInflater.loadStateListAnimator(view.getContext(), animator));
+        view.setPressed(true);
+        view.setPressed(false);
+        return new java.lang.ref.WeakReference<>(view);
     }
 
     /** The poster tweens are the spec's: 200 ms to the focus scale, 150 ms back, 70 ms to the press scale; nothing else moves. */
@@ -131,45 +162,36 @@ public class MotionTest {
             boolean pressed = false, focused = false, rest = false;
             for (int i = 0; i < items.getLength(); i++) {
                 Element item = (Element) items.item(i);
-                NodeList tweens = item.getElementsByTagName("objectAnimator");
-                for (int t = 0; t < tweens.getLength(); t++) {
-                    String property = ((Element) tweens.item(t)).getAttribute("android:propertyName");
-                    assertTrue(spec[0] + " animates " + property, property.matches("scaleX|scaleY|translationZ"));
-                }
-                Element first = (Element) tweens.item(0);
+                Element tween = tween(item);
+                java.util.Map<String, String> moves = moves(tween);
+                assertEquals(spec[0], java.util.Set.of("scaleX", "scaleY", "translationZ"), moves.keySet());
+                assertEquals("both ways alike", moves.get("scaleX"), moves.get("scaleY"));
                 if (item.hasAttribute("android:state_pressed")) {
                     pressed = true;
-                    assertEquals("0.96", first.getAttribute("android:valueTo"));
-                    assertEquals("70", first.getAttribute("android:duration"));
+                    assertEquals("0.96", moves.get("scaleX"));
+                    assertEquals("70", tween.getAttribute("android:duration"));
                 } else if (item.hasAttribute("android:state_selected")) {
                     focused = true;
-                    assertEquals(spec[1], first.getAttribute("android:valueTo"));
-                    assertEquals("200", first.getAttribute("android:duration"));
+                    assertEquals(spec[1], moves.get("scaleX"));
+                    assertEquals("200", tween.getAttribute("android:duration"));
                 } else if (!item.hasAttribute("android:state_focused") && !item.hasAttribute("android:state_hovered")) {
                     rest = true;
-                    assertEquals("1", first.getAttribute("android:valueTo"));
-                    assertEquals("150", first.getAttribute("android:duration"));
+                    assertEquals("1", moves.get("scaleX"));
+                    assertEquals("150", tween.getAttribute("android:duration"));
                 }
             }
             assertTrue(spec[0], pressed && focused && rest);
         }
-        NodeList still = parse("src/main/res/animator/tv_poster_focus_static.xml").getElementsByTagName("objectAnimator");
-        java.util.Set<String> reset = new java.util.HashSet<>();
-        for (int i = 0; i < still.getLength(); i++) {
-            Element tween = (Element) still.item(i);
-            assertEquals("0", tween.getAttribute("android:duration"));
-            String property = tween.getAttribute("android:propertyName");
-            reset.add(property);
-            assertEquals(property, property.equals("translationZ") ? "0dp" : "1", tween.getAttribute("android:valueTo"));
-        }
+        Element still = tween(parse("src/main/res/animator/tv_poster_focus_static.xml"));
+        assertEquals("0", still.getAttribute("android:duration"));
         assertEquals("the still animator undoes everything the full one moves",
-                new java.util.HashSet<>(java.util.Arrays.asList("scaleX", "scaleY", "translationZ")), reset);
+                java.util.Map.of("scaleX", "1", "scaleY", "1", "translationZ", "0dp"), moves(still));
     }
 
-    /** A cover on Home is a spring, not a state list: focus takes it to the token's scale, and a held key lands it now. */
+    /** Focus gives a cover its ring and nothing else, and a press pushes it in. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-television-xhdpi")
-    public void aFocusedCoverSpringsToItsScaleAndBack() {
+    public void aFocusedCoverKeepsItsSizeAndAPressPushesItIn() {
         animatorScale(1f);
         PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit().clear().commit();
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
@@ -180,16 +202,15 @@ public class MotionTest {
                     android.view.View.MeasureSpec.makeMeasureSpec(600, android.view.View.MeasureSpec.EXACTLY));
             parent.layout(0, 0, 400, 600);
             assertTrue(card.requestFocus());
-            assertEquals("the press does not wait for the spring to arrive", 1f, card.getScaleX(), 0.001f);
             Springs.finish(card);
-            assertEquals(androidx.core.content.res.ResourcesCompat.getFloat(controller.get().getResources(), R.dimen.nj_focus_scale_cover_tv), card.getScaleX(), 0.001f);
+            assertEquals("focus moves nothing", 1f, card.getScaleX(), 0f);
             card.setPressed(true);
             Springs.finish(card);
             assertEquals(0.97f, card.getScaleX(), 0.001f);
         }
     }
 
-    /** A game in a PC's grid is the same cover as on Home: the same spring, and with reduced motion it stays put and keeps its ring. */
+    /** A game in a PC's grid is the same cover as on Home: it stays put and keeps its ring. */
     private static android.view.View focusedGridCover(Context context, int layout) {
         android.view.ViewGroup parent = new android.widget.FrameLayout(context);
         android.view.View card = LayoutInflater.from(context).inflate(layout, parent, false);
@@ -205,12 +226,12 @@ public class MotionTest {
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-television-xhdpi")
-    public void aGridCoverSpringsToTheCoversFocusScale() {
+    public void aGridCoverKeepsItsSizeToo() {
         animatorScale(1f);
         PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit().clear().commit();
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
             for (int layout : new int[] {R.layout.app_grid_item, R.layout.app_grid_item_small}) {
-                assertEquals(androidx.core.content.res.ResourcesCompat.getFloat(controller.get().getResources(), R.dimen.nj_focus_scale_cover_tv), focusedGridCover(controller.get(), layout).getScaleX(), 0.001f);
+                assertEquals(1f, focusedGridCover(controller.get(), layout).getScaleX(), 0f);
             }
         }
     }
@@ -260,41 +281,44 @@ public class MotionTest {
         }
     }
 
-    private static int cardAnimator(Context context) {
-        TypedValue value = new TypedValue();
-        assertTrue(context.getTheme().resolveAttribute(R.attr.nightjarCardFocusAnimator, value, true));
-        return value.resourceId;
+    private static int pressAnimator(Context context) {
+        return resolved(context, R.attr.nightjarPressAnimator);
+    }
+
+    /** How large the theme's animator makes a view that is focused, or focused and pressed. */
+    private static float scale(Context context, boolean pressed) {
+        android.view.View view = new android.view.View(context);
+        view.setStateListAnimator(android.animation.AnimatorInflater.loadStateListAnimator(context, pressAnimator(context)));
+        view.setSelected(true);
+        view.setPressed(pressed);
+        view.getStateListAnimator().jumpToCurrentState();
+        assertEquals(view.getScaleX(), view.getScaleY(), 0f);
+        return view.getScaleX();
     }
 
     @Test
     @Config(qualifiers = "television")
-    public void withTheAnimatorScaleAtZeroATelevisionCardDoesNotZoomOnFocus() {
+    public void withTheAnimatorScaleAtZeroNothingMovesOnATelevision() {
         animatorScale(0f);
         PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit().clear().commit();
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
             Screen screen = controller.get();
-            assertEquals(R.animator.tv_card_focus_static, cardAnimator(screen));
-            MaterialCardView card = (MaterialCardView) LayoutInflater.from(screen).inflate(R.layout.console_card_host, null);
-            card.setSelected(true);
-            card.getStateListAnimator().jumpToCurrentState();
-            assertEquals(1f, card.getScaleX(), 0f);
-            assertEquals(1f, card.getScaleY(), 0f);
-            assertTrue("the ring still shows", card.getStrokeWidth() > 0);
+            assertEquals(R.animator.press_still, pressAnimator(screen));
+            assertEquals(1f, scale(screen, false), 0f);
+            assertEquals("no press dip either", 1f, scale(screen, true), 0f);
         }
     }
 
     @Test
     @Config(qualifiers = "television")
-    public void withFullMotionATelevisionCardZoomsOnFocus() {
+    public void withFullMotionATelevisionMovesOnAPressAndNotOnFocus() {
         animatorScale(1f);
         PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit().clear().commit();
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
             Screen screen = controller.get();
-            assertEquals(R.animator.tv_card_focus, cardAnimator(screen));
-            MaterialCardView card = (MaterialCardView) LayoutInflater.from(screen).inflate(R.layout.console_card_host, null);
-            card.setSelected(true);
-            card.getStateListAnimator().jumpToCurrentState();
-            assertNotEquals(1f, card.getScaleX(), 0.001f);
+            assertEquals(R.animator.press, pressAnimator(screen));
+            assertEquals("focus moves nothing", 1f, scale(screen, false), 0f);
+            assertEquals(0.97f, scale(screen, true), 0.001f);
         }
     }
 
@@ -304,7 +328,7 @@ public class MotionTest {
         animatorScale(1f);
         set(Motion.REDUCE);
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
-            assertEquals(R.animator.tv_card_focus_static, cardAnimator(controller.get()));
+            assertEquals(R.animator.press_still, pressAnimator(controller.get()));
             ActionSheet sheet = new ActionSheet(controller.get(), "Options");
             assertNotEquals("no TV slide for the sheet", R.style.TvSheetAnimation,
                     sheet.getWindow().getAttributes().windowAnimations);
@@ -342,17 +366,19 @@ public class MotionTest {
         PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit()
                 .putBoolean(AppTheme.HIGH_CONTRAST, true).commit();
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
-            assertEquals(R.animator.tv_card_focus_hc_static, cardAnimator(controller.get()));
+            assertEquals(R.animator.press_still, pressAnimator(controller.get()));
+            assertEquals(R.dimen.nj_hc_focus_ring_width, resolved(controller.get(), R.attr.nightjarCardFocusRingWidth));
         }
     }
 
     @Test
-    public void highContrastAloneKeepsTheZoomAndThickensTheRing() {
+    public void highContrastAloneKeepsThePressAndThickensTheRing() {
         animatorScale(1f);
         PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit()
                 .putBoolean(AppTheme.HIGH_CONTRAST, true).commit();
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
-            assertEquals(R.animator.tv_card_focus_hc, cardAnimator(controller.get()));
+            assertEquals(R.animator.press, pressAnimator(controller.get()));
+            assertEquals(R.dimen.nj_hc_focus_ring_width, resolved(controller.get(), R.attr.nightjarCardFocusRingWidth));
         }
     }
 
@@ -363,7 +389,7 @@ public class MotionTest {
                 .putBoolean(AppTheme.HIGH_CONTRAST, true).commit();
         com.limelight.Game game = Robolectric.buildActivity(com.limelight.Game.class).get();
         AppTheme.apply(game);
-        assertEquals("no overlays over a stream", R.animator.tv_card_focus, cardAnimator(game));
+        assertEquals("no overlays over a stream", R.animator.press, pressAnimator(game));
     }
 
     private static int[] sorted(int[] values) {

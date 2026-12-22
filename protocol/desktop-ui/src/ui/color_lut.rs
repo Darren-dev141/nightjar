@@ -112,18 +112,12 @@ impl Launcher {
 
         modal(ctx, "color-lut", |ui| {
             ui.set_width(520.0);
-            name_dialog(
-                ui.label(
-                    RichText::new(tr("3D LUT color calibration"))
-                        .font(semibold(text::SECTION))
-                        .color(*ON_SURFACE),
-                ),
-            );
+            dialogs::dialog_title(ui, tr("3D LUT color calibration"));
             ui.add_space(space::XS);
             ui.label(
                 RichText::new(trf("Display: {}", &[&display_name]))
-                    .font(semibold(text::BODY))
-                    .color(*ON_SURFACE),
+                    .font(regular(text::BODY))
+                    .color(*ON_SURFACE_VARIANT),
             );
             ui.add_space(space::XS);
 
@@ -142,7 +136,7 @@ impl Launcher {
                 ),
                 LutStatus::Active => (
                     tr("Active on matching streams. HLG and Dolby Vision streams are bypassed automatically.").to_owned(),
-                    *ACCENT_TEXT,
+                    *ON_SURFACE,
                 ),
                 LutStatus::MissingAsset => (
                     tr("An enabled 3D LUT file is missing on disk. Re-import the .cube file or remove the slot.").to_owned(),
@@ -152,7 +146,7 @@ impl Launcher {
             };
             ui.label(
                 RichText::new(status_text)
-                    .font(regular(text::CAPTION))
+                    .font(regular(text::LABEL))
                     .color(status_color),
             );
 
@@ -186,11 +180,7 @@ impl Launcher {
 
             if let Some(error) = &self.color_lut_error {
                 ui.add_space(space::M);
-                ui.label(
-                    RichText::new(error)
-                        .font(regular(text::CAPTION))
-                        .color(ERROR),
-                );
+                ui.label(RichText::new(error).font(regular(text::LABEL)).color(ERROR));
             }
 
             ui.add_space(space::M);
@@ -225,114 +215,117 @@ fn draw_lut_slot(
     commands: &mut Vec<Command>,
 ) {
     ui.push_id(kind.as_str(), |ui| {
-        egui::Frame::NONE
-            .fill(*SURFACE_HIGH)
-            .stroke(Stroke::new(1.0, *OUTLINE_VARIANT))
-            .corner_radius(radius::CONTROL)
-            .inner_margin(egui::Margin::same(12))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(heading)
-                            .font(semibold(text::BODY))
-                            .color(*ON_SURFACE),
-                    );
-                    if let Some(slot) = slot {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let mut enabled = slot.enabled;
-                            if ui
-                                .add_enabled_ui(display_known, |ui| toggle(ui, &mut enabled))
-                                .inner
-                                .changed()
-                            {
-                                commands.push(Command::SetColorLutEnabled {
-                                    display_id: display_id.to_owned(),
-                                    kind,
-                                    enabled,
-                                });
-                            }
-                            ui.label(
-                                RichText::new(if slot.enabled {
-                                    tr("Enabled")
-                                } else {
-                                    tr("Disabled")
-                                })
-                                .font(regular(text::CAPTION))
-                                .color(*ON_SURFACE_VARIANT),
-                            );
-                        });
-                    }
-                });
-                ui.add_space(space::XS);
+        // Part of the dialog's own surface, a hairline apart from what stands above it.
+        let line = ui.cursor().top();
+        ui.painter().hline(
+            ui.max_rect().x_range(),
+            line,
+            Stroke::new(1.0, *OUTLINE_VARIANT),
+        );
+        ui.add_space(space::M);
+        ui.vertical(|ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(description)
-                        .font(regular(text::CAPTION))
-                        .color(*ON_SURFACE_VARIANT),
+                    RichText::new(heading)
+                        .font(semibold(text::BODY))
+                        .color(*ON_SURFACE),
                 );
-
-                ui.add_space(space::S);
-
-                match slot {
-                    Some(slot) => {
-                        let grid = format!("{}×{}×{}", slot.size, slot.size, slot.size);
-                        ui.label(
-                            RichText::new(format!("{} ({grid})", slot.label))
-                                .font(regular(text::BODY))
-                                .color(*ON_SURFACE),
-                        );
-                        if asset_missing {
-                            ui.label(
-                                RichText::new(tr("File missing — re-import or remove."))
-                                    .font(regular(text::CAPTION))
-                                    .color(ERROR),
-                            );
+                if let Some(slot) = slot {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let mut enabled = slot.enabled;
+                        if ui
+                            .add_enabled_ui(display_known, |ui| toggle(ui, &mut enabled))
+                            .inner
+                            .changed()
+                        {
+                            commands.push(Command::SetColorLutEnabled {
+                                display_id: display_id.to_owned(),
+                                kind,
+                                enabled,
+                            });
                         }
-                        ui.add_space(space::S);
-                        ui.horizontal(|ui| {
-                            ui.add_enabled_ui(display_known, |ui| {
-                                if quiet_button(ui, "Replace .cube").clicked() {
-                                    commands.push(Command::ImportColorLut {
-                                        display_id: display_id.to_owned(),
-                                        display_name: display_name.to_owned(),
-                                        kind,
-                                    });
-                                }
-                                if danger_button(ui, "Remove").clicked() {
-                                    commands.push(Command::RemoveColorLut {
-                                        display_id: display_id.to_owned(),
-                                        kind,
-                                    });
-                                }
-                            });
-                        });
-                    }
-                    None => {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(tr("None"))
-                                    .font(regular(text::BODY))
-                                    .color(*ON_SURFACE_VARIANT),
-                            );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui
-                                    .add_enabled_ui(display_known, |ui| {
-                                        quiet_button(ui, "Import .cube")
-                                    })
-                                    .inner
-                                    .clicked()
-                                {
-                                    commands.push(Command::ImportColorLut {
-                                        display_id: display_id.to_owned(),
-                                        display_name: display_name.to_owned(),
-                                        kind,
-                                    });
-                                }
-                            });
-                        });
-                    }
+                        ui.label(
+                            RichText::new(if slot.enabled {
+                                tr("Enabled")
+                            } else {
+                                tr("Disabled")
+                            })
+                            .font(regular(text::LABEL))
+                            .color(*ON_SURFACE_VARIANT),
+                        );
+                    });
                 }
             });
+            ui.add_space(space::XS);
+            ui.label(
+                RichText::new(description)
+                    .font(regular(text::LABEL))
+                    .color(*ON_SURFACE_VARIANT),
+            );
+
+            ui.add_space(space::S);
+
+            match slot {
+                Some(slot) => {
+                    let grid = format!("{}×{}×{}", slot.size, slot.size, slot.size);
+                    ui.label(
+                        RichText::new(format!("{} ({grid})", slot.label))
+                            .font(regular(text::BODY))
+                            .color(*ON_SURFACE),
+                    );
+                    if asset_missing {
+                        ui.label(
+                            RichText::new(tr("File missing — re-import or remove."))
+                                .font(regular(text::LABEL))
+                                .color(ERROR),
+                        );
+                    }
+                    ui.add_space(space::S);
+                    ui.horizontal(|ui| {
+                        ui.add_enabled_ui(display_known, |ui| {
+                            if quiet_button(ui, "Replace .cube").clicked() {
+                                commands.push(Command::ImportColorLut {
+                                    display_id: display_id.to_owned(),
+                                    display_name: display_name.to_owned(),
+                                    kind,
+                                });
+                            }
+                            if danger_button(ui, "Remove").clicked() {
+                                commands.push(Command::RemoveColorLut {
+                                    display_id: display_id.to_owned(),
+                                    kind,
+                                });
+                            }
+                        });
+                    });
+                }
+                None => {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(tr("None"))
+                                .font(regular(text::BODY))
+                                .color(*ON_SURFACE_VARIANT),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui
+                                .add_enabled_ui(display_known, |ui| {
+                                    quiet_button(ui, "Import .cube")
+                                })
+                                .inner
+                                .clicked()
+                            {
+                                commands.push(Command::ImportColorLut {
+                                    display_id: display_id.to_owned(),
+                                    display_name: display_name.to_owned(),
+                                    kind,
+                                });
+                            }
+                        });
+                    });
+                }
+            }
+        });
     });
 }
 

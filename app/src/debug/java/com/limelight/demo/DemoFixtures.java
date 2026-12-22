@@ -6,6 +6,7 @@ import android.view.WindowManager;
 
 import com.limelight.binding.video.DisplayFrameRatePolicy;
 import com.limelight.computers.HostCapabilityCache;
+import com.limelight.grid.assets.MemoryAssetLoader;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.NvApp;
@@ -133,9 +134,14 @@ public final class DemoFixtures {
         }
         // Every game of the native library has its own cover, which carries its title. A JPEG under the
         // cache's .png name: the box art loader reads whatever format the file holds.
+        if (noArt) MemoryAssetLoader.trimMemory(true);
         for (int i = 0; i < DemoConsole.LIBRARY.length; i++) {
             NvApp app = new NvApp(DemoConsole.LIBRARY[i][0], i + 1, true);
-            if (noArt) continue;
+            if (noArt) {
+                // An earlier start of the demo may have left it.
+                CacheHelper.deleteCacheFile(context.getCacheDir(), "boxart", PC_UUID, app.getAssetCacheKey() + ".png");
+                continue;
+            }
             try (InputStream input = context.getAssets().open("demo/art/" + (i + 1) + ".jpg");
                  OutputStream output = CacheHelper.openCacheFileForOutput(context.getCacheDir(),
                          "boxart", PC_UUID, app.getAssetCacheKey() + ".png")) {

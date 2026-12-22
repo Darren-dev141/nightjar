@@ -15,19 +15,22 @@ use crate::glyphs::Style;
 use crate::pads_view::{PadBrand, PadEntry, PadsView};
 use crate::strings::tr;
 use crate::theme::{
-    ACCENT_TEXT, Look, MOON, ON_MOON, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT,
-    SURFACE, SURFACE_HIGH, high_contrast, look, radius, regular, semibold, shade, space, text,
+    ACCENT_TEXT, MOON, NIGHT, ON_MOON, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT,
+    SURFACE_LOWEST, high_contrast, radius, regular, semibold, shade, space, text,
 };
 use crate::ui::settings_previews::Ink;
+use crate::ui::widgets::{Face, Size, Tone, button_in, group_fill, segments};
 use crate::ui::{glass, spring};
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Id, Painter, Pos2, Rect, Sense, Shape, Stroke,
-    StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, CornerRadius, Id, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder,
+    Vec2, pos2, vec2,
 };
 use input::{ControlTarget, Geometry, Reading};
 
-const CARD_PAD: f32 = 14.0;
-const PANEL_H: f32 = 244.0;
+const CARD_PAD: f32 = 18.0;
+const PANEL_H: f32 = 272.0;
+/// The height of the vibration test under the controller, and of the layouts above it.
+const BUTTON_H: f32 = crate::theme::CONTROL_HEIGHT;
 const RUMBLE_SECS: f64 = 0.55;
 const RIPPLE_SECS: f64 = 0.26;
 const GLOW_DECAY_SECS: f32 = 0.16;
@@ -438,17 +441,14 @@ struct CurveLayout {
 /// needed so no label is ever truncated on wide side-by-side layouts.
 fn curve_plot_rect(ui: &Ui, rect: Rect, zones: DeadZones, labels: &Labels<'_>) -> CurveLayout {
     let painter = ui.painter();
-    let inner = rect.shrink(10.0);
+    let inner = rect;
     let heading = painter.layout_no_wrap(
         labels.stick_response.to_owned(),
-        semibold(text::CAPTION),
+        semibold(text::LABEL),
         *ON_SURFACE,
     );
-    let sample_numbers = painter.layout_no_wrap(
-        "100% → 100%".to_owned(),
-        semibold(text::CAPTION),
-        *ACCENT_TEXT,
-    );
+    let sample_numbers =
+        painter.layout_no_wrap("100% → 100%".to_owned(), semibold(text::LABEL), *ON_SURFACE);
     let below = heading.size().x + sample_numbers.size().x + 8.0 > inner.width();
     let head_h = heading.size().y + if below { sample_numbers.size().y } else { 0.0 };
     let single_foot_galley = painter.layout_no_wrap(
@@ -464,10 +464,10 @@ fn curve_plot_rect(ui: &Ui, rect: Rect, zones: DeadZones, labels: &Labels<'_>) -
         line_h
     };
     // Leave clean breathing room for the compact axis ticks (`0% · 50% · 100%`) above the footer.
-    let axis_h = 13.0;
+    let axis_h = 16.0;
     let plot = Rect::from_min_max(
-        pos2(inner.left() + 2.0, inner.top() + head_h + 6.0),
-        pos2(inner.right() - 2.0, inner.bottom() - foot_h - axis_h - 6.0),
+        pos2(inner.left(), inner.top() + head_h + space::S),
+        pos2(inner.right(), inner.bottom() - foot_h - axis_h - space::S),
     );
     CurveLayout {
         plot,
@@ -477,16 +477,6 @@ fn curve_plot_rect(ui: &Ui, rect: Rect, zones: DeadZones, labels: &Labels<'_>) -
         heading,
         single_foot: (!two_line_foot).then_some(single_foot_galley),
     }
-}
-
-type HeaderPillSlot = Option<(StudioLayout, &'static str, Arc<egui::Galley>, f32)>;
-
-struct HeaderGalleys {
-    title: Arc<egui::Galley>,
-    scope: Option<Arc<egui::Galley>>,
-    pills: [HeaderPillSlot; 4],
-    pill_count: usize,
-    pills_total_w: f32,
 }
 
 fn format_curve_footer_single(zones: DeadZones, labels: &Labels<'_>) -> String {
@@ -528,48 +518,40 @@ fn studio(
 
     let avail = ui.available_width().clamp(200.0, crate::ui::SETTINGS_W);
     let inner_w = (avail - CARD_PAD * 2.0).max(1.0);
-    let title_galley =
+    let title =
         ui.painter()
-            .layout_no_wrap(labels.title.to_owned(), semibold(text::LABEL), *ON_SURFACE);
-    let title_w = title_galley.size().x;
-    let scope_galley = (!layered).then(|| {
+            .layout_no_wrap(labels.title.to_owned(), semibold(text::BODY), *ON_SURFACE);
+    let scope = (!layered).then(|| {
         ui.painter().layout_no_wrap(
             labels.scope.to_owned(),
-            regular(text::CAPTION),
+            regular(text::LABEL),
             *ON_SURFACE_VARIANT,
         )
     });
-    let scope_w = scope_galley.as_ref().map_or(0.0, |g| 19.0 + g.size().x);
-    let mut pill_slots: [HeaderPillSlot; 4] = [None, None, None, None];
-    let mut pill_count = 0usize;
-    let mut pills_w = 0.0_f32;
-    for layout in StudioLayout::offered() {
-        let words = layout.label();
-        let g = ui
-            .painter()
-            .layout_no_wrap(words.to_owned(), semibold(text::CAPTION), *ON_SURFACE);
-        let w = g.size().x + 16.0;
-        pills_w += w;
-        pill_slots[pill_count] = Some((layout, words, g, w));
-        pill_count += 1;
-    }
-    pills_w += 6.0 * (pill_count.saturating_sub(1) as f32);
-    let header_galleys = HeaderGalleys {
-        title: title_galley,
-        scope: scope_galley,
-        pills: pill_slots,
-        pill_count,
-        pills_total_w: pills_w,
-    };
+    let title_w = title
+        .size()
+        .x
+        .max(scope.as_ref().map_or(0.0, |g| g.size().x));
+    let title_h = title.size().y + scope.as_ref().map_or(0.0, |g| 2.0 + g.size().y);
+    let layouts: Vec<StudioLayout> = StudioLayout::offered().collect();
+    // As wide as the layouts were drawn last; before that, a guess that fits them.
+    let picker_id = pick_id.with("picker-width");
+    let picker_w = ui
+        .data(|d| d.get_temp::<f32>(picker_id))
+        .unwrap_or(layouts.len() as f32 * 92.0);
     let side_by_side = avail >= 560.0;
-    let header_stacked = avail < 520.0 || title_w + scope_w + 12.0 + pills_w > inner_w;
-    let header_h = if header_stacked { 58.0 } else { 32.0 };
+    let header_stacked = title_w + space::L + picker_w > inner_w;
+    let header_h = if header_stacked {
+        title_h + space::S + BUTTON_H
+    } else {
+        title_h.max(BUTTON_H)
+    };
     let body_h = if side_by_side {
         PANEL_H
     } else {
-        PANEL_H * 2.0 + space::M
+        PANEL_H * 2.0 + space::XL
     };
-    let card_h = CARD_PAD * 2.0 + header_h + space::S + body_h;
+    let card_h = CARD_PAD * 2.0 + header_h + space::M + body_h;
     let (card_rect, _) = ui.allocate_exact_size(vec2(avail, card_h), Sense::hover());
 
     if ui.is_rect_visible(card_rect) {
@@ -579,24 +561,60 @@ fn studio(
             ui.ctx(),
             card_rect,
             f32::from(radius::PANEL),
-            shade::TINT_GROUP_FILL.get(),
+            group_fill(),
         );
         ui.painter().extend(bg);
     }
 
     let inner = card_rect.shrink(CARD_PAD);
-    paint_header(
-        ui,
-        inner,
-        header_stacked,
-        active_layout,
-        pick_id,
-        header_galleys,
-    );
+    let words_top = if header_stacked {
+        inner.top()
+    } else {
+        inner.top() + (header_h - title_h) / 2.0
+    };
+    let title_size = title.size().y;
+    ui.painter()
+        .galley(pos2(inner.left(), words_top), title, *ON_SURFACE);
+    if let Some(scope) = scope {
+        ui.painter().galley(
+            pos2(inner.left(), words_top + title_size + 2.0),
+            scope,
+            *ON_SURFACE_VARIANT,
+        );
+    }
+    let picker = if header_stacked {
+        Rect::from_min_size(
+            pos2(inner.left(), words_top + title_h + space::S),
+            vec2(inner.width(), BUTTON_H),
+        )
+    } else {
+        Rect::from_min_size(
+            pos2(
+                inner.right() - picker_w,
+                inner.top() + (header_h - BUTTON_H) / 2.0,
+            ),
+            vec2(picker_w, BUTTON_H),
+        )
+    };
+    ui.scope_builder(UiBuilder::new().max_rect(picker), |ui| {
+        let words: Vec<&str> = layouts.iter().map(|l| l.label()).collect();
+        let current = layouts.iter().position(|l| *l == active_layout);
+        // A window too narrow for the words shares its width between them.
+        let fill = (picker_w > inner_w).then_some(inner_w);
+        let (picked, _) = segments(ui, pick_id, &words, current, fill);
+        if let Some(layout) = picked.and_then(|n| layouts.get(n)) {
+            ui.data_mut(|d| d.insert_temp(pick_id, *layout));
+        }
+        let drawn = ui.min_rect().width();
+        if fill.is_none() && (drawn - picker_w).abs() > 0.5 {
+            ui.data_mut(|d| d.insert_temp(picker_id, drawn));
+            ui.ctx().request_repaint();
+        }
+    });
 
-    let body_top = inner.top() + header_h + space::S;
+    let body_top = inner.top() + header_h + space::M;
     let (pad_rect, curve_rect) = if side_by_side {
-        let gap = space::M;
+        let gap = space::XL;
         let pad_w = ((inner.width() - gap) * 0.58).round();
         let curve_w = (inner.width() - gap - pad_w).max(120.0);
         (
@@ -610,7 +628,7 @@ fn studio(
         (
             Rect::from_min_size(pos2(inner.left(), body_top), vec2(inner.width(), PANEL_H)),
             Rect::from_min_size(
-                pos2(inner.left(), body_top + PANEL_H + space::M),
+                pos2(inner.left(), body_top + PANEL_H + space::XL),
                 vec2(inner.width(), PANEL_H),
             ),
         )
@@ -666,115 +684,7 @@ fn studio(
     rumble_hardware_request
 }
 
-fn paint_header(
-    ui: &mut Ui,
-    inner: Rect,
-    stacked: bool,
-    active: StudioLayout,
-    pick_id: Id,
-    galleys: HeaderGalleys,
-) {
-    let title_sz = galleys.title.size();
-    let title_pos = pos2(inner.left(), inner.top() + 4.0);
-    ui.painter().galley(title_pos, galleys.title, *ON_SURFACE);
-
-    let pill_y = if stacked {
-        inner.top() + 26.0
-    } else {
-        inner.top() + 1.0
-    };
-    let pills_left = if stacked {
-        inner.left()
-    } else {
-        (inner.right() - galleys.pills_total_w).max(inner.left())
-    };
-
-    if let Some(scope) = galleys.scope {
-        let sx = title_pos.x + title_sz.x + 10.0;
-        let limit_x = if stacked {
-            inner.right()
-        } else {
-            pills_left - 8.0
-        };
-        let scope_sz = scope.size();
-        if sx + 9.0 + scope_sz.x <= limit_x {
-            ui.painter().circle_filled(
-                pos2(sx + 3.0, title_pos.y + title_sz.y / 2.0),
-                2.5,
-                *ACCENT_TEXT,
-            );
-            ui.painter().galley(
-                pos2(sx + 9.0, title_pos.y + (title_sz.y - scope_sz.y) / 2.0),
-                scope,
-                *ON_SURFACE_VARIANT,
-            );
-        }
-    }
-
-    let mut x = pills_left;
-
-    for (layout, words, g, w) in galleys.pills.into_iter().take(galleys.pill_count).flatten() {
-        let rect = Rect::from_min_size(pos2(x, pill_y), vec2(w, 30.0));
-        x += w + 6.0;
-        if rect.left() < inner.left() - 1.0 || rect.right() > inner.right() + 1.0 {
-            continue;
-        }
-        let selected = layout == active;
-        let resp = ui
-            .interact(rect, pick_id.with(layout as u8), Sense::click())
-            .on_hover_cursor(CursorIcon::PointingHand);
-        resp.widget_info(move || {
-            egui::WidgetInfo::selected(egui::Role::Button, true, selected, words)
-        });
-        if resp.clicked() {
-            ui.data_mut(|d| d.insert_temp(pick_id, layout));
-        }
-        let round = CornerRadius::same(15);
-        let (fill, stroke, ink) = if selected {
-            let f = if high_contrast() {
-                Color32::TRANSPARENT
-            } else {
-                MOON.gamma_multiply(0.18)
-            };
-            (f, Stroke::new(1.3, *ACCENT_TEXT), *ACCENT_TEXT)
-        } else {
-            let f = if resp.hovered() || resp.has_focus() {
-                *SURFACE_HIGH
-            } else {
-                *SURFACE
-            };
-            (f, Stroke::new(1.0, *OUTLINE_VARIANT), *ON_SURFACE_VARIANT)
-        };
-        ui.painter()
-            .rect(rect, round, fill, stroke, StrokeKind::Inside);
-        ui.painter().galley(
-            pos2(
-                rect.center().x - g.size().x / 2.0,
-                rect.center().y - g.size().y / 2.0,
-            ),
-            g,
-            ink,
-        );
-        crate::ui::focus_ring(ui, rect, &resp, 12);
-    }
-}
-
-fn panel_box(painter: &Painter, rect: Rect) {
-    let fill = match look() {
-        Look::Day => *SURFACE,
-        Look::Night => Color32::from_rgb(0x11, 0x13, 0x19),
-        Look::Oled | Look::HighContrast => Color32::BLACK,
-    };
-    painter.rect(
-        rect,
-        CornerRadius::same(radius::CONTROL),
-        fill,
-        Stroke::new(1.0, *OUTLINE_VARIANT),
-        StrokeKind::Inside,
-    );
-}
-
-/// Paints the top telemetry bar inside the controller panel (active control callout + live value).
+/// The line over the controller: what is pressed or pointed at, and its value at the end.
 #[allow(clippy::too_many_arguments)]
 fn paint_telemetry_strip(
     painter: &Painter,
@@ -786,10 +696,8 @@ fn paint_telemetry_strip(
     rumble_progress: Option<f32>,
     rumble_supported: Option<bool>,
 ) {
-    let hc = high_contrast();
-    let strip_y = rect.top() + 8.0;
-    let left_x = rect.left() + 10.0;
-    let right_x = rect.right() - 10.0;
+    let strip_y = rect.top();
+    let (left_x, right_x) = (rect.left(), rect.right());
 
     // Collect currently pressed short button glyphs on the stack (zero heap allocation).
     let face = layout.face_labels(s.swap_face_buttons);
@@ -855,53 +763,16 @@ fn paint_telemetry_strip(
         String::new()
     };
 
+    let ink = if any_live || reading.hovered.is_some() {
+        *ON_SURFACE
+    } else {
+        *ON_SURFACE_VARIANT
+    };
     let mut right_w = 0.0_f32;
     if !right_text.is_empty() {
-        let g = painter.layout_no_wrap(
-            right_text,
-            semibold(text::CAPTION),
-            if any_live {
-                *ACCENT_TEXT
-            } else {
-                *ON_SURFACE_VARIANT
-            },
-        );
-        let pill_w = g.size().x + 12.0;
-        let pill_h = (g.size().y + 4.0).max(16.0);
-        let pill_rect =
-            Rect::from_min_size(pos2(right_x - pill_w, strip_y - 2.0), vec2(pill_w, pill_h));
-        let fill = if hc {
-            Color32::TRANSPARENT
-        } else if any_live {
-            MOON.gamma_multiply(0.16)
-        } else {
-            *SURFACE_HIGH
-        };
-        let stroke = if any_live {
-            Stroke::new(1.0, *ACCENT_TEXT)
-        } else {
-            Stroke::new(1.0, *OUTLINE_VARIANT)
-        };
-        painter.rect(
-            pill_rect,
-            CornerRadius::same(8),
-            fill,
-            stroke,
-            StrokeKind::Inside,
-        );
-        painter.galley(
-            pos2(
-                pill_rect.center().x - g.size().x / 2.0,
-                pill_rect.center().y - g.size().y / 2.0,
-            ),
-            g,
-            if any_live {
-                *ACCENT_TEXT
-            } else {
-                *ON_SURFACE_VARIANT
-            },
-        );
-        right_w = pill_w + 8.0;
+        let g = painter.layout_no_wrap(right_text, semibold(text::LABEL), ink);
+        right_w = g.size().x + space::M;
+        painter.galley(pos2(right_x - g.size().x, strip_y), g, ink);
     }
 
     // Left-hand live callout text.
@@ -924,51 +795,14 @@ fn paint_telemetry_strip(
         layout.label().to_owned()
     };
 
-    let dot_r = 2.8;
-    let max_label_w = (right_x - left_x - right_w - 14.0).max(40.0);
-    let mut job = egui::text::LayoutJob::simple_singleline(
-        callout,
-        if any_live || reading.hovered.is_some() {
-            semibold(text::CAPTION)
-        } else {
-            regular(text::CAPTION)
-        },
-        if any_live {
-            *ACCENT_TEXT
-        } else if reading.hovered.is_some() {
-            *ON_SURFACE
-        } else {
-            *ON_SURFACE_VARIANT
-        },
-    );
-    job.wrap = egui::text::TextWrapping::truncate_at_width(max_label_w);
-    let galley = painter.layout_job(job);
-    let dot_center = pos2(left_x + dot_r, strip_y + galley.size().y / 2.0);
-    if any_live && !hc {
-        painter.circle_filled(dot_center, dot_r + 2.2, MOON.gamma_multiply(0.24));
-    }
-    painter.circle_filled(
-        dot_center,
-        dot_r,
-        if any_live {
-            *ACCENT_TEXT
-        } else if reading.hovered.is_some() {
-            *ON_SURFACE
-        } else {
-            *OUTLINE_VARIANT
-        },
-    );
-    painter.galley(
-        pos2(left_x + 10.0, strip_y),
-        galley,
-        if any_live {
-            *ACCENT_TEXT
-        } else if reading.hovered.is_some() {
-            *ON_SURFACE
-        } else {
-            *ON_SURFACE_VARIANT
-        },
-    );
+    let font = if any_live {
+        semibold(text::LABEL)
+    } else {
+        regular(text::LABEL)
+    };
+    let mut job = egui::text::LayoutJob::simple_singleline(callout, font, ink);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((right_x - left_x - right_w).max(40.0));
+    painter.galley(pos2(left_x, strip_y), painter.layout_job(job), ink);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -987,7 +821,6 @@ fn paint_controller_panel(
     rumble_supported: Option<bool>,
 ) -> bool {
     let painter = ui.painter();
-    panel_box(painter, rect);
     let hc = high_contrast();
     let rumble_p = anim.rumble_progress(now);
 
@@ -1019,24 +852,15 @@ fn paint_controller_panel(
     let u = geom.unit;
     let p = |dx: f32, dy: f32| c + vec2(dx * u, dy * u);
 
-    let body_fill = match look() {
-        Look::Day => *SURFACE_HIGH,
-        Look::Night => Color32::from_rgb(0x18, 0x1B, 0x24),
-        Look::Oled => Color32::from_rgb(0x10, 0x12, 0x18),
-        Look::HighContrast => Color32::BLACK,
-    };
-    let well_fill = match look() {
-        Look::Day => *SURFACE,
-        Look::Night => Color32::from_rgb(0x11, 0x14, 0x1C),
-        Look::Oled | Look::HighContrast => Color32::BLACK,
-    };
-    let rim_color = if rumble_p.is_some() {
-        *ACCENT_TEXT
+    // Neutral at rest: ruby is what is pressed or moved right now.
+    let (body_fill, well_fill) = if hc {
+        (*SURFACE_LOWEST, *SURFACE_LOWEST)
     } else {
-        *OUTLINE
+        (shade::TINT_SELECTED_FILL.get(), group_fill())
     };
-    let rim = Stroke::new(if rumble_p.is_some() { 1.8 } else { 1.5 }, rim_color);
-    let quiet_rim = Stroke::new(1.1, *OUTLINE_VARIANT);
+    let rim = Stroke::new(1.5, *OUTLINE);
+    let quiet_rim = Stroke::new(1.1, *OUTLINE);
+    let pointed = Stroke::new(1.5, *ON_SURFACE);
 
     // Acoustic vibration wave arcs outside both outer grip flanks during Rumble Test.
     if let Some(rp) = rumble_p {
@@ -1089,18 +913,7 @@ fn paint_controller_panel(
         let trig = geom.triggers[i].translate(shake);
         let trig_hovered = reading.hovered == Some(ControlTarget::Trigger(i));
         let raw_t = reading.raw_triggers[i];
-        let trig_stroke = if travel > 0 || trig_hovered {
-            Stroke::new(1.4, *ACCENT_TEXT)
-        } else {
-            quiet_rim
-        };
-        if travel > 0 && !hc {
-            painter.rect_filled(
-                trig.expand(2.0),
-                CornerRadius::same(6),
-                MOON.gamma_multiply(0.16 * (f32::from(travel) / 255.0)),
-            );
-        }
+        let trig_stroke = if trig_hovered { pointed } else { quiet_rim };
         painter.rect(
             trig,
             CornerRadius::same(4),
@@ -1160,27 +973,14 @@ fn paint_controller_panel(
         } else {
             bump
         };
-        if sh_glow > 0.01 && !hc {
-            painter.rect_filled(
-                bump_rect.expand(2.5),
-                CornerRadius::same(5),
-                MOON.gamma_multiply(0.24 * sh_glow),
-            );
-        }
         let bump_fill = if sh_down {
             *MOON
         } else if sh_glow > 0.01 && !hc {
-            MOON.gamma_multiply(0.28 * sh_glow)
-        } else if sh_hovered && !hc {
-            *SURFACE_HIGH
+            body_fill.lerp_to_gamma(*MOON, sh_glow)
         } else {
             body_fill
         };
-        let bump_stroke = if sh_down || sh_hovered || sh_glow > 0.01 {
-            Stroke::new(1.5, *ACCENT_TEXT)
-        } else {
-            rim
-        };
+        let bump_stroke = if sh_hovered { pointed } else { rim };
         painter.rect(
             bump_rect,
             CornerRadius::same(3),
@@ -1213,7 +1013,7 @@ fn paint_controller_panel(
                 regular(text::CAPTION)
             },
             if travel > 0 || trig_hovered {
-                *ACCENT_TEXT
+                *ON_SURFACE
             } else {
                 *ON_SURFACE_VARIANT
             },
@@ -1240,24 +1040,17 @@ fn paint_controller_panel(
             screen,
             CornerRadius::same(5),
             well_fill,
-            Stroke::new(
-                if screen_active { 1.5 } else { 1.1 },
-                if screen_active {
-                    *ACCENT_TEXT
-                } else {
-                    *OUTLINE
-                },
-            ),
+            quiet_rim,
             StrokeKind::Inside,
         );
-        // Subtle live telemetry horizon inside the Steam Deck screen.
+        // The stick's place on the Steam Deck's screen.
         let mid_y = screen.center().y;
         let line_stroke = Stroke::new(
             1.2,
             if screen_active {
                 *ACCENT_TEXT
             } else {
-                OUTLINE_VARIANT.gamma_multiply(0.65)
+                *OUTLINE_VARIANT
             },
         );
         if rumble_p.is_some() && motion {
@@ -1281,7 +1074,7 @@ fn paint_controller_panel(
                     pos2(screen.left() + 8.0 * u, mid_y),
                     pos2(screen.right() - 8.0 * u, mid_y),
                 ],
-                Stroke::new(0.8, OUTLINE_VARIANT.gamma_multiply(0.45)),
+                Stroke::new(1.0, *OUTLINE_VARIANT),
             );
             painter.circle_filled(
                 dot,
@@ -1318,13 +1111,6 @@ fn paint_controller_panel(
             painter.add(Shape::convex_polygon(handle, body_fill, Stroke::NONE));
         }
         painter.add(Shape::closed_line(outline, rim));
-        // Subtle recessed shoulder bridge accent line for studio hardware depth.
-        if !hc {
-            painter.line_segment(
-                [p(-38.0, -29.5), p(38.0, -29.5)],
-                Stroke::new(1.0, OUTLINE_VARIANT.gamma_multiply(0.55)),
-            );
-        }
     }
 
     // Interactive PlayStation DualSense touchpad (+ lightbar) or Steam Deck haptic trackpads.
@@ -1336,15 +1122,17 @@ fn paint_controller_panel(
             || (tp_idx == 0 && reading.down(20));
         let tp_glow = anim.glow[20];
         let enabled_accent = layout == StudioLayout::PlayStation && s.gamepad_touchpad_as_mouse;
-        let tp_stroke = if active || hovered || rumble_p.is_some() || enabled_accent {
-            Stroke::new(if active { 1.8 } else { 1.4 }, *ACCENT_TEXT)
+        let tp_stroke = if hovered || active {
+            pointed
+        } else if enabled_accent {
+            Stroke::new(1.4, *ON_SURFACE_VARIANT)
         } else {
             quiet_rim
         };
         let tp_fill = if active && !hc {
-            MOON.gamma_multiply(0.24)
-        } else if (enabled_accent || hovered || tp_glow > 0.01) && !hc {
-            MOON.gamma_multiply(0.12)
+            well_fill.lerp_to_gamma(*MOON, 0.24)
+        } else if tp_glow > 0.01 && !hc {
+            well_fill.lerp_to_gamma(*MOON, 0.24 * tp_glow)
         } else {
             well_fill
         };
@@ -1358,10 +1146,10 @@ fn paint_controller_panel(
 
         // DualSense signature flanking lightbar strips.
         if layout == StudioLayout::PlayStation {
-            let bar_color = if active || hovered || rumble_p.is_some() || enabled_accent {
+            let bar_color = if active || rumble_p.is_some() {
                 *ACCENT_TEXT
             } else {
-                OUTLINE.gamma_multiply(0.6)
+                *OUTLINE
             };
             let bar_w = if active || rumble_p.is_some() {
                 2.2
@@ -1389,15 +1177,12 @@ fn paint_controller_panel(
             );
             painter.line_segment(
                 [pos2(tp.left() + 2.0, fp.y), pos2(tp.right() - 2.0, fp.y)],
-                Stroke::new(0.8, ACCENT_TEXT.gamma_multiply(0.45)),
+                Stroke::new(1.0, *OUTLINE),
             );
             painter.line_segment(
                 [pos2(fp.x, tp.top() + 2.0), pos2(fp.x, tp.bottom() - 2.0)],
-                Stroke::new(0.8, ACCENT_TEXT.gamma_multiply(0.45)),
+                Stroke::new(1.0, *OUTLINE),
             );
-            if active && !hc {
-                painter.circle_filled(fp, 5.5 * u, MOON.gamma_multiply(0.26));
-            }
             painter.circle_filled(fp, if active { 3.2 * u } else { 2.3 * u }, *ACCENT_TEXT);
         }
     }
@@ -1428,20 +1213,14 @@ fn paint_controller_panel(
             hc,
             u,
         );
-        if glow > 0.01 && !hc {
-            painter.circle_filled(center, r + 3.0 * u, MOON.gamma_multiply(0.22 * glow));
-        }
-        let stroke = if i == 1 || pressed || hovered || glow > 0.01 {
-            *ACCENT_TEXT
+        let fill = if pressed {
+            *MOON
+        } else if glow > 0.01 && !hc {
+            well_fill.lerp_to_gamma(*MOON, glow)
         } else {
-            *OUTLINE
+            well_fill
         };
-        painter.circle(
-            center,
-            r,
-            if pressed { *MOON } else { well_fill },
-            Stroke::new(if pressed || hovered { 1.6 } else { 1.3 }, stroke),
-        );
+        painter.circle(center, r, fill, if hovered { pointed } else { quiet_rim });
     }
 
     // Analog Sticks (LS / RS) with deadzone rings, outer saturation ring, spring-back physics,
@@ -1497,25 +1276,19 @@ fn paint_controller_panel(
         };
         let vis_offset = vec2(vis_x, vis_y);
 
-        if (hovered || clicked || click_glow > 0.01) && !hc {
-            painter.circle_filled(
-                center,
-                stick_r + 2.5 * u,
-                MOON.gamma_multiply(if clicked { 0.22 } else { 0.10 }),
-            );
-        }
+        let well = if hc {
+            well_fill
+        } else {
+            well_fill.lerp_to_gamma(*MOON, 0.24 * click_glow)
+        };
         painter.circle(
             center,
             stick_r,
-            well_fill,
-            if hovered || clicked {
-                Stroke::new(1.6, *ACCENT_TEXT)
-            } else {
-                quiet_rim
-            },
+            well,
+            if hovered { pointed } else { quiet_rim },
         );
         // Subtle 4-way cardinal compass ticks inside the stick well rim.
-        let tick_col = OUTLINE_VARIANT.gamma_multiply(if hc { 1.0 } else { 0.65 });
+        let tick_col = *OUTLINE_VARIANT;
         for dir in [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y] {
             painter.line_segment(
                 [
@@ -1528,9 +1301,9 @@ fn paint_controller_panel(
 
         if dz_frac > 0.0 {
             if !hc {
-                painter.circle_filled(center, stick_r * dz_frac, MOON.gamma_multiply(0.20));
+                painter.circle_filled(center, stick_r * dz_frac, *OUTLINE_VARIANT);
             }
-            painter.circle_stroke(center, stick_r * dz_frac, Stroke::new(1.4, *ACCENT_TEXT));
+            painter.circle_stroke(center, stick_r * dz_frac, Stroke::new(1.1, *OUTLINE));
         }
         if stick_outer > 0 {
             let outer_r = stick_r * outer_frac;
@@ -1538,13 +1311,13 @@ fn paint_controller_panel(
                 std::array::from_fn(|step| center + OUTER_RING_UNIT[step] * outer_r);
             painter.extend(Shape::dashed_line(
                 &ring_pts,
-                Stroke::new(1.1, ACCENT_TEXT.gamma_multiply(0.85)),
+                Stroke::new(1.1, *OUTLINE),
                 2.5 * u,
                 2.2 * u,
             ));
         }
 
-        // Fading luminous trail for recent stick motion.
+        // Where the stick just was, fading.
         if motion && !hc && anim.trail_len[index] > 1 {
             let max_travel = stick_r - 3.0 * u;
             for t_idx in 0..anim.trail_len[index] {
@@ -1556,7 +1329,7 @@ fn paint_controller_panel(
                 painter.circle_filled(
                     tp,
                     (1.5 + (1.0 - age) * 1.3) * u,
-                    MOON.gamma_multiply(alpha),
+                    ON_SURFACE_VARIANT.gamma_multiply(alpha),
                 );
             }
         }
@@ -1651,13 +1424,6 @@ fn paint_controller_panel(
             hc,
             u,
         );
-        if (down || glow > 0.01) && !hc {
-            painter.circle_filled(
-                tip,
-                thick * 1.05,
-                MOON.gamma_multiply(0.24 * glow.max(if down { 1.0 } else { 0.0 })),
-            );
-        }
         if down || glow > 0.05 {
             painter.circle_filled(
                 tip,
@@ -1669,7 +1435,7 @@ fn paint_controller_panel(
                 },
             );
         } else if hovered {
-            painter.circle_stroke(tip, thick * 0.72, Stroke::new(1.2, *ACCENT_TEXT));
+            painter.circle_stroke(tip, thick * 0.72, pointed);
         }
     }
 
@@ -1686,13 +1452,6 @@ fn paint_controller_panel(
         let glow = anim.glow[idx];
         let hovered = reading.hovered == Some(ControlTarget::Face(idx));
         paint_press_ripple(painter, bc, btn_r, anim.press_at[idx], now, motion, hc, u);
-        if (accent || glow > 0.01) && !hc {
-            painter.circle_filled(
-                bc,
-                btn_r + 3.2 * u,
-                MOON.gamma_multiply(0.24 * glow.max(if accent { 1.0 } else { 0.0 })),
-            );
-        }
         if reading.raw_buttons & (1 << idx) != 0 {
             painter.circle_stroke(bc, btn_r + 2.2, Stroke::new(1.1, *ON_SURFACE));
         }
@@ -1700,17 +1459,11 @@ fn paint_controller_panel(
         let fill = if accent {
             *MOON
         } else if glow > 0.05 && !hc {
-            MOON.gamma_multiply(0.30 * glow)
-        } else if hovered && !hc {
-            *SURFACE_HIGH
+            well_fill.lerp_to_gamma(*MOON, glow)
         } else {
             well_fill
         };
-        let stroke = if accent || hovered || glow > 0.05 {
-            Stroke::new(1.5, *ACCENT_TEXT)
-        } else {
-            Stroke::new(1.1, *OUTLINE)
-        };
+        let stroke = if hovered { pointed } else { quiet_rim };
         painter.circle(bc, draw_r, fill, stroke);
         let ink = if accent { *ON_MOON } else { *ON_SURFACE };
         painter.text(
@@ -1722,18 +1475,8 @@ fn paint_controller_panel(
         );
     }
 
-    // Bottom capability strip with an interactive clickable/focusable Rumble Test pill.
-    paint_footer_pills(
-        ui,
-        rect,
-        s,
-        layout,
-        labels,
-        pick_id,
-        rumble_p.is_some(),
-        rumble_supported,
-        hc,
-    )
+    // Under it, what the controller can do and the vibration test.
+    footer(ui, rect, s, layout, labels, pick_id, rumble_supported)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1756,187 +1499,66 @@ fn paint_press_ripple(
     }
     let t = (elapsed / RIPPLE_SECS) as f32;
     let eased = 1.0 - (1.0 - t) * (1.0 - t);
-    let r = base_r + eased * 8.0 * unit;
-    let alpha = (1.0 - t) * if hc { 0.9 } else { 0.55 };
+    let r = base_r + eased * 5.0 * unit;
+    let alpha = (1.0 - t) * if hc { 0.9 } else { 0.5 };
     painter.circle_stroke(
         center,
         r,
-        Stroke::new(1.3, ACCENT_TEXT.gamma_multiply(alpha)),
+        Stroke::new(1.3, ON_SURFACE_VARIANT.gamma_multiply(alpha)),
     );
 }
 
-#[allow(clippy::too_many_arguments)]
-fn paint_footer_pills(
+/// Under the controller: which extras are on, as one line, and the button that lets it vibrate.
+/// True when the test was asked for.
+fn footer(
     ui: &mut Ui,
     rect: Rect,
     s: &Settings,
     layout: StudioLayout,
     labels: &Labels<'_>,
     pick_id: Id,
-    rumbling: bool,
     rumble_supported: Option<bool>,
-    hc: bool,
 ) -> bool {
-    let painter = ui.painter();
-    let foot_y = rect.bottom() - 23.0;
-    let foot_h = 19.0;
+    let unsupported = rumble_supported == Some(false);
+    let not_supported = format!("{} · {}", labels.vibration, tr("Not supported"));
+    let test = format!("{} · {}", labels.vibration, tr("Test"));
+    let (words, said) = if unsupported {
+        (not_supported.as_str(), not_supported.as_str())
+    } else {
+        (labels.vibration, test.as_str())
+    };
+    let face = Face::new(None, words, Tone::Quiet, Size::CONTROL).said(said);
+    let width = face.width(ui).min(rect.width());
+    let at = Rect::from_min_size(
+        pos2(rect.right() - width, rect.bottom() - BUTTON_H),
+        vec2(width, BUTTON_H),
+    );
+    let button = button_in(ui, at, pick_id.with("rumble-test"), face, true);
 
-    // Interactive Rumble Test pill anchored on the right of the footer so it is always easy to hit.
-    let rumble_unsupported = rumble_supported == Some(false);
-    let rumble_label = if rumble_unsupported {
-        format!("{} · {}", labels.vibration, tr("Not supported"))
-    } else {
-        labels.vibration.to_owned()
-    };
-    let rumble_ink = if rumbling {
-        *ACCENT_TEXT
-    } else if rumble_unsupported {
-        *ON_SURFACE_VARIANT
-    } else {
-        *ON_SURFACE
-    };
-    let rumble_g =
-        painter.layout_no_wrap(rumble_label.clone(), semibold(text::CAPTION), rumble_ink);
-    let rumble_w = (rumble_g.size().x + 22.0).min((rect.width() * 0.56).max(76.0));
-    let rumble_rect = Rect::from_min_size(
-        pos2(rect.right() - 10.0 - rumble_w, foot_y),
-        vec2(rumble_w, foot_h),
-    );
-    let rumble_resp = ui
-        .interact(rumble_rect, pick_id.with("rumble-test"), Sense::click())
-        .on_hover_cursor(CursorIcon::PointingHand);
-    let vibration_word = labels.vibration;
-    rumble_resp.widget_info(move || {
-        let a11y_label = if rumble_unsupported {
-            format!("{vibration_word} · {}", tr("Not supported"))
-        } else {
-            format!("{vibration_word} · {}", tr("Test"))
-        };
-        egui::WidgetInfo::labeled(egui::Role::Button, true, a11y_label)
-    });
-    let rumble_triggered = rumble_resp.clicked()
-        || (rumble_resp.has_focus()
-            && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)));
-
-    let rumble_fill = if hc {
-        Color32::TRANSPARENT
-    } else if rumbling {
-        MOON.gamma_multiply(0.24)
-    } else if rumble_resp.hovered() || rumble_resp.has_focus() {
-        *SURFACE_HIGH
-    } else {
-        *SURFACE
-    };
-    let rumble_stroke = if rumbling || rumble_resp.hovered() || rumble_resp.has_focus() {
-        Stroke::new(1.2, *ACCENT_TEXT)
-    } else {
-        Stroke::new(1.0, *OUTLINE_VARIANT)
-    };
-    ui.painter().rect(
-        rumble_rect,
-        CornerRadius::same(10),
-        rumble_fill,
-        rumble_stroke,
-        StrokeKind::Inside,
-    );
-    let dot_col = if rumbling || (!s.disable_rumble && !rumble_unsupported) {
-        *ACCENT_TEXT
-    } else {
-        *OUTLINE_VARIANT
-    };
-    ui.painter().circle_filled(
-        pos2(rumble_rect.left() + 8.0, rumble_rect.center().y),
-        2.8,
-        dot_col,
-    );
-    let rumble_max_w = (rumble_w - 18.0).max(24.0);
-    let r_galley = if rumble_g.size().x <= rumble_max_w {
-        rumble_g
-    } else {
-        let mut r_job = egui::text::LayoutJob::simple_singleline(
-            rumble_label,
-            semibold(text::CAPTION),
-            rumble_ink,
-        );
-        r_job.wrap = egui::text::TextWrapping::truncate_at_width(rumble_max_w);
-        ui.painter().layout_job(r_job)
-    };
-    ui.painter().galley(
-        pos2(
-            rumble_rect.left() + 14.0,
-            rumble_rect.center().y - r_galley.size().y / 2.0,
-        ),
-        r_galley,
-        rumble_ink,
-    );
-    crate::ui::focus_ring(ui, rumble_rect, &rumble_resp, 10);
-
-    // Passive capability indicators on the left (`Motion`, `Touchpad input`).
-    let pills = [
+    let extras = [
         (labels.motion, s.controller_motion),
         (
             labels.touchpad,
             s.gamepad_touchpad_as_mouse || layout == StudioLayout::PlayStation,
         ),
     ];
-    let left_budget = (rumble_rect.left() - rect.left() - 18.0).max(0.0);
-    if left_budget >= 48.0 {
-        let galleys = [
-            ui.painter()
-                .layout_no_wrap(pills[0].0.to_owned(), regular(text::CAPTION), *ON_SURFACE),
-            ui.painter()
-                .layout_no_wrap(pills[1].0.to_owned(), regular(text::CAPTION), *ON_SURFACE),
-        ];
-        let natural_sum = galleys[0].size().x + 16.0 + galleys[1].size().x + 16.0 + 8.0;
-        let per_pill_max = if natural_sum <= left_budget {
-            left_budget
-        } else {
-            ((left_budget - 8.0) / pills.len() as f32).max(36.0)
-        };
-        let mut x = rect.left() + 10.0;
-        for ((word, active), pre_g) in pills.into_iter().zip(galleys) {
-            let avail_w = (rumble_rect.left() - 8.0 - x).min(per_pill_max);
-            if avail_w < 28.0 {
-                break;
-            }
-            let max_text_w = (avail_w - 14.0).max(16.0);
-            let g = if pre_g.size().x <= max_text_w {
-                pre_g
-            } else {
-                let mut job = egui::text::LayoutJob::simple_singleline(
-                    word.to_owned(),
-                    regular(text::CAPTION),
-                    *ON_SURFACE,
-                );
-                job.wrap = egui::text::TextWrapping::truncate_at_width(max_text_w);
-                ui.painter().layout_job(job)
-            };
-            let w = (g.size().x + 14.0).min(avail_w);
-            let pill = Rect::from_min_size(pos2(x, foot_y), vec2(w, foot_h));
-            ui.painter().circle_filled(
-                pos2(pill.left() + 5.0, pill.center().y),
-                2.5,
-                if active {
-                    *ACCENT_TEXT
-                } else {
-                    *OUTLINE_VARIANT
-                },
-            );
-            let ink = if active {
-                *ON_SURFACE
-            } else {
-                *ON_SURFACE_VARIANT
-            };
-            ui.painter().galley(
-                pos2(pill.left() + 11.0, pill.center().y - g.size().y / 2.0),
-                g,
-                ink,
-            );
-            x += w + 8.0;
-        }
+    let on: Vec<&str> = extras
+        .into_iter()
+        .filter_map(|(word, on)| on.then_some(word))
+        .collect();
+    let room = at.left() - rect.left() - space::M;
+    if !on.is_empty() && room > 40.0 {
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            on.join(" · "),
+            regular(text::LABEL),
+            *ON_SURFACE_VARIANT,
+        );
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+        let line = ui.painter().layout_job(job);
+        let at = pos2(rect.left(), at.center().y - line.size().y / 2.0);
+        ui.painter().galley(at, line, *ON_SURFACE_VARIANT);
     }
-
-    rumble_triggered
+    button.clicked()
 }
 
 fn paint_curve_panel(
@@ -1960,9 +1582,7 @@ fn paint_curve_panel(
         trigger,
     } = reading.zones;
     let painter = ui.painter();
-    panel_box(painter, rect);
-
-    let inner = rect.shrink(10.0);
+    let inner = rect;
 
     // Show live stick reading, or live curve hover preview when idle.
     let (live_raw, live_output) = reading.stick;
@@ -1973,14 +1593,14 @@ fn paint_curve_panel(
     let (disp_raw, disp_output) = preview_hover.unwrap_or((live_raw, live_output));
 
     let readout = format!("{:.0}% → {:.0}%", disp_raw * 100.0, disp_output * 100.0);
-    let numbers = painter.layout_no_wrap(readout, semibold(text::CAPTION), *ACCENT_TEXT);
+    let numbers = painter.layout_no_wrap(readout, semibold(text::LABEL), *ON_SURFACE);
     painter.galley(
         pos2(
             inner.right() - numbers.size().x,
             inner.top() + head_h - numbers.size().y,
         ),
         numbers,
-        *ACCENT_TEXT,
+        *ON_SURFACE,
     );
     painter.galley(inner.min, heading, *ON_SURFACE);
 
@@ -2040,19 +1660,13 @@ fn paint_curve_panel(
     }
 
     let ink = Ink::now();
-    // Subtle interactive highlight border when hovering or scrubbing the curve plot.
+    // The plot stands on the page's own colour, as the previews' pictures do.
+    painter.rect_filled(plot, CornerRadius::ZERO, *NIGHT);
     if reading.curve_hover.is_some() || reading.curve_dragging {
         painter.rect_stroke(
             plot.expand(1.5),
             CornerRadius::same(4),
-            Stroke::new(
-                1.1,
-                if reading.curve_dragging {
-                    *ACCENT_TEXT
-                } else {
-                    OUTLINE.gamma_multiply(0.75)
-                },
-            ),
+            Stroke::new(1.0, *ON_SURFACE_VARIANT),
             StrokeKind::Inside,
         );
     }
@@ -2082,7 +1696,7 @@ fn paint_curve_panel(
             pos2(egui::lerp(plot.left()..=plot.right(), frac), tick_y),
             align,
             label,
-            regular((text::CAPTION - 1.5).max(9.5)),
+            regular(text::CAPTION),
             *ON_SURFACE_VARIANT,
         );
     }
@@ -2101,20 +1715,20 @@ fn paint_curve_panel(
         painter.rect_filled(
             Rect::from_min_max(pos2(plot.left(), plot.top()), pos2(knee_x, plot.bottom())),
             CornerRadius::ZERO,
-            MOON.gamma_multiply(0.10),
+            *OUTLINE_VARIANT,
         );
     }
     if outer_anim > 0.005 && !ink.high {
         painter.rect_filled(
             Rect::from_min_max(pos2(outer_x, plot.top()), pos2(plot.right(), plot.bottom())),
             CornerRadius::ZERO,
-            MOON.gamma_multiply(0.10),
+            *OUTLINE_VARIANT,
         );
     }
     if dz_anim > 0.005 {
         painter.extend(Shape::dashed_line(
             &[pos2(knee_x, plot.top()), pos2(knee_x, plot.bottom())],
-            Stroke::new(1.1, *ACCENT_TEXT),
+            Stroke::new(1.1, *OUTLINE),
             3.0,
             3.0,
         ));
@@ -2122,7 +1736,7 @@ fn paint_curve_panel(
     if outer_anim > 0.005 {
         painter.extend(Shape::dashed_line(
             &[pos2(outer_x, plot.top()), pos2(outer_x, plot.bottom())],
-            Stroke::new(1.1, *ACCENT_TEXT),
+            Stroke::new(1.1, *OUTLINE),
             3.0,
             3.0,
         ));
@@ -2166,11 +1780,11 @@ fn paint_curve_panel(
         let guide_alpha = if show_live { 0.85 } else { 0.45 };
         painter.line_segment(
             [pos2(marker_x, plot.bottom()), marker],
-            Stroke::new(1.0, ACCENT_TEXT.gamma_multiply(guide_alpha)),
+            Stroke::new(1.0, ON_SURFACE_VARIANT.gamma_multiply(guide_alpha)),
         );
         painter.line_segment(
             [pos2(plot.left(), out_y), marker],
-            Stroke::new(1.0, ACCENT_TEXT.gamma_multiply(guide_alpha * 0.7)),
+            Stroke::new(1.0, ON_SURFACE_VARIANT.gamma_multiply(guide_alpha)),
         );
 
         // Delta segment connecting raw 1:1 diagonal point to remapped output point.
@@ -2179,16 +1793,13 @@ fn paint_curve_panel(
                 [ref_pt, marker],
                 Stroke::new(1.3, ON_SURFACE_VARIANT.gamma_multiply(0.75)),
             );
-            painter.circle(ref_pt, 3.0, *SURFACE, Stroke::new(1.2, *ON_SURFACE_VARIANT));
+            painter.circle(ref_pt, 3.0, *NIGHT, Stroke::new(1.2, *ON_SURFACE_VARIANT));
         }
 
         if show_live {
-            if !ink.high {
-                painter.circle_filled(marker, 9.0, MOON.gamma_multiply(0.24));
-            }
             painter.circle(marker, 5.2, *MOON, Stroke::new(1.8, *ON_SURFACE));
         } else {
-            painter.circle(marker, 4.2, *SURFACE, Stroke::new(1.6, *ACCENT_TEXT));
+            painter.circle(marker, 4.2, *NIGHT, Stroke::new(1.6, *ACCENT_TEXT));
         }
     }
 }
@@ -2196,6 +1807,7 @@ fn paint_curve_panel(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::Look;
 
     fn test_labels() -> Labels<'static> {
         Labels {
@@ -2448,7 +2060,8 @@ mod tests {
             let pick_id = Id::unique("controller-studio-layout");
             let ids: Vec<Id> = StudioLayout::ALL
                 .into_iter()
-                .map(|l| pick_id.with(l as u8))
+                .enumerate()
+                .map(|(n, _)| pick_id.with(n))
                 .collect();
             let run_frame = |events: Vec<egui::Event>| {
                 let mut raw = egui::RawInput {
@@ -2618,7 +2231,7 @@ mod tests {
                 if rumble && frame_idx == 5 {
                     // Click the Rumble Test pill near bottom-right of the left panel.
                     let rx = width * 0.50;
-                    let ry = height - 42.0;
+                    let ry = height - 58.0;
                     events.push(egui::Event::PointerMoved(pos2(rx, ry)));
                     events.push(egui::Event::PointerButton {
                         pos: pos2(rx, ry),
@@ -2686,7 +2299,7 @@ mod tests {
         render(
             "desktop-night-idle",
             720.0,
-            340.0,
+            400.0,
             Look::Night,
             Lang::En,
             Style::Xbox,
@@ -2715,7 +2328,7 @@ mod tests {
         render(
             "desktop-night-active-dualsense",
             720.0,
-            340.0,
+            400.0,
             Look::Night,
             Lang::En,
             Style::PlayStation,
@@ -2729,7 +2342,7 @@ mod tests {
         render(
             "desktop-night-rumble",
             720.0,
-            340.0,
+            400.0,
             Look::Night,
             Lang::En,
             Style::Xbox,
@@ -2760,7 +2373,7 @@ mod tests {
         render(
             "desktop-day-active-nintendo",
             720.0,
-            340.0,
+            400.0,
             Look::Day,
             Lang::En,
             Style::Nintendo,
@@ -2786,7 +2399,7 @@ mod tests {
         render(
             "desktop-oled-steamdeck",
             720.0,
-            340.0,
+            400.0,
             Look::Oled,
             Lang::En,
             Style::Xbox,
@@ -2800,7 +2413,7 @@ mod tests {
         render(
             "desktop-hc-active",
             720.0,
-            340.0,
+            400.0,
             Look::HighContrast,
             Lang::En,
             Style::PlayStation,
@@ -2814,7 +2427,7 @@ mod tests {
         render(
             "desktop-de-stacked",
             440.0,
-            610.0,
+            760.0,
             Look::Night,
             Lang::De,
             Style::Xbox,

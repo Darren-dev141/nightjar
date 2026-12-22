@@ -47,12 +47,7 @@ pub(super) fn row(
 ) {
     ui.add_space(space::S);
     let shown = combo.map_or_else(|| tr("Off").to_owned(), |combo| name(combo, style));
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(tr(LABEL))
-                .font(semibold(text::BODY))
-                .color(ON_SURFACE),
-        );
+    choice_row(ui, LABEL, tr(HELP), |ui| {
         let list = Combo::from_id_salt("shortcut-combo")
             .selected_text(shown)
             .show_ui(ui, |ui| {
@@ -75,12 +70,8 @@ pub(super) fn row(
                 }
             });
         name_for_readers(ui, &list.response, LABEL, HELP);
+        list.response
     });
-    ui.label(
-        RichText::new(tr(HELP))
-            .font(regular(text::CAPTION))
-            .color(ON_SURFACE_VARIANT),
-    );
 }
 
 impl Launcher {

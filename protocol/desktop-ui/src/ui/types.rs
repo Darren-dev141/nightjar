@@ -761,14 +761,6 @@ pub enum Dialog {
     ColorLut,
 }
 
-/// The header's top-level destinations, left to right.
-pub const DESTINATIONS: [(&str, Screen); 4] = [
-    (en("Home"), Screen::Home),
-    (en("PCs"), Screen::Hosts),
-    (en("Settings"), Screen::Settings),
-    (en("Help"), Screen::Help),
-];
-
 /// The launch scene's content: the game, its PC and the stage the start is at. The PC's id and the
 /// app's id in its list find the cover and its ambient.
 #[derive(Clone)]

@@ -214,3 +214,48 @@ fn the_card_fits_a_phone_and_a_small_window() {
     fit_150(&mut f);
     assert_fits(&f, "stream tip", false);
 }
+
+/// It stands between the stage and the first shelf: Down from Play goes to its button and on to the
+/// games, and Up comes back the same way.
+#[test]
+fn the_arrow_keys_pass_the_tip_between_play_and_the_games() {
+    let mut f = home_with_tip();
+    f.l.input_source = crate::input_source::InputSource::Keyboard;
+    f.settle();
+    let play = Id::unique("hero-play");
+    let sentence = f.placed.iter().find(|(t, ..)| t == SENTENCE);
+    let sentence = sentence.expect("the tip is on the page").1;
+    let at = |f: &Frames, id| f.ctx.read_response(id).expect("on the page").rect;
+    let focused = |f: &Frames| f.ctx.memory(|m| m.focused());
+    assert!(sentence.top() > at(&f, play).bottom());
+    f.ctx.memory_mut(|m| m.request_focus(play));
+    f.settle();
+    f.press(Key::ArrowDown);
+    f.settle();
+    assert_eq!(f.l.focused_key.as_deref(), Some("tip-main"));
+    f.press(Key::ArrowDown);
+    f.settle();
+    let below = at(&f, focused(&f).expect("focus"));
+    assert!(below.top() > sentence.bottom(), "the shelf: {below:?}");
+    let mut passed = false;
+    for _ in 0..4 {
+        f.press(Key::ArrowUp);
+        f.settle();
+        passed |= f.l.focused_key.as_deref() == Some("tip-main");
+        if focused(&f) == Some(play) {
+            break;
+        }
+    }
+    assert!(passed, "Up from the shelf stops on the tip");
+}
+
+/// One card at a time: after the first pairing Home first says that everything is ready.
+#[test]
+fn the_tip_waits_for_the_setup_card() {
+    let mut f = home_with_tip();
+    f.l.settings.setup_card_host = Some(f.hosts.list[0].id);
+    assert!(answers(&f.settle()).is_empty(), "not seen, so not counted");
+    assert!(shows(&f, "Everything is ready") && !shows(&f, SENTENCE));
+    f.l.settings.setup_card_host = None;
+    assert_eq!(answers(&f.settle()), [TipAction::Seen]);
+}

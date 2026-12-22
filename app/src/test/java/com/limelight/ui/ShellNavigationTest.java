@@ -133,7 +133,7 @@ public class ShellNavigationTest {
         cacheAnAppList("vibepollo", com.limelight.nvstream.http.TestHosts.fixture("vibepollo-serverinfo.xml"));
         assertTrue(ShellBar.homeAvailable(context));
         assertEquals("the app still opens on the list of PCs", Destination.PCS, ShellBar.root(context));
-        assertEquals(Destination.HOME, ShellBar.next(Destination.PCS, false, ShellBar.homeAvailable(context)));
+        assertEquals(Destination.HOME, ShellBar.next(Destination.PCS, false, ShellBar.homeAvailable(context), false));
     }
 
     @Test
@@ -193,7 +193,7 @@ public class ShellNavigationTest {
             ViewGroup bar = controller.get().findViewById(R.id.shell_bar);
             assertEquals(java.util.Arrays.asList(R.id.shell_home, R.id.shell_pcs, R.id.shell_settings),
                     visibleButtons(controller.get(), bar));
-            assertEquals(controller.get().getString(R.string.console_title),
+            assertEquals(controller.get().getString(R.string.home_games),
                     ((android.widget.TextView) bar.findViewById(R.id.shell_home)).getText().toString());
         } finally {
             controller.pause().stop().destroy();
@@ -325,10 +325,8 @@ public class ShellNavigationTest {
             assertFalse(screen.isFinishing());
             assertEquals(View.VISIBLE, bar.getVisibility());
 
-            screen.onBackPressed();
-            assertNull("Back from the categories returns to Essentials", nextStarted(screen));
-            assertFalse(screen.isFinishing());
-            assertEquals(screen.getString(R.string.settings), screen.getTitle());
+            assertEquals("the page the bar opens, with every section", screen.getString(R.string.settings), screen.getTitle());
+
             screen.onBackPressed();
             Intent root = nextStarted(screen);
             assertEquals(PcView.class.getName(), root.getComponent().getClassName());
@@ -397,9 +395,24 @@ public class ShellNavigationTest {
         ActivityController<PcViewLifecycleTest.Library> pcs = pcs();
         ActivityController<StreamSettings> settings = Robolectric.buildActivity(StreamSettings.class).setup().visible();
         try {
-            assertOverscan(context, (ViewGroup) pcs.get().findViewById(R.id.home_toolbar).getParent(), 48, 27);
-            // Settings' panes are compact on a TV; its glass chrome keeps the app's size and the same overscan.
-            assertOverscan(context, settings.get().findViewById(R.id.settings_chrome), 48, 27);
+            assertEquals(48 * context.getResources().getDisplayMetrics().density, context.getResources().getDimension(R.dimen.shell_overscan_horizontal), 0.5f);
+            assertEquals(27 * context.getResources().getDisplayMetrics().density, context.getResources().getDimension(R.dimen.shell_overscan_vertical), 0.5f);
+            // The page is as wide as the window; its words and its keys' line keep the margin themselves.
+            ViewGroup root = pcs.get().findViewById(android.R.id.content);
+            layOut(root);
+            assertEquals(Math.round(48 * context.getResources().getDisplayMetrics().density), contentLeft(root, pcs.get().findViewById(R.id.discovery_message)));
+            View keys = pcs.get().findViewById(R.id.pc_options_hint);
+            assertEquals(Math.round(48 * context.getResources().getDisplayMetrics().density), keys.getPaddingLeft());
+            assertEquals(Math.round(48 * context.getResources().getDisplayMetrics().density), keys.getPaddingRight());
+            assertTrue(keys.getPaddingBottom() >= Math.round(27 * context.getResources().getDisplayMetrics().density));
+            // Settings' columns start on the same margin, and its rail's last row stays clear of the edge.
+            float density = context.getResources().getDisplayMetrics().density;
+            View frame = settings.get().findViewById(R.id.settings_frame);
+            assertEquals(Math.round(48 * density), frame.getPaddingLeft());
+            assertEquals(Math.round(48 * density), frame.getPaddingRight());
+            android.widget.ListView rail = settings.get().getFragmentManager().findFragmentById(R.id.settings_sections).getView()
+                    .findViewById(android.R.id.list);
+            assertTrue(rail.getPaddingBottom() >= Math.round(24 * density));
         } finally {
             pcs.pause().stop().destroy();
             settings.pause().stop().destroy();
@@ -630,18 +643,18 @@ public class ShellNavigationTest {
         ActivityController<StreamSettings> controller = settingsFromTheBar();
         try {
             StreamSettings screen = controller.get();
-            com.google.android.material.appbar.MaterialToolbar toolbar = screen.findViewById(R.id.settings_toolbar);
-            assertNull("PCs and Home have no back arrow; Settings from the bar is their sibling", toolbar.getNavigationIcon());
+            View back = screen.findViewById(R.id.settings_back);
+            assertEquals("PCs and Home have no back arrow; Settings from the bar is their sibling", View.GONE, back.getVisibility());
             screen.openSearch();
-            assertNotNull("the open search field closes with the arrow", toolbar.getNavigationIcon());
+            assertEquals("the open search field closes with the arrow", View.VISIBLE, back.getVisibility());
         } finally {
             controller.pause().stop().destroy();
         }
         ActivityController<StreamSettings> elsewhere = Robolectric.buildActivity(StreamSettings.class,
                 new Intent(context, StreamSettings.class)).setup().visible();
         try {
-            com.google.android.material.appbar.MaterialToolbar toolbar = elsewhere.get().findViewById(R.id.settings_toolbar);
-            assertNotNull("opened from a menu or a shortcut, Settings returns where it came from", toolbar.getNavigationIcon());
+            assertEquals("opened from a menu or a shortcut, Settings returns where it came from", View.VISIBLE,
+                    elsewhere.get().findViewById(R.id.settings_back).getVisibility());
         } finally {
             elsewhere.pause().stop().destroy();
         }
@@ -654,9 +667,8 @@ public class ShellNavigationTest {
         try {
             StreamSettings screen = controller.get();
             org.robolectric.shadows.ShadowLooper.idleMainLooper();
-            com.google.android.material.appbar.MaterialToolbar toolbar = screen.findViewById(R.id.settings_toolbar);
             assertNotNull("the TV shows the sections beside the open section", screen.findViewById(R.id.settings_sections));
-            assertNull("PCs and Home have no back arrow on a TV either", toolbar.getNavigationIcon());
+            assertEquals("PCs and Home have no back arrow on a TV either", View.GONE, screen.findViewById(R.id.settings_back).getVisibility());
         } finally {
             controller.pause().stop().destroy();
         }
@@ -698,11 +710,10 @@ public class ShellNavigationTest {
             StreamSettings screen = controller.get();
             ViewGroup root = screen.findViewById(android.R.id.content);
             layOut(root);
-            com.google.android.material.appbar.MaterialToolbar toolbar = screen.findViewById(R.id.settings_toolbar);
-            assertNull("the selected tab names the page, no heading over it", toolbar.getTitle());
             assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
-            int tab = contentLeft(root, screen.findViewById(R.id.shell_bar));
-            // The rail's focus ring is drawn on the row's pill, which starts on the tabs' edge.
+            // The bar starts with the mark.
+            int edge = contentLeft(root, screen.findViewById(R.id.shell_mark));
+            // The rail's focus ring is drawn on the row's pill, which starts on the bar's edge.
             android.widget.ListView rail = screen.getFragmentManager().findFragmentById(R.id.settings_sections).getView()
                     .findViewById(android.R.id.list);
             android.graphics.Rect padding = new android.graphics.Rect();
@@ -714,38 +725,34 @@ public class ShellNavigationTest {
             android.graphics.drawable.Drawable selector = rail.getSelector().getCurrent();
             selector.setBounds(ring.left - padding.left, ring.top - padding.top, ring.right + padding.right,
                     ring.bottom + padding.bottom);
-            // At the compact density each inset truncates on its own: up to 2px off, not 4dp.
-            assertEquals("the ring sits on the tabs' edge", tab, ringLeft(selector), 2);
-            // Search sits at the end of the tab row, and Right from the last tab reaches it.
-            View search = screen.findViewById(R.id.settings_search_button);
+            // Each inset truncates on its own: up to 2px off, not 4dp.
+            assertEquals("the ring sits on the bar's edge", edge, ringLeft(selector), 2);
+            // Search stands over the sections, on the same edge.
+            View search = screen.findViewById(R.id.settings_search_field);
             assertNotNull(search);
-            assertEquals(R.id.settings_search_button, screen.findViewById(R.id.shell_settings).getNextFocusRightId());
-            android.graphics.Rect tabs = new android.graphics.Rect(0, 0, 1, screen.findViewById(R.id.shell_settings).getHeight());
-            root.offsetDescendantRectToMyCoords(screen.findViewById(R.id.shell_settings), tabs);
-            android.graphics.Rect action = new android.graphics.Rect(0, 0, search.getWidth(), search.getHeight());
-            root.offsetDescendantRectToMyCoords(search, action);
-            assertEquals("the action centres on the tabs", tabs.centerY(), action.centerY(), 1);
-            assertTrue("at the end of the row", action.left > tabs.right);
+            android.graphics.Rect field = new android.graphics.Rect(0, 0, search.getWidth(), search.getHeight());
+            root.offsetDescendantRectToMyCoords(search, field);
+            assertEquals("the field starts on the bar's edge", edge, field.left, 2);
+            assertTrue("over the sections", field.bottom <= ring.top);
         } finally {
             controller.pause().stop().destroy();
         }
-        // All games and the TV game page start their headings and covers on the same keyline edge.
+        // All games and the game page start their headings and rows on the same keyline edge.
         try (var other = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
             android.app.Activity activity = other.get();
             android.widget.FrameLayout allHost = new android.widget.FrameLayout(activity);
             ViewGroup allGames = (ViewGroup) android.view.LayoutInflater.from(activity).inflate(R.layout.activity_all_games, allHost, false);
             allHost.addView(allGames);
             layOut(allHost);
-            int keyline = contentLeft(allHost, allGames.findViewById(R.id.shell_bar));
-            assertEquals("activity_all_games", keyline, contentLeft(allHost, allGames.findViewById(R.id.all_games_title)));
+            int keyline = contentLeft(allHost, allGames.findViewById(R.id.shell_mark));
+            assertEquals("activity_all_games", keyline, contentLeft(allHost, allGames.findViewById(R.id.page_title)));
 
             android.widget.FrameLayout detailHost = new android.widget.FrameLayout(activity);
-            ViewGroup detailTv = (ViewGroup) android.view.LayoutInflater.from(activity).inflate(R.layout.activity_game_detail_tv, detailHost, false);
+            ViewGroup detailTv = (ViewGroup) android.view.LayoutInflater.from(activity).inflate(R.layout.activity_game_detail, detailHost, false);
             detailHost.addView(detailTv);
             layOut(detailHost);
-            assertNull("TV game detail is a full page with no nav bar", detailTv.findViewById(R.id.shell_bar));
-            View poster = detailTv.findViewById(R.id.detail_poster);
-            assertEquals("activity_game_detail_tv", keyline, contentLeft(detailHost, poster) - poster.getPaddingStart());
+            assertNotNull("the frame is the same on every page", detailTv.findViewById(R.id.shell_bar));
+            assertEquals("activity_game_detail", keyline, contentLeft(detailHost, detailTv.findViewById(R.id.detail_rows)));
         }
     }
 

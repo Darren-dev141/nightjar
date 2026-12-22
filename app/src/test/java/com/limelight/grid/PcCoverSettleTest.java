@@ -58,10 +58,10 @@ public class PcCoverSettleTest {
         ImageView view = new ImageView(app);
         NvApp nvApp = new NvApp("MissingGame", 777, false);
         String uuid = "host-missing-art";
-        String key = TileBackdrops.key(uuid, nvApp, TileBackdrops.Cut.SCREEN);
+        String key = TileBackdrops.key(uuid, nvApp);
 
         // First lookup sees missing cover -> records initial Miss.
-        backdrops.show(view, uuid, nvApp, PcGridAdapter.RowState.RUNNING, TileBackdrops.Cut.SCREEN);
+        backdrops.show(view, uuid, nvApp, PcGridAdapter.RowState.RUNNING);
         Shadows.shadowOf(Looper.getMainLooper()).idle();
 
         Map<?, ?> missing = ReflectionHelpers.getField(backdrops, "missing");
@@ -78,7 +78,7 @@ public class PcCoverSettleTest {
         ShadowSystemClock.advanceBy(Duration.ofMillis(20));
         assertTrue(backdrops.missed(uuid, nvApp));
 
-        backdrops.show(view, uuid, nvApp, PcGridAdapter.RowState.RUNNING, TileBackdrops.Cut.SCREEN);
+        backdrops.show(view, uuid, nvApp, PcGridAdapter.RowState.RUNNING);
         Shadows.shadowOf(Looper.getMainLooper()).idle();
 
         assertFalse("Missing cover must settle out of missing map after retry", missing.containsKey(key));
@@ -99,9 +99,9 @@ public class PcCoverSettleTest {
         TileBackdrops backdrops = new TileBackdrops(app);
         ImageView view = new ImageView(app);
         NvApp nvApp = new NvApp("PlaceholderGame", 888, false);
-        String key = TileBackdrops.key("host-placeholder", nvApp, TileBackdrops.Cut.SCREEN);
+        String key = TileBackdrops.key("host-placeholder", nvApp);
 
-        backdrops.show(view, "host-placeholder", nvApp, PcGridAdapter.RowState.RUNNING, TileBackdrops.Cut.SCREEN);
+        backdrops.show(view, "host-placeholder", nvApp, PcGridAdapter.RowState.RUNNING);
         Shadows.shadowOf(Looper.getMainLooper()).idle();
 
         Map<?, ?> missing = ReflectionHelpers.getField(backdrops, "missing");

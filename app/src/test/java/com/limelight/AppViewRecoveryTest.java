@@ -151,7 +151,7 @@ public class AppViewRecoveryTest {
                             + "\"features\":[\"library\",\"workstation.workspaces.v1\"],"
                             + "\"permissions\":{\"list\":true,\"view\":true,\"launch\":true,\"host_control\":true}}"));
             answer(PAIRED);
-            assertTrue(screen.findViewById(R.id.home_games).isShown());
+            assertTrue(screen.findViewById(R.id.shell_work).isShown());
         }
 
         void offline(boolean wakeable) {
@@ -220,13 +220,13 @@ public class AppViewRecoveryTest {
                 boolean rows = count < 10;
                 assertEquals(rows, feed.grid.getNumColumns() == 1);
                 assertEquals(rows, feed.grid.getChildAt(0).findViewById(R.id.library_item_title) != null);
-                assertTrue(screen.findViewById(R.id.library_search_button).performClick());
-                androidx.appcompat.widget.SearchView search = screen.findViewById(R.id.library_search);
-                search.setQuery("Racing", false);
+                assertTrue(screen.findViewById(R.id.home_search).performClick());
+                android.widget.EditText search = screen.findViewById(R.id.home_search_field);
+                search.setText("Racing");
                 ScreenShots.fit(screen, 786, 1702);
                 assertEquals(1, feed.grid.getCount());
                 assertEquals(rows, feed.grid.getChildAt(0).findViewById(R.id.library_item_title) != null);
-                assertTrue(screen.findViewById(R.id.library_back).performClick());
+                assertTrue(screen.findViewById(R.id.home_search_close).performClick());
                 assertFalse(search.isShown());
                 assertFalse(screen.isFinishing());
                 assertEquals(count, feed.grid.getCount());
@@ -235,18 +235,16 @@ public class AppViewRecoveryTest {
     }
 
     @Test @Config(qualifiers = "w960dp-h540dp-land-television-night-xhdpi")
-    public void aRemoteCanReachSearchResultsThroughGamesAndOpenTheLastRowsMenu() {
+    public void aRemoteReachesSearchResultsAndOpensTheLastRowsMenu() {
         try (var controller = library()) {
             Library screen = controller.get();
             Feed feed = new Feed(screen);
             feed.offerWork();
             ScreenShots.fit(screen, 1920, 1080);
-            assertTrue(screen.findViewById(R.id.library_search_button).requestFocusFromTouch());
+            assertTrue(screen.findViewById(R.id.home_search).requestFocusFromTouch());
             press(screen, KeyEvent.KEYCODE_DPAD_CENTER);
-            assertTrue(screen.findViewById(R.id.library_back).isShown());
-            assertTrue(screen.findViewById(R.id.library_search).hasFocus());
-            press(screen, KeyEvent.KEYCODE_DPAD_DOWN);
-            assertTrue(screen.findViewById(R.id.home_games).hasFocus());
+            assertTrue(screen.findViewById(R.id.home_search_bar).isShown());
+            assertTrue(screen.findViewById(R.id.home_search_field).hasFocus());
             press(screen, KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue(feed.grid.isFocused());
             press(screen, KeyEvent.KEYCODE_DPAD_RIGHT);
@@ -261,11 +259,11 @@ public class AppViewRecoveryTest {
             android.app.Dialog menu = ShadowDialog.getLatestDialog();
             assertTrue(menu.isShowing());
             menu.dismiss();
-            assertTrue(screen.findViewById(R.id.home_work).performClick());
+            assertTrue(screen.findViewById(R.id.shell_work).performClick());
             assertTrue(screen.findViewById(R.id.home_work_area).isShown());
-            assertFalse(screen.findViewById(R.id.library_search).isShown());
-            assertTrue(screen.findViewById(R.id.home_games).performClick());
-            assertTrue(screen.findViewById(R.id.library_search).isShown());
+            assertFalse(screen.findViewById(R.id.home_search_field).isShown());
+            assertTrue(screen.findViewById(R.id.shell_home).performClick());
+            assertTrue(screen.findViewById(R.id.home_search_field).isShown());
             assertNull(shadowOf(screen).getNextStartedActivity());
         } finally {
             KnownCapabilities.forget("studio");
@@ -359,13 +357,13 @@ public class AppViewRecoveryTest {
             feed.pc.permission = ComputerDetails.PERMISSION_LIST;
             feed.answer(AppViewLifecycleTest.LIBRARY);
             screen.openLibrarySearch();
-            androidx.appcompat.widget.SearchView search = screen.findViewById(R.id.library_search);
-            search.setQuery("Racing", false);
+            android.widget.EditText search = screen.findViewById(R.id.home_search_field);
+            search.setText("Racing");
             assertEquals(1, feed.grid.getCount());
             feed.offline(false);
             assertTrue(screen.findViewById(R.id.library_status_banner).isShown());
             assertFalse(screen.findViewById(R.id.library_status_panel).isShown());
-            assertEquals("Racing", search.getQuery().toString());
+            assertEquals("Racing", search.getText().toString());
             assertTrue(search.hasFocus());
             ComputerManagerListener old = feed.callback;
             controller.pause().resume();
@@ -374,7 +372,7 @@ public class AppViewRecoveryTest {
             assertEquals(R.string.library_offline, screen.libraryStatus);
             feed.answer(AppViewLifecycleTest.LIBRARY);
             assertEquals(0, screen.libraryStatus);
-            assertEquals("Racing", search.getQuery().toString());
+            assertEquals("Racing", search.getText().toString());
             assertEquals(1, feed.grid.getCount());
             assertNull(shadowOf(screen).getNextStartedActivity());
         }

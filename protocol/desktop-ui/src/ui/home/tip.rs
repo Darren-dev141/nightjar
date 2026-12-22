@@ -8,7 +8,7 @@ use rubylight_native_api::advice::{Arg, Change, Codec, Finding, Pacing, Side, Te
 use super::*;
 use crate::ui::doctor_card::copy::decimal;
 
-/// The card's width at most, as the setup card's place on the page.
+/// The card's width at most; its left edge is the page's.
 const CARD_W: f32 = 560.0;
 /// What to do about a router that keeps leaving its channel.
 const FIXED_CHANNEL: &str = en("A fixed Wi-Fi channel in the router’s settings may stop this.");
@@ -176,7 +176,21 @@ fn side_lines(value: Arg, side: &Side) -> Vec<String> {
 }
 
 impl Launcher {
-    /// The tip above Home's games. It waits while a device asks to pair or a dialog is open, and
+    /// Whether Home shows the tip now: it waits while a device asks to pair, while the setup card has
+    /// its place, and while a dialog is open.
+    pub(in crate::ui) fn tip_shows(&self, view: &View<'_>) -> bool {
+        let pairing = view
+            .hosts
+            .list
+            .iter()
+            .any(|host| !host.waiting_to_pair().is_empty());
+        self.tip.as_ref().is_some_and(|tip| !tip.late)
+            && matches!(self.dialog, Dialog::None)
+            && !pairing
+            && self.setup_card_words(view).is_none()
+    }
+
+    /// The tip between the stage and the first shelf, where the setup card stands after a pairing. It
     /// takes no focus: whoever comes back to play goes on as before.
     pub(in crate::ui) fn tip_card(
         &mut self,
@@ -184,15 +198,10 @@ impl Launcher {
         view: &View<'_>,
         commands: &mut Vec<Command>,
     ) {
-        let pairing = view
-            .hosts
-            .list
-            .iter()
-            .any(|host| !host.waiting_to_pair().is_empty());
-        if pairing || !matches!(self.dialog, Dialog::None) {
+        if !self.tip_shows(view) {
             return;
         }
-        let Some(tip) = self.tip.as_mut().filter(|tip| !tip.late) else {
+        let Some(tip) = self.tip.as_mut() else {
             return;
         };
         if !std::mem::replace(&mut tip.seen, true) {
@@ -219,57 +228,62 @@ impl Launcher {
         };
         let heading = format!("{} · {}", tr("Stream tip"), tip.pc);
         let width = CARD_W.min(ui.available_width()).max(200.0);
-        let margin = 14.0;
-        ui.add_space(margin);
-        ui.horizontal(|ui| {
-            ui.add_space(margin);
-            ui.vertical(|ui| {
-                ui.set_width(width - 2.0 * margin);
-                glass_behind(ui, glass::Material::Menu, t::RADIUS_GROUP, margin, |ui| {
-                    ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                    ui.label(
-                        RichText::new(heading)
-                            .font(regular(text::LABEL))
-                            .color(ON_SURFACE_VARIANT),
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(text)
-                                .font(semibold(text::BODY))
-                                .color(ON_SURFACE),
-                        )
-                        .wrap(),
-                    );
-                    if let Some(hint) = hint {
-                        ui.add(egui::Label::new(RichText::new(hint).color(ON_SURFACE)).wrap());
-                    }
-                    ui.add_space(space::XS);
-                    ui.horizontal_wrapped(|ui| {
-                        let (words, action) = main;
-                        let accept = button(ui, None, &words, Tone::Raised, Size::CONTROL);
-                        self.focus_item(&accept, "tip-main", false);
-                        if accept.clicked() {
+        let place = ui.painter().add(egui::Shape::Noop);
+        let mut entry = None;
+        let mut answered = false;
+        let shown = Frame::new()
+            .inner_margin(Margin::symmetric(18, 14))
+            .show(ui, |ui| {
+                ui.set_width(width - 36.0);
+                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
+                let line = |ui: &mut Ui, words: &str, font: FontId, ink: Color32| {
+                    ui.add(egui::Label::new(RichText::new(words).font(font).color(ink)).wrap());
+                };
+                line(ui, &heading, regular(text::LABEL), *ON_SURFACE_VARIANT);
+                line(ui, &text, semibold(text::BODY), *ON_SURFACE);
+                if let Some(hint) = hint {
+                    line(ui, hint, regular(text::BODY), *ON_SURFACE);
+                }
+                ui.add_space(space::S);
+                ui.horizontal_wrapped(|ui| {
+                    let mut answer = |ui: &mut Ui, (words, action): Choice, tone, key| {
+                        let button = button(ui, None, &words, tone, Size::CONTROL);
+                        self.focus_item(&button, key, false);
+                        if button.clicked() {
                             commands.push(Command::Tip(action));
+                            answered |= button.has_focus();
                         }
-                        if let Some((words, action)) = other {
-                            let keep = button(ui, None, &words, Tone::Plain, Size::CONTROL);
-                            self.focus_item(&keep, "tip-other", false);
-                            if keep.clicked() {
-                                commands.push(Command::Tip(action));
-                            }
+                        button
+                    };
+                    entry = Some(answer(ui, main, Tone::Raised, "tip-main"));
+                    if let Some(other) = other {
+                        answer(ui, other, Tone::Plain, "tip-other");
+                    }
+                    if why {
+                        let why = button(ui, None, tr("Why?"), Tone::Plain, Size::CONTROL);
+                        self.focus_item(&why, "tip-why", false);
+                        if why.clicked() {
+                            self.ask(Dialog::TipReason);
                         }
-                        if why {
-                            let why = button(ui, None, tr("Why?"), Tone::Plain, Size::CONTROL);
-                            self.focus_item(&why, "tip-why", false);
-                            if why.clicked() {
-                                self.ask(Dialog::TipReason);
-                            }
-                        }
-                    });
+                    }
                 });
             });
-        });
-        ui.add_space(margin + space::S);
+        let rect = shown.response.rect;
+        let mut shapes = Vec::new();
+        glass::without_backdrop(
+            &mut shapes,
+            ui.ctx(),
+            rect,
+            t::RADIUS_GROUP,
+            glass::Material::Menu,
+        );
+        ui.painter().set(place, egui::Shape::Vec(shapes));
+        if let Some(entry) = &entry {
+            self.stop_on_card(ui, rect, entry);
+        }
+        ui.add_space(space::M);
+        // Its buttons go or say something else: a controller goes on at the page's first item.
+        self.focus_screen |= answered;
     }
 
     /// "Why?": both sides in numbers and where they come from. True when it is done with.

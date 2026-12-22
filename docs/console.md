@@ -167,7 +167,7 @@ With a Rubylight PC that has **Instant replay & clips** on (**Settings → Pictu
 - The first screen is Home when **Startup screen** is on **Home** and a library exists, otherwise PCs. Back from either of the other two returns to the first screen; Back there leaves the app.
 - Switching does not stack screens. A game's page belongs to Home and stays underneath when you open PCs or Settings from it; Back from PCs then returns to Home, not to the game page, and **Home** in the bar closes the game page.
 - Settings opened from a menu or with **Ctrl+,** closes on Back.
-- Help is under **Settings → App → Help**, on **F1**, and in the pairing guide. On Windows and Linux, **Help** is in the bar right after Settings, and opens on **F1** or **?** from any page.
+- Help is under **Settings → App → Help**, on **F1**, and in the pairing guide. On Windows and Linux, **Help** (the question mark) is at the end of the bar, and opens on **F1** or **?** from any page.
 
 ### PC options on Android
 
@@ -210,19 +210,19 @@ On a host that offers them and allows them for this device, the PC's options can
 
 ### PC and game menus on Windows and Linux
 
-The header lists **Home**, **PCs**, **Settings** and **Help**; **Home** appears when a PC has a library. Back from PCs or Settings returns to Home, or to PCs when Home is off. **Start** on a controller, or **Settings** in the header, opens Settings over a library, game or PC page, and Back returns to that page. **Home** and **PCs** leave the page; while a file transfer runs there they ask first, as leaving cancels it. Settings has the sections **Video**, **Display & image**, **Controls**, **Audio**, **Streaming**, **App**, **Advanced** and **Debug**, listed on the left (chips on a narrow window); see the [settings reference](settings.md#nightjar-for-windows-and-linux).
+The bar on top of every page lists **Games**, **PCs** and **Settings**, with **Work** beside Games when a PC offers it. At its end are the search (**Ctrl+K**), the PC button, **Help** and the button that closes Nightjar. Back from PCs or Settings returns to Home, or to PCs when Home is off. **Start** on a controller, or **Settings** in the bar, opens Settings over a library, game or PC page, and Back returns to that page. **Games** and **PCs** leave the page; while a file transfer runs there they ask first, as leaving cancels it. Settings opens on **Essentials**, the few choices most players need. The other sections are in the list on the left, some of them under **More settings**; a narrow window shows the list first and each section as a page of its own; see the [settings reference](settings.md#nightjar-for-windows-and-linux).
 
 With two or more paired PCs, the PC button at the top opens a list of them; with one it opens that PC's options. **B** on Home offers to close Nightjar, with **Cancel** selected, and to shut down, restart or put to sleep the computer Nightjar runs on, whichever it supports (no Sleep on a Modern Standby PC), each after a confirmation.
 
 PCs and games have a menu that opens by the card, never covering the window or dimming the page:
 
-- **⋮** on the card opens it under the dots. A cover shows its ⋮ while the pointer is on it or it has focus.
+- **•••** on the card opens it under the dots. A cover shows them while the pointer is on it or it has focus.
 - A **right-click** opens it at the pointer.
 - **F2**, **F**, **Shift+F10** or a controller's **Y** or **X** (North or West button) open it beside the focused card.
 
 The menu stays inside the window, flipping above or to the left where it would not fit. The item that selecting the card does is marked **Enter**. **Escape** (the controller's **B**) closes it and gives focus back to the card, and a click outside closes it too.
 
-A PC's menu: **Open library** or **Pair**, **Resume** and **Quit running app**, **Pair with one-time PIN**, **Wake up**, **Sleep PC**, **Restart PC**, **Shut down PC**, **Update the PC's host**, **Pair another device**, **Files**, **Microphone only**, **PC settings**, **Rename**, **View details**, **Pairing help**, **Check again**, then **Unpair** and **Remove PC** last, under a divider, in red. Each appears under the same conditions as on Android. **Join co-op** and **Shared folders** are on the PC's details page. **Ctrl+N** on the PCs page adds a PC by address. Rename, Unpair and Remove behave as on Android; Unpair needs the PC online, and this device keeps its pairing until the PC confirms.
+A PC's menu: **Resume**, **Open library** or **Pair**, **Pair with one-time PIN**, **Wake up**, **Check again**, **Customize for this PC**, **Microphone only**, **Files**, **Pair another device** and, while a game runs, **Quit game**. **Manage PC** leads to **Rename**, **View details**, **Update the PC's streaming app**, **Unpair** and **Remove PC**; **Power** leads to **Sleep PC**, **Hibernate PC**, **Restart PC** and **Shut down PC**. Each appears under the same conditions as on Android. **Join co-op** and **Shared folders** are on the PC's details page. **Ctrl+N** on the PCs page adds a PC by address. Rename, Unpair and Remove behave as on Android; Unpair needs the PC online, and this device keeps its pairing until the PC confirms.
 
 A game's menu on Home and All games: **Game details**, **Add to favourites** or **Remove from favourites** (**Delete** on a favourite), **Hide game** or **Show game**, **Game settings** and **Open library**. **Game settings** needs the PC's app list, so it appears once that list has loaded. A favourite whose PC is away with no saved library still has its menu. On a PC's library page: **Play** or **Resume**, and **Game settings**.
 

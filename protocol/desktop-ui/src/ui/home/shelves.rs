@@ -1,0 +1,249 @@
+//! Home's shelves: covers side by side that run off the window's edges, under a heading that leads to all
+//! of them.
+
+use super::*;
+
+/// Between two shelves.
+const SHELF_GAP: f32 = 32.0;
+/// A heading is this high to press and stands closer to what is above it: its words are 12 over the covers.
+pub(super) const HEAD_H: f32 = t::SIZE_TOUCH_MIN;
+const HEAD_RISE: f32 = 12.0;
+/// How far a heading's press reaches past its words at the start and the end.
+const HEAD_PAD: f32 = 10.0;
+
+/// What a shelf's heading says and opens.
+pub(super) struct Heading<'a> {
+    /// Its focus key, after `heading:`.
+    pub key: &'a str,
+    pub name: &'a str,
+    pub count: usize,
+    /// The part of the library All games opens with.
+    pub filter: console::LibraryFilter,
+    /// What a screen reader says: whose games it opens, and how many.
+    pub said: String,
+    /// Home's own view (its layout, order and cover size) is set from this one.
+    pub view: bool,
+}
+
+/// How wide a cover on a shelf is, before the player's own size for covers.
+pub(in crate::ui) fn cover_width(ctx: &egui::Context) -> f32 {
+    let height = ctx.content_rect().height();
+    match Form::of(ctx) {
+        Form::Phone => 128.0,
+        Form::Desktop => 152.0,
+        // With its names under it the first shelf ends above the button hints.
+        Form::Handheld => (98.0 * height / 540.0).clamp(84.0, 116.0).round(),
+        Form::Tv => (110.0 * height / 540.0).clamp(96.0, 160.0).round(),
+    }
+}
+
+/// The air over a shelf's heading: less under a stage, whose foot is air already.
+pub(super) fn shelf_gap(ctx: &egui::Context, under_stage: bool) -> f32 {
+    let gap = match (under_stage, crate::ui::stage::is_upright(ctx)) {
+        (false, _) => SHELF_GAP,
+        (true, true) => 32.0,
+        (true, false) => 8.0,
+    };
+    gap - HEAD_RISE
+}
+
+/// Covers `width` wide side by side from the page's start side, running off the window at both ends. Only
+/// what is on screen, its neighbours (where the focus goes next) and `pinned` ones are drawn. Returns the
+/// room it took.
+pub(super) fn row_of_covers(
+    ui: &mut Ui,
+    id: Id,
+    count: usize,
+    size: Vec2,
+    pinned: &[usize],
+    mut draw: impl FnMut(&mut Ui, usize),
+) -> Rect {
+    let ctx = ui.ctx().clone();
+    let screen = ctx.content_rect();
+    let page = ui.available_rect_before_wrap();
+    let (left, right) = (page.left() - screen.left(), screen.right() - page.right());
+    let row = Rect::from_min_max(
+        pos2(screen.left(), page.top()),
+        pos2(screen.right(), page.top() + size.y),
+    );
+    let step = size.x + POSTER_GAP;
+    let length = left + right + (count as f32 * step - POSTER_GAP).max(0.0);
+    let jump_id = id.with("jump");
+    let mut inside = ui.new_child(
+        UiBuilder::new()
+            .id_salt(id)
+            .max_rect(row)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    // What egui keeps between something it scrolls to and the area's edge: the page's margin.
+    inside.spacing_mut().item_spacing = vec2(left.max(right), 0.0);
+    let out = egui::ScrollArea::horizontal()
+        .id_salt("covers")
+        .auto_shrink(false)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(&mut inside, |ui| {
+            if let Some(by) = ui.data_mut(|d| d.remove_temp::<f32>(jump_id)) {
+                ui.scroll_with_delta(vec2(-by, 0.0));
+            }
+            let (_, all) = ui.allocate_space(vec2(length, size.y));
+            let clip = ui.clip_rect();
+            for n in 0..count {
+                let at = pos2(all.left() + left + n as f32 * step, all.top());
+                let slot = Rect::from_min_size(at, size);
+                let near = slot.right() + step >= clip.left() && slot.left() - step <= clip.right();
+                if near || pinned.contains(&n) {
+                    let mut child = ui.new_child(
+                        UiBuilder::new()
+                            .id_salt(("cover", n))
+                            .max_rect(slot)
+                            .layout(Layout::top_down(Align::Min)),
+                    );
+                    draw(&mut child, n);
+                }
+            }
+        });
+    ui.advance_cursor_after_rect(Rect::from_min_max(
+        page.min,
+        pos2(page.right(), row.bottom()),
+    ));
+    let end = (out.content_size.x - out.inner_rect.width()).max(0.0);
+    let offset = out.state.clamped_offset().x;
+    let cover = row.with_max_y(row.top() + cover_height(size.x));
+    let by = (row.width() - left - right - step).max(step);
+    for (forward, more) in [(false, offset > 1.0), (true, offset < end - 1.0)] {
+        if more && pager(ui, jump_id, cover, forward) {
+            let by = if forward { by } else { -by };
+            ui.data_mut(|d| d.insert_temp(jump_id, by));
+            ctx.request_repaint();
+        }
+    }
+    row
+}
+
+/// The button that pages a shelf for a mouse, whose wheel moves the page: at the edge the covers run off,
+/// while the pointer is over them. The focus and a finger move the shelf themselves.
+fn pager(ui: &mut Ui, id: Id, covers: Rect, forward: bool) -> bool {
+    const SIDE: f32 = 44.0;
+    if safe_area::is_touch_device(ui.ctx()) || !ui.rect_contains_pointer(covers) {
+        return false;
+    }
+    let x = if forward {
+        covers.right() - 12.0 - SIDE / 2.0
+    } else {
+        covers.left() + 12.0 + SIDE / 2.0
+    };
+    let rect = Rect::from_center_size(pos2(x, covers.center().y), Vec2::splat(SIDE));
+    let response = ui
+        .interact(rect, id.with(forward), Sense::CLICK)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let ctx = ui.ctx();
+    let feel = glass::feel(ctx, &response, 1.0, 1.0);
+    let rect = glass::scaled_rect(rect, feel.scale);
+    let mut shapes = Vec::new();
+    glass::surface(
+        &mut shapes,
+        ctx,
+        rect,
+        t::RADIUS_CONTROL,
+        glass::Material::Menu,
+    );
+    paint_lift(&mut shapes, ctx, rect, t::RADIUS_CONTROL, feel.lift);
+    let icon = if forward { Icon::Right } else { Icon::Back };
+    let glyph = Rect::from_center_size(rect.center(), Vec2::splat(20.0));
+    shapes.extend(icons::shapes(icon, glyph, *ON_SURFACE));
+    ui.painter().extend(shapes);
+    response.clicked()
+}
+
+impl Launcher {
+    /// A shelf's heading: its name, how many there are and a quiet chevron, all one button that opens them.
+    /// `gap` is the air over it.
+    pub(super) fn shelf_heading(&mut self, ui: &mut Ui, heading: Heading<'_>, gap: f32) {
+        const COUNT_GAP: f32 = 8.0;
+        const CHEVRON: f32 = 18.0;
+        const CHEVRON_GAP: f32 = 4.0;
+        ui.add_space(gap);
+        let width = ui.available_width();
+        let (row, _) = ui.allocate_exact_size(vec2(width, HEAD_H), Sense::hover());
+        let ink = *ON_SURFACE;
+        let quiet = *ON_SURFACE_VARIANT;
+        let count = ui.painter().layout_no_wrap(
+            heading.count.to_string(),
+            regular(t::TYPE_SECTION_SIZE),
+            quiet,
+        );
+        let after = COUNT_GAP + count.size().x + CHEVRON_GAP + CHEVRON;
+        let tool = if heading.view { HEAD_H } else { 0.0 };
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            heading.name.to_owned(),
+            bold(t::TYPE_SECTION_SIZE),
+            ink,
+        );
+        job.wrap = egui::text::TextWrapping::truncate_at_width((width - after - tool).max(32.0));
+        let name = ui.painter().layout_job(job);
+        let words = Rect::from_min_size(row.min, vec2(name.size().x + after, HEAD_H));
+        let press = words.expand2(vec2(HEAD_PAD, 0.0));
+        let key = format!("heading:{}", heading.key);
+        let response = ui
+            .interact(press, Id::unique(&key), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, heading.said.clone())
+        });
+        let feel = glass::feel(ui.ctx(), &response, 1.0, 1.0);
+        let mut shapes = Vec::new();
+        paint_lift(
+            &mut shapes,
+            ui.ctx(),
+            press.shrink2(vec2(0.0, 4.0)),
+            t::RADIUS_CONTROL,
+            feel.lift,
+        );
+        let mid = row.center().y;
+        let mut x = words.left();
+        let mut line = |galley: std::sync::Arc<egui::Galley>, ink: Color32| {
+            let at = pos2(x, mid - galley.size().y / 2.0);
+            x += galley.size().x + COUNT_GAP;
+            shapes.push(egui::Shape::galley(at, galley, ink));
+        };
+        line(name, ink);
+        line(count, quiet);
+        let chevron = Rect::from_min_size(
+            pos2(words.right() - CHEVRON, mid - CHEVRON / 2.0 + 0.5),
+            Vec2::splat(CHEVRON),
+        );
+        shapes.extend(icons::shapes(Icon::Right, chevron, quiet));
+        ui.painter().extend(shapes);
+        focus_ring(
+            ui,
+            press.shrink2(vec2(0.0, 4.0)),
+            &response,
+            radius::CONTROL,
+        );
+        self.focus_item(&response, &key, false);
+        if response.clicked() {
+            self.library_filter = heading.filter;
+            self.open(Screen::AllGames);
+        }
+        if heading.view {
+            let rect = Rect::from_min_size(
+                pos2(row.right() + chrome::ICON_OVERHANG - HEAD_H, row.top()),
+                Vec2::splat(HEAD_H),
+            );
+            let said = tr("View");
+            let view = quiet_icon(ui, rect, Id::unique("home-view"), Icon::Sliders, said, true);
+            self.focus_item(&view, "home-view", false);
+            if view.clicked() {
+                self.open_menu(Dialog::HomeView, Anchor::Below(rect), "home-view".into());
+            }
+        }
+    }
+
+    /// Brings a shelf into view whole, with its heading, when the focus came to something on it.
+    pub(super) fn follow_shelf(&self, ui: &mut Ui, before: Option<&str>, shelf: Rect) {
+        if self.focused_key.as_deref() != before {
+            let inset = self.scroll_inset;
+            ui.scroll_to_rect(shelf.with_min_y(shelf.top() - inset), None);
+        }
+    }
+}

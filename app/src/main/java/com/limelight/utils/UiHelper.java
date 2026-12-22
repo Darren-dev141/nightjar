@@ -314,7 +314,7 @@ public class UiHelper {
      */
     public static void markDestructive(AlertDialog dialog) {
         android.widget.Button confirm = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
-        confirm.setBackgroundResource(R.drawable.dialog_button_danger);
+        confirm.setBackgroundResource(R.drawable.button_danger);
         // A pad's first press must not be the one that destroys: focus starts on the way out, not on the red.
         android.view.View safe = dialog.getButton(DialogInterface.BUTTON_NEGATIVE);
         if (android.os.Build.VERSION.SDK_INT >= 26 && safe != null) {

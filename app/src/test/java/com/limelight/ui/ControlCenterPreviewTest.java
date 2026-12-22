@@ -47,8 +47,7 @@ public class ControlCenterPreviewTest {
 
     @Test @Config(qualifiers = ControlCenterTest.PHONE_UPRIGHT)
     public void anUprightPhoneGetsTheSheet() throws Exception {
-        draw("phone", ControlCenterModel.SHEET, false, ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC);
+        draw("phone", ControlCenterModel.SHEET, false, ControlCenterModel.MODULES.toArray(new String[0]));
     }
 
     @Test
@@ -58,26 +57,22 @@ public class ControlCenterPreviewTest {
 
     @Test @Config(qualifiers = ControlCenterTest.TELEVISION)
     public void aTvGetsTheDock() throws Exception {
-        draw("tv", ControlCenterModel.DOCK, true, ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC);
+        draw("tv", ControlCenterModel.DOCK, true, ControlCenterModel.MODULES.toArray(new String[0]));
     }
 
     @Test @Config(qualifiers = "w322dp-h792dp-port-xhdpi")
     public void aFoldCoverGetsTheSheetWithoutClippedLabels() throws Exception {
-        draw("fold-cover", ControlCenterModel.SHEET, false, ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC);
+        draw("fold-cover", ControlCenterModel.SHEET, false, ControlCenterModel.MODULES.toArray(new String[0]));
     }
 
     @Test @Config(qualifiers = "w673dp-h841dp-port-xhdpi")
     public void anUnfoldedFoldPortraitGetsTheDock() throws Exception {
-        draw("fold-inner-port", ControlCenterModel.DOCK, false, ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC);
+        draw("fold-inner-port", ControlCenterModel.DOCK, false, ControlCenterModel.MODULES.toArray(new String[0]));
     }
 
     @Test @Config(qualifiers = "w841dp-h673dp-land-xhdpi")
     public void anUnfoldedFoldLandscapeGetsTheDock() throws Exception {
-        draw("fold-inner-land", ControlCenterModel.DOCK, false, ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC);
+        draw("fold-inner-land", ControlCenterModel.DOCK, false, ControlCenterModel.MODULES.toArray(new String[0]));
     }
 
     // Opens it over a stream that has everything, with a controller or without, and walks the modules named.

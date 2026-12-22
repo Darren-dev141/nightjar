@@ -789,6 +789,7 @@ public class AddComputerManually extends NightjarActivity {
 
         this.hostText = content.findViewById(R.id.hostTextView);
         this.hostInput = content.findViewById(R.id.host_input);
+        com.limelight.ui.FieldLook.apply(hostInput);
         // This field also accepts pairing and invite links. Only restore the address saved below.
         hostText.setSaveEnabled(false);
         hostText.addTextChangedListener(new TextWatcher() {

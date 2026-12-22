@@ -3,13 +3,7 @@ package com.limelight.workstation;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.content.res.Resources;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.os.Parcelable;
 import android.text.Editable;
@@ -18,13 +12,10 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.SparseArray;
 import android.util.TypedValue;
-import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -33,20 +24,14 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.AppCompatEditText;
-import androidx.core.content.ContextCompat;
-import androidx.core.view.AccessibilityDelegateCompat;
 import androidx.core.view.ViewCompat;
-import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
-import androidx.core.widget.TextViewCompat;
 
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
+import com.limelight.ui.ActionSheet;
 import com.limelight.ui.AppTheme;
-import com.limelight.ui.GlassForm;
-import com.limelight.ui.GlassPanelDrawable;
+import com.limelight.ui.ChoiceButton;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -59,6 +44,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * Responsive, accessible inline panel that renders the shared Rust workspace view snapshot and
@@ -124,10 +110,7 @@ public class WorkspacePanel extends LinearLayout {
         INLINE_CANCEL,
         SAVE_WORKSPACE_BUTTON,
         ENTRY_RESTORE,
-        ENTRY_UPDATE,
-        ENTRY_RENAME,
-        ENTRY_DELETE,
-        ENTRY_AUTOSAVE
+        ENTRY_MORE
     }
 
     private static final class FocusTarget {
@@ -223,10 +206,9 @@ public class WorkspacePanel extends LinearLayout {
     }
 
     @Nullable private final Listener listener;
-    private final WrapLayout headerContainer;
+    private final LinearLayout headerContainer;
     private final ScrollView bodyScroll;
     private final LinearLayout bodyContainer;
-    private final int touchTargetPx;
     private final int spaceXs;
     private final int spaceS;
     private final int spaceM;
@@ -240,6 +222,8 @@ public class WorkspacePanel extends LinearLayout {
     private String draftName = "";
     private String draftTemplate = TEMPLATE_GENERAL;
     @Nullable private EditText activeInput;
+    /** A row's open More, which must not outlive the rows it was opened on. */
+    @Nullable private ActionSheet openMenu;
 
     public WorkspacePanel(@NonNull Context context, @Nullable Listener listener) {
         super(themedContext(context));
@@ -247,15 +231,10 @@ public class WorkspacePanel extends LinearLayout {
 
         Context ctx = getContext();
         Resources res = ctx.getResources();
-        touchTargetPx = Math.max(res.getDimensionPixelSize(R.dimen.touch_target),
-                res.getDimensionPixelSize(R.dimen.home_destination_height));
         spaceXs = res.getDimensionPixelSize(R.dimen.nj_space_xs);
         spaceS = res.getDimensionPixelSize(R.dimen.nj_space_s);
         spaceM = res.getDimensionPixelSize(R.dimen.nj_space_m);
         spaceL = res.getDimensionPixelSize(R.dimen.nj_space_l);
-
-        boolean television = GlassForm.of(ctx) == GlassForm.TELEVISION;
-        int panelPad = spaceM;
 
         setOrientation(VERTICAL);
         setClickable(true);
@@ -265,14 +244,10 @@ public class WorkspacePanel extends LinearLayout {
         setSaveFromParentEnabled(false);
         setClipToPadding(false);
         setClipChildren(false);
-        setPadding(panelPad, panelPad, panelPad, panelPad);
-        setBackground(GlassPanelDrawable.dialog(ctx));
         ViewCompat.setAccessibilityPaneTitle(this, ctx.getString(R.string.ws_title));
 
-        // Keep the title and actions together on a TV. Narrow screens and larger labels
-        // can move the action group intact to the next line.
-        headerContainer = new WrapLayout(ctx, spaceL, spaceS);
-        headerContainer.alignLastToEnd = true;
+        // A section of the page: its name with its actions, and its rows on one surface below.
+        headerContainer = WorkStyle.column(ctx);
         addView(headerContainer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         bodyScroll = new ScrollView(ctx);
@@ -284,7 +259,7 @@ public class WorkspacePanel extends LinearLayout {
         bodyScroll.setClipToPadding(false);
         bodyScroll.setClipChildren(false);
         LayoutParams scrollParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        scrollParams.topMargin = television ? spaceS : spaceM;
+        scrollParams.topMargin = spaceXs;
         addView(bodyScroll, scrollParams);
 
         bodyContainer = new LinearLayout(ctx);
@@ -305,7 +280,7 @@ public class WorkspacePanel extends LinearLayout {
                 && context.getTheme().resolveAttribute(R.attr.glassDetailCardFill, tv, true)) {
             return context;
         }
-        return new ContextThemeWrapper(context, R.style.AppTheme);
+        return AppTheme.wrapped(context);
     }
 
     /**
@@ -343,6 +318,7 @@ public class WorkspacePanel extends LinearLayout {
     public void clear() {
         renderEpoch++;
         uiGeneration++;
+        closeMenu();
         clearInlineState();
         current = null;
         headerContainer.removeAllViews();
@@ -445,6 +421,12 @@ public class WorkspacePanel extends LinearLayout {
                 resolveSize(desiredHeight, heightMeasureSpec));
     }
 
+    private void closeMenu() {
+        ActionSheet menu = openMenu;
+        openMenu = null;
+        if (menu != null) menu.dismiss();
+    }
+
     private void clearInlineState() {
         inlineMode = InlineMode.NONE;
         inlineKey = null;
@@ -504,15 +486,13 @@ public class WorkspacePanel extends LinearLayout {
             case SAVE_NEW:
                 return new FocusTarget(FocusKind.SAVE_WORKSPACE_BUTTON, null);
             case RENAME:
-                return new FocusTarget(FocusKind.ENTRY_RENAME, key);
             case CONFIRM_UPDATE:
-                return new FocusTarget(FocusKind.ENTRY_UPDATE, key);
+            case CONFIRM_DELETE:
+            case CONFIRM_AUTOSAVE:
+                // They were chosen from the row's More, which is where the focus goes back to.
+                return new FocusTarget(FocusKind.ENTRY_MORE, key);
             case CONFIRM_RESTORE:
                 return new FocusTarget(FocusKind.ENTRY_RESTORE, key);
-            case CONFIRM_DELETE:
-                return new FocusTarget(FocusKind.ENTRY_DELETE, key);
-            case CONFIRM_AUTOSAVE:
-                return new FocusTarget(FocusKind.ENTRY_AUTOSAVE, key);
             case NONE:
             default:
                 return null;
@@ -521,6 +501,7 @@ public class WorkspacePanel extends LinearLayout {
 
     private void rebuildUi(@Nullable FocusTarget focusTarget) {
         uiGeneration++;
+        closeMenu();
         EditText previousInput = activeInput;
         activeInput = null;
         if (previousInput != null && inlineMode != InlineMode.SAVE_NEW && inlineMode != InlineMode.RENAME) {
@@ -538,20 +519,18 @@ public class WorkspacePanel extends LinearLayout {
         Context ctx = getContext();
         final View[] pendingFocus = new View[1];
 
-        TextView title = new TextView(ctx);
-        title.setText(R.string.ws_title);
-        TextViewCompat.setTextAppearance(title, R.style.TextAppearance_Nightjar_Title);
-        title.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurface));
-        title.setFocusable(false);
-        ViewCompat.setAccessibilityHeading(title, true);
-        headerContainer.addView(title);
+        WorkRow header = WorkRow.heading(ctx, WorkStyle.sectionTitle(ctx, ctx.getString(R.string.ws_title)));
+        headerContainer.addView(header);
+        LinearLayout rows = WorkStyle.group(ctx);
+        bodyContainer.addView(rows, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         if (STATE_READY.equals(snapshot.state)) {
-            WrapLayout headerActions = new WrapLayout(ctx, spaceS, spaceS);
-            headerContainer.addView(headerActions);
+            MaterialButton refreshBtn = WorkStyle.link(ctx, ctx.getString(R.string.ws_refresh));
+            refreshBtn.setOnClickListener(v -> emitSimpleAction(boundUiGen, snapshot.version, STATE_READY, OP_REFRESH));
+            header.addAction(refreshBtn);
 
             if (snapshot.canSave) {
-                MaterialButton saveWorkspaceBtn = createPrimaryButton(ctx.getString(R.string.ws_save_workspace));
+                MaterialButton saveWorkspaceBtn = WorkStyle.link(ctx, ctx.getString(R.string.ws_save_workspace));
                 saveWorkspaceBtn.setOnClickListener(v -> {
                     if (boundUiGen != uiGeneration || current == null
                             || !snapshot.version.equals(current.version)
@@ -568,33 +547,27 @@ public class WorkspacePanel extends LinearLayout {
                         rebuildUi(new FocusTarget(FocusKind.INLINE_INPUT, null));
                     }
                 });
-                headerActions.addView(saveWorkspaceBtn);
+                header.addAction(saveWorkspaceBtn);
                 if (matchesFocus(focusTarget, FocusKind.SAVE_WORKSPACE_BUTTON, null)) {
                     pendingFocus[0] = saveWorkspaceBtn;
                 }
             }
 
-            MaterialButton refreshBtn = createTonalButton(ctx.getString(R.string.ws_refresh));
-            refreshBtn.setOnClickListener(v -> emitSimpleAction(boundUiGen, snapshot.version, STATE_READY, OP_REFRESH));
-            headerActions.addView(refreshBtn);
-
             if (inlineMode == InlineMode.SAVE_NEW && snapshot.canSave) {
-                bodyContainer.addView(buildSaveFormCard(boundUiGen, snapshot, focusTarget, pendingFocus),
-                        cardMarginParams(spaceS));
+                rows.addView(buildSaveForm(boundUiGen, snapshot, focusTarget, pendingFocus));
             }
 
             if (snapshot.entries.isEmpty()) {
-                bodyContainer.addView(buildEmptyCard(), cardMarginParams(0));
+                WorkRow empty = new WorkRow(ctx, "", null);
+                empty.addNote(ctx.getString(R.string.ws_empty));
+                rows.addView(empty);
             } else {
-                for (int i = 0; i < snapshot.entries.size(); i++) {
-                    Entry entry = snapshot.entries.get(i);
-                    int bottom = (i + 1 < snapshot.entries.size()) ? spaceS : 0;
-                    bodyContainer.addView(buildEntryCard(boundUiGen, snapshot, entry, focusTarget, pendingFocus),
-                            cardMarginParams(bottom));
+                for (Entry entry : snapshot.entries) {
+                    rows.addView(buildEntry(boundUiGen, snapshot, entry, focusTarget, pendingFocus));
                 }
             }
         } else {
-            bodyContainer.addView(buildStatusCard(boundUiGen, snapshot), cardMarginParams(0));
+            rows.addView(buildStatus(boundUiGen, snapshot));
         }
 
         if (pendingFocus[0] != null) {
@@ -602,20 +575,12 @@ public class WorkspacePanel extends LinearLayout {
         }
     }
 
-    private LayoutParams cardMarginParams(int bottomMargin) {
-        LayoutParams params = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = bottomMargin;
-        return params;
-    }
-
-    private LinearLayout buildStatusCard(int boundUiGen, @NonNull ViewSnapshot snapshot) {
+    private LinearLayout buildStatus(int boundUiGen, @NonNull ViewSnapshot snapshot) {
         Context ctx = getContext();
-        LinearLayout card = createCard();
+        LinearLayout card = WorkStyle.block(ctx);
         boolean busy = STATE_LOADING.equals(snapshot.state) || STATE_SAVING.equals(snapshot.state);
 
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout row = WorkStyle.row(ctx);
         card.addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         if (busy) {
@@ -629,21 +594,18 @@ public class WorkspacePanel extends LinearLayout {
             row.addView(spinner, spinnerParams);
         }
 
-        TextView message = new TextView(ctx);
-        message.setText(statusMessageRes(snapshot.state));
-        TextViewCompat.setTextAppearance(message, R.style.TextAppearance_Nightjar_Body);
-        message.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurface));
+        TextView message = WorkStyle.text(ctx, ctx.getString(statusMessageRes(snapshot.state)));
         ViewCompat.setAccessibilityLiveRegion(message, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE);
         row.addView(message, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
 
         if (STATE_RETRY.equals(snapshot.state)) {
-            MaterialButton retryBtn = createPrimaryButton(ctx.getString(R.string.ws_retry));
+            MaterialButton retryBtn = WorkStyle.button(ctx, ctx.getString(R.string.ws_retry), false);
             retryBtn.setOnClickListener(v -> emitSimpleAction(boundUiGen, snapshot.version, STATE_RETRY, OP_RETRY));
             LayoutParams btnParams = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             btnParams.topMargin = spaceM;
             card.addView(retryBtn, btnParams);
         } else if (STATE_CONFLICT.equals(snapshot.state) || STATE_FAILED.equals(snapshot.state)) {
-            MaterialButton refreshBtn = createPrimaryButton(ctx.getString(R.string.ws_refresh));
+            MaterialButton refreshBtn = WorkStyle.button(ctx, ctx.getString(R.string.ws_refresh), false);
             refreshBtn.setOnClickListener(v -> emitSimpleAction(boundUiGen, snapshot.version, snapshot.state, OP_REFRESH));
             LayoutParams btnParams = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             btnParams.topMargin = spaceM;
@@ -653,44 +615,20 @@ public class WorkspacePanel extends LinearLayout {
         return card;
     }
 
-    private LinearLayout buildEmptyCard() {
+    private LinearLayout buildSaveForm(int boundUiGen,
+                                       @NonNull ViewSnapshot snapshot,
+                                       @Nullable FocusTarget focusTarget,
+                                       View[] pendingFocus) {
         Context ctx = getContext();
-        LinearLayout card = createCard();
-        TextView empty = new TextView(ctx);
-        empty.setText(R.string.ws_empty);
-        TextViewCompat.setTextAppearance(empty, R.style.TextAppearance_Nightjar_Body);
-        empty.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurfaceVariant));
-        card.addView(empty, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        return card;
-    }
-
-    private LinearLayout buildSaveFormCard(int boundUiGen,
-                                           @NonNull ViewSnapshot snapshot,
-                                           @Nullable FocusTarget focusTarget,
-                                           View[] pendingFocus) {
-        Context ctx = getContext();
-        LinearLayout card = createCard();
-
-        TextView heading = new TextView(ctx);
-        heading.setText(R.string.ws_save_workspace);
-        TextViewCompat.setTextAppearance(heading, R.style.TextAppearance_Nightjar_Label);
-        heading.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurface));
-        card.addView(heading, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        LinearLayout card = WorkStyle.block(ctx);
 
         EditText input = createNameInput(ctx.getString(R.string.ws_name), draftName);
         activeInput = input;
-        LayoutParams inputParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        inputParams.topMargin = spaceS;
-        card.addView(input, inputParams);
+        WorkStyle.add(card, input, 0);
 
-        WrapLayout templatesRow = new WrapLayout(ctx, spaceS, spaceXs);
-        LayoutParams templatesParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        templatesParams.topMargin = spaceS;
-        card.addView(templatesRow, templatesParams);
-
-        List<TextView> chips = new ArrayList<>(TEMPLATES.length);
+        List<MaterialButton> chips = new ArrayList<>(TEMPLATES.length);
         for (String template : TEMPLATES) {
-            TextView chip = createTemplateChip(template, template.equals(draftTemplate));
+            MaterialButton chip = createTemplateChip(template, template.equals(draftTemplate));
             chips.add(chip);
             chip.setOnClickListener(v -> {
                 if (boundUiGen != uiGeneration || current == null
@@ -703,19 +641,13 @@ public class WorkspacePanel extends LinearLayout {
                     chips.get(i).setSelected(TEMPLATES[i].equals(draftTemplate));
                 }
             });
-            templatesRow.addView(chip);
         }
+        WorkStyle.add(card, WorkStyle.buttons(ctx, chips.toArray(new View[0])), R.dimen.nj_space_s);
 
-        WrapLayout buttons = new WrapLayout(ctx, spaceS, spaceS);
-        LayoutParams buttonsParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        buttonsParams.topMargin = spaceS;
-        card.addView(buttons, buttonsParams);
-
-        MaterialButton cancelBtn = createTextButton(ctx.getString(R.string.ws_cancel));
+        MaterialButton cancelBtn = WorkStyle.button(ctx, ctx.getString(R.string.ws_cancel), false);
         cancelBtn.setOnClickListener(v -> cancelInlineEdit(boundUiGen));
-        buttons.addView(cancelBtn);
 
-        MaterialButton saveBtn = createPrimaryButton(ctx.getString(R.string.ws_save));
+        MaterialButton saveBtn = WorkStyle.button(ctx, ctx.getString(R.string.ws_save), true);
         Runnable submit = () -> {
             if (activeInput != input || boundUiGen != uiGeneration) return;
             String trimmed = input.getText() == null ? "" : input.getText().toString().trim();
@@ -733,7 +665,7 @@ public class WorkspacePanel extends LinearLayout {
         saveBtn.setEnabled(validName(draftName.trim()));
         saveBtn.setOnClickListener(v -> submit.run());
         bindInputListeners(input, saveBtn, submit);
-        buttons.addView(saveBtn);
+        WorkStyle.add(card, WorkStyle.buttons(ctx, cancelBtn, saveBtn), R.dimen.nj_space_m);
 
         if (matchesFocus(focusTarget, FocusKind.INLINE_INPUT, null)) {
             pendingFocus[0] = input;
@@ -741,43 +673,36 @@ public class WorkspacePanel extends LinearLayout {
         return card;
     }
 
-    private LinearLayout buildEntryCard(int boundUiGen,
-                                        @NonNull ViewSnapshot snapshot,
-                                        @NonNull Entry entry,
-                                        @Nullable FocusTarget focusTarget,
-                                        View[] pendingFocus) {
-        Context ctx = getContext();
-        LinearLayout card = createCard();
-
-        TextView nameView = new TextView(ctx);
-        nameView.setText(entry.name);
-        TextViewCompat.setTextAppearance(nameView, R.style.TextAppearance_Nightjar_Body);
-        nameView.setTypeface(AppTheme.uiTypeface(ctx, true, Typeface.DEFAULT_BOLD));
-        nameView.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurface));
-        nameView.setMaxLines(2);
-        nameView.setEllipsize(TextUtils.TruncateAt.END);
-        card.addView(nameView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        TextView metaView = new TextView(ctx);
-        metaView.setText(formatEntryMetadata(entry));
-        TextViewCompat.setTextAppearance(metaView, R.style.TextAppearance_Nightjar_Supporting);
-        metaView.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurfaceVariant));
-        metaView.setFontFeatureSettings("tnum");
-        LayoutParams metaParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        metaParams.topMargin = spaceXs;
-        card.addView(metaView, metaParams);
-
+    private View buildEntry(int boundUiGen,
+                            @NonNull ViewSnapshot snapshot,
+                            @NonNull Entry entry,
+                            @Nullable FocusTarget focusTarget,
+                            View[] pendingFocus) {
+        WorkRow row = new WorkRow(getContext(), entry.name, formatEntryMetadata(entry));
+        row.name().setMaxLines(2);
+        row.name().setEllipsize(TextUtils.TruncateAt.END);
         boolean activeForEntry = entry.key.equals(inlineKey);
         if (activeForEntry && inlineMode == InlineMode.RENAME) {
+            LinearLayout card = asking(row);
             appendInlineRename(card, boundUiGen, snapshot, entry, focusTarget, pendingFocus);
         } else if (activeForEntry && (inlineMode == InlineMode.CONFIRM_UPDATE
                 || inlineMode == InlineMode.CONFIRM_RESTORE
                 || inlineMode == InlineMode.CONFIRM_DELETE
                 || inlineMode == InlineMode.CONFIRM_AUTOSAVE)) {
+            LinearLayout card = asking(row);
             appendInlineConfirm(card, boundUiGen, snapshot, entry, inlineMode, focusTarget, pendingFocus);
         } else {
-            appendEntryActions(card, boundUiGen, snapshot, entry, focusTarget, pendingFocus);
+            appendEntryActions(row, boundUiGen, snapshot, entry, focusTarget, pendingFocus);
         }
+        return row.getParent() instanceof View ? (View) row.getParent() : row;
+    }
+
+    /** The row with room under it for what it asks: its new name, or whether to go on. */
+    private LinearLayout asking(@NonNull WorkRow row) {
+        LinearLayout card = WorkStyle.block(getContext());
+        row.setPadding(0, 0, 0, 0);
+        row.setMinimumHeight(0);
+        card.addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         return card;
     }
 
@@ -791,20 +716,12 @@ public class WorkspacePanel extends LinearLayout {
         String label = describeForEntry(ctx.getString(R.string.ws_name), entry.name);
         EditText input = createNameInput(label, draftName);
         activeInput = input;
-        LayoutParams inputParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        inputParams.topMargin = spaceS;
-        card.addView(input, inputParams);
+        WorkStyle.add(card, input, R.dimen.nj_space_s);
 
-        WrapLayout buttons = new WrapLayout(ctx, spaceS, spaceS);
-        LayoutParams buttonsParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        buttonsParams.topMargin = spaceS;
-        card.addView(buttons, buttonsParams);
-
-        MaterialButton cancelBtn = createTextButton(ctx.getString(R.string.ws_cancel));
+        MaterialButton cancelBtn = WorkStyle.button(ctx, ctx.getString(R.string.ws_cancel), false);
         cancelBtn.setOnClickListener(v -> cancelInlineEdit(boundUiGen));
-        buttons.addView(cancelBtn);
 
-        MaterialButton saveBtn = createPrimaryButton(ctx.getString(R.string.ws_save));
+        MaterialButton saveBtn = WorkStyle.button(ctx, ctx.getString(R.string.ws_save), true);
         saveBtn.setContentDescription(describeForEntry(ctx.getString(R.string.ws_save), entry.name));
         Runnable submit = () -> {
             if (activeInput != input || boundUiGen != uiGeneration) return;
@@ -823,7 +740,7 @@ public class WorkspacePanel extends LinearLayout {
         saveBtn.setEnabled(validName(draftName.trim()));
         saveBtn.setOnClickListener(v -> submit.run());
         bindInputListeners(input, saveBtn, submit);
-        buttons.addView(saveBtn);
+        WorkStyle.add(card, WorkStyle.buttons(ctx, cancelBtn, saveBtn), R.dimen.nj_space_m);
 
         if (matchesFocus(focusTarget, FocusKind.INLINE_INPUT, entry.key)) {
             pendingFocus[0] = input;
@@ -872,28 +789,17 @@ public class WorkspacePanel extends LinearLayout {
                 break;
         }
 
-        TextView prompt = new TextView(ctx);
-        prompt.setText(promptRes);
-        TextViewCompat.setTextAppearance(prompt, R.style.TextAppearance_Nightjar_Supporting);
-        prompt.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurface));
+        TextView prompt = WorkStyle.text(ctx, ctx.getString(promptRes));
         ViewCompat.setAccessibilityLiveRegion(prompt, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE);
-        LayoutParams promptParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        promptParams.topMargin = spaceS;
-        card.addView(prompt, promptParams);
+        WorkStyle.add(card, prompt, R.dimen.nj_space_s);
 
-        WrapLayout buttons = new WrapLayout(ctx, spaceS, spaceS);
-        LayoutParams buttonsParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        buttonsParams.topMargin = spaceS;
-        card.addView(buttons, buttonsParams);
-
-        MaterialButton cancelBtn = createTextButton(ctx.getString(R.string.ws_cancel));
+        MaterialButton cancelBtn = WorkStyle.button(ctx, ctx.getString(R.string.ws_cancel), false);
         cancelBtn.setOnClickListener(v -> cancelInlineEdit(boundUiGen));
-        buttons.addView(cancelBtn);
 
         String confirmLabel = ctx.getString(confirmLabelRes);
         MaterialButton confirmBtn = destructive
-                ? createDestructiveButton(confirmLabel)
-                : createPrimaryButton(confirmLabel);
+                ? WorkStyle.danger(ctx, confirmLabel)
+                : WorkStyle.button(ctx, confirmLabel, true);
         confirmBtn.setContentDescription(describeForEntry(confirmLabel, entry.name));
         boolean confirmAutosave = mode == InlineMode.CONFIRM_AUTOSAVE;
         confirmBtn.setOnClickListener(v -> {
@@ -903,88 +809,70 @@ public class WorkspacePanel extends LinearLayout {
                 emitKeyAction(boundUiGen, snapshot.version, entry.key, op, capability);
             }
         });
-        buttons.addView(confirmBtn);
+        WorkStyle.add(card, WorkStyle.buttons(ctx, cancelBtn, confirmBtn), R.dimen.nj_space_m);
 
         if (matchesFocus(focusTarget, FocusKind.INLINE_CANCEL, entry.key)) {
             pendingFocus[0] = cancelBtn;
         }
     }
 
-    private void appendEntryActions(@NonNull LinearLayout card,
+    /** Restore is what a saved workspace is for; what changes it is in More. */
+    private void appendEntryActions(@NonNull WorkRow row,
                                     int boundUiGen,
                                     @NonNull ViewSnapshot snapshot,
                                     @NonNull Entry entry,
                                     @Nullable FocusTarget focusTarget,
                                     View[] pendingFocus) {
         Context ctx = getContext();
-        WrapLayout actions = new WrapLayout(ctx, spaceS, spaceS);
-        LayoutParams actionsParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        actionsParams.topMargin = spaceS;
-        card.addView(actions, actionsParams);
-
         if (snapshot.canRestore) {
             String restoreLabel = ctx.getString(R.string.ws_restore);
-            MaterialButton restoreBtn = createTonalButton(restoreLabel);
+            MaterialButton restoreBtn = WorkStyle.button(ctx, restoreLabel, false);
             restoreBtn.setContentDescription(describeForEntry(restoreLabel, entry.name));
             restoreBtn.setOnClickListener(v -> openEntryInline(boundUiGen, snapshot.version, entry.key,
                     InlineMode.CONFIRM_RESTORE, Capability.RESTORE, "", FocusKind.INLINE_CANCEL));
-            actions.addView(restoreBtn);
+            row.add(restoreBtn);
             if (matchesFocus(focusTarget, FocusKind.ENTRY_RESTORE, entry.key)) {
                 pendingFocus[0] = restoreBtn;
             }
         }
+        View more = WorkStyle.more(ctx, entry.name, sheet -> fillMenu(sheet, boundUiGen, snapshot, entry));
+        row.add(more);
+        if (matchesFocus(focusTarget, FocusKind.ENTRY_MORE, entry.key)) {
+            pendingFocus[0] = more;
+        }
+    }
 
+    private void fillMenu(@NonNull ActionSheet sheet, int boundUiGen,
+                          @NonNull ViewSnapshot snapshot, @NonNull Entry entry) {
+        if (boundUiGen == uiGeneration) openMenu = sheet;
         if (snapshot.canUpdate) {
-            String updateLabel = ctx.getString(R.string.ws_update);
-            MaterialButton updateBtn = createTonalButton(updateLabel);
-            updateBtn.setContentDescription(describeForEntry(updateLabel, entry.name));
-            updateBtn.setOnClickListener(v -> openEntryInline(boundUiGen, snapshot.version, entry.key,
-                    InlineMode.CONFIRM_UPDATE, Capability.UPDATE, "", FocusKind.INLINE_CANCEL));
-            actions.addView(updateBtn);
-            if (matchesFocus(focusTarget, FocusKind.ENTRY_UPDATE, entry.key)) {
-                pendingFocus[0] = updateBtn;
-            }
+            menuAction(sheet, R.string.ws_update, entry, false,
+                    () -> openEntryInline(boundUiGen, snapshot.version, entry.key,
+                            InlineMode.CONFIRM_UPDATE, Capability.UPDATE, "", FocusKind.INLINE_CANCEL));
         }
-
         if (entry.autosave) {
-            String stopAutosaveLabel = ctx.getString(R.string.ws_autosave_stop);
-            MaterialButton stopAutosaveBtn = createAutosaveButton(stopAutosaveLabel, entry.name, true);
-            stopAutosaveBtn.setOnClickListener(v -> emitAutosaveAction(
-                    boundUiGen, snapshot.version, entry.key, false, Capability.NONE));
-            actions.addView(stopAutosaveBtn);
-            if (matchesFocus(focusTarget, FocusKind.ENTRY_AUTOSAVE, entry.key)) {
-                pendingFocus[0] = stopAutosaveBtn;
-            }
+            announceChecked(menuAction(sheet, R.string.ws_autosave_stop, entry, false,
+                    () -> emitAutosaveAction(boundUiGen, snapshot.version, entry.key, false, Capability.NONE)), () -> true);
         } else if (snapshot.canUpdate) {
-            String autosaveLabel = ctx.getString(R.string.ws_autosave);
-            MaterialButton autosaveBtn = createAutosaveButton(autosaveLabel, entry.name, false);
-            autosaveBtn.setOnClickListener(v -> openEntryInline(boundUiGen, snapshot.version, entry.key,
-                    InlineMode.CONFIRM_AUTOSAVE, Capability.UPDATE, "", FocusKind.INLINE_CANCEL));
-            actions.addView(autosaveBtn);
-            if (matchesFocus(focusTarget, FocusKind.ENTRY_AUTOSAVE, entry.key)) {
-                pendingFocus[0] = autosaveBtn;
-            }
+            // Choosing it asks first. Only an acknowledged controller snapshot changes what is said here.
+            announceChecked(menuAction(sheet, R.string.ws_autosave, entry, false,
+                    () -> openEntryInline(boundUiGen, snapshot.version, entry.key,
+                            InlineMode.CONFIRM_AUTOSAVE, Capability.UPDATE, "", FocusKind.INLINE_CANCEL)), () -> false);
         }
+        menuAction(sheet, R.string.ws_rename, entry, false,
+                () -> openEntryInline(boundUiGen, snapshot.version, entry.key,
+                        InlineMode.RENAME, Capability.NONE, entry.name, FocusKind.INLINE_INPUT));
+        menuAction(sheet, R.string.ws_delete, entry, true,
+                () -> openEntryInline(boundUiGen, snapshot.version, entry.key,
+                        InlineMode.CONFIRM_DELETE, Capability.NONE, "", FocusKind.INLINE_CANCEL));
+    }
 
-        String renameLabel = ctx.getString(R.string.ws_rename);
-        MaterialButton renameBtn = createTonalButton(renameLabel);
-        renameBtn.setContentDescription(describeForEntry(renameLabel, entry.name));
-        renameBtn.setOnClickListener(v -> openEntryInline(boundUiGen, snapshot.version, entry.key,
-                InlineMode.RENAME, Capability.NONE, entry.name, FocusKind.INLINE_INPUT));
-        actions.addView(renameBtn);
-        if (matchesFocus(focusTarget, FocusKind.ENTRY_RENAME, entry.key)) {
-            pendingFocus[0] = renameBtn;
-        }
-
-        String deleteLabel = ctx.getString(R.string.ws_delete);
-        MaterialButton deleteBtn = createDestructiveButton(deleteLabel);
-        deleteBtn.setContentDescription(describeForEntry(deleteLabel, entry.name));
-        deleteBtn.setOnClickListener(v -> openEntryInline(boundUiGen, snapshot.version, entry.key,
-                InlineMode.CONFIRM_DELETE, Capability.NONE, "", FocusKind.INLINE_CANCEL));
-        actions.addView(deleteBtn);
-        if (matchesFocus(focusTarget, FocusKind.ENTRY_DELETE, entry.key)) {
-            pendingFocus[0] = deleteBtn;
-        }
+    private MaterialButton menuAction(@NonNull ActionSheet sheet, int label, @NonNull Entry entry,
+                                      boolean removes, @NonNull Runnable run) {
+        String text = getContext().getString(label);
+        MaterialButton action = WorkStyle.sheetAction(sheet, text, removes, run);
+        action.setContentDescription(describeForEntry(text, entry.name));
+        return action;
     }
 
     private void openEntryInline(int expectedUiGen,
@@ -1153,20 +1041,6 @@ public class WorkspacePanel extends LinearLayout {
         });
     }
 
-    private LinearLayout createCard() {
-        Context ctx = getContext();
-        LinearLayout card = new LinearLayout(ctx);
-        card.setOrientation(VERTICAL);
-        card.setClipToPadding(false);
-        card.setClipChildren(false);
-        card.setSaveEnabled(false);
-        card.setSaveFromParentEnabled(false);
-        card.setPadding(spaceM, spaceM, spaceM, spaceM);
-        Drawable background = AppCompatResources.getDrawable(ctx, R.drawable.bg_detail_card);
-        card.setBackground(background);
-        return card;
-    }
-
     private EditText createNameInput(@NonNull String contentDescription, @NonNull String initialText) {
         Context ctx = getContext();
         AppCompatEditText input = new AppCompatEditText(ctx);
@@ -1174,11 +1048,6 @@ public class WorkspacePanel extends LinearLayout {
         input.setContentDescription(contentDescription);
         input.setSingleLine(true);
         input.setMaxLines(1);
-        input.setMinHeight(touchTargetPx);
-        input.setMinimumHeight(touchTargetPx);
-        input.setMinWidth(touchTargetPx);
-        input.setMinimumWidth(touchTargetPx);
-        input.setPadding(spaceM, spaceS, spaceM, spaceS);
         input.setGravity(Gravity.CENTER_VERTICAL);
         input.setFocusable(true);
         input.setFocusableInTouchMode(true);
@@ -1190,12 +1059,8 @@ public class WorkspacePanel extends LinearLayout {
         input.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-            input.setDefaultFocusHighlightEnabled(false);
         }
-        TextViewCompat.setTextAppearance(input, R.style.TextAppearance_Nightjar_Body);
-        input.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurface));
-        input.setHintTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurfaceVariant));
-        input.setBackground(createInputBackground());
+        WorkStyle.field(input);
         if (!initialText.isEmpty()) {
             input.setText(initialText);
             input.setSelection(initialText.length());
@@ -1203,129 +1068,16 @@ public class WorkspacePanel extends LinearLayout {
         return input;
     }
 
-    private Drawable createInputBackground() {
-        Context ctx = getContext();
-        float radius = ctx.getResources().getDimension(R.dimen.nj_radius_control);
-        int fill = colorAttr(R.attr.glassControlFill);
-        int restRim = colorAttr(R.attr.glassControlRim);
-        int focusRing = colorAttr(R.attr.glassRing);
-        int restStroke = Math.max(1, dimenAttr(R.attr.nightjarCardStrokeWidth, 1));
-        int focusStroke = Math.max(2, dimenAttr(R.attr.nightjarFocusRingWidth, 2));
-
-        GradientDrawable focused = new GradientDrawable();
-        focused.setCornerRadius(radius);
-        focused.setColor(fill);
-        focused.setStroke(focusStroke, focusRing);
-
-        GradientDrawable normal = new GradientDrawable();
-        normal.setCornerRadius(radius);
-        normal.setColor(fill);
-        normal.setStroke(restStroke, restRim);
-
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[] {android.R.attr.state_focused}, focused);
-        states.addState(new int[0], normal);
-        return states;
-    }
-
-    private TextView createTemplateChip(@NonNull String template, boolean selected) {
-        Context ctx = getContext();
-        TextView chip = new TextView(ctx);
-        chip.setText(templateLabelRes(template));
-        TextViewCompat.setTextAppearance(chip, R.style.TextAppearance_Nightjar_Supporting);
-        ColorStateList textColors = ContextCompat.getColorStateList(ctx, R.color.settings_chip_text);
-        if (textColors != null) {
-            chip.setTextColor(textColors);
-        } else {
-            chip.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurface));
-        }
-        chip.setBackground(AppCompatResources.getDrawable(ctx, R.drawable.settings_chip_touch));
-        chip.setGravity(Gravity.CENTER);
-        chip.setPadding(spaceL, 0, spaceL, 0);
-        chip.setMinHeight(touchTargetPx);
-        chip.setMinimumHeight(touchTargetPx);
-        chip.setMinWidth(touchTargetPx);
-        chip.setMinimumWidth(touchTargetPx);
-        chip.setSingleLine(true);
-        chip.setEllipsize(TextUtils.TruncateAt.END);
-        chip.setClickable(true);
-        chip.setFocusable(true);
-        chip.setFocusableInTouchMode(false);
-        chip.setSaveEnabled(false);
-        chip.setSaveFromParentEnabled(false);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            chip.setDefaultFocusHighlightEnabled(false);
-        }
+    private MaterialButton createTemplateChip(@NonNull String template, boolean selected) {
+        MaterialButton chip = WorkStyle.segment(getContext(), getContext().getString(templateLabelRes(template)));
         chip.setSelected(selected);
-        ViewCompat.setAccessibilityDelegate(chip, new AccessibilityDelegateCompat() {
-            @Override
-            public void onInitializeAccessibilityNodeInfo(@NonNull View host,
-                                                          @NonNull AccessibilityNodeInfoCompat info) {
-                super.onInitializeAccessibilityNodeInfo(host, info);
-                info.setClassName(Button.class.getName());
-                info.setCheckable(true);
-                info.setChecked(host.isSelected());
-                info.setSelected(host.isSelected());
-            }
-        });
+        announceChecked(chip, chip::isSelected);
         return chip;
     }
 
-    private MaterialButton createPrimaryButton(@NonNull String label) {
-        return configureButton(new MaterialButton(getContext()), label);
-    }
-
-    private MaterialButton createTonalButton(@NonNull String label) {
-        return configureButton(new MaterialButton(getContext(), null, R.attr.nightjarButtonTonalStyle), label);
-    }
-
-    private MaterialButton createAutosaveButton(@NonNull String label,
-                                                @NonNull String entryName,
-                                                boolean active) {
-        MaterialButton button = createTonalButton(label);
-        button.setContentDescription(describeForEntry(label, entryName));
-        // A click asks for confirmation. Only an acknowledged controller
-        // snapshot can change the visible and accessible checked state.
-        button.setCheckable(true);
-        button.setToggleCheckedStateOnClick(false);
-        button.setChecked(active);
-        button.setSelected(active);
-        if (active) {
-            button.setBackgroundTintList(ColorStateList.valueOf(colorAttr(R.attr.glassSelectedFill)));
-            button.setTextColor(colorAttr(R.attr.glassOnSelected));
-        }
-        return button;
-    }
-
-    private MaterialButton createTextButton(@NonNull String label) {
-        return configureButton(new MaterialButton(getContext(), null, R.attr.nightjarButtonTextStyle), label);
-    }
-
-    private MaterialButton createDestructiveButton(@NonNull String label) {
-        return configureButton(new MaterialButton(getContext(), null, R.attr.nightjarButtonDestructiveStyle), label);
-    }
-
-    private MaterialButton configureButton(@NonNull MaterialButton button, @NonNull String label) {
-        button.setText(label);
-        button.setAllCaps(false);
-        button.setCornerRadius(getResources().getDimensionPixelSize(R.dimen.nj_radius_control));
-        button.setMinHeight(touchTargetPx);
-        button.setMinimumHeight(touchTargetPx);
-        button.setMinWidth(touchTargetPx);
-        button.setMinimumWidth(touchTargetPx);
-        button.setInsetTop(0);
-        button.setInsetBottom(0);
-        button.setPadding(spaceM, spaceS, spaceM, spaceS);
-        button.setMaxLines(2);
-        button.setEllipsize(TextUtils.TruncateAt.END);
-        button.setFocusable(true);
-        button.setFocusableInTouchMode(false);
-        button.setSaveEnabled(false);
-        button.setSaveFromParentEnabled(false);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            button.setDefaultFocusHighlightEnabled(false);
-        }
-        return button;
+    /** Every choice and menu action here is one that can say whether it is on. */
+    private static void announceChecked(@NonNull MaterialButton button, @NonNull BooleanSupplier on) {
+        ((ChoiceButton) button).announceChecked(on);
     }
 
     private String formatEntryMetadata(@NonNull Entry entry) {
@@ -1333,7 +1085,8 @@ public class WorkspacePanel extends LinearLayout {
         String templateText = ctx.getString(templateLabelRes(entry.template));
         String appsLabel = ctx.getString(R.string.ws_apps);
         String displaysLabel = ctx.getString(R.string.ws_displays);
-        return templateText + " · " + appsLabel + ": " + entry.apps + " · " + displaysLabel + ": " + entry.displays;
+        return templateText + " · " + appsLabel + ": " + entry.apps + " · " + displaysLabel + ": " + entry.displays
+                + (entry.autosave ? " · " + ctx.getString(R.string.ws_autosave) : "");
     }
 
     private static String describeForEntry(@NonNull String actionLabel, @NonNull String entryName) {
@@ -1375,18 +1128,6 @@ public class WorkspacePanel extends LinearLayout {
             default:
                 return R.string.ws_general;
         }
-    }
-
-    private int colorAttr(int attr) {
-        return MaterialColors.getColor(getContext(), attr, Color.TRANSPARENT);
-    }
-
-    private int dimenAttr(int attr, int fallbackDp) {
-        TypedValue tv = new TypedValue();
-        if (getContext().getTheme().resolveAttribute(attr, tv, true)) {
-            return TypedValue.complexToDimensionPixelSize(tv.data, getResources().getDisplayMetrics());
-        }
-        return Math.round(fallbackDp * getResources().getDisplayMetrics().density);
     }
 
     @Nullable
@@ -1481,132 +1222,5 @@ public class WorkspacePanel extends LinearLayout {
             return Math.max(0L, value);
         }
         return 0L;
-    }
-
-    /**
-     * Compact wrapping flow layout for action buttons and template chips so narrow phones,
-     * scaled UI, and long translations wrap cleanly without clipping or shrinking hit targets.
-     */
-    private static final class WrapLayout extends ViewGroup {
-        private final int horizontalGap;
-        private final int verticalGap;
-        private boolean alignLastToEnd;
-
-        WrapLayout(Context context, int horizontalGap, int verticalGap) {
-            super(context);
-            this.horizontalGap = horizontalGap;
-            this.verticalGap = verticalGap;
-            setClipToPadding(false);
-            setClipChildren(false);
-            setSaveEnabled(false);
-            setSaveFromParentEnabled(false);
-        }
-
-        @Override
-        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int widthMode = MeasureSpec.getMode(widthMeasureSpec);
-            int widthSize = MeasureSpec.getSize(widthMeasureSpec);
-            int padH = getPaddingLeft() + getPaddingRight();
-            int padV = getPaddingTop() + getPaddingBottom();
-            int maxLineWidth = widthMode == MeasureSpec.UNSPECIFIED
-                    ? Integer.MAX_VALUE
-                    : Math.max(0, widthSize - padH);
-
-            int childWidthSpec = widthMode == MeasureSpec.UNSPECIFIED
-                    ? MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-                    : MeasureSpec.makeMeasureSpec(maxLineWidth, MeasureSpec.AT_MOST);
-            int childHeightSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-
-            int lineWidth = 0;
-            int lineHeight = 0;
-            int maxWidth = 0;
-            int totalHeight = 0;
-            boolean hasVisible = false;
-
-            int count = getChildCount();
-            for (int i = 0; i < count; i++) {
-                View child = getChildAt(i);
-                if (child.getVisibility() == GONE) continue;
-                child.measure(childWidthSpec, childHeightSpec);
-                int cw = child.getMeasuredWidth();
-                int ch = child.getMeasuredHeight();
-                if (!hasVisible) {
-                    hasVisible = true;
-                    lineWidth = cw;
-                    lineHeight = ch;
-                } else if (lineWidth + horizontalGap + cw <= maxLineWidth) {
-                    lineWidth += horizontalGap + cw;
-                    lineHeight = Math.max(lineHeight, ch);
-                } else {
-                    maxWidth = Math.max(maxWidth, lineWidth);
-                    totalHeight += lineHeight + verticalGap;
-                    lineWidth = cw;
-                    lineHeight = ch;
-                }
-            }
-            if (hasVisible) {
-                maxWidth = Math.max(maxWidth, lineWidth);
-                totalHeight += lineHeight;
-            }
-            setMeasuredDimension(
-                    resolveSize(maxWidth + padH, widthMeasureSpec),
-                    resolveSize(totalHeight + padV, heightMeasureSpec));
-        }
-
-        @Override
-        protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
-            int width = r - l;
-            int padLeft = getPaddingLeft();
-            int padRight = getPaddingRight();
-            int maxLineWidth = Math.max(0, width - padLeft - padRight);
-
-            int count = getChildCount();
-            int rowStart = 0;
-            int y = getPaddingTop();
-            while (rowStart < count) {
-                int rowWidth = 0;
-                int rowHeight = 0;
-                int rowEnd = rowStart;
-                boolean rowHasItem = false;
-                while (rowEnd < count) {
-                    View child = getChildAt(rowEnd);
-                    if (child.getVisibility() == GONE) {
-                        rowEnd++;
-                        continue;
-                    }
-                    int cw = child.getMeasuredWidth();
-                    int ch = child.getMeasuredHeight();
-                    if (!rowHasItem) {
-                        rowHasItem = true;
-                        rowWidth = cw;
-                        rowHeight = ch;
-                        rowEnd++;
-                    } else if (rowWidth + horizontalGap + cw <= maxLineWidth) {
-                        rowWidth += horizontalGap + cw;
-                        rowHeight = Math.max(rowHeight, ch);
-                        rowEnd++;
-                    } else {
-                        break;
-                    }
-                }
-                if (!rowHasItem) break;
-
-                int x = 0;
-                for (int i = rowStart; i < rowEnd; i++) {
-                    View child = getChildAt(i);
-                    if (child.getVisibility() == GONE) continue;
-                    int cw = child.getMeasuredWidth();
-                    int ch = child.getMeasuredHeight();
-                    if (alignLastToEnd && i == count - 1 && i > rowStart) x = maxLineWidth - cw;
-                    int childTop = y + (rowHeight - ch) / 2;
-                    int childLeft = rtl ? (width - padRight - x - cw) : (padLeft + x);
-                    child.layout(childLeft, childTop, childLeft + cw, childTop + ch);
-                    x += cw + horizontalGap;
-                }
-                y += rowHeight + verticalGap;
-                rowStart = rowEnd;
-            }
-        }
     }
 }

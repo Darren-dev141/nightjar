@@ -633,12 +633,12 @@ public class HostWebUiActivity extends NightjarActivity {
         EditText userEdit = new EditText(this);
         userEdit.setHint(R.string.webui_auth_user_hint);
         userEdit.setInputType(InputType.TYPE_CLASS_TEXT);
-        box.addView(userEdit);
+        box.addView(userEdit, com.limelight.ui.FieldLook.row(this));
 
         EditText passEdit = new EditText(this);
         passEdit.setHint(R.string.webui_auth_pass_hint);
         passEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(passEdit);
+        box.addView(passEdit, com.limelight.ui.FieldLook.row(this));
 
         UiHelper.showDialog(this, new NavigationDialogBuilder(this)
                 .setTitle(getString(R.string.webui_auth_title, host != null ? host : ""))

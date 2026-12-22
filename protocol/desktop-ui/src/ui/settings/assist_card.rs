@@ -48,7 +48,7 @@ fn words(ui: &mut Ui, text: String, strong: bool) {
     let (font, ink) = if strong {
         (semibold(text::BODY), *ON_SURFACE)
     } else {
-        (regular(text::CAPTION), *ON_SURFACE_VARIANT)
+        (regular(text::LABEL), *ON_SURFACE_VARIANT)
     };
     ui.add(egui::Label::new(RichText::new(text).font(font).color(ink)).wrap());
 }
@@ -59,34 +59,26 @@ pub(super) fn draw(
     status: &McpBridgeStatus,
     commands: &mut Vec<Command>,
 ) {
-    let hc = high_contrast();
-    ui.add_space(space::XS);
-    Frame::new()
-        .fill(if hc { Color32::BLACK } else { *SURFACE_LOW })
-        .stroke(if hc {
-            Stroke::new(1.5, *ON_SURFACE)
-        } else {
-            Stroke::new(1.0, *OUTLINE_VARIANT)
-        })
-        .corner_radius(CornerRadius::same(radius::CONTROL))
-        .inner_margin(Margin::symmetric(14, 12))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width().max(180.0));
-            ui.spacing_mut().item_spacing.y = space::XS;
-            access(ui, view, status, commands);
-            for proposal in view.proposals.iter().take(SHOWN) {
-                ui.add_space(space::S);
-                suggestion(ui, proposal, commands);
-            }
-            ui.add_space(space::S);
-            // No configuration to copy: it would name a program most players do not have.
-            words(
-                ui,
-                tr(en("The assistant needs the program rubylight-mcp. It comes with Rubylight’s installer, not with Nightjar.")).to_owned(),
-                false,
-            );
+    let row = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+        group_row(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = space::XS;
+                add(ui);
+            });
         });
-    ui.add_space(space::XS);
+    };
+    row(ui, &mut |ui| access(ui, view, status, commands));
+    for proposal in view.proposals.iter().take(SHOWN) {
+        row(ui, &mut |ui| suggestion(ui, proposal, commands));
+    }
+    // No configuration to copy: it would name a program most players do not have.
+    row(ui, &mut |ui| {
+        words(
+            ui,
+            tr(en("The assistant needs the program rubylight-mcp. It comes with Rubylight’s installer, not with Nightjar.")).to_owned(),
+            false,
+        );
+    });
 }
 
 fn access(ui: &mut Ui, view: &AssistView, status: &McpBridgeStatus, commands: &mut Vec<Command>) {

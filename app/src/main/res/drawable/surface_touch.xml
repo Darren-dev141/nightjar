@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A surface that is pressed as a whole. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><corners android:radius="@dimen/nj_radius_group" /><solid android:color="?attr/glassGroupFill" /><stroke android:width="?attr/glassGroupRimWidth" android:color="?attr/glassGroupRim" /></shape></item>
+    <item>
+        <selector>
+            <item android:state_pressed="true"><shape><corners android:radius="@dimen/nj_radius_group" /><solid android:color="?attr/glassPress" /></shape></item>
+            <item android:state_hovered="true"><shape><corners android:radius="@dimen/nj_radius_group" /><solid android:color="?attr/glassHover" /></shape></item>
+            <item android:drawable="@android:color/transparent" />
+        </selector>
+    </item>
+    <item android:drawable="@drawable/focus_ring_surface" />
+</layer-list>

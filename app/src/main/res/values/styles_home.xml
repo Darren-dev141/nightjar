@@ -1,7 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- The title in Home's hero on TV: the one thing on the screen read from the couch. -->
+    <!-- The keys of what has focus, in the page's bottom margin (HomeHints). -->
+    <style name="Widget.Nightjar.Hints" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_gravity">bottom</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textAppearance">@style/TextAppearance.Nightjar.Supporting</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="android:visibility">gone</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <!-- Something on the page is being read: a thin line at the window's top, over whatever is there. -->
+    <style name="Widget.Nightjar.LoadingLine" parent="android:Widget.Material.ProgressBar.Horizontal">
+        <item name="android:indeterminate">true</item>
+        <item name="android:indeterminateTint">?attr/colorOnSurfaceVariant</item>
+        <item name="android:minHeight">2dp</item>
+        <item name="android:maxHeight">2dp</item>
+        <item name="android:visibility">gone</item>
+    </style>
     <style name="TextAppearance.Nightjar.Display" parent="TextAppearance.Material3.HeadlineLarge">
+        <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="android:textSize">36sp</item>
         <item name="android:lineHeight" tools:targetApi="p">44sp</item>
         <item name="lineHeight">44sp</item>
@@ -10,11 +30,4 @@
         <item name="android:fontWeight" tools:targetApi="p">700</item>
         <item name="android:letterSpacing">-0.02</item>
     </style>
-    <style name="TextAppearance.Nightjar.FeatureTitle" parent="TextAppearance.Nightjar.Display">
-        <item name="android:textSize">32sp</item>
-        <item name="android:lineHeight" tools:targetApi="p">37sp</item>
-        <item name="lineHeight">37sp</item>
-        <item name="android:letterSpacing">-0.025</item>
-    </style>
-    <style name="TextAppearance.Nightjar.ContinueTitle" parent="TextAppearance.Nightjar.FeatureTitle" />
 </resources>

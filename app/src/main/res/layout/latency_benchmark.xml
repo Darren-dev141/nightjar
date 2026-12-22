@@ -1,28 +1,33 @@
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The latency test: its buttons, what it measured and how far the figures go. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:fillViewport="true" android:clipToPadding="false">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical"
+        android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false"
         android:paddingStart="@dimen/screen_gutter" android:paddingEnd="@dimen/screen_gutter"
         android:paddingTop="@dimen/space_s" android:paddingBottom="@dimen/space_xl">
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
             android:text="@string/latency_benchmark_description"
             android:textAppearance="@style/TextAppearance.Nightjar.Body" />
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/benchmark_start"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_l" android:minHeight="@dimen/touch_target"
+        <com.limelight.ui.GlassButton
+            android:id="@+id/benchmark_start" style="@style/Widget.Nightjar.Glass.Control" app:glassMoon="true"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_l"
             android:text="@string/latency_benchmark_start" />
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/benchmark_share"
-            style="@style/Widget.Nightjar.Button.Tonal"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_s" android:minHeight="@dimen/touch_target"
+        <com.limelight.ui.GlassButton
+            android:id="@+id/benchmark_share" style="@style/Widget.Nightjar.Glass.Control"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_s"
             android:text="@string/latency_benchmark_share" />
-        <TextView android:id="@+id/benchmark_results"
+        <!-- One row each, to read and not to press. LatencyBenchmarkActivity fills it. -->
+        <com.limelight.ui.RowGroup android:id="@+id/benchmark_results"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_l" android:textIsSelectable="true"
-            android:textAppearance="@style/TextAppearance.Nightjar.Body" />
+            android:layout_marginTop="@dimen/space_l" />
+        <TextView android:id="@+id/benchmark_note"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_m" android:accessibilityLiveRegion="polite" android:visibility="gone"
+            android:textAppearance="@style/TextAppearance.Nightjar.Supporting" android:textColor="?attr/colorOnSurfaceVariant" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_xl" android:text="@string/latency_benchmark_limits"
             android:textAppearance="@style/TextAppearance.Nightjar.Supporting"

@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The numbers of what stands around and over a stream (client/design/README.md): connecting, a failure, the Control Center, stats. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Connecting: the bars that count the stages. -->
+    <dimen name="connecting_step_height">4dp</dimen>
+    <dimen name="connecting_step_gap">6dp</dimen>
+    <dimen name="connecting_steps_width">320dp</dimen>
+    <dimen name="connecting_ring">16dp</dimen>
+    <!-- The words' widest line, the rows' widest surface, and the free space under Cancel. -->
+    <dimen name="connecting_words_width">600dp</dimen>
+    <dimen name="connecting_rows_width">720dp</dimen>
+
+    <!-- The Control Center: the panel's gap to the window's edges, and the sheet's to the bottom one. -->
+    <dimen name="control_center_margin">12dp</dimen>
+    <!-- The dock's own gaps, at its sides and at its ends: a TV's keep it out of the edge a screen may cut off. -->
+    <dimen name="control_center_dock_side">@dimen/control_center_margin</dimen>
+    <dimen name="control_center_dock_ends">@dimen/control_center_margin</dimen>
+    <dimen name="control_center_sheet_foot">32dp</dimen>
+    <!-- The panel in a wide window; a handheld's and a TV's is nj_size_control_center_width_compact. -->
+    <dimen name="control_center_width">@dimen/nj_size_control_center_width</dimen>
+    <!-- Inside the panel: its padding, and between its parts. A low window and a TV take the smaller ones. -->
+    <dimen name="control_center_pad_top">20dp</dimen>
+    <dimen name="control_center_pad">16dp</dimen>
+    <dimen name="control_center_pad_top_tight">14dp</dimen>
+    <dimen name="control_center_pad_tight">12dp</dimen>
+    <dimen name="control_center_part_gap">12dp</dimen>
+    <dimen name="control_center_part_gap_tight">8dp</dimen>
+    <!-- Between two tiles, and between a tile's icon and its words. -->
+    <dimen name="control_center_gap">8dp</dimen>
+    <dimen name="control_center_card_icon">22dp</dimen>
+    <dimen name="control_center_card_icon_gap">12dp</dimen>
+    <dimen name="control_center_card_pad">14dp</dimen>
+    <!-- A tile where the window is low: a handheld, and a phone on its side. -->
+    <dimen name="control_center_card_low">50dp</dimen>
+    <!-- The modules: a cell's height, the room around them on their surface, and between two. -->
+    <dimen name="control_center_module">48dp</dimen>
+    <dimen name="control_center_module_pad">4dp</dimen>
+    <dimen name="control_center_module_gap">2dp</dimen>
+    <!-- The sheet: its least height where the window has it, what stays free above it, and how far a drag closes it. -->
+    <dimen name="control_center_sheet_least">560dp</dimen>
+    <dimen name="control_center_sheet_top_gap">56dp</dimen>
+    <dimen name="control_center_sheet_dismiss">96dp</dimen>
+    <!-- A controller button's key beside what it does. -->
+    <dimen name="control_center_key_text">11sp</dimen>
+    <dimen name="control_center_state_size">13sp</dimen>
+    <dimen name="control_center_state_line">18sp</dimen>
+
+    <!-- The stats and the notices over the game: beside and above their words, and the tighter ones of the smallest line. -->
+    <dimen name="stream_hud_pad">12dp</dimen>
+    <dimen name="stream_hud_pad_y">8dp</dimen>
+    <dimen name="stream_hud_pad_tight">8dp</dimen>
+    <dimen name="stream_hud_pad_y_tight">4dp</dimen>
+    <dimen name="stream_hud_text">13sp</dimen>
+
+    <!-- The stats: their figures keep one width, so the line stands still while the values change. -->
+    <style name="TextAppearance.Nightjar.Hud" parent="TextAppearance.Nightjar.Supporting">
+        <item name="android:textSize">@dimen/stream_hud_text</item>
+        <item name="android:fontFamily">?attr/nightjarFaceStrong</item>
+        <item name="fontFamily">?attr/nightjarFaceStrong</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+    </style>
+
+    <!-- A tile's state, or a shortcut's keys, under its name. -->
+    <style name="TextAppearance.Nightjar.TileState" parent="TextAppearance.Nightjar.Supporting">
+        <item name="android:textSize">@dimen/control_center_state_size</item>
+        <item name="android:lineHeight" tools:targetApi="p">@dimen/control_center_state_line</item>
+        <item name="lineHeight">@dimen/control_center_state_line</item>
+    </style>
+
+    <!-- Connecting's window over the app's own look (AppTheme.wrapped): the whole screen, no animation in front of the stream. -->
+    <style name="ThemeOverlay.Nightjar.ConnectingWindow" parent="">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">?attr/glassCanvas</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+</resources>
