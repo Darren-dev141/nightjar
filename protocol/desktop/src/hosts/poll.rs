@@ -81,9 +81,29 @@ impl Selection {
             event,
             Event::Paired { .. } | Event::Unpaired { .. } | Event::Invited { .. }
         ) {
+            fn paired(target: &Target) -> bool {
+                target.entry.shared.server_certificate.is_some()
+            }
+            // A card that has just identified itself holds nothing an accepted invite could
+            // replace. `apply_invite` looks for other services with its ID once more.
+            if matches!(event, Event::Invited { .. }) {
+                current
+                    .peers
+                    .retain(|now| paired(now) || self.peers.iter().any(|old| old.id == now.id));
+            }
+            // An old pairing that a poll found to be gone meanwhile is what this one replaces.
+            for old in self.source.iter_mut().chain(&mut self.peers) {
+                let mut cards = current.source.iter().chain(&current.peers);
+                if let Some(now) = cards.find(|now| now.id == old.id && !paired(now)) {
+                    old.unpaired_as(now);
+                }
+            }
+            let alone = [&*self, &current]
+                .iter()
+                .all(|s| usize::from(s.source.is_some()) + s.peers.len() <= 1);
             for snapshot in [&mut *self, &mut current] {
                 for target in snapshot.source.iter_mut().chain(&mut snapshot.peers) {
-                    target.pairing_route();
+                    target.pairing_route(alone);
                 }
             }
         }

@@ -505,9 +505,25 @@ impl Host {
 }
 
 impl Target {
+    /// Leaves what a finished pairing depends on. A PC that is `alone` with its server ID proved
+    /// itself in that exchange: a poll that meanwhile found it at another of its addresses changes
+    /// nothing. Services that share an ID are told apart by their route, so theirs stays.
+    ///
     /// STUN can update an unrelated WAN slot while the user is entering a PIN.
     /// Keep a WAN endpoint if it is the one selected for this connection.
-    pub(super) fn pairing_route(&mut self) {
+    pub(super) fn pairing_route(&mut self, alone: bool) {
+        if alone {
+            let r = std::mem::take(&mut self.entry).shared;
+            self.entry.shared = nightjar_policy::hosts::SharedHostFields {
+                unique_id: r.unique_id,
+                http_port: r.http_port,
+                pinned_address: r.pinned_address,
+                server_certificate: r.server_certificate,
+                ..Default::default()
+            };
+            self.via_remote = None;
+            return;
+        }
         let r = &self.entry.shared;
         if self.via_remote.is_none()
             && self.entry.remote_endpoint.as_ref().is_some_and(|ep| {
@@ -516,6 +532,12 @@ impl Target {
         {
             self.entry.remote_endpoint = None;
         }
+    }
+
+    /// The PC forgot this device after the snapshot was taken: nothing else about it changed.
+    pub(super) fn unpaired_as(&mut self, now: &Self) {
+        self.entry.shared.server_certificate = None;
+        self.epoch = now.epoch;
     }
 
     pub(super) fn primary(&self) -> Option<nightjar_core::hosts::EndpointSlot> {

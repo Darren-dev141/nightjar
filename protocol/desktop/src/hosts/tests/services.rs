@@ -693,6 +693,86 @@ fn a_moved_pc_that_forgot_this_device_asks_for_a_pin_again() {
     }
 }
 
+/// A poll of an unpaired PC that answered at `address`, taken in as the worker sends it.
+fn answers_at(hosts: &mut Hosts, id: u64, address: &str) {
+    let event = Event::Info {
+        id,
+        seq: hosts.get(id).unwrap().info_seq + 1,
+        address: address.into(),
+        path: InfoPath::Plain,
+        result: Ok(Box::new(native_info_of("pc", false))),
+    };
+    send(hosts, event);
+}
+
+#[test]
+fn a_pin_typed_while_a_poll_finds_the_pcs_other_address_still_pairs() {
+    for sibling in [false, true] {
+        let mut record = saved("pc", FIRST);
+        record.server_certificate = None;
+        record.other_addresses.push(NEW.into());
+        let mut records = vec![record];
+        if sibling {
+            records.push(saved("pc#48989", SECOND));
+        }
+        let mut hosts = Hosts::without_discovery(records, Arc::new(|| {}));
+        let id = hosts.list[0].id;
+        answers_at(&mut hosts, id, OLD);
+        let paired = hosts.selection(hosts.get(id), "pc").checked(Event::Paired {
+            id,
+            request: 0,
+            result: Ok(PEM.into()),
+        });
+        // Wi-Fi was slow for a moment, so the PC's other adapter answered first.
+        answers_at(&mut hosts, id, NEW);
+        assert_eq!(hosts.get(id).unwrap().record.address, NEW);
+        send(&mut hosts, paired);
+        assert_eq!(
+            hosts.get(id).unwrap().record.server_certificate.is_some(),
+            !sibling,
+            "only the route tells two services with one ID apart"
+        );
+    }
+}
+
+#[test]
+fn an_accepted_invite_is_kept_when_polls_change_the_card_meanwhile() {
+    let invited = |hosts: &Hosts| {
+        hosts.selection(None, "pc").checked(Event::Invited {
+            id: None,
+            result: Ok(Box::new(nightjar_core::invite::Redeemed {
+                unique_id: "pc".into(),
+                name: "PC".into(),
+                address: (OLD.parse::<std::net::IpAddr>().unwrap(), FIRST).into(),
+                path: nightjar_core::internet::InternetPath::Lan,
+                https_port: 47984,
+                server_certificate_pem: PEM.into(),
+                reply: "renewed".into(),
+            })),
+        })
+    };
+    // The guest's time was over: the first poll finds the old pairing gone.
+    let mut expired = Hosts::without_discovery(vec![saved("pc", FIRST)], Arc::new(|| {}));
+    let event = invited(&expired);
+    let id = expired.list[0].id;
+    info_lands(&mut expired, id, native_info_of("pc", false));
+    assert!(expired.list[0].record.server_certificate.is_none());
+    send(&mut expired, event);
+    // The PC was found on this network while the invite was being opened.
+    let mut found = Hosts::without_discovery(Vec::new(), Arc::new(|| {}));
+    let event = invited(&found);
+    sight(&mut found, "PC", OLD, FIRST);
+    let id = found.list[0].id;
+    answers_at(&mut found, id, OLD);
+    send(&mut found, event);
+    for hosts in [&expired, &found] {
+        assert_eq!(hosts.list.len(), 1);
+        let record = &hosts.list[0].record;
+        assert_eq!(record.server_certificate.as_deref(), Some(PEM));
+        assert_eq!(record.internet_play.as_deref(), Some("renewed"));
+    }
+}
+
 #[test]
 fn a_link_pairs_at_its_own_address_when_the_pc_is_listed_under_another() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
