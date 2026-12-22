@@ -534,10 +534,15 @@ final class GameLifecycle {
 
     // On the main thread (mode listener executor, or the poll above).
     private void onCallMode(int mode) {
+        // The phone rings during a call, which goes on meanwhile.
+        if (mode == AudioManager.MODE_RINGTONE && inCall) return;
+        boolean phoneCallBegins = !phoneCall && MicOnlySession.isPhoneCall(mode);
         inCall = MicOnlySession.isCall(mode);
         phoneCall = MicOnlySession.isPhoneCall(mode);
         // The choice ends with the call it was made in, and with a phone call that comes in between.
         if (!inCall || phoneCall) keepPlaying = false;
+        // The player may have turned the microphone on again during the voice chat before it.
+        if (phoneCallBegins && callMuted) muteMicForCall();
         followCall();
     }
 
@@ -569,15 +574,18 @@ final class GameLifecycle {
                 : "The call ended or the player keeps playing: stream audio and microphone restored");
         if (paused) {
             requestTransientAudioFocus();
-            if (game.conn != null && !game.conn.isMicrophoneMuted()) {
-                game.conn.setMicrophoneMuted(true);
-                mutedMicForCall = true;
-            }
+            muteMicForCall();
         } else {
             abandonTransientAudioFocus();
             restoreMicAfterCall();
         }
         applyAudioFrontState(lastInFront);
+    }
+
+    private void muteMicForCall() {
+        if (game.conn == null || game.conn.isMicrophoneMuted()) return;
+        game.conn.setMicrophoneMuted(true);
+        mutedMicForCall = true;
     }
 
     /**

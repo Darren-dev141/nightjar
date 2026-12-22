@@ -160,6 +160,57 @@ public class GameCallTest {
         assertEquals(View.VISIBLE, notice(game).getVisibility());
     }
 
+    /** The microphone button works during voice chat, but nothing of a phone call may reach the PC. */
+    @Test
+    public void aPhoneCallMutesTheMicrophoneTurnedOnDuringVoiceChat() {
+        Game game = stream();
+        mode(AudioManager.MODE_IN_COMMUNICATION, game);
+        game.conn.setMicrophoneMuted(false);
+        mode(AudioManager.MODE_IN_COMMUNICATION, game);
+        assertFalse("the player's choice stands", game.conn.isMicrophoneMuted());
+
+        mode(AudioManager.MODE_IN_CALL, game);
+        assertPaused(true, game);
+        mode(AudioManager.MODE_NORMAL, game);
+        assertPaused(false, game);
+
+        // Muted by the player before the call: turned on during it, it is on after it too.
+        game.conn.setMicrophoneMuted(true);
+        mode(AudioManager.MODE_IN_COMMUNICATION, game);
+        game.conn.setMicrophoneMuted(false);
+        mode(AudioManager.MODE_RINGTONE, game);
+        mode(AudioManager.MODE_IN_CALL, game);
+        assertPaused(true, game);
+        mode(AudioManager.MODE_NORMAL, game);
+        assertPaused(false, game);
+    }
+
+    @Test
+    public void aRingingPhoneChangesNothingAboutTheCallThatIsOn() {
+        Game game = stream();
+        mode(AudioManager.MODE_RINGTONE, game);
+        assertPaused(false, game);
+
+        mode(AudioManager.MODE_IN_COMMUNICATION, game);
+        mode(AudioManager.MODE_RINGTONE, game);
+        assertPaused(true, game);
+        assertEquals(View.VISIBLE, notice(game).getVisibility());
+
+        keep(game).performClick();
+        assertPaused(false, game);
+        mode(AudioManager.MODE_RINGTONE, game);
+        mode(AudioManager.MODE_IN_COMMUNICATION, game);
+        assertPaused(false, game);
+        assertEquals("declined: Keep playing stands", View.GONE, notice(game).getVisibility());
+
+        mode(AudioManager.MODE_RINGTONE, game);
+        mode(AudioManager.MODE_IN_CALL, game);
+        assertPaused(true, game);
+        mode(AudioManager.MODE_RINGTONE, game);
+        mode(AudioManager.MODE_NORMAL, game);
+        assertPaused(false, game);
+    }
+
     /** The new screen starts before Android destroys the old one. */
     @Test
     public void keepPlayingOutlastsAReconnectInTheSameCall() {
