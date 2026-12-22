@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_checkbox_spatial_sound">Spatial sound</string>
-    <string name="summary_checkbox_spatial_sound">Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. It may delay the sound a little. Applies to the next stream.</string>
+    <string name="summary_checkbox_spatial_sound">Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. When this device does it, the sound comes later, on Android by more than 0.1 seconds. Applies to the next stream.</string>
     <string name="spatial_sound_device">Spatial sound: this device does it</string>
     <string name="spatial_sound_head_tracking">Spatial sound: this device does it, with head tracking</string>
     <string name="spatial_sound_pc">Spatial sound: your PC does it</string>

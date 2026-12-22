@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_checkbox_spatial_sound">Sonido espacial</string>
-    <string name="summary_checkbox_spatial_sound">Coloca el sonido envolvente a tu alrededor con auriculares: lo hace este dispositivo si puede y, si no, tu PC. El sonido puede llegar con un poco de retraso. Se aplica en la próxima transmisión.</string>
+    <string name="summary_checkbox_spatial_sound">Coloca el sonido envolvente a tu alrededor con auriculares: lo hace este dispositivo si puede y, si no, tu PC. Si lo hace este dispositivo, el sonido llega más tarde; en Android, más de 0,1 segundos. Se aplica en la próxima transmisión.</string>
     <string name="spatial_sound_device">Sonido espacial: lo hace este dispositivo</string>
     <string name="spatial_sound_head_tracking">Sonido espacial: lo hace este dispositivo y sigue tu cabeza</string>
     <string name="spatial_sound_pc">Sonido espacial: lo hace tu PC</string>

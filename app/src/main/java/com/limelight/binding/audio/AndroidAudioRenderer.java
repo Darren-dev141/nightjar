@@ -183,6 +183,12 @@ public class AndroidAudioRenderer implements AudioRenderer {
         return channels == 2 && spatial != null && spatial.by() == SpatialSound.BY_PC;
     }
 
+    /** Surround this device places around the player, through a normal track. */
+    boolean isPlacedHere() {
+        SpatialSound spatial = spatialSound;
+        return channels > 2 && spatial != null && spatial.by() == SpatialSound.BY_DEVICE;
+    }
+
     boolean isPassthroughPcm() {
         long[] stats = new long[MoonBridge.AUDIO_STATS_FIELDS];
         return MoonBridge.getAudioStreamStats(stats)
@@ -226,8 +232,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
     // AAudio at the stream's rate where useAAudio allows it, with fresh buffer policies; false leaves none open.
     private boolean openAAudio() {
         // Android's rendering takes only a normal track: a low-latency stream goes past it.
-        SpatialSound spatial = spatialSound;
-        if (channels > 2 && spatial != null && spatial.by() == SpatialSound.BY_DEVICE) {
+        if (isPlacedHere()) {
             LimeLog.info("Audio output: AudioTrack, for Android's spatial sound");
             return false;
         }

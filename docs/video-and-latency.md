@@ -255,6 +255,8 @@ On Windows, macOS, Linux, iPhone, iPad, Apple TV and older LG TVs, Nightjar lear
 
 The Control Center's **Audio** tab says who does it. When you plug headphones in or out, the PC's headphone surround switches on or off with them, unless you switched it yourself. Going from the PC's to this device's own spatial sound takes a new stream, and the Control Center says so. Bluetooth and USB don't always tell headphones from speakers; Nightjar then takes them for headphones.
 
+Android's own spatial sound costs time, because Android places surround only from its slower sound path. On a Galaxy Z Fold 7 that path needs about 130 ms, the low-latency one that stereo and the PC's headphone surround use about 10 ms (measured 2026-12-22 on the built-in speaker, Android's spatial audio off; Bluetooth headphones add their own delay to both). For games where you play by ear, leave **Spatial sound** off and switch on the PC's **Headphone surround** in the Control Center.
+
 **Audio passthrough** is off in such a stream. LG TVs and the browser don't have this setting; use the PC's headphone surround there.
 
 **Mute audio** (**Settings → Audio**, off by default, on Android and desktop) streams without sound on this device; the microphone and **Play audio on the PC too** keep working.

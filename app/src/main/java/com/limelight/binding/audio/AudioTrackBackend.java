@@ -5,6 +5,8 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioTrack;
 import android.os.Build;
 
+import androidx.annotation.RequiresApi;
+
 import com.limelight.LimeLog;
 import com.limelight.utils.ProblemReport;
 
@@ -92,6 +94,20 @@ final class AudioTrackBackend {
         failedWrites = 0;
     }
 
+    /** Android's spatial sound is slow enough without a full buffer in front of it; returns what the track now holds. */
+    @RequiresApi(Build.VERSION_CODES.S)
+    private int shortenPlaced(AudioTrack created, int full) {
+        floorFrames = AudioBufferPolicy.placedTrackFrames(full, renderer.sampleRate, outputBurst);
+        int applied = created.setBufferSizeInFrames(floorFrames);
+        if (applied <= 0) return full;
+        // Before Android 12 the track would wait for the whole capacity and never start.
+        created.setStartThresholdInFrames(applied);
+        renderer.bufferPolicy = AudioBufferPolicy.forTrack(
+                AudioBufferPolicy.trackStepFrames(false, renderer.samplesPerFrame, outputBurst), full, floorFrames,
+                applied, created.getUnderrunCount(), renderer.uptimeMillis(), full);
+        return applied;
+    }
+
     int build() {
         renderer.bufferPolicy = null;
         renderer.reservePolicy = null;
@@ -134,7 +150,7 @@ final class AudioTrackBackend {
                     // Multichannel HDMI/AVR (e.g. Shield TV Android 11 DirectOutputThread): allocate at
                     // max(bufferSize, minBufferBytes) aligned to frame size and never shrink below
                     // capacity via setBufferSizeInFrames() or tuneBuffer(), avoiding API < 31
-                    // startThreshold deadlocks.
+                    // startThreshold deadlocks. Only a track Android places, on 31 and up, is shorter.
                     int capacityBytes = AudioBufferPolicy.multichannelTrackBufferBytes(bufferSize, minBytes, frameBytes);
                     bufferSize = capacityBytes;
                     created = renderer.createAudioTrack(renderer.channelConfig, renderer.sampleRate, capacityBytes, false);
@@ -143,7 +159,11 @@ final class AudioTrackBackend {
                     perfMode = renderer.trackPerformanceMode();
                     floorFrames = Math.max(renderer.samplesPerFrame * 2, minFrames);
                     int granted = created.getBufferSizeInFrames();
-                    renderer.setReserve(granted > 0 ? granted : capacityBytes / frameBytes);
+                    if (granted <= 0) granted = capacityBytes / frameBytes;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && renderer.isPlacedHere()) {
+                        granted = shortenPlaced(created, granted);
+                    }
+                    renderer.setReserve(granted);
                 } else {
                     // The granted path is unknown until the track exists, so size for the normal mixer.
                     int capacityBytes = Math.max(bufferSize, AudioBufferPolicy.trackCapacityFrames(
