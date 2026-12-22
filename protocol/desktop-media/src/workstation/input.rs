@@ -855,8 +855,11 @@ impl WorkInputTranslator {
         keys
     }
 
-    /// Translates and queues a keyboard event onto `controller`. Returns `Ok(None)` when
-    /// ignored or when `ReleaseInput` triggered local emergency release.
+    /// Translates a keyboard event, queues what it means onto `controller` and hands each queued
+    /// input to `send` before the next one is queued. A key the queue refuses is not counted as
+    /// held, one whose release it refuses still is; the Win key of a chord stays held when only
+    /// the other key is refused, as on the keyboard. [`TranslatedKey::ReleaseInput`] queues
+    /// nothing: the caller releases what is held.
     pub fn queue_sdl_key(
         &mut self,
         controller: &mut WindowController,
@@ -864,47 +867,39 @@ impl WorkInputTranslator {
         modifiers: SDL_Keymod,
         down: bool,
         repeat: bool,
-    ) -> Result<Option<InputId>, WindowError> {
+        mut send: impl FnMut(&mut WindowController, InputId),
+    ) -> Result<TranslatedKey, WindowError> {
         let was_held = sdl_scancode_to_hid(self.meant_key(scancode, modifiers).0)
             .is_some_and(|code| self.held_remote_keys.contains(&code));
         let dispatch = self.translate_key_stateful(scancode, modifiers, down, repeat);
+        let mut queue = |controller: &mut WindowController, code: u16, down: bool| {
+            let id = controller.queue_key(u32::from(code), down)?;
+            send(controller, id);
+            Ok(())
+        };
         for code in dispatch.modifier_releases {
-            if controller.queue_key(u32::from(code), false).is_err() {
+            if queue(controller, code, false).is_err() {
                 self.held_remote_keys.insert(code);
             }
         }
-        let mut pushed_modifiers = Vec::new();
         for code in dispatch.modifier_presses {
-            if controller.queue_key(u32::from(code), true).is_ok() {
-                pushed_modifiers.push(code);
+            if queue(controller, code, true).is_err() {
+                self.held_remote_keys.remove(&code);
+                // Still to be sent, with the next key of the chord.
+                self.pending_smart_gui = Some(code);
+            }
+        }
+        if let TranslatedKey::HidKey { code, down } = dispatch.key
+            && let Err(err) = queue(controller, code, down)
+        {
+            if was_held {
+                self.held_remote_keys.insert(code);
             } else {
                 self.held_remote_keys.remove(&code);
             }
+            return Err(err);
         }
-        match dispatch.key {
-            TranslatedKey::ReleaseInput => {
-                let _ = self.release_all_held(controller);
-                Ok(None)
-            }
-            TranslatedKey::HidKey { code, down } => {
-                match controller.queue_key(u32::from(code), down) {
-                    Ok(id) => Ok(Some(id)),
-                    Err(err) => {
-                        if was_held {
-                            self.held_remote_keys.insert(code);
-                        } else {
-                            self.held_remote_keys.remove(&code);
-                        }
-                        for mod_code in pushed_modifiers.into_iter().rev() {
-                            let _ = controller.queue_key(u32::from(mod_code), false);
-                            self.held_remote_keys.remove(&mod_code);
-                        }
-                        Err(err)
-                    }
-                }
-            }
-            TranslatedKey::Ignored => Ok(None),
-        }
+        Ok(dispatch.key)
     }
 
     /// Translates and queues a pointer event onto `controller` for `surface`, mapping
@@ -1095,11 +1090,19 @@ mod tests {
         let mut translator = WorkInputTranslator::new();
 
         // Normal key A (HID 0x04) queues and becomes held after dispatch.
-        let id = translator
-            .queue_sdl_key(&mut controller, SDL_SCANCODE_A, SDL_KMOD_NONE, true, false)
-            .unwrap()
-            .expect("key A queued");
-        controller.dispatch(id).unwrap();
+        let dispatch = |controller: &mut WindowController, id| {
+            controller.dispatch(id).unwrap();
+        };
+        translator
+            .queue_sdl_key(
+                &mut controller,
+                SDL_SCANCODE_A,
+                SDL_KMOD_NONE,
+                true,
+                false,
+                dispatch,
+            )
+            .unwrap();
         assert_eq!(controller.held_inputs().len(), 1);
 
         // Ctrl+Alt+Shift+R intercepts locally and releases held keys immediately.
@@ -1108,10 +1111,11 @@ mod tests {
             translator.translate_key(SDL_SCANCODE_R, mods, true, false),
             TranslatedKey::ReleaseInput
         );
-        let queued = translator
-            .queue_sdl_key(&mut controller, SDL_SCANCODE_R, mods, true, false)
+        let release = translator
+            .queue_sdl_key(&mut controller, SDL_SCANCODE_R, mods, true, false, dispatch)
             .unwrap();
-        assert!(queued.is_none());
+        assert_eq!(release, TranslatedKey::ReleaseInput);
+        translator.release_all_held(&mut controller);
         assert!(translator.is_released_locally());
         assert!(controller.held_inputs().is_empty());
 
@@ -1659,28 +1663,32 @@ mod tests {
 
         // Also verify queue_sdl_key queues the held modifier release onto WindowController.
         let (mut controller, _) = ready_controller();
-        let alt_id = translator
+        let dispatch = |controller: &mut WindowController, id| {
+            controller.dispatch(id).unwrap();
+        };
+        translator
             .queue_sdl_key(
                 &mut controller,
                 SDL_SCANCODE_LALT,
                 SDL_KMOD_NONE,
                 true,
                 false,
+                dispatch,
             )
-            .unwrap()
-            .expect("Alt queued");
-        controller.dispatch(alt_id).unwrap();
+            .unwrap();
         assert_eq!(controller.held_inputs().len(), 1);
-        let tab_queued = translator
+        let tab = translator
             .queue_sdl_key(
                 &mut controller,
                 SDL_SCANCODE_TAB,
                 SDL_KMOD_LALT,
                 true,
                 false,
+                dispatch,
             )
             .unwrap();
-        assert!(tab_queued.is_none());
+        assert_eq!(tab, TranslatedKey::Ignored);
+        assert!(controller.held_inputs().is_empty());
         assert!(translator.held_remote_keys().is_empty());
     }
 
@@ -1911,7 +1919,7 @@ mod tests {
     }
 
     #[test]
-    fn queue_sdl_key_rolls_back_smart_modifier_on_queue_error() {
+    fn a_refused_key_leaves_what_is_held_as_the_pc_has_it() {
         let mut translator = WorkInputTranslator::new();
         translator
             .shortcut_policy_mut()
@@ -1924,9 +1932,10 @@ mod tests {
                 SDL_SCANCODE_LGUI,
                 SDL_KMOD_NONE,
                 true,
-                false
+                false,
+                |_, _| {},
             ),
-            Ok(None)
+            Ok(TranslatedKey::Ignored)
         );
         // Fill the pending input queue to capacity, then free exactly one slot so LGUI down
         // succeeds and E down fails with QueueFull.
@@ -1940,11 +1949,51 @@ mod tests {
         controller.dispatch(freed).unwrap();
         assert!(
             translator
-                .queue_sdl_key(&mut controller, SDL_SCANCODE_E, SDL_KMOD_LGUI, true, false)
+                .queue_sdl_key(
+                    &mut controller,
+                    SDL_SCANCODE_E,
+                    SDL_KMOD_LGUI,
+                    true,
+                    false,
+                    |_, _| {},
+                )
                 .is_err()
         );
-        assert!(!translator.held_remote_keys().contains(&0xE3));
+        // The PC gets the LGUI press that went in, so it counts as held; E does not.
+        assert!(translator.held_remote_keys().contains(&0xE3));
         assert!(!translator.held_remote_keys().contains(&0x08));
+
+        // With LGUI refused too, the next E of the chord brings it along again.
+        translator.held_remote_keys.clear();
+        translator.pending_smart_gui = Some(0xE3);
+        assert!(
+            translator
+                .queue_sdl_key(
+                    &mut controller,
+                    SDL_SCANCODE_E,
+                    SDL_KMOD_LGUI,
+                    true,
+                    false,
+                    |_, _| {},
+                )
+                .is_err()
+        );
+        assert!(translator.held_remote_keys().is_empty());
+        assert_eq!(translator.pending_smart_gui, Some(0xE3));
+
+        // A release the queue refuses stays held, so releasing all input still sends it.
+        translator.held_remote_keys.insert(0xE2);
+        translator
+            .queue_sdl_key(
+                &mut controller,
+                SDL_SCANCODE_TAB,
+                SDL_KMOD_LALT,
+                true,
+                false,
+                |_, _| {},
+            )
+            .unwrap();
+        assert!(translator.held_remote_keys().contains(&0xE2));
     }
 
     /// nightjar#311: a game stream swapped Command and Option, a Work window did not.

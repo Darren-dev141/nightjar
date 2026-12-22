@@ -3926,22 +3926,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
 
     /// Dispatches one queued [`InputId`] over the live TLS input route if bound.
     pub fn dispatch_input(&mut self, id: InputId) -> Result<(), InputError> {
-        if self.channels.is_none() {
-            // When running locally before the host TLS listener is attached, consume
-            // via WindowController so held-input tracking stays accurate.
-            self.controller
-                .dispatch(id)
-                .map(|_| ())
-                .map_err(|_| InputError::Stale)?;
-            return Ok(());
-        }
-        let (Some(channels), Some(route)) = (self.channels.as_mut(), self.routes.input.as_ref())
-        else {
-            // Never record phantom local held input while the TLS input route is
-            // absent or negotiating; that would block the clean next bind.
-            return Err(InputError::Unavailable);
-        };
-        channels.dispatch(&mut self.controller, route, id)
+        dispatch_over(
+            self.channels.as_mut(),
+            self.routes.input.as_ref(),
+            &mut self.controller,
+            id,
+        )
     }
 
     /// Handles an SDL keyboard event on a managed Work window. Intercepts
@@ -3961,28 +3951,21 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             }
             return None;
         }
-        let dispatch = self
-            .media_input
-            .translate_key_stateful(scancode, modifiers, down, repeat);
-        for code in dispatch.modifier_releases {
-            if let Ok(id) = self.controller.queue_key(u32::from(code), false) {
-                let _ = self.dispatch_input(id);
-            }
-        }
-        for code in dispatch.modifier_presses {
-            if let Ok(id) = self.controller.queue_key(u32::from(code), true) {
-                let _ = self.dispatch_input(id);
-            }
-        }
-        match dispatch.key {
-            TranslatedKey::ReleaseInput => Some(self.handle_release_input(sink)),
-            TranslatedKey::HidKey { code, down } => {
-                if let Ok(id) = self.controller.queue_key(u32::from(code), down) {
-                    let _ = self.dispatch_input(id);
-                }
-                None
-            }
-            TranslatedKey::Ignored => None,
+        let mut channels = self.channels.as_mut();
+        let route = self.routes.input.as_ref();
+        let key = self.media_input.queue_sdl_key(
+            &mut self.controller,
+            scancode,
+            modifiers,
+            down,
+            repeat,
+            |controller, id| {
+                let _ = dispatch_over(channels.as_deref_mut(), route, controller, id);
+            },
+        );
+        match key {
+            Ok(TranslatedKey::ReleaseInput) => Some(self.handle_release_input(sink)),
+            _ => None,
         }
     }
 
@@ -4559,6 +4542,27 @@ impl<B: NativeWindowBackend> Drop for WorkSessionRuntime<B> {
             self.shutdown_now();
         }
     }
+}
+
+/// Sends one queued input over the live TLS input route.
+fn dispatch_over(
+    channels: Option<&mut Channels>,
+    route: Option<&Route>,
+    controller: &mut WindowController,
+    id: InputId,
+) -> Result<(), InputError> {
+    let Some(channels) = channels else {
+        // When running locally before the host TLS listener is attached, consume
+        // via WindowController so held-input tracking stays accurate.
+        return controller
+            .dispatch(id)
+            .map(|_| ())
+            .map_err(|_| InputError::Stale);
+    };
+    // Never record phantom local held input while the TLS input route is
+    // absent or negotiating; that would block the clean next bind.
+    let route = route.ok_or(InputError::Unavailable)?;
+    channels.dispatch(controller, route, id)
 }
 
 fn parse_presentation_id(scope: &str) -> u64 {
