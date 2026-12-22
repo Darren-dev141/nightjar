@@ -3,7 +3,7 @@
 //! stream and what the host asks of controllers reach the UI thread as [`Event`]s.
 
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use nightjar_core::connect::LocalLaunchFailure;
@@ -58,10 +58,30 @@ impl StopGate {
     }
 
     fn wait_until_idle(&self, interrupt: &Interrupt) -> bool {
+        self.when_idle(interrupt, None).is_some()
+    }
+
+    /// Waits until nobody holds the gate, at most `longest`, and holds it; `None` when interrupted.
+    fn take_turn(&'static self, interrupt: &Interrupt, longest: Duration) -> Option<StopGuard> {
+        let mut pending = self.when_idle(interrupt, Some(Instant::now() + longest))?;
+        if *pending > 0 {
+            logf!("the cancelled start before this one still waits for the PC; starting anyway");
+        }
+        *pending += 1;
+        Some(StopGuard { gate: self })
+    }
+
+    /// The gate, still locked, with nobody holding it or once `until` passed; `None` when
+    /// interrupted.
+    fn when_idle(
+        &self,
+        interrupt: &Interrupt,
+        until: Option<Instant>,
+    ) -> Option<MutexGuard<'_, usize>> {
         let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
-        while *pending > 0 {
+        while *pending > 0 && until.is_none_or(|until| Instant::now() < until) {
             if interrupt.is_interrupted() {
-                return false;
+                return None;
             }
             let (guard, _) = self
                 .idle
@@ -69,7 +89,7 @@ impl StopGate {
                 .unwrap_or_else(|p| p.into_inner());
             pending = guard;
         }
-        !interrupt.is_interrupted()
+        (!interrupt.is_interrupted()).then_some(pending)
     }
 
     fn wait_until_idle_until(&self, deadline: Instant) -> bool {
@@ -95,6 +115,17 @@ fn stop_gate() -> &'static StopGate {
 }
 
 fn connect_gate() -> &'static StopGate {
+    static GATE: OnceLock<StopGate> = OnceLock::new();
+    GATE.get_or_init(StopGate::default)
+}
+
+/// How long a start waits for the cancelled one before it. Closing a game has no time limit of its
+/// own, so a PC that vanished meanwhile must not hold up every later start.
+const TURN_LIMIT: Duration = Duration::from_secs(30);
+
+/// Held by the one start that talks to the PC. A cancelled start can still wait for the PC's answer
+/// to its launch; the next one must see what came of it, not send a second launch beside it.
+fn start_turn() -> &'static StopGate {
     static GATE: OnceLock<StopGate> = OnceLock::new();
     GATE.get_or_init(StopGate::default)
 }
@@ -417,7 +448,13 @@ pub fn start(
         .name("connect".into())
         .spawn(move || {
             let _connect_guard = connect_guard;
-            let result = connect(client, request, &events, &interrupt);
+            // Kept until a stream that was cancelled meanwhile is stopped again, below.
+            let turn = start_turn().take_turn(&interrupt, TURN_LIMIT);
+            let result = if turn.is_some() {
+                connect(client, request, &events, &interrupt)
+            } else {
+                Err("Cancelled.".to_owned().into())
+            };
             match result {
                 Ok(running) => {
                     if interrupt.is_interrupted() {
@@ -868,6 +905,37 @@ mod tests {
         released.store(true, Ordering::SeqCst);
         drop(guard);
         waiter.join().expect("waiter join");
+    }
+
+    #[test]
+    fn a_start_waits_for_the_cancelled_one_before_it() {
+        let gate: &'static StopGate = Box::leak(Box::new(StopGate::default()));
+        // Cancelled, but still waiting for the PC's answer to its launch.
+        let first = gate
+            .take_turn(&Interrupt::default(), TURN_LIMIT)
+            .expect("free");
+        let answered = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&answered);
+        let next = std::thread::spawn(move || {
+            let turn = gate.take_turn(&Interrupt::default(), TURN_LIMIT);
+            assert!(seen.load(Ordering::SeqCst), "both talked to the PC at once");
+            turn.is_some()
+        });
+        std::thread::sleep(Duration::from_millis(40));
+        answered.store(true, Ordering::SeqCst);
+        drop(first);
+        assert!(next.join().expect("the next start"));
+
+        // Cancel ends the wait as well.
+        let _busy = gate
+            .take_turn(&Interrupt::default(), TURN_LIMIT)
+            .expect("free again");
+        let cancelled = Interrupt::default();
+        cancelled.interrupt();
+        assert!(gate.take_turn(&cancelled, TURN_LIMIT).is_none());
+        // A PC that never answers holds up the next start for a while, not for good.
+        let short = Duration::from_millis(30);
+        assert!(gate.take_turn(&Interrupt::default(), short).is_some());
     }
 
     #[test]
