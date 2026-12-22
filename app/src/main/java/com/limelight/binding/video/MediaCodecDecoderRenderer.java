@@ -558,6 +558,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     static long nextVsyncTimeNs(long nowNs, long vsyncNs, long intervalNs, long presentationDeadlineNs) { return MediaCodecVsyncPacer.nextVsyncTimeNs(nowNs, vsyncNs, intervalNs, presentationDeadlineNs); }
     static long latchSlackNs(long readyNs, long vsyncNs, long intervalNs, long presentationDeadlineNs) { return MediaCodecVsyncPacer.latchSlackNs(readyNs, vsyncNs, intervalNs, presentationDeadlineNs); }
     public boolean applyOutputPacingFallback() { return vsyncPacer.applyOutputPacingFallback(); }
+    public boolean willHoldForExternalDisplay(int fps, float displayHz) {
+        return vsyncPacer.willHoldForExternalDisplay(fps, displayHz);
+    }
     private void reportPhaseSlack(long readyNs) { vsyncPacer.reportPhaseSlack(readyNs); }
     private void updateDisplayTiming() { vsyncPacer.updateDisplayTiming(); }
     @Override public void doFrame(long frameTimeNanos) { vsyncPacer.doFrame(frameTimeNanos); }
