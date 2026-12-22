@@ -139,6 +139,9 @@ struct App {
     added: Option<(u64, Screen, Instant)>,
     /// The card that asked for "Pair again" last, and the one its PC was met on (`paired_again`).
     pair_again: Option<(u64, u64)>,
+    /// That card and the PC that has paired since, and until when it may say which network adapters
+    /// it has (`take_over_step`).
+    taking_over: Option<(u64, u64, Instant)>,
     identity: Option<Receiver<Result<ClientIdentity, String>>>,
     shortcut_file: Option<(bool, sdl::FileChoice)>,
     /// Where Export latency CSV saves the last stream's measurements, being chosen.
@@ -1199,6 +1202,7 @@ fn init_app_inner(
         pending_end: None,
         added: None,
         pair_again: None,
+        taking_over: None,
         identity: None,
         shortcut_file: None,
         latency_csv_file: None,

@@ -532,13 +532,29 @@ impl App {
         self.added = Some((id, self.launcher.screen, Instant::now() + ADDED_WAIT));
     }
 
-    /// PC `id` has paired. If that began with "Pair again" on another card, it takes its place.
+    /// PC `id` has paired. If that began with "Pair again" on another card, it takes its place, once
+    /// it is known to be that PC.
     pub(crate) fn paired_again(&mut self, id: u64) {
         let asked = self.pair_again;
         let Some((old, _)) = asked.filter(|(_, new)| self.hosts.canonical_id(*new) == id) else {
             return;
         };
         self.pair_again = None;
+        self.taking_over = Some((old, id, Instant::now() + ADAPTERS_WAIT));
+    }
+
+    /// Puts a PC that was paired again in the place of its old card. It waits for the PC's network
+    /// adapters, because another PC can have the same name; one that never lists them is taken by
+    /// its name. Whether anything changed on screen.
+    pub(crate) fn take_over_step(&mut self) -> bool {
+        let Some((old, id, until)) = self.taking_over else {
+            return false;
+        };
+        let id = self.hosts.canonical_id(id);
+        if self.hosts.adapters_unread(old, id) && Instant::now() < until {
+            return false;
+        }
+        self.taking_over = None;
         let replaced = replace_host(
             &mut self.hosts,
             &self.store,
@@ -550,6 +566,7 @@ impl App {
         if replaced.is_err() {
             self.save_failed();
         }
+        true
     }
 
     /// Starts pairing with a PC added by its address once it answers, as Android and webOS do, or
@@ -616,6 +633,8 @@ impl App {
 
 /// How long a PC added by its address may take to answer and still be paired on its own.
 const ADDED_WAIT: Duration = Duration::from_secs(15);
+/// How long a PC that was paired again may take to list its network adapters.
+const ADAPTERS_WAIT: Duration = Duration::from_secs(10);
 
 /// What a PC just added by its address needs next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

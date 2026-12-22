@@ -169,11 +169,12 @@ pub fn drop_former_addresses(others: &mut Vec<String>, in_use: impl Fn(&str) -> 
     others.retain(|_| newest_first.pop() == Some(true));
 }
 
-/// Where a handed-out address comes from. An IPv6 prefix can change every day like the address
-/// itself, so those count as one network.
+/// Where a handed-out address comes from. An internet provider can change the IPv6 prefix every day
+/// like the address itself, so those count as one network. A private prefix (`fc00::/7`) stays.
 #[derive(PartialEq, Eq, Hash)]
 enum Network {
     V4([u8; 3]),
+    PrivateV6([u16; 4]),
     V6,
 }
 
@@ -187,7 +188,15 @@ fn handed_out_in(address: &str) -> Option<Network> {
             Some(Network::V4([a, b, c]))
         }
         IpAddr::V4(_) => None,
-        v6 => (!is_overlay_ip(v6)).then_some(Network::V6),
+        v6 if is_overlay_ip(v6) => None,
+        IpAddr::V6(v6) => {
+            let [a, b, c, d, ..] = v6.segments();
+            Some(if a & 0xfe00 == 0xfc00 {
+                Network::PrivateV6([a, b, c, d])
+            } else {
+                Network::V6
+            })
+        }
     }
 }
 
@@ -379,11 +388,13 @@ mod tests {
             ("10.0.0.7", "10.0.0.", true),
             ("169.254.3.4", "169.254.3.", true),
             ("2001:db8::7", "2001:db8:1::", true),
-            ("fd12::7", "2001:db8:1::", true),
+            ("fd12::7", "fd12::", true),
             ("fe80::7%wlan0", "2001:db8:1::", true),
             // Typed, perhaps: a network of its own.
             ("10.8.0.2", "192.168.1.", false),
             ("192.168.1.20", "2001:db8:1::", false),
+            ("fd12::7", "2001:db8:1::", false),
+            ("fd12::7", "fd34::", false),
             ("100.64.0.9", "100.64.0.", false),
             ("fd7a:115c:a1e0::9", "2001:db8:1::", false),
             ("203.0.113.9", "203.0.113.", false),

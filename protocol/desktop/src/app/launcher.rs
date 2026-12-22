@@ -1642,6 +1642,7 @@ impl App {
             state_changed = true;
         }
         state_changed |= self.pair_added_step();
+        state_changed |= self.take_over_step();
         self.autostream_step();
         self.cli_step();
         let had_second_screen = self.second_screen.is_some();

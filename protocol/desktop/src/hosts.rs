@@ -850,6 +850,13 @@ impl Hosts {
         true
     }
 
+    /// Whether PC `new` has yet to say which network adapters it has, which [`Self::take_over`]
+    /// compares with those of `old`. It says so in the first full read after pairing.
+    pub fn adapters_unread(&self, old: u64, new: u64) -> bool {
+        let known = |id| self.get(id).is_some_and(|h| !h.record.wake_macs.is_empty());
+        known(old) && !known(new)
+    }
+
     /// Gives PC `new` what the user chose for `old`, when both have one name and something else
     /// answers where `old` was: it is that PC, set up again. Their keys in the saved lists, or None
     /// when it may be another PC, as one with other network adapters is.
