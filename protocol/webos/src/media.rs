@@ -1078,6 +1078,12 @@ const START_LEAD_US: u32 = 35_000;
 /// This keeps the sound's way at about 55 ms (calculated). A wired network needs 15: 5 between a
 /// pair of packets and the TV's period, whose phase it does not tell.
 const LEAST_LATE_US: u32 = 22_000;
+/// The TV running dry this often within [`GAPS_US`] means that the reserve does not fit it or its
+/// network: the queue then goes by the rule Nightjar had until 8.0.2.
+const MANY_GAPS: u32 = 6;
+const GAPS_US: u64 = 60_000_000;
+/// The most that rule lets wait; whatever a stall leaves below stays.
+const KEEP_US: u32 = 80_000;
 
 /// How much sound waits in the TV's SDL queue: what the latest packet of the last ten minutes
 /// needed. It used to start with 40 ms and keep whatever a stall left on top, up to 80 ms, for the
@@ -1088,6 +1094,13 @@ struct QueueLevel {
     period_us: u32,
     /// When what was queued last runs out; None before the first packet.
     runs_out_us: Option<u64>,
+    /// The rule until 8.0.2 since the TV ran dry too often ([`MANY_GAPS`]).
+    keeps: bool,
+    /// Times the TV ran dry since `gaps_since_us`, and in the whole stream.
+    gaps: u32,
+    gaps_since_us: u64,
+    all_gaps: u32,
+    left_out: u32,
 }
 
 impl QueueLevel {
@@ -1101,7 +1114,46 @@ impl QueueLevel {
             packet_us,
             period_us,
             runs_out_us: None,
+            keeps: false,
+            gaps: 0,
+            gaps_since_us: 0,
+            all_gaps: 0,
+            left_out: 0,
         }
+    }
+
+    /// The TV ran dry. Many times a minute, and what a stall leaves is kept from now on.
+    fn ran_dry(&mut self, now_us: u64) {
+        self.all_gaps += 1;
+        if now_us.saturating_sub(self.gaps_since_us) > GAPS_US {
+            self.gaps_since_us = now_us;
+            self.gaps = 0;
+        }
+        self.gaps += 1;
+        if self.gaps >= MANY_GAPS && !self.keeps {
+            self.keeps = true;
+            logf!(
+                "audio: the TV ran out of sound {MANY_GAPS} times within a minute; up to {} ms \
+                 stay queued from now on, as until 8.0.2",
+                KEEP_US / 1000
+            );
+        }
+    }
+
+    /// One line on how the stream's sound was kept, for a report.
+    fn summary(&self) -> String {
+        format!(
+            "audio: queue {}, {} ms held for late packets, the TV ran dry {} times, {} packets \
+             left out",
+            if self.keeps {
+                "kept what stalls left"
+            } else {
+                "followed the network"
+            },
+            self.reserve.lateness_us() / 1000,
+            self.all_gaps,
+            self.left_out
+        )
     }
 
     /// The silence to queue in front of this packet, or None to leave the packet out.
@@ -1115,8 +1167,13 @@ impl QueueLevel {
                     self.reserve.passed();
                     return None;
                 }
+                self.ran_dry(now_us);
                 let level = self.reserve.level_us(now_us);
-                let lead = level.saturating_sub(self.packet_us).max(self.period_us);
+                let lead = if self.keeps {
+                    START_LEAD_US
+                } else {
+                    level.saturating_sub(self.packet_us).max(self.period_us)
+                };
                 let silence = u32::try_from(now_us - runs_out).unwrap_or(u32::MAX);
                 self.reserve.filled(silence.saturating_add(lead));
                 lead
@@ -1124,12 +1181,19 @@ impl QueueLevel {
             Some(_) => 0,
         };
         if self.runs_out_us.is_some() {
-            let step = if lost {
+            let step = if self.keeps {
+                if waiting_us >= KEEP_US {
+                    Step::Skip
+                } else {
+                    Step::Play
+                }
+            } else if lost {
                 self.reserve.lost(now_us)
             } else {
                 self.reserve.arrived(now_us, waiting_us + lead, None)
             };
             if step == Step::Skip {
+                self.left_out += 1;
                 return None;
             }
         }
@@ -1253,6 +1317,9 @@ impl AudioRenderer for SdlAudio {
     }
 
     fn cleanup(&mut self) {
+        if self.started {
+            logf!("{}", self.level.summary());
+        }
         self.out = None;
         self.decoder = None;
         self.started = false;
@@ -1666,12 +1733,17 @@ mod tests {
         assert_eq!(out, [1, 2, 5, 6]);
     }
 
-    /// Pairs of 5 ms packets every 10 ms into a queue the TV takes 512 samples from; `stall` is
-    /// when (ms) 150 ms of packets are held back and come at once. Returns what waited at the end
-    /// of each second in us, and how often the TV found too little.
     fn tv_queue(seconds: u64, stall: Option<u64>) -> (Vec<u32>, u32) {
-        const PERIOD_US: u32 = 512_000 / 48;
+        tv_queue_of(seconds, stall, 512, false)
+    }
+
+    /// Pairs of 5 ms packets every 10 ms into a queue the TV takes `samples` from; `stall` is
+    /// when (ms) 150 ms of packets are held back and come at once, `keeps` the rule until 8.0.2.
+    /// Returns what waited at the end of each second in us, and how often the TV found too little.
+    fn tv_queue_of(seconds: u64, stall: Option<u64>, samples: u32, keeps: bool) -> (Vec<u32>, u32) {
+        let period_us = samples * 1000 / 48;
         let mut level = QueueLevel::new(240, 48_000);
+        level.keeps = keeps;
         let (mut queued, mut dry) = (0u32, 0);
         let mut next_take = None;
         let mut waited = Vec::new();
@@ -1682,9 +1754,9 @@ mod tests {
                 _ => sent,
             } * 1000;
             while let Some(take) = next_take.filter(|&take| take <= at) {
-                dry += u32::from(queued < PERIOD_US);
-                queued = queued.saturating_sub(PERIOD_US);
-                next_take = Some(take + u64::from(PERIOD_US));
+                dry += u32::from(queued < period_us);
+                queued = queued.saturating_sub(period_us);
+                next_take = Some(take + u64::from(period_us));
             }
             for _ in 0..2 {
                 if let Some(lead) = level.feed(false, queued, at) {
@@ -1719,6 +1791,41 @@ mod tests {
             waited[100..].iter().max() <= waited[..8].iter().max(),
             "back where it was: {waited:?}"
         );
+    }
+
+    /// SDL may take more at once than it was asked to; no TV has told us what it takes.
+    #[test]
+    fn a_tv_that_takes_more_at_once_has_no_more_gaps_than_before() {
+        for samples in [512, 1024, 2048] {
+            for stall in [None, Some(30_000)] {
+                let (_, before) = tv_queue_of(120, stall, samples, true);
+                let (_, dry) = tv_queue_of(120, stall, samples, false);
+                assert!(dry <= before, "{samples} {stall:?}: {dry}, was {before}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tv_that_keeps_running_dry_gets_the_old_queue_back() {
+        let run_dry = |every_us: u64, times: u64| {
+            let mut level = QueueLevel::new(240, 48_000);
+            for n in 0..=times {
+                level.feed(false, 0, n * every_us);
+            }
+            level
+        };
+        // Once in 15 s is a poor network the reserve is made for.
+        let seldom = run_dry(15_000_000, 40);
+        assert!(!seldom.keeps);
+        assert_eq!(seldom.all_gaps, 40);
+        let mut often = run_dry(2_000_000, u64::from(MANY_GAPS));
+        assert!(often.keeps);
+        assert!(often.summary().contains("kept what stalls left"));
+        // From here on nothing is left out below 80 ms, and an empty queue starts with 40.
+        let now = 60_000_000;
+        assert_eq!(often.feed(false, 0, now), Some(START_LEAD_US));
+        assert_eq!(often.feed(false, KEEP_US - 1, now), Some(0));
+        assert_eq!(often.feed(false, KEEP_US, now), None);
     }
 
     #[test]

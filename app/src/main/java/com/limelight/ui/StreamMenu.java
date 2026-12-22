@@ -184,6 +184,10 @@ public final class StreamMenu {
         public String problems;
         /** A reconnect helps against {@link #problems}: the first page offers one beside them. */
         public boolean problemsReconnect;
+        /** What the PC says about the picture's colours, under {@link #problems}, each with its button. */
+        public List<com.limelight.nativeapi.StreamProblems.Colour> colours = java.util.Collections.emptyList();
+        /** Runs a button of {@link #colours}. */
+        public java.util.function.Consumer<com.limelight.nativeapi.StreamProblems.Colour> colourPress;
         /** The PC's video encoder load in percent as the statistics show it ({@code "12.5"}); null while it reports none. */
         public String encoderLoad;
         /** The later PC features this PC advertises, by the model's gate names; a card of theirs shows only when named. */
@@ -878,7 +882,10 @@ public final class StreamMenu {
             showHeader(o);
             modulePage.showEncoderLoad(o.encoderLoad);
             modulePage.showStartBitrate();
-            if (ControlCenterModel.QUICK.equals(module)) modulePage.showDvr(o.dvr);
+            if (ControlCenterModel.QUICK.equals(module)) {
+                modulePage.showColours(o);
+                modulePage.showDvr(o.dvr);
+            }
             if (ControlCenterModel.AUDIO.equals(module)) modulePage.showLocalAudio(o, sliding);
             if (ControlCenterModel.PICTURE.equals(module)) modulePage.showMonitorSwitch(o);
             if (ControlCenterModel.CONTROLS_PC.equals(module)) modulePage.showPrivacyCurtain(o);
@@ -936,6 +943,15 @@ public final class StreamMenu {
     /** The line with what is wrong with the stream right now, or null when the page has none. */
     public TextView problems() {
         return modulePage.problems();
+    }
+
+    /** The lines about the picture's colours on Quick, and under each its button, or null where it has none. */
+    List<TextView> colourTexts() {
+        return modulePage.colourTexts();
+    }
+
+    List<MaterialButton> colourButtons() {
+        return modulePage.colourButtons();
     }
 
     /** Picture's line with the PC's video encoder load; null while the PC reports none or on another page. */

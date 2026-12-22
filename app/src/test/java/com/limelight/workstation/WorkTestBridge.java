@@ -28,6 +28,7 @@ class WorkTestBridge implements WorkSessionBridge {
     final List<float[]> pens = new ArrayList<>();
     final List<String> capabilityCalls = new ArrayList<>();
     boolean windowFailing;
+    boolean noWindowOpen;
     final List<short[]> microphoneBlocks = new ArrayList<>();
     final List<String> fileBegins = new ArrayList<>();
     final List<String> clipboardFileBegins = new ArrayList<>();
@@ -444,6 +445,11 @@ class WorkTestBridge implements WorkSessionBridge {
     @Override
     public boolean isNegotiationInFlight() {
         return negotiationInFlight;
+    }
+
+    @Override
+    public boolean isNoWindowOpen() {
+        return noWindowOpen;
     }
 
     @Override

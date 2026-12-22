@@ -417,6 +417,7 @@ final class GameStreamUiSetup {
                 : (game.desiredRefreshRate = game.getWindowManager().getDefaultDisplay().getRefreshRate());
         int chosenFrameRate = conn.streamFrameRate(displayRefreshRate);
         if (mediaStream && game.decoderRenderer.applyOutputPacingFallback()
+                && !game.decoderRenderer.willHoldForExternalDisplay(chosenFrameRate, displayRefreshRate)
                 && game.prefConfig.videoFormat != PreferenceConfiguration.FormatOption.FORCE_PYROWAVE) {
             game.messages.note(game.getString(R.string.desktop_pacing_fallback));
         }

@@ -4,6 +4,8 @@ use crate::media;
 use sdl3_sys::everything::*;
 use std::ptr;
 
+pub mod tone;
+
 /// Coded dimensions of each desktop packed 4:4:4 probe fixture: 256x256 coded 4:2:0 (256x128
 /// logical packed 4:4:4), above every hardware backend's minimum picture size (NVDEC's HEVC
 /// minimum is 144x144, which the legacy 128x128 fixtures were under, #325).

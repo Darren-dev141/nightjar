@@ -3025,6 +3025,9 @@ public final class WorkSessionController implements WorkHostState.Listener {
             }
         } else if ("video_bound".equals(event)) {
             videoHostStopped = false;
+        } else if ("video_waiting".equals(event) && bridge.isNoWindowOpen()
+                && !videoDecoder.isBlanked()) {
+            videoDecoder.clear();
         }
         if (deferred == null) handleSinglePollEvent(event, service);
         else deferred.add(new String[]{event, service});
@@ -3064,6 +3067,13 @@ public final class WorkSessionController implements WorkHostState.Listener {
                         str("ws_err_full_desktop_refused",
                                 "Host presentation could not switch to full desktop."));
             }
+            return;
+        }
+        if ("video_waiting".equals(event)) {
+            // The host has no new picture yet. The native session asks again on its own, and
+            // sound, clipboard and files go on.
+            inputRequested = false;
+            failPendingPresentationOnInterruption();
             return;
         }
         if ("bound".equals(event) && "input".equals(service)) {
@@ -3133,6 +3143,11 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (released || paused) return;
         boolean attached = bridge.isConnected() && state.hasAttachment()
                 && !state.isDetached() && !state.isBlocked() && !state.isEnded();
+        boolean noWindow = attached && bridge.isNoWindowOpen();
+        if (boundPrimarySurface != null) {
+            boundPrimarySurface.setBlankMessage(
+                    noWindow ? str("ws_no_window", "No window open in Work") : null);
+        }
         boolean inputReleased = state.isInputReleased();
         if (!attached) {
             videoRequested = false;
@@ -3156,7 +3171,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
 
         // 2. Focused presented surface input negotiation (BeginInput) — only after rendered frame.
-        if (attached && !inputReleased && state.grants().control && !inputHostStopped
+        if (attached && !noWindow && !inputReleased && state.grants().control && !inputHostStopped
                 && !inputRequested && !bridge.isInputLive() && !bridge.isNegotiationInFlight()) {
             long[] target = resolvePresentedInputTarget();
             if (target != null) {
@@ -3571,7 +3586,10 @@ public final class WorkSessionController implements WorkHostState.Listener {
         audioPlayer.clear();
         videoDecoder.clear();
         clipboardBridge.detach();
-        if (boundPrimarySurface != null) boundPrimarySurface.setBlanked(true);
+        if (boundPrimarySurface != null) {
+            boundPrimarySurface.setBlankMessage(null);
+            boundPrimarySurface.setBlanked(true);
+        }
         if (presentation != null) presentation.setBlanked(true);
     }
 

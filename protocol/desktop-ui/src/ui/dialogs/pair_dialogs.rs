@@ -336,6 +336,16 @@ impl Launcher {
                     });
                 });
             }
+            Dialog::FromMoonlight => {
+                let paired = view
+                    .hosts
+                    .list
+                    .iter()
+                    .any(|host| host.record.server_certificate.is_some());
+                modal(ctx, "from-moonlight", |ui| {
+                    (close, focused) = self.moonlight_dialog(ui, paired, focus_first, commands);
+                });
+            }
             Dialog::PairingHelp => {
                 modal(ctx, "pairing-help", |ui| {
                     let (done, guide) = pairing_panel::help(ui, focus_first);

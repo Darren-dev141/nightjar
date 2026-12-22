@@ -1,0 +1,26 @@
+// Downloads what building, linting and testing the app needs, for the one dependency cache that Rubylight's
+// nightjar-android.yml shares between those jobs. Resolving is enough: nothing is compiled.
+//   gradlew --init-script gradle/download-dependencies.init.gradle :app:downloadDependencies
+allprojects {
+    def wanted = configurations.matching {
+        it.canBeResolved && it.name ==~ /(?:debug|release)(?:UnitTest)?(?:Compile|Runtime|AnnotationProcessor)Classpath|coreLibraryDesugaring/
+    }
+    tasks.register('downloadDependencies') {
+        doLast {
+            int files = 0
+            wanted.toList().each { configuration ->
+                // What one configuration can't resolve, the job that needs it downloads itself.
+                try {
+                    // Lenient: a project of ours offers several outputs, and none of them is downloaded.
+                    files += configuration.incoming.artifactView { it.lenient(true) }.files.files.size()
+                } catch (Exception error) {
+                    def causes = []
+                    for (Throwable cause = error; cause != null; cause = cause.cause) causes << cause.message
+                    logger.warn("Not downloaded: ${configuration.name}: ${causes.join(' < ')}")
+                }
+            }
+            if (files == 0) throw new GradleException('No dependencies found: the configuration names changed')
+            logger.lifecycle("${files} dependency files of ${wanted.size()} configurations")
+        }
+    }
+}

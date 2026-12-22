@@ -90,6 +90,8 @@ const HIDDEN: &[&str] = &[
     "wake_relay",
     // App
     "pin_lock",
+    "backup_and_sync",
+    "backup_restore",
     "report_problem",
     "check_updates_now",
     "check_updates",
@@ -126,8 +128,10 @@ const HIDDEN_SECTIONS: &[&str] = &[en("Advanced"), en("Debug")];
 const APPLE_TV_HIDDEN: &[&str] = &[
     // The PIN store uses a separate file that tvOS can purge while keeping pairings.
     "pin_lock",
-    // There is no file picker on Apple TV to import a .cube file.
+    // There is no file picker on Apple TV to import a .cube file, or to keep a backup.
     "color_lut",
+    "backup_and_sync",
+    "backup_restore",
     "disable_ui_gamepad",
     "mouse_mode",
     "mouse_speed",

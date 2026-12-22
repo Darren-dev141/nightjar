@@ -730,6 +730,7 @@ pub(crate) fn register_hooks() {
         audio_playback_devices: stream::audio_playback_devices,
         audio_recording_devices: stream::audio_recording_devices,
         self_update_checks: || self_update::current().checks(),
+        installed_by: || self_update::installed_by().map(|package| (package.name, package.command)),
         kms_active: kms::active,
         fills_screen: handheld::fills_screen,
         fullscreen_spaces: sdl::fullscreen_spaces_on,
@@ -1167,7 +1168,15 @@ pub(crate) fn open_window_and_renderer(
         } else {
             create_window_flags(start, defer_fullscreen)
         };
-        let window = SDL_CreateWindow(c"Nightjar".as_ptr(), width, height, flags);
+        let placement = start
+            .restore_place
+            .then(|| store.window_placement())
+            .flatten();
+        // Windows only; elsewhere it is still created on the primary display.
+        let display = cfg!(windows)
+            .then(|| window_place::opens_on(second_screen::point(), placement.as_ref()))
+            .flatten();
+        let window = window_place::create(c"Nightjar", (width, height), flags, display);
         if window.is_null() {
             return Err(format!("No window: {}", sdl::error()));
         }
@@ -1183,7 +1192,7 @@ pub(crate) fn open_window_and_renderer(
                     ));
                 }
             } else if start.restore_place {
-                window_place::apply(window, store.window_placement().as_ref());
+                window_place::apply(window, placement.as_ref());
             }
         }
         let renderer = sdl::create_renderer_with(window, gpu, vulkan_video);

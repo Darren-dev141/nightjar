@@ -256,6 +256,7 @@ public class PairLinkActivityTest {
         assertTrue(activity.contains("android.intent.category.DEFAULT"));
         assertTrue(activity.contains("android.intent.category.BROWSABLE"));
         assertTrue(activity.contains("<data android:scheme=\"rubylight\" android:host=\"pair\" />"));
+        assertTrue(activity.contains("<data android:scheme=\"rubylight\" android:host=\"play\" />"));
 
         String addPc = activityIn(manifest, ".preferences.AddComputerManually");
         assertTrue(addPc.contains("android:exported=\"false\""));

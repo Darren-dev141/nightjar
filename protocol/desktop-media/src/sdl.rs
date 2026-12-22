@@ -239,6 +239,55 @@ pub fn choose_json_file(window: *mut SDL_Window, save: bool) -> FileChoice {
     receiver
 }
 
+/// Where a backup goes (`save`), or which one to restore. Android names its file the same.
+pub fn choose_backup_file(window: *mut SDL_Window, save: bool) -> FileChoice {
+    struct Request {
+        sender: std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>,
+        filter: SDL_DialogFileFilter,
+    }
+    unsafe extern "C" fn chosen(
+        userdata: *mut std::ffi::c_void,
+        files: *const *const c_char,
+        _: i32,
+    ) {
+        // SDL calls once; the request keeps the filter alive until this callback.
+        let request = unsafe { Box::from_raw(userdata.cast::<Request>()) };
+        let _ = request.sender.send(unsafe { chosen_path(files) });
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let request = Box::into_raw(Box::new(Request {
+        sender,
+        filter: SDL_DialogFileFilter {
+            name: c"Nightjar backup".as_ptr(),
+            pattern: c"njbackup".as_ptr(),
+        },
+    }));
+    // SAFETY: invoked on the UI thread; SDL owns the callback's lifetime.
+    unsafe {
+        if save {
+            SDL_ShowSaveFileDialog(
+                Some(chosen),
+                request.cast(),
+                window,
+                &(*request).filter,
+                1,
+                c"nightjar-backup.njbackup".as_ptr(),
+            );
+        } else {
+            SDL_ShowOpenFileDialog(
+                Some(chosen),
+                request.cast(),
+                window,
+                &(*request).filter,
+                1,
+                std::ptr::null(),
+                false,
+            );
+        }
+    }
+    receiver
+}
+
 /// Where to save the latency CSV (Settings → Advanced → Export latency CSV), Android's
 /// `nightjar-latency.csv` offered by name.
 pub fn choose_csv_file(window: *mut SDL_Window) -> FileChoice {
@@ -316,6 +365,52 @@ pub fn choose_cube_file(window: *mut SDL_Window) -> FileChoice {
             &(*request).filter,
             1,
             std::ptr::null(),
+            false,
+        );
+    }
+    receiver
+}
+
+/// Moonlight's settings file, `Moonlight.conf` or a portable copy's `Moonlight.ini`. The dialog
+/// starts in `folder` where the system supports that, even one this process can't see.
+pub fn choose_moonlight_file(window: *mut SDL_Window, folder: Option<&str>) -> FileChoice {
+    struct Request {
+        sender: std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>,
+        filter: SDL_DialogFileFilter,
+        _folder: Option<std::ffi::CString>,
+    }
+    unsafe extern "C" fn chosen(
+        userdata: *mut std::ffi::c_void,
+        files: *const *const c_char,
+        _: i32,
+    ) {
+        // SDL calls once; the request keeps the filter and the folder alive until this callback.
+        let request = unsafe { Box::from_raw(userdata.cast::<Request>()) };
+        let _ = request.sender.send(unsafe { chosen_path(files) });
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let folder = folder.and_then(|folder| std::ffi::CString::new(folder).ok());
+    // Its text stays where it is when the request takes the string over.
+    let start = folder
+        .as_ref()
+        .map_or(std::ptr::null(), |folder| folder.as_ptr());
+    let request = Box::into_raw(Box::new(Request {
+        sender,
+        filter: SDL_DialogFileFilter {
+            name: c"Moonlight".as_ptr(),
+            pattern: c"conf;ini".as_ptr(),
+        },
+        _folder: folder,
+    }));
+    // SAFETY: invoked on the UI thread; SDL owns the callback's lifetime.
+    unsafe {
+        SDL_ShowOpenFileDialog(
+            Some(chosen),
+            request.cast(),
+            window,
+            &(*request).filter,
+            1,
+            start,
             false,
         );
     }

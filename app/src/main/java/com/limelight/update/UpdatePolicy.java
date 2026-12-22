@@ -22,7 +22,7 @@ public final class UpdatePolicy {
         return NightjarPolicyJni.updatePolicyShouldOffer(release.toJson(), currentVersion, skippedVersion);
     }
 
-    /** Google Play updates the app it installed. */
+    /** Google Play and Obtainium update the app they installed. */
     public static boolean isManagedByStore(String installerPackage) {
         return NightjarPolicyJni.updatePolicyIsManagedByStore(installerPackage);
     }

@@ -1,0 +1,25 @@
+$ErrorActionPreference = 'Stop'
+
+# Nightjar updates itself too: never put an older or the same version over it.
+$installed = Get-UninstallRegistryKey -SoftwareName 'Nightjar' | Select-Object -First 1
+$present = "$($installed.DisplayVersion)" -as [version]
+if ($present -and $present -ge [version]'@VERSION@' -and -not $env:ChocolateyForce) {
+  Write-Host "Nightjar $present is already installed."
+  return
+}
+
+$packageArgs = @{
+  packageName    = $env:ChocolateyPackageName
+  fileType       = 'exe'
+  softwareName   = 'Nightjar'
+  url64bit       = '@URL_X64@'
+  checksum64     = '@SHA256_X64@'
+  checksumType64 = 'sha256'
+  silentArgs     = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /INSTALLEDBY=chocolatey'
+  validExitCodes = @(0)
+}
+if ('ARM64' -in $env:PROCESSOR_ARCHITECTURE, $env:PROCESSOR_ARCHITEW6432) {
+  $packageArgs.url64bit = '@URL_ARM64@'
+  $packageArgs.checksum64 = '@SHA256_ARM64@'
+}
+Install-ChocolateyPackage @packageArgs

@@ -6,8 +6,9 @@
 //! as an AppImage has its file replaced atomically and starts the new one. A Mac's app bundle that
 //! this user can replace is swapped for the one in the release's disk image, and the new one is
 //! opened (mac_app.rs). Every other copy has no Update now: a Windows copy the setup didn't install
-//! and a Mac copy that cannot be replaced keep the link to the release page, and a deb, rpm,
-//! Flatpak or archive on Linux doesn't check at all, as its package manager or its user updates it.
+//! and a Mac copy that cannot be replaced keep the link to the release page, and so do a deb and an
+//! rpm, which no repository updates. A Scoop, Flatpak or AUR copy, or an archive on Linux, doesn't
+//! check at all, as its package manager or its user updates it (package.rs).
 //! A Linux copy whose program path cannot be read keeps the link too, unless it is a Flatpak
 //! (`unknown_copy`).
 //! Either way the next Nightjar can start while this one is still leaving, so what it reads is saved
@@ -31,6 +32,7 @@ pub use nightjar_core::update::net::{api_host, download_host};
 pub use nightjar_policy::update::DesktopAsset as Asset;
 
 pub(crate) mod mac_app;
+pub(crate) mod package;
 
 const PART_PREFIX: &str = ".nightjar-update-";
 /// A leftover younger than this may belong to another running Nightjar.
@@ -88,9 +90,9 @@ impl Failure {
 pub enum CopyKind {
     /// The setup installed this folder.
     Installed,
-    /// Windows, anywhere else: an unpacked zip or a build. A Mac copy that cannot be replaced, and
-    /// a Linux copy whose program path cannot be read (`unknown_copy`): the release page's link,
-    /// nothing replaced in place.
+    /// Windows, anywhere else: an unpacked zip or a build. A Mac copy that cannot be replaced, a
+    /// deb or rpm, and a Linux copy whose program path cannot be read (`unknown_copy`): the release
+    /// page's link, nothing replaced in place.
     Portable,
     /// An iPhone or iPad ("ios") or an Apple TV ("tvos"): it says that a release has a package for
     /// it, which only a sideloading tool can install.
@@ -98,7 +100,7 @@ pub enum CopyKind {
     AppImage(PathBuf),
     /// A Mac's app bundle that this user can replace (mac_app.rs).
     MacApp(PathBuf),
-    /// deb, rpm, Flatpak, an unpacked archive or a build.
+    /// Scoop, Flatpak, the AUR, an unpacked archive on Linux or a build.
     Managed,
 }
 
@@ -231,12 +233,32 @@ pub fn unknown_copy(flatpak: bool) -> CopyKind {
 
 fn detect(exe: &Path) -> CopyKind {
     let env = |name| std::env::var_os(name).map(PathBuf::from);
-    detect_for_os(
+    let copy = detect_for_os(
         std::env::consts::OS,
         exe,
         install_location().as_deref(),
         env("APPIMAGE").as_deref(),
         env("APPDIR").as_deref(),
+    );
+    if cfg!(target_os = "linux")
+        && copy == CopyKind::Managed
+        && package::downloaded_package(exe, &package::exists)
+    {
+        return CopyKind::Portable;
+    }
+    copy
+}
+
+/// The package manager this copy came from, for About.
+pub fn installed_by() -> Option<package::Package> {
+    let exe = std::env::current_exe().ok()?;
+    let recorded = user_registry_string("Software\\Nightjar", "InstalledBy");
+    package::package(
+        std::env::consts::OS,
+        current(),
+        &exe,
+        recorded.as_deref(),
+        &package::exists,
     )
 }
 
@@ -274,6 +296,7 @@ pub fn windows_copy(exe: &Path, install_location: Option<&Path>) -> CopyKind {
     let here = exe.parent().and_then(folder);
     match (here, install_location.and_then(folder)) {
         (Some(here), Some(installed)) if here == installed => CopyKind::Installed,
+        _ if package::scoop(exe) => CopyKind::Managed,
         _ => CopyKind::Portable,
     }
 }
@@ -297,6 +320,11 @@ pub fn appimage_copy(appimage: Option<&Path>, appdir: Option<&Path>, exe: &Path)
 
 #[cfg(windows)]
 fn install_location() -> Option<PathBuf> {
+    user_registry_string(UNINSTALL_KEY, "InstallLocation").map(PathBuf::from)
+}
+
+#[cfg(windows)]
+fn user_registry_string(key: &str, value: &str) -> Option<String> {
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
     use windows::core::HSTRING;
 
@@ -306,8 +334,8 @@ fn install_location() -> Option<PathBuf> {
     let status = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
-            &HSTRING::from(UNINSTALL_KEY),
-            &HSTRING::from("InstallLocation"),
+            &HSTRING::from(key),
+            &HSTRING::from(value),
             RRF_RT_REG_SZ,
             None,
             Some(text.as_mut_ptr().cast()),
@@ -318,11 +346,16 @@ fn install_location() -> Option<PathBuf> {
         return None;
     }
     let end = (size as usize / 2).saturating_sub(1);
-    Some(PathBuf::from(String::from_utf16_lossy(&text[..end])))
+    Some(String::from_utf16_lossy(&text[..end]))
 }
 
 #[cfg(not(windows))]
 fn install_location() -> Option<PathBuf> {
+    None
+}
+
+#[cfg(not(windows))]
+fn user_registry_string(_key: &str, _value: &str) -> Option<String> {
     None
 }
 

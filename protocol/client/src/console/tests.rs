@@ -45,6 +45,7 @@ fn sample_game(install_id: &str, app_id: u32, title: &str, game_id: Option<&str>
         last_played: None,
         playtime_minutes: None,
         collections: Vec::new(),
+        update: None,
     }
 }
 

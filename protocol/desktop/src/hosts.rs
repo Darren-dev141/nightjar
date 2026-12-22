@@ -38,6 +38,7 @@ mod away;
 mod covers;
 mod events;
 mod found;
+mod from_moonlight;
 mod game_info;
 mod host;
 pub(crate) mod hub_cache;

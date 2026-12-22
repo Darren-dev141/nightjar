@@ -5,10 +5,11 @@ use super::*;
 use crate::strings::{Lang, with_lang};
 use egui::{Context, Key, Modifiers, Pos2, Rect};
 use nightjar_policy::doctor_v2::{
-    Advice, HostStageName, KeyNumber, RecommendedUpscaler, Stage, UpscaleBlocker, UpscalerVerdict,
+    Advice, HostStageName, KeyNumber, Platform, RecommendedUpscaler, Stage, UpscaleBlocker,
+    UpscalerVerdict,
 };
 use rubylight_native_api::doctor::{
-    EncoderFacts, HostProblem, HostStages, PipelineRates, StageTimes,
+    EncoderFacts, HostProblem, HostStages, PipelineRates, RemedyId, StageTimes,
 };
 
 const CAUSES: [(RootCause, Stage); 10] = [
@@ -94,6 +95,19 @@ fn advices() -> Vec<Advice> {
             period_ms: 150_000,
             stalls: 4,
         },
+        Advice::RouterScan {
+            returns_ms: 5_013,
+            pause_ms: 28,
+        },
+        Advice::StopScans {
+            platform: Platform::Windows,
+        },
+        Advice::StopScans {
+            platform: Platform::Linux,
+        },
+        Advice::StopScans {
+            platform: Platform::MacOs,
+        },
         Advice::RaiseReceiveBuffer {
             asked_bytes: 4_194_304,
             linux_command: true,
@@ -140,7 +154,7 @@ fn verdicts() -> Vec<UpscalerVerdict> {
     verdicts
 }
 
-const PROBLEMS: [HostProblem; 13] = [
+const PROBLEMS: [HostProblem; 15] = [
     HostProblem::PictureStopped,
     HostProblem::DisplayLost,
     HostProblem::WindowLost,
@@ -154,7 +168,52 @@ const PROBLEMS: [HostProblem; 13] = [
     HostProblem::InputNotAllowed,
     HostProblem::GamesOnMonitor,
     HostProblem::XboxControllersFull,
+    HostProblem::HdrPictureUnlabelled,
+    HostProblem::HdrNeedsRealDisplay,
 ];
+
+fn colours() -> [Colour; 6] {
+    let tv = || "Living room TV".to_owned();
+    [
+        Colour::LooksLikeHdr10,
+        Colour::ReadAsHdr10,
+        Colour::CanPlayOn(tv()),
+        Colour::PlayOnNeedsHostControl(tv()),
+        Colour::PlayOnIsTheOwners(tv()),
+        Colour::PlaysOnHdrDisplay,
+    ]
+}
+
+#[test]
+fn a_colour_line_has_a_button_exactly_where_a_press_does_something() {
+    with_lang(Lang::En, || {
+        for line in colours() {
+            assert_eq!(
+                copy::colour_button(&line).is_some(),
+                line.press().is_some(),
+                "{line:?}"
+            );
+            let text = copy::colour(&line);
+            assert!(!text.to_lowercase().contains("reconnect"), "{text}");
+            if let Some(display) = line.display() {
+                assert!(text.contains(display), "{text}");
+            }
+        }
+        for problem in [
+            HostProblem::HdrPictureUnlabelled,
+            HostProblem::HdrNeedsRealDisplay,
+        ] {
+            let plain = Colour::Plain(problem);
+            assert_eq!(copy::colour(&plain), copy::problem(problem).unwrap());
+            assert_eq!(copy::colour_button(&plain), None);
+        }
+        let offer = Colour::CanPlayOn("Living room TV".into());
+        assert_eq!(
+            copy::colour_button(&offer).unwrap(),
+            "Play on Living room TV next time"
+        );
+    });
+}
 
 #[test]
 fn a_problem_whose_page_offers_reconnect_says_so_and_an_unknown_one_says_nothing() {
@@ -205,6 +264,8 @@ fn every_text() -> Vec<String> {
             .expect("a known problem has a text")
             .to_owned()
     }));
+    texts.extend(colours().iter().map(copy::colour));
+    texts.extend(colours().iter().filter_map(copy::colour_button));
     texts
 }
 
@@ -429,6 +490,7 @@ fn view<'a>(diagnosis: &'a Diagnosis, host: Option<&'a DoctorSnapshot>) -> View<
         replaced: false,
         technical: "Active samples: 30.",
         extra_advice: &[],
+        colour: &[],
     }
 }
 
@@ -534,6 +596,51 @@ fn a_click_or_the_keyboard_picks_a_remedy() {
         picked = picked.or(with_lang(Lang::En, || frame(&ctx, &busy, events)).0);
     }
     assert_eq!(picked, None);
+}
+
+#[test]
+fn the_colours_are_said_and_solved_on_the_card_too() {
+    let d = diagnosis(RootCause::Healthy, Stage::None, KeyNumber::None);
+    let ctx = context();
+    let lines = [Colour::LooksLikeHdr10];
+    let card = View {
+        colour: &lines,
+        ..view(&d, None)
+    };
+    let (_, texts) = with_lang(Lang::En, || frame(&ctx, &card, Vec::new()));
+    assert!(shows(&texts, "Read as HDR10"));
+    let key = |key| {
+        vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]
+    };
+    let mut picked = None;
+    for events in [key(Key::Tab), key(Key::Enter), Vec::new()] {
+        picked = picked.or(with_lang(Lang::En, || frame(&ctx, &card, events)).0);
+    }
+    assert_eq!(
+        picked,
+        Some(Action::Colour(Press {
+            remedy: RemedyId::Hdr10Picture,
+            undo: false
+        }))
+    );
+    assert!(
+        with_lang(Lang::En, || report(&card)).contains("looks like HDR10"),
+        "the report says it too"
+    );
+    // A guest's line has no button of its own.
+    let lines = [Colour::Plain(HostProblem::HdrPictureUnlabelled)];
+    let guest = View {
+        colour: &lines,
+        ..view(&d, None)
+    };
+    let (_, texts) = with_lang(Lang::En, || frame(&context(), &guest, Vec::new()));
+    assert!(!shows(&texts, "Read as HDR10") && !shows(&texts, "Undo"));
 }
 
 #[test]

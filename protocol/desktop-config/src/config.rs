@@ -3,6 +3,7 @@
 //! (`%APPDATA%\Nightjar` on Windows, `~/.config/nightjar` on Linux).
 
 mod art;
+pub mod backup;
 mod defaults_gen;
 mod enums;
 mod host;
@@ -363,6 +364,9 @@ pub struct Settings {
     pub setup_card_host: Option<u64>,
     /// The card was offered on this install: it never comes back, even after every PC is unpaired.
     pub setup_card_seen: bool,
+    /// The first run's offer to use Moonlight's PCs was answered: it stays away, and Add PC still
+    /// has it. No setting, as `settings_more_open`.
+    pub moonlight_offer_seen: bool,
     /// The Control Center was opened once on this device: the connecting screen stops saying how.
     pub control_center_opened: bool,
     /// Frame pacing was Lowest latency when Balanced became the default (Windows), and nothing says

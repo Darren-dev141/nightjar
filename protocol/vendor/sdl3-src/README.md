@@ -123,6 +123,12 @@ either (libsdl-org/SDL issue 10876; pull request 14157 adds no Vulkan path).
   there) and about 2.5 times too bright on Mesa's scRGB swapchain, where 1.0 already is the
   reference white. `handheld::renderer_sdr_white` says which output gets which. Check it again
   when upstream SDL changes what the Wayland backend reports (its `main` sets 1.0 there).
+- `patches/texture-headroom.patch` (Linux via `build.rs` and macOS via `desktop-media/macos-deps.sh`)
+  makes a draw read the texture's `SDL_PROP_TEXTURE_HDR_HEADROOM_FLOAT` again, so SDL's own tone map
+  follows the peak of each HDR10+ picture. SDL 3.4.20 reads the headroom once, as it makes the
+  texture. sRGB textures and textures made without a headroom are left alone. The renderer property
+  `SDL.renderer.texture_headroom_follows` says the patch is in; without it Nightjar keeps the static
+  metadata's peak (`stream::tone_map`).
 - `patches/wayland-scanout.patch` (Vulkan backend only) adds two window properties for Wayland.
   `SDL.window.gpu.vulkan.hdr10_pass_through` makes an HDR10 swapchain of Mesa's driver take
   `VK_COLOR_SPACE_PASS_THROUGH_EXT`, so Mesa's WSI attaches no colour description and the app

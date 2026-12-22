@@ -251,11 +251,14 @@ pub(super) fn start(
     listener.host_control_messages(&outcome.host_control_messages);
     listener.capture_timing(outcome.capture_timing);
     listener.host_packed444_modes(outcome.host_packed444_modes);
-    listener.announced_hdr_format(if outcome.dolby_vision_full_range {
-        outcome.hdr_format | rubylight_protocol::hdr::DV_81_FULL_RANGE
-    } else {
-        outcome.hdr_format
-    });
+    let mut hdr_format = outcome.hdr_format;
+    if outcome.dolby_vision_full_range {
+        hdr_format |= rubylight_protocol::hdr::DV_81_FULL_RANGE;
+    }
+    if outcome.packed_hdr10_plus {
+        hdr_format |= rubylight_protocol::hdr::PACKED_HDR10_PLUS;
+    }
+    listener.announced_hdr_format(hdr_format);
     listener.stage_complete(Stage::RtspHandshake);
     check_interrupt(Stage::RtspHandshake)?;
     ping_audio_after_play(parts.audio_pinger.as_ref());

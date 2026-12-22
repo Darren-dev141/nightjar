@@ -2,7 +2,8 @@
 //! (`GET /stream/doctor`) on a worker thread about once a second, only while the doctor's card is
 //! open and only from a host that offers `stream.doctor_v2`, and keeps the last answer; tells the
 //! Control Center's first page what that host says is wrong right now, from the same reads every
-//! few seconds while the page is open (`nightjar_policy::stream_problems`); puts what
+//! few seconds while the page is open (`nightjar_policy::stream_problems`), and runs the PC's
+//! remedies for the picture's colours from there and from the card; puts what
 //! the stream knows of itself and this device into `nightjar_policy::doctor_v2::diagnose`; and
 //! runs the remedy the player picks on the card: the host's bitrate step-down and its undo, the
 //! classic bitrate trial elsewhere (`Streaming::health_trial`), or a resolution step-down through
@@ -15,8 +16,8 @@ use nightjar_policy::doctor_v2::{
     self as policy, Abilities, ActiveUpscaler, DeviceFacts, Diagnosis, Platform, Remedy,
     StreamFacts,
 };
-use nightjar_policy::stream_problems::{self, Uses};
-use rubylight_native_api::doctor::{DoctorAction, DoctorSnapshot, HostProblem, RemedyId};
+use nightjar_policy::stream_problems::{self, Colour, Page, Press, Uses};
+use rubylight_native_api::doctor::{DoctorAction, DoctorSnapshot, RemedyId};
 
 use super::*;
 
@@ -120,6 +121,8 @@ pub struct Look {
     pub replaced: bool,
     pub technical: String,
     pub extra_advice: Vec<String>,
+    /// What the PC says about the picture's colours, each with its button.
+    pub colour: Vec<Colour>,
 }
 
 impl Streaming {
@@ -205,12 +208,12 @@ impl Streaming {
 
     /// What the PC says is wrong with this stream right now, of the parts this device uses. Call
     /// it only while the page that shows it is drawn: it reads the PC every [`PROBLEMS_EVERY`].
-    pub fn pc_problems(&mut self, pads: &Gamepads) -> Vec<HostProblem> {
+    pub fn pc_problems(&mut self, pads: &Gamepads) -> Page {
         let offered =
             !self.plan.mic_only && self.plan.info.capabilities.has(Feature::StreamDoctorV2);
         self.read_doctor(PROBLEMS_EVERY, offered);
         if !offered {
-            return Vec::new();
+            return Page::default();
         }
         let role = self.facts.role;
         let uses = Uses {
@@ -329,10 +332,12 @@ impl Streaming {
             replaced: self.doctor_v2.replaced(),
             technical,
             extra_advice,
+            colour: host.map(stream_problems::colour).unwrap_or_default(),
         }
     }
 
-    /// Runs what the player picked on the card, if it still applies.
+    /// Runs what the player picked on the card or beside a problem on the first page, if it still
+    /// applies.
     pub fn doctor_pick(&mut self, pick: Pick) {
         let report = self
             .doctor
@@ -391,13 +396,15 @@ impl Streaming {
 
     /// A worker's answer: a read is kept; a step that went through moves the stream's bitrate
     /// or Wi-Fi keep-awake state to the PC's, and one refused leaves it as it was, with the PC's
-    /// words as a toast.
+    /// words as a toast. The PC's answer to a step shows at once, before the next read, and a read
+    /// that was on its way meanwhile is dropped: it may say how things were before.
     pub(super) fn doctor_answer(&mut self, answer: Answer) {
         match answer {
             Answer::Snapshot(Ok(snapshot)) => {
-                self.doctor_v2.poll.answered();
                 self.doctor_v2.read_error = None;
-                self.doctor_v2.hear(snapshot, Instant::now());
+                if self.doctor_v2.poll.answered() {
+                    self.doctor_v2.hear(snapshot, Instant::now());
+                }
             }
             Answer::Snapshot(Err(error)) => {
                 self.doctor_v2.poll.answered();
@@ -414,6 +421,9 @@ impl Streaming {
                 self.doctor_v2.applying = false;
                 if remedy == RemedyId::BitrateStepdown {
                     self.bitrate_busy = false;
+                }
+                if result.is_ok() {
+                    self.doctor_v2.poll.overtaken();
                 }
                 match result {
                     Ok(snapshot) => match remedy {
@@ -448,8 +458,10 @@ impl Streaming {
                                 tr("Keep Wi-Fi awake turned on for this stream").to_owned()
                             });
                         }
-                        RemedyId::Unknown => {
+                        // The line at the problem says what is in force now.
+                        RemedyId::Hdr10Picture | RemedyId::HdrDisplay | RemedyId::Unknown => {
                             self.doctor_v2.hear(snapshot, Instant::now());
+                            self.needs_redraw = true;
                         }
                     },
                     Err(message) => {

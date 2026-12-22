@@ -1,8 +1,9 @@
 //! The Stream Doctor card in the Control Center (Stream Doctor 2.0, item 11): the stage that cost
 //! the stream its smoothness as a title, the number behind it in one line, two plain sentences,
 //! one button per remedy for this stream with Undo while one is in force, advice, one line of
-//! upscaler guidance, and the technical measurements in a drawer that starts closed, with Copy
-//! report under it. It draws what `nightjar_policy::doctor_v2::diagnose` decided and what the
+//! upscaler guidance, what the PC says about the picture's colours with the one button that helps
+//! ([`colour_line`], as on the first page), and the technical measurements in a drawer that starts
+//! closed, with Copy report under it. It draws what `nightjar_policy::doctor_v2::diagnose` decided and what the
 //! stream can undo; it decides nothing and asks the PC for nothing (the app runs the
 //! [`Action`] it answers). Drawn only inside the open doctor fold, on the dock's own surface:
 //! no blur, and every button takes the keyboard and controller focus like the rest of the dock.
@@ -11,6 +12,7 @@ pub mod copy;
 
 use egui::{Id, Response, RichText, Sense, Ui, WidgetInfo, vec2};
 use nightjar_policy::doctor_v2::{ActiveUpscaler, Diagnosis, Remedy, RootCause};
+use nightjar_policy::stream_problems::{Colour, Press};
 use rubylight_native_api::doctor::DoctorSnapshot;
 
 use super::control_center_cards as cards;
@@ -42,6 +44,8 @@ pub struct View<'a> {
     pub technical: &'a str,
     /// Platform-specific non-blocking advice bullets (e.g. SteamOS Gamescope VRR overlay hint).
     pub extra_advice: &'a [String],
+    /// What the PC says about the picture's colours.
+    pub colour: &'a [Colour],
 }
 
 /// What the player asked for.
@@ -51,6 +55,8 @@ pub enum Action {
     UndoBitrate,
     UndoWifiKeepAwake,
     UndoResolution,
+    /// The button at a line about the picture's colours.
+    Colour(Press),
     /// Copy [`report`] to the clipboard.
     Copy,
 }
@@ -109,6 +115,10 @@ pub fn report(view: &View<'_>) -> String {
     }
     text.push('\n');
     text.push_str(copy::explanation(d));
+    for line in view.colour {
+        text.push('\n');
+        text.push_str(&copy::colour(line));
+    }
     for line in advice_lines(view) {
         text.push_str("\n• ");
         text.push_str(&line);
@@ -160,6 +170,14 @@ fn button(ui: &mut Ui, label: &str) -> Response {
     menu_style::ring(ui, rect, &response, r as u8);
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, label));
     response
+}
+
+/// The button of a line about the picture's colours, right under its text; what it does when
+/// pressed. One press runs at a time, so it stays usable, and with it the focus.
+pub fn colour_line(ui: &mut Ui, line: &Colour) -> Option<Press> {
+    let press = line.press()?;
+    let label = copy::colour_button(line)?;
+    button(ui, &label).clicked().then_some(press)
 }
 
 /// Lines in the card's quieter ink.
@@ -232,6 +250,18 @@ pub fn show(ui: &mut Ui, view: &View<'_>) -> Option<Action> {
                 .font(regular(text::CAPTION))
                 .color(cards::inks().1),
         );
+    }
+    for line in view.colour {
+        ui.add_space(space::S);
+        ui.label(
+            RichText::new(copy::colour(line))
+                .font(regular(text::LABEL))
+                .color(ink),
+        );
+        ui.add_space(space::XS);
+        if let Some(press) = colour_line(ui, line) {
+            action = Some(Action::Colour(press));
+        }
     }
     let lines = advice_lines(view);
     if !lines.is_empty() {

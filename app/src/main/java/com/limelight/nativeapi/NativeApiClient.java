@@ -138,6 +138,19 @@ public final class NativeApiClient {
         }
     }
 
+    /**
+     * Asks the game's store on the PC to update it, without a stream. Returns whether the store was asked: not for a
+     * game that is up to date or updating by now. Only for a host that advertises
+     * {@link NativeCapabilities#LIBRARY_UPDATES}.
+     */
+    public boolean updateGame(String installId) throws NativeApiException {
+        try {
+            return call("library_update", Json.obj().put("install_id", installId).toString()).getBoolean("asked");
+        } catch (Json.SyntaxException e) {
+            throw malformed("library_update", e);
+        }
+    }
+
     public NativeSession session() throws NativeApiException {
         return parseSession(call("session", ""));
     }
@@ -639,8 +652,7 @@ public final class NativeApiClient {
     }
 
     /**
-     * Applies a host Stream Doctor remedy ({@link NativeStreamDoctor#BITRATE_STEPDOWN} or
-     * {@link NativeStreamDoctor#WIFI_KEEP_AWAKE}), or undoes the trial {@code trialId}.
+     * Applies a host Stream Doctor remedy, by its name in {@link NativeStreamDoctor}, or undoes the trial {@code trialId}.
      */
     public NativeStreamDoctor streamDoctorApply(String remedy, boolean undo, String trialId) throws NativeApiException {
         return streamDoctor("stream_doctor.apply", NativeStreamDoctor.applyJson(remedy, undo, trialId));

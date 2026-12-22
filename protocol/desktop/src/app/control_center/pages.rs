@@ -283,10 +283,11 @@ impl Host<'_> {
     }
 
     /// What this device and the PC say is wrong with the stream right now, each in a line, with
-    /// Reconnect under them where a reconnect helps. A line goes with its cause: this device's at
-    /// once, the PC's with its next answer.
+    /// Reconnect under them where a reconnect helps. The picture's colours come last, each with the
+    /// button for the PC's remedy or its undo. A line goes with its cause: this device's at once,
+    /// the PC's with its next answer.
     fn problems(&mut self, ui: &mut egui::Ui) {
-        use nightjar_desktop_ui::ui::doctor_card::copy;
+        use nightjar_desktop_ui::ui::doctor_card::{colour_line, copy};
         for text in self.s.problems_here(self.pads) {
             cards::notice_row(ui, &text);
             ui.add_space(cards::GAP);
@@ -298,20 +299,31 @@ impl Host<'_> {
             }
             ui.add_space(cards::GAP);
         }
-        let problems = self.s.pc_problems(self.pads);
+        let page = self.s.pc_problems(self.pads);
         // A still picture draws no frames of its own: the page asks for the next look.
         ui.ctx()
             .request_repaint_after(stream::doctor_v2::PROBLEMS_EVERY);
-        for text in problems
+        for text in page
+            .problems
             .iter()
             .filter_map(|&problem| copy::problem(problem))
         {
             cards::notice_row(ui, text);
             ui.add_space(cards::GAP);
         }
-        if nightjar_policy::stream_problems::reconnect_helps(&problems) {
+        if page.reconnect {
             reconnect_row(ui, self.s);
             ui.add_space(cards::GAP);
+        }
+        for line in &page.colour {
+            cards::notice_row(ui, &copy::colour(line));
+            ui.add_space(cards::GAP);
+            if let Some(press) = colour_line(ui, line) {
+                self.s.doctor_pick(stream::doctor_v2::Pick::Colour(press));
+            }
+            if line.press().is_some() {
+                ui.add_space(cards::GAP);
+            }
         }
     }
 
@@ -1321,12 +1333,14 @@ fn doctor(ui: &mut egui::Ui, s: &mut Streaming, window: *mut SDL_Window) {
         replaced: look.replaced,
         technical: &look.technical,
         extra_advice: &look.extra_advice,
+        colour: &look.colour,
     };
     match doctor_card::show(ui, &view) {
         Some(Asked::Apply(remedy)) => s.doctor_pick(Pick::Apply(remedy)),
         Some(Asked::UndoBitrate) => s.doctor_pick(Pick::UndoBitrate),
         Some(Asked::UndoWifiKeepAwake) => s.doctor_pick(Pick::UndoWifiKeepAwake),
         Some(Asked::UndoResolution) => s.doctor_pick(Pick::UndoResolution),
+        Some(Asked::Colour(press)) => s.doctor_pick(Pick::Colour(press)),
         Some(Asked::Copy) => s.copy_report(&doctor_card::report(&view)),
         None => {}
     }

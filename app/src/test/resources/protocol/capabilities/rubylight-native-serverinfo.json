@@ -83,6 +83,7 @@
     "privacy_curtain": "unknown",
     "monitor_switch": "unknown",
     "dvr_download": "unknown",
-    "workstation_agent": "unknown"
+    "workstation_agent": "unknown",
+    "game_updates": "unknown"
   }
 }

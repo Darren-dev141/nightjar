@@ -1,7 +1,7 @@
 //! Serialize a native library directly from its games and per-install metadata.
 //! Keep the field order of the original JSON maps, including nested artwork and stores.
 
-use super::native_api::library::{Artwork, Game, Library, Store};
+use super::native_api::library::{Artwork, Game, GameUpdate, Library, Store};
 use super::native_types::{GameExtra, NativeLibrary};
 use serde::{Serialize, Serializer};
 
@@ -44,6 +44,8 @@ struct GameView<'a> {
     running: bool,
     store: Option<StoreView<'a>>,
     title: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    update: Option<GameUpdate>,
 }
 
 impl Serialize for NativeLibrary {
@@ -79,6 +81,7 @@ fn serialize_games<S: Serializer>(lib: &NativeLibrary, serializer: S) -> Result<
             last_played,
             playtime_minutes,
             collections: _,
+            update,
         } = game;
         let Artwork {
             cover,
@@ -122,6 +125,7 @@ fn serialize_games<S: Serializer>(lib: &NativeLibrary, serializer: S) -> Result<
                 .as_ref()
                 .map(|Store { id, name, source }| StoreView { id, name, source }),
             title,
+            update: *update,
         }
     }))
 }

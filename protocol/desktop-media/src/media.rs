@@ -30,6 +30,8 @@ mod decoder;
 mod decoder_io;
 mod frame;
 mod hardware;
+#[cfg(any(target_os = "linux", test))]
+pub(crate) mod picture_check;
 mod picture_wait;
 mod sw_av1;
 #[cfg(not(target_os = "tvos"))]
@@ -60,7 +62,7 @@ pub use picture_wait::PictureWait;
 pub use picture_wait::ASYNC_POLL_US;
 pub use hardware::{
     pool_extra, vaapi_node, Codec, DeviceRef, Hardware, Pictures, ProbeHardware, VaapiNode,
-    EXTRA_HW_FRAMES, HELD_BEYOND_WAITING,
+    EXTRA_HW_FRAMES, HELD_BEYOND_WAITING, MAX_RING_TEXTURES,
 };
 pub(crate) use sw_av1::SwAv1;
 pub(crate) use sw_h264::SwH264;
