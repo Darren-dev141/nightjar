@@ -225,10 +225,12 @@ final class GameConnection {
     void dropConnectingCover() { connectingCover = null; }
     void dropAllCovers() { connectingCover = null; menuCover = null; }
 
-    void stageStarting(final String stage) {
+    void stageStarting(final String stage) { showStage(stageText(stage)); }
+
+    void showStage(int words) {
         game.runOnUiThread(() -> {
             if (game.spinner == null || !game.connecting) return;
-            String text = game.getString(stageText(stage));
+            String text = game.getString(words);
             // A replacement activity keeps the retry number through every stage of this attempt.
             if (game.streamRecovery.isRecoveryAttempt()) game.spinner.setWord(text);
             else game.spinner.setStage(text);

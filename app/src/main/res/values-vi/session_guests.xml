@@ -24,4 +24,5 @@
     <string name="guest_removed">Người đang chơi đã đưa bạn ra khỏi trò chơi. Hãy hỏi họ trước khi tham gia lại.</string>
     <string name="guest_time_ended">Thời gian làm khách của bạn đã hết. Hãy nhờ người đang chơi cho bạn vào lại.</string>
     <string name="guest_nothing_to_join">Bạn chỉ có thể tham gia trò chơi mà ai đó đang chơi trên PC này. Hãy nhờ họ bắt đầu một trò chơi rồi chọn trò chơi đó tại đây.</string>
+    <string name="guest_waiting">Đang chờ người đang chơi cho bạn vào…</string>
 </resources>

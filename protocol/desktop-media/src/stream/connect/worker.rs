@@ -355,6 +355,10 @@ impl Connecting {
                     self.stage = stage_text(stage).into();
                     self.progress = Instant::now();
                 }
+                Notice::JoinWaits => {
+                    self.stage = JOIN_WAITS.into();
+                    self.progress = Instant::now();
+                }
                 Notice::Reconnecting(attempt) => {
                     keep.clear();
                     decoder_failed = None;

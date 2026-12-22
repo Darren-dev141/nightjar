@@ -24,4 +24,5 @@
     <string name="guest_removed">Die Person, die spielt, hat dich aus dem Spiel entfernt. Frag sie, bevor du wieder beitrittst.</string>
     <string name="guest_time_ended">Deine Zeit als Gast ist abgelaufen. Bitte die Person, die spielt, dich wieder reinzulassen.</string>
     <string name="guest_nothing_to_join">Du kannst nur einem Spiel beitreten, das jemand auf diesem PC spielt. Bitte darum, eins zu starten, und wähle es dann hier aus.</string>
+    <string name="guest_waiting">Warte darauf, dass die Person, die spielt, dich reinlässt…</string>
 </resources>

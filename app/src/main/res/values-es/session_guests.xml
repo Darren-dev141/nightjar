@@ -24,4 +24,5 @@
     <string name="guest_removed">La persona que está jugando te ha sacado del juego. Pregúntale antes de volver a unirte.</string>
     <string name="guest_time_ended">Tu tiempo como invitado ha terminado. Pide a la persona que está jugando que te deje entrar de nuevo.</string>
     <string name="guest_nothing_to_join">Solo puedes unirte a un juego que alguien esté jugando en este PC. Pide que inicien uno y selecciónalo aquí.</string>
+    <string name="guest_waiting">Esperando a que la persona que está jugando te deje entrar…</string>
 </resources>

@@ -37,6 +37,8 @@ public class NativeGuestsTest {
         assertFalse(read.manage);
         assertNull(read.owner);
         assertEquals(-1, read.keyboardMouse);
+        assertEquals(-1, read.asking);
+        assertEquals(3, NativeGuests.parse(Json.parseObject("{\"asking\":3}")).asking);
         assertTrue(read.guests.isEmpty() && read.waiting.isEmpty());
         assertEquals(NativeGuests.CONTROLLER, read.defaultPermission);
     }

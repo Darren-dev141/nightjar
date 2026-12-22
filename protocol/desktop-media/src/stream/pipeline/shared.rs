@@ -46,6 +46,8 @@ pub struct Decoded {
 pub enum Notice {
     Reconnecting(usize),
     Stage(Stage),
+    /// The PC waits for the person playing to let this device in.
+    JoinWaits,
     Started,
     Terminated(i32),
     Control(ControlEvent),

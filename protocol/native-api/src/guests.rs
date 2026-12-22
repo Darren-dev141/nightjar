@@ -22,6 +22,10 @@ pub struct SessionGuests {
     /// The caller's own guest id, when it is a guest of the running game.
     #[serde(default)]
     pub you: Option<u32>,
+    /// The caller's own join request, while it waits for an answer; also absent on a host older
+    /// than 8.0.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asking: Option<u32>,
     /// The name of the device playing, when a game runs.
     #[serde(default)]
     pub owner: Option<String>,
@@ -209,6 +213,10 @@ mod tests {
         .unwrap();
         assert_eq!(read.guests[0].name, "Phone");
         assert!(read.waiting.is_empty());
+        assert_eq!(read.asking, None);
+        assert!(!serde_json::to_string(&read).unwrap().contains("asking"));
+        let waits: SessionGuests = serde_json::from_str(r#"{"asking":3}"#).unwrap();
+        assert_eq!(waits.asking, Some(3));
     }
 
     #[test]

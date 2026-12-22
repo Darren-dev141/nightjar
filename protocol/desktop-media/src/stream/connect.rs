@@ -65,6 +65,9 @@ fn reconnecting_stage_text(attempt: usize) -> String {
     )
 }
 
+/// Android's `guest_waiting`.
+const JOIN_WAITS: &str = en("Waiting for the person playing to let you in…");
+
 fn stage_text(stage: Stage) -> &'static str {
     match nightjar_core::connect::stage_key(stage) {
         StageKey::FindingPc => en("Finding the PC"),

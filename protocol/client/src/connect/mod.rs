@@ -3,6 +3,7 @@
 //! Android (`nightjar-android`).
 
 pub mod actions;
+pub mod join_wait;
 pub mod launch;
 pub mod lifecycle;
 pub mod negotiate;

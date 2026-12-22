@@ -25,6 +25,8 @@ public final class NativeGuests {
     public final boolean manage;
     /** This device's own guest id, or -1 when it is no guest. */
     public final int you;
+    /** This device's own join request while it waits for an answer, or -1; a PC older than 8.0.2 never says it. */
+    public final int asking;
     /** The name of the device playing, or null. */
     public final String owner;
     public final String defaultPermission;
@@ -61,10 +63,11 @@ public final class NativeGuests {
         }
     }
 
-    public NativeGuests(boolean manage, int you, String owner, String defaultPermission, int maxGuests, long version,
-            int keyboardMouse, List<Guest> guests, List<Request> waiting) {
+    public NativeGuests(boolean manage, int you, int asking, String owner, String defaultPermission, int maxGuests,
+            long version, int keyboardMouse, List<Guest> guests, List<Request> waiting) {
         this.manage = manage;
         this.you = you;
+        this.asking = asking;
         this.owner = owner;
         this.defaultPermission = defaultPermission;
         this.maxGuests = maxGuests;
@@ -88,7 +91,7 @@ public final class NativeGuests {
             Json.Obj request = requests.getObject(i);
             waiting.add(new Request(request.getInt("id"), request.getString("name"), request.optLong("seconds_left")));
         }
-        return new NativeGuests(json.optBoolean("manage"), optId(json, "you"),
+        return new NativeGuests(json.optBoolean("manage"), optId(json, "you"), optId(json, "asking"),
                 json.isNull("owner") ? null : json.optString("owner", null),
                 json.optString("default_permission", CONTROLLER), json.optInt("max_guests", 0), json.optLong("version"),
                 optId(json, "keyboard_mouse"), guests, waiting);

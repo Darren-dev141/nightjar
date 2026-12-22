@@ -9,6 +9,7 @@ import android.content.Context;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.video.SharpColor;
+import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeGuests;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
@@ -317,6 +318,14 @@ final class NvConnectionLaunch {
         }
     }
 
+    /** Watches a launch or resume for the PC's question to the person playing; nothing without the native API. */
+    private static JoinWait joinWait(NvConnection conn, ConnectionContext context) {
+        NativeApiClient client = conn == null ? null : conn.nativeApiClient();
+        return JoinWait.watch(client == null ? null : client::guests, () -> {
+            if (!conn.stopRequested) context.connListener.joinWaiting();
+        }, JoinWait.FIRST_READ_MS, NativeGuests.POLL_MS);
+    }
+
     private static NightjarSessionJni.HostCallback buildHostCallback(
             NvConnection conn, NvHTTP h, ConnectionContext context, AtomicReference<Throwable> rawError) {
         NvApp app = context.streamConfig.getApp();
@@ -346,7 +355,10 @@ final class NvConnectionLaunch {
                         context.startBitrateKbps = firstBitrateKbps(context, true, h::probeLinkMbps);
                         if (conn.stopRequested) return "{\"error\":{\"kind\":\"cancelled\",\"message\":\"stopped\"}}";
                     }
-                    boolean started = h.launchApp(context, verb, appId, hdr);
+                    boolean started;
+                    try (JoinWait ignored = joinWait(conn, context)) {
+                        started = h.launchApp(context, verb, appId, hdr);
+                    }
                     StringBuilder ok = new StringBuilder("{\"started\":").append(started);
                     if (context.rtspSessionUrl != null) {
                         ok.append(",\"rtsp_session_url\":").append(jsonQuote(context.rtspSessionUrl));

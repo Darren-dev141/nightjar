@@ -24,4 +24,5 @@
     <string name="guest_removed">正在玩的人已將你移出遊戲。再次加入前請先問問對方。</string>
     <string name="guest_time_ended">你的訪客時間已結束。請讓正在玩的人再次允許你加入。</string>
     <string name="guest_nothing_to_join">你只能加入有人正在這部電腦上玩的遊戲。請讓對方啟動遊戲，然後在此處選取它。</string>
+    <string name="guest_waiting">正在等待正在玩的人允許你加入…</string>
 </resources>

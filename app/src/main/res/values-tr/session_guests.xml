@@ -24,4 +24,5 @@
     <string name="guest_removed">Oynayan kişi seni oyundan çıkardı. Yeniden katılmadan önce ona sor.</string>
     <string name="guest_time_ended">Konuk olarak süren doldu. Oynayan kişiden seni yeniden içeri almasını iste.</string>
     <string name="guest_nothing_to_join">Yalnızca birinin bu bilgisayarda oynadığı bir oyuna katılabilirsin. Bir oyun başlatılmasını iste, sonra onu buradan seç.</string>
+    <string name="guest_waiting">Oynayan kişinin seni içeri alması bekleniyor…</string>
 </resources>

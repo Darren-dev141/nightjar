@@ -277,11 +277,19 @@ pub(crate) fn connect(
             if interrupt.is_interrupted() {
                 return Err(HttpError::Cancelled);
             }
-            if plan.resume {
-                client.resume(&request, &plan.info)
-            } else {
-                client.launch(&request, &plan.info)
-            }
+            let told = shared.clone();
+            nightjar_core::connect::join_wait::saying_a_join_wait(
+                &client,
+                &plan.info.capabilities,
+                move || told.notify(Notice::JoinWaits),
+                || {
+                    if plan.resume {
+                        client.resume(&request, &plan.info)
+                    } else {
+                        client.launch(&request, &plan.info)
+                    }
+                },
+            )
         },
     );
     if interrupt.is_interrupted() {

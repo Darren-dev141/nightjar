@@ -7,6 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use nightjar_core::connect::LocalLaunchFailure;
+use nightjar_core::connect::join_wait::saying_a_join_wait;
 use nightjar_core::connect::launch::{
     ConfirmChoice, ConfirmReplace, HostClientLaunch, LaunchFlowError, LaunchFlowOptions,
     LaunchOutcome, LaunchTarget, execute_launch_or_resume, is_retryable_http_error,
@@ -902,8 +903,20 @@ fn connect(
         info: &info,
         interrupt,
     };
+    let told = events.clone();
+    let waiting = move || {
+        send_event(
+            &told,
+            Event::Stage {
+                session_id,
+                stage: tr("Waiting for the person playing to let you in…").to_owned(),
+            },
+        );
+    };
     let launched = match unless_cancelled(interrupt, || {
-        execute_launch_or_resume(&transport, &info, &target, opts, &confirm)
+        saying_a_join_wait(&client, &info.capabilities, waiting, || {
+            execute_launch_or_resume(&transport, &info, &target, opts, &confirm)
+        })
     })? {
         LaunchOutcome::Started { launched, .. } => launched,
         LaunchOutcome::ActionCompleted(message) => {
