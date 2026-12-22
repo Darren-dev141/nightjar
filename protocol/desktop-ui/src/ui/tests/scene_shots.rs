@@ -1,7 +1,7 @@
 //! Any page in any window, look and language as a picture, from a list of scenes, so another set of pictures
 //! needs no new build:
 //! `NIGHTJAR_SHOTS=<dir> cargo test -p nightjar-desktop-ui --lib scene_screenshots -- --ignored` reads
-//! `<dir>/scenes.txt`.
+//! `<dir>/scenes.txt`, or without one the list beside this file, which has every page.
 //!
 //! A line is one picture: its name, its window with the scale it is drawn at, its look and whatever else it
 //! has, then what the demo's driver does in it ([`super::demo::parse`]):
@@ -265,12 +265,13 @@ fn act(f: &mut Frames, step: &Step) {
 }
 
 #[test]
-#[ignore = "writes PNGs; set NIGHTJAR_SHOTS and put scenes.txt there"]
+#[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
 fn scene_screenshots() {
     let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else {
         return;
     };
-    let list = std::fs::read_to_string(dir.join("scenes.txt")).expect("scenes.txt in the folder");
+    let list = std::fs::read_to_string(dir.join("scenes.txt"))
+        .unwrap_or_else(|_| include_str!("scenes.txt").to_owned());
     let scenes: Vec<Scene> = list
         .lines()
         .map(str::trim)

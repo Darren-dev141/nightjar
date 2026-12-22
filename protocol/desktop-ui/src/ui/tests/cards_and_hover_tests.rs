@@ -837,7 +837,7 @@ fn the_arrow_keys_keep_the_focus_clear_of_the_chrome_on_every_long_page() {
         (f.l.settings_view.rail_more, f.l.settings_view.section) = (true, "Video");
         f.l.settings_view.more = [true; crate::ui::settings::SECTION_COUNT];
         // Fewer covers to a row, so the demo's games make enough rows to walk.
-        f.size.x = if page == Page::AllGames {
+        f.size.x = if matches!(page, Page::AllGames | Page::Apps) {
             960.0
         } else {
             size.x

@@ -296,9 +296,10 @@ mod tests {
     /// phone's, where it takes the row. Its value ends the row in both, after the rail.
     #[test]
     fn a_slider_keeps_its_length_and_ends_in_its_value() {
+        // The unit is a text of its own after the number.
         fn value_at(shape: &egui::Shape) -> Option<Rect> {
             match shape {
-                egui::Shape::Text(text) if text.galley.text() == "40%" => {
+                egui::Shape::Text(text) if text.galley.text() == "40" => {
                     Some(Rect::from_min_size(text.pos, text.galley.size()))
                 }
                 egui::Shape::Vec(shapes) => shapes.iter().find_map(value_at),

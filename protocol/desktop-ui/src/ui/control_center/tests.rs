@@ -603,12 +603,7 @@ fn german_tv_quick_keeps_the_focused_row_and_pinned_actions_in_view() {
             );
             assert!(hit.bottom() <= page.top());
         }
-        for label in [
-            "Tastenkürzel & Hilfe",
-            "Zurück zum Stream",
-            "Trennen",
-            "Spiel beenden",
-        ] {
+        for label in ["Hilfe", "Zurück zum Stream", "Trennen", "Spiel beenden"] {
             let text = shapes
                 .iter()
                 .find_map(|s| match &s.shape {
@@ -621,7 +616,7 @@ fn german_tv_quick_keeps_the_focused_row_and_pinned_actions_in_view() {
                 !text.galley.elided && g.content.contains_rect(bounds),
                 "{label}: {bounds:?}"
             );
-            if label == "Tastenkürzel & Hilfe" {
+            if label == "Hilfe" {
                 assert_eq!(text.galley.rows.len(), 1);
                 assert!(page.contains_rect(bounds));
             } else {

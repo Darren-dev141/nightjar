@@ -239,7 +239,9 @@ impl Launcher {
         if response.gained_focus() {
             self.reveal(response);
         }
-        if !response.enabled() {
+        // A button that is off for now senses no clicks, yet reads as enabled: egui would drop the focus it
+        // is given, and the page's one turn to hand it out would be spent.
+        if !response.enabled() || !response.sense.is_focusable() {
             return;
         }
         if self.restore_key.as_deref() == Some(key) {

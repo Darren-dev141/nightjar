@@ -163,6 +163,28 @@ fn loading_is_reserved_for_a_real_online_read_and_recovery_focus_follows_the_ans
     assert_eq!(f.l.focused_key.as_deref(), Some("app:7"));
 }
 
+/// A page opened while its PC is being checked hands the focus to its first action once that can be
+/// pressed, and leaves a player who went to another one meanwhile where they are.
+#[test]
+fn a_check_that_ends_never_takes_the_focus_from_where_the_player_went() {
+    for moves in [false, true] {
+        let (mut f, id) = offline();
+        f.hosts.list[0].checking = true;
+        f.settle();
+        assert!(shows(&f, "Checking…") && !focused(&f, "library-check", id));
+        if moves {
+            f.ctx
+                .memory_mut(|m| m.request_focus(Id::unique(("library-pcs", id))));
+            f.settle();
+            assert!(focused(&f, "library-pcs", id));
+        }
+        f.hosts.list[0].checking = false;
+        f.settle();
+        let key = if moves { "library-pcs" } else { "library-wake" };
+        assert!(focused(&f, key, id), "{moves}: {:?}", f.l.focused_key);
+    }
+}
+
 #[test]
 fn failure_reasons_use_the_locale_and_preserve_unrecognized_host_details() {
     let (mut f, _) = offline();

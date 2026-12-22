@@ -534,12 +534,6 @@ impl Host<'_> {
         }
     }
 
-    fn bitrate_slider_available(&self) -> bool {
-        let controls = self.s.menu_controls();
-        (self.s.facts.runtime_bitrate && controls.http_bitrate)
-            || (controls.rate_change && self.s.rate_change.is_some())
-    }
-
     /// The live bitrate's slider; returns true if `change_rates` should run.
     fn bitrate_card(&mut self, ui: &mut egui::Ui) -> bool {
         use nightjar_desktop_ui::stream_overlay_widgets::{bitrate_slider_bar_for, slider_ceiling};
