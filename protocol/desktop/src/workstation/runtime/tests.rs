@@ -7,6 +7,7 @@ use nightjar_desktop_media::workstation::audio::WORK_PLAYBACK_BLOCK_SAMPLES;
 use nightjar_policy::workstation::windows::{Incarnation, Rect, Surface, SurfaceKind, WindowId};
 use sdl3_sys::everything::*;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 /// Static RSA-2048 host identity fixture (avoids per-test key generation).
 fn test_server_identity() -> ClientIdentity {
