@@ -27,10 +27,9 @@ public final class PcGrid extends AdaptiveGridView {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
-            columns = GlassForm.of(getContext()) == GlassForm.PHONE ? 1
-                    : columns(MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight(),
-                            getResources().getDimensionPixelSize(R.dimen.pc_card_min), getHorizontalSpacing(),
-                            getResources().getConfiguration().fontScale);
+            columns = columns(MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight(),
+                    getResources().getDimensionPixelSize(R.dimen.pc_card_min), getHorizontalSpacing(),
+                    getResources().getConfiguration().fontScale);
         }
         measuring = true;
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);

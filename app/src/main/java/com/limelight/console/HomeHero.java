@@ -1,5 +1,7 @@
 package com.limelight.console;
 
+import android.content.Context;
+
 import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
 import com.limelight.nativeapi.ConsoleSnapshot;

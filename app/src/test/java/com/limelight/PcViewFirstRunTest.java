@@ -37,8 +37,9 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 
 /**
- * First run on the PCs page: the scan pulse stands over the word while PCs are looked for and rests the moment discovery stops
- * or a PC is found; the first PC takes its place as a card, and the page has one amber control, the first PC's action.
+ * First run on the PCs page: the scan's bird stands over the words while PCs are looked for and rests the moment discovery stops
+ * or a PC is found; the first PCs stand under the words until one is paired, and the page has one ruby control: Add PC, then the
+ * first PC's action.
  * With NIGHTJAR_PREVIEW_OUTPUT set, the pictures of both states go to {@code first-run/}.
  */
 @RunWith(RobolectricTestRunner.class)
@@ -81,6 +82,12 @@ public class PcViewFirstRunTest {
         return list.getChildAt(position);
     }
 
+    private static int top(View view) {
+        int[] at = new int[2];
+        view.getLocationInWindow(at);
+        return at[1];
+    }
+
     private static String name(View card) {
         return ((TextView) card.findViewById(R.id.grid_text)).getText().toString();
     }
@@ -103,16 +110,28 @@ public class PcViewFirstRunTest {
             ScanPulseView pulse = screen.findViewById(R.id.first_run_pulse);
             assertEquals(View.VISIBLE, pulse.getVisibility());
             assertTrue("PCs are looked for", pulse.isPulsing());
-            assertEquals("its full size where there is room", 464, pulse.getWidth());
-            assertEquals(464, pulse.getHeight());
+            assertEquals("behind the whole page", 824, pulse.getWidth());
             View word = screen.findViewById(R.id.discovery_message);
-            assertTrue("over the word", pulse.getBottom() <= word.getTop());
-            View column = screen.findViewById(R.id.first_run);
-            assertEquals("in the middle", column.getWidth() / 2, (pulse.getLeft() + pulse.getRight()) / 2, 1);
+            assertTrue("the bird stands over the words", top(word) > pulse.birdFoot());
+            assertEquals("in the middle", 412, pulse.birdMiddle(), 1);
+            GlassButton add = screen.findViewById(R.id.discovery_add);
+            assertTrue("the actions are on the first screen", top(add) + add.getHeight() < 1830);
 
             support.report(unpaired("a", "Alpha"));
+            ScreenShots.fit(screen, 824, 1830);
             assertFalse("a PC was found", pulse.isPulsing());
+            assertTrue("it stands under the words, which stay", word.isShown());
+            View card = card(screen, 0);
+            assertTrue(top(card) >= top(add) + add.getHeight());
+            assertTrue("whole on the first screen", top(card) + card.getHeight() < 1830);
+
+            // Once a PC is paired it is the user's list, with no lesson over it.
+            support.report(ready("a", "Alpha"));
+            ScreenShots.fit(screen, 824, 1830);
             assertEquals(View.GONE, screen.findViewById(R.id.no_pc_found_layout).getVisibility());
+            assertEquals(View.GONE, pulse.getVisibility());
+            assertTrue(screen.findViewById(R.id.manuallyAddPc).isShown());
+            assertTrue(top(card(screen, 0)) < 1830 / 3);
         } finally {
             controller.pause().stop().destroy();
         }
@@ -141,8 +160,7 @@ public class PcViewFirstRunTest {
             assertEquals(screen.getString(R.string.discovery_start), hint.getText().toString());
             support.report(unpaired("p", "Laptop"));
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(9));
-            assertFalse(hint.isShown());
-            assertEquals(screen.getString(R.string.discovery_start), hint.getText().toString());
+            assertEquals("with a PC to pair with, the words say how", screen.getString(R.string.guide_text), hint.getText().toString());
             screen.dropRemovedComputers();
             assertTrue(hint.isShown());
             assertEquals(screen.getString(R.string.searching_pc), title.getText().toString());
@@ -178,14 +196,14 @@ public class PcViewFirstRunTest {
         try {
             ScreenShots.fit(controller.get(), 824, 1830);
             ScanPulseView pulse = controller.get().findViewById(R.id.first_run_pulse);
-            assertEquals("the still rings are shown", 464, pulse.getWidth());
+            assertTrue("the still rings are shown", pulse.isShown() && pulse.birdFoot() > 0);
             assertFalse(pulse.isPulsing());
         } finally {
             controller.pause().stop().destroy();
         }
     }
 
-    /** A phone held sideways has little height: the pulse shrinks or goes, and never pushes the actions out of the window. */
+    /** A phone held sideways has little height: the words and their actions fit it, beside the bird. */
     @Test
     @Config(qualifiers = "w640dp-h360dp-land-night-xhdpi")
     public void aShortWindowKeepsItsActionsInView() {
@@ -193,8 +211,6 @@ public class PcViewFirstRunTest {
         try {
             Library screen = controller.get();
             ScreenShots.fit(screen, 1280, 720);
-            ScreenShots.fit(screen, 1280, 720);
-            View pulse = screen.findViewById(R.id.first_run_pulse);
             View column = screen.findViewById(R.id.first_run);
             View window = screen.findViewById(R.id.no_pc_found_layout);
             assertTrue("nothing to scroll for", column.getHeight() <= window.getHeight());
@@ -203,10 +219,61 @@ public class PcViewFirstRunTest {
             ScreenShots.fit(screen, 1280, 720);
             ScreenShots.fit(screen, 1280, 720);
             assertTrue("nor once no PC was found", column.getHeight() <= window.getHeight());
-            if (pulse.getVisibility() == View.VISIBLE) {
-                assertTrue("never a mark too small to read", pulse.getWidth() >= 192);
-                assertEquals(pulse.getWidth(), pulse.getHeight());
-            }
+            View words = screen.findViewById(R.id.first_run_words);
+            assertTrue("the words leave the bird its side", words.getRight() < ((ScanPulseView) screen.findViewById(R.id.first_run_pulse)).birdMiddle());
+            // No room for a card under the words: the first PC gets the page.
+            support.report(unpaired("a", "Alpha"));
+            ScreenShots.fit(screen, 1280, 720);
+            assertEquals(View.GONE, window.getVisibility());
+            assertTrue(card(screen, 0).isShown());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /** The list has the whole page and the words lie over it: they leave with its rows, and what misses a button reaches a card. */
+    @Test
+    @Config(qualifiers = PHONE + "-night-xhdpi")
+    public void theWordsScrollAwayWithTheFirstPcs() {
+        ActivityController<Library> controller = support.emptyScreen(new CountDownLatch(0));
+        try {
+            Library screen = controller.get();
+            for (String name : new String[] {"Alpha", "Beta", "Gamma"}) support.report(unpaired(name, name));
+            ScreenShots.fit(screen, 824, 1830);
+            AbsListView list = screen.findViewById(R.id.fragmentView);
+            View words = screen.findViewById(R.id.first_run);
+            assertEquals(0f, words.getTranslationY(), 0f);
+            int before = top(card(screen, 0)) - top(words);
+            list.scrollListBy(120);
+            assertEquals(-120f, words.getTranslationY(), 0f);
+            assertEquals("they move as one", before, top(card(screen, 0)) - top(words));
+            assertEquals(-120f, screen.findViewById(R.id.first_run_pulse).getTranslationY(), 0f);
+            // A fourth makes it a list.
+            support.report(unpaired("Delta", "Delta"));
+            assertEquals(View.GONE, screen.findViewById(R.id.no_pc_found_layout).getVisibility());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /** Down from the words goes to the first PC and Up from it back to Add PC, though the list has the whole page behind them. */
+    @Test
+    @Config(qualifiers = TV + "-night-xhdpi")
+    public void theDpadGoesFromTheWordsToTheFirstPcAndBack() {
+        ActivityController<Library> controller = support.emptyScreen(new CountDownLatch(0));
+        try {
+            Library screen = controller.get();
+            com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(screen);
+            support.report(unpaired("a", "Alpha"));
+            ScreenShots.fit(screen, 1920, 1080);
+            AbsListView list = screen.findViewById(R.id.fragmentView);
+            View add = screen.findViewById(R.id.discovery_add);
+            assertTrue("the first PC took the focus from Add PC", list.hasFocus());
+            com.limelight.ui.TvScreensPreviewTest.key(screen, android.view.KeyEvent.KEYCODE_DPAD_UP);
+            assertTrue(add.isFocused());
+            com.limelight.ui.TvScreensPreviewTest.key(screen, android.view.KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue(list.hasFocus());
+            assertEquals(0, list.getSelectedItemPosition());
         } finally {
             controller.pause().stop().destroy();
         }
@@ -225,6 +292,7 @@ public class PcViewFirstRunTest {
             assertEquals(screen.getString(R.string.pcview_menu_pair_pc), amber(only).getText().toString());
             assertNull("the play mark is Resume's", amber(only).getIcon());
             assertEquals(View.GONE, quiet(only).getVisibility());
+            assertFalse("Add PC steps down", org.robolectric.util.ReflectionHelpers.<Boolean>getField(screen.findViewById(R.id.discovery_add), "moon"));
 
             // A paired PC that is up sorts before one that is not paired, and leads.
             support.report(ready("r", "Desk"));
@@ -245,23 +313,23 @@ public class PcViewFirstRunTest {
         }
     }
 
+    /** The same card as everywhere; the keys act on the card, so its buttons take no focus of their own. */
     @Test
     @Config(qualifiers = TV + "-night-xhdpi")
-    public void onATelevisionTheKeysActAndNoCardShowsAButton() {
+    public void onATelevisionTheFirstPcStandsWholeUnderTheWords() {
         ActivityController<Library> controller = support.emptyScreen(new CountDownLatch(0));
         try {
             Library screen = controller.get();
             ScreenShots.fit(screen, 1920, 1080);
-            View frame = screen.findViewById(R.id.pc_list_frame);
-            int scanTop = frame.getTop();
             assertTrue(screen.findViewById(R.id.first_run_pulse).isShown());
-            assertTrue(screen.findViewById(R.id.first_run).getHeight() <= frame.getHeight());
+            assertTrue(screen.findViewById(R.id.first_run).getHeight() <= screen.findViewById(R.id.no_pc_found_layout).getHeight());
             support.report(unpaired("p", "Laptop"));
             ScreenShots.fit(screen, 1920, 1080);
-            assertTrue("the selected PC's title now has room", frame.getTop() > scanTop);
             View only = card(screen, 0);
-            assertEquals(View.GONE, amber(only).getVisibility());
-            assertEquals(View.GONE, quiet(only).getVisibility());
+            assertTrue(screen.findViewById(R.id.discovery_message).isShown());
+            assertTrue("over the keys' line", top(only) + only.getHeight() <= 1080 - 2 * 48);
+            assertEquals(View.VISIBLE, amber(only).getVisibility());
+            assertFalse(amber(only).isFocusable());
         } finally {
             controller.pause().stop().destroy();
         }
@@ -341,6 +409,26 @@ public class PcViewFirstRunTest {
     @Test @Config(qualifiers = PHONE + "-night-xhdpi")
     public void foundPhoneNight() throws Exception {
         picture("found-phone-night", 824, 1830, unpaired("a", "Living room PC"));
+    }
+
+    @Test @Config(qualifiers = "de-w393dp-h851dp-port-night-xhdpi")
+    public void foundTwoPhoneGerman() throws Exception {
+        picture("found-two-phone-de", 786, 1702, unpaired("a", "Wohnzimmer-PC"), unpaired("b", "Arbeitszimmer"));
+    }
+
+    @Test @Config(qualifiers = TV + "-night-xhdpi")
+    public void foundTv() throws Exception {
+        picture("found-tv", 1920, 1080, unpaired("a", "Living room PC"), unpaired("b", "Office"));
+    }
+
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-night-mdpi")
+    public void scanTablet() throws Exception {
+        picture("scan-tablet", 1280, 800);
+    }
+
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    public void foundTabletDay() throws Exception {
+        picture("found-tablet-day", 1280, 800, unpaired("a", "Living room PC"), unpaired("b", "Office"));
     }
 
     @Test @Config(qualifiers = PHONE + "-night-xhdpi")

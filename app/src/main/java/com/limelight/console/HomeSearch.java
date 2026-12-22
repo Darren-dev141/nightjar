@@ -174,7 +174,7 @@ final class HomeSearch {
     /** An open search goes along to the screen Android puts in this one's place: a phone that is turned makes Home again. */
     void save(Bundle out) {
         if (!isOpen()) return;
-        out.putString(STATE_QUERY, field.getText().toString());
+        out.putString(STATE_QUERY, field.query());
         out.putString(STATE_FILTER, activeQuickFilter);
     }
 
@@ -186,8 +186,7 @@ final class HomeSearch {
         open(from);
         activeQuickFilter = state.getString(STATE_FILTER, HomeModel.FILTER_ALL);
         rebuildQuickFilters();
-        field.setText(state.getString(STATE_QUERY));
-        field.setSelection(field.length());
+        field.setQuery(state.getString(STATE_QUERY, ""));
     }
 
     /** The library changed while the search is open: the same search over the new games. */

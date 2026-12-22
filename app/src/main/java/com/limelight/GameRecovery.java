@@ -840,7 +840,7 @@ final class GameRecovery {
 
     /** A guest's place in the game ended: what happened, and Reconnect only where asking again can lead anywhere. */
     void showGuestEnded(int text) {
-        showFailure(R.string.conn_terminated_title, game.getString(text), startupActions(text, false));
+        showFailure(R.string.conn_terminated_title, game.getString(text), startupActions(text, false, false));
     }
 
     void showReconnectDialog(int title, String message) {

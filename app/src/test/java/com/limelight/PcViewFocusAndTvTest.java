@@ -107,6 +107,13 @@ public class PcViewFocusAndTvTest {
         }
     }
 
+    /** One paired PC: the user's list, with the page's title and its Add PC. */
+    private ActivityController<Library> readyScreen() {
+        ActivityController<Library> controller = support.emptyScreen(new CountDownLatch(0));
+        support.report(pc("host-uuid", "PC", ComputerDetails.State.ONLINE, PairingManager.PairState.PAIRED));
+        return controller;
+    }
+
     @Test
     public void rightFromThePcCardStepsOntoItsOverflowButtonThenOntoAddPc() {
         rightStepsOntoTheOverflowButtonThenOntoAddPc();
@@ -120,7 +127,7 @@ public class PcViewFocusAndTvTest {
     }
 
     private void rightStepsOntoTheOverflowButtonThenOntoAddPc() {
-        ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
+        ActivityController<Library> controller = readyScreen();
         try {
             Library screen = controller.get();
             GridView grid = screen.findViewById(R.id.fragmentView);
@@ -157,7 +164,7 @@ public class PcViewFocusAndTvTest {
     @Test
     @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     public void theListFooterIsLaidOutUnderTheLastPcAndItsLinkIsOnTheDpadPath() {
-        ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
+        ActivityController<Library> controller = readyScreen();
         try {
             Library screen = controller.get();
             GridView grid = screen.findViewById(R.id.fragmentView);
@@ -206,7 +213,7 @@ public class PcViewFocusAndTvTest {
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void onATelevisionRightOnTheLastShellTabStaysThere() {
-        ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
+        ActivityController<Library> controller = readyScreen();
         try {
             Library screen = controller.get();
             com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(screen);
@@ -219,14 +226,11 @@ public class PcViewFocusAndTvTest {
             android.view.View settings = screen.findViewById(R.id.shell_settings);
             android.view.View pcs = screen.findViewById(R.id.shell_pcs);
             assertTrue(settings.requestFocus());
-            android.view.View plus = screen.findViewById(R.id.manuallyAddPc);
-            if (plus.getVisibility() == android.view.View.VISIBLE) {
-                assertSame("Right on the last tab reaches +, never a tile", plus, settings.focusSearch(android.view.View.FOCUS_RIGHT));
-                assertSame("+ ends the row", plus, plus.focusSearch(android.view.View.FOCUS_RIGHT));
-                assertSame(settings, plus.focusSearch(android.view.View.FOCUS_LEFT));
-            } else {
-                assertSame("with no + the bar ends in a wall", settings, settings.focusSearch(android.view.View.FOCUS_RIGHT));
-            }
+            // Along the bar's own controls, never down to a card or Add PC.
+            android.view.View bar = screen.findViewById(R.id.shell_top);
+            android.view.View beside = settings.focusSearch(android.view.View.FOCUS_RIGHT);
+            assertNotNull(beside);
+            assertSame("Right on the last tab stays in the bar", beside, bar.findViewById(beside.getId()));
             assertSame("Left still walks the bar", pcs, settings.focusSearch(android.view.View.FOCUS_LEFT));
             android.view.View below = settings.focusSearch(android.view.View.FOCUS_DOWN);
             assertNotNull(below);
@@ -241,7 +245,7 @@ public class PcViewFocusAndTvTest {
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void onATelevisionDpadDownFromPcsTabTargetsFragmentView() {
-        ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
+        ActivityController<Library> controller = readyScreen();
         try {
             Library screen = controller.get();
             com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(screen);
@@ -265,14 +269,12 @@ public class PcViewFocusAndTvTest {
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void onATelevisionTheCapsuleIsHomesAndTheRowStartsUnderTheTitle() {
-        ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
+        ActivityController<Library> controller = readyScreen();
         try {
             Library screen = controller.get();
             support.report(pc("b", "Beta", ComputerDetails.State.ONLINE, PairingManager.PairState.PAIRED));
             assertEquals(com.limelight.console.HomeShellTest.tvCapsule(), com.limelight.ui.TvAudit.topCapsule(screen));
             GridView grid = screen.findViewById(R.id.fragmentView);
-            // Where the two are laid out: the first PC has the focus, and a focused tile is drawn larger around its
-            // middle.
             assertEquals(96, laidOutLeft(screen.findViewById(R.id.pc_title)));
             assertEquals(96, laidOutLeft(grid.getChildAt(0).findViewById(R.id.grid_card)));
         } finally {
@@ -295,7 +297,7 @@ public class PcViewFocusAndTvTest {
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void theTabsRingGoesWithFocus() {
-        ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
+        ActivityController<Library> controller = readyScreen();
         try {
             Library screen = controller.get();
             Object root = ReflectionHelpers.callInstanceMethod(screen.getWindow().getDecorView(), "getViewRootImpl");
@@ -335,6 +337,7 @@ public class PcViewFocusAndTvTest {
             assertFalse(grid.isInTouchMode());
             assertTrue("the list holds focus", grid.isFocused());
             assertEquals(0, grid.getSelectedItemPosition());
+            assertEquals("Alpha", ((PcView.ComputerObject) grid.getSelectedItem()).details.name);
             assertTrue("the first tile wears the ring with no key pressed", wearsRing(grid, 0));
             assertFalse(wearsRing(grid, 1));
 
@@ -461,10 +464,10 @@ public class PcViewFocusAndTvTest {
         }
     }
 
-    /** Three PCs on a 1080p TV: one row from the page's margin, inside the overscan, with Add PC clear of it and still reachable. */
+    /** Three PCs on a 1080p TV: two to a row from the page's margin, inside the overscan, with Add PC clear of them and still reachable. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
-    public void onATelevisionThreePcsSitInOneRowAndAddPcStaysClearAndReachable() {
+    public void onATelevisionThreePcsStandTwoToARowAndAddPcStaysClearAndReachable() {
         ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
         try {
             Library screen = controller.get();
@@ -478,12 +481,10 @@ public class PcViewFocusAndTvTest {
             root.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
                     android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY));
             root.layout(0, 0, w, h);
-            assertEquals("one row", grid.getChildAt(0).getTop(), grid.getChildAt(2).getTop());
-            int[] at = new int[2];
-            grid.getLocationInWindow(at);
-            int overscan = screen.getResources().getDimensionPixelSize(R.dimen.shell_overscan_horizontal);
-            int glow = screen.getResources().getDimensionPixelSize(R.dimen.tile_glow);
-            assertTrue("the grid stays inside the overscan, past a card's own glow", at[0] >= overscan - glow && at[0] + grid.getWidth() <= w - overscan + glow);
+            assertEquals("two to a row", grid.getChildAt(0).getTop(), grid.getChildAt(1).getTop());
+            assertEquals("the third starts the next", grid.getChildAt(0).getLeft(), grid.getChildAt(2).getLeft());
+            assertTrue(grid.getChildAt(2).getTop() >= grid.getChildAt(0).getBottom());
+            int margin = com.limelight.ui.PageMetrics.of(screen).marginPx();
             android.view.View add = screen.findViewById(R.id.manuallyAddPc);
             android.graphics.Rect addRect = new android.graphics.Rect();
             add.getGlobalVisibleRect(addRect);
@@ -491,7 +492,9 @@ public class PcViewFocusAndTvTest {
                 android.view.View card = grid.getChildAt(i).findViewById(R.id.grid_card);
                 android.graphics.Rect cardRect = new android.graphics.Rect();
                 card.getGlobalVisibleRect(cardRect);
-                assertFalse("Add PC clear of tile " + i, android.graphics.Rect.intersects(addRect, cardRect));
+                assertFalse("Add PC clear of card " + i, android.graphics.Rect.intersects(addRect, cardRect));
+                assertTrue("card " + i + " inside the page's margins: " + cardRect, cardRect.left >= margin && cardRect.right <= w - margin);
+                assertEquals("card " + i + " whole on the page", grid.getChildAt(i).getHeight(), cardRect.height());
             }
             assertTrue(grid.requestFocusFromTouch());
             grid.setSelection(2);
@@ -500,7 +503,7 @@ public class PcViewFocusAndTvTest {
             root.layout(0, 0, w, h);
             grid.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT));
             grid.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT));
-            assertTrue("Right past the last tile reaches Add PC", add.hasFocus());
+            assertTrue("Right past the last card reaches Add PC", add.hasFocus());
         } finally {
             controller.pause().stop().destroy();
         }

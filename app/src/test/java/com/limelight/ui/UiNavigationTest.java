@@ -523,9 +523,13 @@ public class UiNavigationTest {
             screen.findViewById(R.id.no_pc_found_layout).setVisibility(View.GONE);
             AdaptiveGridView grid = computerGrid(screen, new AtomicInteger());
             layout(screen);
+            // The list has the whole page; the page's code keeps its rows under the head.
+            grid.setPadding(0, screen.findViewById(R.id.pc_top_row).getBottom() + 8, 0, 0);
+            layout(screen);
             grid.requestFocus();
             grid.setSelection(0);
-            // On a phone the + is above the list and the tabs below it.
+            layout(screen);
+            // On a phone Add PC is above the list and the tabs below it.
             assertSame(screen.findViewById(R.id.manuallyAddPc), grid.focusSearch(View.FOCUS_UP));
             View down = grid.focusSearch(View.FOCUS_DOWN);
             assertNotNull("DOWN from the PC list found nothing", down);
@@ -637,14 +641,11 @@ public class UiNavigationTest {
             grid.setSelection(0);
             layout(screen);
             View first = grid.getChildAt(0);
-            first.jumpDrawablesToCurrentState();
-            assertEquals("a TV PC tile scales to 1.05", 1.05f, first.getScaleX(), 0.001f);
+            assertTrue("the selected card wears the ring", ((PcRow) first).ringShown());
             press(grid, KeyEvent.KEYCODE_DPAD_RIGHT);
             layout(screen);
-            first.jumpDrawablesToCurrentState();
-            grid.getSelectedView().jumpDrawablesToCurrentState();
-            assertEquals(1f, first.getScaleX(), 0.001f);
-            assertEquals(1.05f, grid.getSelectedView().getScaleX(), 0.001f);
+            assertFalse(((PcRow) first).ringShown());
+            assertTrue(((PcRow) grid.getSelectedView()).ringShown());
             for (int key : new int[]{KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE}) {
                 press(grid, KeyEvent.KEYCODE_DPAD_RIGHT);
                 assertTrue(grid.isActionMarked());

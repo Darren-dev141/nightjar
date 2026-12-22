@@ -67,6 +67,8 @@ public final class WorkToolbar extends LinearLayout {
     private final MaterialButton restartButton;
     private final MaterialButton endButton;
     private boolean autoHidden;
+    /** The page has Disconnect, Hand off and End in its head: the bar leaves them to it. */
+    private boolean actionsInHead;
     private boolean agentFeedExpanded;
     private int lastAgentVisualState = -1;
     private boolean lastHighContrast;
@@ -291,6 +293,19 @@ public final class WorkToolbar extends LinearLayout {
         return button;
     }
 
+    /** For a page that has the session's actions in its head ({@link WorkOverviewView#releaseActions}). */
+    public void setActionsInHead() {
+        actionsInHead = true;
+        disconnectButton.setVisibility(View.GONE);
+        endButton.setVisibility(View.GONE);
+        render();
+    }
+
+    /** Whether the bar has anything to do or to say: nothing of it works before this device is in the session. */
+    public boolean isNeeded() {
+        return state.hasAttachment() || state.isRecording() || state.isMicrophoneActive() || state.isSharing() || isAgentBorderActive();
+    }
+
     /** Updates indicators and labels without touching visibility or blur. */
     public void render() {
         Context context = getContext();
@@ -317,7 +332,7 @@ public final class WorkToolbar extends LinearLayout {
         releaseButton.setText(context.getString(state.isInputReleased()
                 ? R.string.ws_toolbar_input_released : R.string.ws_toolbar_release_input));
         boolean canContinue = state.hasAttachment() ? state.canReleaseControl() : state.grants().control;
-        continueButton.setVisibility(canContinue ? View.VISIBLE : View.GONE);
+        continueButton.setVisibility(canContinue && !actionsInHead ? View.VISIBLE : View.GONE);
         String continueLabel;
         if (!state.hasStatus() || state.isEnded()) {
             continueLabel = context.getString(R.string.ws_overview_start);
