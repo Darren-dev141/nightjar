@@ -41,7 +41,9 @@ packets/s, gap p90 1.6 ms against about 1100/s and 1.04 ms).
 
 `NIGHTJAR_DIRECT_MOTION=0` keeps all input on the main loop, `NIGHTJAR_DIRECT_INPUT=0` keeps keys,
 clicks and controllers there (motion still leaves from the filter), and `NIGHTJAR_WLAN_STREAMING=0`
-leaves the Wi-Fi mode alone, for measurements only. The log ends each stream with
+leaves the Wi-Fi mode alone, for measurements only. `NIGHTJAR_DIRECT_INPUT=0` is not 8.0.1's behavior:
+it also switches off the thread that sends controllers, which 8.0.1 had, so they wait for V-Sync too.
+The log ends each stream with
 `mouse moves: N sent as they arrived, M through the main loop` and
 `keys, clicks and controller events: N sent during the present`.
 
