@@ -10,7 +10,7 @@ import com.limelight.utils.CrashCapture;
 
 /**
  * Application entry point installing crash capture, start-up timing, PIN lock gating, OpenPlay, startup setup
- * checks, persistent USB forwarding permissions, and handing back a microphone permission nothing uses.
+ * checks, and persistent USB forwarding permissions.
  */
 public class NightjarApplication extends Application {
     private CrashCapture crashCapture;
@@ -37,11 +37,5 @@ public class NightjarApplication extends Application {
         com.limelight.tips.StreamTips.followSetting(this);
         com.limelight.outside.GamesOutside.install(this);
         AppStart.whenUsable(() -> com.limelight.binding.usb.UsbForwarding.syncPersistentPermission(this));
-    }
-
-    @Override
-    public void onTrimMemory(int level) {
-        super.onTrimMemory(level);
-        if (level == TRIM_MEMORY_UI_HIDDEN) com.limelight.binding.audio.MicrophoneHandBack.whenLeft(this);
     }
 }

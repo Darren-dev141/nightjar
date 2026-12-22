@@ -68,7 +68,7 @@ public class SettingsKeysTest {
             "pin_lock",
             "backup_and_sync",
             "game_info_steamgriddb", "game_info_igdb_client_id", "game_info_igdb_client_secret",
-            "network_tests",
+            "network_tests", SettingRules.MIC_HAND_BACK,
             StreamSettings.PACE_CALIBRATION_KEY,
             StreamSettings.HDR_CALIBRATION_KEY,
             StreamSettings.SHARP_COLOR_KEY, StreamSettings.CONTROLLERS_KEY,

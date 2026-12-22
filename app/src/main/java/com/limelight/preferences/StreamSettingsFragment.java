@@ -314,6 +314,7 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
         for (String key : SettingRules.ON_SCREEN_ROWS) setShown(key, onScreen);
         boolean mic = SettingRules.micOn(prefs);
         for (String key : SettingRules.MIC_ROWS) setShown(key, mic);
+        setShown(SettingRules.MIC_HAND_BACK, com.limelight.binding.audio.MicrophoneHandBack.offered(context));
         boolean audioHaptics = prefs.getBoolean(PreferenceConfiguration.AUDIO_HAPTICS_PREF_STRING, false);
         for (String key : SettingRules.AUDIO_HAPTICS_ROWS) setShown(key, audioHaptics);
         // The rows that do nothing in this mode or on this device leave the list but not search, and a changed value
@@ -568,10 +569,12 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
         updateSimpleScreenSummary();
         // The PIN lock's own page is one of the places the player comes back from.
         StreamSettingsRowBindings.showGamesOutside(this);
-        // Microphone access can be withdrawn in Android settings; the switch follows it.
+        // Microphone access can be withdrawn in Android settings; the switch follows it, but not a permission the person
+        // gave back themselves, which the screen has just asked for again.
         SwitchPreference mic = (SwitchPreference) findPreference(PreferenceConfiguration.ENABLE_MIC_PREF_STRING);
         boolean micRevoked = false;
-        if (mic != null && mic.isChecked() && !hasMicPermission()) {
+        if (mic != null && mic.isChecked() && !hasMicPermission()
+                && !com.limelight.binding.audio.MicrophoneHandBack.isAsking()) {
             mic.setChecked(false);
             showMicPermissionDenied();
             micRevoked = true;

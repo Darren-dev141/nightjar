@@ -44,4 +44,6 @@
     <string name="mic_input_sheet_bt_sco_active">O microfone Bluetooth clássico está ativo (o áudio do jogo usa perfil mono viva-voz).</string>
     <string name="mic_input_sheet_bt_blocked">Ative \"Permitir microfone de headset Bluetooth\" abaixo para capturar de um headset Bluetooth clássico.</string>
     <string name="mic_input_sheet_bt_tradeoff">Permite captura em headsets Bluetooth clássicos, reduzindo o áudio Bluetooth clássico de estéreo (A2DP) para mono (HFP) enquanto ativo. LE Audio continua em estéreo.</string>
+    <string name="title_mic_permission_hand_back">Devolver a permissão do microfone</string>
+    <string name="summary_mic_permission_hand_back">Enquanto o Nightjar puder usar o microfone, o Android pode piorar o som dos seus fones Bluetooth durante a transmissão. O Nightjar se fecha para isso, e o efeito vem cerca de um minuto depois.</string>
 </resources>

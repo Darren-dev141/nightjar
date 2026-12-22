@@ -3608,6 +3608,15 @@ desktop_key = "microphone"
 advice = "Enable to talk in games and chat apps on the PC. Asks for microphone access; if it is not allowed, the setting stays off. The PC hears it as its streaming microphone. Mute it from the Control Center; the overlay shows whether it is sending."
 
 [[android_setting]]
+key = "mic_permission_hand_back"
+search = ["bluetooth", "earbuds", "sound quality"]
+category = "category_audio_main"
+tier = "main"
+kind = "action"
+scope = "global"
+advice = "Shown on Android 13 or newer while Bluetooth LE Audio earbuds are connected, Microphone forwarding is off and Nightjar still has Android's microphone permission: Android can then open the earbuds' microphone for a stream's sound and lower all sound to 32 kHz. Selecting it gives the permission back and closes Nightjar; Android takes it about a minute later. Not offered while a stream, Workstation or Microphone only runs. Turning forwarding on, Workstation and Microphone only ask for the microphone again."
+
+[[android_setting]]
 key = "checkbox_mic_button"
 category = "category_audio_main"
 tier = "main"

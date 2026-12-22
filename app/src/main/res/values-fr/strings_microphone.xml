@@ -44,4 +44,6 @@
     <string name="mic_input_sheet_bt_sco_active">Le micro Bluetooth classique est actif (l\'audio du jeu utilise le profil mono mains libres).</string>
     <string name="mic_input_sheet_bt_blocked">Activez \"Autoriser le micro du casque Bluetooth\" ci-dessous pour utiliser un casque Bluetooth classique.</string>
     <string name="mic_input_sheet_bt_tradeoff">Permet la capture sur un casque Bluetooth classique, passant l\'audio Bluetooth classique de stéréo (A2DP) à mono (HFP) tant que le micro n\'est pas coupé. LE Audio reste en stéréo.</string>
+    <string name="title_mic_permission_hand_back">Rendre l’autorisation du micro</string>
+    <string name="summary_mic_permission_hand_back">Tant que Nightjar peut utiliser le micro, Android peut dégrader le son de vos écouteurs Bluetooth pendant un stream. Nightjar se ferme pour cela, et l’effet arrive environ une minute plus tard.</string>
 </resources>

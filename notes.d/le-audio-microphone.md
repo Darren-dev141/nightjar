@@ -1,2 +1,2 @@
 ## en
-- Bluetooth LE Audio earbuds keep their full sound quality during a stream when Microphone forwarding is off. Android opened the earbuds' microphone just because Nightjar was allowed to use one, so Nightjar now gives that permission back once you leave the app, on Android 13 and later. It asks again when you turn forwarding on.
+- With Bluetooth LE Audio earbuds, Android can lower the sound during a stream just because Nightjar may use the microphone, even with Microphone forwarding off. **Settings → Audio** now offers to give that permission back, on Android 13 and newer.

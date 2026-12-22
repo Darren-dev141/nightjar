@@ -4,7 +4,7 @@
 use std::ops::RangeInclusive;
 
 /// Total Android settings rows documented in `settings.toml`.
-pub const ANDROID_SETTING_COUNT: usize = 227;
+pub const ANDROID_SETTING_COUNT: usize = 228;
 /// Total Desktop `Settings` fields declared in `settings.toml`.
 pub const DESKTOP_SETTING_COUNT: usize = 188;
 
@@ -1062,6 +1062,7 @@ pub const ANDROID_SEARCH_WORDS: &[(&str, &[&str])] = &[
     ("list_audio_config", &["surround sound", "5.1", "7.1", "stereo", "home theater"]),
     ("checkbox_host_audio", &["no sound on pc", "mute pc", "pc speakers", "sound on both"]),
     ("checkbox_enable_mic", &["voice chat", "headset", "discord", "talk"]),
+    ("mic_permission_hand_back", &["bluetooth", "earbuds", "sound quality"]),
     ("list_mic_echo_cancel", &["hear myself", "feedback"]),
     ("checkbox_mic_noise_suppression", &["background noise", "fan noise", "keyboard noise"]),
     ("audio_output_device", &["headphones", "speakers", "wrong speaker", "bluetooth audio"]),

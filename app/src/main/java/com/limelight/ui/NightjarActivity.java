@@ -134,6 +134,7 @@ public abstract class NightjarActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        com.limelight.binding.audio.MicrophoneHandBack.resumed(this);
         // Back on this screen: L1/R1 and L2/R2 may step again.
         shoulderStepping = false;
         resetTriggers();

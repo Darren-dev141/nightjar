@@ -471,7 +471,7 @@ The microphone's effects sit under **More Audio settings**:
 | Automatic gain | Off | Levels a voice that swings between quiet and loud. |
 | Microphone gain | 100 % | 25 to 400 %, applied before sending. Loud peaks are rounded off instead of crackling. |
 
-With Bluetooth LE Audio earbuds, Android may open their microphone for a stream's sound, and lower all sound to 32 kHz for it, just because Nightjar is allowed to use the microphone. With forwarding off, Nightjar on Android 13 or later therefore gives that permission back when you leave the app with such earbuds connected; forwarding, Microphone only and Workstation ask for it again.
+With Bluetooth LE Audio earbuds, Android may open their microphone for a stream's sound, and lower all sound to 32 kHz for it, just because Nightjar is allowed to use the microphone. With such earbuds connected and forwarding off, Android 13 or newer therefore shows **Give back the microphone permission** under the switch. It closes Nightjar and takes effect about a minute later. It isn't offered while a stream, Workstation or Microphone only runs. Turning forwarding on, Workstation and Microphone only ask for the microphone again.
 
 A device without one of these effects, or one that refuses to turn it on, says so in the stream and the setting reads "Not on this device". When the microphone stops during a stream, for example because another app took it, Nightjar says so and mutes it; unmuting tries it again. Remote Monitor sessions never open the microphone. Nightjar for Windows and Linux has echo cancellation (Automatic, On or Off) and none of the other effects.
 

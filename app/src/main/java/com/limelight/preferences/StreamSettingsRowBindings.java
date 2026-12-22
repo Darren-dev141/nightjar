@@ -847,6 +847,12 @@ final class StreamSettingsRowBindings {
             return false;
         });
 
+        // Closes Nightjar; a stream that started since the row was drawn takes the row away instead.
+        fragment.findPreference(SettingRules.MIC_HAND_BACK).setOnPreferenceClickListener(row -> {
+            if (!com.limelight.binding.audio.MicrophoneHandBack.press(activity)) fragment.refreshState();
+            return true;
+        });
+
         SwitchPreference dualSense = (SwitchPreference) fragment.findPreference("checkbox_usb_dualsense");
         dualSense.setOnPreferenceChangeListener((preference, value) -> {
             if (!Boolean.TRUE.equals(value)) {
