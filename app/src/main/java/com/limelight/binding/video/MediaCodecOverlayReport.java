@@ -107,6 +107,8 @@ final class MediaCodecOverlayReport {
                         r.balancedOnOutput + ", outputs queued for vsync " + r.balancedOnVsync + ")" : "") +
                 (r.refreshSlots.planned() > 0 ? ", refreshes claimed " + r.refreshSlots.planned() +
                         ", shared " + r.refreshSlots.shared() : "") +
+                (r.vsyncPacer.externalHold != null ? ", Balanced on an external display: " +
+                        r.vsyncPacer.externalHold.held() + " held a refresh" : "") +
                 (r.vulkanOutputs > 0 ? ", Vulkan renderer " + r.vulkanOutputs + " outputs" : "") +
                 // Fractional V-Sync, or Smoothest and the FPS limit at a whole multiple (smoothDisplayNs).
                 (r.heldAnchorRefreshes > 1 ? ", each frame held " + r.heldAnchorRefreshes + " refreshes" : "") +

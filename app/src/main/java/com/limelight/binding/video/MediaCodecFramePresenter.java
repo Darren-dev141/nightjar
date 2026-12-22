@@ -805,8 +805,8 @@ final class MediaCodecFramePresenter {
                 displayAtNs = displayQueueDrop ? 0 : r.vsyncPacer.planRefreshSlot(releaseNs);
                 handoffAtNs = displayQueueDrop ? 0 : r.vsyncPacer.refreshSlotHandoffNs(releaseNs, displayAtNs);
             } else {
-                displayAtNs = displayQueueDrop ? 0 : r.vsyncPacer.latencyDisplayNs(releaseNs, caughtUp);
-                handoffAtNs = displayQueueDrop ? 0 : r.vsyncPacer.refreshSlotHandoffNs(releaseNs, displayAtNs);
+                displayAtNs = displayQueueDrop ? 0 : r.vsyncPacer.directDisplayNs(lastPtsUs, releaseNs, caughtUp);
+                handoffAtNs = displayQueueDrop ? 0 : r.vsyncPacer.directHandoffNs(releaseNs, displayAtNs);
             }
             if (displayQueueDrop) {
                 dropForDisplayQueue(lastIndex, releaseNs);
