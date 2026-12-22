@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.content.Intent;
 import android.widget.Toast;
 
+import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.LifecycleOwner;
+
 import com.limelight.R;
 import com.limelight.nativeapi.ConsoleRepository;
 import com.limelight.nativeapi.ConsoleSnapshot;
@@ -84,6 +87,11 @@ final class GameOpener {
                 if (game == null || game.appId <= 0) {
                     Toast.makeText(activity, activity.getString(R.string.console_add_failed, card.title),
                             Toast.LENGTH_LONG).show();
+                    return;
+                }
+                // The player went on, to a stream perhaps: the game is in the library, its page would cover that.
+                if (activity instanceof LifecycleOwner && !((LifecycleOwner) activity).getLifecycle()
+                        .getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
                     return;
                 }
                 showDetail(screen, card.hostUuid, game.appId, game.title.isEmpty() ? card.title : game.title,
