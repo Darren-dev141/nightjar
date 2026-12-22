@@ -161,7 +161,7 @@ pub struct WebPkiTransport {
     cancel: Option<Arc<TransferCancel>>,
 }
 
-type RawResponse = (u16, Option<String>, Option<u64>, Box<dyn Read>);
+type TlsSocket = StreamOwned<ClientConnection, CancelSocket>;
 
 impl WebPkiTransport {
     pub fn new(agent: String) -> Self {
@@ -276,99 +276,71 @@ pub(crate) fn build_request_head(url: &Url, host: &Host, agent: &str, api: bool)
 
 impl Transport for WebPkiTransport {
     fn get(&self, url: &Url, api: bool) -> Result<Response, String> {
-        if !url.secure {
-            return Err("HTTPS required".into());
-        }
-        if self.cancel.as_ref().is_some_and(|c| c.is_cancelled()) {
-            return Err("cancelled".into());
-        }
-        let host = Host::parse(&url.host).map_err(|e| e.to_string())?;
-        let tcp =
-            connect(&host, url.port, Duration::from_secs(10), None).map_err(|e| e.to_string())?;
-        let _ = tcp.set_nodelay(true);
-        let abort = Abort::new(&tcp).map_err(|e| e.to_string())?;
-        let hook_id = match &self.cancel {
-            Some(cancel) => {
-                let abort_ref = abort.clone();
-                Some(
-                    cancel
-                        .register_hook(Arc::new(move || abort_ref.abort()))
-                        .map_err(|e| e.to_string())?,
-                )
-            }
-            None => None,
-        };
-        let sock = CancelSocket {
-            socket: tcp,
-            abort,
-            read_timeout: self.read_timeout,
-            cancel: self.cancel.clone(),
-            hook_id,
-        };
-        let name = ServerName::try_from(url.host.clone())
-            .map_err(|_| format!("invalid host name: {}", url.host))?;
-        let conn = ClientConnection::new(self.tls_config.clone(), name)
-            .map_err(|e| tls_error(e).to_string())?;
-        let mut tls = StreamOwned::new(conn, sock);
-        while tls.conn.is_handshaking() {
-            tls.conn
-                .complete_io(&mut tls.sock)
-                .map_err(|e| io_tls_error(e).to_string())?;
-        }
+        let (host, mut tls) = self.dial(url)?;
         let req = build_request_head(url, &host, &self.agent, api);
         tls.write_all(req.as_bytes())
             .and_then(|()| tls.flush())
             .map_err(|e| io_tls_error(e).to_string())?;
 
-        let mut stream: Box<dyn ReadWrite> = Box::new(tls);
-        let mut buffer = Vec::new();
-        let mut eof = false;
-        let head = {
-            let mut reader = Reader {
-                stream: &mut *stream,
-                buffer: std::mem::take(&mut buffer),
-                eof,
-            };
-            let head = read_final_head(&mut reader).map_err(|e| e.to_string())?;
-            buffer = reader.buffer;
-            eof = reader.eof;
-            head
-        };
-        let status = head.status;
-        let location = head.header("Location").map(str::to_owned);
-        let chunked = head
-            .header("Transfer-Encoding")
-            .is_some_and(|t| t.eq_ignore_ascii_case("chunked"));
-        let length = if chunked {
-            None
-        } else {
-            head.content_length().map_err(|e| e.to_string())?
-        };
-        let framing = if chunked {
-            Framing::Chunked {
-                left: 0,
-                first: true,
-                done: false,
-            }
-        } else if let Some(len) = length {
-            Framing::Sized(len)
-        } else {
-            Framing::Close
-        };
-        Ok(Response {
-            status,
-            location,
-            length,
-            body: Box::new(HttpBody {
-                io: StreamBuf {
-                    stream,
-                    buffer,
-                    eof,
-                },
-                framing,
-            }),
-        })
+        Ok(read_response(tls)?.0)
     }
+}
+
+/// Reads the answer's head; its body is read as the caller asks for it. The number is the wait in
+/// seconds of a `Retry-After` header.
+fn read_response(tls: TlsSocket) -> Result<(Response, Option<u64>), String> {
+    let mut stream: Box<dyn ReadWrite> = Box::new(tls);
+    let mut buffer = Vec::new();
+    let mut eof = false;
+    let head = {
+        let mut reader = Reader {
+            stream: &mut *stream,
+            buffer: std::mem::take(&mut buffer),
+            eof,
+        };
+        let head = read_final_head(&mut reader).map_err(|e| e.to_string())?;
+        buffer = reader.buffer;
+        eof = reader.eof;
+        head
+    };
+    let status = head.status;
+    let location = head.header("Location").map(str::to_owned);
+    let retry_after = head
+        .header("Retry-After")
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    let chunked = head
+        .header("Transfer-Encoding")
+        .is_some_and(|t| t.eq_ignore_ascii_case("chunked"));
+    let length = if chunked {
+        None
+    } else {
+        head.content_length().map_err(|e| e.to_string())?
+    };
+    let framing = if chunked {
+        Framing::Chunked {
+            left: 0,
+            first: true,
+            done: false,
+        }
+    } else if let Some(len) = length {
+        Framing::Sized(len)
+    } else {
+        Framing::Close
+    };
+    let response = Response {
+        status,
+        location,
+        length,
+        body: Box::new(HttpBody {
+            io: StreamBuf {
+                stream,
+                buffer,
+                eof,
+            },
+            framing,
+        }),
+    };
+    Ok((response, retry_after))
 }
 
 enum Framing {
@@ -492,6 +464,20 @@ impl Read for HttpBody {
     }
 }
 
+/// Where a redirect leads, never from HTTPS to plain HTTP.
+fn redirect(from: &Url, response: &Response) -> Result<Url, String> {
+    let Some(to) = &response.location else {
+        return Err(format!("redirect {} without Location", response.status));
+    };
+    let next = from
+        .resolve(to)
+        .ok_or_else(|| format!("invalid redirect URL: {to}"))?;
+    if !next.secure {
+        return Err("redirect downgraded off HTTPS".into());
+    }
+    Ok(next)
+}
+
 impl WebPkiTransport {
     /// Performs an HTTPS request using strict `rustls` + WebPKI CA verification.
     /// Follows up to `MAX_REDIRECTS` HTTPS redirects when `follow_redirects` is true (never
@@ -523,18 +509,11 @@ impl WebPkiTransport {
         let mut current_body = body;
         let mut current_headers: Vec<(String, String)> = headers.to_vec();
         for _ in 0..=MAX_REDIRECTS {
-            let (status, location, retry_after, mut resp_body) =
+            let (mut response, retry_after) =
                 self.send_request(&current_method, &current, &current_headers, current_body)?;
+            let status = response.status;
             if follow_redirects && matches!(status, 301 | 302 | 303 | 307 | 308) {
-                let Some(loc) = location else {
-                    return Err(format!("redirect {status} without Location"));
-                };
-                let next = current
-                    .resolve(&loc)
-                    .ok_or_else(|| format!("invalid redirect URL: {loc}"))?;
-                if !next.secure {
-                    return Err("redirect downgraded off HTTPS".into());
-                }
+                let next = redirect(&current, &response)?;
                 if next.host != current.host || next.port != current.port {
                     // Drop credential and unlisted headers cross-origin; only keep safe content
                     // negotiation headers, and refuse cross-origin 307/308 bodies/mutations.
@@ -562,7 +541,7 @@ impl WebPkiTransport {
             let mut buf = Vec::new();
             let mut chunk = [0u8; 8192];
             loop {
-                let n = resp_body.read(&mut chunk).map_err(|e| e.to_string())?;
+                let n = response.body.read(&mut chunk).map_err(|e| e.to_string())?;
                 if n == 0 {
                     break;
                 }
@@ -590,18 +569,10 @@ impl WebPkiTransport {
     ) -> Result<u16, String> {
         let mut current = url.clone();
         for _ in 0..=MAX_REDIRECTS {
-            let (status, location, _, mut resp_body) = self.send_request("GET", &current, &[], None)?;
+            let (mut response, _) = self.send_request("GET", &current, &[], None)?;
+            let status = response.status;
             if follow_redirects && matches!(status, 301 | 302 | 303 | 307 | 308) {
-                let Some(loc) = location else {
-                    return Err(format!("redirect {status} without Location"));
-                };
-                let next = current
-                    .resolve(&loc)
-                    .ok_or_else(|| format!("invalid redirect URL: {loc}"))?;
-                if !next.secure {
-                    return Err("redirect downgraded off HTTPS".into());
-                }
-                current = next;
+                current = redirect(&current, &response)?;
                 continue;
             }
             if !(200..=299).contains(&status) {
@@ -621,7 +592,7 @@ impl WebPkiTransport {
                 let mut total = 0u64;
                 let mut chunk = [0u8; 8192];
                 loop {
-                    let n = resp_body.read(&mut chunk).map_err(|e| e.to_string())?;
+                    let n = response.body.read(&mut chunk).map_err(|e| e.to_string())?;
                     if n == 0 {
                         break;
                     }
@@ -647,13 +618,8 @@ impl WebPkiTransport {
         Err(format!("too many redirects ({MAX_REDIRECTS})"))
     }
 
-    fn send_request(
-        &self,
-        method: &str,
-        url: &Url,
-        headers: &[(String, String)],
-        body: Option<&[u8]>,
-    ) -> Result<RawResponse, String> {
+    /// Opens a verified TLS connection to `url`'s host, which cancelling closes.
+    fn dial(&self, url: &Url) -> Result<(Host, TlsSocket), String> {
         if !url.secure {
             return Err("HTTPS required".into());
         }
@@ -693,6 +659,17 @@ impl WebPkiTransport {
                 .complete_io(&mut tls.sock)
                 .map_err(|e| io_tls_error(e).to_string())?;
         }
+        Ok((host, tls))
+    }
+
+    fn send_request(
+        &self,
+        method: &str,
+        url: &Url,
+        headers: &[(String, String)],
+        body: Option<&[u8]>,
+    ) -> Result<(Response, Option<u64>), String> {
+        let (host, mut tls) = self.dial(url)?;
         let mut req = format!(
             "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nConnection: close\r\n",
             method,
@@ -727,56 +704,6 @@ impl WebPkiTransport {
             })
             .map_err(|e| io_tls_error(e).to_string())?;
 
-        let mut stream: Box<dyn ReadWrite> = Box::new(tls);
-        let mut buffer = Vec::new();
-        let mut eof = false;
-        let head = {
-            let mut reader = Reader {
-                stream: &mut *stream,
-                buffer: std::mem::take(&mut buffer),
-                eof,
-            };
-            let head = read_final_head(&mut reader).map_err(|e| e.to_string())?;
-            buffer = reader.buffer;
-            eof = reader.eof;
-            head
-        };
-        let status = head.status;
-        let location = head.header("Location").map(str::to_owned);
-        let retry_after = head
-            .header("Retry-After")
-            .and_then(|v| v.trim().parse::<u64>().ok());
-        let chunked = head
-            .header("Transfer-Encoding")
-            .is_some_and(|t| t.eq_ignore_ascii_case("chunked"));
-        let length = if chunked {
-            None
-        } else {
-            head.content_length().map_err(|e| e.to_string())?
-        };
-        let framing = if chunked {
-            Framing::Chunked {
-                left: 0,
-                first: true,
-                done: false,
-            }
-        } else if let Some(len) = length {
-            Framing::Sized(len)
-        } else {
-            Framing::Close
-        };
-        Ok((
-            status,
-            location,
-            retry_after,
-            Box::new(HttpBody {
-                io: StreamBuf {
-                    stream,
-                    buffer,
-                    eof,
-                },
-                framing,
-            }),
-        ))
+        read_response(tls)
     }
 }
