@@ -75,6 +75,13 @@
     <string name="stream_tile_quality">Qualität</string>
     <string name="stream_tile_video_output">Videoausgabe</string>
     <string name="stream_tile_zoom">Zoom</string>
+    <string name="stream_tile_magnifier">Lupe</string>
+    <string name="stream_magnifier_help">Ziehe die Lupe, um sie zu verschieben, und zoome darin mit zwei Fingern. Ziehe an der unteren Ecke, um ihre Größe zu ändern.</string>
+    <string name="stream_magnifier_direct">Das Bild dieses Streams lässt sich noch nicht vergrößern. Schalte in den Einstellungen „%1$s“ ein und starte den Stream neu.</string>
+    <string name="stream_magnifier_front_buffer">Die Lupe funktioniert nicht mit „%1$s“. Schalte das in den Einstellungen aus und starte den Stream neu.</string>
+    <string name="stream_magnifier_unavailable">Dieses Gerät kann das Bild dieses Streams nicht vergrößern.</string>
+    <string name="stream_magnifier_starting">Das Bild ist noch nicht bereit. Versuche es gleich noch einmal.</string>
+    <string name="stream_magnifier_no_room">Das Bild ist hier zu klein für die Lupe.</string>
     <string name="stream_tile_send_clipboard">Text senden</string>
     <string name="stream_tile_get_clipboard">Text holen</string>
     <string name="stream_tile_pc_commands">PC-Befehle</string>

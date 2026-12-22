@@ -7,6 +7,7 @@ mod arrival;
 mod cursor_mode;
 mod deadzone;
 mod haptics_sensor;
+mod magnifier;
 mod mapping;
 mod pad_shortcut;
 mod slots;

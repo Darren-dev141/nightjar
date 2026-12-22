@@ -72,6 +72,13 @@
     <string name="stream_tile_quality">Calidad</string>
     <string name="stream_tile_video_output">Salida de vídeo</string>
     <string name="stream_tile_zoom">Zoom</string>
+    <string name="stream_tile_magnifier">Lupa</string>
+    <string name="stream_magnifier_help">Arrastra la lupa para moverla y pellízcala para ampliar. Arrastra su esquina inferior para cambiar su tamaño.</string>
+    <string name="stream_magnifier_direct">La imagen de esta transmisión aún no se puede ampliar. Activa «%1$s» en Ajustes y vuelve a iniciar la transmisión.</string>
+    <string name="stream_magnifier_front_buffer">La lupa no funciona con «%1$s». Desactívalo en Ajustes y vuelve a iniciar la transmisión.</string>
+    <string name="stream_magnifier_unavailable">Este dispositivo no puede ampliar la imagen de esta transmisión.</string>
+    <string name="stream_magnifier_starting">La imagen aún no está lista. Inténtalo de nuevo en un momento.</string>
+    <string name="stream_magnifier_no_room">La imagen es demasiado pequeña aquí para la lupa.</string>
     <string name="stream_tile_send_clipboard">Enviar portapapeles</string>
     <string name="stream_tile_get_clipboard">Obtener portapapeles</string>
     <string name="stream_tile_pc_commands">Comandos del PC</string>

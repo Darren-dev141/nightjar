@@ -618,6 +618,7 @@ final class GameConnection {
             game.recoveryAppUuid = game.app.getControl() == NvApp.Control.NONE
                     ? game.app.getAppUuid() : game.conn.getHostDetails().runningGameUuid;
             game.touchInput.updateGameTouchProfile();
+            game.magnifier.onStreamReady();
             game.controllerHandler.resendControllerArrivals();
             game.overlays.updateHardwareMetricsPolling();
             LimeLog.info("Stream connected");

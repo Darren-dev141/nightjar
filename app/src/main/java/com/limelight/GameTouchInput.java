@@ -599,6 +599,9 @@ final class GameTouchInput {
     }
 
     private boolean routeMotionEvent(View view, MotionEvent event) {
+        // A drag of the magnifier that left it: a second button pressed over the game is not for the game either.
+        if (game.magnifier.ownsMouse() && event.getPointerCount() > 0 &&
+                event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) return true;
         if (game.gameTouchControls != null && game.gameTouchControls.isEditing() &&
                 (event.getSource() & InputDevice.SOURCE_CLASS_POINTER) != 0) return true;
         if (game.streamView != null && game.desktopGestures != null && game.prefConfig != null &&

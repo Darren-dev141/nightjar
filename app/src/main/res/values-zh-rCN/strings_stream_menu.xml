@@ -72,6 +72,13 @@
     <string name="stream_tile_quality">画质</string>
     <string name="stream_tile_video_output">视频输出</string>
     <string name="stream_tile_zoom">缩放</string>
+    <string name="stream_tile_magnifier">放大镜</string>
+    <string name="stream_magnifier_help">拖动放大镜可移动它，在上面双指捏合可缩放。拖动下方的角可更改大小。</string>
+    <string name="stream_magnifier_direct">暂时无法放大此串流的画面。请在设置中开启“%1$s”，然后重新开始串流。</string>
+    <string name="stream_magnifier_front_buffer">放大镜无法与“%1$s”同时使用。请在设置中将其关闭，然后重新开始串流。</string>
+    <string name="stream_magnifier_unavailable">此设备无法放大此串流的画面。</string>
+    <string name="stream_magnifier_starting">画面尚未就绪，请稍后重试。</string>
+    <string name="stream_magnifier_no_room">此处画面太小，无法显示放大镜。</string>
     <string name="stream_tile_send_clipboard">发送剪贴板</string>
     <string name="stream_tile_get_clipboard">获取剪贴板</string>
     <string name="stream_tile_pc_commands">PC 命令</string>

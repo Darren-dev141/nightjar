@@ -72,6 +72,13 @@
     <string name="stream_tile_quality">Kalite</string>
     <string name="stream_tile_video_output">Video çıkışı</string>
     <string name="stream_tile_zoom">Yakınlaştırma</string>
+    <string name="stream_tile_magnifier">Büyüteç</string>
+    <string name="stream_magnifier_help">Büyüteci taşımak için sürükleyin, yakınlaştırmak için üzerinde iki parmağınızı sıkıştırıp açın. Boyutunu değiştirmek için alt köşesini sürükleyin.</string>
+    <string name="stream_magnifier_direct">Bu yayının görüntüsü henüz büyütülemiyor. Ayarlar’da “%1$s” seçeneğini açın, ardından yayını yeniden başlatın.</string>
+    <string name="stream_magnifier_front_buffer">Büyüteç “%1$s” ile çalışmaz. Bunu Ayarlar’da kapatın, ardından yayını yeniden başlatın.</string>
+    <string name="stream_magnifier_unavailable">Bu cihaz bu yayının görüntüsünü büyütemiyor.</string>
+    <string name="stream_magnifier_starting">Görüntü henüz hazır değil. Birazdan yeniden deneyin.</string>
+    <string name="stream_magnifier_no_room">Görüntü burada büyüteç için çok küçük.</string>
     <string name="stream_tile_send_clipboard">Pano gönder</string>
     <string name="stream_tile_get_clipboard">Pano al</string>
     <string name="stream_tile_pc_commands">PC komutları</string>

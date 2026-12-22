@@ -72,6 +72,13 @@
     <string name="stream_tile_quality">Якість</string>
     <string name="stream_tile_video_output">Відеовихід</string>
     <string name="stream_tile_zoom">Масштаб</string>
+    <string name="stream_tile_magnifier">Лупа</string>
+    <string name="stream_magnifier_help">Перетягуйте лупу, щоб перемістити її, і зводьте або розводьте на ній пальці, щоб змінити масштаб. Потягніть за нижній кут, щоб змінити розмір.</string>
+    <string name="stream_magnifier_direct">Зображення цієї трансляції поки не можна збільшити. Увімкніть «%1$s» у налаштуваннях і запустіть трансляцію знову.</string>
+    <string name="stream_magnifier_front_buffer">Лупа не працює разом із «%1$s». Вимкніть цей параметр у налаштуваннях і запустіть трансляцію знову.</string>
+    <string name="stream_magnifier_unavailable">Цей пристрій не може збільшити зображення цієї трансляції.</string>
+    <string name="stream_magnifier_starting">Зображення ще не готове. Спробуйте ще раз за мить.</string>
+    <string name="stream_magnifier_no_room">Зображення тут замале для лупи.</string>
     <string name="stream_tile_send_clipboard">Надіслати буфер</string>
     <string name="stream_tile_get_clipboard">Отримати буфер</string>
     <string name="stream_tile_pc_commands">Команди ПК</string>

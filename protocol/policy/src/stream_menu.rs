@@ -121,6 +121,7 @@ pub const TILES: &[Tile] = &[
     grid("rate_change", None, l("quality", "Quality")),
     grid("video_output", None, l("video_output", "Video output")),
     grid("zoom", None, l("zoom", "Zoom")),
+    grid("magnifier", None, l("magnifier", "Magnifier")),
     grid(
         "clipboard_send",
         None,

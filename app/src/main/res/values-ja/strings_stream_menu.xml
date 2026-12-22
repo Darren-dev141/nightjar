@@ -72,6 +72,13 @@
     <string name="stream_tile_quality">画質</string>
     <string name="stream_tile_video_output">映像出力</string>
     <string name="stream_tile_zoom">ズーム</string>
+    <string name="stream_tile_magnifier">拡大鏡</string>
+    <string name="stream_magnifier_help">拡大鏡はドラッグで移動、ピンチで拡大・縮小できます。下の角をドラッグすると大きさが変わります。</string>
+    <string name="stream_magnifier_direct">このストリームの映像はまだ拡大できません。設定で「%1$s」をオンにして、ストリームを開始し直してください。</string>
+    <string name="stream_magnifier_front_buffer">拡大鏡は「%1$s」と同時に使えません。設定でオフにして、ストリームを開始し直してください。</string>
+    <string name="stream_magnifier_unavailable">このデバイスでは、このストリームの映像を拡大できません。</string>
+    <string name="stream_magnifier_starting">映像の準備がまだできていません。少し待ってからもう一度お試しください。</string>
+    <string name="stream_magnifier_no_room">ここでは映像が小さすぎて、拡大鏡を表示できません。</string>
     <string name="stream_tile_send_clipboard">クリップボード送信</string>
     <string name="stream_tile_get_clipboard">クリップボード取得</string>
     <string name="stream_tile_pc_commands">PCコマンド</string>

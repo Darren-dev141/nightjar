@@ -72,6 +72,13 @@
     <string name="stream_tile_quality">Qualité</string>
     <string name="stream_tile_video_output">Sortie vidéo</string>
     <string name="stream_tile_zoom">Zoom</string>
+    <string name="stream_tile_magnifier">Loupe</string>
+    <string name="stream_magnifier_help">Faites glisser la loupe pour la déplacer et pincez-la pour zoomer. Faites glisser son coin inférieur pour changer sa taille.</string>
+    <string name="stream_magnifier_direct">L’image de ce stream ne peut pas encore être agrandie. Activez « %1$s » dans les paramètres, puis relancez le stream.</string>
+    <string name="stream_magnifier_front_buffer">La loupe ne fonctionne pas avec « %1$s ». Désactivez cette option dans les paramètres, puis relancez le stream.</string>
+    <string name="stream_magnifier_unavailable">Cet appareil ne peut pas agrandir l’image de ce stream.</string>
+    <string name="stream_magnifier_starting">L’image n’est pas encore prête. Réessayez dans un instant.</string>
+    <string name="stream_magnifier_no_room">L’image est trop petite ici pour la loupe.</string>
     <string name="stream_tile_send_clipboard">Envoyer le texte</string>
     <string name="stream_tile_get_clipboard">Recevoir le texte</string>
     <string name="stream_tile_pc_commands">Commandes PC</string>
