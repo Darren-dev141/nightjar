@@ -476,6 +476,18 @@ fn a_pcs_settings_list_every_section_without_a_fold() {
 }
 
 /// Opens every section's fold, as its "More … settings" row does.
+/// The pointer goes over a row, which says its hint then.
+fn point_at(f: &mut Frames, row: &str) {
+    let at = f
+        .placed
+        .iter()
+        .find(|(text, ..)| text == row)
+        .unwrap_or_else(|| panic!("no row {row}: {:?}", f.drawn))
+        .1;
+    f.frame(vec![egui::Event::PointerMoved(at.center())]);
+    f.settle();
+}
+
 fn open_folds(f: &mut Frames) {
     f.l.settings_view.more = [true; crate::ui::settings::SECTION_COUNT];
     f.settle();
@@ -967,8 +979,12 @@ fn a_search_draws_each_row_once_best_first() {
         f.settle();
         let ids: Vec<&str> = f.l.settings_view.drawn.iter().map(|(id, _)| *id).collect();
         let once: std::collections::BTreeSet<&str> = ids.iter().copied().collect();
+        // The Control Center's four buttons have a row each and one name.
+        let buttons = ids.iter().filter(|id| **id == "stream_menu_buttons");
+        let buttons = buttons.count().saturating_sub(1);
+        assert!(buttons <= 3, "{query}: {ids:?}");
         // Custom resolution and Bitrate share their setting with the row above them.
-        let twice = ids.len() - once.len();
+        let twice = ids.len() - once.len() - buttons;
         assert!(twice <= 2, "{query}: {ids:?}");
         let cards = f.drawn.iter().filter(|t| *t == "Copy MCP config").count();
         assert!(cards <= 1, "{query}: {cards} cards");
@@ -1805,19 +1821,38 @@ fn a_tv_names_the_one_overlay_it_draws() {
         overlay_mode: crate::config::OverlayMode::Micro,
         ..Settings::default()
     });
-    let says = |f: &mut Frames, section: &'static str, words: &str| {
-        in_section(f, section);
-        open_folds(f);
-        f.drawn.iter().any(|text| text.contains(words))
-    };
-    for tv in [false, true] {
-        f.l.tv = tv;
-        for (section, words) in [
-            ("Mouse & keyboard", "Automatic captures the mouse"),
-            ("Streaming", "Compact shows one line"),
-            ("App", "3-second countdown"),
-        ] {
-            assert_eq!(says(&mut f, section, words), !tv, "{words} on a TV: {tv}");
+    for (section, row, words, on_tv) in [
+        (
+            "Mouse & keyboard",
+            "Mouse mode",
+            "Automatic captures the mouse",
+            "Captured passes on how far",
+        ),
+        (
+            "Streaming",
+            "Performance overlay",
+            "Compact shows one line",
+            "Shows live stream stats",
+        ),
+        (
+            "App",
+            "Startup screen",
+            "3-second countdown",
+            "or the list of your PCs",
+        ),
+    ] {
+        for tv in [false, true] {
+            f.l.tv = tv;
+            in_section(&mut f, section);
+            open_folds(&mut f);
+            point_at(&mut f, row);
+            let says = |part: &str| f.drawn.iter().any(|text| text.contains(part));
+            assert_eq!(
+                (says(words), says(on_tv)),
+                (!tv, tv),
+                "{row} on a TV: {tv}: {:?}",
+                f.drawn
+            );
         }
     }
     let at = SECTION_KEYS
@@ -2109,20 +2144,27 @@ fn the_renderer_and_display_rows_say_when_they_apply() {
     let mut f = settings_with(Settings::default());
     open_folds(&mut f);
     in_section(&mut f, "Advanced");
-    let says = |f: &Frames, from: &str, when: &str| {
-        f.drawn
-            .iter()
-            .any(|text| text.starts_with(from) && text.ends_with(when))
-    };
-    assert!(
-        says(
-            &f,
+    for (row, from, when) in [
+        (
+            "Renderer",
             "OpenGL cannot play",
-            "Applies once nothing is streaming."
-        ) && says(&f, "Choose desktop window", "Applies on next launch."),
-        "{:?}",
-        f.drawn
-    );
+            "Applies once nothing is streaming.",
+        ),
+        (
+            "Display output",
+            "Choose desktop window",
+            "Applies on next launch.",
+        ),
+    ] {
+        point_at(&mut f, row);
+        assert!(
+            f.drawn
+                .iter()
+                .any(|text| text.starts_with(from) && text.ends_with(when)),
+            "{row}: {:?}",
+            f.drawn
+        );
+    }
 }
 
 #[test]

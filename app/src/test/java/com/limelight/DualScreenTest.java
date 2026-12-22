@@ -162,6 +162,8 @@ public class DualScreenTest {
             prefs.dualScreen = true;
             ReflectionHelpers.setField(game, "prefConfig", prefs);
             ReflectionHelpers.setField(game, "app", new com.limelight.nvstream.http.NvApp("Game", 73, false));
+            // Android gives an app its own permission, Robolectric does not.
+            Shadows.shadowOf(app).grantPermissions(game.getPackageName() + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION");
 
             game.stageComplete("launch");
             Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();

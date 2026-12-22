@@ -288,9 +288,10 @@ mod tests {
         };
         let open = |codec, pictures| {
             let order = vec![Hardware::Vaapi];
+            // A computer with VAAPI opens its default device in place of the missing one.
             VideoDecoder::open_any(codec, pictures, order, true, |_, _| {})
                 .err()
-                .unwrap()
+                .unwrap_or_default()
         };
         let why = "wrong picture";
         assert!(!open(Codec::Hevc, pictures).contains(why));
