@@ -122,6 +122,10 @@ use super::types::{
 /// Upper bound on slice segments per picture accepted in one access unit (as `h264.rs`).
 const MAX_SLICES_PER_PICTURE: usize = 4096;
 
+/// Largest VPS to parse. A real one takes some 30 bytes. cros keeps more than 7 KB for each
+/// timing entry a VPS lists in as little as 4 bits, so 1 MB of them asks for 16 GB.
+const MAX_VPS_BYTES: usize = 4096;
+
 /// HEVC Table 7-5 default 4x4 scaling list.
 pub(crate) const HEVC_DEFAULT_SCALING_LIST_4X4: [u8; 16] = [16; 16];
 /// HEVC Table 7-6 default scaling list, intra matrices (`matrixId` 0..2).
@@ -843,6 +847,11 @@ fn prevalidate_into(
         }
         spans.push((start_code_offset, nalu_offset, end));
         sei.observe_hevc(payload);
+        if framing::hevc_nal_type(payload) == Some(32) && payload.len() > MAX_VPS_BYTES {
+            return Err(ParseError::Malformed(
+                "HEVC VPS is larger than any stream needs".into(),
+            ));
+        }
         validate_sub_layer_count(payload)?;
         validate_pps_tile_counts(payload)?;
         validate_predicted_lists(payload)?;

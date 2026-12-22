@@ -358,6 +358,21 @@ fn an_out_of_range_sub_layer_count_is_rejected_before_the_parser_indexes_it() {
     ));
 }
 
+#[test]
+fn a_vps_that_would_ask_for_gigabytes_is_refused_by_its_size() {
+    let parse = |bytes: usize| {
+        let mut vps = vec![32 << 1, 1];
+        vps.resize(bytes, 0xFF);
+        HevcParser::new().parse_access_unit(&unit_of(&[&vps]))
+    };
+    let refused = |result| match result {
+        Err(ParseError::Malformed(why)) => why.contains("larger than any stream needs"),
+        other => panic!("{other:?}"),
+    };
+    assert!(refused(parse(4097)));
+    assert!(!refused(parse(4096)), "left to the parser's own checks");
+}
+
 /// Builds a one-NAL PPS access unit signalling `tiles` with the given tile counts
 /// (the PPS syntax prefix the pre-scan walks; trailing fields are absent, so cros
 /// itself would reject the unit — what is asserted is only whether the pre-scan's
