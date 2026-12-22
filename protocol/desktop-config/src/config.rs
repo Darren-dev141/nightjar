@@ -43,7 +43,8 @@ pub struct Settings {
     /// Schema migration marker for `settings.json` (1 = one-time `auto_reconnect` and `ui_zoom`
     /// default migrations applied; 2 = one-time `mouse_mode` Capture -> Automatic default
     /// migration applied; 3 = one-time `hide_connection_warnings` false -> true default
-    /// migration applied).
+    /// migration applied; 4 = on Windows, a Lowest latency saved while it was the default is asked
+    /// about once, `balanced_pacing_notice`).
     pub settings_version: u32,
     /// 0x0 is the display's native resolution.
     pub width: u32,
@@ -354,6 +355,9 @@ pub struct Settings {
     pub setup_card_seen: bool,
     /// The Control Center was opened once on this device: the connecting screen stops saying how.
     pub control_center_opened: bool,
+    /// Frame pacing was Lowest latency when Balanced became the default (Windows), and nothing says
+    /// whether that was a choice: the launcher asks once, and either answer clears this for good.
+    pub balanced_pacing_notice: bool,
     /// The launcher's size in percent: one of [`UI_ZOOM_STEPS`], or 0 for Auto, which follows the
     /// screen's height (`nightjar-desktop-ui`'s `ui::viewport_scale`). Not a per-PC or per-game override.
     pub ui_zoom: u32,

@@ -366,6 +366,7 @@ settings_fields!(
     bool settings_more_open,
     bool setup_card_seen,
     bool control_center_opened,
+    bool balanced_pacing_notice,
     bool high_contrast,
     bool home_artwork,
     bool duo_rail_right,

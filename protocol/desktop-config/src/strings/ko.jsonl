@@ -3049,3 +3049,8 @@
 ["Waiting for the network…", "네트워크를 기다리는 중…"]
 ["Smooth over lost frames", "손실된 프레임 보완"]
 ["When frames are lost, the last one keeps moving with the camera instead of freezing. Characters hold their pose and the edges may blur. Requires PC support.", "프레임이 손실되면 마지막 프레임이 멈추지 않고 카메라를 따라 계속 움직입니다. 캐릭터의 자세는 그대로 유지되며 가장자리가 흐려질 수 있습니다. PC 지원이 필요합니다."]
+["Smoother motion", "더 부드러운 움직임"]
+["Balanced is now the default on new installations. Motion is more even, and the picture comes up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz).", "이제 새로 설치하면 균형이 기본값입니다. 움직임이 더 고르고, 화면은 최대 화면 주사 주기의 절반만큼 늦게 표시됩니다(60 Hz에서 약 8 ms, 120 Hz에서 약 4 ms)."]
+["Use Balanced", "균형 사용"]
+["Keep Lowest latency", "최저 지연 시간 유지"]
+["Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "기본값인 균형은 각 프레임에 고유한 주사 주기를 주어 움직임을 더 고르게 하며, 최대 화면 주사 주기의 절반만큼 늦게 표시합니다(60 Hz에서 약 8 ms, 120 Hz에서 약 4 ms). 최저 지연 시간은 V-Sync가 꺼져 있으면 프레임을 즉시 표시하고, 켜져 있으면 다음 주사 주기에 표시합니다. 가장 부드럽게는 약간의 추가 지연으로 프레임을 순서대로 대기시켜 더 일정한 움직임을 제공합니다."]

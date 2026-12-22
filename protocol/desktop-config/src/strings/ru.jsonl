@@ -3049,3 +3049,8 @@
 ["Waiting for the network…", "Ожидание сети…"]
 ["Smooth over lost frames", "Сглаживать потерянные кадры"]
 ["When frames are lost, the last one keeps moving with the camera instead of freezing. Characters hold their pose and the edges may blur. Requires PC support.", "Когда кадры теряются, последний продолжает двигаться вместе с камерой, а не застывает. Персонажи сохраняют позу, а края могут размываться. Требует поддержки ПК."]
+["Smoother motion", "Более плавное движение"]
+["Balanced is now the default on new installations. Motion is more even, and the picture comes up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz).", "Теперь в новых установках по умолчанию выбрано «Сбалансированно». Движение ровнее, а изображение появляется позже: до половины обновления экрана (около 8 мс при 60 Гц, 4 мс при 120 Гц)."]
+["Use Balanced", "Включить «Сбалансированно»"]
+["Keep Lowest latency", "Оставить «Минимальная задержка»"]
+["Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "Сбалансированно (по умолчанию) даёт каждому кадру собственное обновление экрана: движение ровнее, но кадр появляется позже, до половины обновления экрана (около 8 мс при 60 Гц, 4 мс при 120 Гц). Минимальная задержка показывает кадры сразу при выключенном V-Sync или на следующем обновлении при включённом. Максимально плавно выстраивает кадры по порядку для ровного движения с дополнительной задержкой."]
