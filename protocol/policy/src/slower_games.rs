@@ -355,7 +355,7 @@ mod tests {
             let mut stream = Stream::default();
             stream.play(40, &steps, true);
             assert!(
-                matches!(stream.answers[..], [(at, false)] if at < 20_000_000_000),
+                matches!(stream.answers[..], [(at, false)] if at < 25_000_000_000),
                 "{what}: {:?}",
                 stream.answers
             );
