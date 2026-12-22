@@ -51,11 +51,22 @@ fn answers() -> MutexGuard<'static, Answers> {
     ANSWERS.lock().unwrap_or_else(|error| error.into_inner())
 }
 
+/// What a stream said of the decoder in the meantime ([`refuse`]) stands.
 fn settle(key: Key, answer: Result<(), String>) {
     if let Some((_, open)) = answers().iter_mut().find(|(asked, _)| *asked == key) {
-        *open = Some(answer);
+        open.get_or_insert(answer);
     }
     ANSWERED.notify_all();
+}
+
+/// Takes back what the check said of `key`'s decoder: a stream had to leave it because of `reason`.
+pub(super) fn refuse(key: Key, reason: &str) {
+    let answer = Some(Err(format!("a stream had to leave it: {reason}")));
+    let mut answers = answers();
+    match answers.iter_mut().find(|(asked, _)| *asked == key) {
+        Some((_, known)) => *known = answer,
+        None => answers.push((key, answer)),
+    }
 }
 
 /// Starts the check of `key`'s decoder in the background, unless it has been started before.
@@ -190,6 +201,19 @@ mod tests {
             let none = passed(("none", None, codec), |_| Err("no device".into()));
             assert_eq!(none, Err("no device".into()));
         }
+    }
+
+    #[test]
+    fn a_decoder_a_stream_had_to_leave_stays_out() {
+        let key = ("left", None, Codec::Hevc);
+        let right = |samples: &[Vec<u8>]| Ok(software(media::Codec::Hevc, samples));
+        assert_eq!(passed(key, right), Ok(()));
+        refuse(key, "it kept failing frames");
+        let why = passed(key, right).unwrap_err();
+        assert!(why.contains("it kept failing frames"), "{why}");
+        // Another codec of the device is not touched, and one never checked can be refused.
+        refuse(("left", None, Codec::Av1), "no picture");
+        assert!(passed(("left", None, Codec::Av1), right).is_err());
     }
 
     #[test]

@@ -609,7 +609,10 @@ impl Decoder {
     /// Drops the native VA-API decoder for this stream.
     #[cfg(target_os = "linux")]
     pub(super) fn fallback_from_vaapi_direct(&mut self, reason: &str) {
-        self.vaapi_direct = None;
+        if let Some(vaapi) = self.vaapi_direct.take() {
+            // Or the next stream, a reconnect too, would freeze on it again until FFmpeg takes over.
+            vaapi.leave_out(reason);
+        }
         self.vaapi_refused = true;
         self.leave_native("native VA-API", reason);
     }
@@ -1461,6 +1464,8 @@ impl Decoder {
         let codec = codec_of(setup);
         let pictures = self.pictures(setup);
         let order = self.hardware.order();
+        #[cfg(target_os = "linux")]
+        let vaapi_first = order.first() == Some(&Hardware::Vaapi);
         let request = super::decoder_cache::MediaKey {
             codec,
             requested: self.hardware,
@@ -1526,6 +1531,10 @@ impl Decoder {
         };
         match opened {
             Ok(decoder) => {
+                #[cfg(target_os = "linux")]
+                if vaapi_first {
+                    self.say_vaapi_left_out(codec, pictures, setup.format, decoder.hardware);
+                }
                 self.install(decoder, setup);
                 Ok(())
             }
@@ -1536,6 +1545,33 @@ impl Decoder {
                 Err(-1)
             }
         }
+    }
+
+    /// Says once a stream that `now` decodes it because VA-API got the check picture wrong
+    /// (`media::picture_check`). Software says so itself.
+    #[cfg(target_os = "linux")]
+    fn say_vaapi_left_out(
+        &mut self,
+        codec: media::Codec,
+        pictures: media::Pictures,
+        format: u32,
+        now: Hardware,
+    ) {
+        let vaapi = (Hardware::Vaapi, format);
+        if matches!(now, Hardware::None | Hardware::Vaapi)
+            || self.refused.contains(&vaapi)
+            || !media::picture_check::left_out(codec, pictures)
+        {
+            return;
+        }
+        self.refused.push(vaapi);
+        self.shared.notify(taken_over(
+            now,
+            trf(
+                "{} cannot decode this stream. Now decoding with {}.",
+                &[&Hardware::Vaapi.label(), &now.label()],
+            ),
+        ));
     }
 }
 
@@ -2118,6 +2154,30 @@ mod rung_frame_failed_tests {
         assert_eq!(shared.present_refused.load(Ordering::Relaxed), 0);
         assert_eq!(shared.counters.decode_errors.load(Ordering::Relaxed), 0);
         no_failure_notice(&shared);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_stream_names_the_vaapi_decoder_that_was_left_out_once() {
+        let shared = Shared::new(Arc::new(|| {}), 8);
+        let mut decoder = Decoder::new(shared.clone(), Hardware::None);
+        let hevc = nightjar_core::sdp::VIDEO_FORMAT_H265;
+        // A node no device has: the answer stays for the whole test process.
+        let pictures = media::Pictures {
+            vaapi_node: media::VaapiNode::Display(9_997),
+            ..media::Pictures::default()
+        };
+        let mut said = |now| {
+            decoder.say_vaapi_left_out(media::Codec::Hevc, pictures, hevc, now);
+            std::mem::take(&mut *lock(&shared.notices))
+        };
+        assert!(said(Hardware::V4l2m2m).is_empty(), "nothing was wrong yet");
+        media::picture_check::leave_out(media::Codec::Hevc, pictures);
+        assert!(said(Hardware::None).is_empty(), "software says so itself");
+        let notices = said(Hardware::V4l2m2m);
+        assert!(matches!(notices.as_slice(), [Notice::DecoderChanged(text)]
+                if text.contains(Hardware::Vaapi.label()) && text.contains(Hardware::V4l2m2m.label())));
+        assert!(said(Hardware::V4l2m2m).is_empty(), "said once a stream");
     }
 
     #[test]

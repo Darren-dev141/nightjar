@@ -30,6 +30,8 @@ mod decoder;
 mod decoder_io;
 mod frame;
 mod hardware;
+#[cfg(any(target_os = "linux", test))]
+pub(crate) mod picture_check;
 mod picture_wait;
 mod sw_av1;
 #[cfg(not(target_os = "tvos"))]

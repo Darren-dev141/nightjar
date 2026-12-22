@@ -232,6 +232,11 @@ impl VaapiDirect {
         }
     }
 
+    /// Leaves the device's decoder out of the streams after this one, until Nightjar restarts.
+    pub(super) fn leave_out(&self, reason: &str) {
+        native_check::refuse((LABEL, self.node, self.codec), reason);
+    }
+
     /// Drops the session and the parser state, so that decoding the same key frame again seeds
     /// both anew. Leases keep their old session alive.
     fn reset_for_rebuild(&mut self) {
