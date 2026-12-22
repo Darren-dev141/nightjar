@@ -1,6 +1,15 @@
-//! macOS `CADisplayLink` latch timing for phase lock (#116).
+//! Apple's `CADisplayLink` latch timing for phase lock (#116), and the V-Sync presents that keep at
+//! most one picture waiting in front of the display (`OneWaiting`).
 
 use crate::mac_display::DisplayLatch;
+
+mod one_waiting;
+pub use one_waiting::{OneWaiting, PRESENT_LEAD_US, Tally, Turn};
+
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+mod present;
+#[cfg(test)]
+mod tests;
 
 /// Helpers converting `CADisplayLink` latch samples into session phase timings.
 pub struct PromotionPacer;

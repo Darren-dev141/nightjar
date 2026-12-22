@@ -768,6 +768,13 @@ impl Streaming {
         // SAFETY: a live renderer.
         let mut latched = false;
         let (refused, present_failed) = unsafe {
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+            let done = if blank.is_some() {
+                present::NoWait::Failed
+            } else {
+                self.present_one_waiting(renderer, skips)
+            };
+            #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
             let done = if skips {
                 present::present_without_waiting(
                     renderer,

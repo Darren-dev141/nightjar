@@ -339,6 +339,10 @@ impl Streaming {
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
             macos_display_link_probed: false,
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+            one_waiting: macos_metal_present::OneWaiting::from_env(),
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+            one_waiting_logged_us: 0,
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
             _macos_activity: macos_activity::LatencyActivity::begin(),
             #[cfg(windows)]
             enhancer: None,

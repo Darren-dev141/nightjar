@@ -337,7 +337,9 @@ pub fn skips_instead_of_waiting(
 
 #[path = "no_wait.rs"]
 pub(super) mod no_wait;
-pub use no_wait::{NoWait, ReadingWait, present_without_waiting, presents_at_vsync};
+pub use no_wait::{NoWait, ReadingWait};
+#[cfg(any(windows, target_os = "linux"))]
+pub use no_wait::{present_without_waiting, presents_at_vsync};
 
 /// Presents with sync interval 1 when `latched` (the scan wait would cost the next picture its
 /// turn, `scan_sync::ScanWait::Latch`), else with tearing. Returns whether the present succeeded.
