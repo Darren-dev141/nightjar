@@ -1026,7 +1026,9 @@ fn a_system_faces_letters_stand_on_figtrees_line() {
         regular: Some(egui::FontData::from_owned(bytes)),
         ..SystemFonts::default()
     }));
-    let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+    ctx.run_ui(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .clear();
     let row = ctx.fonts_mut(|fonts| {
         fonts.layout_no_wrap("HЖ".to_owned(), regular(40.0), egui::Color32::WHITE)
     });

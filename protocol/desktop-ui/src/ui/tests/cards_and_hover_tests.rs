@@ -635,30 +635,27 @@ fn the_hero_opens_its_games_menu_and_gives_focus_back() {
     }
 }
 
-/// Every no-art pair clears the night canvas by a visible step, gradient direction kept:
-/// the darkest stops are lifted toward their pair's top, never past it.
+/// Every no-art tile stands off the night canvas: its light end by far, its dark end by the cover's rim.
+/// The name is read on both ends, and the light falls from the top.
 #[test]
 fn every_tile_pair_clears_the_night_canvas() {
-    let canvas = cards::tile_luminance(crate::theme::obsidian_ruby::NIGHT_CANVAS);
-    let contrast = |c: Color32| {
-        let l = cards::tile_luminance(c);
-        (l.max(canvas) + 0.05) / (l.min(canvas) + 0.05)
+    let contrast = |a: Color32, b: Color32| {
+        let (a, b) = (cards::tile_luminance(a), cards::tile_luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
     };
+    let canvas = design_tokens::COLOR_CANVAS;
+    assert!(contrast(design_tokens::COVER_RIM_BOTTOM, canvas) >= 1.2);
     for pair in 0..nightjar_policy::tile::TILE_HUES as usize {
         let (top, bottom) = super::covers::tile_colors(pair);
+        let clears = contrast(top, canvas);
+        assert!(clears >= 2.5, "pair {pair} top {top:?}: {clears}");
+        for end in [top, bottom] {
+            let name = contrast(Color32::WHITE, end);
+            assert!(name >= 4.5, "pair {pair}: white on {end:?}: {name}");
+        }
         assert!(
-            contrast(top) >= 1.49,
-            "pair {pair} top {top:?}: {}",
-            contrast(top)
-        );
-        assert!(
-            contrast(bottom) >= 1.49,
-            "pair {pair} bottom {bottom:?}: {}",
-            contrast(bottom)
-        );
-        assert!(
-            cards::tile_luminance(bottom) <= cards::tile_luminance(top),
-            "pair {pair}: a flat tile or descending gradient"
+            cards::tile_luminance(bottom) < cards::tile_luminance(top),
+            "pair {pair}: the light falls from the top"
         );
     }
 }

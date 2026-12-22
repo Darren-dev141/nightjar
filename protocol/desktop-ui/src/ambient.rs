@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 
 use egui::{Color32, ColorImage, Context, Id, TextureId};
 
-use crate::theme::shade;
 use crate::ui::design_tokens as t;
 
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
@@ -604,85 +603,6 @@ pub fn glow_of(baked: &ColorImage) -> Color32 {
     let strength = GLOW_ALPHA * (brightest / GLOW_DARK_BELOW).min(1.0);
     let [r, g, b] = lit.map(|v| (v * strength * 255.0).round() as u8);
     Color32::from_rgba_premultiplied(r, g, b, (strength * 255.0).round() as u8)
-}
-
-/// The ambient of a game without art: its tile's gradient, under the Night luminance cap.
-pub fn bake_tile(top: Color32, bottom: Color32) -> ColorImage {
-    bake_tile_with(top, bottom, grade)
-}
-
-/// The Day-mode ambient of a game without art: its tile's gradient lifted to the Day pastel floor.
-pub fn bake_tile_day(top: Color32, bottom: Color32) -> ColorImage {
-    bake_tile_with(top, bottom, grade_day)
-}
-
-fn bake_tile_with(top: Color32, bottom: Color32, grade_fn: fn([f32; 3]) -> [f32; 3]) -> ColorImage {
-    let [w, h] = SIZE;
-    let channel = |c: Color32| [c.r(), c.g(), c.b()].map(|v| f32::from(v) / 255.0);
-    let (top, bottom) = (channel(top), channel(bottom));
-    // The tile's 165 degree gradient.
-    let (dx, dy) = (165f32.to_radians().sin(), -165f32.to_radians().cos());
-    let span = dx.abs() * w as f32 + dy.abs() * h as f32;
-    let mut pixels = vec![[0.0f32; 3]; w * h];
-    for y in 0..h {
-        for x in 0..w {
-            let along =
-                ((x as f32 - w as f32 / 2.0) * dx + (y as f32 - h as f32 / 2.0) * dy) / span + 0.5;
-            let mix = std::array::from_fn(|k| top[k] + (bottom[k] - top[k]) * along);
-            pixels[y * w + x] = grade_fn(mix);
-        }
-    }
-    finish(&pixels, SIZE)
-}
-
-/// The stage's bake. A cover's ambient is a blur, which hides how small it is; the stage is one
-/// wide, faint gradient, where a bake that coarse would show as bands in the dark. This fine, the
-/// noise [`finish`] adds stays near a pixel's size on screen and the gradient reads as continuous.
-const STAGE_SIZE: [usize; 2] = [640, 360];
-/// Where the stage reaches its middle colour, the page's canvas, top to bottom.
-const STAGE_MID_AT: f32 = 0.46;
-
-/// The stage light at `d` of its reach: full in the middle and nothing at its reach, where its
-/// slope and its curvature are nothing too, so there is no edge to see, neither a disc's nor a
-/// cone's.
-pub fn stage_light(d: f32) -> f32 {
-    let inside = (1.0 - d * d).max(0.0);
-    inside * inside * inside
-}
-
-/// The stage a page without art stands on: its colours, top to bottom, under one wide light around
-/// `light` (fractions of the bake, `reach` likewise), `strength` of the token's. What glass samples
-/// there.
-pub fn bake_stage(light: [f32; 2], reach: [f32; 2], strength: f32) -> ColorImage {
-    let [w, h] = STAGE_SIZE;
-    let channel = |c: Color32| [c.r(), c.g(), c.b(), c.a()].map(|v| f32::from(v) / 255.0);
-    let (top, mid, bottom, glow) = (
-        channel(shade::SKY_TOP.get()),
-        channel(shade::SKY_MID.get()),
-        channel(shade::SKY_BOTTOM.get()),
-        channel(shade::SKY_GLOW.get()),
-    );
-    let mut pixels = vec![[0.0f32; 3]; w * h];
-    for y in 0..h {
-        let v = (y as f32 + 0.5) / h as f32;
-        let (from, to, along) = if v < STAGE_MID_AT {
-            (top, mid, v / STAGE_MID_AT)
-        } else {
-            (mid, bottom, (v - STAGE_MID_AT) / (1.0 - STAGE_MID_AT))
-        };
-        // Eased, so the gradient has no crease where it reaches the canvas.
-        let along = along * along * (3.0 - 2.0 * along);
-        for x in 0..w {
-            let d = (((x as f32 + 0.5) / w as f32 - light[0]) / reach[0])
-                .hypot((v - light[1]) / reach[1]);
-            let lit = strength * stage_light(d);
-            pixels[y * w + x] = std::array::from_fn(|k| {
-                let floor = from[k] + (to[k] - from[k]) * along;
-                floor * (1.0 - glow[3] * lit) + glow[k] * lit
-            });
-        }
-    }
-    finish(&pixels, STAGE_SIZE)
 }
 
 #[cfg(test)]
