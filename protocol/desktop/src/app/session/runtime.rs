@@ -53,7 +53,7 @@ pub(crate) struct PendingEnd {
 pub(crate) struct StreamAgain {
     launch: (u64, i32, bool, LaunchKind),
     app: String,
-    muted: bool,
+    kept: StreamKept,
 }
 
 impl StreamAgain {
@@ -68,7 +68,7 @@ impl StreamAgain {
         Some(Self {
             launch: (plan.host_id, plan.app.id, plan.resume, kind),
             app: streaming.facts.app_name.clone(),
-            muted: plan.microphone_muted,
+            kept: StreamKept::of(&plan),
         })
     }
 }
@@ -164,7 +164,7 @@ impl App {
         let alone = matches!(self.launcher.dialog, Dialog::None) && !self.start_waits();
         match again.filter(|_| failed && alone) {
             Some(again) => {
-                self.muted_again = again.muted;
+                self.kept = again.kept;
                 self.show_failure(
                     again.launch,
                     Some(again.app),

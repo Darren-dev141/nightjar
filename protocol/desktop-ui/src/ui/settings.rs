@@ -72,9 +72,11 @@ pub(super) fn debug_changed(s: &Settings) -> bool {
 }
 
 /// Whether the list of sections shows Debug: asked for with "Show debug settings", a Debug setting
-/// is changed, or the layer being edited (a PC's, game's or profile's) sets one.
+/// is changed, the layer being edited (a PC's, game's or profile's) sets one, or PyroWave is the
+/// codec, whose decoder is chosen there and named by the advice of a start it stopped.
 pub(super) fn debug_listed(s: &Settings, layer: Option<&Overrides>) -> bool {
     s.show_debug_settings
+        || s.codec.is_pyrowave()
         || debug_changed(s)
         || layer.is_some_and(|layer| {
             SECTION_KEYS[section_index(en("Debug"))]

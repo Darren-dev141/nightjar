@@ -606,7 +606,7 @@ pub(super) fn overlay_change(
 /// The settings the stream menu changes for good, besides the overlay's: the ones Android's menu
 /// saves too (`GameTouchInput`, `GameVideoOutput.setVideoScaling`, `GameHostActions`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct MenuSettings {
+pub struct MenuSettings {
     touch_mode: nightjar_policy::touch_modes::TouchMode,
     onscreen_controls: bool,
     audio_haptics: bool,
@@ -614,7 +614,7 @@ pub(super) struct MenuSettings {
 }
 
 impl MenuSettings {
-    pub(super) fn of(settings: &Settings) -> Self {
+    pub fn of(settings: &Settings) -> Self {
         Self {
             touch_mode: settings.touch_mode,
             onscreen_controls: settings.show_onscreen_controls,
@@ -623,7 +623,7 @@ impl MenuSettings {
         }
     }
 
-    pub(super) fn apply(self, settings: &mut Settings) {
+    pub fn apply(self, settings: &mut Settings) {
         settings.touch_mode = self.touch_mode;
         settings.show_onscreen_controls = self.onscreen_controls;
         settings.audio_haptics = self.audio_haptics;
