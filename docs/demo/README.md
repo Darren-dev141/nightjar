@@ -217,16 +217,15 @@ still screen shows 1.
 
 ## Pictures
 
-The pictures in both READMEs, on both websites and on Google Play come from the apps' own tests, without a device or a PC. Each test
+The app's pictures in both READMEs, in the guides and on Google Play come from the apps' own tests, without a device or a PC. Each test
 reads the scenes it draws from `scenes.txt` in its output folder: `DesignShotsTest` and `OverlayShotsTest` on Android
 (`NIGHTJAR_PREVIEW_OUTPUT`), `scene_screenshots`, `work_screenshots` and their neighbours in
 `protocol/desktop-ui/src/ui/tests` on the desktop (`NIGHTJAR_SHOTS`).
 
 ```sh
 python scripts/demo/pictures.py --list anything            # the scenes it needs
-python scripts/demo/pictures.py <screenshots>              # READMEs, website and the first picture
-python scripts/demo/pictures.py <screenshots> store        # Google Play's screenshots
-node scripts/demo/social-card.mjs                          # the website's link preview, afterwards
+python scripts/demo/pictures.py <screenshots>              # all of them
+python scripts/demo/pictures.py <screenshots> store        # only Google Play's
 ```
 
 A scene marked `film` in `scenes.txt` is saved frame by frame at 20 fps; the README's film of the desktop is made of these.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Builds every picture of the app in the README and on both websites from one folder of screenshots.
+"""Builds every picture of the app in the READMEs, the guides and on Google Play from one folder of screenshots.
 
-    python scripts/demo/pictures.py <screenshots> [readme] [guides] [site] [showcase] [film] [store] [--partial]
+    python scripts/demo/pictures.py <screenshots> [readme] [guides] [showcase] [film] [store] [--partial]
 
 <screenshots> and the folders in it hold what the apps' own tests draw, without a device or a PC: the demo library on
 the real screens. Android's are `DesignShotsTest` and `OverlayShotsTest`, the desktop's `scene_screenshots`,
@@ -9,11 +9,10 @@ the real screens. Android's are `DesignShotsTest` and `OverlayShotsTest`, the de
 `mcp_takeover_screenshots`. A picture here names its screenshot; `--list` prints all of them. A missing one stops the
 run before anything is written, `--partial` builds the rest.
 
-    docs/assets/readme/   the READMEs of Nightjar and Rubylight, Rubylight's website, the stores and the trailer
+    docs/assets/readme/   the READMEs of Nightjar and Rubylight, the website, Flathub and the trailer
     docs/assets/shots/    the guides
     fastlane/             Google Play's screenshots and header, 24-bit PNG
-    docs/assets/          the wide banner;
-    site/assets/app/      Nightjar's website; `node scripts/demo/social-card.mjs` afterwards takes its card from it
+    docs/assets/          the wide banner
 
 PICTURES_OUT names another folder to write below, for a trial. What shows simulated figures gets a DEMO mark.
 The film is a desktop scene saved frame by frame (`film` in scenes.txt), as tour-0000.png and on. Needs Pillow, and
@@ -31,7 +30,6 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(os.environ.get('PICTURES_OUT', ROOT)).resolve()
 README = OUT / 'docs/assets/readme'
 GUIDES = OUT / 'docs/assets/shots'
-SITE = OUT / 'site/assets/app'
 STORE = OUT / 'fastlane/metadata/android/en-US/images'
 BACKDROP = ROOT / 'app/src/debug/assets/demo/wide/2.jpg'
 FONT = ROOT / 'site/assets/Figtree-700.ttf'
@@ -79,18 +77,6 @@ GUIDE_PICTURES = [
     ('desktop-files', 'desktop-files', DESKTOP, False),
     ('desktop-help', 'desktop-help', DESKTOP, False),
 ]
-
-
-def site_pictures():
-    """Nightjar's website shows its pictures in its two languages."""
-    for language in ('en', 'de'):
-        end = '' if language == 'en' else '-de'
-        for look, day in (('', ''), ('-light', '-day')):
-            yield f'desktop{day}-{language}', f'desktop-home{look}{end}', (1920, 1200), False
-            yield f'phone{day}-{language}', f'phone-home{look}{end}', PHONE, False
-            yield f'pcs{day}-{language}', f'phone-pcs{look}{end}', PHONE, False
-        yield f'stream-{language}', f'desktop-center{end}', DESKTOP, True
-        yield f'stream-phone-{language}', f'cc-quick-phone-dark-{language}-1-game', PHONE, True
 
 
 # The README's first picture, in both themes: Home on a computer and on a phone.
@@ -172,8 +158,7 @@ def picture(shot, size, demo, line):
     image = image.resize(size, Image.LANCZOS)
     if demo:
         demo_mark(image, (32, 32), colour('color.surface'), colour('color.label'))
-    if line:
-        ImageDraw.Draw(image).rectangle((0, 0, size[0] - 1, size[1] - 1), outline=line)
+    ImageDraw.Draw(image).rectangle((0, 0, size[0] - 1, size[1] - 1), outline=line)
     return image
 
 
@@ -255,10 +240,9 @@ def film(frames):
 
 def main():
     arguments = [a for a in sys.argv[1:] if not a.startswith('--')]
-    wanted = arguments[1:] or ['readme', 'guides', 'site', 'showcase', 'film', 'store']
+    wanted = arguments[1:] or ['readme', 'guides', 'showcase', 'film', 'store']
     jobs = [(README, *row) for row in README_PICTURES if 'readme' in wanted]
     jobs += [(GUIDES, *row) for row in GUIDE_PICTURES if 'guides' in wanted]
-    jobs += [(SITE, *row) for row in site_pictures() if 'site' in wanted]
     showcases = SHOWCASE if 'showcase' in wanted else {}
     tour = {'tour-0000'} if 'film' in wanted else set()
     phones = STORE_PHONE if 'store' in wanted else []
@@ -282,9 +266,8 @@ def main():
     for folder, name, scene, size, demo in jobs:
         if scene in missing:
             continue
-        # The websites draw their own frame. A picture on GitHub's page needs a line to end on.
-        light = name.endswith('-light')
-        line = colour('day.tint.separator' if light else 'color.surfaceHighest') if folder != SITE else None
+        # On GitHub's page a picture needs a line to end on.
+        line = colour('day.tint.separator' if name.endswith('-light') else 'color.surfaceHighest')
         save(picture(found[scene], size, demo, line), folder / f'{name}.webp')
     for name, pair in showcases.items():
         if not set(pair) & set(missing):
