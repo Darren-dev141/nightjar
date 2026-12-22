@@ -80,6 +80,38 @@ fn two_frames_missing_from_a_still_picture_are_no_slow_connection() {
     assert!((181..=184).contains(&frame), "judged at frame {frame}");
 }
 
+/// Four of every six frames missing is no hiccup, however few they are.
+#[test]
+fn a_still_picture_that_keeps_losing_frames_is_a_slow_connection() {
+    let half = Duration::from_millis(500);
+    for shift in 0..3 {
+        // Every third frame and the one that needs it, for half a minute.
+        let got = statuses(half, 120, |frame| frame <= 60 && frame % 3 == shift);
+        let [
+            (poor, ConnectionStatus::Poor),
+            (okay, ConnectionStatus::Okay),
+        ] = got[..]
+        else {
+            panic!("{got:?}");
+        };
+        // After the three seconds it settles in and two intervals, until one clean interval.
+        assert!((19..=20).contains(&poor), "poor at frame {poor}");
+        assert!((67..=73).contains(&okay), "okay at frame {okay}");
+    }
+}
+
+/// While the connection counts as slow, a frame lost from the still picture does not add up with
+/// the next interval, which would hold back the way out by another two.
+#[test]
+fn the_first_clean_interval_ends_a_slow_connection() {
+    // Two seconds without a frame, and one more lost in the interval after they were judged.
+    let lost = |frame: u32| (10..14).contains(&frame) || frame == 22;
+    assert_eq!(
+        statuses(Duration::from_millis(500), 60, lost),
+        [(20, ConnectionStatus::Poor), (32, ConnectionStatus::Okay)]
+    );
+}
+
 /// From 30 frames an interval on (10 fps) no verdict changes: a poor share of them is always at
 /// least `CONN_POOR_MIN_LOST_FRAMES`.
 #[test]

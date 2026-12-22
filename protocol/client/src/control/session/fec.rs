@@ -162,7 +162,8 @@ impl ControlSession {
             None => true,
         };
         if interval_over {
-            if let Some(loss) = self.interval_loss() {
+            let loss = self.interval_loss();
+            if let Some(loss) = loss {
                 if self.connection_status != ConnectionStatus::Poor
                     && (loss >= CONN_IMMEDIATE_POOR_LOSS_RATE
                         || (loss >= CONN_CONSECUTIVE_POOR_LOSS_RATE
@@ -181,8 +182,16 @@ impl ControlSession {
                 self.last_interval_loss = loss;
             }
             self.interval_start = Some(now);
-            self.interval_good_frames = 0;
-            self.interval_total_frames = 0;
+            // Lost frames too few to judge add up with those of the next interval, so loss that
+            // goes on is not missed. Once the status is poor each interval stands alone again: the
+            // first clean one ends it.
+            let adds_up = loss.is_none()
+                && self.interval_total_frames > 0
+                && self.connection_status != ConnectionStatus::Poor;
+            if !adds_up {
+                self.interval_good_frames = 0;
+                self.interval_total_frames = 0;
+            }
         }
         self.interval_total_frames = self
             .interval_total_frames
