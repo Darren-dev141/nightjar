@@ -52,6 +52,13 @@ const MOVE_TUNE: spring::Tune = spring::Tune {
     ratio: t::MOTION_SHEET_RATIO,
 };
 
+/// A dropped connection puts the scene in front of a player who goes on pressing: while it
+/// reconnects, OK and Back count once none has come for this many seconds, from the drop on.
+const QUIET_BEFORE_STOP: f64 = 1.0;
+/// While it reconnects the scene draws at least this often, without motion too. After four times
+/// as long without a frame it was away, and this is another drop.
+const RECONNECT_FRAME: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// The failure card's network test.
 pub enum CardTest {
     /// This app has none (webOS).
@@ -164,6 +171,37 @@ fn opening(ctx: &egui::Context) -> u64 {
         };
         d.insert_temp(id, (pass, opening));
         opening
+    })
+}
+
+/// Whether this frame's OK or Back was still meant for the game that dropped
+/// ([`QUIET_BEFORE_STOP`]). A pointer or a screen reader presses no key, so it always counts.
+fn pressed_for_the_game(ctx: &egui::Context) -> bool {
+    let id = Id::unique("reconnect-presses");
+    let (now, pressed) = ctx.input(|i| {
+        let pressed = [Key::Enter, Key::Space, Key::Escape]
+            .into_iter()
+            .any(|key| i.key_pressed(key));
+        (i.time, pressed)
+    });
+    ctx.request_repaint_after(RECONNECT_FRAME);
+    let away = 4.0 * RECONNECT_FRAME.as_secs_f64();
+    ctx.data_mut(|d| {
+        // The last frame, the last press (or the drop), and what that frame's press meant.
+        let before = d
+            .get_temp::<(f64, f64, bool)>(id)
+            .filter(|(drawn, ..)| now - drawn < away);
+        let (last, for_the_game) = match before {
+            // egui draws a frame twice when its layout changed.
+            Some((drawn, last, meant)) if drawn == now => (last, meant),
+            _ => {
+                let last = before.map_or(now, |(_, last, _)| last);
+                let meant = pressed && now - last < QUIET_BEFORE_STOP;
+                (if pressed { now } else { last }, meant)
+            }
+        };
+        d.insert_temp(id, (now, last, for_the_game));
+        for_the_game
     })
 }
 
@@ -408,8 +446,12 @@ impl Launcher {
                     Remedy::Back => {}
                 }
             }
-        } else if Self::connecting_words(ui, screen, cover, launch, self.reconnecting) || escape {
-            commands.push(Command::CancelConnect);
+        } else {
+            let for_the_game = self.reconnecting && pressed_for_the_game(&ctx);
+            let stop = Self::connecting_words(ui, screen, cover, launch, self.reconnecting);
+            if (stop || escape) && !for_the_game {
+                commands.push(Command::CancelConnect);
+            }
         }
     }
 
