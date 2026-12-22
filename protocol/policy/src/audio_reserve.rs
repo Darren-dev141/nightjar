@@ -22,7 +22,8 @@ const MEMORY: usize = 20;
 /// The same for an output that plays silence when it runs dry: a stall every few minutes is worth
 /// remembering there.
 const MEMORY_SILENT: usize = 600;
-/// Seconds seen before a packet is skipped for waiting longer than anything needed.
+/// Seconds seen before a packet is skipped for waiting longer than anything needed. What
+/// concealment put in is given back without waiting for them.
 const SETTLE: usize = 8;
 /// Kept beyond what was needed, for threads that wake late.
 const SAFE_US: i64 = 2_500;
@@ -350,6 +351,14 @@ impl Reserve {
         let spare = usual + self.moved - self.needed_us(now_us);
         if spare < self.packet_us {
             self.trim = 0;
+        } else if self.conceals
+            && !jumped
+            && self.seconds.len() < SETTLE
+            && self.moved >= self.packet_us
+        {
+            // Concealment put it there, not the network: no reason to wait until the rest is known.
+            self.trim = 1;
+            self.since_trim = 0;
         } else if jumped || (self.seconds.len() >= SETTLE && self.since_trim >= TRIM_SECONDS) {
             // What piled up in a pause goes at once, everything else a packet at a time.
             self.trim = if jumped {

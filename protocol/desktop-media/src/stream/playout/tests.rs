@@ -61,15 +61,21 @@ struct Run {
     underruns: usize,
     dropped: usize,
     concealed: u64,
-    /// The most queued over the last 100 ms, in samples.
+    /// The most left when the device had taken a period, over the last 100 ms, in samples: the
+    /// latency that stays.
     late_max: usize,
 }
 
-/// Plays 2 s of packets sent every 5 ms to a device asking for `request` samples whenever it
+fn run(request: usize, arrive: impl Fn(usize) -> (u64, bool)) -> Run {
+    run_for(400, request, arrive)
+}
+
+/// Plays `count` packets sent every 5 ms to a device asking for `request` samples whenever it
 /// has played that many. `arrive(n)` is when packet n arrives (ms) and whether it is lost;
 /// the receiver hands packets over in order, so one held back holds the rest too.
-fn run(request: usize, arrive: impl Fn(usize) -> (u64, bool)) -> Run {
-    let source = packets(400);
+fn run_for(count: usize, request: usize, arrive: impl Fn(usize) -> (u64, bool)) -> Run {
+    let source = packets(count);
+    let end = 5 * count as u64;
     let mut playout = playout(request);
     let mut result = Run::default();
     let mut queued = 0usize;
@@ -88,7 +94,7 @@ fn run(request: usize, arrive: impl Fn(usize) -> (u64, bool)) -> Run {
     // Samples the device has asked for since it started, kept in step with real time.
     let mut pulled = 0usize;
     let mut start = 0u64;
-    for ms in 0..2100u64 {
+    for ms in 0..end + 100 {
         while let Some(&&(at, packet)) = next.peek() {
             if at > ms {
                 break;
@@ -107,7 +113,7 @@ fn run(request: usize, arrive: impl Fn(usize) -> (u64, bool)) -> Run {
                 Fed::Failed => panic!("a packet failed to decode"),
             }
         }
-        if started && ms < 2000 && pulled <= (ms - start) as usize * 48 {
+        if started && ms < end && pulled <= (ms - start) as usize * 48 {
             pulled += request;
             playout.taken(ms * 1000);
             if queued < request {
@@ -116,9 +122,9 @@ fn run(request: usize, arrive: impl Fn(usize) -> (u64, bool)) -> Run {
             let played = queued.min(request);
             result.silent += request - played;
             queued -= played;
-        }
-        if (1900..2000).contains(&ms) {
-            result.late_max = result.late_max.max(queued);
+            if ms >= end - 100 {
+                result.late_max = result.late_max.max(queued);
+            }
         }
     }
     result.concealed = playout.take_concealed();
@@ -242,8 +248,9 @@ fn loss_patterns_are_concealed_without_silence_or_added_latency() {
 
 #[test]
 fn late_packets_are_concealed_and_the_queue_shrinks_back() {
-    // Every packet from 100 on arrives 40 ms late at once, none lost.
-    let late = run(480, |n| {
+    // Every packet from 100 on arrives 40 ms late at once, none lost. Two seconds without
+    // another stall show that it was a single one; within four its delay is gone.
+    let late = run_for(800, 480, |n| {
         if (100..108).contains(&n) {
             (540, false)
         } else {
@@ -257,7 +264,7 @@ fn late_packets_are_concealed_and_the_queue_shrinks_back() {
         late.concealed,
         late.dropped
     );
-    assert!(late.late_max <= run(480, on_time).late_max + 240);
+    assert!(late.late_max <= run_for(800, 480, on_time).late_max + 240);
 }
 
 #[test]
