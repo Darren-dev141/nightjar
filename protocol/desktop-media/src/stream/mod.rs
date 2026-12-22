@@ -288,7 +288,7 @@ const MSG_SHORTCUT_NEEDS_SYSTEM_KEYS: &str =
     en("Enable Send system keys to use shortcuts with the Windows key.");
 const MSG_MIC_NOT_ACCEPTED: &str = en("{} did not accept the microphone");
 const MSG_AUTO_QUALITY_NO_MODE: &str =
-    en("Automatic quality stopped: the stream reported no size or frame rate.");
+    en("Adaptive quality stopped: the stream reported no size or frame rate.");
 const MSG_PREVIOUS_STILL_ENDING: &str =
     en("The previous stream is still ending. Please wait a moment and try again.");
 const MSG_PREVIOUS_NEVER_ENDS: &str = en(

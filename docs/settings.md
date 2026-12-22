@@ -760,7 +760,7 @@ The iPhone and iPad app has the rows above that apply to it, and these in the sa
 | On-screen controls<br>`show_onscreen_controls` | More | Off | On, Off | Show a virtual touch gamepad overlay during streams. |
 | Auto-hide with physical controller<br>`osc_auto_hide` | More | On | On, Off | Hide the virtual gamepad automatically while a Bluetooth or USB controller is connected. |
 | Only show L3 and R3<br>`osc_only_l3_r3` | More | Off | On, Off | Show only stick-click buttons on screen for grips or controllers missing L3 and R3. |
-| On-screen controls opacity<br>`osc_opacity` | More | 65 % | 10–100 % | Transparency of the virtual touch gamepad overlay. |
+| On-screen controls opacity<br>`osc_opacity` | More | 65 % | 10–100 % | Opacity of the virtual touch gamepad overlay. |
 | On-screen controls size<br>`osc_scale` | More | 100 % | 60–160 % | Overall scale of virtual gamepad buttons and thumbsticks. |
 | Virtual stick mode<br>`osc_stick_mode` | More | Floating | Floating, Fixed | Floating centers the stick where your thumb lands; Fixed keeps the stick anchored in place. |
 | On-screen button haptics<br>`osc_haptics` | More | On | On, Off | Play subtle haptic feedback when pressing virtual gamepad buttons. |

@@ -30,7 +30,7 @@ const PYROWAVE_UNSHOWN: &str = en(
 /// automatic quality stops only where it was on for the stream.
 fn unconfirmed_mode_toast(quality_on: bool) -> &'static str {
     if quality_on {
-        tr("The PC did not confirm the requested size. Automatic quality stopped.")
+        tr("The PC did not confirm the requested size. Adaptive quality stopped.")
     } else {
         tr("The PC did not apply the new size or frame rate.")
     }

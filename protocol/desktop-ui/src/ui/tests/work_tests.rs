@@ -1114,7 +1114,7 @@ fn clipboard_transfer_resume_requires_directional_clipboard_and_files_grants_in_
     }
     assert!(shows(
         &f,
-        "To send clipboard files, connect with Clipboard write and Files write enabled."
+        "To send clipboard files, connect with “Write clipboard” and “Write files” turned on."
     ));
 
     // Files write alone still cannot unlock clipboard upload; both directional grants are needed.
@@ -1131,7 +1131,7 @@ fn clipboard_transfer_resume_requires_directional_clipboard_and_files_grants_in_
     );
     assert!(shows(
         &f,
-        "To send clipboard files, connect with Clipboard write and Files write enabled."
+        "To send clipboard files, connect with “Write clipboard” and “Write files” turned on."
     ));
     work.grants.files_write = true;
     let mut f = work_frames(Some(work.clone()));
@@ -1159,7 +1159,7 @@ fn clipboard_transfer_resume_requires_directional_clipboard_and_files_grants_in_
     );
     assert!(shows(
         &f,
-        "To receive clipboard files, connect with Clipboard read and Files read enabled."
+        "To receive clipboard files, connect with “Read clipboard” and “Read files” turned on."
     ));
     work.grants.clipboard_read = true;
     work.grants.files_read = false;
@@ -1174,7 +1174,7 @@ fn clipboard_transfer_resume_requires_directional_clipboard_and_files_grants_in_
     );
     assert!(shows(
         &f,
-        "To receive clipboard files, connect with Clipboard read and Files read enabled."
+        "To receive clipboard files, connect with “Read clipboard” and “Read files” turned on."
     ));
 }
 
@@ -2478,7 +2478,7 @@ fn clipboard_file_upload_requires_both_live_grants_and_emits_explicit_user_inten
 
     let upload_id = Id::unique(FILES_CLIPBOARD_UPLOAD_ID);
     assert!(shows(&f, "Send file via clipboard"));
-    assert!(shows(&f, "Requires Clipboard write grant on the PC."));
+    assert!(shows(&f, "Requires “Write clipboard” on the PC."));
     assert!(!f.ctx.read_response(upload_id).unwrap().enabled());
     assert!(click_id(&mut f, upload_id).is_empty());
 
@@ -2488,7 +2488,7 @@ fn clipboard_file_upload_requires_both_live_grants_and_emits_explicit_user_inten
     f.settle();
     assert!(shows(
         &f,
-        "Uploading files requires the Files write grant on this PC."
+        "Uploading files requires “Write files” on this PC."
     ));
     assert!(!f.ctx.read_response(upload_id).unwrap().enabled());
     assert!(click_id(&mut f, upload_id).is_empty());
@@ -2508,9 +2508,9 @@ fn clipboard_file_upload_requires_both_live_grants_and_emits_explicit_user_inten
 
     // A refusal/status notice from dispatch is surfaced directly on the Files view.
     f.hosts.list[0].native.work.as_mut().unwrap().status_notice =
-        Some("Requires Clipboard write grant on the PC.".into());
+        Some("Requires “Write clipboard” on the PC.".into());
     f.settle();
-    assert!(shows(&f, "Requires Clipboard write grant on the PC."));
+    assert!(shows(&f, "Requires “Write clipboard” on the PC."));
 }
 
 #[test]

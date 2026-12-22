@@ -1141,10 +1141,10 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                     }
                 };
                 (!allowed).then_some((*id, match managed.origin {
-                    TransferOrigin::DirectDownload => "Download stopped because the Files read grant was revoked.",
-                    TransferOrigin::DirectUpload => "Upload stopped because the Files write grant was revoked.",
-                    TransferOrigin::ClipboardDownload => "Clipboard download stopped because the Clipboard read or Files read grant was revoked.",
-                    TransferOrigin::ClipboardUpload => "Clipboard upload stopped because the Clipboard write or Files write grant was revoked.",
+                    TransferOrigin::DirectDownload => "Download cancelled because “Read files” or the feature is no longer on.",
+                    TransferOrigin::DirectUpload => "Upload cancelled because “Write files” is no longer on.",
+                    TransferOrigin::ClipboardDownload => "To receive clipboard files, connect with “Read clipboard” and “Read files” turned on.",
+                    TransferOrigin::ClipboardUpload => "To send clipboard files, connect with “Write clipboard” and “Write files” turned on.",
                 }))
             })
             .collect();
@@ -2990,7 +2990,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.ensure_file_transfer_slot_available()?;
         if !self.clipboard_file_download_ready() {
             return Err(en(
-                "To receive clipboard files, connect with Clipboard read and Files read enabled.",
+                "To receive clipboard files, connect with “Read clipboard” and “Read files” turned on.",
             )
             .to_owned());
         }
@@ -3147,7 +3147,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.ensure_file_transfer_slot_available()?;
         if !self.clipboard_file_upload_ready() {
             return Err(en(
-                "To send clipboard files, connect with Clipboard write and Files write enabled.",
+                "To send clipboard files, connect with “Write clipboard” and “Write files” turned on.",
             )
             .to_owned());
         }
@@ -3320,15 +3320,13 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                         || !self.clipboard_file_download_ready()
                     {
                         return Err(en(
-                            "To receive clipboard files, connect with Clipboard read and Files read enabled.",
+                            "To receive clipboard files, connect with “Read clipboard” and “Read files” turned on.",
                         )
                         .to_owned());
                     }
                 } else {
                     if !self.files_read_granted {
-                        return Err(
-                            en("Files read grant is required to resume downloads.").to_owned()
-                        );
+                        return Err(en("“Read files” is required to resume downloads.").to_owned());
                     }
                     if origin == TransferOrigin::DirectDownload && !self.capabilities.files_download
                     {
@@ -3348,12 +3346,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                         || !self.clipboard_file_upload_ready()
                     {
                         return Err(en(
-                            "To send clipboard files, connect with Clipboard write and Files write enabled.",
+                            "To send clipboard files, connect with “Write clipboard” and “Write files” turned on.",
                         )
                         .to_owned());
                     }
                 } else if !self.files_write_granted {
-                    return Err(en("Files write grant is required to resume uploads.").to_owned());
+                    return Err(en("“Write files” is required to resume uploads.").to_owned());
                 }
             }
         }

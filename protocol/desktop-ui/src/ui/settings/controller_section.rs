@@ -212,7 +212,7 @@ pub(super) fn draw_controller_section(
             rows,
             &["osc_opacity"],
             "On-screen controls opacity",
-            "Transparency of the virtual touch gamepad overlay.",
+            "Opacity of the virtual touch gamepad overlay.",
             |ui, s| {
                 slider(
                     ui,

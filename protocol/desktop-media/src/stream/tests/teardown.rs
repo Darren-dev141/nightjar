@@ -264,7 +264,7 @@ fn a_reconfigured_rate_is_confirmed_by_the_hosts_frame_timestamps() {
 }
 
 /// Turning automatic quality on asks for the mode the stream runs at. A still desktop sends 30
-/// pictures a second, so waiting for pictures at 60 fps ended in "Automatic quality stopped".
+/// pictures a second, so waiting for pictures at 60 fps ended in "Adaptive quality stopped".
 #[test]
 fn a_request_for_the_running_rate_waits_for_no_pictures() {
     let running = |fps_millihz| ModeBefore::of((1920, 1080, 60), fps_millihz, &Settings::default());
