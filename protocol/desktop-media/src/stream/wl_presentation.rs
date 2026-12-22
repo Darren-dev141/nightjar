@@ -193,8 +193,8 @@ pub struct Glass {
     last_refresh_ns: Option<u32>,
     /// Ignore feedback requested on a previous display, even if it arrives after the move.
     display_since_us: u64,
-    /// When the first picture's feedback was asked for (session clock, µs).
-    first_request_us: Option<u64>,
+    /// The first request since the last timed answer (session clock, µs).
+    unanswered_us: Option<u64>,
     /// What the compositor says about direct scanout, opened with the feedback; None while
     /// switched off (`NIGHTJAR_WAYLAND_SCANOUT_PROBE=0`) or before the first picture.
     scanout: Option<Result<super::wl_scanout::Probe, String>>,
@@ -207,7 +207,7 @@ pub struct Glass {
 impl Glass {
     pub fn reset_timing(&mut self, now_us: u64) {
         self.display_since_us = now_us;
-        self.first_request_us = None;
+        self.unanswered_us = None;
         self.last_timed_us = None;
         self.last_glass_us = None;
         self.last_refresh_ns = None;
@@ -234,7 +234,7 @@ impl Glass {
         if let Some(Ok(feedback)) = &mut self.feedback {
             feedback.request(frame, ready_us, now_us);
         }
-        self.first_request_us.get_or_insert(now_us);
+        self.unanswered_us.get_or_insert(now_us);
         use super::wl_scanout::{Probe, SCANOUT_PROBE_ENV, env_on};
         if self.pictures == 0 && env_on(SCANOUT_PROBE_ENV) {
             self.scanout = Some(Probe::begin(window));
@@ -285,6 +285,7 @@ impl Glass {
         for answer in shown {
             self.stats.add(answer.outcome);
             if let Some(glass_us) = answer.glass_us() {
+                self.unanswered_us = None;
                 self.last_timed_us = Some(now_us);
                 self.last_glass_us = Some(glass_us);
                 self.last_refresh_ns = (answer.refresh_ns > 0).then_some(answer.refresh_ns);
@@ -322,7 +323,8 @@ impl Glass {
             Ok(feedback) => feedback.timed_known(),
             Err(_) => Some(false),
         });
-        super::phase::glass_times(offered, self.first_request_us, self.last_timed_us, now_us)
+        let answered = self.last_timed_us.is_some();
+        super::phase::glass_times(offered, answered, self.unanswered_us, now_us)
     }
 
     /// The end-of-stream line, None when no picture was presented.
@@ -1560,6 +1562,42 @@ mod tests {
             glass.stats.line()
         );
         assert!(glass.poll(10_100).is_empty());
+    }
+
+    /// After a second without a picture the display counted as giving no times: the next picture went
+    /// out without its hold, and the log blamed the display.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_pause_without_pictures_leaves_fractional_v_syncs_turns_alone() {
+        use crate::stream::phase::HeldTimes;
+        let mut glass = Glass {
+            feedback: Some(Ok(Feedback::test_ready_with_presented(
+                7,
+                900,
+                1_000,
+                2_000_000,
+                Some(8_500_000),
+                16_666_667,
+                VSYNC,
+            ))),
+            unanswered_us: Some(1_000),
+            // Past the first picture, which looks at the window's swapchain.
+            pictures: 1,
+            ..Default::default()
+        };
+        assert_eq!(glass.times(5_000), HeldTimes::Unknown);
+        assert_eq!(glass.poll(10_000).len(), 1);
+        assert_eq!(glass.times(60_000_000), HeldTimes::Told);
+        for at_us in [60_000_000, 60_500_000] {
+            glass.next_picture(8, at_us);
+            glass.request(std::ptr::null_mut(), at_us);
+        }
+        assert_eq!(glass.times(60_999_999), HeldTimes::Told);
+        assert_eq!(
+            glass.times(61_000_000),
+            HeldTimes::Untold,
+            "a second after the oldest request without an answer"
+        );
     }
 
     #[cfg(target_os = "linux")]

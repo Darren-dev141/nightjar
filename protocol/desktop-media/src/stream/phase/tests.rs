@@ -1061,32 +1061,38 @@ fn delayed_wayland_feedback_keeps_the_hold_on_the_display_clock() {
 
 #[test]
 fn the_feedback_is_unknown_until_an_answer_was_due() {
+    let asked = Some(1_000_000);
     assert_eq!(
-        glass_times(None, None, None, 5_000_000),
+        glass_times(None, false, None, 5_000_000),
         HeldTimes::Unknown,
         "no picture yet"
     );
     assert_eq!(
-        glass_times(Some(true), Some(1_000_000), None, 1_500_000),
+        glass_times(Some(true), false, asked, 1_999_999),
         HeldTimes::Unknown,
         "the first answer not due yet"
     );
     assert_eq!(
-        glass_times(Some(true), Some(1_000_000), None, 2_000_000),
+        glass_times(Some(true), false, asked, 2_000_000),
         HeldTimes::Untold,
         "due and absent"
     );
     assert_eq!(
-        glass_times(Some(true), Some(1_000_000), Some(1_020_000), 1_500_000),
+        glass_times(Some(true), true, asked, 1_999_999),
         HeldTimes::Told
     );
     assert_eq!(
-        glass_times(Some(true), Some(1_000_000), Some(1_020_000), 2_100_000),
+        glass_times(Some(true), true, asked, 2_000_000),
         HeldTimes::Untold,
         "answers stopped"
     );
     assert_eq!(
-        glass_times(Some(false), Some(1_000_000), None, 1_000_000),
+        glass_times(Some(true), true, None, 60_000_000),
+        HeldTimes::Told,
+        "no picture for a minute"
+    );
+    assert_eq!(
+        glass_times(Some(false), false, asked, 1_000_000),
         HeldTimes::Untold,
         "not offered, or untimed"
     );

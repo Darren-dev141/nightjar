@@ -56,6 +56,27 @@ fn monotonic_ns_validates_drm_vblank_timestamps() {
     );
 }
 
+/// One failed call, as while the display's mode changes, turned the clock off for good.
+#[test]
+fn a_display_clock_that_failed_is_opened_again_after_two_seconds() {
+    let mut clock = Reopened::<u32, &str>::NONE;
+    assert_eq!(clock.get(1, 0, || Some("first")), Some(&"first"));
+    assert_eq!(clock.get(1, 9_000_000, || unreachable!()), Some(&"first"));
+    clock.failed(9_000_000);
+    assert_eq!(clock.get(1, 10_999_999, || unreachable!()), None);
+    assert_eq!(clock.get(1, 11_000_000, || None), None);
+    assert_eq!(clock.get(1, 12_999_999, || unreachable!()), None);
+    assert_eq!(clock.get(1, 13_000_000, || Some("next")), Some(&"next"));
+    assert_eq!(clock.get(1, 60_000_000, || unreachable!()), Some(&"next"));
+    clock.failed(60_000_000);
+    assert_eq!(clock.get(2, 60_000_001, || None), None, "another display");
+    assert_eq!(
+        clock.get(2, 90_000_000, || unreachable!()),
+        None,
+        "it never had one"
+    );
+}
+
 #[test]
 fn period_selection_keeps_matching_measured_rate_and_rejects_mismatched_60hz_fallback() {
     // Steam Deck OLED 89.89 Hz: exact kernel/EGL period is kept.
