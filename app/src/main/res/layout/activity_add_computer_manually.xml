@@ -21,7 +21,7 @@
                         android:nextFocusUp="@id/add_pc_back" android:nextFocusDown="@+id/addPcButton"
                         android:nextFocusForward="@id/addPcButton" android:accessibilityTraversalAfter="@id/add_pc_back"
                         android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:minHeight="56dp" android:background="@drawable/field_control" android:singleLine="true" android:inputType="textUri"
+                        android:minHeight="56dp" android:singleLine="true" android:inputType="textUri"
                         android:textAppearance="@style/TextAppearance.Nightjar.Body">
                         <requestFocus />
                     </com.google.android.material.textfield.TextInputEditText>
