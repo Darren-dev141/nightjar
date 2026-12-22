@@ -26,15 +26,16 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use nightjar_core::http::native_api::mcp_ipc::{
-    AgentControlAction, AgentGuard, AgentGuardConfig, AgentHudSnapshot, AgentState, BridgeInfo,
-    CaptureCrop, CaptureFormat, DEFAULT_CAPTURE_DEADLINE_MS, DEFAULT_CONTROL_DEADLINE_MS,
-    DevLogEntry, DisplayGeometry, FrameCaptureResult, HeldRelease, IPC_PROTOCOL_VERSION,
-    MAX_IPC_REQUEST_BYTES, MAX_IPC_RESPONSE_BYTES, McpEnvelope, McpErrorCode, McpIpcError,
-    McpIpcRequest, McpIpcResponse, McpOp, McpProfile, McpResult, McpTarget, MouseActionKind,
-    MouseActionReq, MouseButton, SessionStatusResult, TelemetrySnapshot, WatchdogReport,
-    crop_and_scale_rgba, encode_capture_base64, redact_clipboard_summary,
+    AgentControlAction, AgentGuard, AgentGuardConfig, AgentHudSnapshot, AgentState, AssistCall,
+    BridgeInfo, CaptureCrop, CaptureFormat, DEFAULT_CAPTURE_DEADLINE_MS,
+    DEFAULT_CONTROL_DEADLINE_MS, DevLogEntry, DisplayGeometry, FrameCaptureResult, HeldRelease,
+    IPC_PROTOCOL_VERSION, MAX_IPC_REQUEST_BYTES, MAX_IPC_RESPONSE_BYTES, McpEnvelope, McpErrorCode,
+    McpIpcError, McpIpcRequest, McpIpcResponse, McpOp, McpProfile, McpResult, McpTarget,
+    MouseActionKind, MouseActionReq, MouseButton, SessionStatusResult, TelemetrySnapshot,
+    WatchdogReport, crop_and_scale_rgba, encode_capture_base64, redact_clipboard_summary,
 };
 
+use crate::assist::{Assist, Need};
 // Linux and macOS (unix): CLI test fixture used by unix socket integration tests.
 #[cfg(all(test, unix))]
 use crate::cli::McpBridgeCli;
@@ -69,6 +70,28 @@ pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis().min(u64::MAX as u128) as u64)
+}
+
+/// The end of Nightjar's log, from a line's start; empty before the first line is written.
+pub(crate) fn log_end() -> std::io::Result<String> {
+    let path = crate::logfile::logs_dir()?.join(crate::logfile::CURRENT);
+    let mut file = match std::fs::File::open(&path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
+        Err(e) => return Err(e),
+    };
+    let file_len = file.metadata()?.len();
+    let start = file_len - file_len.min(MAX_DEV_LOG_TAIL_BYTES);
+    file.seek(SeekFrom::Start(start))?;
+    let mut raw = Vec::new();
+    file.take(MAX_DEV_LOG_TAIL_BYTES).read_to_end(&mut raw)?;
+    let text = String::from_utf8_lossy(&raw);
+    Ok(if start > 0 {
+        text.split_once('\n')
+            .map_or(String::new(), |(_, rest)| rest.to_owned())
+    } else {
+        text.into_owned()
+    })
 }
 
 /// Outgoing IPC response paired with optional per-capture timestamp metadata.
@@ -189,10 +212,18 @@ pub(crate) enum BridgeCommand {
         id: u64,
         reply: SyncSender<OutgoingResponse>,
     },
+    /// A call of an assistant the player gave access to; its answer still passes
+    /// [`Assist`]'s last look.
+    Assist {
+        call: AssistCall,
+        reply: SyncSender<Result<Need, McpIpcError>>,
+    },
 }
 
 struct BridgeShared {
     guard: Mutex<AgentGuard>,
+    /// AI troubleshooting: its own consent, apart from `guard`'s.
+    assist: Assist,
     lease_owner: Mutex<Option<u64>>,
     /// Dedicated unbounded accumulator for safety `ReleaseHeld` payloads so they can never be
     /// dropped when the 32-slot `cmd_tx` queue is saturated.
@@ -267,6 +298,9 @@ impl BridgeShared {
             "clipboard".to_owned(),
             "agent_control".to_owned(),
         ];
+        if self.assist.enabled() {
+            capabilities.push("troubleshoot".to_owned());
+        }
         if self.allow_dev {
             capabilities.extend([
                 "dev_telemetry".to_owned(),
@@ -626,6 +660,17 @@ impl BridgeShared {
                     BridgeCommand::DevWatchdogs { id: req.id, reply }
                 })
             }
+            McpOp::Assist { token, call } => {
+                let answer = self
+                    .assist
+                    .handle(&token, call, &|call| self.ask_main(call));
+                // The player's card and notice follow at once.
+                (self.wake)();
+                OutgoingResponse::plain(match answer {
+                    Ok(json) => McpIpcResponse::ok(req.id, McpResult::Assist { json }),
+                    Err(error) => McpIpcResponse::err(req.id, error.code, error.message),
+                })
+            }
             McpOp::DevConfig { .. } | McpOp::DevFaultInject { .. } => {
                 OutgoingResponse::plain(McpIpcResponse::err(
                     req.id,
@@ -839,6 +884,25 @@ impl BridgeShared {
         timeout: Duration,
         build: impl FnOnce(SyncSender<OutgoingResponse>, Instant, Arc<AtomicBool>) -> BridgeCommand,
     ) -> OutgoingResponse {
+        self.wait_for_main(timeout, build).unwrap_or_else(|error| {
+            OutgoingResponse::plain(McpIpcResponse::err(id, error.code, error.message))
+        })
+    }
+
+    /// One call of an assistant, answered on the main thread.
+    fn ask_main(&self, call: AssistCall) -> Result<Need, McpIpcError> {
+        self.wait_for_main(MAIN_REPLY_TIMEOUT, |reply, _, _| BridgeCommand::Assist {
+            call,
+            reply,
+        })?
+    }
+
+    /// Queues a command for the main thread and waits for what it sends back.
+    fn wait_for_main<T>(
+        &self,
+        timeout: Duration,
+        build: impl FnOnce(SyncSender<T>, Instant, Arc<AtomicBool>) -> BridgeCommand,
+    ) -> Result<T, McpIpcError> {
         let (tx, rx) = mpsc::sync_channel(1);
         let deadline = Instant::now() + timeout;
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -852,42 +916,32 @@ impl BridgeShared {
         } else {
             "timed out waiting for Nightjar main thread"
         };
-        if let Err(code) = self.send_cmd(queued) {
+        let give_up = |code, message: &str| {
             cancelled.store(true, Ordering::Release);
-            return OutgoingResponse::plain(McpIpcResponse::err(
-                id,
-                code,
-                "MCP main-loop command queue is full",
-            ));
+            Err(McpIpcError::new(code, message))
+        };
+        if let Err(code) = self.send_cmd(queued) {
+            return give_up(code, "MCP main-loop command queue is full");
         }
         loop {
             if self.shutdown.load(Ordering::Acquire) {
-                cancelled.store(true, Ordering::Release);
-                return OutgoingResponse::plain(McpIpcResponse::err(
-                    id,
-                    McpErrorCode::NoSession,
-                    "MCP bridge shutting down",
-                ));
+                return give_up(McpErrorCode::NoSession, "MCP bridge shutting down");
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                cancelled.store(true, Ordering::Release);
-                return OutgoingResponse::plain(McpIpcResponse::err(
-                    id,
+                return give_up(
                     McpErrorCode::Internal,
                     timed_out,
-                ));
+                );
             }
             match rx.recv_timeout(remaining.min(Duration::from_millis(50))) {
-                Ok(resp) => return resp,
+                Ok(answer) => return Ok(answer),
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    cancelled.store(true, Ordering::Release);
-                    return OutgoingResponse::plain(McpIpcResponse::err(
-                        id,
+                    return give_up(
                         McpErrorCode::NoSession,
                         "Nightjar main thread dropped the pending request",
-                    ));
+                    );
                 }
             }
         }
@@ -990,6 +1044,7 @@ impl McpBridge {
         let (cmd_tx, cmd_rx) = mpsc::sync_channel(CMD_QUEUE_CAPACITY);
         let shared = Arc::new(BridgeShared {
             guard: Mutex::new(AgentGuard::new(guard_cfg)),
+            assist: Assist::new(false),
             lease_owner: Mutex::new(None),
             pending_releases: Mutex::new(HeldRelease::default()),
             allow_dev,
@@ -1065,6 +1120,7 @@ impl McpBridge {
 
         let shared = Arc::new(BridgeShared {
             guard: Mutex::new(AgentGuard::new(guard_cfg)),
+            assist: Assist::new(false),
             lease_owner: Mutex::new(None),
             pending_releases: Mutex::new(HeldRelease::default()),
             allow_dev,
@@ -1152,6 +1208,16 @@ impl McpBridge {
     #[cfg(all(test, unix))]
     pub fn bridge_info(&self) -> BridgeInfo {
         self.shared.bridge_info()
+    }
+
+    /// AI troubleshooting's consent and proposals.
+    pub(crate) fn assist(&self) -> &Assist {
+        &self.shared.assist
+    }
+
+    /// Whether computer use is on: only then may a status name the game.
+    pub(crate) fn control_enabled(&self) -> bool {
+        self.shared.lock_guard().config().enabled
     }
 
     /// Returns the current [`AgentHudSnapshot`] for overlay rendering.
@@ -1417,28 +1483,7 @@ impl McpBridge {
         target: Option<&str>,
         limit: usize,
     ) -> Result<Vec<DevLogEntry>, String> {
-        let dir = crate::logfile::logs_dir().map_err(|e| e.to_string())?;
-        let path = dir.join(crate::logfile::CURRENT);
-        let mut file = match std::fs::File::open(&path) {
-            Ok(file) => file,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(e.to_string()),
-        };
-        let file_len = file.metadata().map_err(|e| e.to_string())?.len();
-        let read_len = file_len.min(MAX_DEV_LOG_TAIL_BYTES);
-        let start = file_len - read_len;
-        file.seek(SeekFrom::Start(start))
-            .map_err(|e| e.to_string())?;
-        let mut raw = Vec::with_capacity(read_len as usize);
-        file.take(MAX_DEV_LOG_TAIL_BYTES)
-            .read_to_end(&mut raw)
-            .map_err(|e| e.to_string())?;
-        let text = String::from_utf8_lossy(&raw);
-        let lines = if start > 0 {
-            text.split_once('\n').map_or("", |(_, rest)| rest)
-        } else {
-            &text
-        };
+        let lines = log_end().map_err(|e| e.to_string())?;
         let level_filter = level.map(str::to_ascii_lowercase);
         let target_filter = target.map(str::to_ascii_lowercase);
         let mut entries = Vec::new();

@@ -315,6 +315,8 @@ From a [Rubylight repository](https://github.com/RamazanKara/Rubylight) checkout
 }
 ```
 
+To let an assistant only find out why a stream stutters, without seeing or controlling anything, use [AI troubleshooting](https://github.com/RamazanKara/Rubylight/blob/main/docs/ai-troubleshooting.md) (off by default).
+
 [MCP Computer Use guide](https://github.com/RamazanKara/Rubylight/blob/main/docs/mcp-computer-use.md) · [`.mcp.json`](https://github.com/RamazanKara/Rubylight/blob/main/.mcp.json)
 
 ---

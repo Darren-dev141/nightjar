@@ -1900,6 +1900,129 @@ fn mcp_computer_use_subsection_warns_when_enabled_and_disables_subcontrols_when_
     assert!(!shows(&f, "Not used without Enable MCP computer use"));
 }
 
+/// An assistant's access is the player's to give: the card appears with the switch, shows who asks
+/// in the assistant's own words, and every click carries the ID it was drawn for.
+#[test]
+fn an_assistant_gets_access_and_changes_a_setting_only_by_a_click() {
+    use rubylight_native_api::mcp_ipc::assist::proposals::{Change, Proposal, State};
+    use rubylight_native_api::mcp_ipc::assist::{
+        AssistActivity, AssistGrant, AssistPending, AssistRight, AssistRights, AssistSnapshot,
+    };
+
+    let mut f = settings_with(Settings::default());
+    open_folds(&mut f);
+    in_section(&mut f, "Advanced");
+    assert!(shows(&f, "Let an AI assistant find stream problems"));
+    assert!(!shows(&f, "No assistant has access now."));
+
+    f.l.settings.mcp_troubleshooting_enabled = true;
+    let mut access = AssistSnapshot {
+        enabled: true,
+        pending: None,
+        grant: None,
+        activity: Vec::new(),
+    };
+    f.l.assist.access = Some(access.clone());
+    f.settle();
+    assert!(shows(&f, "No assistant has access now."), "{:?}", f.drawn);
+
+    access.pending = Some(AssistPending {
+        id: "ask-7".into(),
+        client: "Helper".into(),
+        reason: "It stutters".into(),
+        remaining_seconds: 200,
+    });
+    let before = f.l.assist.clone();
+    f.l.assist.access = Some(access);
+    assert!(f.l.assist.new_since(&before).is_some());
+    assert_eq!(f.l.assist.new_since(&f.l.assist.clone()), None);
+    f.settle();
+    assert!(
+        f.drawn
+            .iter()
+            .any(|text| text.contains("It usually sends what it reads to its provider."))
+    );
+    let commands = click_text(&mut f, "Allow for one hour");
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Assist(AssistClick::Allow(id)) if id == "ask-7"))
+    );
+
+    let call = |call, ok, times| AssistActivity {
+        seconds_ago: 3,
+        call,
+        ok,
+        times,
+    };
+    f.l.assist.access = Some(AssistSnapshot {
+        enabled: true,
+        pending: None,
+        grant: Some(AssistGrant {
+            id: "ask-7".into(),
+            rights: AssistRights {
+                log: true,
+                suggest: false,
+            },
+            client: "Helper".into(),
+            reason: "It stutters".into(),
+            remaining_seconds: 3000,
+        }),
+        activity: vec![
+            call("live", true, 20),
+            call("settings", false, 1),
+            call("logs", true, 1),
+            call("doctor", true, 1),
+            call("request", true, 1),
+        ],
+    });
+    f.settle();
+    assert!(shows(&f, "“Helper” has access for 50 more min."));
+    assert!(
+        shows(&f, "Read so far: stream measurements (21×), the log"),
+        "{:?}",
+        f.drawn
+    );
+
+    for (button, right, on) in [
+        ("Stop it reading the log", AssistRight::Log, false),
+        ("Let it suggest settings", AssistRight::Suggest, true),
+    ] {
+        let click = AssistClick::Right("ask-7".into(), right, on);
+        assert!(
+            click_text(&mut f, button)
+                .iter()
+                .any(|c| matches!(c, Command::Assist(sent) if *sent == click)),
+            "{button}"
+        );
+    }
+
+    f.l.assist.proposals = vec![Proposal {
+        id: "change-3".into(),
+        state: State::Waiting,
+        device: None,
+        changes: vec![Change {
+            setting: "fps",
+            label: "Frame rate".into(),
+            from: Some("0".into()),
+            to: Some("60".into()),
+            from_words: "Automatic".into(),
+            to_words: "60".into(),
+        }],
+        reason: "Less to decode".into(),
+        asked_ms: 0,
+    }];
+    f.settle();
+    assert!(shows(&f, "Suggested: Frame rate: Automatic → 60"));
+    let commands = click_text(&mut f, "Decline");
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Assist(AssistClick::Decline(id)) if id == "change-3"))
+    );
+    assert_eq!(f.l.settings.fps, 0, "drawing or declining changes nothing");
+}
+
 #[test]
 fn work_shortcut_routing_row_appears_under_mouse_and_keyboard() {
     let mut f = settings_with(Settings::default());

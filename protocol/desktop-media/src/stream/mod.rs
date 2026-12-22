@@ -6,6 +6,7 @@
 //! contributors): positional keys, the Ctrl+Alt+Shift combos, raising every key when focus
 //! is lost, relative capture with absolute fallback.
 
+mod assist;
 mod automatic_mouse;
 mod bitrate;
 pub mod color_probe;

@@ -10,6 +10,7 @@
 
 mod a11y;
 mod app;
+mod assist;
 mod autostart;
 mod autostream;
 mod cli;
@@ -288,7 +289,9 @@ struct App {
     /// CLI flags controlling MCP bridge auto-start and opt-in override without mutating settings.
     mcp_bridge_cli: cli::McpBridgeCli,
     /// Last synced MCP settings tuple for zero-allocation hot-path change detection.
-    mcp_settings_sig: (bool, bool, u32, u32, bool),
+    mcp_settings_sig: (bool, bool, u32, u32, bool, bool),
+    /// When `launcher.assist` was last read from the bridge.
+    assist_viewed: Option<Instant>,
     /// Events queued by iOS's `SDL_AppEvent` callback for the next `SDL_AppIterate` pass.
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
     pending_ios_events: Vec<SDL_Event>,
@@ -1134,10 +1137,14 @@ fn init_app_inner(
         settings.mcp_human_takeover_cooldown_ms,
         settings.mcp_max_actions_per_sec,
         settings.mcp_spectator_virtual_display,
+        settings.mcp_troubleshooting_enabled,
     );
     let cli_mcp_requested =
         mcp_bridge_cli.enabled || mcp_bridge_cli.allow_control || mcp_bridge_cli.allow_dev;
-    let mcp_bridge = if settings.mcp_computer_use_enabled || cli_mcp_requested {
+    let mcp_bridge = if settings.mcp_computer_use_enabled
+        || settings.mcp_troubleshooting_enabled
+        || cli_mcp_requested
+    {
         match mcp_bridge::McpBridge::start_with_options(
             initial_mcp_cfg,
             mcp_bridge_cli.allow_dev,
@@ -1145,6 +1152,9 @@ fn init_app_inner(
             waker.clone(),
         ) {
             Ok(bridge) => {
+                bridge
+                    .assist()
+                    .set_enabled(settings.mcp_troubleshooting_enabled);
                 launcher.mcp_bridge_status = ui::McpBridgeStatus::Ready;
                 Some(bridge)
             }
@@ -1294,6 +1304,7 @@ fn init_app_inner(
         mcp_bridge,
         mcp_bridge_cli,
         mcp_settings_sig,
+        assist_viewed: None,
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         pending_ios_events: Vec::new(),
     };
@@ -1324,6 +1335,7 @@ impl App {
         self.sync_wake_relay();
         self.sync_tray();
         self.sync_mcp_bridge();
+        self.sync_assist();
         self.handle_tray_events();
         self.answer_control();
         if !self.running {

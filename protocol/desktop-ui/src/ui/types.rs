@@ -1,5 +1,8 @@
 //! Public UI command, screen, dialog, and frame view types shared across launcher pages.
 
+use rubylight_native_api::mcp_ipc::assist::{AssistRight, AssistSnapshot};
+use rubylight_native_api::mcp_ipc::assist::proposals::{Proposal, Refusal, State};
+
 use super::*;
 
 /// Where Nightjar's guides live, the pages Android's help opens.
@@ -215,6 +218,8 @@ pub enum Command {
     ExportLatencyCsv,
     /// Settings → Advanced → MCP Setup Card Retry: attempt to start the local MCP IPC bridge.
     RetryMcpBridge,
+    /// Settings → Advanced → AI troubleshooting: the player's answer to an assistant.
+    Assist(AssistClick),
     /// Settings → Controller → Controller Studio Rumble Test: fire one short bounded hardware
     /// rumble pulse on the selected connected controller.
     TestControllerRumble {
@@ -778,6 +783,70 @@ pub enum McpBridgeStatus {
     Ready,
     /// Bridge listener failed to bind or start; carries the actual error message.
     Failed(String),
+}
+
+/// What the AI troubleshooting card shows: who asks, who has access and what was suggested.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AssistView {
+    /// None while the bridge does not run.
+    pub access: Option<AssistSnapshot>,
+    /// Newest first.
+    pub proposals: Vec<Proposal>,
+}
+
+/// A click on the AI troubleshooting card, with the ID it was drawn for: a late one never
+/// answers something newer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AssistClick {
+    Allow(String),
+    /// One more right for the access with that ID, on or off.
+    Right(String, AssistRight, bool),
+    Deny(String),
+    End,
+    Apply(String),
+    Decline(String),
+    Undo(String),
+}
+
+impl AssistView {
+    fn asking(&self) -> Option<&str> {
+        Some(self.access.as_ref()?.pending.as_ref()?.id.as_str())
+    }
+
+    fn suggested(&self) -> Option<&str> {
+        self.proposals
+            .iter()
+            .find(|proposal| proposal.state == State::Waiting)
+            .map(|proposal| proposal.id.as_str())
+    }
+
+    /// The notice for what waits for the player now and did not in `before` (English; the
+    /// caller translates).
+    pub fn new_since(&self, before: &Self) -> Option<&'static str> {
+        if self.asking().is_some() && self.asking() != before.asking() {
+            Some(en(
+                "An AI assistant asks for access. Answer in Settings, Advanced.",
+            ))
+        } else if self.suggested().is_some() && self.suggested() != before.suggested() {
+            Some(en(
+                "An AI assistant suggests a settings change. Answer in Settings, Advanced.",
+            ))
+        } else {
+            None
+        }
+    }
+}
+
+/// Why a click on a proposal did nothing, for the player.
+pub fn assist_refusal(refusal: &Refusal) -> String {
+    match refusal {
+        Refusal::Gone => tr("This is no longer open.").to_owned(),
+        Refusal::Changed(label) => trf(
+            "“{}” was changed since, so nothing was touched.",
+            &[&tr(label)],
+        ),
+        Refusal::Failed(why) => trf("The settings were not saved: {}", &[why]),
+    }
 }
 
 /// Live state of manual update checking surfaced in Settings -> App and About.
