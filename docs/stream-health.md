@@ -106,7 +106,7 @@ What helps: choose a fixed Wi-Fi channel in the router's settings instead of an 
 
 ## A TV that listens for other devices
 
-Some TVs listen for Wi-Fi Direct devices, such as a phone that shares its screen or a wireless speaker, from the moment they wake. Each time their Wi-Fi leaves the stream for about a tenth of a second. A TCL TV with Android 14, measured on 22 December 2026 with a 4K stream at 60 fps and 40 Mbit/s, had 55 pauses of more than 60 ms a minute, and 1.5 once it no longer listened.
+Some TVs listen for Wi-Fi Direct devices, such as a phone that shares its screen or a wireless speaker, from the moment they wake. Each time their Wi-Fi leaves the stream for about a tenth of a second. A TCL TV with Android 14, measured on 22 December 2026 with a 4K stream at 60 fps and 40 Mbit/s, had 54 pauses of more than 60 ms a minute, and 3 a minute after Nightjar had stopped the listening. In the next stream, where Nightjar asked at the start, there were none in the 35 seconds measured.
 
 On a TV with Android 13 or later, Nightjar watches for this while a stream runs over Wi-Fi. When at least 14 of 20 seconds bring such a pause, it asks Android once to stop listening. If the pauses end, it says so once, remembers it for this TV and asks at the start of every later stream. If they stay, it forgets it and asks no more in that stream. Nightjar asks only during a stream, and Android shows no question for it.
 
