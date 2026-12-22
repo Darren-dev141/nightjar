@@ -155,18 +155,25 @@ pub fn swapchain_output_caps(device: *mut c_void, swapchain: *mut c_void) -> Opt
     }
 }
 
-/// Whether the monitor that `window` (an `HWND`) is on shows HDR now. DXGI's outputs, a swap chain's
-/// too, keep the state from when their factory was made, so this makes a new one, as SDL does.
-pub fn monitor_shows_hdr(window: *mut c_void) -> bool {
+/// Whether the monitor that `window` (an `HWND`) is on shows HDR now, and whether another one does.
+/// DXGI's outputs, a swap chain's too, keep the state from when their factory was made, so this
+/// makes a new one, as SDL does.
+pub fn hdr_monitors(window: *mut c_void) -> (bool, bool) {
     // SAFETY: Plain DXGI calls, and a query on a window of this process.
     unsafe {
-        let monitor = MonitorFromWindow(HWND(window), MONITOR_DEFAULTTONEAREST);
-        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return false };
-        (0..).map_while(|index| factory.EnumAdapters1(index).ok())
+        let own = MonitorFromWindow(HWND(window), MONITOR_DEFAULTTONEAREST);
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return (false, false) };
+        own_and_another((0..).map_while(|index| factory.EnumAdapters1(index).ok())
             .flat_map(|adapter| (0..).map_while(move |index| adapter.EnumOutputs(index).ok()))
             .filter_map(|output| output.cast::<IDXGIOutput6>().ok()?.GetDesc1().ok())
-            .any(|desc| desc.Monitor == monitor && desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)
+            .map(|desc| (desc.Monitor == own, desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)))
     }
+}
+
+/// Of `monitors`, each with whether it is the window's own and whether it shows HDR: whether the
+/// window's own does, and whether another one does.
+fn own_and_another(monitors: impl IntoIterator<Item = (bool, bool)>) -> (bool, bool) {
+    monitors.into_iter().fold((false, false), |(own, another), (is_own, hdr)| (own || (is_own && hdr), another || (!is_own && hdr)))
 }
 
 /// The renderer's GPU by its PCI ids and revision, and the version of its user-mode driver (as
@@ -570,6 +577,17 @@ mod tests {
     fn hevc_444_profiles_are_ffmpegs() {
         assert_eq!(format!("{:?}", super::HEVC_MAIN_444).to_ascii_lowercase(), "4008018f-f537-4b36-98cf-61af8a2c1a33");
         assert_eq!(format!("{:?}", super::HEVC_MAIN10_444).to_ascii_lowercase(), "0dabeffa-4458-4602-bc03-0795659d617c");
+    }
+
+    #[test]
+    fn the_windows_own_monitor_is_told_from_the_others() {
+        for own in [false, true] {
+            for another in [false, true] {
+                let monitors = [(false, another), (true, own), (false, false)];
+                assert_eq!(super::own_and_another(monitors), (own, another));
+            }
+        }
+        assert_eq!(super::own_and_another([]), (false, false), "no monitor");
     }
 
     /// DXGI packs a driver version as dxdiag shows it, four 16-bit parts from the highest.

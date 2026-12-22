@@ -22,9 +22,15 @@ pub fn window_display_hdr(window: *mut SDL_Window) -> bool {
 /// last display's when the window moves to another.
 #[cfg(windows)]
 pub fn window_monitor_hdr(window: *mut SDL_Window) -> bool {
+    hdr_monitors(window).0
+}
+
+/// `gpu_adapters::hdr_monitors` of `window`.
+#[cfg(windows)]
+fn hdr_monitors(window: *mut SDL_Window) -> (bool, bool) {
     // SAFETY: a live window; the property is its HWND.
     let hwnd = unsafe { SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, std::ptr::null_mut()) };
-    crate::gpu_adapters::monitor_shows_hdr(hwnd)
+    crate::gpu_adapters::hdr_monitors(hwnd)
 }
 
 /// What a GPU renderer's swapchain answer depends on, read with cheap property queries: the device,
@@ -315,6 +321,28 @@ pub fn any_display_hdr() -> bool {
     }
 }
 
+/// [`any_display_hdr`] for what `window` can show or could show elsewhere. Windows' stock SDL keeps
+/// what each display had when it was added, so DXGI is asked there ([`windows_display_hdr_for`]).
+fn any_display_hdr_for(window: *mut SDL_Window) -> bool {
+    #[cfg(windows)]
+    {
+        windows_display_hdr_for(compositor_window_hdr(window), hdr_monitors(window))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        any_display_hdr()
+    }
+}
+
+/// The window's own monitor counts by SDL's flag for the window, which a stream's start needs too
+/// ([`hdr_available`]), not by DXGI: that also says HDR on a monitor no brighter than Windows' SDR
+/// white, where SDL finds no headroom and the stream would be refused.
+#[cfg(any(windows, test))]
+pub(super) fn windows_display_hdr_for(window_hdr: bool, (_own, another): (bool, bool)) -> bool {
+    window_hdr || another
+}
+
 /// A saved setting of a PC, game or profile asks for HDR. Set before the first renderer: an SDR-only
 /// user keeps the SDR swapchain on a window with no HDR report yet, whatever another display has.
 static HDR_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -378,14 +406,14 @@ pub fn resolve_display_hdr_capable(
 /// Home's setup card, and display/HDR hotplug refreshes).
 ///
 /// Unifies:
-/// - [`any_display_hdr`] (Windows, macOS, and Wayland compositors reporting display HDR),
+/// - [`any_display_hdr_for`] (Windows, macOS, and Wayland compositors reporting display HDR),
 /// - `SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN` on `window` (for Wayland compositors with frog color
 ///   management that only report HDR on windows, filtered against Nightjar's own synthetic flag),
 /// - Linux KMS connector + EDID HDR capability (`kms_scanout::display_hdr`) when drawing straight
 ///   to the display (`nightjar#276`), and
 /// - Gamescope's HDR swapchain offer (when a GPU renderer is active) or gamescope fallback.
 pub fn display_hdr_capable(window: *mut SDL_Window, renderer: *mut SDL_Renderer) -> bool {
-    let any_display = any_display_hdr();
+    let any_display = any_display_hdr_for(window);
     let window_hdr = compositor_window_hdr(window);
     #[cfg(target_os = "linux")]
     let kms_hdr = !window.is_null()
@@ -421,13 +449,13 @@ pub fn display_hdr_capable(window: *mut SDL_Window, renderer: *mut SDL_Renderer)
     resolve_display_hdr_capable(any_display, window_hdr, kms_hdr, gamescope, gamescope_gpu_offered)
 }
 
-/// [`any_display_hdr`], compositor-reported window HDR, and straight to the display (KMS), where
+/// [`any_display_hdr_for`], compositor-reported window HDR, and straight to the display (KMS), where
 /// SDL reports no display's HDR, whether `window`'s connector takes HDR metadata and BT.2020 and
 /// its display's EDID says PQ, as for HDR on video planes (`kms_scanout::display_hdr`). Mesa's
 /// KHR_display (25.3 and later) sets the connector's Colorspace and HDR metadata from the GPU
 /// renderer's HDR10 swapchain.
 pub fn display_hdr_for(window: *mut SDL_Window) -> bool {
-    any_display_hdr() || compositor_window_hdr(window) || kms_display_hdr(window)
+    any_display_hdr_for(window) || compositor_window_hdr(window) || kms_display_hdr(window)
 }
 
 #[cfg(target_os = "linux")]
