@@ -104,7 +104,7 @@ python3 protocol/desktop/tests/verify_macos_bundle.py --arch universal --pyrowav
 
 Allow Local Network access when macOS asks. Select a discovered PC or use **Add PC** with its LAN
 address. Enter the displayed PIN on the host. If the library loads but launching returns HTTP 401,
-open the host's device permissions and enable **Launch applications** for the paired Mac. Nightjar stores the pairing identity and settings in
+open the host's device permissions and enable **Launch apps** for the paired Mac. Nightjar stores the pairing identity and settings in
 `~/Library/Application Support/Nightjar/`. Microphone forwarding requires microphone access.
 **Control + Option + Shift + Tab** opens the Control Center. **Control + Option + Shift + Q** leaves the stream.
 
