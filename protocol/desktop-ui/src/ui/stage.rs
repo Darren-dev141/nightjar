@@ -101,6 +101,9 @@ pub(super) struct Placed {
     pub cover: Option<Rect>,
     /// The words are over the art's foot and the primary action takes the width that is left.
     pub upright: bool,
+    /// The actions stand over a picture: a neutral one needs the fill that shows on it by day. A phone's
+    /// stand under it.
+    pub over_art: bool,
 }
 
 /// One size of a title: its font, line and track.
@@ -511,6 +514,7 @@ impl Stage<'_> {
             actions,
             cover,
             upright: plan.upright,
+            over_art: !bare && form != Form::Phone,
         }
     }
 }
