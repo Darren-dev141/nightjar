@@ -110,7 +110,7 @@ public class GameConnectionNoticeTest {
         game.connectionStatusUpdate(MoonBridge.CONN_STATUS_POOR);
         assertEquals(View.VISIBLE, notice.getVisibility());
         assertEquals(game.getString(R.string.poor_connection_msg), notice.getText().toString());
-        assertEquals(0xffffffff, notice.getCurrentTextColor());
+        assertEquals("the ink of what lies over the stream", ContextCompat.getColor(game, R.color.nj_surface_hud_label), notice.getCurrentTextColor());
 
         // The state is a word plus an icon, never colour alone: the triangle leads and draws in warn.
         Drawable icon = notice.getCompoundDrawablesRelative()[0];
