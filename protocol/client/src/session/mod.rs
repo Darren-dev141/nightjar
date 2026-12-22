@@ -365,7 +365,8 @@ pub trait Listener: Send + Sync {
     fn host_packed444_modes(&self, _modes: u8) {}
     /// The HDR format this stream's ANNOUNCE asked for (one `rubylight_protocol::hdr` bit, 0 for
     /// stock HDR), with the `hdr::DV_81_FULL_RANGE` flag beside a Dolby Vision 8.1 asked for full
-    /// range; called with [`Listener::host_packed444_modes`]: before the decoder's setup, so
+    /// range and `hdr::PACKED_HDR10_PLUS` on a packed 4:4:4 stream asked for with HDR10+; called
+    /// with [`Listener::host_packed444_modes`]: before the decoder's setup, so
     /// it decodes what the host was actually asked for.
     fn announced_hdr_format(&self, _format: u8) {}
     /// Called alongside [`Listener::host_control_messages`] when RTSP negotiated capture-start

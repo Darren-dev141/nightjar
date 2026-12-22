@@ -73,4 +73,13 @@
     <string name="console_pc_off_body">Vérifiez que le PC est éveillé et connecté et que l’application de streaming est ouverte.</string>
     <string name="console_pc_off_title">PC inaccessible</string>
     <string name="console_host_cached_games">Jeux enregistrés : %1$d</string>
+    <string name="game_update_waiting">Mise à jour en attente</string>
+    <string name="game_update_waiting_size">Mise à jour en attente, %1$s</string>
+    <string name="game_update_running_percent">Mise à jour, %1$d%%</string>
+    <string name="game_update_running">Mise à jour…</string>
+    <string name="game_update_paused">Mise à jour en pause</string>
+    <string name="game_update_paused_percent">Mise à jour en pause, %1$d%%</string>
+    <string name="game_update_now">Mettre à jour</string>
+    <string name="game_update_asked">Demande envoyée à %1$s : mettre à jour %2$s</string>
+    <string name="game_update_failed">Impossible de mettre à jour %1$s</string>
 </resources>

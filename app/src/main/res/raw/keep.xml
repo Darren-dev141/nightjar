@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resources the code finds by name with getIdentifier: GlassSpec's recipes, and the texts the
+     workstation picks by the PC's status keys. The resource shrinker can't see these uses. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@color/nj_glass_*,@color/nj_day_glass_*,@dimen/nj_glass_*,@dimen/nj_day_glass_*,@string/ws_*" />

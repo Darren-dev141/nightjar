@@ -116,6 +116,54 @@ fn a_display_hdr_state_that_arrives_after_the_display_is_seen() {
     }
 }
 
+// What Windows' choice of scRGB rests on (win_renderer.rs), in SDL itself: a window is created with
+// its display's HDR, and its flag follows when HDR is switched while it is open.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_window_has_the_hdr_of_its_display_from_its_creation_on() {
+    unsafe extern "C" {
+        fn SDL_GetVideoDisplay(display: SDL_DisplayID) -> *mut std::ffi::c_void;
+        fn SDL_SetDisplayHDRProperties(display: *mut std::ffi::c_void, hdr: *const [f32; 2]);
+    }
+    let state = |hdr: bool| if hdr { [2.5_f32, 4.0] } else { [1.0, 1.0] };
+    let _sdl = TEST_LOCK.lock().unwrap();
+    // SAFETY: as in the test above; each window is destroyed before the next one.
+    unsafe {
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, c"dummy".as_ptr());
+        assert!(SDL_InitSubSystem(SDL_INIT_VIDEO), "{}", error());
+        let id = SDL_GetPrimaryDisplay();
+        let display = SDL_GetVideoDisplay(id);
+        assert!(!display.is_null(), "{}", error());
+        for hdr in [false, true] {
+            SDL_SetDisplayHDRProperties(display, &state(hdr));
+            let window = SDL_CreateWindow(c"HDR switch".as_ptr(), 64, 64, SDL_WINDOW_HIDDEN);
+            assert!(!window.is_null(), "{}", error());
+            assert_eq!(compositor_window_hdr(window), hdr, "as created");
+            SDL_SetDisplayHDRProperties(display, &state(!hdr));
+            // Stock SDL, as on Windows, leaves the display's property as it was.
+            SDL_SetBooleanProperty(SDL_GetDisplayProperties(id), SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN, hdr);
+            assert_eq!(compositor_window_hdr(window), !hdr, "switched while it is open");
+            assert_eq!(window_display_hdr(window), hdr, "the display's property would be out of date");
+            SDL_DestroyWindow(window);
+        }
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+    }
+}
+
+#[test]
+fn on_windows_hdr_is_offered_only_where_a_stream_can_start() {
+    for (window_hdr, own, another, offered, case) in [
+        (false, false, false, false, "HDR off everywhere"),
+        (true, true, false, true, "HDR on here"),
+        (false, true, false, false, "HDR on here, no brighter than Windows' SDR white"),
+        (false, false, true, true, "HDR on another monitor: move the window"),
+        (false, true, true, true, "no headroom here, HDR on another monitor"),
+    ] {
+        assert_eq!(windows_display_hdr_for(window_hdr, (own, another)), offered, "{case}");
+    }
+}
+
 // nightjar#132: SDL kept the screen awake from the first window until Nightjar quit.
 #[test]
 fn the_screen_is_kept_awake_only_while_streaming() {

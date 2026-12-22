@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat;
 import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
 import com.limelight.nativeapi.ConsoleSnapshot;
+import com.limelight.nativeapi.GameUpdate;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.preferences.HostStreamSettings;
@@ -46,6 +47,7 @@ final class GameDetailView {
     private MaterialButton play;
     private MaterialButton end;
     private MaterialButton streamOptions;
+    private MaterialButton updateNow;
     private MaterialButton favourite;
     private MaterialButton topFavPill;
     private GlassButton backButton;
@@ -80,7 +82,7 @@ final class GameDetailView {
     }
 
     void bind(String hostUuid, int appId, String titleExtra, String hostNameExtra,
-              Runnable onEnd, Runnable onFavourite) {
+              Runnable onEnd, Runnable onFavourite, Runnable onUpdate) {
         // The page heads itself with the game's title beside the cover; Phone/Handheld show a clean Back pill, TV has no nav bar.
         if (titleExtra != null) activity.setTitle(titleExtra);
         TopAppBar.setUpNavigation(TopAppBar.configure(activity, R.id.detail_toolbar, "", 0),
@@ -130,6 +132,8 @@ final class GameDetailView {
         end = activity.findViewById(R.id.detail_end);
         if (end instanceof com.limelight.ui.GlassButton) ((com.limelight.ui.GlassButton) end).setDanger();
         streamOptions = activity.findViewById(R.id.detail_stream_options);
+        updateNow = activity.findViewById(R.id.detail_update);
+        updateNow.setOnClickListener(v -> onUpdate.run());
         favourite = activity.findViewById(R.id.detail_favourite);
         profileRow = activity.findViewById(R.id.detail_profile);
         profileValues = activity.findViewById(R.id.detail_profile_values);
@@ -184,6 +188,7 @@ final class GameDetailView {
         favourite.setEnabled(false);
         if (topFavPill != null) topFavPill.setEnabled(false);
         end.setVisibility(View.GONE);
+        updateNow.setVisibility(View.GONE);
         streamOptions.setVisibility(View.GONE);
         streamOptions.setEnabled(false);
         streamOptions.setOnClickListener(null);
@@ -283,7 +288,7 @@ final class GameDetailView {
     /** Asks the backdrop and full-bleed sharp hero stage for this game's artwork. */
     void askBackdrop() {
         GameDetailModel m = activity.model;
-        if (backdrop == null || activity.covers == null || m == null) return;
+        if (backdrop == null || activity.covers == null || m == null || activity.quiet()) return;
         NvApp app = CoverLoaders.appOf(m.title, m.appId, m.source);
         ComputerDetails from = CoverLoaders.coverHost(shownComputer, m.source);
         Bitmap coverArt = activity.covers.peek(from, app);
@@ -456,7 +461,7 @@ final class GameDetailView {
         title.setText(m.title);
         updateEditorialMetaLine(m);
         activity.setTitle(m.title);
-        activity.covers.bind(CoverLoaders.coverHost(computer, m.source), CoverLoaders.appOf(m.title, m.appId, m.source), cover, coverText);
+        activity.covers.bind(activity.quiet() ? null : CoverLoaders.coverHost(computer, m.source), CoverLoaders.appOf(m.title, m.appId, m.source), cover, coverText);
         renderFacts(m);
 
         CharSequence chip = null;
@@ -479,6 +484,8 @@ final class GameDetailView {
         }
 
         renderPlay(m);
+        GameUpdate update = m.update();
+        String updateWords = update == null ? null : update.words(activity);
         if (!m.hostOnline) {
             note.setText(activity.isWakeWaiting() ? activity.wakeWaitText(m.hostName)
                     : activity.getString(activity.checking() ? R.string.remote_running : R.string.library_offline));
@@ -488,11 +495,18 @@ final class GameDetailView {
             note.setText(activity.getString(m.blockedNote(), m.hostName));
             note.setVisibility(View.VISIBLE);
         } else if (m.otherRunningTitle != null) {
-            note.setText(activity.getString(R.string.console_detail_replaces, m.otherRunningTitle));
+            String replaces = activity.getString(R.string.console_detail_replaces, m.otherRunningTitle);
+            note.setText(updateWords == null ? replaces : updateWords + "\n" + replaces);
+            note.setVisibility(View.VISIBLE);
+        } else if (updateWords != null) {
+            // Play still works: the store updates the game first, and this says so before the press.
+            note.setText(updateWords);
             note.setVisibility(View.VISIBLE);
         } else {
             note.setVisibility(View.GONE);
         }
+
+        renderUpdate(m);
 
         end.setText(R.string.applist_menu_quit);
         end.setVisibility(offersEnd(m) ? View.VISIBLE : View.GONE);
@@ -522,11 +536,37 @@ final class GameDetailView {
         profileChoice.setText(activeProfile == null ? "" : activity.getString(R.string.settings_joined,
                 activity.getString(R.string.profiles_subtitle), activeProfile));
         renderQuitOnLeave(m, computer);
+        renderCopyLink(m, computer);
 
         if (activity.focusPending && play.isEnabled() && !play.isInTouchMode()) {
             activity.focusPending = false;
             play.requestFocus();
         }
+    }
+
+    /** Copy link, on the pages that have the row (a TV's has none). */
+    private void renderCopyLink(GameDetailModel m, ComputerDetails computer) {
+        View row = activity.findViewById(R.id.detail_copy_link);
+        if (row == null) return;
+        boolean offered = (m.source != null || activity.classicListCache)
+                && com.limelight.utils.PlayLinks.offered(activity, computer);
+        row.setVisibility(offered ? View.VISIBLE : View.GONE);
+        activity.findViewById(R.id.detail_copy_link_divider).setVisibility(offered ? View.VISIBLE : View.GONE);
+        row.setOnClickListener(offered ? v -> {
+            if (m.source == null && !activity.stableId.isEmpty()) {
+                com.limelight.utils.PlayLinks.copy(activity, computer, activity.stableId, m.title);
+            } else {
+                com.limelight.utils.PlayLinks.copy(activity, computer, m.source, m.appId, m.title);
+            }
+        } : null);
+    }
+
+    /** Update now, for a device that may start games on the PC, as the PC checks too. */
+    private void renderUpdate(GameDetailModel m) {
+        boolean offered = m.offersUpdate() && shownComputer != null
+                && shownComputer.hasPermission(ComputerDetails.PERMISSION_LAUNCH);
+        if (!offered && updateNow.isFocused()) play.requestFocus();
+        updateNow.setVisibility(offered ? View.VISIBLE : View.GONE);
     }
 
     /** Opens the profile chooser; a choice is the active profile, and the values above follow it. */
@@ -591,7 +631,7 @@ final class GameDetailView {
 
     /** The game's facts under the host line, from a record kept on disk or a lookup that runs in the background. */
     private void renderFacts(GameDetailModel m) {
-        if (factsView == null || !GameInfo.factsWanted(activity)) return;
+        if (factsView == null || activity.quiet() || !GameInfo.factsWanted(activity)) return;
         GameInfo.Game game = new GameInfo.Game(m.title, m.source == null ? null : m.source.gameId,
                 m.source == null ? null : m.source.storeSource, m.source == null ? null : m.source.storeId);
         String id = game.name + "\n" + game.gameId + "\n" + game.storeSource + "\n" + game.storeId;

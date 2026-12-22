@@ -149,6 +149,10 @@ Root: HKCU; Subkey: "Software\Classes\rubylight"; ValueType: string; ValueName: 
 Root: HKCU; Subkey: "Software\Classes\rubylight\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\nightjar.ico"
 Root: HKCU; Subkey: "Software\Classes\rubylight\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\nightjar.exe"" ""%1"""
 
+; What installed Nightjar, from winget's and Chocolatey's packages (/INSTALLEDBY=winget): About names
+; the command that updates it. An update without the word, Update now's too, keeps it.
+Root: HKCU; Subkey: "Software\Nightjar"; ValueType: string; ValueName: "InstalledBy"; ValueData: "{param:INSTALLEDBY}"; Flags: uninsdeletevalue uninsdeletekeyifempty; Check: HasInstalledBy
+
 [Icons]
 Name: "{autoprograms}\Nightjar"; Filename: "{app}\nightjar.exe"; IconFilename: "{app}\nightjar.ico"; Comment: "Stream games from your PC"
 Name: "{autodesktop}\Nightjar"; Filename: "{app}\nightjar.exe"; IconFilename: "{app}\nightjar.ico"; Comment: "Stream games from your PC"; Tasks: desktopicon
@@ -383,6 +387,11 @@ begin
     if WasUpgrade then
       RemoveStaleDlls();
   end;
+end;
+
+function HasInstalledBy(): Boolean;
+begin
+  Result := ExpandConstant('{param:INSTALLEDBY}') <> '';
 end;
 
 // Nightjar's Update now (self_update.rs) exits and runs Setup silently with /RELAUNCH, so it needs

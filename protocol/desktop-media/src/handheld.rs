@@ -615,9 +615,16 @@ pub enum HdrRefusal {
     RendererSdr,
     /// The swapchain is ready and a display has HDR on, and this window has no HDR: another display's.
     MoveWindow,
+    /// Windows: this window's own monitor shows HDR, and SDL has not said so since the window was
+    /// moved there. A window opened there has it (`window_place::create`).
+    ReopenHere,
 }
 
-pub fn hdr_refusal(swapchain_hdr: bool, display_hdr: bool) -> HdrRefusal {
+/// `unseen_here`: Windows says HDR is on where the window is, SDL's flag for the window does not.
+pub fn hdr_refusal(swapchain_hdr: bool, display_hdr: bool, unseen_here: bool) -> HdrRefusal {
+    if unseen_here {
+        return HdrRefusal::ReopenHere;
+    }
     match (swapchain_hdr, display_hdr) {
         (_, false) => HdrRefusal::TurnHdrOn,
         (false, true) => HdrRefusal::RendererSdr,

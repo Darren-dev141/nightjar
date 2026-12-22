@@ -513,6 +513,11 @@ impl Launcher {
         }
     }
 
+    /// Whether a pressed Play waits for its PC or for its PC's app list.
+    pub fn play_waits(&self) -> bool {
+        self.pending_play.is_some()
+    }
+
     /// Shows `text` over the launcher for a few seconds, like Android's toasts.
     pub fn toast(&mut self, text: impl Into<String>) {
         self.toast = Some((text.into(), std::time::Instant::now()));

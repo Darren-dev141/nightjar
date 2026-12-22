@@ -1684,6 +1684,20 @@ jobs:
           fi
           echo "published=$published_here" >> "$GITHUB_OUTPUT"
           echo "::notice::published $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"
+      # For the maintainer to submit (packaging/README.md). Nothing here sends them anywhere, and a
+      # failure never holds up a release that is already out.
+      - name: Write the package descriptions
+        id: packages
+        if: ${{ env.PUBLISH == 'true' && !contains(env.VERSION, '-') }}
+        continue-on-error: true
+        run: python3 scripts/gen_packages.py --version "$VERSION" --sha256sums "out/SHA256SUMS-$VERSION.txt" --out packages
+      - name: Keep the package descriptions
+        if: ${{ steps.packages.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: packages
+          path: packages
       # A full release removes the RCs it replaces; an RC drops failed RC drafts (rc.mjs prune).
       - name: Remove replaced release candidates
         if: ${{ env.PUBLISH == 'true' }}

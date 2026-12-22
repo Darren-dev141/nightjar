@@ -75,4 +75,6 @@
     <string name="doctor_remedy_wifi_keepawake">Mantener Wi-Fi activo (esta transmisión)</string>
     <string name="doctor_undo_wifi_keepawake">Deshacer mantener Wi-Fi activo</string>
     <string name="doctor_advice_wifi_keepawake">Activa «Mantener Wi-Fi activo» en Ajustes si el ahorro de energía del Wi-Fi sigue agrupando fotogramas.</string>
+    <string name="doctor_advice_router_scan">Cada %1$d s, más o menos, la red Wi-Fi se detiene varias veces, unos %2$d ms cada una. Suele ser el router, que mira otros canales. Un canal Wi-Fi fijo en sus ajustes puede evitarlo.</string>
+    <string name="doctor_advice_stop_scans">En este dispositivo: en Ajustes → Ubicación → Servicios de ubicación, desactiva Búsqueda de redes Wi-Fi y Búsqueda de dispositivos Bluetooth.</string>
 </resources>

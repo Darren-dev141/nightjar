@@ -206,6 +206,50 @@ fn packed_hdr_against_a_host_without_ten_bit_packed_starts_in_eight_bit() {
     assert_eq!(handshake.finish().unwrap().packed_ten_bit_dropped(), None);
 }
 
+/// The client's half of the HDR10+ negotiation, with older hosts and older clients.
+#[test]
+fn packed_hdr10_plus_is_asked_for_only_when_both_ends_have_it() {
+    const KEY: &str = "x-rl-video[0].packed444Hdr10Plus";
+    const OFFER: &str = "a=x-rl-video.packed444Hdr10Plus:1\r\n";
+    let hdr = VIDEO_FORMAT_H265 | VIDEO_FORMAT_H265_MAIN10;
+    for (client, packed, modes, offer, asked) in [
+        (true, true, 3, OFFER, true),
+        // A host before 8.0.3, one that offers a version this client does not know.
+        (true, true, 3, "", false),
+        (true, true, 3, "a=x-rl-video.packed444Hdr10Plus:2\r\n", false),
+        // A client that cannot use it: an older one, or a screen without HDR10+.
+        (false, true, 3, OFFER, false),
+        // 8-bit packed, and a stream that is not packed.
+        (true, true, 1, OFFER, false),
+        (true, false, 3, OFFER, false),
+    ] {
+        let mut request = params(None);
+        request.config.experimental_packed_444 = packed;
+        request.config.packed444_modes = 15;
+        request.config.supported_video_formats = hdr;
+        request.config.packed_hdr10_plus = client;
+        let mut handshake = Handshake::new(request).unwrap();
+        let sent = run(&mut handshake, |method, target| {
+            if method == "DESCRIBE" {
+                ok(2, "", &format!("{DESCRIBE}a=x-rl-video.packed444Version:1\r\na=x-rl-video.packed444Modes:{modes}\r\n{offer}"))
+            } else {
+                sunshine_host(method, target)
+            }
+        });
+        assert_eq!(handshake.finish().unwrap().packed_hdr10_plus, asked);
+        let announce = sent
+            .iter()
+            .find(|message| message.starts_with("ANNOUNCE "))
+            .unwrap();
+        assert_eq!(
+            announce.contains(&format!("a={KEY}:1")),
+            asked,
+            "{client} {packed} {modes} {offer:?}"
+        );
+        assert_eq!(announce.contains(KEY), asked);
+    }
+}
+
 #[test]
 fn packed_refusals_at_describe_and_announce_are_packed_refused() {
     let hdr = VIDEO_FORMAT_H265 | VIDEO_FORMAT_H265_MAIN10;

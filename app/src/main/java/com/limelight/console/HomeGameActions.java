@@ -14,6 +14,7 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.utils.FrontendSync;
 import com.limelight.utils.LaunchSource;
+import com.limelight.utils.PlayLinks;
 import com.limelight.utils.UiHelper;
 
 import java.util.ArrayList;
@@ -266,6 +267,11 @@ final class HomeGameActions {
         labels.add(openPlay);
         actions.add(() -> OpenPlay.toggle(activity, card.hostUuid, card.hostName, card.appId,
                 card.source != null ? card.source.stableId() : "", card.title));
+        ComputerDetails linked = host.feed().host(card.hostUuid);
+        if (PlayLinks.offered(activity, linked)) {
+            labels.add(activity.getString(R.string.play_link_copy));
+            actions.add(() -> PlayLinks.copy(activity, linked, card.source, card.appId, card.title));
+        }
         if (!copies.isEmpty()) {
             labels.add(hiding);
             actions.add(() -> setHidden(copies, hide));

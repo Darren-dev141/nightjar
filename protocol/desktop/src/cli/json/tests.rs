@@ -279,6 +279,7 @@ fn a_saved_list_names_the_games_of_a_pc_that_is_away() {
             last_played: None,
             playtime_minutes: None,
             collections: Vec::new(),
+            update: None,
         }],
     });
     store.save_library("u1", &library).unwrap();

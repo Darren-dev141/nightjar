@@ -1889,6 +1889,7 @@ fn multiple_copies_on_same_or_other_pc_get_distinct_click_targets_and_labels() {
         last_played: None,
         playtime_minutes: None,
         collections: Vec::new(),
+        update: None,
     };
     let mut f = home_with_games(1);
     let mut hosts = Hosts::without_discovery(
@@ -1995,6 +1996,7 @@ fn a_games_page_opens_the_controller_editor() {
             last_played: None,
             playtime_minutes: None,
             collections: Vec::new(),
+            update: None,
         }],
     }));
     f.l.go(Screen::Game { host: pc, app: 100 });

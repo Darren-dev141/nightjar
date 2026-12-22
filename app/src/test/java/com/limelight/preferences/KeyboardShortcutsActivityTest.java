@@ -245,12 +245,15 @@ public class KeyboardShortcutsActivityTest {
     }
 
     private static void openEditor(KeyboardShortcutsActivity activity, String id) {
+        // A dialog tells of its closing and opening by message: the last editor's end, then this one's Save button.
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
         for (KeyboardShortcuts.Shortcut entry : KeyboardShortcuts.load(activity)) {
             if (entry.id.equals(id)) {
                 ReflectionHelpers.callInstanceMethod(activity, "edit",
                         ReflectionHelpers.ClassParameter.from(KeyboardShortcuts.Shortcut.class, entry));
             }
         }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
     }
 
     private static String comboOf(android.content.Context context, String id) {

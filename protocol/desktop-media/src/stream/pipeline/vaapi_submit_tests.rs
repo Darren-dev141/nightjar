@@ -7,6 +7,9 @@ use nightjar_core::sdp::{
     COLORSPACE_REC_709, VIDEO_FORMAT_AV1_MAIN8, VIDEO_FORMAT_H264, VIDEO_FORMAT_H265,
 };
 use nightjar_core::video::{FrameType, VideoConfig, VideoEvent, VideoReceiver};
+use sdl3_sys::everything::*;
+
+use crate::stream::present::VideoTexture;
 
 const GOP: usize = 24;
 const FRAMES: usize = GOP * 2;
@@ -344,7 +347,7 @@ fn compare_stream(clip: &crate::mp4::Clip, expected: &crate::mp4::Clip) -> Resul
     // A stream that reorders its pictures leaves the last ones in the decoder.
     assert_eq!(pair.software.drain(), 0);
     pair.receive();
-    let (mut same, mut held_back) = (0, 0);
+    let (mut same, mut held_back, mut unknown) = (0, 0, 0);
     let mut differences: Vec<String> = Vec::new();
     let frames = frames(clip);
     for frame in &frames {
@@ -359,13 +362,16 @@ fn compare_stream(clip: &crate::mp4::Clip, expected: &crate::mp4::Clip) -> Resul
             held_back += 1;
             continue;
         }
+        // FFmpeg's low delay drops some pictures of a stream that reorders them.
+        let shown = pair.pictures.contains_key(&i64::from(frame.number));
         match pair.compare_picture(frame.number) {
             Ok(_) => same += 1,
+            Err(_) if !shown => unknown += 1,
             Err(difference) => differences.push(difference),
         }
     }
     let report = format!(
-        "{same} of {} pictures as in software, {held_back} held back, {} errors",
+        "{same} of {} pictures as in software, {unknown} it does not show, {held_back} held back, {} errors",
         frames.len(),
         pair.errors()
     );
@@ -383,4 +389,131 @@ fn compare_stream(clip: &crate::mp4::Clip, expected: &crate::mp4::Clip) -> Resul
 #[ignore = "requires a VA-API device, libva and a folder of streams"]
 fn vaapi_submit_streams_match_software_on_real_hardware() {
     crate::native_decode::stream_tests::check_folder(compare_stream);
+}
+
+/// The OpenGL renderer a stream gets for VA-API pictures, on SDL's offscreen driver.
+struct Screen {
+    window: *mut SDL_Window,
+    renderer: *mut SDL_Renderer,
+}
+
+impl Screen {
+    fn new() -> Self {
+        // SAFETY: plain SDL calls on objects made here, on this thread.
+        unsafe {
+            SDL_SetHint(SDL_HINT_VIDEO_DRIVER, c"offscreen".as_ptr());
+            assert!(SDL_Init(SDL_INIT_VIDEO), "{}", crate::sdl::error());
+            let window = SDL_CreateWindow(c"VA-API".as_ptr(), 1920, 1080, SDL_WINDOW_HIDDEN);
+            let renderer = crate::sdl::create_renderer_for(window, false, false, false);
+            assert!(!renderer.is_null(), "{}", crate::sdl::error());
+            assert!(crate::dmabuf::renderer_imports(renderer), "OpenGL on EGL");
+            Self { window, renderer }
+        }
+    }
+
+    /// The pixels of `decoded` as the presenter draws it, RGBA.
+    fn show(&self, texture: &mut VideoTexture, decoded: &Decoded) -> Vec<u8> {
+        let uploaded = texture.upload(self.renderer, decoded);
+        let drawn = texture.sdl_texture(self.renderer);
+        let error = crate::sdl::error();
+        assert!(
+            uploaded && !drawn.is_null(),
+            "{:?} {error}",
+            texture.failure
+        );
+        let source = decoded.visible.map(|(width, height)| SDL_FRect {
+            x: 0.0,
+            y: 0.0,
+            w: width as f32,
+            h: height as f32,
+        });
+        let source = source.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
+        // SAFETY: the live renderer with its own textures and the surfaces made here.
+        unsafe {
+            let access = SDL_TEXTUREACCESS_TARGET;
+            let target =
+                SDL_CreateTexture(self.renderer, SDL_PIXELFORMAT_RGBA32, access, 1920, 1080);
+            assert!(SDL_SetRenderTarget(self.renderer, target));
+            assert!(SDL_RenderTexture(
+                self.renderer,
+                drawn,
+                source,
+                std::ptr::null()
+            ));
+            let read = SDL_RenderReadPixels(self.renderer, std::ptr::null());
+            assert!(!read.is_null(), "{}", crate::sdl::error());
+            let surface = SDL_ConvertSurface(read, SDL_PIXELFORMAT_RGBA32);
+            assert!(!surface.is_null(), "{}", crate::sdl::error());
+            let (start, pitch) = ((*surface).pixels.cast::<u8>(), (*surface).pitch as usize);
+            let row = |y| std::slice::from_raw_parts(start.add(y * pitch), 1920 * 4);
+            let pixels = (0..1080).flat_map(row).copied().collect();
+            SDL_DestroySurface(surface);
+            SDL_DestroySurface(read);
+            SDL_SetRenderTarget(self.renderer, std::ptr::null_mut());
+            SDL_DestroyTexture(target);
+            pixels
+        }
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        // SAFETY: the objects made in `new`.
+        unsafe {
+            SDL_DestroyRenderer(self.renderer);
+            SDL_DestroyWindow(self.window);
+            SDL_Quit();
+        }
+    }
+}
+
+/// What a stream shows does not depend on who decodes it.
+#[test]
+#[ignore = "requires a VA-API device that EGL renders on, and SDL's offscreen driver"]
+fn native_pictures_are_shown_as_ffmpegs_vaapi_pictures() {
+    let screen = Screen::new();
+    for (codec, clip) in [
+        (media::Codec::H264, crate::latency_bench::H264_CLIP),
+        (media::Codec::Hevc, crate::latency_bench::HEVC_CLIP),
+        (media::Codec::Av1, crate::latency_bench::AV1_CLIP),
+    ] {
+        let Some(mut pair) = Pair::new(codec, (1920, 1080)) else {
+            continue;
+        };
+        let pictures = media::Pictures::default();
+        let mut ffmpeg =
+            media::VideoDecoder::open_first(codec, pictures, Hardware::Vaapi, true, |_, _| {})
+                .unwrap();
+        assert!(ffmpeg.export_dmabuf());
+        let (mut ours, mut theirs) = (VideoTexture::default(), VideoTexture::default());
+        for frame in clip_frames(format_of(codec), clip).iter().take(10) {
+            assert_eq!(pair.native.submit(frame), DecodeStatus::Ok);
+            let native = lock(&pair.shared.frames).pop_front().expect("a picture");
+            assert_eq!(ffmpeg.send(frame.data(), i64::from(frame.number)), 0);
+            let media::Received::Frame(picture) = ffmpeg.receive() else {
+                panic!("FFmpeg made no picture of frame {}", frame.number);
+            };
+            let reference = Decoded {
+                picture: media::Picture::Frame(picture),
+                visible: None,
+                ..native
+            };
+            // The pump shows as much of it as of FFmpeg's.
+            assert_eq!(native.picture.size(), reference.picture.size());
+            let native = screen.show(&mut ours, &native);
+            let reference = screen.show(&mut theirs, &reference);
+            assert!(
+                native.iter().any(|&sample| sample != native[0]),
+                "a picture"
+            );
+            // Below the last rows FFmpeg's texture ends and ours has the padding the codec adds,
+            // which the chroma of those rows is blended with.
+            let (native, last) = native.split_at(1920 * 4 * 1078);
+            let (reference, last_reference) = reference.split_at(1920 * 4 * 1078);
+            assert!(native == reference, "{codec:?} frame {}", frame.number);
+            let close = |(a, b): (&u8, &u8)| a.abs_diff(*b) <= 8;
+            assert!(last.iter().zip(last_reference).all(close), "last rows");
+        }
+        eprintln!("{codec:?}: shown as FFmpeg's VA-API pictures, pixel for pixel");
+    }
 }

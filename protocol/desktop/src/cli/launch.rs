@@ -179,6 +179,8 @@ pub enum Step {
     Wake(u64),
     /// Host, app, and whether to resume it.
     Launch(u64, i32, bool),
+    /// Host and app of a `--keep-open` start: Play in the window takes over from here.
+    Play(u64, i32),
     Fail(String),
     /// The user cancelled the start: close without an error.
     Close,
@@ -340,6 +342,10 @@ impl CliLaunch {
                 self.in_time(Step::Wait)
             }
             AppsSeen::Failed(e) => Step::Fail(format!("could not load the apps: {e}")),
+            AppsSeen::Loaded(apps) if self.launch.keep_open => match find_app(apps, &wanted) {
+                Ok(app) => Step::Play(self.host, app.id),
+                Err(why) => Step::Fail(why),
+            },
             AppsSeen::Loaded(apps) => {
                 let found =
                     find_app(apps, &wanted).and_then(|app| Ok((app.id, resume(host, apps, app)?)));

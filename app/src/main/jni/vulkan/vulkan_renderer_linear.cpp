@@ -77,11 +77,17 @@ const char* VulkanRenderer::createLinearBuffer() {
     desc.height = extent_.height;
     desc.layers = 1;
     desc.format = linearBufferFormat(surfaceFormat_.format);
-    desc.usage = kLinearUsage;
-    if (!ndk_->AHardwareBuffer_isSupported(&desc) || ndk_->AHardwareBuffer_allocate(&desc, &linear_.buffer) != 0) {
+    // An allocator older than Android 13's refuses the front buffer flag it does not know (Gralloc 4 on a Retroid
+    // Pocket 6). It only says that the buffer is drawn into while it is shown; what keeps it linear is the CPU's.
+    for (const uint64_t usage : {kLinearUsage, kLinearUsage & ~uint64_t {AHARDWAREBUFFER_USAGE_FRONT_BUFFER}}) {
+        desc.usage = usage;
+        if (ndk_->AHardwareBuffer_isSupported(&desc) &&
+                ndk_->AHardwareBuffer_allocate(&desc, &linear_.buffer) == 0) {
+            break;
+        }
         linear_.buffer = nullptr;
-        return "the buffer was refused";
     }
+    if (!linear_.buffer) return "the buffer was refused";
 
     VkAndroidHardwareBufferFormatPropertiesANDROID format {
             VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID};

@@ -36,6 +36,7 @@ fn params<'a>(
         pyrowave_records_enabled: false,
         hdr_format: 0,
         hdr_formats_offered: 0,
+        packed_hdr10_plus_offered: false,
         audio_codec: 0,
         audio_codecs_offered: 0,
         audio_codec_accept: None,

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_link_copy">Bağlantıyı kopyala</string>
+    <string name="play_link_copy_note">Bu oyunun Nightjar’daki sayfasını bir nottan veya başka bir uygulamadan açar. Ardından Oyna’ya bir kez basmak yeter.</string>
+    <string name="play_link_copied">Bağlantı kopyalandı</string>
+    <string name="play_link_copy_failed">Bağlantı kopyalanamadı</string>
+    <string name="play_link_failed">Bağlantı açılamadı</string>
+    <string name="play_link_newer">Bu bağlantıyı daha yeni bir Nightjar oluşturdu. Nightjar’ı güncelleyin, sonra bağlantıyı yeniden açın.</string>
+    <string name="play_link_invalid">Bu oyun bağlantısı bozuk. Oyunun sayfasından yeniden kopyalayın.</string>
+    <string name="play_link_not_paired">Bu bağlantının bilgisayarı eşleştirilmemiş. Eşleştirin, sonra bağlantıyı yeniden açın.</string>
+    <string name="play_link_no_pc">Bu bağlantının bilgisayarı bu cihazda yok. Ekleyin, sonra bağlantıyı yeniden açın.</string>
+    <string name="play_link_no_game">Nightjar o bilgisayarda bu oyunu bilmiyor. Bilgisayarı Nightjar’da bir kez açın, sonra bağlantıyı yeniden açın.</string>
+</resources>

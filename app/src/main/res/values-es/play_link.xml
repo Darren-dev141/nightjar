@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_link_copy">Copiar enlace</string>
+    <string name="play_link_copy_note">Abre la página de este juego en Nightjar desde una nota u otra app. Luego se inicia con una pulsación en Jugar.</string>
+    <string name="play_link_copied">Enlace copiado</string>
+    <string name="play_link_copy_failed">No se pudo copiar el enlace</string>
+    <string name="play_link_failed">No se pudo abrir el enlace</string>
+    <string name="play_link_newer">Este enlace lo creó una versión más reciente de Nightjar. Actualiza Nightjar y vuelve a abrir el enlace.</string>
+    <string name="play_link_invalid">Este enlace a un juego está dañado. Cópialo de nuevo desde la página del juego.</string>
+    <string name="play_link_not_paired">El PC de este enlace no está emparejado. Emparéjalo y vuelve a abrir el enlace.</string>
+    <string name="play_link_no_pc">El PC de este enlace no está en este dispositivo. Añádelo y vuelve a abrir el enlace.</string>
+    <string name="play_link_no_game">Nightjar no conoce este juego en ese PC. Abre el PC una vez en Nightjar y vuelve a abrir el enlace.</string>
+</resources>

@@ -26,6 +26,11 @@ void* findSymbol(const char* name) {
 using SetDataSpace = int32_t (*)(ANativeWindow*, int32_t);
 using GetDataSpace = int32_t (*)(ANativeWindow*);
 
+// Looked up while the library loads: a static inside nativeProbe would link the C++ runtime's
+// guards, and with them its 200 kB error reporting.
+const auto set = reinterpret_cast<SetDataSpace>(findSymbol("ANativeWindow_setBuffersDataSpace"));
+const auto get = reinterpret_cast<GetDataSpace>(findSymbol("ANativeWindow_getBuffersDataSpace"));
+
 }  // namespace
 
 extern "C" {
@@ -39,8 +44,6 @@ Java_com_limelight_binding_video_WindowDataspace_nativeProbe(JNIEnv* env, jclass
     if (surface == nullptr || detail == nullptr || env->GetArrayLength(detail) < 5) return 0;
     ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
     if (window == nullptr) return 0;
-    static const auto set = reinterpret_cast<SetDataSpace>(findSymbol("ANativeWindow_setBuffersDataSpace"));
-    static const auto get = reinterpret_cast<GetDataSpace>(findSymbol("ANativeWindow_getBuffersDataSpace"));
     const nwds::DataspaceProbe probe = nwds::probeDataspace(
             window, dataspace,
             [](void* w, int32_t d) { return set != nullptr ? set(static_cast<ANativeWindow*>(w), d) : nwds::kMissing; },

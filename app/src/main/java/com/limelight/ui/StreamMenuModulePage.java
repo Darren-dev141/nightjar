@@ -2,7 +2,8 @@
  * One module's page of the Control Center for {@link StreamMenu}: the cards nightjar-policy's {@code control_center::dock}
  * gives the module, a switch among its rows as one more card, the
  * bitrate as a wide card with its track inside, the rows that say something about the stream with their value, then the
- * rows that lead one level down. Quick starts with what the stream had to say when it started, Picture ends with the
+ * rows that lead one level down. Quick starts with what the stream had to say when it started and what is wrong now, the
+ * picture's colours with the PC's remedy as a button, Picture ends with the
  * video encoder's load while the PC reports it, and Clips with Instant Replay's state.
  */
 package com.limelight.ui;
@@ -55,6 +56,9 @@ final class StreamMenuModulePage {
     private StepSlider bitrateSlider, volumeSlider;
     private TextView bitrateShown, volumeShown, audioNote, launchNotice, problems, encoderLoad, dvrSaveNote, dvrRecordNote;
     private boolean problemsReconnectShown;
+    // The lines about the picture's colours and the button under each, null for a line without one.
+    private final List<TextView> colourTexts = new ArrayList<>();
+    private final List<MaterialButton> colourButtons = new ArrayList<>();
     private MaterialButton hostUpdateBanner, startBitrate;
     private java.util.function.Supplier<CharSequence> startBitrateText;
     // What a call paused, on Quick: a line, or the button that turns it on again.
@@ -85,6 +89,8 @@ final class StreamMenuModulePage {
         bitrateSlider = volumeSlider = null;
         bitrateShown = volumeShown = audioNote = launchNotice = problems = encoderLoad = dvrSaveNote = dvrRecordNote = null;
         problemsReconnectShown = false;
+        colourTexts.clear();
+        colourButtons.clear();
         hostUpdateBanner = startBitrate = null;
         startBitrateText = null;
         hostUpdateShown = null;
@@ -138,6 +144,14 @@ final class StreamMenuModulePage {
         return problems;
     }
 
+    List<TextView> colourTexts() {
+        return colourTexts;
+    }
+
+    List<MaterialButton> colourButtons() {
+        return colourButtons;
+    }
+
     /** The line with the video encoder's load, on Picture; null while the PC reports none. */
     TextView encoderLoad() {
         return encoderLoad;
@@ -166,6 +180,7 @@ final class StreamMenuModulePage {
         return audio == (audioNote != null) && notice == (launchNotice != null) && encoder == (encoderLoad != null)
                 && java.util.Objects.equals(wrong, problems == null ? null : problems.getText().toString())
                 && (wrong != null && o.problemsReconnect) == problemsReconnectShown
+                && coloursMatch(quick ? o.colours : java.util.Collections.emptyList())
                 && java.util.Objects.equals(dvr, dvrShown)
                 && java.util.Objects.equals(update, hostUpdateShown)
                 && padPreset == padPresetRowShown
@@ -178,12 +193,37 @@ final class StreamMenuModulePage {
                 && keepPlaying == (keepPlayingBanner != null) && call == (callNote != null);
     }
 
+    // The same number of lines with a button under the same ones: showColours changes them in place.
+    private boolean coloursMatch(List<com.limelight.nativeapi.StreamProblems.Colour> colours) {
+        if (colours.size() != colourTexts.size()) return false;
+        for (int i = 0; i < colours.size(); i++) {
+            if ((colours.get(i).button(activity.getResources()) != null) != (colourButtons.get(i) != null)) return false;
+        }
+        return true;
+    }
+
+    /** Pressed, a button stays and becomes its undo, so the focus keeps its place. */
+    void showColours(Options o) {
+        for (int i = 0; i < colourTexts.size() && i < o.colours.size(); i++) {
+            com.limelight.nativeapi.StreamProblems.Colour colour = o.colours.get(i);
+            String text = colour.text(activity.getResources());
+            if (!text.contentEquals(colourTexts.get(i).getText())) colourTexts.get(i).setText(text);
+            MaterialButton button = colourButtons.get(i);
+            if (button == null) continue;
+            String label = colour.button(activity.getResources());
+            if (label != null && !label.contentEquals(button.getText())) button.setText(label);
+            button.setOnClickListener(pressed -> {
+                if (o.colourPress != null) o.colourPress.accept(colour);
+            });
+        }
+    }
+
     /**
      * Whether anything of {@code page} can be shown: a tab whose cards this client has nothing for stays off the bar,
      * Quick too unless the stream has something to say or live bitrate control there.
      */
     static boolean shows(ControlCenterModel.Page page, List<Entry> offered, Options o) {
-        if (ControlCenterModel.QUICK.equals(page.module) && (o.problems != null || (o.launchNotice != null && !o.launchNotice.isEmpty())
+        if (ControlCenterModel.QUICK.equals(page.module) && (o.problems != null || !o.colours.isEmpty() || (o.launchNotice != null && !o.launchNotice.isEmpty())
                 || (o.hostUpdateVersion != null && !o.hostUpdateVersion.isEmpty())
                 || (o.role == com.limelight.nvstream.http.NvApp.Role.STREAM && o.hostAudioUnread)
                 || o.screenshotAvailable || o.callPaused)) return true;
@@ -230,6 +270,14 @@ final class StreamMenuModulePage {
         }
         if (quick && o.problems != null) {
             problems = view.addNotice(R.drawable.ic_info, o.problems);
+        }
+        if (quick) {
+            for (com.limelight.nativeapi.StreamProblems.Colour colour : o.colours) {
+                colourTexts.add(view.addNotice(R.drawable.ic_info, colour.text(activity.getResources())));
+                colourButtons.add(colour.button(activity.getResources()) == null ? null
+                        : view.addPassingAction(view.addRowGroup(), R.drawable.ic_monitor, ""));
+            }
+            showColours(o);
         }
         if (quick && o.role == com.limelight.nvstream.http.NvApp.Role.STREAM && o.hostAudioUnread) {
             audioNote = view.addNote(view.addGroup(), activity.getString(R.string.stream_audio_unread), false);

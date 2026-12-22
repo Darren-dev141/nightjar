@@ -73,4 +73,6 @@
     <string name="doctor_remedy_wifi_keepawake">保持 Wi-Fi 喚醒（本次串流）</string>
     <string name="doctor_undo_wifi_keepawake">復原保持 Wi-Fi 喚醒</string>
     <string name="doctor_advice_wifi_keepawake">如果 Wi-Fi 省電機制仍持續將畫面批次傳送，請在設定中開啟「保持 Wi-Fi 喚醒」。</string>
+    <string name="doctor_advice_router_scan">大約每 %1$d 秒，Wi-Fi 會短暫停頓幾次，每次約 %2$d ms。這通常是路由器在查看其他頻道。在路由器設定中固定 Wi-Fi 頻道可能會解決此問題。</string>
+    <string name="doctor_advice_stop_scans">在此裝置上：在設定 → 位置 → 定位服務中，關閉 Wi-Fi 掃描和藍牙掃描。</string>
 </resources>

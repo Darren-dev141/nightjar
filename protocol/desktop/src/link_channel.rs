@@ -1,4 +1,4 @@
-//! Hands a pairing link to the Nightjar that is already open.
+//! Hands a link to the Nightjar that is already open.
 //!
 //! The system starts a new Nightjar for every link it opens. That one offers the link here first
 //! and exits when an open window took it; with no window open it becomes the window itself. A
@@ -9,7 +9,7 @@
 //! user: a named pipe open to this user alone, refusing remote clients and with an owner the sender
 //! checks, on Windows; a Unix socket in `XDG_RUNTIME_DIR` whose peer each side checks elsewhere. Every step has a
 //! time limit, so neither side can hang the other. What arrives is only ever a link for
-//! the window to ask about, and it is never written to the log.
+//! the window to ask about, or one to a game (`play_link`), and it is never written to the log.
 //!
 //! `control_channel` asks the open windows for their state over channels of the same kind.
 
@@ -34,6 +34,12 @@ impl Inbox {
 
     pub fn take(&self) -> Option<String> {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    /// Whether the link that waits is one `kind` says yes to.
+    pub fn waits_with(&self, kind: impl Fn(&str) -> bool) -> bool {
+        let waiting = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        waiting.as_deref().is_some_and(kind)
     }
 }
 

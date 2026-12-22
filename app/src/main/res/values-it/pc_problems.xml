@@ -13,4 +13,14 @@
     <string name="stream_problem_sound_off">L’audio dello stream è disattivato su questo dispositivo. Riattivalo in «Audio».</string>
     <string name="stream_problem_device_volume">Il volume di questo dispositivo è a zero. Alzalo per sentire lo stream.</string>
     <string name="pc_problem_xbox_controllers_full">Windows mostra ai giochi al massimo quattro controller Xbox e quattro sono già in uso. Perciò uno dei tuoi gioca come DualShock 4. Molti giochi riconoscono anche questo, ma non tutti.</string>
+    <string name="pc_problem_hdr_picture_unlabelled">L’immagine di questo gioco sembra HDR10, ma Windows non lo segnala. Se i colori sembrano sbiaditi, disattiva l’HDR nel gioco.</string>
+    <string name="pc_problem_hdr_needs_real_display">Questo gioco offre l’HDR solo su un vero schermo HDR. Collega un monitor o un televisore HDR, o un adattatore che simula uno schermo HDR, alla scheda grafica del PC.</string>
+    <string name="pc_colour_looks_like_hdr10">L’immagine di questo gioco sembra HDR10, ma Windows non lo segnala. Se i colori sembrano sbiaditi, leggila come HDR10. Se poi sono sbagliati, annulla.</string>
+    <string name="pc_colour_read_as_hdr10">Il PC legge l’immagine di questo gioco come HDR10 per questo stream. Se ora i colori sono sbagliati, annulla.</string>
+    <string name="pc_colour_can_play_on">Questo gioco offre l’HDR solo su un vero schermo HDR, non su quello virtuale che vedi ora. Il PC può mostrarlo su %1$s dal prossimo avvio.</string>
+    <string name="pc_colour_play_on_needs_host_control">Questo gioco offre l’HDR solo su un vero schermo HDR, non su quello virtuale che vedi ora. Per giocarci su %1$s, attiva il controllo dell’host per questo dispositivo nell’interfaccia web del PC.</string>
+    <string name="pc_colour_play_on_is_the_owners">Questo gioco offre l’HDR solo su un vero schermo HDR, non su quello virtuale che vedi ora. Il dispositivo che ha avviato lo stream può farlo mostrare dal PC su %1$s dal prossimo avvio.</string>
+    <string name="pc_colour_plays_on_hdr_display">Dal prossimo avvio il PC mostra questo gioco sul suo schermo HDR. La scelta è salvata per il gioco.</string>
+    <string name="pc_colour_button_read_as_hdr10">Leggi come HDR10</string>
+    <string name="pc_colour_button_play_on">La prossima volta gioca su %1$s</string>
 </resources>

@@ -342,6 +342,7 @@ fn a_pcs_page_asks_for_the_covers_on_screen_at_the_version_every_page_asks_with(
             last_played: None,
             playtime_minutes: None,
             collections: Vec::new(),
+            update: None,
         })
         .collect();
     f.hosts.list[0].native.library = Some(Arc::new(Library {
@@ -925,7 +926,8 @@ fn a_desktop_entry_the_pc_lists_is_a_normal_tile() {
 #[test]
 fn a_covers_dots_sit_clear_of_its_logotype_and_its_running_dot() {
     let cover = Rect::from_min_size(pos2(100.0, 100.0), vec2(160.0, 240.0));
-    for badge in [Badge::None, Badge::NotInstalled] {
+    let waiting = Badge::Update(crate::console::UpdateLine::Waiting { bytes: None });
+    for badge in [Badge::None, Badge::NotInstalled, waiting] {
         let dots = crate::ui::cards::dots_rect(cover, badge);
         assert!(cover.contains_rect(dots), "{dots:?}");
         assert!(
