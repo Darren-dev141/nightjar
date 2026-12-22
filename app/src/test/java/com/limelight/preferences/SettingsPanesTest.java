@@ -199,9 +199,7 @@ public class SettingsPanesTest {
         try {
             StreamSettings screen = controller.get();
             assertTrue("the keys start on the sections", sections(screen).hasFocus());
-            Object window = org.robolectric.util.ReflectionHelpers.callInstanceMethod(screen.getWindow().getDecorView(), "getViewRootImpl");
-            org.robolectric.util.ReflectionHelpers.callInstanceMethod(window, "ensureTouchModeLocally",
-                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class, true));
+            touchMode(screen, true);
             touchesStreaming(screen);
         } finally { controller.pause().stop().destroy(); }
     }
@@ -775,5 +773,28 @@ public class SettingsPanesTest {
         } finally {
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
         }
+    }
+
+    /** A real handheld opens every window in touch mode, also after a key. The next key then wakes the focus, and it woke on Search. */
+    @Test @Config(qualifiers = "w832dp-h468dp-land-xhdpi")
+    public void theFirstKeyOnOnePaneLandsOnItsFirstSection() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
+        ActivityController<StreamSettings> controller = open();
+        try {
+            StreamSettings screen = controller.get();
+            ListView list = content(screen);
+            assertFalse("nothing has the focus under a finger", list.hasFocus());
+            touchMode(screen, false);
+            settle(screen);
+            assertTrue("the list has the keys, not " + screen.findViewById(android.R.id.content).findFocus(), list.hasFocus());
+            assertEquals(row(list, "essentials"), list.getSelectedItemPosition());
+        } finally { controller.pause().stop().destroy(); }
+    }
+
+    /** What the window does itself with the first touch or key. */
+    private static void touchMode(StreamSettings screen, boolean touch) {
+        Object window = org.robolectric.util.ReflectionHelpers.callInstanceMethod(screen.getWindow().getDecorView(), "getViewRootImpl");
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(window, "ensureTouchModeLocally",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class, touch));
     }
 }
