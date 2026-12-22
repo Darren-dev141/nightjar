@@ -3,6 +3,7 @@
 
 use std::time::Instant;
 
+use nightjar_policy::controller::gyro_button::GyroSample;
 use rubylight_protocol::direct_input::FLAG_ADDITIVE;
 use rubylight_protocol::pen;
 
@@ -165,6 +166,9 @@ impl InputQueue {
 
     pub fn send_mouse_button(&mut self, button: u8, down: bool) -> Result<(), InputError> {
         self.check()?;
+        if down {
+            self.play.pressed();
+        }
         self.offer_event(InputEvent::MouseButton { button, down })
     }
 
@@ -257,6 +261,24 @@ impl InputQueue {
                     self.repeat_forget(slot);
                 }
             }
+        }
+        self.play.controller(
+            usize::from(number),
+            active_mask,
+            buttons,
+            [left_trigger, right_trigger],
+            [left_stick, right_stick],
+            Instant::now(),
+        );
+        if self.gyro.controller(
+            usize::from(number),
+            active_mask,
+            buttons,
+            left_trigger,
+            right_trigger,
+        ) {
+            // A full queue costs this zero, not the state: the next samples bring more.
+            let _ = self.queue_motion(number as u8, motion_type::GYRO, [0.0; 3]);
         }
         let event = InputEvent::Controller {
             number,
@@ -532,13 +554,27 @@ impl InputQueue {
             return Err(InputError::Unsupported);
         }
         let number = number % MAX_CONTROLLERS;
-        let is_gyro_park = kind == motion_type::GYRO && x == 0.0 && y == 0.0 && z == 0.0;
+        let mut xyz = [x, y, z];
+        if kind == motion_type::GYRO {
+            match self.gyro.sample(usize::from(number), xyz == [0.0; 3]) {
+                GyroSample::Send => {}
+                GyroSample::Rest => xyz = [0.0; 3],
+                GyroSample::Drop => return Ok(()),
+            }
+        }
+        self.queue_motion(number, kind, xyz)
+    }
+
+    /// A checked sample on its way, straight to the PC or into the queue.
+    fn queue_motion(&mut self, number: u8, kind: u8, xyz: [f32; 3]) -> Result<(), InputError> {
+        let is_gyro_park = kind == motion_type::GYRO && xyz == [0.0; 3];
         let can_direct = !is_gyro_park
             && !self.sensors[usize::from(number)][usize::from(kind - 1)].dirty
             && self.direct_input.is_some()
             && !self.holding
             && !self.has_controller_setup_for(number);
         if can_direct {
+            let [x, y, z] = xyz;
             let motion = InputEvent::ControllerMotion {
                 number,
                 motion_type: kind,
@@ -551,7 +587,7 @@ impl InputQueue {
             }
         }
         let sensor = &mut self.sensors[usize::from(number)][usize::from(kind - 1)];
-        sensor.xyz = [x, y, z];
+        sensor.xyz = xyz;
         if !sensor.dirty {
             self.offer(Entry::Motion { number, kind })?;
             self.sensors[usize::from(number)][usize::from(kind - 1)].dirty = true;
@@ -696,6 +732,9 @@ impl InputQueue {
         if self.feature_flags & feature::PEN_TOUCH_EVENTS == 0 {
             return Err(InputError::Unsupported);
         }
+        if event == touch_event::DOWN {
+            self.play.pressed();
+        }
         self.offer_event(InputEvent::Touch {
             event,
             pointer_id,
@@ -728,6 +767,9 @@ impl InputQueue {
         self.check()?;
         if self.feature_flags & feature::PEN_TOUCH_EVENTS == 0 {
             return Err(InputError::Unsupported);
+        }
+        if event == touch_event::DOWN {
+            self.play.pressed();
         }
         // Moves and hovers without a button change may be dropped for a newer one.
         let delivery = if touch_event::is_batchable(event) && buttons == self.pen_buttons {

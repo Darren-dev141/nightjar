@@ -305,7 +305,7 @@ pub fn label(id: &str) -> &'static str {
     }
 }
 
-fn icon(id: &str) -> Icon {
+pub fn icon(id: &str) -> Icon {
     match id {
         "keyboard" | "pc_keyboard" => Icon::Keyboard,
         "touch_mode" | "controller_mouse" => Icon::Mouse,
@@ -325,6 +325,9 @@ fn icon(id: &str) -> Icon {
         "save_clip" => Icon::Download,
         "record" => Icon::Record,
         "party_mix" => Icon::Speaker,
+        "disconnect" | "quit_game" => Icon::Leave,
+        "overlay_page" => Icon::Pulse,
+        "video_output" | "zoom" => Icon::Screen,
         _ => Icon::More,
     }
 }

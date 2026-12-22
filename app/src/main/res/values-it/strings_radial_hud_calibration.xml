@@ -50,4 +50,13 @@
     <string name="stick_calibration_right_stick">Stick destro</string>
     <string name="radial_wheel_screenshot">Istantanea</string>
     <string name="radial_wheel_unavailable">Non disponibile</string>
+    <string name="wheel_places_title">Posizioni sulla ruota</string>
+    <string name="wheel_places_summary">Scegli che cosa c’è in ognuna delle otto posizioni: un’azione della ruota, una scorciatoia integrata come Alt+Tab, un riquadro del Centro di controllo, una scorciatoia salvata o niente.</string>
+    <string name="wheel_places_help">Seleziona una posizione, poi scegli che cosa esegue. Disconnetti e Chiudi gioco avviano sempre prima un conto alla rovescia di due secondi, così puoi ancora annullare.</string>
+    <string name="wheel_places_last_way_out">La ruota mantiene sempre una posizione per il Centro di controllo o Disconnetti.</string>
+    <string name="wheel_places_windows">Suggerito per Windows</string>
+    <string name="wheel_places_actions">Azioni della ruota</string>
+    <string name="wheel_places_built_in">Scorciatoie integrate</string>
+    <string name="wheel_place_top">In alto</string>
+    <string name="wheel_place_bottom">In basso</string>
 </resources>

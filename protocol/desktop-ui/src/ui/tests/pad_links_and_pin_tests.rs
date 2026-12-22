@@ -387,6 +387,7 @@ fn a_controller_writes_both_fields_of_a_shortcut_and_a_new_one_starts_at_the_nam
         id: None,
         name: String::new(),
         chord: String::new(),
+        combo: None,
         error: None,
     };
     let mut f = typing_with_a_pad(new());

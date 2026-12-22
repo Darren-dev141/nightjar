@@ -35,6 +35,8 @@ enum Part {
     Sound,
     Input,
     Place,
+    /// A controller that works, as another type.
+    PadType,
 }
 
 fn part(problem: HostProblem) -> Option<Part> {
@@ -51,6 +53,7 @@ fn part(problem: HostProblem) -> Option<Part> {
         | HostProblem::InputBlocked
         | HostProblem::InputNotAllowed => Part::Input,
         HostProblem::GamesOnMonitor => Part::Place,
+        HostProblem::XboxControllersFull => Part::PadType,
         HostProblem::Unknown => return None,
     })
 }
@@ -70,6 +73,7 @@ pub fn shown(problems: &[HostProblem], uses: Uses) -> Vec<HostProblem> {
                 Part::Sound => uses.sound,
                 Part::Input if problem == HostProblem::ControllerDriver => uses.controller,
                 Part::Input => uses.input,
+                Part::PadType => uses.controller,
             };
             let first = used && !parts.contains(&part);
             if first {
@@ -95,16 +99,21 @@ pub fn key(problem: HostProblem) -> &'static str {
         HostProblem::InputBlocked => "input_blocked",
         HostProblem::InputNotAllowed => "input_not_allowed",
         HostProblem::GamesOnMonitor => "games_on_monitor",
+        HostProblem::XboxControllersFull => "xbox_controllers_full",
         HostProblem::Unknown => "unknown",
     }
 }
 
 /// Whether the texts end in a reconnect, so the page offers one: all but a PC that is locked or
-/// asks for permission, where the new stream would meet the same screen.
+/// asks for permission, where the new stream would meet the same screen, and a fifth Xbox
+/// controller, which would be the fifth again.
 pub fn reconnect_helps(shown: &[HostProblem]) -> bool {
-    shown
-        .iter()
-        .any(|&problem| problem != HostProblem::InputBlocked)
+    shown.iter().any(|&problem| {
+        !matches!(
+            problem,
+            HostProblem::InputBlocked | HostProblem::XboxControllersFull
+        )
+    })
 }
 
 #[cfg(test)]
@@ -174,10 +183,23 @@ mod tests {
         );
     }
 
+    /// It says something else than a broken driver, so neither hides the other.
+    #[test]
+    fn a_fifth_xbox_controller_is_told_to_players_with_a_controller() {
+        let problems = [ControllerDriver, XboxControllersFull];
+        assert_eq!(shown(&problems, PLAYER), problems);
+        let keyboard_only = Uses {
+            controller: false,
+            ..PLAYER
+        };
+        assert!(shown(&[XboxControllersFull], keyboard_only).is_empty());
+    }
+
     #[test]
     fn a_reconnect_is_offered_unless_the_pc_waits_for_someone_to_sign_in() {
         assert!(!reconnect_helps(&[]));
         assert!(!reconnect_helps(&[InputBlocked]));
+        assert!(!reconnect_helps(&[XboxControllersFull]));
         assert!(reconnect_helps(&[SoundStopped, InputBlocked]));
     }
 
@@ -196,6 +218,7 @@ mod tests {
             InputBlocked,
             InputNotAllowed,
             GamesOnMonitor,
+            XboxControllersFull,
             Unknown,
         ] {
             assert_eq!(serde_json::to_value(problem).unwrap(), key(problem));

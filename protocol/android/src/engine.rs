@@ -18,6 +18,7 @@ use nightjar_core::session::{
     AudioGauges, HostInfo, InputHandle, Interrupt, NetworkChange, NetworkHint, Session,
     SessionConfig, Timeline, VideoGauges,
 };
+use nightjar_policy::controller::gyro_button::GyroButton;
 use rubylight_protocol::capture_latency::{
     CaptureClockReply, CaptureClockTracker, CaptureLatencyStats, CaptureLatencyTracker,
 };
@@ -236,6 +237,13 @@ static ENGINE: LazyLock<Engine> = LazyLock::new(|| Engine {
     launch: Mutex::default(),
     clipboard: Mutex::new(None),
 });
+
+/// The player's "Gyro button", for the next stream.
+static GYRO_BUTTON: Mutex<GyroButton> = Mutex::new(GyroButton::Always);
+
+pub fn set_gyro_button(key: &str) {
+    *lock(&GYRO_BUTTON) = GyroButton::from_key(key);
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|p| p.into_inner())
@@ -490,7 +498,10 @@ pub fn start(bridge: Arc<Bridge>, params: StartParams) -> i32 {
         .microphone_state
         .store(microphone_state, Ordering::SeqCst);
     // Before the session is published: no controller arrives before the queue knows.
-    session.input(|q| q.set_controller_identity(controller_identity));
+    session.input(|q| {
+        q.set_controller_identity(controller_identity);
+        q.set_gyro_button(*lock(&GYRO_BUTTON));
+    });
     // Both gates, as on desktop: serverinfo's `PenBarrelRollVersion` (passed
     // in `StartParams`) and the DESCRIBE host capability from the handshake.
     // Android pens carry no roll axis today (`jni_input` sends

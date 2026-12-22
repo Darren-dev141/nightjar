@@ -14,6 +14,7 @@ import java.util.List;
 
 public class PcKeyboardControllerTest {
     private final List<String> events = new ArrayList<>();
+    private final List<PcKeyGroups> chosen = new ArrayList<>();
     private int closed, changed;
     private final PcKeyboardController controller = new PcKeyboardController(
             PcKeyboardLayout.byId(PcKeyboardLayout.US),
@@ -21,6 +22,7 @@ public class PcKeyboardControllerTest {
             new PcKeyboardController.Host() {
                 @Override public void close() { closed++; }
                 @Override public void changed() { changed++; }
+                @Override public void groupsChosen(PcKeyGroups groups) { chosen.add(groups); }
             });
 
     private String focused() {
@@ -241,5 +243,71 @@ public class PcKeyboardControllerTest {
         assertEquals(0, closed);
         assertEquals("51+", events.get(events.size() - 1));
         controller.pad(Pad.A, false, 310);
+    }
+
+    /** Hiding keys from the header with a pad: everything held goes up, and the switch stays selected. */
+    @Test
+    public void aPadHidesAGroupFromTheHeaderAndNothingStaysPressed() {
+        controller.engine().tapModifier(PcModifier.CTRL);
+        controller.engine().tapModifier(PcModifier.CTRL);
+        controller.touchDown(controller.layout().key("F5"), 1, 0);
+        press(Pad.UP, 10);
+        assertEquals(PcKeyboardController.HeaderItem.CLOSE, controller.headerSelection());
+        press(Pad.LEFT, 20);
+        press(Pad.LEFT, 30);
+        assertEquals("the switches are closed", PcKeyboardController.HeaderItem.KEYS, controller.headerSelection());
+        press(Pad.A, 40);
+        assertTrue(controller.isChoosing());
+        for (int i = 0; i < 4; i++) press(Pad.LEFT, 50 + 20 * i);
+        assertEquals(PcKeyboardController.HeaderItem.FUNCTION, controller.headerSelection());
+        press(Pad.A, 200);
+        assertEquals(List.of(new PcKeyGroups(false, true, true)), chosen);
+        assertFalse(controller.layout().groups.function);
+        assertFalse(controller.engine().hasHeldKeys());
+        assertFalse(controller.engine().modifiers().any());
+        int downs = 0, ups = 0;
+        for (String event : events) {
+            if (event.endsWith("+")) downs++; else ups++;
+        }
+        assertEquals(events.toString(), downs, ups);
+        // The finger that held F5 lifts, and types nothing.
+        int sent = events.size();
+        controller.touchUp(1);
+        assertEquals(sent, events.size());
+
+        assertEquals("ready for the next one", PcKeyboardController.HeaderItem.FUNCTION, controller.headerSelection());
+        assertTrue(controller.isChoosing());
+        press(Pad.A, 300);
+        assertEquals("and back", PcKeyGroups.ALL, controller.layout().groups);
+        press(Pad.DOWN, 400);
+        assertEquals(null, controller.headerSelection());
+        assertTrue("on a key again", controller.layout().key(focused()) != null);
+        assertEquals(0, closed);
+    }
+
+    @Test
+    public void closingTheSwitchesOrTheKeyboardLeavesNoSelectionBehind() {
+        controller.toggleChoosing();
+        controller.focus().focus("Esc");
+        press(Pad.UP, 0);
+        press(Pad.LEFT, 20);
+        press(Pad.LEFT, 40);
+        assertEquals(PcKeyboardController.HeaderItem.NAVIGATION, controller.headerSelection());
+        controller.toggleChoosing();
+        assertEquals(PcKeyboardController.HeaderItem.KEYS, controller.headerSelection());
+        controller.toggleChoosing();
+        controller.release();
+        assertFalse(controller.isChoosing());
+        assertEquals(null, controller.headerSelection());
+        assertTrue(chosen.isEmpty());
+    }
+
+    @Test
+    public void anotherLanguageKeepsTheChosenGroups() {
+        controller.toggleGroup(PcKeyGroups.Group.NUMBERS);
+        PcKeyGroups groups = controller.layout().groups;
+        controller.setLayout(PcKeyboardLayout.byId(PcKeyboardLayout.DE).with(groups));
+        assertEquals(new PcKeyGroups(true, false, true), controller.layout().groups);
+        assertEquals("G", focused());
     }
 }

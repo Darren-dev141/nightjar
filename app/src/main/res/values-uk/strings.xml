@@ -1142,4 +1142,8 @@
     <string name="widget_wake_no_mac">Увімкніть ПК і один раз відкрийте Nightjar. Після цього кнопка зможе його розбудити.</string>
     <string name="widget_wake_failed">Сигнал не надіслано. Перевірте, чи цей пристрій у домашній мережі.</string>
     <string name="pc_problem_app_sound_missing">ПК налаштовано передавати звук лише одного застосунку, і зараз він не може його захопити, тому трансляція без звуку. Він продовжує спроби. Якщо звук не з’явиться, відкрийте на ПК консоль застосунку для трансляції, встановіть для «Audio source» значення «System audio» і перепід’єднайтеся.</string>
+    <string name="keyboard_shortcuts_combo">Комбінація на контролері</string>
+    <string name="keyboard_shortcuts_combo_none">Вимкнено</string>
+    <string name="keyboard_shortcuts_combo_help">Утримуйте першу кнопку й натисніть другу. Поки хоча б одне сполучення клавіш має комбінацію, ПК отримує коротке натискання першої кнопки лише після відпускання, а довге — із затримкою в чверть секунди.</string>
+    <string name="keyboard_shortcuts_combo_taken">Уже зайнято: %1$s</string>
 </resources>

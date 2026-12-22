@@ -13,11 +13,12 @@ use sdl3_sys::everything::*;
 use crate::gamepad_types::*;
 use crate::steam_controller_2026::{
     Sc26Manager, Sc26QueuedEvent, moonlight_buttons_to_sdl_mask, sc26_joystick_id,
-    sdl_button_bit_to_moonlight, synth_removed_event,
+    sdl_button_bit_to_moonlight, synth_removed_event, with_sdl_buttons,
 };
 
 use super::pad::Guide;
 use super::{Action, Gamepads, Pad, quit_mask};
+use nightjar_policy::controller::pad_shortcut::trigger_pulled;
 
 /// How long a rumble of the PC lasts at most, in milliseconds. The PC sends one only when it changes
 /// and a zero to stop it, which never comes once the connection is gone.
@@ -325,6 +326,7 @@ impl Gamepads {
             if local_actions {
                 action = self.apply_sc26_live_chords(&mut drained);
             } else {
+                self.off_sc26_shortcuts(&drained);
                 self.sync_sc26_unfocused_chords(&mut drained);
             }
         }
@@ -471,6 +473,7 @@ impl Gamepads {
             if back_opens_menu {
                 decoded.buttons &= !button::BACK;
             }
+            decoded.buttons = c.chord.visible_buttons(decoded.buttons);
             if back_as_guide && (decoded.buttons & button::BACK) != 0 {
                 decoded.buttons = (decoded.buttons & !button::BACK) | button::SPECIAL;
             }
@@ -486,6 +489,18 @@ impl Gamepads {
         }
     }
 
+    /// Without focus no combo runs; what one hid stays hidden until it is let go.
+    fn off_sc26_shortcuts(&mut self, drained: &crate::steam_controller_2026::Sc26Drained) {
+        for ev in &drained.events {
+            if let Sc26QueuedEvent::Input { index, decoded, .. } = ev
+                && let Some(c) = self.sc26.find_by_index_mut(*index)
+                && let Some(gate) = &mut c.chord.shortcut_gate
+            {
+                gate.off(moonlight_buttons_to_sdl_mask(decoded.buttons));
+            }
+        }
+    }
+
     fn apply_sc26_live_chords(
         &mut self,
         drained: &mut crate::steam_controller_2026::Sc26Drained,
@@ -497,15 +512,18 @@ impl Gamepads {
         let menu_combo = super::menu_combo_mask(self.menu_combo, self.quit_combo);
         let now = std::time::Instant::now();
         let mut action = None;
+        let rules = self.shortcut_rules(true);
+        // Reports a passed-on Select needs before the one it was in, by that one's place.
+        let mut leading = Vec::new();
 
-        for ev in &mut drained.events {
+        for (place, ev) in drained.events.iter_mut().enumerate() {
             let Sc26QueuedEvent::Input {
                 index,
+                slot,
                 decoded,
                 touches,
                 send_accel,
                 send_gyro,
-                ..
             } = ev
             else {
                 continue;
@@ -514,8 +532,11 @@ impl Gamepads {
                 continue;
             };
             let sdl_buttons = moonlight_buttons_to_sdl_mask(decoded.buttons);
+            super::pad::watch(&mut c.chord.shortcut_gate, rules, c.chord.prev_live_buttons);
             let changed = sdl_buttons ^ c.chord.prev_live_buttons;
             c.chord.prev_live_buttons = sdl_buttons;
+            let triggers = (decoded.left_trigger, decoded.right_trigger);
+            let old_triggers = std::mem::replace(&mut c.chord.prev_triggers, triggers);
 
             let mut tapped_bit = 0u32;
             let mut neutralize = false;
@@ -634,6 +655,7 @@ impl Gamepads {
             }
 
             if neutralize {
+                c.chord.pause_shortcuts();
                 drained
                     .cancelled_touches
                     .extend(c.take_cancelled_contacts());
@@ -668,7 +690,44 @@ impl Gamepads {
                     };
                     decoded.buttons |= tapped;
                 }
+                if let Some(gate) = &mut c.chord.shortcut_gate {
+                    let ms = super::pad::gate_ms(now);
+                    let pulled = trigger_pulled(old_triggers.0, triggers.0)
+                        || trigger_pulled(old_triggers.1, triggers.1);
+                    let passed = (rules.here && pulled && gate.pass_on(ms))
+                        .then(|| gate.visible(sdl_buttons & !changed));
+                    let step = if rules.here {
+                        gate.step(sdl_buttons, rules.assigned, ms)
+                    } else {
+                        gate.off(sdl_buttons);
+                        Default::default()
+                    };
+                    if let Some(before) = passed.or(step.before) {
+                        let mut first = *decoded;
+                        (first.left_trigger, first.right_trigger) = old_triggers;
+                        first.buttons = with_sdl_buttons(first.buttons, sdl_buttons, before);
+                        leading.push((
+                            place,
+                            Sc26QueuedEvent::Input {
+                                index: *index,
+                                slot: *slot,
+                                decoded: first,
+                                touches: [None, None],
+                                send_accel: false,
+                                send_gyro: false,
+                            },
+                        ));
+                    }
+                    decoded.buttons =
+                        with_sdl_buttons(decoded.buttons, sdl_buttons, gate.visible(sdl_buttons));
+                    if let Some(combo) = step.fired {
+                        action = Some(Action::Shortcut(combo));
+                    }
+                }
             }
+        }
+        for (place, first) in leading.into_iter().rev() {
+            drained.events.insert(place, first);
         }
         action
     }

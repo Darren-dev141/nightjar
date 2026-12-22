@@ -12,4 +12,5 @@
     <string name="pc_problem_games_on_monitor">游戏在电脑自己的显示器上打开，而不是在此串流中。请在电脑上打开串流应用的控制台，在“Devices”中选择此设备，并将“Monitor layout while streaming”设为“Exclusive”。然后重新连接。</string>
     <string name="stream_problem_sound_off">此设备上的串流声音已关闭。请在“音频”中重新打开。</string>
     <string name="stream_problem_device_volume">此设备的音量为零。调高音量即可听到串流声音。</string>
+    <string name="pc_problem_xbox_controllers_full">Windows 最多只向游戏显示四个 Xbox 手柄，而现在已有四个在使用。因此，你的一个手柄会作为 DualShock 4 工作。许多游戏也支持它，但并非全部。</string>
 </resources>

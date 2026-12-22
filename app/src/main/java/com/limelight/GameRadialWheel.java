@@ -14,6 +14,7 @@ import android.view.View;
 
 import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.StartRadialWheelState;
+import com.limelight.binding.input.WheelSlots;
 import com.limelight.ui.RadialQuickWheelView;
 import com.limelight.ui.StreamMenu;
 
@@ -27,6 +28,13 @@ final class GameRadialWheel implements ControllerHandler.RadialWheelHost {
     private final Object holdTimerLock = new Object();
     private RadialQuickWheelView view;
     private Runnable pendingHoldRunnable;
+    /**
+     * What sits in the places, read on the main thread as the wheel opens: a change elsewhere never moves something under
+     * a thumb that is already choosing. Null while the player has the usual eight.
+     */
+    private volatile WheelSlots.Seat[] places;
+    /** Which of {@link #places} do something on this stream now. */
+    private volatile boolean[] placesAvailable;
 
     private final Runnable disconnectTickRunnable = new Runnable() {
         @Override
@@ -35,15 +43,16 @@ final class GameRadialWheel implements ControllerHandler.RadialWheelHost {
             if (!state.isDisconnectCountdownActive()) {
                 return;
             }
+            int place = state.selectedSector();
             if (state.pollDisconnectCountdownComplete(now)) {
                 hideView();
                 if (game.foreground && !game.isFinishing() && !game.isDestroyed()) {
-                    game.menuActions.leaveStreamFromController();
+                    leaveBy(place);
                 }
                 return;
             }
             if (view != null) {
-                view.setDisconnectCountdown(true, state.disconnectRemainingMs(now), state.disconnectProgress(now));
+                view.setDisconnectCountdown(place, true, state.disconnectRemainingMs(now), state.disconnectProgress(now));
             }
             mainHandler.postDelayed(this, COUNTDOWN_TICK_MS);
         }
@@ -65,13 +74,14 @@ final class GameRadialWheel implements ControllerHandler.RadialWheelHost {
             @Override
             public void onTouchSelectSector(int sectorIndex) {
                 if (state.isWheelOpen()) {
-                    StartRadialWheelState.Sector sector = StartRadialWheelState.Sector.fromIndex(sectorIndex);
-                    if (sector != null && !isSectorAvailable(sector)) {
+                    if (!isPlaceAvailable(sectorIndex)) {
                         return;
                     }
                     dismiss(true);
-                    if (sector != null) {
-                        executeSector(sector);
+                    if (countsDown(sectorIndex)) {
+                        startDisconnectCountdown(sectorIndex);
+                    } else {
+                        executePlace(sectorIndex);
                     }
                 }
             }
@@ -129,6 +139,7 @@ final class GameRadialWheel implements ControllerHandler.RadialWheelHost {
                         state.dismiss(true);
                         return;
                     }
+                    loadPlaces();
                     if (state.onHoldExpired(owner)) {
                         openWheelUi();
                     }
@@ -165,13 +176,13 @@ final class GameRadialWheel implements ControllerHandler.RadialWheelHost {
         cancelHoldTimer();
         StartRadialWheelState.StartUpAction action = state.onStartUp(owner);
         if (action == StartRadialWheelState.StartUpAction.COMMIT_SECTOR) {
-            StartRadialWheelState.Sector sector = state.lastCommittedSector();
-            if (sector == StartRadialWheelState.Sector.DISCONNECT) {
-                startDisconnectCountdown();
+            int place = state.lastCommittedPlace();
+            if (countsDown(place) && isPlaceAvailable(place)) {
+                startDisconnectCountdown(place);
             } else {
                 hideView();
-                if (sector != null && isSectorAvailable(sector)) {
-                    executeSector(sector);
+                if (isPlaceAvailable(place)) {
+                    executePlace(place);
                 }
             }
         } else if (action == StartRadialWheelState.StartUpAction.CANCEL) {
@@ -261,11 +272,98 @@ final class GameRadialWheel implements ControllerHandler.RadialWheelHost {
             boolean dvrAvailable = isSectorAvailable(StartRadialWheelState.Sector.SAVE_CLIP);
             boolean micAvailable = isSectorAvailable(StartRadialWheelState.Sector.MIC_MUTE);
             boolean micMuted = game.conn != null && game.conn.isMicrophoneMuted();
-            view.refreshDefaultLabels(screenshotAvailable, dvrAvailable, micAvailable, micMuted);
+            WheelSlots.Seat[] own = places;
+            boolean[] available = placesAvailable;
+            if (own == null || available == null) {
+                view.refreshDefaultLabels(screenshotAvailable, dvrAvailable, micAvailable, micMuted);
+            } else {
+                view.showPlaces(own, available, micMuted);
+            }
             view.setSelectedSector(state.selectedSector());
             view.setVisibility(View.VISIBLE);
             view.bringToFront();
         });
+    }
+
+    /** Reads the player's places; the usual wheel asks for nothing. */
+    private void loadPlaces() {
+        if (WheelSlots.saved(game).isEmpty()) {
+            places = null;
+            placesAvailable = null;
+            return;
+        }
+        com.limelight.nvstream.http.ComputerDetails host = game.conn == null ? null : game.conn.getHostDetails();
+        WheelSlots.Seat[] own = WheelSlots.load(game, host == null ? null : host.hostPlatform);
+        boolean[] available = new boolean[own.length];
+        java.util.function.Predicate<String> tiles = null;
+        for (int i = 0; i < own.length; i++) {
+            WheelSlots.Seat seat = own[i];
+            switch (seat.kind) {
+                case ACTION: available[i] = isSectorAvailable(seat.action); break;
+                case TILE:
+                    if (tiles == null && game.conn != null && game.app != null) tiles = game.menuActions.offeredWheelTiles();
+                    available[i] = tiles != null && tiles.test(seat.id);
+                    break;
+                case KEYS:
+                case SHORTCUT:
+                    available[i] = seat.keys() != null && game.conn != null && game.conn.canSendInput();
+                    break;
+                default: break;
+            }
+        }
+        placesAvailable = available;
+        places = own;
+    }
+
+    private boolean isPlaceAvailable(int place) {
+        WheelSlots.Seat[] own = places;
+        if (own == null) return isSectorAvailable(StartRadialWheelState.Sector.fromIndex(place));
+        if (place < 0 || place >= own.length) return false;
+        // The wheel's own actions are asked again, as they are on the usual wheel.
+        if (own[place].kind == WheelSlots.Kind.ACTION) return isSectorAvailable(own[place].action);
+        boolean[] available = placesAvailable;
+        return available != null && available[place];
+    }
+
+    /** Disconnect and Quit game, wherever they sit. */
+    private boolean countsDown(int place) {
+        WheelSlots.Seat[] own = places;
+        if (own == null) return place == StartRadialWheelState.Sector.DISCONNECT.index;
+        return place >= 0 && place < own.length && own[place].countdown;
+    }
+
+    private void executePlace(int place) {
+        WheelSlots.Seat[] own = places;
+        if (own == null) {
+            StartRadialWheelState.Sector sector = StartRadialWheelState.Sector.fromIndex(place);
+            if (sector != null) executeSector(sector);
+            return;
+        }
+        WheelSlots.Seat seat = own[place];
+        if (seat.kind == WheelSlots.Kind.ACTION) {
+            executeSector(seat.action);
+            return;
+        }
+        runOnMain(() -> {
+            if (!game.foreground || !game.connected || game.isFinishing() || game.isDestroyed()) {
+                return;
+            }
+            if (seat.kind == WheelSlots.Kind.TILE) {
+                game.menuActions.runWheelTile(seat.id);
+            } else if (seat.keys() != null) {
+                game.keyboardInput.sendMenuShortcut(seat.keys());
+            }
+        });
+    }
+
+    /** The countdown in {@code place} ran out. */
+    private void leaveBy(int place) {
+        WheelSlots.Seat[] own = places;
+        if (own != null && place >= 0 && place < own.length && own[place].kind == WheelSlots.Kind.TILE) {
+            game.menuActions.quitGameFromWheel();
+        } else {
+            game.menuActions.leaveStreamFromController();
+        }
     }
 
     private boolean isSectorAvailable(StartRadialWheelState.Sector sector) {
@@ -284,15 +382,15 @@ final class GameRadialWheel implements ControllerHandler.RadialWheelHost {
         }
     }
 
-    private void startDisconnectCountdown() {
+    private void startDisconnectCountdown(int place) {
         long now = SystemClock.uptimeMillis();
-        state.startDisconnectCountdown(now);
+        state.startDisconnectCountdown(place, now);
         cancelDisconnectTimer();
         runOnMain(() -> {
             if (view == null || !state.isDisconnectCountdownActive()) {
                 return;
             }
-            view.setDisconnectCountdown(true, StartRadialWheelState.DISCONNECT_COUNTDOWN_MS, 0f);
+            view.setDisconnectCountdown(place, true, StartRadialWheelState.DISCONNECT_COUNTDOWN_MS, 0f);
             view.setVisibility(View.VISIBLE);
             view.bringToFront();
             mainHandler.postDelayed(disconnectTickRunnable, COUNTDOWN_TICK_MS);
@@ -335,7 +433,7 @@ final class GameRadialWheel implements ControllerHandler.RadialWheelHost {
                     }
                     break;
                 case DISCONNECT:
-                    startDisconnectCountdown();
+                    startDisconnectCountdown(StartRadialWheelState.Sector.DISCONNECT.index);
                     break;
             }
         });

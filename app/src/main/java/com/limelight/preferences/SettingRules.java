@@ -410,6 +410,11 @@ final class SettingRules {
         return OverlayChoice.read(prefs) != 0;
     }
 
+    /** What sits in the Hold Start wheel's places, while there is a wheel. */
+    static boolean radialWheelApplies(SharedPreferences prefs) {
+        return controllersOn(prefs) && prefs.getBoolean(PreferenceConfiguration.GAMEPAD_RADIAL_WHEEL_PREF_STRING, false);
+    }
+
     /** Rows hidden while Controllers is Off (Controls › Controllers and the stream menu's controller rows). */
     static final String[] CONTROLLER_ROWS = {"checkbox_flip_face_buttons", "list_gamepad_quit_combo", "seekbar_deadzone",
             "seekbar_stick_outer_deadzone", "controller_stick_calibration", "seekbar_trigger_deadzone", "checkbox_gamepad_motion_sensors", "gyro_mapping_profiles", "list_rumble_feel", PreferenceConfiguration.EMULATED_CONTROLLER_PREF_STRING, "checkbox_mouse_emulation",

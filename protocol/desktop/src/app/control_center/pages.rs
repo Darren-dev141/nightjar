@@ -646,6 +646,11 @@ impl Host<'_> {
                         s.set_virtual_keyboard_open(window, false);
                         s.toggle_menu(window, pads);
                     } else {
+                        // It is closed, so changing its keys lets go of nothing.
+                        self.pc_keyboard.set_shown(
+                            ui::pc_keyboard::KeyGroups::from_settings(&s.settings),
+                            &mut Vec::new(),
+                        );
                         self.pc_keyboard.open(false);
                         // Opening VK while Control Center is open keeps the pre-menu capture state
                         // intact; `toggle_menu` closes Control Center while leaving capture off.

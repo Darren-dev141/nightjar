@@ -12,4 +12,5 @@
     <string name="pc_problem_games_on_monitor">Oyunlar bu yayın yerine bilgisayarın kendi monitöründe açılıyor. Bilgisayarda yayın uygulamasının konsolunu açın, “Devices” altında bu cihazı seçin ve “Monitor layout while streaming” ayarını “Exclusive” yapın. Ardından yeniden bağlanın.</string>
     <string name="stream_problem_sound_off">Yayının sesi bu cihazda kapalı. “Ses” altından yeniden açın.</string>
     <string name="stream_problem_device_volume">Bu cihazın ses düzeyi sıfırda. Yayını duymak için sesi açın.</string>
+    <string name="pc_problem_xbox_controllers_full">Windows oyunlara en fazla dört Xbox kumandası gösterir ve dördü de kullanımda. Bu yüzden kumandalarınızdan biri DualShock 4 olarak çalışır. Birçok oyun onu da tanır, ama hepsi değil.</string>
 </resources>

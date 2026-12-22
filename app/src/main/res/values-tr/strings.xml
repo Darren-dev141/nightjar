@@ -1138,4 +1138,8 @@
     <string name="widget_wake_no_mac">Bilgisayarı açıp Nightjar’ı bir kez açın. Sonrasında bu düğme onu uyandırabilir.</string>
     <string name="widget_wake_failed">Uyandırma sinyali gönderilemedi. Bu cihazın ev ağınızda olduğunu kontrol edin.</string>
     <string name="pc_problem_app_sound_missing">Bilgisayar yalnızca bir uygulamanın sesini gönderecek şekilde ayarlı ve şu anda bu sesi alamıyor, bu yüzden yayın sessiz. Denemeye devam ediyor. Ses gelmezse bilgisayarda yayın uygulamasının konsolunu açın, “Audio source” ayarını “System audio” yapın ve yeniden bağlanın.</string>
+    <string name="keyboard_shortcuts_combo">Kumanda kombinasyonu</string>
+    <string name="keyboard_shortcuts_combo_none">Kapalı</string>
+    <string name="keyboard_shortcuts_combo_help">İlk düğmeyi basılı tutup ikincisine basın. Bir kısayolun kombinasyonu olduğu sürece bilgisayar, ilk düğmeye kısa basışı ancak bıraktığınızda, uzun basışı ise çeyrek saniye geç alır.</string>
+    <string name="keyboard_shortcuts_combo_taken">Zaten kullanılıyor: %1$s</string>
 </resources>

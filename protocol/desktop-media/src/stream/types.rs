@@ -662,13 +662,17 @@ pub(super) fn overlay_change(
 }
 
 /// The settings the stream menu changes for good, besides the overlay's: the ones Android's menu
-/// saves too (`GameTouchInput`, `GameVideoOutput.setVideoScaling`, `GameHostActions`).
+/// saves too (`GameTouchInput`, `GameVideoOutput.setVideoScaling`, `GameHostActions`), and the groups
+/// of keys chosen in the PC keyboard's header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MenuSettings {
     touch_mode: nightjar_policy::touch_modes::TouchMode,
     onscreen_controls: bool,
     audio_haptics: bool,
     video_scaling: VideoScaling,
+    pc_keyboard_function_keys: bool,
+    pc_keyboard_number_row: bool,
+    pc_keyboard_navigation_keys: bool,
 }
 
 impl MenuSettings {
@@ -678,6 +682,9 @@ impl MenuSettings {
             onscreen_controls: settings.show_onscreen_controls,
             audio_haptics: settings.audio_haptics,
             video_scaling: settings.video_scaling,
+            pc_keyboard_function_keys: settings.pc_keyboard_function_keys,
+            pc_keyboard_number_row: settings.pc_keyboard_number_row,
+            pc_keyboard_navigation_keys: settings.pc_keyboard_navigation_keys,
         }
     }
 
@@ -686,6 +693,9 @@ impl MenuSettings {
         settings.show_onscreen_controls = self.onscreen_controls;
         settings.audio_haptics = self.audio_haptics;
         settings.video_scaling = self.video_scaling;
+        settings.pc_keyboard_function_keys = self.pc_keyboard_function_keys;
+        settings.pc_keyboard_number_row = self.pc_keyboard_number_row;
+        settings.pc_keyboard_navigation_keys = self.pc_keyboard_navigation_keys;
     }
 
     /// Writes what differs from `kept` into `settings`, and only that: the other values may be this
@@ -702,6 +712,15 @@ impl MenuSettings {
         }
         if self.video_scaling != kept.video_scaling {
             settings.video_scaling = self.video_scaling;
+        }
+        if self.pc_keyboard_function_keys != kept.pc_keyboard_function_keys {
+            settings.pc_keyboard_function_keys = self.pc_keyboard_function_keys;
+        }
+        if self.pc_keyboard_number_row != kept.pc_keyboard_number_row {
+            settings.pc_keyboard_number_row = self.pc_keyboard_number_row;
+        }
+        if self.pc_keyboard_navigation_keys != kept.pc_keyboard_navigation_keys {
+            settings.pc_keyboard_navigation_keys = self.pc_keyboard_navigation_keys;
         }
     }
 }

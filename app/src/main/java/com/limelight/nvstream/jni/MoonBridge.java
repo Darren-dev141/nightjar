@@ -58,6 +58,7 @@ public class MoonBridge implements MoonBridgeConstants {
     static volatile boolean frameWarpHostTooOld;
     static volatile boolean motionCoverRequested;
     static volatile boolean wifiKeepAwakeRequested;
+    static volatile String gyroButtonRequested = "always";
 
     static {
         // The slim native library: AAudio output, USB audio for the DualSense and the controller tables.
@@ -549,6 +550,7 @@ public class MoonBridge implements MoonBridgeConstants {
         }
         if (!RustBridge.initStream()) return -1;
         if (motionCoverRequested) hostFeatures |= HostCapabilities.NATIVE_MOTION_COVER;
+        NightjarJni.setGyroButton(gyroButtonRequested);
         return NightjarJni.startConnection(address, appVersion, rtspSessionUrl, serverCodecModeSupport,
                 width, height, fps, bitrate, packetSize, streamingRemotely, audioConfiguration,
                 supportedVideoFormats, clientRefreshRateX100, riAesKey, riAesIv, videoCapabilities,
@@ -786,6 +788,11 @@ public class MoonBridge implements MoonBridgeConstants {
      */
     public static void requestWifiKeepAwake(boolean requested) {
         wifiKeepAwakeRequested = requested;
+    }
+
+    /** Call before startConnection(): the button that lets controllers' gyros through ({@code list_gyro_button}). */
+    public static void requestGyroButton(String button) {
+        gyroButtonRequested = button;
     }
 
     /** Whether the running stream negotiated Wi-Fi radio keep-awake at launch. */

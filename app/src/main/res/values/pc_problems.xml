@@ -12,4 +12,5 @@
     <string name="pc_problem_games_on_monitor">Games open on the PC’s own monitor instead of in this stream. On the PC, open the streaming app’s console, select this device under “Devices” and set “Monitor layout while streaming” to “Exclusive”. Then reconnect.</string>
     <string name="stream_problem_sound_off">The stream’s sound is turned off on this device. Turn it back on under Audio.</string>
     <string name="stream_problem_device_volume">This device’s volume is at zero. Turn it up to hear the stream.</string>
+    <string name="pc_problem_xbox_controllers_full">Windows shows games at most four Xbox controllers, and four are in use. So one of yours plays as a DualShock 4. Many games know it too, but not all.</string>
 </resources>

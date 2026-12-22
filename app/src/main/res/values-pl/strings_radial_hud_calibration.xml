@@ -50,4 +50,13 @@
     <string name="stick_calibration_right_stick">Prawy drążek</string>
     <string name="radial_wheel_screenshot">Zrzut\nekranu</string>
     <string name="radial_wheel_unavailable">Niedostępne</string>
+    <string name="wheel_places_title">Miejsca na kole</string>
+    <string name="wheel_places_summary">Wybierz, co znajduje się w każdym z ośmiu miejsc: akcja koła, wbudowany skrót, na przykład Alt+Tab, kafelek Centrum sterowania, zapisany skrót albo nic.</string>
+    <string name="wheel_places_help">Wybierz miejsce, a potem to, co uruchamia. Rozłącz i Zamknij grę zawsze najpierw odliczają dwie sekundy, więc możesz jeszcze anulować.</string>
+    <string name="wheel_places_last_way_out">Na kole zawsze zostaje jedno miejsce dla Centrum sterowania lub Rozłącz.</string>
+    <string name="wheel_places_windows">Propozycja dla Windows</string>
+    <string name="wheel_places_actions">Akcje koła</string>
+    <string name="wheel_places_built_in">Wbudowane skróty</string>
+    <string name="wheel_place_top">Góra</string>
+    <string name="wheel_place_bottom">Dół</string>
 </resources>

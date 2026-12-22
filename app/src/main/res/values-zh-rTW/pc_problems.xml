@@ -12,4 +12,5 @@
     <string name="pc_problem_games_on_monitor">遊戲在電腦自己的螢幕上開啟，而不是在此串流中。請在電腦上開啟串流應用程式的主控台，在「Devices」中選取此裝置，並將「Monitor layout while streaming」設為「Exclusive」。然後重新連線。</string>
     <string name="stream_problem_sound_off">此裝置上的串流聲音已關閉。請在「音訊」中重新開啟。</string>
     <string name="stream_problem_device_volume">此裝置的音量為零。調高音量即可聽到串流聲音。</string>
+    <string name="pc_problem_xbox_controllers_full">Windows 最多只向遊戲顯示四個 Xbox 控制器，而現在已有四個在使用。因此，你的一個控制器會作為 DualShock 4 運作。許多遊戲也支援它，但並非全部。</string>
 </resources>

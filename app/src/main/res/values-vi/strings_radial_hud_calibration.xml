@@ -50,4 +50,13 @@
     <string name="stick_calibration_right_stick">Cần phải</string>
     <string name="radial_wheel_screenshot">Chụp\nmàn hình</string>
     <string name="radial_wheel_unavailable">Không khả dụng</string>
+    <string name="wheel_places_title">Các vị trí trên vòng tròn</string>
+    <string name="wheel_places_summary">Chọn nội dung cho từng vị trí trong tám vị trí: một thao tác của vòng tròn, một phím tắt có sẵn như Alt+Tab, một ô của Trung tâm điều khiển, một phím tắt đã lưu hoặc không có gì.</string>
+    <string name="wheel_places_help">Chọn một vị trí, rồi chọn việc nó thực hiện. Ngắt kết nối và Thoát trò chơi luôn đếm ngược hai giây trước, để bạn vẫn có thể hủy.</string>
+    <string name="wheel_places_last_way_out">Vòng tròn luôn giữ một vị trí cho Trung tâm điều khiển hoặc Ngắt kết nối.</string>
+    <string name="wheel_places_windows">Gợi ý cho Windows</string>
+    <string name="wheel_places_actions">Thao tác của vòng tròn</string>
+    <string name="wheel_places_built_in">Phím tắt có sẵn</string>
+    <string name="wheel_place_top">Trên cùng</string>
+    <string name="wheel_place_bottom">Dưới cùng</string>
 </resources>

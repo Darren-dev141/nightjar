@@ -1138,4 +1138,8 @@
     <string name="widget_wake_no_mac">Allumez le PC et ouvrez Nightjar une fois. Ensuite, ce bouton pourra le réveiller.</string>
     <string name="widget_wake_failed">Aucun signal envoyé. Vérifiez que cet appareil est sur votre réseau domestique.</string>
     <string name="pc_problem_app_sound_missing">Le PC est réglé pour n’envoyer que le son d’une application et n’arrive pas à le capter pour le moment, le stream est donc muet. Il continue d’essayer. Si le son ne revient pas, ouvrez sur le PC la console de l’application de streaming, réglez « Audio source » sur « System audio » et reconnectez-vous.</string>
+    <string name="keyboard_shortcuts_combo">Combinaison de la manette</string>
+    <string name="keyboard_shortcuts_combo_none">Désactivée</string>
+    <string name="keyboard_shortcuts_combo_help">Maintenez le premier bouton, puis appuyez sur le second. Tant qu’un raccourci a une combinaison, le PC ne reçoit un appui court sur le premier bouton qu’au relâchement, et un appui long avec un quart de seconde de retard.</string>
+    <string name="keyboard_shortcuts_combo_taken">Déjà utilisé par %1$s</string>
 </resources>

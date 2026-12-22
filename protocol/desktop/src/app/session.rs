@@ -98,6 +98,7 @@ impl App {
         }
         let settings = connecting.settings.clone();
         self.pads.configure(&settings);
+        self.pads.set_shortcuts(self.launcher.combo_shortcuts());
         let display = display_of(self.window);
         self.overlay.cached_display = Some(display);
         let pacing = connecting.pacing;
@@ -1179,10 +1180,8 @@ impl App {
                 self.flush_pending_radial_start_tap();
                 self.sync_radial_overlay_isolation();
             }
-            nightjar_policy::radial_wheel::PollAction::DisconnectReady => {
-                if let Some((streaming, _)) = self.streaming.as_mut() {
-                    streaming.exit = Some(Exit::User);
-                }
+            nightjar_policy::radial_wheel::PollAction::DisconnectReady(place) => {
+                self.leave_by_wheel(place);
             }
             nightjar_policy::radial_wheel::PollAction::None => {
                 self.sync_radial_overlay_isolation();
@@ -1201,6 +1200,11 @@ impl App {
                 .direct_motion
                 .keep_pads_in_use(|| self.pads.held());
         }
+        self.pads.pause_shortcuts(
+            self.overlay.osc_editor.active
+                || self.overlay.pc_keyboard.visible
+                || self.overlay.radial_wheel.phase() != nightjar_policy::radial_wheel::Phase::Idle,
+        );
         let direct_pad_us = streaming.direct_motion.last_pad_activity_us();
         // The launch curtain's ring turns as the menu animates; PC keyboard, radial wheel, and MCP
         // agent banner also drive interactive local UI.
@@ -1684,12 +1688,25 @@ impl App {
                 s.needs_redraw = true;
             }
         }
+        // A shortcut saved or deleted in the stream menu lands in the same file as the settings' list.
+        let saved = if shortcuts_changed {
+            self.save_shortcuts()
+        } else {
+            Ok(())
+        };
         let Some((streaming, _)) = self.streaming.as_mut() else {
             return;
         };
-        // A shortcut saved or deleted in the stream menu lands in the same file as the settings' list.
-        if shortcuts_changed && let Err(e) = self.store.save_shortcuts(&self.launcher.shortcuts) {
+        if let Err(e) = saved {
             streaming.show_toast(trf("Could not save shortcuts: {}", &[&e]));
+        }
+        // Groups of keys shown or hidden in the PC keyboard's header, for the next stream too.
+        if let Some(shown) = self.overlay.pc_keyboard.take_shown_change() {
+            shown.store(&mut self.launcher.settings);
+            shown.store(&mut streaming.settings);
+            self.overlay
+                .disk_io
+                .schedule_settings(Instant::now(), true, false);
         }
         let dirty = std::mem::take(&mut self.overlay.osc_layout_dirty);
         if dirty || self.overlay.disk_io.has_pending_saves() {
@@ -2497,6 +2514,12 @@ impl App {
         streaming.session.input(|q| self.pads.release(q));
         streaming.pause_deck_imu(&mut self.pads);
         streaming.set_virtual_keyboard_open(self.window, true);
+        let mut released = Vec::new();
+        self.overlay.pc_keyboard.set_shown(
+            ui::pc_keyboard::KeyGroups::from_settings(&streaming.settings),
+            &mut released,
+        );
+        Self::send_pc_keyboard_events(streaming, &released);
         self.overlay.pc_keyboard.open(auto);
         self.stick_nav.clear();
         self.nav_repeat.clear();
@@ -2690,6 +2713,13 @@ impl App {
                                 .pads
                                 .has_other_button_held(gb.which, SDL_GAMEPAD_BUTTON_START);
                         let allow_hold = radial_allow_start_hold(enabled, phase, other_held);
+                        if phase == Phase::Idle {
+                            let slots = &self.launcher.settings.radial_wheel_slots;
+                            self.overlay.wheel = nightjar_policy::wheel_slots::Wheel::parse(slots);
+                            self.overlay
+                                .radial_wheel
+                                .set_countdown_places(self.overlay.wheel.countdown_places());
+                        }
                         match self
                             .overlay
                             .radial_wheel
@@ -2730,9 +2760,8 @@ impl App {
                                     Some((gb.which, Instant::now() + RADIAL_START_TAP_HOLD));
                                 return true;
                             }
-                            StartUpAction::Commit(sector) => {
-                                self.execute_radial_sector(sector);
-                                self.sync_radial_overlay_isolation();
+                            StartUpAction::Commit(place) => {
+                                self.run_wheel_place(place);
                                 return true;
                             }
                             StartUpAction::StartDisconnectCountdown
@@ -2843,7 +2872,7 @@ impl App {
         match action {
             ui::radial_wheel::Action::None => {}
             ui::radial_wheel::Action::Hover(sector) => {
-                if self.overlay.radial_wheel.set_selected_sector(sector)
+                if self.overlay.radial_wheel.set_selected_place(sector)
                     && let Some((s, _)) = self.streaming.as_mut()
                 {
                     s.needs_redraw = true;
@@ -2854,12 +2883,9 @@ impl App {
                 match self
                     .overlay
                     .radial_wheel
-                    .select_sector_directly(sector, now_ms)
+                    .select_place_directly(sector, now_ms)
                 {
-                    StartUpAction::Commit(picked) => {
-                        self.execute_radial_sector(picked);
-                        self.sync_radial_overlay_isolation();
-                    }
+                    StartUpAction::Commit(picked) => self.run_wheel_place(picked),
                     StartUpAction::StartDisconnectCountdown
                     | StartUpAction::Cancel
                     | StartUpAction::Swallow => {
@@ -2874,6 +2900,112 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Runs what sits in `place` of the wheel, which has just closed.
+    fn run_wheel_place(&mut self, place: nightjar_policy::radial_wheel::Place) {
+        use nightjar_policy::wheel_slots::Seat;
+        let platform = self
+            .streaming
+            .as_ref()
+            .map_or(Default::default(), |(s, _)| s.facts.host_platform);
+        let saved = &self.launcher.shortcuts.data;
+        let shortcut = match self.overlay.wheel.seat(place, saved, platform) {
+            Seat::Action(sector) => {
+                self.execute_radial_sector(sector);
+                self.sync_radial_overlay_isolation();
+                return;
+            }
+            Seat::Tile(id) => {
+                self.sync_radial_overlay_isolation();
+                self.run_wheel_tile(id);
+                return;
+            }
+            Seat::BuiltIn {
+                id,
+                keys: Some(keys),
+            } => shortcuts::Shortcut {
+                id: id.to_owned(),
+                name: String::new(),
+                keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+            },
+            Seat::Shortcut(shortcut) => shortcut.clone(),
+            Seat::BuiltIn { keys: None, .. } | Seat::Empty => {
+                self.sync_radial_overlay_isolation();
+                return;
+            }
+        };
+        // The keys go to the game again first: a shortcut is sent only while they do.
+        self.sync_radial_overlay_isolation();
+        if let Some((streaming, _)) = self.streaming.as_mut() {
+            streaming.send_shortcut(&shortcut);
+        }
+    }
+
+    /// Runs a Control Center tile from the wheel, if the stream has it now: what needs the menu
+    /// opens it at the tile's page, the rest happens at once.
+    fn run_wheel_tile(&mut self, id: &str) {
+        let Some((s, _)) = self.streaming.as_mut() else {
+            return;
+        };
+        let offers = control_center::wheel_offers(s, &self.overlay, &self.pads);
+        match control_center::wheel_tile(&offers, id) {
+            Some("shortcuts") => {
+                s.toggle_menu(self.window, &mut self.pads);
+                self.overlay.menu.page = stream_menu::Page::Shortcuts;
+            }
+            Some("bitrate") => {
+                s.toggle_menu(self.window, &mut self.pads);
+                self.overlay.menu.center.select(
+                    &self.gui.ctx,
+                    nightjar_policy::control_center::Module::Picture,
+                );
+            }
+            Some("native_page") => {
+                s.toggle_menu(self.window, &mut self.pads);
+                self.overlay.session_page_requested = true;
+            }
+            Some("keyboard") => s.open_screen_keyboard(self.window),
+            Some("clipboard_send") => s.clipboard(true),
+            Some("clipboard_receive") => s.clipboard(false),
+            Some("onscreen_controls") => s.toggle_onscreen_controls(&self.pads),
+            Some("touch_mode") => {
+                s.settings.touch_mode = s.settings.touch_mode.next();
+                let label = ui::touch_mode_name(s.settings.touch_mode);
+                s.show_toast(trf("Touch input: {}", &[&label]));
+            }
+            Some(other) => eprintln!("nightjar: the wheel has no action for the tile {other}"),
+            None => {}
+        }
+        s.needs_redraw = true;
+    }
+
+    /// The countdown of the way out in `place` ran out: leaves the stream, or quits the game too.
+    fn leave_by_wheel(&mut self, place: nightjar_policy::radial_wheel::Place) {
+        use nightjar_policy::wheel_slots::Slot;
+        let Some((s, _)) = self.streaming.as_mut() else {
+            return;
+        };
+        let Slot::Tile(id) = self.overlay.wheel.slot(place) else {
+            s.exit = Some(Exit::User);
+            return;
+        };
+        let offers = control_center::wheel_offers(s, &self.overlay, &self.pads);
+        let exit = match control_center::wheel_tile(&offers, id) {
+            Some("close_game") => session_page::HostExit::CloseGame,
+            Some("quit_game") => session_page::HostExit::QuitApp,
+            _ => return,
+        };
+        self.sync_radial_overlay_isolation();
+        let Some((s, _)) = self.streaming.as_mut() else {
+            return;
+        };
+        if s.session_page_available() && !s.menu_visible {
+            // The page with the PC's answer stands in the Control Center.
+            s.toggle_menu(self.window, &mut self.pads);
+        }
+        control_center::end_game(s, &mut self.overlay, exit);
+        s.needs_redraw = true;
     }
 
     fn execute_radial_sector(&mut self, sector: nightjar_policy::radial_wheel::Sector) {
@@ -2941,7 +3073,9 @@ impl App {
             }
             Sector::Disconnect => {
                 let now_ms = self.overlay.radial_now_ms();
-                self.overlay.radial_wheel.start_disconnect_countdown(now_ms);
+                self.overlay
+                    .radial_wheel
+                    .start_disconnect_countdown(sector.place(), now_ms);
                 if let Some((streaming, _)) = self.streaming.as_mut() {
                     streaming.needs_redraw = true;
                 }
@@ -4147,6 +4281,7 @@ pub(crate) fn pc_keyboard_gamepad_button(
         SDL_GAMEPAD_BUTTON_LEFT_SHOULDER => Some(PcGamepadAction::ToggleShift),
         SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER => Some(PcGamepadAction::SwitchLayout),
         SDL_GAMEPAD_BUTTON_START => Some(PcGamepadAction::Enter),
+        SDL_GAMEPAD_BUTTON_BACK => Some(PcGamepadAction::ChooseKeys),
         _ => None,
     }
 }
@@ -4423,7 +4558,65 @@ mod pc_keyboard_routing_tests {
         );
         assert_eq!(
             pc_keyboard_gamepad_button(SDL_GAMEPAD_BUTTON_BACK, false),
+            Some(PcGamepadAction::ChooseKeys)
+        );
+        assert_eq!(
+            pc_keyboard_gamepad_button(SDL_GAMEPAD_BUTTON_GUIDE, false),
             None
+        );
+    }
+
+    /// The new stream of a reconnect is built from the plan of the start, with what the player chose
+    /// in the stream laid over it (`Streaming::reconnect_plan`).
+    #[test]
+    fn hidden_keys_stay_hidden_after_a_reconnect_and_the_next_choice_keeps_them() {
+        use ui::pc_keyboard::{KeyGroups, PcKeyboardState};
+        let press = |kb: &mut PcKeyboardState, right: usize| {
+            let mut out = Vec::new();
+            kb.handle_gamepad_action(PcGamepadAction::ChooseKeys, &mut out);
+            for _ in 0..right {
+                kb.handle_gamepad_action(PcGamepadAction::Right, &mut out);
+            }
+            kb.handle_gamepad_action(PcGamepadAction::PressFocused, &mut out);
+            kb.handle_gamepad_action(PcGamepadAction::ChooseKeys, &mut out);
+        };
+        let open = |settings: &config::Settings| {
+            let mut kb = PcKeyboardState::default();
+            kb.set_shown(KeyGroups::from_settings(settings), &mut Vec::new());
+            kb.open(false);
+            kb
+        };
+        let plan = config::Settings::default();
+        let (mut saved, mut stream) = (plan.clone(), plan.clone());
+
+        // The function keys go in the first stream.
+        let mut kb = open(&stream);
+        press(&mut kb, 0);
+        let hidden = kb.take_shown_change().expect("a choice to save");
+        hidden.store(&mut saved);
+        hidden.store(&mut stream);
+        assert!(!saved.pc_keyboard_function_keys);
+
+        // The reconnect.
+        let mut again = plan;
+        stream::MenuSettings::of(&stream).apply(&mut again);
+        let mut kb = open(&again);
+        assert_eq!(kb.take_shown_change(), None, "opening saves nothing");
+        assert_eq!(KeyGroups::from_settings(&again), hidden);
+        assert_eq!(KeyGroups::from_settings(&saved), hidden);
+
+        // Hiding the navigation keys as well leaves the function keys hidden.
+        press(&mut kb, 2);
+        kb.take_shown_change()
+            .expect("a choice to save")
+            .store(&mut saved);
+        assert_eq!(
+            KeyGroups::from_settings(&saved),
+            KeyGroups {
+                function: false,
+                numbers: true,
+                navigation: false,
+            }
         );
     }
 

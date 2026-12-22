@@ -142,6 +142,17 @@ public class ClientBackupTest {
     }
 
     @Test
+    public void controllerCombosStayOnThisDevice() throws Exception {
+        String key = com.limelight.binding.input.PadShortcuts.PREF;
+        SharedPreferences defaults = PreferenceManager.getDefaultSharedPreferences(context);
+        defaults.edit().putString(key, "theirs").putString("video_format", "av1").commit();
+        String encrypted = manager.exportEncrypted("backup-pass".toCharArray(), false, FAST_TEST_ITERATIONS);
+        String payload = new String(BackupCrypto.decrypt(encrypted, "backup-pass".toCharArray()), StandardCharsets.UTF_8);
+        assertTrue(payload.contains("video_format"));
+        assertFalse(payload.contains(key));
+    }
+
+    @Test
     public void fullClientBackupPreviewAndRestoreRoundTrip() throws Exception {
         SharedPreferences defaults = PreferenceManager.getDefaultSharedPreferences(context);
         Set<String> stringSet = new HashSet<>(Arrays.asList("alpha", "beta"));

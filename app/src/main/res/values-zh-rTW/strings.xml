@@ -1136,4 +1136,8 @@
     <string name="widget_wake_no_mac">請開啟電腦並執行一次 Nightjar，之後就能用此按鈕喚醒它。</string>
     <string name="widget_wake_failed">喚醒訊號未傳送。請檢查此裝置是否已連線到家用網路。</string>
     <string name="pc_problem_app_sound_missing">電腦設定為只傳送一個應用程式的聲音，目前無法擷取該聲音，因此串流沒有聲音。它會繼續嘗試。如果聲音仍未恢復，請在電腦上開啟串流應用程式的主控台，將「Audio source」設為「System audio」，然後重新連線。</string>
+    <string name="keyboard_shortcuts_combo">控制器組合鍵</string>
+    <string name="keyboard_shortcuts_combo_none">關閉</string>
+    <string name="keyboard_shortcuts_combo_help">按住第一個按鈕，再按第二個。只要有快速鍵設定了組合鍵，短按第一個按鈕會在放開時才傳送到電腦，長按則會延遲四分之一秒。</string>
+    <string name="keyboard_shortcuts_combo_taken">已被「%1$s」使用</string>
 </resources>

@@ -1556,6 +1556,17 @@ impl Streaming {
         }
     }
 
+    /// The saved shortcut of a controller combo, unless it was deleted since the button was pressed.
+    pub(super) fn send_pad_shortcut(
+        &mut self,
+        pads: &Gamepads,
+        combo: nightjar_policy::controller::pad_shortcut::Combo,
+    ) {
+        if let Some(shortcut) = pads.shortcut_of(combo) {
+            self.send_shortcut(&shortcut);
+        }
+    }
+
     /// Lets go of the held shortcut's keys once its hold is over; `pump` calls this.
     pub(super) fn release_shortcut_when_due(&mut self, now: Instant) {
         if self

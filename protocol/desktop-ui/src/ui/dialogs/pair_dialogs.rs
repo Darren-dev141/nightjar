@@ -487,8 +487,10 @@ impl Launcher {
                 id,
                 name,
                 chord,
+                combo,
                 error,
             } => {
+                let keys_before = chord.clone();
                 modal(ctx, "shortcut-editor", |ui| {
                     dialog_width(ui, 420.0);
                     dialog_title(
@@ -541,6 +543,18 @@ impl Launcher {
                         edit.request_focus();
                         focused = true;
                     }
+                    if *chord != keys_before {
+                        // Other keys are another shortcut: its combo goes, and the row shows it.
+                        *combo = None;
+                    }
+                    if let Some(pads) = &self.pad_shortcuts {
+                        shortcut_combo::row(
+                            ui,
+                            crate::glyphs::Style::of(view.pads),
+                            combo,
+                            &shortcut_combo::taken(pads, &self.shortcuts, id.as_deref()),
+                        );
+                    }
                     if let Some(error) = error {
                         ui.label(RichText::new(error.as_str()).color(ERROR));
                     }
@@ -553,6 +567,7 @@ impl Launcher {
                                 chord,
                             ) {
                                 Ok(()) => {
+                                    self.assign_shortcut_combo(id.as_deref(), *combo);
                                     commands.push(Command::SaveShortcuts);
                                     close = true;
                                 }
@@ -636,6 +651,11 @@ impl Launcher {
                     dialog_buttons(ui, |ui| {
                         if primary_button(ui, "Import").clicked() {
                             self.shortcuts = entries.clone();
+                            // The whole list is another one now, even where an ID and its keys match.
+                            if let Some(pads) = &mut self.pad_shortcuts {
+                                *pads = Default::default();
+                            }
+                            self.keep_wheel_shortcuts(commands);
                             commands.push(Command::SaveShortcuts);
                             close = true;
                         }

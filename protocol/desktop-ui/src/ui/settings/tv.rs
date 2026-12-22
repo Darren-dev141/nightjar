@@ -49,10 +49,17 @@ const HIDDEN: &[&str] = &[
     "keyboard_shortcuts",
     "right_alt_as_meta",
     "swap_macos_modifiers",
+    // The TV's app has no PC keyboard.
+    "pc_keyboard_function_keys",
+    "pc_keyboard_number_row",
+    "pc_keyboard_navigation_keys",
     // Controller: the TV's app is always in front, its USB devices stay its own, and the Control
     // Center is driven with the D-pad.
     "background_controllers",
     "disable_ui_gamepad",
+    // The webOS app has no Hold Start wheel.
+    "gamepad_radial_wheel",
+    "radial_wheel_slots",
     "stream_menu_buttons",
     "controller_audio",
     "usb_forwarding",
@@ -130,6 +137,9 @@ const APPLE_TV_HIDDEN: &[&str] = &[
     "system_keys_fullscreen_only",
     "right_alt_as_meta",
     "swap_macos_modifiers",
+    "pc_keyboard_function_keys",
+    "pc_keyboard_number_row",
+    "pc_keyboard_navigation_keys",
     "keyboard_shortcuts",
     "microphone",
     "mic_echo_cancel",

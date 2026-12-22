@@ -772,3 +772,26 @@ fn only_what_the_player_did_with_a_waiting_controller_is_late() {
     let line = q.watch_line(Instant::now() + ms(100), true).expect("the release is late");
     assert!(line.starts_with("Input: 1 late"), "{line}");
 }
+
+/// A keyboard for the PC's text field may not open while somebody plays (`playing`), and it does
+/// for a controller that works the mouse: the PC has that one at rest, and gets its clicks.
+#[test]
+fn a_controller_in_use_plays_until_the_player_clicks() {
+    for caps in [sunshine(), gfe()] {
+        let mut q = queue(&caps);
+        let later = Instant::now() + Duration::from_secs(60);
+        assert!(!q.playing(Instant::now()));
+        q.send_controller(0, 1, 0, 0, 0, (0, 0), (0, 0)).unwrap();
+        assert!(!q.playing(Instant::now()), "connected, and at rest");
+        q.send_controller(0, 1, 0, 0, 255, (0, 0), (0, 0)).unwrap();
+        q.send_mouse_button(1, true).unwrap();
+        assert!(q.playing(later), "a held trigger");
+        q.send_controller(0, 1, 0, 0, 0, (0, 0), (0, 0)).unwrap();
+        assert!(q.playing(Instant::now()) && !q.playing(later));
+        q.send_mouse_move(3, 0).unwrap();
+        q.send_mouse_button(1, false).unwrap();
+        assert!(q.playing(Instant::now()), "only a press tells");
+        q.send_mouse_button(1, true).unwrap();
+        assert!(!q.playing(Instant::now()));
+    }
+}

@@ -54,6 +54,7 @@ mod spring;
 mod store_badges;
 pub mod stream_hud;
 mod types;
+mod wheel_page;
 mod widgets;
 pub mod work;
 
@@ -149,6 +150,8 @@ pub struct Launcher {
     /// The device in the hand: what the button hints name.
     pub input_source: crate::input_source::InputSource,
     pub shortcuts: crate::shortcuts::Shortcuts,
+    /// The controller combos of the saved shortcuts; None hides their row (webOS has none).
+    pub pad_shortcuts: Option<nightjar_policy::shortcuts::pad::PadShortcuts>,
     /// Games streamed before, latest first.
     pub recents: Vec<crate::config::Recent>,
     /// Starred games, newest star first.
@@ -407,6 +410,7 @@ impl Launcher {
             test_exit_hold: None,
             input_source: crate::input_source::InputSource::None,
             shortcuts,
+            pad_shortcuts: None,
             recents: Vec::new(),
             favourites: Vec::new(),
             open_game: None,
@@ -771,6 +775,7 @@ impl Launcher {
                                 Screen::StreamHotkeys => {
                                     self.stream_hotkeys_page(ui, &mut commands)
                                 }
+                                Screen::WheelPlaces => self.wheel_page(ui, &mut commands),
                                 Screen::Help => self.help_page(ui, &view, &mut commands),
                                 Screen::About => self.about_page(ui, &mut commands),
                                 Screen::LatencyBenchmark => {
@@ -980,6 +985,7 @@ impl Launcher {
             Screen::Controllers => tr("Button remapping").to_owned(),
             Screen::Shortcuts => tr("Keyboard shortcuts").to_owned(),
             Screen::StreamHotkeys => tr("Stream hotkeys").to_owned(),
+            Screen::WheelPlaces => tr("Places on the wheel").to_owned(),
             Screen::About => tr("About").to_owned(),
             Screen::LatencyBenchmark => tr("Latency benchmark").to_owned(),
             Screen::HdrCalibration => tr("HDR display calibration").to_owned(),
@@ -997,6 +1003,7 @@ impl Launcher {
             | Screen::Controllers
             | Screen::Shortcuts
             | Screen::StreamHotkeys
+            | Screen::WheelPlaces
             | Screen::About
             | Screen::LatencyBenchmark
             | Screen::HdrCalibration => en("Back to Settings"),

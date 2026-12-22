@@ -12,4 +12,5 @@
     <string name="pc_problem_games_on_monitor">ゲームがこのストリームではなくPC本体のモニターで開いています。PCでストリーミングアプリのコンソールを開き、「Devices」でこのデバイスを選択して、「Monitor layout while streaming」を「Exclusive」に設定してください。その後、再接続してください。</string>
     <string name="stream_problem_sound_off">このデバイスではストリームの音声がオフになっています。「音声」でオンに戻してください。</string>
     <string name="stream_problem_device_volume">このデバイスの音量が0になっています。音量を上げるとストリームの音が聞こえます。</string>
+    <string name="pc_problem_xbox_controllers_full">Windowsがゲームに見せるXboxコントローラーは最大4台で、すでに4台が使われています。そのため、あなたのコントローラーのうち1台はDualShock 4として動作します。多くのゲームが対応していますが、すべてではありません。</string>
 </resources>

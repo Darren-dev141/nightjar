@@ -245,6 +245,16 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_startConnecti
     )
 }
 
+/// "Gyro button" for the streams started from now on; an unknown value is Always.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_setGyroButton(
+    mut env: JNIEnv,
+    _: JClass,
+    button: JString,
+) {
+    engine::set_gyro_button(&string(&mut env, &button).unwrap_or_default());
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_stopConnection(
     _: JNIEnv,

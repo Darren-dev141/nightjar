@@ -201,6 +201,7 @@ pub(in crate::ui) fn value_text_for(
         "trigger_deadzone" => format!("{}%", s.trigger_deadzone),
         "gamepad_quit_combo" => style.quit_combo(s.gamepad_quit_combo),
         "gamepad_menu_combo" => menu_combo_name(s.gamepad_menu_combo, style),
+        "gyro_button" => gyro_button_name(s.gyro_button).to_owned(),
         "disable_rumble" | "rumble_feel" => vibration_name(vibration_choice(s)).to_owned(),
         "stream_menu_buttons" if s.stream_menu_buttons.is_empty() => tr("Default").to_owned(),
         "stream_menu_buttons" => s
@@ -209,6 +210,12 @@ pub(in crate::ui) fn value_text_for(
             .map(|(key, id)| format!("{}: {}", key.cap(), stream_menu_button_name(Some(id))))
             .collect::<Vec<_>>()
             .join(", "),
+        "radial_wheel_slots" => tr(if s.radial_wheel_slots.is_empty() {
+            "Default"
+        } else {
+            "Custom"
+        })
+        .to_owned(),
         "analog_scrolling" => scrolling_name(s.analog_scrolling).to_owned(),
         "guide_hold_ms" => guide_hold_name(s.guide_hold_ms),
         "audio" => audio_name(s.audio).to_owned(),
@@ -446,10 +453,12 @@ pub(in crate::ui) const ANDROID_KEYS: &[(&str, &str)] = &[
     ("stick_outer_deadzone", "seekbar_stick_outer_deadzone"),
     ("trigger_deadzone", "seekbar_trigger_deadzone"),
     ("controller_motion", "checkbox_gamepad_motion_sensors"),
+    ("gyro_button", "list_gyro_button"),
     ("disable_rumble", "list_rumble_feel"),
     ("rumble_feel", "list_rumble_feel"),
     ("controller_mouse", "checkbox_mouse_emulation"),
     ("gamepad_radial_wheel", "gamepad_radial_wheel"),
+    ("radial_wheel_slots", "radial_wheel_places"),
     ("analog_scrolling", "analog_scrolling"),
     ("mouse_fixed_step", "checkbox_mouse_emulation_fixed_step"),
     (
@@ -471,6 +480,15 @@ pub(in crate::ui) const ANDROID_KEYS: &[(&str, &str)] = &[
     ("capture_system_keys", "checkbox_capture_system_keys"),
     ("right_alt_as_meta", "checkbox_right_alt_as_meta"),
     ("work_shortcut_mode", "list_work_shortcut_mode"),
+    (
+        "pc_keyboard_function_keys",
+        "checkbox_pc_keyboard_function_keys",
+    ),
+    ("pc_keyboard_number_row", "checkbox_pc_keyboard_number_row"),
+    (
+        "pc_keyboard_navigation_keys",
+        "checkbox_pc_keyboard_navigation_keys",
+    ),
     ("controller_audio", "checkbox_usb_dualsense_haptics"),
     ("usb_forwarding", "checkbox_usb_forwarding"),
     // Audio
@@ -1091,6 +1109,23 @@ pub(super) fn offline(ui: &mut Ui) -> Response {
             .font(regular(text::BODY))
             .color(ON_SURFACE_VARIANT),
     )
+}
+
+pub(in crate::ui) fn gyro_button_name(
+    button: nightjar_policy::controller::gyro_button::GyroButton,
+) -> &'static str {
+    use nightjar_policy::controller::gyro_button::GyroButton;
+    match button {
+        GyroButton::Always => tr("Always"),
+        GyroButton::HoldL2 => tr("Hold L2 (LT)"),
+        GyroButton::HoldR2 => tr("Hold R2 (RT)"),
+        GyroButton::HoldL1 => tr("Hold L1 (LB)"),
+        GyroButton::HoldR1 => tr("Hold R1 (RB)"),
+        GyroButton::HoldL3 => tr("Hold L3"),
+        GyroButton::HoldR3 => tr("Hold R3"),
+        GyroButton::SwitchL3 => tr("L3 turns it on and off"),
+        GyroButton::SwitchR3 => tr("R3 turns it on and off"),
+    }
 }
 
 /// Vibration's choices: Off, then the feels. One list over the two stored fields, as on Android.

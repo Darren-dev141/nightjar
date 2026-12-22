@@ -23,8 +23,11 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.R;
+import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.KeyboardShortcuts;
 import com.limelight.binding.input.KeyboardShortcuts.Shortcut;
+import com.limelight.binding.input.PadShortcuts;
+import com.limelight.binding.input.WheelSlots;
 import com.limelight.ui.TopAppBar;
 import com.limelight.utils.UiHelper;
 
@@ -51,8 +54,10 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
     private LinearLayout content;
     private ShortcutWork work;
     private AlertDialog importDialog;
-    private AlertDialog editDialog;
+    private AlertDialog editDialog, comboDialog;
     private EditText editName, editChord;
+    private MaterialButton editComboRow;
+    private int editCombo = PadShortcuts.NONE;
     private String editId;
     /** The shortcut picked up with the keys to move with up and down, or null. */
     private String heldId;
@@ -73,6 +78,8 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
                     .setTitle(R.string.keyboard_shortcuts_import)
                     .setMessage(getString(R.string.keyboard_shortcuts_replace, entries.size()))
                     .setPositiveButton(R.string.keyboard_shortcuts_replace_button, (dialog, which) -> {
+                        PadShortcuts.clear(this);
+                        WheelSlots.retain(this, entries);
                         KeyboardShortcuts.save(this, entries);
                         work.imported.setValue(null);
                         refresh();
@@ -95,6 +102,8 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
                 edit(existing);
                 editName.setText(draft.getString("name", ""));
                 editChord.setText(draft.getString("chord", ""));
+                // Last: the keys above took the combo away.
+                showCombo(draft.getInt("combo", PadShortcuts.NONE));
             }
         }
         UiHelper.notifyNewRootView(this);
@@ -349,9 +358,29 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
             name.setText(existing.name);
             chord.setText(KeyboardShortcuts.format(existing.keys()));
         }
+        MaterialButton comboRow = new MaterialButton(this, null, R.attr.nightjarButtonTonalStyle);
+        comboRow.setAllCaps(false);
+        comboRow.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+        comboRow.setOnClickListener(view -> chooseCombo(existing == null ? null : existing.id));
+        fields.addView(comboRow);
+        TextView comboHelp = new TextView(this);
+        comboHelp.setTextAppearance(this, R.style.TextAppearance_Nightjar_Supporting);
+        comboHelp.setText(R.string.keyboard_shortcuts_combo_help);
+        fields.addView(comboHelp);
+        editComboRow = comboRow;
+        showCombo(existing == null ? PadShortcuts.NONE
+                : PadShortcuts.comboOf(PadShortcuts.owners(this, KeyboardShortcuts.load(this)), existing.id));
+        // Other keys are another shortcut: its combo goes, and the row shows that before Save does it.
+        chord.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable s) { showCombo(PadShortcuts.NONE); }
+        });
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(fields);
         MaterialAlertDialogBuilder builder = new NavigationDialogBuilder(this)
                 .setTitle(existing == null ? R.string.keyboard_shortcuts_add : R.string.keyboard_shortcuts_edit)
-                .setView(fields).setPositiveButton(R.string.keyboard_shortcuts_save, null)
+                .setView(scroll).setPositiveButton(R.string.keyboard_shortcuts_save, null)
                 .setNegativeButton(android.R.string.cancel, null);
         if (existing != null) builder.setNeutralButton(R.string.keyboard_shortcuts_delete, (dialog, which) -> {
             List<Shortcut> entries = KeyboardShortcuts.load(this);
@@ -367,6 +396,7 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
         dialog.setOnDismissListener(ignored -> {
             editDialog = null;
             editName = editChord = null;
+            editComboRow = null;
             editId = null;
         });
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
@@ -379,6 +409,7 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
                 if (index >= 0) entries.set(index, entry);
                 else entries.add(entry);
                 KeyboardShortcuts.save(this, entries);
+                PadShortcuts.assign(this, entry.id, editCombo);
                 dialog.dismiss();
                 refresh();
             } catch (IllegalArgumentException e) {
@@ -388,12 +419,68 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
         dialog.show();
     }
 
+    private void showCombo(int combo) {
+        editCombo = combo;
+        editComboRow.setText(getString(R.string.keyboard_shortcuts_combo) + "\n" + (combo == PadShortcuts.NONE
+                ? getString(R.string.keyboard_shortcuts_combo_none) : PadShortcuts.label(this, combo, padVendor())));
+    }
+
+    /** The combos as the connected controller labels them; one that another shortcut has names it and cannot be chosen. */
+    private void chooseCombo(String id) {
+        List<Shortcut> entries = KeyboardShortcuts.load(this);
+        String[] owners = PadShortcuts.owners(this, entries);
+        int vendor = padVendor();
+        String[] rows = new String[PadShortcuts.COUNT + 1];
+        boolean[] taken = new boolean[rows.length];
+        rows[0] = getString(R.string.keyboard_shortcuts_combo_none);
+        for (int combo = 0; combo < PadShortcuts.COUNT; combo++) {
+            String label = PadShortcuts.label(this, combo, vendor);
+            for (Shortcut entry : entries) {
+                if (!entry.id.equals(owners[combo]) || entry.id.equals(id)) continue;
+                taken[combo + 1] = true;
+                label += " · " + getString(R.string.keyboard_shortcuts_combo_taken, entry.name);
+            }
+            rows[combo + 1] = label;
+        }
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(this,
+                com.google.android.material.R.layout.mtrl_alert_select_dialog_singlechoice, rows) {
+            @Override public boolean areAllItemsEnabled() { return false; }
+            @Override public boolean isEnabled(int position) { return !taken[position]; }
+            @Override public View getView(int position, View reused, android.view.ViewGroup parent) {
+                View row = super.getView(position, reused, parent);
+                row.setEnabled(!taken[position]);
+                return row;
+            }
+        };
+        if (comboDialog != null) comboDialog.dismiss();
+        comboDialog = new NavigationDialogBuilder(this).setTitle(R.string.keyboard_shortcuts_combo)
+                .setSingleChoiceItems(adapter, editCombo + 1, (dialog, which) -> {
+                    if (editComboRow != null) showCombo(which - 1);
+                    dialog.dismiss();
+                })
+                .setNegativeButton(android.R.string.cancel, null).create();
+        comboDialog.show();
+    }
+
+    /** The connected controller's USB vendor, for its own button names: a PlayStation or Nintendo one goes first. */
+    private static int padVendor() {
+        int vendor = 0;
+        for (int id : android.view.InputDevice.getDeviceIds()) {
+            android.view.InputDevice device = android.view.InputDevice.getDevice(id);
+            if (device == null || !ControllerHandler.isGameControllerDevice(device)) continue;
+            vendor = device.getVendorId();
+            if (com.limelight.ui.InputSource.hasOwnLabels(vendor)) break;
+        }
+        return vendor;
+    }
+
     @Override protected void onSaveInstanceState(Bundle state) {
         if (editDialog != null && editDialog.isShowing()) {
             Bundle draft = new Bundle();
             draft.putString("id", editId);
             draft.putString("name", editName.getText().toString());
             draft.putString("chord", editChord.getText().toString());
+            draft.putInt("combo", editCombo);
             state.putBundle(STATE_DRAFT, draft);
         }
         super.onSaveInstanceState(state);
@@ -408,6 +495,7 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
 
     @Override protected void onDestroy() {
         if (importDialog != null) importDialog.dismiss();
+        if (comboDialog != null) comboDialog.dismiss();
         if (editDialog != null) editDialog.dismiss();
         super.onDestroy();
     }

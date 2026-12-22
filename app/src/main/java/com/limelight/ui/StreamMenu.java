@@ -1,6 +1,7 @@
 package com.limelight.ui;
 
 import android.app.Activity;
+import android.content.Context;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -249,13 +250,50 @@ public final class StreamMenu {
         }
 
         public boolean opensPage() {
-            return item == Item.OVERLAY_PAGE || item == Item.NATIVE_PAGE || item == Item.SHORTCUTS;
+            return pageOf(item) != null;
         }
 
         @Override
         public String toString() {
             return section + ":" + item;
         }
+    }
+
+    /** The item a tile on the Hold Start wheel runs on this stream, by the shared model's id; null when it has none now. */
+    public static Item offeredTile(Activity activity, Options o, String id) {
+        if (id.equals(StreamMenuCatalog.id(Item.SHORTCUTS))) return o.canSendInput ? Item.SHORTCUTS : null;
+        List<Entry> offered = StreamMenuCatalog.pageEntries(activity, Page.MAIN, o);
+        Entry entry = StreamMenuCatalog.find(offered, id);
+        // Quality and Quit game are one choice each, and the stream has one of the two (stream_menu::resolve_buttons).
+        if (entry == null && id.equals(StreamMenuCatalog.id(Item.BITRATE))) entry = find(offered, Item.RATE_CHANGE);
+        if (entry == null && id.equals(StreamMenuCatalog.id(Item.QUIT_GAME))) entry = find(offered, Item.CLOSE_GAME);
+        return entry == null ? null : entry.item;
+    }
+
+    private static Entry find(List<Entry> offered, Item item) {
+        return StreamMenuCatalog.find(offered, StreamMenuCatalog.id(item));
+    }
+
+    /** Whether this device's Control Center ever has the tile: a TV has none for touch. */
+    public static boolean deviceHasTile(Context context, String id) {
+        if (!StreamMenuCatalog.television(context)) return true;
+        for (Item item : StreamMenuCatalog.TOUCH_ONLY) if (StreamMenuCatalog.id(item).equals(id)) return false;
+        return true;
+    }
+
+    /** The page an item opens inside the menu, or null for one that runs. */
+    public static Page pageOf(Item item) {
+        switch (item) {
+            case NATIVE_PAGE: return Page.NATIVE;
+            case SHORTCUTS: return Page.SHORTCUTS;
+            case OVERLAY_PAGE: return Page.OVERLAY;
+            default: return null;
+        }
+    }
+
+    /** Shows a page a level down, as its card does. */
+    public void open(Page target) {
+        render(target, options.get(), null, false);
     }
 
     public static int title(NvApp.Role role) {
@@ -922,8 +960,7 @@ public final class StreamMenu {
     private void choose(Entry entry) {
         Haptics.feedback(dock.panel(), entry.checked != null && !entry.opensPage() ? Haptics.Event.TOGGLE : Haptics.Event.CONFIRM);
         if (entry.opensPage()) {
-            render(entry.item == Item.NATIVE_PAGE ? Page.NATIVE : entry.item == Item.SHORTCUTS ? Page.SHORTCUTS : Page.OVERLAY,
-                    options.get(), null, false);
+            open(pageOf(entry.item));
             return;
         }
         listener.onStreamMenuItem(entry.item);
