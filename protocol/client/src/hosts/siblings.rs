@@ -32,6 +32,23 @@ impl HostEntry {
         nightjar_policy::hosts::set_host_key(&mut self.shared.unique_id, &mut self.extra, key, id);
     }
 
+    /// Whether `ep` is one of this PC's own addresses, in use or kept as an alternative.
+    pub(super) fn knows_route(&self, ep: &EndpointSlot) -> bool {
+        let shared = &self.shared;
+        [
+            &self.local_endpoint,
+            &self.manual_endpoint,
+            &self.ipv6_endpoint,
+            &self.remote_endpoint,
+            &self.pinned_endpoint,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|known| known == ep)
+            || (ep.port == shared.http_port
+                && (shared.address == ep.address || shared.other_addresses.contains(&ep.address)))
+    }
+
     fn primary(&self) -> Option<&EndpointSlot> {
         self.pinned_endpoint
             .as_ref()
@@ -217,9 +234,20 @@ impl HostManager {
                 Some(&self.inner.shutdown_cancel),
             )
         };
-        Service::resolve(services, discovery, link, sibling, check, |key| {
-            self.get_tuple(key).is_some()
-        })
+        Service::resolve(
+            services,
+            discovery,
+            link,
+            sibling,
+            check,
+            |key| self.get_tuple(key).is_some(),
+            |pin| {
+                self.snapshots().iter().any(|s| {
+                    s.entry.server_id() != id
+                        && s.entry.server_certificate_der().as_deref() == Some(pin)
+                })
+            },
+        )
     }
 }
 
@@ -258,6 +286,7 @@ impl Service {
 
     /// Resolve a discovery against a snapshot. All network checks run through
     /// the caller's worker, which must revalidate the snapshot before commit.
+    /// `pinned_elsewhere` says whether a saved PC with another server ID has a certificate.
     pub fn resolve(
         services: &[Service],
         discovery: &PollIpSuccess,
@@ -265,6 +294,7 @@ impl Service {
         sibling: &str,
         check: impl Fn(&ProbeCandidate, Option<&[u8]>) -> Result<PollIpSuccess, PollIpError>,
         occupied: impl Fn(&str) -> bool,
+        pinned_elsewhere: impl Fn(&[u8]) -> bool,
     ) -> Result<(String, PollIpSuccess), LinkAddOutcome> {
         let id = &discovery.info.unique_id;
         let probe = &discovery.candidate;
@@ -303,6 +333,19 @@ impl Service {
                     && win.info.https_port != tls.https_port
             })
         };
+        let replaces = |s: &Service, cert: &[u8]| {
+            s.primary.as_ref().is_some_and(|old| {
+                let saved = ProbeCandidate {
+                    slot: CandidateSlot::Local,
+                    address: old.address.clone(),
+                    port: old.port,
+                    https_port: 0,
+                };
+                old.port == probe.port
+                    && (same_address(&old.address, &probe.address)
+                        || !check(&saved, Some(cert)).is_ok_and(|win| win.paired()))
+            })
+        };
         let mut split = false;
         for service in services {
             if owner.is_some_and(|s| s != service) {
@@ -328,7 +371,8 @@ impl Service {
                     if conflicts {
                         return Err(LinkAddOutcome::CertificateMismatch);
                     }
-                    if !matches!(win.path, InfoPath::Pinned | InfoPath::Refused) {
+                    let refused = matches!(win.path, InfoPath::Refused | InfoPath::Unauthorized);
+                    if win.path != InfoPath::Pinned && !refused {
                         return Err(LinkAddOutcome::CertificateMismatch);
                     }
                     let service = match owner {
@@ -354,13 +398,26 @@ impl Service {
                     {
                         return Err(LinkAddOutcome::CertificateMismatch);
                     }
-                    // A client refused by its pinned host may start re-pairing
-                    // through a matching link. Never accept HTTP pairing claims.
-                    if win.path == InfoPath::Refused {
-                        if link.is_none() {
+                    // A client refused by its pinned host may pair again. The server ID
+                    // came over HTTP, so without a matching link only a GameStream refusal
+                    // under a pin that a single saved PC has can name that PC.
+                    if refused {
+                        if link.is_none()
+                            && (win.path != InfoPath::Refused
+                                || pinned_elsewhere(cert)
+                                || services
+                                    .iter()
+                                    .any(|s| s != service && service.may_share_pin(s)))
+                        {
                             return Err(LinkAddOutcome::CertificateMismatch);
                         }
                         win.should_clear_cert = true;
+                    }
+                    // A copy of the installation, or a second service of the PC, has the
+                    // same ID and certificate but never knew this client. Its answer ends
+                    // the pairing only for the saved service at a new address.
+                    if link.is_none() && !win.paired() && !replaces(service, cert) {
+                        return Err(LinkAddOutcome::CertificateMismatch);
                     }
                     return Ok((service.key.clone(), win));
                 }

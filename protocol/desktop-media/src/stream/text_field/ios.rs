@@ -284,7 +284,7 @@ impl TextField {
         }
     }
 
-    pub(super) fn sync_ios(&mut self, active: bool, shown: bool, hardware: bool) {
+    pub(super) fn sync_ios(&mut self, active: bool, shown: bool, editing: bool, hardware: bool) {
         if self.lowered.is_some() && self.held(false).is_none() {
             self.lowered = None;
             self.ios.rect = None;
@@ -293,7 +293,9 @@ impl TextField {
         // Return stops input. iPad's hide button only clears SDL_ScreenKeyboardShown
         // at keyboardDidHide, so leave ownership intact for apply to stop the session.
         // Our own secure-keyboard switch has already cleared started.
-        if self.active() && (!active || !shown) {
+        // didHide also comes late for the keyboard before this one, and for one the
+        // user sets afloat: the field is still being edited then, and keeps its keyboard.
+        if self.active() && (!active || !(shown || editing)) {
             if !active {
                 self.started = None;
             }

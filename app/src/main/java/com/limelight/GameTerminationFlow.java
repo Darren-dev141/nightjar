@@ -29,14 +29,28 @@ final class GameTerminationFlow {
         return game.prefConfig == null || game.prefConfig.conntestAuto;
     }
 
+    /**
+     * The PC's HTTP port, which its stream's ports are counted from: the one it names itself, as a router may forward
+     * another port to it. Until it answered, the one dialled.
+     */
+    static int httpPort(Game game) {
+        com.limelight.nvstream.http.ComputerDetails pc = game.conn == null ? null : game.conn.getHostDetails();
+        if (pc != null && pc.externalPort != 0) return pc.externalPort;
+        return game.getIntent().getIntExtra(Game.EXTRA_PORT, com.limelight.nvstream.http.NvHTTP.DEFAULT_HTTP_PORT);
+    }
+
     static void stageFailed(Game game, GameConnection conn, final String stage,
             final int portFlags, final int errorCode) {
         LimeLog.info("Stream failed");
         conn.streamFailed = true;
         final boolean packedRefused = NightjarSessionJni.isPacked444Refused(errorCode);
         final boolean transientRecoveryFailure = !packedRefused && game.streamRecovery.isRecoveryAttempt()
-                && NightjarPolicyJni.recoveryTransientStartup(stage, portFlags, errorCode);
-        final int portTestResult = portFlags == 0 || transientRecoveryFailure || packedRefused
+                && (NightjarPolicyJni.recoveryTransientStartup(stage, portFlags, errorCode)
+                        || (game.conn != null && game.conn.wasRefusedWhileClosing()));
+        // Something answered at the PC's address, so no port is in question.
+        final boolean anotherPc = game.conn != null
+                && game.conn.getStartupFailureMessage() == R.string.pc_another_answers;
+        final int portTestResult = portFlags == 0 || anotherPc || transientRecoveryFailure || packedRefused
                 || !conntestAuto(game)
                 ? MoonBridge.ML_TEST_RESULT_INCONCLUSIVE
                 : MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
@@ -94,9 +108,9 @@ final class GameTerminationFlow {
                 if (hostRefusal != null && !decoderFailed) {
                     dialogText += "\n\n" + game.getResources().getString(R.string.host_failure_reason, hostRefusal);
                 }
-                if (portFlags != 0 && portsInQuestion) {
+                if (portFlags != 0 && portsInQuestion && !anotherPc) {
                     dialogText += "\n\n" + game.getResources().getString(R.string.check_ports_msg) + "\n"
-                            + MoonBridge.stringifyPortFlags(portFlags, "\n");
+                            + MoonBridge.stringifyPortFlags(portFlags, "\n", httpPort(game));
                 }
                 if (portTestResult != MoonBridge.ML_TEST_RESULT_INCONCLUSIVE && portTestResult != 0) {
                     dialogText += "\n\n" + game.getResources().getString(R.string.nettest_text_blocked);
@@ -130,7 +144,7 @@ final class GameTerminationFlow {
                 && hostLoss.afterGoodbye() == HostLossWatch.GOODBYE_GONE;
         final boolean endedSession = !hostGone && !exitRequested && game.connected
                 && NightjarPolicyJni.recoveryTransportTermination(reportedErrorCode)
-                && game.conn != null && game.conn.hasEndedSession();
+                && game.conn != null && game.conn.hasEndedSession(game.streamRecovery.recoversAutomatically());
         if (endedSession) LimeLog.info("Connection terminated: the PC ended the previous session");
 
         boolean autoReconnect = game.prefConfig != null && game.prefConfig.autoReconnect;
@@ -285,7 +299,7 @@ final class GameTerminationFlow {
                 }
                 if (portFlags != 0) {
                     message += "\n\n" + game.getResources().getString(R.string.check_ports_msg) + "\n"
-                            + MoonBridge.stringifyPortFlags(portFlags, "\n");
+                            + MoonBridge.stringifyPortFlags(portFlags, "\n", httpPort(game));
                 }
                 game.streamRecovery.lastFailureCause = message;
                 if (recoveryExhausted) message = game.streamRecovery.gaveUpText(message);

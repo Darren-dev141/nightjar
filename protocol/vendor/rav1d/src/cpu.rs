@@ -1,3 +1,5 @@
+//! CPU features. Modified 2026-12-22 for Nightjar by the Rubylight project
+//! (RamazanKara, https://github.com/RamazanKara/Rubylight). See COPYING and NOTICE.
 use crate::src::const_fn::const_for;
 use bitflags::bitflags;
 use std::ffi::c_uint;
@@ -248,7 +250,7 @@ pub fn rav1d_set_cpu_flags_mask(mask: c_uint) {
     rav1d_cpu_flags_mask.store(mask, Ordering::SeqCst);
 }
 
-#[no_mangle]
+#[cfg_attr(not(private_c_abi), no_mangle)]
 #[cold]
 pub extern "C" fn dav1d_set_cpu_flags_mask(mask: c_uint) {
     rav1d_set_cpu_flags_mask(mask)

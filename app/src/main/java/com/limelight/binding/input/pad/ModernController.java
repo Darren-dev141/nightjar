@@ -53,6 +53,8 @@ public final class ModernController {
     private final FrameLayout frame;
     private final PreferenceConfiguration prefs;
     private final String gameKey;
+    /** The game's names, {@link #gameKey} first: what is taken away under one must not come back under the other. */
+    private final List<String> gameNames;
     private final SharedPreferences store;
     private final LayoutGamepad gamepad;
     private final PadHeldInputs heldInputs;
@@ -110,10 +112,20 @@ public final class ModernController {
      */
     public ModernController(Context context, FrameLayout frame, HeldInputState.Sink sink,
                             PreferenceConfiguration prefs, String gameKey) {
+        this(context, frame, sink, prefs, gameKey, null);
+    }
+
+    /** @param otherGameKey the name another way to start this game saves under, or null */
+    public ModernController(Context context, FrameLayout frame, HeldInputState.Sink sink,
+                            PreferenceConfiguration prefs, String gameKey, String otherGameKey) {
         this.context = context;
         this.frame = frame;
         this.prefs = prefs;
         this.gameKey = gameKey == null || gameKey.isEmpty() ? null : gameKey;
+        List<String> names = new ArrayList<>();
+        if (this.gameKey != null) names.add(this.gameKey);
+        if (this.gameKey != null && otherGameKey != null) names.add(otherGameKey);
+        this.gameNames = names;
         this.store = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         this.gamepad = new LayoutGamepad(sink,
                 PadLayout.Control.values().length + 48);
@@ -738,7 +750,13 @@ public final class ModernController {
 
     void unbindPresetForThisGame() {
         if (gameKey == null) return;
-        PadNamedPresets.unbindGame(store, gameKey);
+        for (String game : gameNames) {
+            PadNamedPresets.unbindGame(store, game);
+            if (game.equals(gameKey)) continue;
+            // Binding cleared the layouts under this start's own name: those under the other would show instead.
+            store.edit().remove(PadLayoutKeys.key(true, game)).remove(PadLayoutKeys.key(false, game))
+                    .remove(PadLayoutKeys.legacyKey(game)).apply();
+        }
     }
 
     String boundPresetForThisGame() {
@@ -881,8 +899,7 @@ public final class ModernController {
                 if (controllerModel != null) {
                     SharedPreferences.Editor edit = store.edit();
                     if (controllerPerGame && gameKey != null) {
-                        PadControllerLayouts.removeForGame(edit, store, controllerModel, gameKey);
-                        edit.remove(PadNamedPresets.padGamePresetKey(gameKey, controllerModel));
+                        removeControllerGame(edit);
                     } else {
                         PadControllerLayouts.removeAllGames(edit, store, controllerModel);
                     }
@@ -916,8 +933,7 @@ public final class ModernController {
         if (controllerModel == null) return;
         SharedPreferences.Editor edit = store.edit();
         if (controllerPerGame && gameKey != null) {
-            PadControllerLayouts.removeForGame(edit, store, controllerModel, gameKey);
-            edit.remove(PadNamedPresets.padGamePresetKey(gameKey, controllerModel));
+            removeControllerGame(edit);
         } else {
             PadControllerLayouts.removeAllGames(edit, store, controllerModel);
         }
@@ -925,6 +941,14 @@ public final class ModernController {
         controllerModel = null;
         controllerPerGame = false;
         finishEditing(false);
+    }
+
+    /** Takes this game's layouts and preset for the controller whose layout shows out of the store. */
+    private void removeControllerGame(SharedPreferences.Editor edit) {
+        for (String game : gameNames) {
+            PadControllerLayouts.removeForGame(edit, store, controllerModel, game);
+            edit.remove(PadNamedPresets.padGamePresetKey(game, controllerModel));
+        }
     }
 
     private Runnable onLayoutChanged;
@@ -959,9 +983,9 @@ public final class ModernController {
                 PadControllerLayouts.save(edit, landscape, forController, null, name, text);
                 // Saving the controller's layout for all games drops this game's override in this orientation so the
                 // shared controller layout shows here immediately, matching how all-games no-pad saving works.
-                if (gameKey != null) {
-                    edit.remove(PadControllerLayouts.key(landscape, forController, gameKey));
-                    edit.remove(PadNamedPresets.padGamePresetKey(gameKey, forController));
+                for (String game : gameNames) {
+                    edit.remove(PadControllerLayouts.key(landscape, forController, game));
+                    edit.remove(PadNamedPresets.padGamePresetKey(game, forController));
                 }
             }
             edit.apply();
@@ -979,8 +1003,7 @@ public final class ModernController {
         editTargetName = null;
         if (controllerModel != null) {
             if (controllerPerGame && gameKey != null) {
-                PadControllerLayouts.removeForGame(edit, store, controllerModel, gameKey);
-                edit.remove(PadNamedPresets.padGamePresetKey(gameKey, controllerModel));
+                removeControllerGame(edit);
             } else {
                 PadControllerLayouts.removeAllGames(edit, store, controllerModel);
             }
@@ -994,15 +1017,15 @@ public final class ModernController {
             // Saving for all games drops this game's own layout in this orientation so the shared one shows
             // here. The other orientation keeps its own, so saving in portrait never deletes a landscape one.
             edit.putString(PadLayoutKeys.key(landscape, null), text);
-            if (gameKey != null) {
-                edit.remove(PadLayoutKeys.key(landscape, gameKey));
-                edit.remove(PadNamedPresets.gamePresetKey(gameKey));
+            for (String game : gameNames) {
+                edit.remove(PadLayoutKeys.key(landscape, game));
+                edit.remove(PadNamedPresets.gamePresetKey(game));
                 // The old single per-game layout is both orientations' fallback: hand it to the other orientation
                 // before removing it, so a downgrade-sized layout is not lost there.
-                String legacy = store.getString(PadLayoutKeys.legacyKey(gameKey), null);
-                String other = PadLayoutKeys.key(!landscape, gameKey);
+                String legacy = store.getString(PadLayoutKeys.legacyKey(game), null);
+                String other = PadLayoutKeys.key(!landscape, game);
                 if (legacy != null && !store.contains(other)) edit.putString(other, legacy);
-                edit.remove(PadLayoutKeys.legacyKey(gameKey));
+                edit.remove(PadLayoutKeys.legacyKey(game));
             }
         }
         edit.apply();

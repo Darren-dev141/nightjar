@@ -3,6 +3,7 @@ package com.limelight;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioManager;
 import android.net.wifi.WifiManager;
 import android.os.Looper;
 import android.view.SurfaceHolder;
@@ -723,6 +724,129 @@ public class GameLifecycleTest {
         } finally {
             ReflectionHelpers.setField(activity, "conn", null);
         }
+    }
+
+    /** A stream that starts while a call is on: the call's end restores the session's own choice. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aStreamStartedDuringACallIsMutedUntilTheCallEnds() {
+        Context context = org.robolectric.RuntimeEnvironment.getApplication();
+        AudioManager audio = context.getSystemService(AudioManager.class);
+        for (boolean mutedByUser : new boolean[] {false, true}) {
+            audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            ActivityController<Game> controller = openedStream(mutedByUser);
+            Game activity = controller.get();
+            try {
+                assertNotNull("the screen got as far as its connection", activity.conn);
+                assertTrue("during the call", activity.conn.isMicrophoneMuted());
+                ReflectionHelpers.callInstanceMethod(activity.lifecycle, "onCallMode",
+                        ReflectionHelpers.ClassParameter.from(int.class, AudioManager.MODE_NORMAL));
+                assertEquals("after the call", mutedByUser, activity.conn.isMicrophoneMuted());
+            } finally {
+                audio.setMode(AudioManager.MODE_NORMAL);
+                controller.destroy();
+            }
+        }
+    }
+
+    /** The PC muted a controller's microphone and the controller left: the end of a call must not open this device's. */
+    @Test
+    public void aCallsEndLeavesTheMuteOfAControllerThatLeft() {
+        for (boolean left : new boolean[] {false, true}) {
+            Game activity = Robolectric.buildActivity(Game.class).get();
+            GameRecoveryTestSupport.MuteConnection connection = new GameRecoveryTestSupport.MuteConnection();
+            ReflectionHelpers.setField(activity, "conn", connection);
+            ReflectionHelpers.callInstanceMethod(activity.lifecycle, "onCallMode",
+                    ReflectionHelpers.ClassParameter.from(int.class, AudioManager.MODE_IN_CALL));
+            Object pad = new Object();
+            connection.controllerMicrophoneState(pad, false, false, left);
+            connection.releaseControllerMicrophone(pad);
+            ReflectionHelpers.callInstanceMethod(activity.lifecycle, "onCallMode",
+                    ReflectionHelpers.ClassParameter.from(int.class, AudioManager.MODE_NORMAL));
+            assertEquals(left, connection.isMicrophoneMuted());
+            connection.setMicrophoneMuted(false);
+            assertFalse("someone unmuted", connection.isMicrophoneMutedByController());
+        }
+    }
+
+    /** A reconnect during a call: the old screen is destroyed after the new one silenced the sound for the call. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aReplacedStreamLeavesTheSoundToItsSuccessor() {
+        AudioManager audio = org.robolectric.RuntimeEnvironment.getApplication().getSystemService(AudioManager.class);
+        audio.setMode(AudioManager.MODE_IN_CALL);
+        try {
+            ActivityController<Game> replaced = openedStream(false);
+            ActivityController<Game> successor = openedStream(false);
+            assertTrue(ReflectionHelpers.<Boolean>getField(successor.get().lifecycle, "backgroundMuted"));
+            replaced.destroy();
+            assertTrue("the old screen gave no sound back",
+                    ReflectionHelpers.<Boolean>getField(replaced.get().lifecycle, "backgroundMuted"));
+            successor.destroy();
+            assertFalse("the last one does",
+                    ReflectionHelpers.<Boolean>getField(successor.get().lifecycle, "backgroundMuted"));
+        } finally {
+            audio.setMode(AudioManager.MODE_NORMAL);
+        }
+    }
+
+    /** The mute that all stream screens share. */
+    @org.robolectric.annotation.Implements(value = com.limelight.nvstream.jni.NightjarJni.class, isInAndroidSdk = false)
+    public static class EngineMute {
+        static boolean muted;
+
+        @org.robolectric.annotation.Implementation protected static void setBackgroundAudioMuted(boolean on) {
+            muted = on;
+        }
+    }
+
+    /** The old screen checks once a second, and the reconnect came sooner. */
+    @Test
+    @Config(shadows = {PcViewLifecycleTest.NoNativeMoonBridge.class, EngineMute.class},
+            instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aStreamAfterACallThatJustEndedHasItsSoundBack() {
+        AudioManager audio = org.robolectric.RuntimeEnvironment.getApplication().getSystemService(AudioManager.class);
+        audio.setMode(AudioManager.MODE_IN_CALL);
+        try {
+            ActivityController<Game> replaced = openedStream(false);
+            assertTrue(EngineMute.muted);
+            audio.setMode(AudioManager.MODE_NORMAL);
+            ActivityController<Game> successor = openedStream(false);
+            assertFalse(EngineMute.muted);
+            replaced.destroy();
+            successor.destroy();
+        } finally {
+            audio.setMode(AudioManager.MODE_NORMAL);
+            EngineMute.muted = false;
+        }
+    }
+
+    /** Android destroys the old screen late; until then it hears of calls and of losing the front as before. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aReplacedStreamNoLongerSilencesItsSuccessor() {
+        ActivityController<Game> replaced = openedStream(false);
+        ActivityController<Game> successor = openedStream(false);
+        replaced.get().prefConfig.muteOnFocusLoss = true;
+        replaced.get().lifecycle.followFocusForAudio(false);
+        assertFalse(ReflectionHelpers.<Boolean>getField(replaced.get().lifecycle, "backgroundMuted"));
+        successor.get().prefConfig.muteOnFocusLoss = true;
+        successor.get().lifecycle.followFocusForAudio(false);
+        assertTrue("the new one does", ReflectionHelpers.<Boolean>getField(successor.get().lifecycle, "backgroundMuted"));
+        replaced.destroy();
+        successor.destroy();
+        assertFalse(ReflectionHelpers.<Boolean>getField(successor.get().lifecycle, "backgroundMuted"));
+    }
+
+    /** The real stream screen through its onCreate, which opens its connection. */
+    private static ActivityController<Game> openedStream(boolean microphoneMuted) {
+        Intent intent = new Intent(org.robolectric.RuntimeEnvironment.getApplication(), Game.class)
+                .putExtra(Game.EXTRA_HOST, "192.0.2.1")
+                .putExtra(Game.EXTRA_UNIQUEID, "device")
+                .putExtra(Game.EXTRA_PC_UUID, "pc")
+                .putExtra(Game.EXTRA_APP_ID, 7)
+                .putExtra(Game.EXTRA_MICROPHONE_MUTED, microphoneMuted);
+        return Robolectric.buildActivity(Game.class, intent).create();
     }
 
     /** AAU-25: overlay touch passthrough on concrete Game preserves stream offsets without cloning MotionEvents. */

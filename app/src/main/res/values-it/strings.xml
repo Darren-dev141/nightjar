@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">Salvataggio clip…</string>
     <string name="stream_dvr_clip_saved">Clip salvata (%1$d s, %2$s)</string>
     <string name="stream_dvr_recording_saved">Registrazione salvata (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">Il replay istantaneo è disattivato sul PC host. Attiva Stream DVR nelle impostazioni del PC host per salvare le clip.</string>
-    <string name="stream_dvr_reason_pyrowave">Non è possibile salvare clip durante lo streaming con PyroWave. Passa a H.264, HEVC o AV1 per usare Stream DVR.</string>
+    <string name="stream_dvr_reason_disabled">Il replay istantaneo è disattivato sul PC host. Attiva “Instant replay &amp; clips” nelle impostazioni del PC host per salvare le clip.</string>
+    <string name="stream_dvr_reason_pyrowave">Non è possibile salvare clip durante lo streaming con PyroWave. Passa a H.264, HEVC o AV1 per usare “Instant replay &amp; clips”.</string>
     <string name="stream_dvr_reason_disk">Spazio libero su disco insufficiente sul PC host per salvare questa clip. Libera spazio o elimina le clip più vecchie.</string>
     <string name="stream_dvr_reason_no_keyframe">In attesa che lo stream acquisisca un fotogramma completo. Riprova a salvare tra un momento.</string>
     <string name="stream_dvr_reason_audio">Le clip richiedono l’audio Opus. Cambia il codec audio da passthrough a Opus per registrare clip.</string>
@@ -1118,5 +1118,7 @@
     <string name="low_latency_release_immediate">Immediato</string>
     <string name="tag_unused_fast_vsync_rate">Richiede FPS dello stream e schermo uguali</string>
     <string name="stream_ended_by_pc_error">Il PC ha terminato lo stream con un errore (%1$s). Controlla lo schermo del PC e la sua app di streaming, poi riconnettiti.</string>
-    <string name="library_unpaired">%1$s non riconosce più questo dispositivo. Associalo di nuovo per vedere i giochi.</string>
+    <string name="library_unpaired">%1$s non riconosce più questo dispositivo. Accoppialo di nuovo per vedere i giochi.</string>
+    <string name="backup_restore_not_saved">Non è stato possibile salvare alcune impostazioni su questo dispositivo, quindi il ripristino è incompleto. Libera spazio, poi ripristina di nuovo il backup.</string>
+    <string name="applist_quit_other_device_confirm">Un altro dispositivo ha questo gioco aperto.\nChiuderlo sul PC? I progressi non salvati vanno persi.</string>
 </resources>

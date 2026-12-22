@@ -35,7 +35,7 @@ pub use roam::{NetworkChange, NetworkHint, RoamingConfig};
 pub(crate) use shared::Shared;
 pub use video::{ChunkBatch, DECODE_UNIT_QUEUE_BOUND, VideoChunk};
 
-use shared::{io_code, HostWatch, Microphone, Parts};
+use shared::{lost_code, HostWatch, Microphone, Parts};
 use start::start;
 
 use crate::audio::AudioStats;

@@ -41,12 +41,15 @@ final class GameRecoveryTestSupport {
     @Implements(value = MoonBridge.class, isInAndroidSdk = false)
     public static class RecoveryBridge {
         static int connectivityTests;
+        /** The PC's HTTP port that the ports named last were counted from. */
+        static int portsNamedFrom;
         @Implementation protected static void __staticInitializer__() {}
         @Implementation public static int testClientConnectivity(String server, int port, int portFlags) {
             connectivityTests++;
             return 0;
         }
-        @Implementation public static String stringifyPortFlags(int portFlags, String separator) {
+        @Implementation public static String stringifyPortFlags(int portFlags, String separator, int httpPort) {
+            portsNamedFrom = httpPort;
             return Integer.toString(portFlags);
         }
         @Implementation public static int getPortFlagsFromTerminationErrorCode(int errorCode) { return 0; }
@@ -57,7 +60,7 @@ final class GameRecoveryTestSupport {
     public static class BlockedPortsBridge {
         @Implementation protected static void __staticInitializer__() {}
         @Implementation public static int testClientConnectivity(String server, int port, int portFlags) { return 1; }
-        @Implementation public static String stringifyPortFlags(int portFlags, String separator) {
+        @Implementation public static String stringifyPortFlags(int portFlags, String separator, int httpPort) {
             return Integer.toString(portFlags);
         }
         @Implementation public static int getPortFlagsFromTerminationErrorCode(int errorCode) { return 1; }

@@ -3352,6 +3352,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private void drainLiveMedia() {
         if (!bridge.isConnected() || released || paused) return;
         for (int i = 0; i < MAX_VIDEO_FRAMES_PER_POLL; i++) {
+            if (!videoHostStopped && !videoDecoder.acceptsFrame(System.nanoTime())) break;
             WorkVideoDecoder.Frame frame;
             try {
                 frame = bridge.pollVideoFrame();
@@ -3625,6 +3626,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
             }
             if (nextEvent == null || "none".equals(nextEvent)) break;
             observePollEvent(nextEvent, events);
+            // A new video starts with a keyframe: a request for the one before it would restart it.
+            if ("video_bound".equals(nextEvent)) needKeyframe = false;
             if (bridge.lastRequestKeyframe()) needKeyframe = true;
             if ("connection_lost".equals(nextEvent) || !bridge.isConnected()) break;
         }

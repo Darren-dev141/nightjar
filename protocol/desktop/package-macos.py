@@ -151,6 +151,9 @@ def macos_cargo_command(*, debug, triple, target_root):
         command += ["--target", triple]
     if not debug:
         command.append("--release")
+    elif os.environ.get("GITHUB_ACTIONS") == "true":
+        # CI's debug bundles are inspected and asked for their version, never drawn.
+        command += ["--config", "profile.dev.package.nightjar-desktop-ui.opt-level=0"]
     return command
 
 

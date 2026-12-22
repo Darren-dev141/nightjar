@@ -142,7 +142,7 @@ impl<'a> App<'a> {
         self.dirty = true;
     }
 
-    fn nav_key(nav: Nav) -> Option<Key> {
+    pub(crate) fn nav_key(nav: Nav) -> Option<Key> {
         Some(match nav {
             Nav::Up => Key::ArrowUp,
             Nav::Down => Key::ArrowDown,
@@ -157,12 +157,15 @@ impl<'a> App<'a> {
     }
 
     pub fn sdl_event(&mut self, e: &SdlEvent) {
+        self.background = background_after(self.background, e);
         match e.kind() {
             sdl::USEREVENT => {}
             sdl::QUIT | sdl::APP_TERMINATING => self.quit = true,
             sdl::APP_WILL_ENTER_BACKGROUND => self.went_to_background(),
             sdl::APP_DID_ENTER_FOREGROUND => {
                 self.dirty = true;
+                // It may have changed in the TV's settings.
+                crate::locale::ask(&self.tx);
                 for uuid in self.ids.keys() {
                     self.hosts.refresh(uuid);
                 }
@@ -249,9 +252,7 @@ impl<'a> App<'a> {
             sdl::MOUSEWHEEL => {
                 let (x, y) = e.wheel();
                 if self.streaming_input() {
-                    self.with_input(|q| {
-                        let _ = q.send_scroll(y.clamp(-127, 127) as i8);
-                    });
+                    self.with_input(|q| send_wheel(q, x, y));
                 } else {
                     self.input.push(egui::Event::MouseWheel {
                         unit: egui::MouseWheelUnit::Line,
@@ -290,11 +291,16 @@ impl<'a> App<'a> {
             }
             sdl::CONTROLLERBUTTONDOWN | sdl::CONTROLLERBUTTONUP => {
                 let down = e.kind() == sdl::CONTROLLERBUTTONDOWN;
+                let which = e.controller_which();
+                let button = e.controller_button();
+                if self.background {
+                    // It plays the app in front: here it would press what nobody sees.
+                    self.pads.observe_button(which, button, down);
+                    return;
+                }
                 if down {
                     self.launcher_awake_until = Some(Instant::now() + LAUNCHER_AWAKE);
                 }
-                let which = e.controller_which();
-                let button = e.controller_button();
                 if self.running.is_some() && !self.overlay.open && self.curtain_down() {
                     if down {
                         self.set_input_source(self.pad_input_source(which));
@@ -358,6 +364,10 @@ impl<'a> App<'a> {
             sdl::CONTROLLERAXISMOTION => {
                 let which = e.controller_which();
                 let (axis, value) = e.controller_axis();
+                if self.background {
+                    self.pads.observe_axis(which, axis, value);
+                    return;
+                }
                 if self.streaming_input() {
                     if let Some(running) = &self.running {
                         let pads = &mut self.pads;
@@ -412,7 +422,7 @@ impl<'a> App<'a> {
     fn pad_action(&mut self, action: Option<PadAction>) {
         match action {
             Some(PadAction::Menu) => self.open_menu(),
-            Some(PadAction::Quit) => self.end_stream(false, None),
+            Some(PadAction::Quit) => self.menu_disconnect(None),
             Some(PadAction::Mouse(on)) => {
                 let text = self.pads.mouse_toast(on);
                 self.toast(text);
@@ -634,6 +644,23 @@ impl<'a> App<'a> {
     }
 }
 
+/// Whether another app covers Nightjar once `e` arrived. SDL-webOS reports both ways with window
+/// and app events; a key or click only reaches the app in front, so it also ends the background.
+pub(crate) fn background_after(background: bool, e: &SdlEvent) -> bool {
+    match e.kind() {
+        sdl::APP_DID_ENTER_BACKGROUND => true,
+        sdl::APP_DID_ENTER_FOREGROUND | sdl::KEYDOWN | sdl::MOUSEBUTTONDOWN => false,
+        sdl::WINDOWEVENT => match e.window_event() {
+            sdl::WINDOWEVENT_HIDDEN | sdl::WINDOWEVENT_MINIMIZED => true,
+            sdl::WINDOWEVENT_SHOWN
+            | sdl::WINDOWEVENT_RESTORED
+            | sdl::WINDOWEVENT_FOCUS_GAINED => false,
+            _ => background,
+        },
+        _ => background,
+    }
+}
+
 /// SDL pointer, relative-mouse, and Meta-key state applied during streaming input.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct StreamInputMode {
@@ -653,6 +680,18 @@ impl StreamInputMode {
             relative_mouse: mouse_mode != MouseMode::Absolute,
             capture_meta: capture_system_keys,
         }
+    }
+}
+
+/// Sends a mouse wheel's clicks to the PC, up and down and sideways. A host that takes no sideways
+/// scrolling refuses that part by itself.
+pub(super) fn send_wheel(q: &mut nightjar_core::input::InputQueue, x: i32, y: i32) {
+    let clicks = |n: i32| n.clamp(-127, 127) as i8;
+    if y != 0 {
+        let _ = q.send_scroll(clicks(y));
+    }
+    if x != 0 {
+        let _ = q.send_hscroll(clicks(x));
     }
 }
 

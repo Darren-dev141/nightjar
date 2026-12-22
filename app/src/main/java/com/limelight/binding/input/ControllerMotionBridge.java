@@ -12,6 +12,7 @@ import android.os.Looper;
 import android.view.Display;
 
 import com.limelight.LimeLog;
+import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.jni.HandleReaper;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.jni.NightjarInputJni;
@@ -27,6 +28,8 @@ public final class ControllerMotionBridge {
     // Device motion fallback listeners for the on-screen pad in slot 0 (#235).
     private short onscreenAccelReportRateHz;
     private short onscreenGyroReportRateHz;
+    // Another pad took player one from it, and the host's virtual pad with motion went as well.
+    private boolean onscreenPadReplaced;
     private MotionListener onscreenAccelListener;
     private MotionListener onscreenGyroListener;
 
@@ -183,18 +186,27 @@ public final class ControllerMotionBridge {
 
     // Slot assignment (including USB hotplug), registration and teardown share the handler lock.
     void retireOnscreenMotion() {
-        // Unlike a pause, a change of owner invalidates the previous pad's saved rates.
         onscreenAccelReportRateHz = onscreenGyroReportRateHz = 0;
         stopOnscreenSensors();
     }
 
     // A pad in another slot can borrow the phone sensors without replacing player one.
     void handOffOnscreenMotion(short slot) {
-        if (slot == 0) {
-            retireOnscreenMotion();
-        } else if (stopOnscreenSensors()) {
-            sendGyroAtRest((short) 0);
+        boolean gyroStopped = stopOnscreenSensors();
+        if (slot != 0) {
+            if (gyroStopped) sendGyroAtRest((short) 0);
+        } else if (handler.conn.getHostDetails().caps.has(HostCapabilities.Feature.CONTROLLER_PREPARATION)) {
+            // A host that builds its virtual pads from what is announced replaces this one on the
+            // new pad's arrival, then asks again if the new one uses motion. Sunshine and Apollo
+            // keep theirs and never ask again, so their rates have to outlast the pad.
+            onscreenPadReplaced |= onscreenAccelReportRateHz != 0 || onscreenGyroReportRateHz != 0;
+            onscreenAccelReportRateHz = onscreenGyroReportRateHz = 0;
         }
+    }
+
+    /** What a host that never asks again wanted of player one is the new pad's to answer. */
+    void passOnOnscreenMotion() {
+        handler.slots.reapplyMotionRates((short) 0, onscreenGyroReportRateHz, onscreenAccelReportRateHz);
     }
 
     private boolean stopOnscreenSensors() {
@@ -231,9 +243,14 @@ public final class ControllerMotionBridge {
 
     void resumeOnscreenMotion() {
         synchronized (handler) {
-            if (handler.stopped || !handler.sensorsEnabled ||
-                    (onscreenAccelReportRateHz == 0 && onscreenGyroReportRateHz == 0) ||
-                    deviceSensorsInUse()) return;
+            if (handler.stopped || !handler.sensorsEnabled || deviceSensorsInUse()) return;
+            if (onscreenAccelReportRateHz == 0 && onscreenGyroReportRateHz == 0) {
+                // The pad that left had no motion, and neither has the virtual pad it leaves
+                // behind. The on-screen pad's own arrival brings one with motion back.
+                if (onscreenPadReplaced && handler.slots.announceOnscreenPadAgain()) onscreenPadReplaced = false;
+                return;
+            }
+            onscreenPadReplaced = false;
             if (onscreenAccelReportRateHz != 0 && onscreenAccelListener == null) {
                 updateOnscreenMotion(MoonBridge.LI_MOTION_TYPE_ACCEL, onscreenAccelReportRateHz);
             }
@@ -244,8 +261,11 @@ public final class ControllerMotionBridge {
     }
 
     private void updateOnscreenMotion(byte motionType, short reportRateHz) {
-        if (!handler.stopped && handler.onscreenOwnPlayerSession && deviceSensorsInUse()) {
-            // Host demand can change, including dropping to zero, during the loan.
+        if (!handler.stopped && (handler.slots.hasSlotZeroDevice()
+                || (handler.onscreenOwnPlayerSession && deviceSensorsInUse()))) {
+            // Another pad has player one or the phone sensors. Keep the host's current demand,
+            // including zero: it does not ask again when that pad leaves.
+            stopOnscreenSensors();
             if (motionType == MoonBridge.LI_MOTION_TYPE_ACCEL) onscreenAccelReportRateHz = reportRateHz;
             if (motionType == MoonBridge.LI_MOTION_TYPE_GYRO) onscreenGyroReportRateHz = reportRateHz;
             return;
@@ -318,7 +338,8 @@ public final class ControllerMotionBridge {
                     || deviceSensorsInUse()) return;
             LimeLog.warning("Gyroscope of " + context.name + " reports only zeros; using the device's motion sensors");
             context.disableSensors();
-            handOffOnscreenMotion(context.controllerNumber);
+            // The host's pad stays the same and gets no new arrival, so keep its demand.
+            if (stopOnscreenSensors() && context.controllerNumber != 0) sendGyroAtRest((short) 0);
             context.sensorManager = handler.deviceSensorManager;
             context.gyroSensorManager = null;
         }

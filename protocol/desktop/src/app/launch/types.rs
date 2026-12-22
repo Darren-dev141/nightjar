@@ -260,6 +260,16 @@ impl StreamKept {
                 .then(|| stream::MenuSettings::of(&plan.settings)),
         }
     }
+
+    /// After `plan`'s start failed: one that never showed a stream leaves what the player chose in
+    /// the stream before it.
+    pub(crate) fn after(self, plan: &LaunchPlan) -> Self {
+        let now = Self::of(plan);
+        Self {
+            menu: now.menu.or(self.menu),
+            ..now
+        }
+    }
 }
 
 /// What asked for a launch. The log names it, so it shows what had the PC start or replace a game.

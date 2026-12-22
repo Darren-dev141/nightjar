@@ -130,7 +130,16 @@ final class MediaCodecVulkanHelper {
         if (nowNs - lastScanoutLogNs < 5_000_000_000L) return;
         lastScanoutLogNs = nowNs;
         String line = r.frameLatencyStats.takeScanoutLatency();
-        if (line != null) LimeLog.info(line);
+        if (line != null) LimeLog.info(line + scanoutNote(r.vulkanRenderer == null ? r.activeDecoderName : null));
+    }
+
+    /**
+     * Android times a frame of an OMX decoder by the release fence of its buffer. On a hardware overlay
+     * that signals once the next frame has replaced it, a refresh later or more.
+     */
+    static String scanoutNote(String directDecoder) {
+        return directDecoder != null && directDecoder.startsWith("OMX.") ?
+                " (OMX decoders can report a frame when it leaves the screen, a refresh or more late)" : "";
     }
 
     // Every 10 s, so a log started after the stream still has the output and swapchain the Vulkan

@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">Đang lưu clip…</string>
     <string name="stream_dvr_clip_saved">Đã lưu clip (%1$d giây, %2$s)</string>
     <string name="stream_dvr_recording_saved">Đã lưu bản ghi (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">Phát lại tức thì đang tắt trên PC chủ. Bật Stream DVR trong cài đặt của PC chủ để lưu clip.</string>
-    <string name="stream_dvr_reason_pyrowave">Không thể lưu clip khi đang stream bằng PyroWave. Chuyển sang H.264, HEVC hoặc AV1 để dùng Stream DVR.</string>
+    <string name="stream_dvr_reason_disabled">Phát lại tức thì đang tắt trên PC chủ. Bật “Instant replay &amp; clips” trong cài đặt của PC chủ để lưu clip.</string>
+    <string name="stream_dvr_reason_pyrowave">Không thể lưu clip khi đang stream bằng PyroWave. Chuyển sang H.264, HEVC hoặc AV1 để dùng “Instant replay &amp; clips”.</string>
     <string name="stream_dvr_reason_disk">PC chủ không đủ dung lượng đĩa trống để lưu clip này. Hãy giải phóng dung lượng hoặc xóa các clip cũ.</string>
     <string name="stream_dvr_reason_no_keyframe">Đang chờ luồng chụp được một khung hình đầy đủ. Hãy thử lưu lại sau giây lát.</string>
     <string name="stream_dvr_reason_audio">Clip cần âm thanh Opus. Hãy đổi codec âm thanh từ passthrough sang Opus để ghi clip.</string>
@@ -1117,4 +1117,6 @@
     <string name="tag_unused_fast_vsync_rate">Cần FPS luồng khớp tần số màn hình</string>
     <string name="stream_ended_by_pc_error">PC đã kết thúc stream do lỗi (%1$s). Hãy kiểm tra màn hình PC và ứng dụng stream của PC rồi kết nối lại.</string>
     <string name="library_unpaired">%1$s không còn nhận ra thiết bị này. Hãy ghép đôi lại để xem trò chơi.</string>
+    <string name="backup_restore_not_saved">Không thể lưu một số cài đặt trên thiết bị này nên việc khôi phục chưa hoàn tất. Hãy giải phóng dung lượng rồi khôi phục lại bản sao lưu.</string>
+    <string name="applist_quit_other_device_confirm">Một thiết bị khác đang mở trò chơi này.\nThoát trò chơi trên PC? Tiến trình chưa lưu sẽ bị mất.</string>
 </resources>

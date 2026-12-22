@@ -440,3 +440,74 @@ fn a_lan_invite_survives_a_background_wan_lookup() {
     assert_eq!(record.address, OLD);
     assert_eq!(record.remote_address.as_deref(), Some("203.0.113.1"));
 }
+
+/// The PC took a new address and forgot this device. Its refusal over the saved certificate
+/// moves it and asks for a PIN, but only while no other saved PC has that certificate and the
+/// saved address no longer accepts this device.
+#[test]
+fn a_moved_pc_that_forgot_this_device_asks_for_a_pin_again() {
+    for (shared, copied) in [(false, false), (true, false), (false, true)] {
+        let mut records = vec![saved("pc", FIRST)];
+        if shared {
+            let mut clone = saved("clone", FIRST);
+            clone.set_host_key("clone".into(), "clone");
+            clone.address = "192.0.2.3".into();
+            records.push(clone);
+        }
+        let before = records.clone();
+        let mut hosts = Hosts::without_discovery(records, Arc::new(|| {}));
+        let known = hosts.list[0].id;
+        sight(&mut hosts, "PC", NEW, FIRST);
+        let sighted = hosts.list.last().unwrap().id;
+        let event = Event::Info {
+            id: sighted,
+            seq: 1,
+            address: NEW.into(),
+            path: InfoPath::Plain,
+            result: Ok(Box::new(native_info_of("pc", false))),
+        };
+        let checked =
+            hosts
+                .selection(hosts.get(sighted), "")
+                .finish(event, false, |server, probe, _| {
+                    if probe.address == OLD {
+                        return if copied {
+                            Ok(PollIpSuccess {
+                                candidate: probe.clone(),
+                                info: native_info_of(server, true),
+                                path: InfoPath::Pinned,
+                                should_clear_cert: false,
+                            })
+                        } else {
+                            Err(PollIpError {
+                                candidate: probe.clone(),
+                                kind: PollErrorKind::Unreachable,
+                                message: None,
+                            })
+                        };
+                    }
+                    assert_eq!(probe.address, NEW);
+                    Ok(PollIpSuccess {
+                        candidate: probe.clone(),
+                        info: native_info_of(server, false),
+                        path: InfoPath::Refused,
+                        should_clear_cert: true,
+                    })
+                });
+        send(&mut hosts, checked);
+        if shared || copied {
+            assert_eq!(&hosts.records()[..before.len()], before);
+            assert_eq!(
+                hosts.get(sighted).unwrap().error.as_deref(),
+                Some(ANOTHER_PC_ANSWERS)
+            );
+            continue;
+        }
+        assert_eq!(hosts.list.len(), 1);
+        let host = hosts.get(known).unwrap();
+        assert_eq!(host.record.address, NEW);
+        assert_eq!(host.record.alias.as_deref(), Some("pc"));
+        assert!(!host.paired() && host.record.server_certificate.is_none());
+        assert_eq!(host.reach, Reach::Online);
+    }
+}

@@ -729,11 +729,12 @@ fn loopback_webauthn_negotiation_explicit_approval_cancel_and_revocation_abort()
             7
         }
         fn execute(&self, _req: AuthenticatorRequest, cancel: CancelHandle) -> BackendOutcome {
-            self.invocations.fetch_add(1, Ordering::SeqCst);
             let flag = Arc::clone(&self.cancel_seen);
             cancel.set_hook(move || {
                 flag.store(true, Ordering::SeqCst);
             });
+            // Counted after the hook, so a test that waits for the count can cancel it.
+            self.invocations.fetch_add(1, Ordering::SeqCst);
             let next = self.outcomes.lock().unwrap().remove(0);
             if let Some(outcome) = next {
                 return outcome;

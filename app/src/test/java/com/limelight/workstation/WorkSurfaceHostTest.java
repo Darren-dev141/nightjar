@@ -82,6 +82,21 @@ public class WorkSurfaceHostTest {
         }
     }
 
+    /** Reading without touching the screen must not end in its timeout, which pauses the session. */
+    @Test
+    public void theScreenStaysOnOnlyWhileAPictureShows() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            WorkSurfaceHost host = new WorkSurfaceHost(controller.get());
+            controller.get().setContentView(host);
+            assertFalse(host.getKeepScreenOn());
+            host.setBlanked(false);
+            assertTrue(host.getKeepScreenOn());
+            host.setBlanked(true);
+            assertFalse(host.getKeepScreenOn());
+        }
+    }
+
     @Test
     public void routesTouchStylusMouseScrollAndKeyboardThroughWorkInputRouter() {
         try (ActivityController<TestScreen> controller =

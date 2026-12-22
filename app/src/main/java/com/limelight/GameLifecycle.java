@@ -39,6 +39,9 @@ final class GameLifecycle {
     private boolean wasInPictureInPicture;
     // What followFocusForAudio last told the engine, for tests and the log.
     private boolean backgroundMuted;
+    // The newest stream's screen, whose state the engine's one mute follows. A reconnect's hand-off
+    // destroys the old screen only after the new one started, so the old one must leave the mute alone.
+    private static GameLifecycle soundOwner;
     // The other two reasons the stream's sound is silenced, combined with focus loss in
     // followFocusForAudio: a call on this device, and an audio-focus loss. lastInFront is what
     // that method last heard, so the call/focus paths can re-apply the combined state.
@@ -390,6 +393,8 @@ final class GameLifecycle {
      */
     void startCallAudioWatch() {
         if (audioManager != null || DualScreen.isSecond(game.getIntent())) return;
+        GameLifecycle replaced = soundOwner;
+        soundOwner = this;
         audioManager = (AudioManager) game.getSystemService(Context.AUDIO_SERVICE);
         if (audioManager == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -400,6 +405,9 @@ final class GameLifecycle {
             mainHandler.post(callPoll);
         }
         onCallMode(audioManager.getMode());
+        // The old screen may have silenced the engine for a call that is over. It no longer gives the sound back, and
+        // before Android 10 nothing tells this one that it is in front.
+        if (replaced != null) applyAudioFrontState(replaced.lastInFront);
     }
 
     /** Releases the call watch: focus abandoned, mode listener/poll stopped, call mutes undone. */
@@ -490,14 +498,24 @@ final class GameLifecycle {
      * restart microphone capture needlessly). Limitation: a user who toggles twice
      * during the call and ends muted again is indistinguishable from the call's own
      * mute, so the restore still unmutes; a mute the user set before the call never
-     * sets {@code mutedMicForCall} and is never undone.
+     * sets {@code mutedMicForCall} and is never undone. Nor is that of a controller the
+     * PC muted and that left during the call.
      */
     private void restoreMicAfterCall() {
         if (!mutedMicForCall) return;
         mutedMicForCall = false;
-        if (game.conn != null && game.conn.isMicrophoneMuted()) {
+        if (game.conn != null && game.conn.isMicrophoneMuted() && !game.conn.controllerLeftMuted()) {
             game.conn.setMicrophoneMuted(false);
         }
+    }
+
+    /**
+     * Whether the next stream of this session starts with the microphone muted. A call's own mute
+     * ends with the call, which the next stream watches itself: carried over, it would look like
+     * the user's and stay. A controller the PC muted stays muted, also when it did so in the call.
+     */
+    boolean microphoneMutedForReconnect() {
+        return mutedMicForCall ? game.conn.isMicrophoneMutedByController() : game.conn.isMicrophoneMutedForReconnect();
     }
 
     // On the main thread (mode listener executor, or the poll above).
@@ -537,6 +555,7 @@ final class GameLifecycle {
 
     private void applyAudioFrontState(boolean inFront) {
         lastInFront = inFront;
+        if (soundOwner != null && soundOwner != this) return;
         boolean muted = (!inFront && game.prefConfig != null && game.prefConfig.muteOnFocusLoss)
                 || callMuted || audioFocusMuted;
         // Every screen sets it whenever it gains or loses the front: a stream screen that takes over from another
@@ -591,6 +610,7 @@ final class GameLifecycle {
         game.streamConnection.stopConnection();
         stopCallAudioWatch(true);
         applyAudioFrontState(true);
+        if (soundOwner == this) soundOwner = null;
         if (game.keyboardInput != null) game.keyboardInput.cancelShortcutReleases();
         game.streamConnection.dropAllCovers();
         com.limelight.binding.video.CrashAccounting.clearStreamActive(game.tombstonePrefs);

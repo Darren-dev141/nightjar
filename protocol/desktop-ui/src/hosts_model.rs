@@ -770,7 +770,8 @@ pub fn launch_target(host: &Host, app_id: i32, resume: bool) -> LaunchApp {
     }
 }
 
-fn running_app_unlisted(host: &Host, app_id: i32) -> App {
+/// The game the PC runs, as its answer names it, where its list does not have it.
+pub fn running_app_unlisted(host: &Host, app_id: i32) -> App {
     App {
         name: crate::ui::at_sentence_start(&crate::ui::running_name(host)),
         id: app_id,
@@ -863,9 +864,7 @@ pub const PC_POWER_NOT_ALLOWED: &str = en(
 pub const PC_POWER_BUSY: &str =
     en("The PC cannot do this right now. Close games and streams on it, then try again.");
 pub const PAIRING_NOT_ALLOWED: &str = en("Needs Approve new devices on the PC’s Devices page.");
-pub const ANOTHER_PC_ANSWERS: &str = en(
-    "Another PC or program answers at this PC’s address. If this PC was set up again, remove it and add it again.",
-);
+pub use nightjar_desktop_config::failure_text::ANOTHER_PC_ANSWERS;
 
 /// What was typed or pasted in Add PC.
 #[derive(Debug, PartialEq)]

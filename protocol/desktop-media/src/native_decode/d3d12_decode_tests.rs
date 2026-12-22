@@ -165,6 +165,29 @@ fn transient_ring_is_sized_slots_plus_two() {
 }
 
 #[test]
+fn transient_ring_has_an_output_for_every_picture_the_pacer_holds() {
+    // An H.264 or HEVC session with one reference starts with four outputs. Pacing by the PC's
+    // frame times holds 50 ms of pictures after a network hiccup, and the queue takes eight more
+    // (`pipeline::pool_waiting` at 60, 120, 240 and 360 FPS).
+    for waiting in [13, 16, 22, 28] {
+        assert_eq!(
+            transient_output_limit(2, waiting),
+            waiting + crate::media::HELD_BEYOND_WAITING
+        );
+    }
+    assert_eq!(
+        transient_output_limit(2, usize::MAX),
+        MAX_TRANSIENT_OUTPUTS,
+        "bounded by what the presenter caches"
+    );
+    assert_eq!(
+        transient_output_limit(17, 3),
+        transient_output_count(17),
+        "never below what the session opens with"
+    );
+}
+
+#[test]
 fn transient_pick_skips_leased_takes_returned_and_reports_full() {
     use std::sync::atomic::Ordering as AtomicOrdering;
     // Two DPB-slot counters in front of a 3-entry transient ring (base 2).
@@ -995,6 +1018,87 @@ fn hevc_pic_params_mirror_the_clip_sps_pps_and_dpb_lists() {
         assert_eq!(*entry, 0xFF, "entries past the references are sentinels");
     }
     let _ = (au0, au1);
+}
+
+/// The set keeps the place of a lost picture no slice reads (`HevcPocDpb::resolve`), and the
+/// picture standing in for it is in `RefPicList` once.
+#[test]
+fn hevc_pic_params_list_a_stand_in_once() {
+    let (_, mut info) = hevc_clip_pictures().swap_remove(1);
+    let set = &mut info.short_term_ref_pic_set;
+    set.delta_poc_s0 = vec![-1, -3, -4];
+    set.used_by_curr_pic_s0 = vec![true; 3];
+    let kept = |slot, poc| PocRef {
+        slot,
+        poc,
+        long_term: false,
+    };
+    let refs = [kept(2, 5), kept(2, 5), kept(1, 4)];
+    let mut pp = build_hevc_pic_params(&info, &refs, 0, 4, 1).unwrap();
+    let (list, pocs, before) = (
+        pp.ref_pic_list,
+        pp.pic_order_cnt_val_list,
+        pp.ref_pic_set_st_curr_before,
+    );
+    assert_eq!(list[..3], [2, 1, 0xFF]);
+    assert_eq!(pocs[..2], [5, 4]);
+    assert_eq!(before[..4], [0, 0, 1, 0xFF]);
+    // A picture kept for later ones follows without a gap.
+    list_kept_hevc_references(&mut pp, &[kept(3, 1)]).unwrap();
+    let list = pp.ref_pic_list;
+    assert_eq!(list[..4], [2, 1, 3, 0xFF]);
+    // Every picture of the set lost, and none of them read.
+    let pp = build_hevc_pic_params(&info, &[], 0, 4, 1).unwrap();
+    let (list, before) = (pp.ref_pic_list, pp.ref_pic_set_st_curr_before);
+    assert_eq!((list, before), ([0xFF; 15], [0xFF; 8]));
+}
+
+#[test]
+fn hevc_ref_pic_list_names_pictures_kept_for_later_frames() {
+    // Three temporal layers: picture 3 predicts from 2 and only keeps 0, which 4 then
+    // predicts from. A driver that saw 0 leave the list may have dropped its motion vectors.
+    let clip = crate::mp4::read(crate::latency_bench::HEVC_CLIP).expect("bundled HEVC clip");
+    let mut parser = crate::native_decode::HevcParser::new();
+    let idr = parser.parse_access_unit(&clip.samples[0]).unwrap();
+    let predicted = parser.parse_access_unit(&clip.samples[1]).unwrap();
+    let picture = |poc: i32, references: &[(i32, bool)]| {
+        let mut info = predicted.clone();
+        info.poc = poc;
+        let set = &mut info.short_term_ref_pic_set;
+        set.delta_poc_s0 = references.iter().map(|&(held, _)| held - poc).collect();
+        set.used_by_curr_pic_s0 = references.iter().map(|&(_, used)| used).collect();
+        set.delta_poc_s1.clear();
+        set.used_by_curr_pic_s1.clear();
+        info
+    };
+    let mut dpb = HevcPocDpb::new(4);
+    let anchor = dpb.apply(&idr, &[]).unwrap();
+    let mut decode = |info: &HevcPictureInfo| {
+        let refs = dpb.resolve(info).unwrap();
+        let slot = dpb.apply(info, &refs).unwrap();
+        let mut pp = build_hevc_pic_params(info, &refs, slot, dpb.capacity(), 1).unwrap();
+        let kept = dpb.kept_unused(slot, &refs);
+        list_kept_hevc_references(&mut pp, &kept).unwrap();
+        (slot, pp)
+    };
+    let base = idr.poc;
+    let (middle, _) = decode(&picture(base + 2, &[(base, true)]));
+    let (top, pp) = decode(&picture(base + 3, &[(base + 2, true), (base, false)]));
+    let (list, pocs, before) = (
+        pp.ref_pic_list,
+        pp.pic_order_cnt_val_list,
+        pp.ref_pic_set_st_curr_before,
+    );
+    assert_eq!(list[0], middle as u8, "the used reference stays first");
+    assert_eq!(list[1], anchor as u8, "the kept picture is listed");
+    assert_eq!(list[2..], [0xFF; 13], "the current picture is not");
+    assert_eq!(pocs[..2], [base + 2, base]);
+    assert_eq!(before, [0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+    assert!(![middle, anchor].contains(&top));
+    let (_, pp) = decode(&picture(base + 4, &[(base, true)]));
+    let list = pp.ref_pic_list;
+    assert_eq!(list[0], anchor as u8);
+    assert_eq!(list[1..], [0xFF; 14], "dropped pictures leave the list");
 }
 
 #[test]

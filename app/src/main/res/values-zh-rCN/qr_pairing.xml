@@ -4,6 +4,7 @@
     <string name="addpc_scan_code">扫描配对码</string>
     <string name="addpc_qr_hint">在电脑的“Devices”页面上显示配对 QR 码并扫描，即可一次性添加电脑并完成配对。</string>
     <string name="addpc_qr_invalid">这不是有效的配对码。请在电脑上显示一个新的 QR 码，然后重新扫描。</string>
+    <string name="addpc_link_ended">此屏幕尚未完成操作，Android 就将其重新启动了。如果列表中没有该电脑，请重新打开链接或扫描新的 QR 码。</string>
     <string name="pair_link_address">地址：%1$s</string>
     <string name="addpc_qr_camera_denied">扫描需要相机。请在此应用的 Android 设置中允许相机，或输入电脑的地址。</string>
     <string name="addpc_qr_paired">已添加并配对电脑</string>

@@ -1,2 +1,2 @@
 ## desktop
-- Clicking a Steam Controller (2026) trackpad in Nightjar menus filters out small cursor shifts while still letting you drag.
+- Clicking a Steam Controller (2026) trackpad in Nightjar's menus no longer moves the pointer a little. Dragging still works.

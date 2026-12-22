@@ -209,9 +209,16 @@ impl TextField {
         {
             // SAFETY: the live stream window belongs to the calling thread.
             unsafe {
+                let shown = SDL_ScreenKeyboardShown(window);
+                let editing = !shown
+                    && self.active()
+                    && crate::ios_bridge::text_field_editing(crate::ios_bridge::uikit_window(
+                        window,
+                    ));
                 self.sync_ios(
                     SDL_TextInputActive(window),
-                    SDL_ScreenKeyboardShown(window),
+                    shown,
+                    editing,
                     SDL_HasKeyboard(),
                 )
             };

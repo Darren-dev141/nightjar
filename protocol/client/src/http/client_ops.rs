@@ -41,27 +41,42 @@ impl HostClient {
         };
         let paired = self.state.lock().unwrap().server_certificate.is_some();
         if paired {
-            let https = self
-                .request_text(
-                    Scheme::Https,
-                    "serverinfo",
-                    None,
-                    connect,
-                    Some(READ_TIMEOUT),
-                )
-                .and_then(|raw| ServerInfo::parse(&raw, self.http_port));
-            match https {
+            let raw = self.request_text(
+                Scheme::Https,
+                "serverinfo",
+                None,
+                connect,
+                Some(READ_TIMEOUT),
+            );
+            let refused = if raw.is_ok() {
+                InfoPath::Refused
+            } else {
+                InfoPath::Unauthorized
+            };
+            match raw.and_then(|raw| ServerInfo::parse(&raw, self.http_port)) {
                 Ok(info) => return Ok((info, InfoPath::Pinned)),
                 Err(Error::Status { code: 401, .. }) => {
                     return self
                         .server_info_http(likely_online)
-                        .map(|info| (info, InfoPath::Refused));
+                        .map(|info| (info, refused));
                 }
                 Err(e) => return Err(e),
             }
         }
         self.server_info_http(likely_online)
             .map(|info| (info, InfoPath::Plain))
+    }
+
+    /// [`HostClient::server_info_checked`] for a poll. A bare 401 is not the PC's GameStream
+    /// service, so the address failed: it must neither end the pairing nor become the PC's.
+    pub fn server_info_polled(&self, likely_online: bool) -> Result<(ServerInfo, InfoPath), Error> {
+        match self.server_info_checked(likely_online)? {
+            (_, InfoPath::Unauthorized) => Err(Error::Status {
+                code: 401,
+                message: "Unauthorized".into(),
+            }),
+            answer => Ok(answer),
+        }
     }
 
     /// Serverinfo over plain HTTP; hosts report `PairStatus` 0 there.

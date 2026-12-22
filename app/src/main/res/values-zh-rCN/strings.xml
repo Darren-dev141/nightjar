@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">正在保存片段…</string>
     <string name="stream_dvr_clip_saved">片段已保存（%1$d 秒，%2$s）</string>
     <string name="stream_dvr_recording_saved">录制已保存（%1$s，%2$s）</string>
-    <string name="stream_dvr_reason_disabled">主机 PC 上的即时回放已关闭。请在主机 PC 的设置中开启 Stream DVR 以保存片段。</string>
-    <string name="stream_dvr_reason_pyrowave">使用 PyroWave 串流时无法保存片段。请切换到 H.264、HEVC 或 AV1 以使用 Stream DVR。</string>
+    <string name="stream_dvr_reason_disabled">主机 PC 上的即时回放已关闭。请在主机 PC 的设置中开启 “Instant replay &amp; clips” 以保存片段。</string>
+    <string name="stream_dvr_reason_pyrowave">使用 PyroWave 串流时无法保存片段。请切换到 H.264、HEVC 或 AV1 以使用 “Instant replay &amp; clips”。</string>
     <string name="stream_dvr_reason_disk">主机 PC 的可用磁盘空间不足，无法保存此片段。请释放空间或删除较早的片段。</string>
     <string name="stream_dvr_reason_no_keyframe">正在等待串流捕获完整画面。请稍后再试一次保存。</string>
     <string name="stream_dvr_reason_audio">片段需要 Opus 音频。请将音频编解码器从直通切换为 Opus 以录制片段。</string>
@@ -1117,4 +1117,6 @@
     <string name="tag_unused_fast_vsync_rate">需要串流帧率与屏幕刷新率一致</string>
     <string name="stream_ended_by_pc_error">电脑因错误结束了串流（%1$s）。请检查电脑屏幕及其串流应用，然后重新连接。</string>
     <string name="library_unpaired">%1$s 不再识别此设备。请重新配对以查看其游戏。</string>
+    <string name="backup_restore_not_saved">部分设置无法保存到此设备，因此恢复不完整。请释放存储空间，然后重新恢复备份。</string>
+    <string name="applist_quit_other_device_confirm">另一台设备已打开此游戏。\n要在电脑上退出吗？未保存的进度将会丢失。</string>
 </resources>

@@ -9,9 +9,9 @@ use nightjar_desktop_config::config::{MouseMode, Settings};
 use crate::keyboard::Keyboard;
 
 use super::events::tv_decoder_behind_tick;
-use super::input::{StreamInputMode, apply_text_input};
+use super::input::{StreamInputMode, apply_text_input, background_after};
 use super::render::{WaitSchedule, duration_to_wait_ms, should_draw_frame};
-use super::session::{server_command_payload, stream_controls_hint};
+use super::session::{leaving_quits, server_command_payload, stream_controls_hint};
 use super::{Event, LaunchSpec, host_record_from_entry};
 use crate::stream::LaunchIntent;
 
@@ -190,6 +190,7 @@ fn early_stream_events_carry_session_id_for_buffering() {
     assert_eq!(
         Event::StreamEnded {
             session_id: 7,
+            code: 110,
             reason: Some("ended".into()),
         }
         .stream_session_id(),
@@ -216,6 +217,14 @@ fn early_stream_events_carry_session_id_for_buffering() {
     );
     assert_eq!(
         Event::ConfirmReplace { session_id: 7 }.stream_session_id(),
+        None
+    );
+    assert_eq!(
+        Event::StreamMoved {
+            session_id: 7,
+            device: "Phone".into(),
+        }
+        .stream_session_id(),
         None
     );
     assert_eq!(
@@ -386,6 +395,147 @@ fn host_record_from_entry_preserves_shared_and_extra_fields() {
         record.extra.get("custom_flag"),
         Some(&serde_json::json!(true))
     );
+}
+
+#[test]
+fn controllers_play_the_app_in_front_until_nightjar_is_back() {
+    use crate::sdl;
+    let event = |kind: u32, window: u8| {
+        let mut e = sdl::Event::default();
+        e.bytes[0..4].copy_from_slice(&kind.to_ne_bytes());
+        e.bytes[12] = window;
+        e
+    };
+    let window = |id| event(sdl::WINDOWEVENT, id);
+    for leaves in [
+        window(sdl::WINDOWEVENT_MINIMIZED),
+        window(sdl::WINDOWEVENT_HIDDEN),
+        event(sdl::APP_DID_ENTER_BACKGROUND, 0),
+    ] {
+        assert!(background_after(false, &leaves));
+    }
+    // A press meant for the other app changes nothing.
+    assert!(background_after(true, &event(sdl::CONTROLLERBUTTONDOWN, 0)));
+    assert!(!background_after(
+        false,
+        &event(sdl::CONTROLLERBUTTONDOWN, 0)
+    ));
+    for returns in [
+        window(sdl::WINDOWEVENT_SHOWN),
+        window(sdl::WINDOWEVENT_RESTORED),
+        window(sdl::WINDOWEVENT_FOCUS_GAINED),
+        event(sdl::APP_DID_ENTER_FOREGROUND, 0),
+        event(sdl::KEYDOWN, 0),
+        event(sdl::MOUSEBUTTONDOWN, 0),
+    ] {
+        assert!(!background_after(true, &returns));
+    }
+}
+
+#[test]
+fn resume_goes_back_into_a_running_game_the_pc_does_not_list() {
+    use super::command::app_to_launch;
+    use super::{Apps, ServerInfo, UiHost};
+    use nightjar_desktop_config::config::HostRecord;
+
+    let mut host = UiHost::new(1, HostRecord::default());
+    host.info = ServerInfo::parse(
+        r#"<root status_code="200"><uniqueid>pc</uniqueid><PairStatus>1</PairStatus><currentgame>42</currentgame><state>SUNSHINE_SERVER_BUSY</state></root>"#,
+        47989,
+    )
+    .ok();
+    assert_eq!(host.running_app(), Some(42));
+    for apps in [
+        Apps::Loaded(std::sync::Arc::new(Vec::new())),
+        Apps::Failed("no answer".into()),
+        // Reconnect ends the stream, which reads the list again, and starts at once.
+        Apps::Loading,
+    ] {
+        host.apps = apps;
+        assert_eq!(app_to_launch(&host, 42, true).map(|app| app.id), Some(42));
+        // Only a resume, and only of the game that runs.
+        assert!(app_to_launch(&host, 42, false).is_none());
+        assert!(app_to_launch(&host, 7, true).is_none());
+    }
+}
+
+#[test]
+fn leaving_quits_only_the_game_whose_page_says_so() {
+    let mut record = nightjar_desktop_config::config::HostRecord::default();
+    record.set_quit_on_leave("game-uuid", 42, true);
+    let stream = |app, join_running| LaunchSpec {
+        host: 1,
+        app,
+        intent: LaunchIntent {
+            join_running,
+            ..Default::default()
+        },
+    };
+    assert!(leaving_quits(&record, "game-uuid", stream(42, false)));
+    assert!(!leaving_quits(&record, "other-uuid", stream(7, false)));
+    // Another device plays the same game: it is not this TV's to close.
+    assert!(!leaving_quits(&record, "game-uuid", stream(42, true)));
+    record.set_quit_on_leave("game-uuid", 42, false);
+    assert!(!leaving_quits(&record, "game-uuid", stream(42, false)));
+}
+
+#[test]
+fn disconnect_asks_before_it_quits_the_game() {
+    use super::overlay::MenuPage;
+    use super::session::{DisconnectStep, disconnect_step};
+
+    // Both Disconnect buttons are in the open Control Center; the quit combo finds it closed.
+    for menu_open in [true, false] {
+        let question = DisconnectStep::Show {
+            page: MenuPage::ConfirmDisconnect,
+            open_menu: !menu_open,
+        };
+        assert_eq!(disconnect_step(true, menu_open, None), question);
+        // The game keeps running: there is nothing to ask.
+        let step = disconnect_step(false, menu_open, None);
+        assert_eq!(step, DisconnectStep::Leave);
+    }
+    let yes = disconnect_step(true, true, Some(true));
+    assert_eq!(yes, DisconnectStep::Leave);
+    let back = DisconnectStep::Show {
+        page: MenuPage::Grid,
+        open_menu: false,
+    };
+    assert_eq!(disconnect_step(true, true, Some(false)), back);
+}
+
+#[test]
+fn a_save_that_fails_is_said_once_with_the_folder() {
+    let mut told = false;
+    let dir = std::path::Path::new("/media/developer/temp/nightjar");
+    let (title, text) = super::command::save_failed_words(&mut told, dir).expect("told");
+    assert_eq!(title, "Changes could not be saved");
+    assert!(text.contains("/media/developer/temp/nightjar"), "{text}");
+    // A full storage fails every save; the log keeps those.
+    assert!(super::command::save_failed_words(&mut told, dir).is_none());
+}
+
+#[test]
+fn a_mouse_wheel_scrolls_sideways_too() {
+    use nightjar_core::control::HostCapabilities;
+    use nightjar_core::input::InputQueue;
+
+    let packets = |scroll: &dyn Fn(&mut InputQueue)| {
+        let mut queue = InputQueue::new(&HostCapabilities {
+            app_version: [7, 1, 431, -1],
+            feature_flags: 0x03,
+            ..Default::default()
+        });
+        scroll(&mut queue);
+        let mut out = Vec::new();
+        queue.drain(Instant::now(), false, &mut out);
+        out.into_iter().map(|p| p.data).collect::<Vec<_>>()
+    };
+    let right = packets(&|q| super::input::send_wheel(q, 1, 0));
+    assert!(!right.is_empty());
+    assert_eq!(right, packets(&|q| q.send_hscroll(1).unwrap()));
+    let down = packets(&|q| super::input::send_wheel(q, 0, -1));
+    assert_eq!(down, packets(&|q| q.send_scroll(-1).unwrap()));
 }
 
 #[test]

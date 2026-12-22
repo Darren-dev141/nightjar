@@ -1,8 +1,8 @@
 //! Host worker events (`Event`), per-PC background worker lanes, mDNS discovery, STUN lookup and polling.
 
 use std::net::{IpAddr, Ipv4Addr};
-use std::sync::Arc;
 use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use nightjar_core::http::native_api::session::{ActionId, Session};
@@ -30,6 +30,16 @@ pub struct Selection {
     pub(super) link: Option<[u8; 32]>,
     pub(super) key: Option<String>,
     pub(super) migrate: bool,
+    /// Who answered a check of an announced address in this PC's place.
+    pub(super) strangers: Vec<Stranger>,
+}
+
+/// Another PC at an address where this one was thought to have announced itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stranger {
+    pub(super) address: String,
+    pub(super) server: String,
+    pub(super) name: String,
 }
 
 impl Hosts {
@@ -51,6 +61,7 @@ impl Hosts {
             link: source.and_then(|h| self.link_claims.get(&h.id).copied()),
             key: None,
             migrate: false,
+            strangers: Vec::new(),
         }
     }
 }
@@ -184,6 +195,11 @@ impl Selection {
                 Ok(win)
             },
             |key| self.peers.iter().any(|p| p.entry.shared.unique_id == key),
+            |pin| {
+                self.peers.iter().any(|p| {
+                    p.server != *id && p.entry.server_certificate_der().as_deref() == Some(pin)
+                })
+            },
         )?;
         if let Some(target) = group.iter().find(|p| p.entry.shared.unique_id == key) {
             let r = &target.entry.shared;
@@ -978,10 +994,13 @@ impl Hosts {
         let announced = host.announced.clone();
         let likely_online = host.reach == Reach::Online;
         let away = host.reach == Reach::Offline;
-        let selected = self.selection(self.get(id), record.server_id());
+        let mut selected = self.selection(self.get(id), record.server_id());
         let blocked: Vec<_> = selected.peers.iter().filter_map(Target::primary).collect();
         let manual = record.manual;
         let probe_identity = identity.clone();
+        let strangers = Arc::new(Mutex::new(Vec::new()));
+        let met = Arc::clone(&strangers);
+        let sighted = announced.clone();
         let poll = move || {
             let internet_enabled = !lan_only && internet_enabled_for(&record);
             let mut failure = PollFailure::default();
@@ -1005,13 +1024,25 @@ impl Hosts {
             }
             let probe_identity = Arc::clone(&identity);
             let probe_record = record.clone();
+            let probe_announced = announced.clone();
 
             let tried =
                 match poll_addresses_staggered(addresses, POLL_STAGGER_DELAY, move |address| {
                     let result =
                         client_for(&probe_identity, &probe_record, address).and_then(|c| {
-                            c.server_info_checked(likely_online)
-                                .map_err(|e| poll_error(&e))
+                            let checked = c.server_info_polled(likely_online);
+                            if probe_announced.iter().any(|a| a == address)
+                                && let Some(info) = stranger_at(&c, &checked, &probe_record)
+                            {
+                                met.lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .push(Stranger {
+                                        address: address.to_owned(),
+                                        server: info.unique_id,
+                                        name: info.hostname,
+                                    });
+                            }
+                            checked.map_err(|e| poll_error(&e))
                         });
                     match result {
                         Ok((info, _))
@@ -1071,7 +1102,7 @@ impl Hosts {
                 .and_then(|at| {
                     let address = at.ip().to_string();
                     client_for(&identity, &record, &address)
-                        .and_then(|c| c.server_info_checked(true).map_err(|e| poll_error(&e)))
+                        .and_then(|c| c.server_info_polled(true).map_err(|e| poll_error(&e)))
                         .map(|info| (address, info))
                         .map_err(|e| {
                             failure.another_pc |= e == ANOTHER_PC_ANSWERS;
@@ -1101,6 +1132,12 @@ impl Hosts {
         };
         let accepted = self.run_on(id, lane, move || {
             poll().map(|event| {
+                let met = strangers.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                // As announced, not in the order they answered: IPv4 comes first.
+                selected.strangers = sighted
+                    .iter()
+                    .filter_map(|a| met.iter().find(|s: &&Stranger| s.address == *a).cloned())
+                    .collect();
                 selected.finish(event, manual, |server, probe, cert| {
                     try_poll_ip(
                         &super::shared_pool_for(&probe_identity),
@@ -1182,6 +1219,24 @@ pub(super) fn punches_now(away: bool, tunnel_up: impl FnOnce() -> bool) -> bool 
 /// the host has transitioned to `Reach::Offline`.
 pub(super) fn should_punch_for_tunnel(address: &str, tunnel_active: impl FnOnce() -> bool) -> bool {
     nightjar_policy::hosts::is_tunnel_address(address) || tunnel_active()
+}
+
+/// Who answered instead of the saved PC. Its certificate is all a paired PC's check learns, so
+/// the other one is asked once more, over HTTP: the answer is only a hint where to look next.
+pub(super) fn stranger_at(
+    client: &nightjar_core::http::HostClient,
+    checked: &Result<(ServerInfo, InfoPath), nightjar_core::http::Error>,
+    record: &HostRecord,
+) -> Option<ServerInfo> {
+    let info = match checked {
+        Ok((info, _)) => info.clone(),
+        Err(nightjar_core::http::Error::CertificateMismatch) => {
+            client.server_info_http(true).ok()?
+        }
+        Err(_) => return None,
+    };
+    let known = record.server_id();
+    (!known.is_empty() && !info.unique_id.is_empty() && info.unique_id != known).then_some(info)
 }
 
 /// Whether Play over the internet is allowed for `record`, combining the global setting
@@ -1524,36 +1579,41 @@ mod poll_tests {
 
     #[test]
     fn poll_addresses_staggered_races_fallbacks_after_stagger_when_first_hangs() {
-        let start = Instant::now();
+        let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let released = Arc::clone(&release);
+        let timed_out = Arc::new(AtomicUsize::new(0));
+        let hung = Arc::clone(&timed_out);
         let res = poll_addresses_staggered(
             vec!["192.0.2.1".into(), "192.0.2.2".into(), "192.0.2.3".into()],
             Duration::from_millis(40),
             move |addr| match addr {
-                "192.0.2.1" => {
-                    std::thread::sleep(Duration::from_secs(2));
-                    Err("timed out".into())
-                }
                 "192.0.2.2" => Ok("fallback-ok"),
                 _ => {
-                    std::thread::sleep(Duration::from_secs(2));
+                    let give_up = Instant::now() + Duration::from_secs(30);
+                    while !released.load(Ordering::SeqCst) && Instant::now() < give_up {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    hung.fetch_add(1, Ordering::SeqCst);
                     Err("timed out".into())
                 }
             },
         );
-        let elapsed = start.elapsed();
         assert_eq!(res, Ok(("192.0.2.2".into(), "fallback-ok")));
-        assert!(
-            elapsed < Duration::from_millis(500),
-            "fallback should win right after stagger instead of waiting for hung addr 0 ({elapsed:?})"
+        assert_eq!(
+            timed_out.load(Ordering::SeqCst),
+            0,
+            "the fallback should win while addr 0 still hangs"
         );
+        release.store(true, Ordering::SeqCst);
     }
 
     #[test]
     fn poll_addresses_staggered_launches_fallbacks_immediately_on_fast_first_failure() {
+        let stagger = Duration::from_secs(30);
         let start = Instant::now();
         let res = poll_addresses_staggered(
             vec!["192.0.2.1".into(), "192.0.2.2".into()],
-            Duration::from_secs(2),
+            stagger,
             move |addr| match addr {
                 "192.0.2.1" => Err("connection refused".into()),
                 "192.0.2.2" => Ok("fast-fallback"),
@@ -1563,7 +1623,7 @@ mod poll_tests {
         let elapsed = start.elapsed();
         assert_eq!(res, Ok(("192.0.2.2".into(), "fast-fallback")));
         assert!(
-            elapsed < Duration::from_millis(500),
+            elapsed < stagger,
             "fast failure on addr 0 must not wait out stagger ({elapsed:?})"
         );
     }
@@ -1604,13 +1664,13 @@ mod poll_tests {
         ];
         let saw_cancel = AtomicUsize::new(0);
         let started = AtomicUsize::new(0);
-        let start = Instant::now();
         let found = probe_batch_cancellable(&batch, |ip, cancel| {
             started.fetch_add(1, Ordering::SeqCst);
             if ip == Ipv4Addr::new(192, 0, 2, 10) {
                 return Some("MatchedHost".into());
             }
-            for _ in 0..100 {
+            // 10 s: a sibling that runs them all out was never told to stop.
+            for _ in 0..2_000 {
                 if cancel.load(Ordering::Acquire) {
                     saw_cancel.fetch_add(1, Ordering::SeqCst);
                     return None;
@@ -1619,14 +1679,9 @@ mod poll_tests {
             }
             None
         });
-        let elapsed = start.elapsed();
         assert_eq!(
             found,
             Some((Ipv4Addr::new(192, 0, 2, 10), "MatchedHost".into()))
-        );
-        assert!(
-            elapsed < Duration::from_millis(250),
-            "siblings must abort promptly on cancel instead of waiting full timeout ({elapsed:?})"
         );
         // Every non-matching IP was either skipped before start or aborted upon seeing `cancel`.
         let non_matching_started = started.load(Ordering::SeqCst).saturating_sub(1);

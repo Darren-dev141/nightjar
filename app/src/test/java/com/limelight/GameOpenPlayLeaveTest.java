@@ -136,6 +136,25 @@ public class GameOpenPlayLeaveTest {
         assertTrue(armed());
     }
 
+    /** Home's start has no UUID, only what the library calls the game, and the PC may have renumbered it since. */
+    @Test
+    public void aGameSetToQuitIsKnownByItsStableIdWhenHomeStartedIt() {
+        com.limelight.preferences.AppQuitOnLeave.setEnabled(context, "tower", "t-portal", 99, true);
+        try {
+            Game game = stream(LaunchSource.CONSOLE_PLAY);
+            game.getIntent().putExtra(Game.EXTRA_PC_UUID, "tower");
+            game.connected = true;
+            for (String stableId : new String[] {"t-portal", "t-zelda"}) {
+                game.app = new com.limelight.nvstream.http.NvApp("Portal", 11, false);
+                game.app.setStableId(stableId);
+                assertEquals(stableId, stableId.equals("t-portal"),
+                        ReflectionHelpers.<Boolean>callInstanceMethod(game.menuActions, "quitsOnLeave"));
+            }
+        } finally {
+            com.limelight.preferences.AppQuitOnLeave.forget(context, "tower");
+        }
+    }
+
     @Test
     public void onlyAnAutomaticStartTouchesTheGuard() {
         stream(LaunchSource.CONSOLE_PLAY).finish();

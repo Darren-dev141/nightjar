@@ -33,6 +33,14 @@ public class MediaCodecVulkanHelperTest {
     }
 
     @Test
+    public void onlyOmxDecodersOnTheDirectPathAreSaidToReportFramesLate() {
+        assertTrue(MediaCodecVulkanHelper.scanoutNote("OMX.Nvidia.h265.decode").contains("when it leaves the screen"));
+        assertEquals("", MediaCodecVulkanHelper.scanoutNote("c2.qti.hevc.decoder"));
+        // The Vulkan renderer has its own present times.
+        assertEquals("", MediaCodecVulkanHelper.scanoutNote(null));
+    }
+
+    @Test
     public void framePacingMapsToItsJitterPreset() {
         // Native JitterBuffer order: LowLatency 0, Balanced 1, Smooth 2, LowestLatency 3, Instant 4.
         assertEquals(4, MediaCodecVulkanHelper.jitterBufferForFramePacing(

@@ -112,6 +112,12 @@ pub(crate) fn window_input_focused(flags: SDL_WindowFlags) -> bool {
     flags & SDL_WINDOW_INPUT_FOCUS != 0
 }
 
+/// Whether the controllers are this window's: it holds the input focus, and no Steam overlay in
+/// Game Mode has taken them, which leaves the focus alone (`nightjar#429`).
+pub(crate) fn controllers_focused(flags: SDL_WindowFlags) -> bool {
+    handheld::overlay::controllers_here(window_input_focused(flags))
+}
+
 /// Whether controller navigation of the desktop launcher UI is permitted for the given window
 /// flags: requires UI gamepad navigation to be enabled AND the launcher window to be shown and
 /// holding input focus so Steam Deck / Big Picture overlays (`...`, Steam button) or another
@@ -122,7 +128,7 @@ pub(crate) fn launcher_gamepad_input_allowed(
     flags: SDL_WindowFlags,
 ) -> bool {
     ui_gamepad_navigation_allowed(cli_disabled, setting_disabled)
-        && window_input_focused(flags)
+        && controllers_focused(flags)
         && window_shown(flags)
 }
 
@@ -192,7 +198,7 @@ impl App {
             self.nav_repeat.clear();
             return false;
         }
-        if self.streaming.is_some() && !self.window_input_focused() {
+        if self.streaming.is_some() && !self.controllers_focused() {
             self.nav_repeat.clear();
             return false;
         }
@@ -671,6 +677,13 @@ mod screenshot_tests {
         assert!(!launcher_gamepad_input_allowed(false, false, hidden));
         assert!(!launcher_gamepad_input_allowed(true, false, focused_shown));
         assert!(!launcher_gamepad_input_allowed(false, true, focused_shown));
+
+        // Steam's sidebar in Game Mode leaves the window its focus and takes the controllers.
+        handheld::overlay::set_for_test(true);
+        assert!(window_input_focused(focused_shown) && !controllers_focused(focused_shown));
+        assert!(!launcher_gamepad_input_allowed(false, false, focused_shown));
+        handheld::overlay::set_for_test(false);
+        assert!(launcher_gamepad_input_allowed(false, false, focused_shown));
 
         assert!(sc26_stream_local_routing_allowed(true, false, true));
         assert!(!sc26_stream_local_routing_allowed(false, false, true));

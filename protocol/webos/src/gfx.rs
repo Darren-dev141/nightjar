@@ -4,11 +4,11 @@
 
 use std::ffi::{CString, c_int};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use egui::{FontData, Pos2, Rect, Vec2, ViewportId, ViewportInfo};
-use nightjar_desktop_config::strings::Lang;
+use nightjar_desktop_config::strings::{Lang, translate};
 use nightjar_desktop_ui::theme::{self, SystemFonts};
 
 use crate::sdl::{self, GlContext, Sdl, Window};
@@ -215,6 +215,41 @@ pub(crate) fn webos_system_fonts(lang: Lang) -> SystemFonts {
     select_system_fonts(files, lang)
 }
 
+/// Whether the interface can be read in `lang` with this TV's fonts. Reads them, so call it on a
+/// worker; they stay the same while Nightjar runs, so each language is asked once.
+pub(crate) fn tv_can_draw(lang: Lang) -> bool {
+    static ASKED: Mutex<Vec<(Lang, bool)>> = Mutex::new(Vec::new());
+    let mut asked = ASKED.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((_, can)) = asked.iter().find(|(asked, _)| *asked == lang) {
+        return *can;
+    }
+    let can = can_draw(lang, webos_system_fonts(lang));
+    asked.push((lang, can));
+    can
+}
+
+/// Whether Nightjar's fonts with `system` have the letters of `lang`: of its name and of words
+/// on the way to the language setting, in both weights.
+pub(crate) fn can_draw(lang: Lang, system: SystemFonts) -> bool {
+    if !theme::needs_fallback(lang) {
+        return true;
+    }
+    let mut fonts = egui::epaint::Fonts::new(
+        egui::epaint::TextOptions::default(),
+        theme::definitions(system),
+    );
+    let mut fonts = fonts.with_pixels_per_point(1.0);
+    let words = ["Settings", "Language", "System default", "Cancel"];
+    [theme::regular(16.0), theme::semibold(16.0)]
+        .iter()
+        .all(|font| {
+            fonts.has_glyphs(font, lang.name())
+                && words
+                    .iter()
+                    .all(|word| fonts.has_glyphs(font, translate(lang, word)))
+        })
+}
+
 fn scan_font_dirs(roots: &[&Path]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for root in roots {
@@ -243,7 +278,7 @@ fn collect_fonts(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn select_system_fonts(files: &[PathBuf], lang: Lang) -> SystemFonts {
+pub(crate) fn select_system_fonts(files: &[PathBuf], lang: Lang) -> SystemFonts {
     let Some(ahead) = theme::fallback_ahead(lang) else {
         return SystemFonts::default();
     };
@@ -468,6 +503,68 @@ mod tests {
         }
         bytes.resize(header_len + tags.len() * 4, 0);
         bytes
+    }
+
+    /// Figtree with a character map that gives every Hangul syllable a glyph, and nothing else.
+    fn font_with_hangul() -> FontData {
+        let mut bytes = theme::FIGTREE.to_vec();
+        while !bytes.len().is_multiple_of(4) {
+            bytes.push(0);
+        }
+        let at = bytes.len() as u32;
+        let syllables = 0xAC00_u32..=0xD7A3;
+        let groups = syllables.clone().count() as u32;
+        let mut cmap = Vec::new();
+        // One table, for Windows' full Unicode, 12 bytes in: format 12, a group per syllable.
+        for short in [0_u16, 1, 3, 10] {
+            cmap.extend_from_slice(&short.to_be_bytes());
+        }
+        cmap.extend_from_slice(&12_u32.to_be_bytes());
+        for short in [12_u16, 0] {
+            cmap.extend_from_slice(&short.to_be_bytes());
+        }
+        for long in [16 + 12 * groups, 0, groups] {
+            cmap.extend_from_slice(&long.to_be_bytes());
+        }
+        for syllable in syllables {
+            for long in [syllable, syllable, 1] {
+                cmap.extend_from_slice(&long.to_be_bytes());
+            }
+        }
+        bytes.extend_from_slice(&cmap);
+        let tables = usize::from(u16::from_be_bytes([bytes[4], bytes[5]]));
+        let record = (0..tables)
+            .map(|table| 12 + 16 * table)
+            .find(|&record| &bytes[record..record + 4] == b"cmap")
+            .expect("a character map");
+        bytes[record + 8..record + 12].copy_from_slice(&at.to_be_bytes());
+        bytes[record + 12..record + 16].copy_from_slice(&(cmap.len() as u32).to_be_bytes());
+        FontData::from_owned(bytes)
+    }
+
+    #[test]
+    fn a_language_is_drawn_only_by_a_font_with_its_letters() {
+        let with = |regular, semibold| SystemFonts {
+            ahead: false,
+            regular,
+            semibold,
+            emoji: None,
+        };
+        let figtree = || Some(FontData::from_static(theme::FIGTREE));
+        for lang in [Lang::Ja, Lang::Ko, Lang::ZhHans, Lang::ZhHant] {
+            assert!(!can_draw(lang, select_system_fonts(&[], lang)), "{lang:?}");
+            // The file's name matched, but it is another script's.
+            assert!(!can_draw(lang, with(figtree(), None)), "{lang:?}");
+        }
+        assert!(can_draw(Lang::Ko, with(Some(font_with_hangul()), None)));
+        assert!(!can_draw(Lang::Ja, with(Some(font_with_hangul()), None)));
+        // Headings are in the other weight.
+        assert!(!can_draw(
+            Lang::Ko,
+            with(Some(font_with_hangul()), figtree())
+        ));
+        assert!(can_draw(Lang::En, SystemFonts::default()));
+        assert!(can_draw(Lang::De, SystemFonts::default()));
     }
 
     #[test]

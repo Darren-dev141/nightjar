@@ -34,6 +34,7 @@ import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.jni.CurtainBridge;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.nvstream.jni.NightjarPolicyJni;
 import com.limelight.nvstream.jni.NightjarSessionJni;
 import com.limelight.preferences.HostDisplayChoice;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -712,17 +713,27 @@ final class NvConnectionPreflight {
                 context.connListener.displayMessage(appContext.getResources().getQuantityString(R.plurals.startup_launch_timeout, e.seconds, e.seconds));
                 context.connListener.stageFailed(appName, 0, 0);
             }
+        } catch (NvHTTP.NotPairedException e) {
+            if (!conn.stopRequested) {
+                LimeLog.warning(e.getMessage());
+                conn.reportStartupFailure(R.string.startup_not_paired);
+                context.connListener.stageFailed(appName, 0, 0);
+            }
         } catch (HostHttpResponseException e) {
             if (!conn.stopRequested) {
                 e.printStackTrace();
                 NvConnectionLaunch.LaunchFailure failure = NvConnectionLaunch.launchFailure(appContext, e);
                 conn.reportStartupFailure(failure.messageId, failure.text);
+                conn.refusedWhileClosing = NightjarPolicyJni.recoveryHostStillClosing(e.getErrorCode(), e.getErrorMessage());
                 context.connListener.stageFailed(appName, 0, e.getErrorCode());
             }
         } catch (XmlPullParserException | IOException | RuntimeException e) {
             if (!conn.stopRequested) {
                 e.printStackTrace();
-                conn.reportStartupFailure(R.string.startup_connection_failed);
+                // It answered, but it may not be this PC: never lead to pairing with it. A reconnect still goes on,
+                // as for a PC that did not answer.
+                conn.reportStartupFailure(e instanceof NvHTTP.AnotherPcException
+                        ? R.string.pc_another_answers : R.string.startup_connection_failed);
                 int retryPorts = e instanceof IOException && !(e instanceof SSLException)
                         ? MoonBridge.ML_PORT_FLAG_TCP_47984 | MoonBridge.ML_PORT_FLAG_TCP_47989 : 0;
                 context.connListener.stageFailed(appName, retryPorts, 0);

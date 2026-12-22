@@ -98,10 +98,7 @@ pub(crate) fn connect(
         party_audio: role == AppRole::Stream && plan.info.capabilities.party_audio_control(),
         ..Default::default()
     };
-    let http_port = match plan.record.http_port {
-        0 => nightjar_core::http::DEFAULT_HTTP_PORT,
-        port => port,
-    };
+    let http_port = plan.http_port();
     if plan.record.server_certificate.is_none() {
         return Err(not_paired_text().into());
     }
@@ -307,6 +304,13 @@ pub(crate) fn connect(
                 packed_refused: false,
                 cause: None,
             });
+        }
+        Err(HttpError::Status { code, message })
+            if nightjar_policy::recovery::host_still_closing(code, &message) =>
+        {
+            eprintln!("nightjar: the PC still has a stream open ({code}): {message}");
+            let refusal = refused(failure_text::refused_text(code, &message));
+            return Err(super::retried_refusal(refusal, code, &message));
         }
         Ok(Some(mut launched)) => {
             // Shown once the stream runs; an automatic reconnect does not show it again.

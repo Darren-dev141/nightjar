@@ -79,6 +79,7 @@ impl<'a> App<'a> {
             connecting: self.connecting.as_ref().map(|c| c.view.clone()),
             waking: None,
         };
+        self.launcher.reconnecting = self.connecting.as_ref().is_some_and(|c| c.recovering);
         let commands = self.launcher.ui(ui, view);
         self.commands.extend(commands);
     }

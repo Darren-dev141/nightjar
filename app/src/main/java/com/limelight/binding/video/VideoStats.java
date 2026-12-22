@@ -123,6 +123,8 @@ class VideoStats {
 class VideoStatsFps {
 
     float lossPercent;
+    // The loss the overlay's dot goes by, -1 while too few frames came to judge it.
+    float judgedLossPercent = -1;
     int decoderDrops;
     float totalFps;
     float receivedFps;

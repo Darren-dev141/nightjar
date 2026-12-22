@@ -179,6 +179,7 @@ pub(crate) mod connect;
 pub mod decoder_cache;
 mod ime_guard;
 mod input;
+pub(crate) use input::swap_macos_modifier_key;
 mod launch_curtain;
 mod microphone_watch;
 mod notices;
@@ -210,7 +211,7 @@ use nightjar_core::session::{
 };
 use nightjar_policy::health::TrialOffer;
 use nightjar_policy::overlay::{HardwareAnswer, HardwarePoll};
-use nightjar_policy::stats::Stats;
+use nightjar_policy::stats::{LossWindow, Stats};
 use rubylight_protocol::capture_latency::{CaptureClockTracker, CaptureLatencyTracker};
 use rubylight_protocol::control::{
     CLOCK_SYNC_MESSAGE_TYPE, HOST_TIMING_MESSAGE_TYPE, HostTimingRequest, LINK_NOTICE_MESSAGE_TYPE,
@@ -255,6 +256,8 @@ mod state;
 mod types;
 
 pub use state::OverlayCaptureState;
+#[cfg(test)]
+pub(crate) use state::controller_gate;
 use state::*;
 use types::*;
 pub use types::{
@@ -677,6 +680,9 @@ pub struct Streaming {
     /// Early frames and fallbacks at the last overlay update.
     last_early: (u64, u64),
     last_video: (u64, u64, u64),
+    /// What may be judged of the frames lost, and of PyroWave's with the records lost within them.
+    loss_window: LossWindow,
+    pyrowave_loss_window: LossWindow,
     /// Frames PyroWave's decoder passed over at the last overlay update, the seconds in a row it
     /// has been behind, and whether the stream has said so (`stats::fell_behind`).
     last_skipped: u64,
@@ -692,6 +698,8 @@ pub struct Streaming {
     /// Whether an HDR stream is shown on HDR output, as it settles (`present` follows it); None
     /// for a stream without HDR.
     hdr_output: Option<HdrOutput>,
+    /// The last display report (`send_display_caps`) counted on video planes for HDR.
+    reported_on_planes: bool,
     timings: VecDeque<(u32, u64)>,
     /// Frame Warp's shift for each present, while the stream runs it (`Facts::frame_warp`).
     frame_warp: Option<frame_warp::Presenter>,
@@ -1348,16 +1356,21 @@ impl Streaming {
             self.lut.set_display(String::new(), String::new());
         }
         self.needs_redraw = true;
+        self.send_display_caps(renderer);
+    }
+
+    /// Tells a host that asks what this display shows. Straight to the display the video planes,
+    /// not the renderer, put HDR out, so a stream calls it again once they are open, and `present`
+    /// when they stop.
+    pub fn send_display_caps(&mut self, renderer: *mut SDL_Renderer) {
+        self.reported_on_planes = self.kms_usable();
         if self.facts.display_caps && self.facts.role != AppRole::InputOnly {
-            let os_caps = crate::sdl::display_caps(renderer);
-            let caps = if self.settings.hdr && os_caps.hdr {
-                self.plan
-                    .hdr_calibration
-                    .map(rubylight_protocol::hdr_calibration::HdrCalibrationVolume::to_display_caps)
-                    .unwrap_or(os_caps)
-            } else {
-                os_caps
-            };
+            let caps = crate::sdl::reported_display_caps(
+                crate::sdl::display_caps(renderer),
+                self.settings.hdr,
+                self.reported_on_planes,
+                self.plan.hdr_calibration,
+            );
             let _ = self.session.send(ClientMessage::DisplayCaps(caps));
         }
     }

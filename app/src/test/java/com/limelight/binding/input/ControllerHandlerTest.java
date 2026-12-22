@@ -293,6 +293,35 @@ public class ControllerHandlerTest {
         controllersOffPhysicalInput(false, false);
     }
 
+    // nightjar#347: a pad with digital ZL/ZR has no trigger axes, so a stick event says nothing about them.
+    @Test
+    public void aStickEventKeepsADigitalTriggerHeld() {
+        ControllerInputReleaseTest.MenuGame activity = Robolectric.buildActivity(ControllerInputReleaseTest.MenuGame.class).get();
+        final List<String> sent = new ArrayList<>();
+        RecordingConnection connection = new RecordingConnection() {
+            @Override public void sendControllerInput(short number, short mask, int buttons, byte leftTrigger,
+                                                       byte rightTrigger, short leftX, short leftY, short rightX, short rightY) {
+                sent.add((leftTrigger & 0xFF) + " " + (rightTrigger & 0xFF) + " " + (leftX > 0));
+            }
+        };
+        ControllerHandler handler = new ControllerHandler(activity, connection, null, new PreferenceConfiguration());
+        ControllerHandler.InputDeviceContext context = ReflectionHelpers.getField(handler, "defaultContext");
+        context.assignedControllerNumber = true;
+        // The default context starts with both trigger axes; a pad with digital triggers reports none.
+        context.leftTriggerAxis = context.rightTriggerAxis = -1;
+        context.leftTrigger = context.rightTrigger = (byte) 0xFF;
+        android.view.MotionEvent.PointerProperties[] props = {new android.view.MotionEvent.PointerProperties()};
+        android.view.MotionEvent.PointerCoords[] coords = {new android.view.MotionEvent.PointerCoords()};
+        coords[0].setAxisValue(android.view.MotionEvent.AXIS_X, 1f);
+        try {
+            handler.handleMotionEvent(android.view.MotionEvent.obtain(1000, 1000, android.view.MotionEvent.ACTION_MOVE,
+                    1, props, coords, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_JOYSTICK, 0));
+            assertEquals("255 255 true", sent.get(sent.size() - 1));
+        } finally {
+            handler.destroy();
+        }
+    }
+
     // #49: a Retroid's built-in pad is listed as external, so a system Back counts as spare whenever a
     // gamepad is attached, unless a built-in pad has no Select of its own and uses that Back as Select.
     @Test

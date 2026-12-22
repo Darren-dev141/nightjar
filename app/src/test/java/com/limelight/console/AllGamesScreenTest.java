@@ -122,9 +122,13 @@ public class AllGamesScreenTest {
     private static final String PORTAL = game(3, "Portal", "steam", true, null);
 
     private Grid open(String filter) {
+        return open(filter, null);
+    }
+
+    private Grid open(String filter, android.os.Bundle state) {
         Intent intent = new Intent(context, Grid.class);
         if (filter != null) intent.putExtra(AllGamesActivity.EXTRA_FILTER, filter);
-        controller = Robolectric.buildActivity(Grid.class, intent).create();
+        controller = Robolectric.buildActivity(Grid.class, intent).create(state);
         Grid grid = controller.get();
         ReflectionHelpers.setField(grid, "worker", new Direct());
         HostFeed feed = ReflectionHelpers.getField(grid, "feed");
@@ -441,6 +445,18 @@ public class AllGamesScreenTest {
         assertEquals(HomeModel.FILTER_ALL, grid.filter());
         assertTrue(chip(grid, HomeModel.FILTER_ALL).isSelected());
         assertEquals(2, list(grid).getAdapter().getItemCount());
+    }
+
+    /** The dark theme or a fold makes the screen again: a remote goes on from the same game, not from the first. */
+    @Test
+    public void theFocusedGameKeepsFocusWhenTheScreenIsMadeAgain() {
+        tower(DOOM, HADES, PORTAL);
+        Grid grid = open(null);
+        list(grid).findViewHolderForAdapterPosition(1).itemView.requestFocus();
+        assertEquals("Hades", focusedTitle(grid));
+        android.os.Bundle state = new android.os.Bundle();
+        controller.saveInstanceState(state).pause().stop().destroy();
+        assertEquals("Hades", focusedTitle(open(null, state)));
     }
 
     @Test

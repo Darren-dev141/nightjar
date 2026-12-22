@@ -51,6 +51,19 @@ public class GameTouchProfileTest {
         }
     }
 
+    /** A start from Home names no UUID, so the connection must not bring back the numeric ID's empty profile. */
+    @Test public void aGameStartedFromHomeKeepsTheLayoutMadeFromThePcsList() {
+        Game game = game();
+        NvApp fromHome = new NvApp("Game", 73, false);
+        fromHome.setStableId("listed");
+        String profile = TouchLayout.profileKey("pc", "listed", 73);
+        save(game, profile, "From the list");
+        GameTouchControls controls = controls(game, profile);
+        ReflectionHelpers.setField(game, "app", fromHome);
+        established(game, 73, "");
+        assertEquals("From the list", label(controls));
+    }
+
     @Test public void specialRolesAndUnresolvedSessionsRetainTheirSeparateControls() {
         NvApp monitorResume = new NvApp("Resume monitor", 2147483501, false);
         monitorResume.setMonitorResume(true);

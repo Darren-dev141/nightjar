@@ -656,7 +656,7 @@ final class ControllerTestOutputs {
         else if (vibrator != null) {
             addAction(rumbleActions, R.string.controller_test_rumble_any, v -> vibrate(vibrator));
         }
-        else if (companionRumbleSink != null && companionRumbleSink.isOperational()) {
+        else if (device != null && companionRumbleSink != null && companionRumbleSink.isOperational()) {
             showingCompanionRumbleActions = true;
             addAction(rumbleActions, R.string.controller_test_rumble_strong, v -> companionRumble((short) 0xFFFF, (short) 0));
             addAction(rumbleActions, R.string.controller_test_rumble_weak, v -> companionRumble((short) 0, (short) 0xFFFF));

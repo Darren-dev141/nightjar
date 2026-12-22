@@ -24,6 +24,7 @@ import com.limelight.BuildConfig;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.GamepadStickCalibration;
+import com.limelight.files.FileShareIntents;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -220,6 +221,13 @@ public final class ClientBackupManager {
         }
     }
 
+    /** This device could not write a restored settings file; the ones before it are replaced. */
+    public static final class SettingsNotSavedException extends IOException {
+        SettingsNotSavedException(IOException cause) {
+            super("Could not save restored settings", cause);
+        }
+    }
+
     /** Thrown when a previously granted SAF folder URI permission has been revoked or removed. */
     public static final class FolderPermissionRevokedException extends IOException {
         public FolderPermissionRevokedException(String message) {
@@ -413,11 +421,24 @@ public final class ClientBackupManager {
         return applyPayload(payload, applyPairingIdentity);
     }
 
-    /** Writes an encrypted backup directly to a user-selected document URI ({@code ACTION_CREATE_DOCUMENT}). */
-    public void writeEncryptedToUri(Uri documentUri, char[] password, boolean includePairingIdentity)
-            throws IOException, GeneralSecurityException, JSONException {
-        String encrypted = exportEncrypted(password, includePairingIdentity);
-        writeUtf8ToUri(documentUri, encrypted);
+    /**
+     * Moves an encrypted export to the document the user picked for it ({@code ACTION_CREATE_DOCUMENT}). A new one is
+     * deleted when that fails: empty or cut off, it would look like a backup.
+     */
+    void writeExport(Uri documentUri, PresetDocument export) throws IOException {
+        boolean existed = FileShareIntents.documentHasExistingContent(context.getContentResolver(), documentUri);
+        try {
+            writeUtf8ToUri(documentUri, export.consume(0));
+        } catch (IOException | RuntimeException e) {
+            if (!existed) {
+                try {
+                    DocumentsContract.deleteDocument(context.getContentResolver(), documentUri);
+                } catch (IOException | RuntimeException left) {
+                    LimeLog.warning("Backup: the unfinished document stays: " + left.getMessage());
+                }
+            }
+            throw e;
+        }
     }
 
     /** Reads an encrypted backup string from a user-selected document URI ({@code ACTION_OPEN_DOCUMENT}). */
@@ -784,7 +805,11 @@ public final class ClientBackupManager {
 
             boolean identityRestored = false;
             if (decodedIdentity != null) {
-                writeFileBytesAtomic(new File(context.getFilesDir(), IDENTITY_FILE_NAME), decodedIdentity);
+                try {
+                    writeFileBytesAtomic(new File(context.getFilesDir(), IDENTITY_FILE_NAME), decodedIdentity);
+                } catch (IOException e) {
+                    throw new SettingsNotSavedException(e);
+                }
                 identityRestored = true;
             }
             return new RestoreResult(prefCount, profileCount, layoutCount, identityRestored);
@@ -839,7 +864,7 @@ public final class ClientBackupManager {
         return flat;
     }
 
-    private int applyNamedStores(JSONObject storesObj, List<String> allowedStores) {
+    private int applyNamedStores(JSONObject storesObj, List<String> allowedStores) throws IOException {
         int total = 0;
         for (String storeName : allowedStores) {
             SharedPreferences prefs = context.getSharedPreferences(storeName, Context.MODE_PRIVATE);
@@ -986,7 +1011,7 @@ public final class ClientBackupManager {
 
     @SuppressWarnings("unchecked")
     private static int applyPreferenceMap(SharedPreferences prefs, Map<String, Object> incoming,
-                                          Set<String> preservedKeys) {
+                                          Set<String> preservedKeys) throws IOException {
         Map<String, Object> preserved = new HashMap<>();
         if (!preservedKeys.isEmpty()) {
             Map<String, ?> existing = prefs.getAll();
@@ -1010,7 +1035,7 @@ public final class ClientBackupManager {
                 count++;
             }
         }
-        editor.commit();
+        if (!editor.commit()) throw new SettingsNotSavedException(null);
         return count;
     }
 

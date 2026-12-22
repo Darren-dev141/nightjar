@@ -62,14 +62,17 @@ public final class PortFlags {
         return 0;
     }
 
-    /** "TCP 47984", "UDP 47998", ... for each flag set, in flag order, joined by {@code separator} (null: none). */
-    public static String stringify(int portFlags, String separator) {
+    /**
+     * "TCP 47984", "UDP 47998", ... for each flag set, in flag order, joined by {@code separator} (null: none), as a PC
+     * with this HTTP port has them: the stream's ports keep their distance to it.
+     */
+    public static String stringify(int portFlags, String separator, int httpPort) {
         if (separator == null) separator = "";
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < 32; i++) {
             if ((portFlags & VALID_MASK & (1 << i)) == 0) continue;
             if (out.length() > 0) out.append(separator);
-            out.append(i >= 8 ? "UDP " : "TCP ").append(port(i));
+            out.append(i >= 8 ? "UDP " : "TCP ").append(port(i) + httpPort - 47989);
         }
         return out.toString();
     }

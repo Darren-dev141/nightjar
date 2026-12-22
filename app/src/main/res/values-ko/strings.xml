@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">클립 저장 중…</string>
     <string name="stream_dvr_clip_saved">클립 저장됨(%1$d초, %2$s)</string>
     <string name="stream_dvr_recording_saved">녹화 저장됨(%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">호스트 PC에서 인스턴트 리플레이가 꺼져 있습니다. 클립을 저장하려면 호스트 PC 설정에서 Stream DVR을 켜세요.</string>
-    <string name="stream_dvr_reason_pyrowave">PyroWave로 스트리밍하는 동안에는 클립을 저장할 수 없습니다. Stream DVR을 사용하려면 H.264, HEVC 또는 AV1로 전환하세요.</string>
+    <string name="stream_dvr_reason_disabled">호스트 PC에서 인스턴트 리플레이가 꺼져 있습니다. 클립을 저장하려면 호스트 PC 설정에서 “Instant replay &amp; clips”를 켜세요.</string>
+    <string name="stream_dvr_reason_pyrowave">PyroWave로 스트리밍하는 동안에는 클립을 저장할 수 없습니다. “Instant replay &amp; clips”를 사용하려면 H.264, HEVC 또는 AV1로 전환하세요.</string>
     <string name="stream_dvr_reason_disk">호스트 PC의 디스크 여유 공간이 부족해 이 클립을 저장할 수 없습니다. 공간을 확보하거나 오래된 클립을 삭제하세요.</string>
     <string name="stream_dvr_reason_no_keyframe">스트림이 전체 프레임을 캡처하기를 기다리는 중입니다. 잠시 후 다시 저장해 보세요.</string>
     <string name="stream_dvr_reason_audio">클립에는 Opus 오디오가 필요합니다. 클립을 녹화하려면 오디오 코덱을 패스스루에서 Opus로 바꾸세요.</string>
@@ -1117,4 +1117,6 @@
     <string name="tag_unused_fast_vsync_rate">스트림과 화면 주사율 일치 필요</string>
     <string name="stream_ended_by_pc_error">PC가 오류로 스트림을 종료했습니다(%1$s). PC 화면과 스트리밍 앱을 확인한 후 다시 연결하세요.</string>
     <string name="library_unpaired">%1$s에서 이 기기를 더 이상 인식하지 않습니다. 게임을 보려면 다시 페어링하세요.</string>
+    <string name="backup_restore_not_saved">일부 설정을 이 기기에 저장할 수 없어 복원이 완료되지 않았습니다. 저장 공간을 확보한 뒤 백업을 다시 복원하세요.</string>
+    <string name="applist_quit_other_device_confirm">다른 기기에서 이 게임을 열어 두었습니다.\nPC에서 종료할까요? 저장하지 않은 진행 상황은 사라집니다.</string>
 </resources>

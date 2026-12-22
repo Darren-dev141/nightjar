@@ -1117,6 +1117,43 @@ fn unfocused_local_stream_actions_are_blocked_even_with_background_controllers()
     assert!(!local_guide_menu_allowed(false, true));
 }
 
+/// In Game Mode, Steam's sidebar and on-screen keyboard take the controllers while the stream's
+/// window keeps the input focus.
+#[test]
+fn a_steam_overlay_takes_the_controllers_from_a_focused_stream_until_it_closes() {
+    use crate::gamepad::Action;
+    use crate::handheld::overlay;
+
+    for open in [false, true, false] {
+        overlay::set_for_test(open);
+        assert_eq!(overlay::take_opened(), open, "told once");
+        assert!(!overlay::take_opened());
+        let gate = controller_gate(true, true, false);
+        assert_eq!((gate.stream, gate.focused), (!open, !open));
+        // "Background controller input" still plays on under it...
+        let gate = controller_gate(true, true, true);
+        assert!(gate.stream);
+        assert!(sc26_live_forwarding_allowed(
+            false,
+            false,
+            false,
+            gate.focused,
+            true
+        ));
+        // ...but nothing pressed in the overlay reaches Nightjar's own menus.
+        assert_eq!(
+            local_controller_action(Some(Action::Menu), gate.focused).is_some(),
+            !open
+        );
+        assert_eq!(local_guide_menu_allowed(true, gate.focused), !open);
+        // An unfocused window never has them, overlay or not, and a stream without controllers
+        // sends none.
+        assert!(!controller_gate(false, true, false).stream);
+        assert!(!controller_gate(false, true, true).focused);
+        assert!(!controller_gate(true, false, true).stream);
+    }
+}
+
 #[test]
 fn capture_after_menu_close_stays_off_when_virtual_keyboard_is_visible() {
     assert!(capture_after_menu_close(false, false, Some(true)));

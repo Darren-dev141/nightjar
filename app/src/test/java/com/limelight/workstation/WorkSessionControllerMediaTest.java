@@ -76,6 +76,12 @@ public class WorkSessionControllerMediaTest {
         final Deque<Long> readyPts = new ArrayDeque<>();
         boolean queueResult = true;
         boolean holdOutput;
+        int room = Integer.MAX_VALUE;
+
+        @Override
+        public boolean hasInputRoom() {
+            return room > 0;
+        }
 
         @Override
         public void configure(@NonNull String mime, int width, int height,
@@ -90,7 +96,8 @@ public class WorkSessionControllerMediaTest {
         @Override
         public boolean queueAccessUnit(@NonNull byte[] data, int offset, int length,
                                        long presentationTimeUs, boolean keyFrame) {
-            if (!queueResult) return false;
+            if (!queueResult || room <= 0) return false;
+            room--;
             queued.add(new String(Arrays.copyOfRange(data, offset, offset + length),
                     StandardCharsets.UTF_8));
             readyPts.addLast(presentationTimeUs);
@@ -241,6 +248,13 @@ public class WorkSessionControllerMediaTest {
         String pollEvent;
         String pollService;
         WorkVideoDecoder.Frame nextTransportFrame;
+        /** Whether each polled event, the round's first included, asks for a keyframe. */
+        final Deque<Boolean> keyframeRequests = new ArrayDeque<>();
+
+        @Override
+        public boolean lastRequestKeyframe() {
+            return !keyframeRequests.isEmpty() && keyframeRequests.removeFirst();
+        }
 
         @Override
         public String pollTransportEvent() {
@@ -496,6 +510,50 @@ public class WorkSessionControllerMediaTest {
         assertFalse(fixture.decoder.isBlanked());
         assertEquals(Collections.singletonList("fresh"), videoFactory.sinks.get(1).queued);
         assertEquals(0, videoFactory.sinks.get(1).releaseCalls);
+    }
+
+    /** The old video asked for a keyframe in the round that brings the new one, which starts with one. */
+    @Test
+    public void aRequestForTheVideoBeforeDoesNotRestartTheNewOne() {
+        Fixture fixture = createController();
+        attach(fixture);
+        fixture.decoder.setSurface(7, surface());
+        bridge.controlOps.clear();
+        bridge.transportEvents.add(new String[]{"video", null});
+        bridge.transportEvents.add(new String[]{"video_bound", "video"});
+        bridge.keyframeRequests.addAll(Arrays.asList(false, true, false));
+        fixture.controller.pollTickOffMainForTest();
+        assertEquals(0, countContaining(bridge.controlOps, "request_keyframe"));
+
+        bridge.transportEvents.add(new String[]{"video", null});
+        bridge.keyframeRequests.addAll(Arrays.asList(false, true));
+        fixture.controller.pollTickOffMainForTest();
+        assertEquals(1, countContaining(bridge.controlOps, "request_keyframe"));
+    }
+
+    /** A burst fills the decoder faster than it decodes: the rest waits in the session's queue, in order. */
+    @Test
+    public void picturesWaitForABusyDecoderInsteadOfRestartingTheVideo() {
+        Fixture fixture = createController();
+        attach(fixture);
+        fixture.decoder.setSurface(7, surface());
+        bridge.frames.add(frame(true, 1, "1"));
+        fixture.controller.pollTickOffMainForTest();
+        FakeSink sink = videoFactory.sinks.get(0);
+        sink.room = 2;
+        bridge.controlOps.clear();
+        for (int number = 2; number <= 5; number++) {
+            bridge.frames.add(frame(false, number, String.valueOf(number)));
+        }
+        fixture.controller.pollTickOffMainForTest();
+        assertEquals(Arrays.asList("1", "2", "3"), sink.queued);
+        assertEquals(2, bridge.frames.size());
+        sink.room = 2;
+        fixture.controller.pollTickOffMainForTest();
+        assertEquals(Arrays.asList("1", "2", "3", "4", "5"), sink.queued);
+        assertEquals(0, sink.releaseCalls);
+        assertFalse(fixture.decoder.isBlanked());
+        assertEquals(0, countContaining(bridge.controlOps, "request_keyframe"));
     }
 
     @Test

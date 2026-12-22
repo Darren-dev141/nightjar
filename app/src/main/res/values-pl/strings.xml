@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">Zapisywanie klipu…</string>
     <string name="stream_dvr_clip_saved">Klip zapisany (%1$d s, %2$s)</string>
     <string name="stream_dvr_recording_saved">Nagranie zapisane (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">Natychmiastowa powtórka jest wyłączona na komputerze hosta. Włącz Stream DVR w ustawieniach komputera hosta, aby zapisywać klipy.</string>
-    <string name="stream_dvr_reason_pyrowave">Podczas streamowania z PyroWave nie można zapisywać klipów. Przełącz na H.264, HEVC lub AV1, aby używać Stream DVR.</string>
+    <string name="stream_dvr_reason_disabled">Natychmiastowa powtórka jest wyłączona na komputerze hosta. Włącz „Instant replay &amp; clips” w ustawieniach komputera hosta, aby zapisywać klipy.</string>
+    <string name="stream_dvr_reason_pyrowave">Podczas streamowania z PyroWave nie można zapisywać klipów. Przełącz na H.264, HEVC lub AV1, aby używać „Instant replay &amp; clips”.</string>
     <string name="stream_dvr_reason_disk">Na komputerze hosta brakuje wolnego miejsca na dysku, aby zapisać ten klip. Zwolnij miejsce lub usuń starsze klipy.</string>
     <string name="stream_dvr_reason_no_keyframe">Oczekiwanie, aż stream przechwyci pełną klatkę. Spróbuj zapisać ponownie za chwilę.</string>
     <string name="stream_dvr_reason_audio">Klipy wymagają dźwięku Opus. Zmień kodek audio z passthrough na Opus, aby nagrywać klipy.</string>
@@ -1123,4 +1123,6 @@
     <string name="tag_unused_fast_vsync_rate">Wymaga zgodnej częstotliwości strumienia i ekranu</string>
     <string name="stream_ended_by_pc_error">Komputer zakończył strumień z błędem (%1$s). Sprawdź ekran komputera i jego aplikację do strumieniowania, a potem połącz się ponownie.</string>
     <string name="library_unpaired">%1$s nie rozpoznaje już tego urządzenia. Sparuj je ponownie, aby zobaczyć gry.</string>
+    <string name="backup_restore_not_saved">Nie udało się zapisać niektórych ustawień na tym urządzeniu, więc przywracanie jest niepełne. Zwolnij miejsce, a następnie ponownie przywróć kopię zapasową.</string>
+    <string name="applist_quit_other_device_confirm">Inne urządzenie ma otwartą tę grę.\nZamknąć ją na komputerze? Niezapisany postęp zostanie utracony.</string>
 </resources>

@@ -224,7 +224,7 @@ impl SentMouse {
 }
 
 /// `NIGHTJAR_CLI_FRAME_WARP`'s CSV header: a row per decoded picture.
-pub(crate) const FRAME_WARP_HEADER: &str = "wire_frame,barcode_seq,decode_qpc_us,sent_x,sent_y,active,shift_x,shift_y,locked,mouse_gain_x,mouse_gain_y,lag_ms,focal";
+pub(crate) const FRAME_WARP_HEADER: &str = "wire_frame,barcode_seq,decode_qpc_us,sent_x,sent_y,active,shift_x,shift_y,locked,mouse_gain_x,mouse_gain_y,lag_ms,focal,confidence,camera_confidence,meta_flags";
 
 /// `NIGHTJAR_CLI_FRAME_WARP`: the shift Frame Warp gives each decoded picture as if it were
 /// drawn at once, with what this client had sent when it asked. `wire_frame` is the picture's
@@ -233,7 +233,10 @@ pub(crate) const FRAME_WARP_HEADER: &str = "wire_frame,barcode_seq,decode_qpc_us
 /// `sent_x`/`sent_y` the counts handed to the input queue so far (`SentMouse`), `shift_x`/
 /// `shift_y` picture pixels at the picture's centre, `locked` the host's model present with its
 /// mouse fit locked, and the model's mouse gain, lag and focal length (picture pixels, 0 for a
-/// picture that moves alike everywhere) empty until it has sent one.
+/// picture that moves alike everywhere) empty until it has sent one. `confidence` is the client's
+/// envelope the shift was scaled by (0 to 1), and `camera_confidence` and `meta_flags`
+/// (`rubylight_protocol::frame_warp_v2::meta_flags`, decimal) are the host's newest meta's, empty
+/// before the first.
 pub(crate) struct WarpLog {
     pub(crate) warp: Arc<FrameWarp>,
     pub(crate) sent: Arc<SentMouse>,
@@ -245,7 +248,8 @@ impl WarpLog {
         let (sent_x, sent_y) = self.sent.get();
         let warp = self.warp.warp(frame);
         let decode_us = clock::us();
-        let model = self.warp.status().model;
+        let status = self.warp.status();
+        let model = status.model;
         let locked = model.is_some_and(|m| m.mouse_locked);
         let (gain_x, gain_y, lag_ms, focal) = match model {
             Some(m) => (
@@ -256,13 +260,17 @@ impl WarpLog {
             ),
             None => Default::default(),
         };
+        let (camera, flags) = status.v2.meta.map_or_else(Default::default, |meta| {
+            (format!("{:.4}", meta.confidence()), meta.flags.to_string())
+        });
         writeln!(
             self.csv,
-            "{frame},{sequence},{decode_us},{sent_x},{sent_y},{},{:.3},{:.3},{},{gain_x},{gain_y},{lag_ms},{focal}",
+            "{frame},{sequence},{decode_us},{sent_x},{sent_y},{},{:.3},{:.3},{},{gain_x},{gain_y},{lag_ms},{focal},{:.4},{camera},{flags}",
             u8::from(warp.active),
             warp.pixels[0],
             warp.pixels[1],
-            u8::from(locked)
+            u8::from(locked),
+            status.v2.confidence
         )
     }
 }

@@ -426,6 +426,22 @@ mod tests {
         }
     }
 
+    /// iPhone, iPad and Apple TV link FFmpeg, dav1d and rav1d into one executable. rav1d's C names
+    /// won there, so FFmpeg's libdav1d decoded without dav1d's ARM assembly (8.0.1's app).
+    #[test]
+    fn rav1d_keeps_its_c_names_private_where_dav1d_is_linked_in() {
+        for source in [
+            include_str!("../../../vendor/rav1d/src/lib.rs"),
+            include_str!("../../../vendor/rav1d/src/cpu.rs"),
+            include_str!("../../../vendor/rav1d/src/tables.rs"),
+        ] {
+            assert!(source.contains("#[cfg_attr(not(private_c_abi), no_mangle)]"));
+            assert!(!source.contains("#[no_mangle]"));
+        }
+        let build = include_str!("../../../vendor/rav1d/build.rs");
+        assert!(build.contains("cargo:rustc-cfg=private_c_abi"));
+    }
+
     /// The bundled 1080p60 AV1 clip's samples (temporal units, as a stream's frames).
     fn clip() -> crate::mp4::Clip {
         crate::mp4::read(crate::latency_bench::AV1_CLIP).expect("the bundled AV1 clip")

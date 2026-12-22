@@ -523,7 +523,7 @@ public class NvConnectionHostNoticeTest {
         }
     }
 
-    @Test public void opusStatsOnlyExplainDolbyFallbackAfterSuccessfulStart() throws Exception {
+    @Test public void opusStatsOnlyExplainPassthroughFallbackAfterSuccessfulStart() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
         android.content.SharedPreferences prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(app);
         ShadowAudioTrack.addDirectPlaybackSupport(new AudioFormat.Builder()
@@ -540,10 +540,19 @@ public class NvConnectionHostNoticeTest {
             assertTrue(stream(SUNSHINE, false).isEmpty());
             assertEquals(Collections.singletonList("Game:-1"), failedStages);
             CapturingBridge.startResult = 0;
+            String unconfirmed = app.getString(R.string.audio_passthrough_host_fallback, "AC3");
+            // Automatic asked for the same single format, so it explains the fallback the same way.
+            for (String format : new String[] {"ac3", "auto"}) {
+                assertTrue(prefs.edit().putString("list_audio_passthrough_format", format).commit());
+                List<String> messages = stream(SUNSHINE, false);
+                lastConnection.stop();
+                assertEquals(format, Collections.singletonList(unconfirmed), messages);
+            }
+            ShadowAudioTrack.clearDirectPlaybackSupportedFormats();
             List<String> messages = stream(SUNSHINE, false);
             lastConnection.stop();
-            assertEquals(Collections.singletonList(app.getString(R.string.audio_passthrough_host_fallback, "AC3")),
-                    messages);
+            assertEquals(Collections.singletonList(app.getString(R.string.audio_passthrough_output_fallback,
+                    app.getString(R.string.title_checkbox_audio_passthrough))), messages);
         } finally {
             CapturingBridge.startResult = -1;
             CapturingBridge.audioCodec = 0;

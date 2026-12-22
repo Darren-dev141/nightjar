@@ -822,6 +822,37 @@ public class SteamControllerBleDriverTest {
         fallbackDriver.closeLink.run();
     }
 
+    // Hosts send ordinary rumble only when it changes, so nothing repeats a long one for the driver.
+    @Test
+    public void ordinaryRumbleLastsUntilTheHostSendsZero() {
+        BleFixture fx = BleFixture.withDeviceAndFeature(0x5C10, "AA:BB:CC:DD:EE:10");
+        byte[] report = SteamController2026Driver.buildRumbleReport((short) 0x1234, (short) 0x2345);
+
+        fx.driver.rumble((short) 0x1234, (short) 0x2345);
+        fx.idleHandler();
+        Shadows.shadowOf(fx.handler().getLooper()).idleFor(Duration.ofSeconds(2));
+        assertArrayEquals(report, ReflectionHelpers.<byte[]>getField(fx.driver, "activeRumbleReport"));
+
+        fx.driver.rumble((short) 0, (short) 0);
+        fx.idleHandler();
+        assertNull(ReflectionHelpers.getField(fx.driver, "activeRumbleReport"));
+        fx.closeQuietly();
+    }
+
+    // Once Steam haptics arrive the driver ignores ordinary rumble, its zero included.
+    @Test
+    public void aSteamHapticEndsAnOrdinaryRumble() {
+        BleFixture fx = BleFixture.withDeviceAndFeature(0x5C11, "AA:BB:CC:DD:EE:11");
+        fx.driver.rumble((short) 0x1234, (short) 0x2345);
+        fx.idleHandler();
+        assertNotNull(ReflectionHelpers.getField(fx.driver, "activeRumbleReport"));
+
+        fx.driver.steamHaptic(new byte[] {(byte) 0x82, 1, 2, (byte) 0xFA});
+        fx.idleHandler();
+        assertNull(ReflectionHelpers.getField(fx.driver, "activeRumbleReport"));
+        fx.closeQuietly();
+    }
+
     @Test
     public void stopDisablesSubscribedAndLizardCccdsAndForcesWriteWithResponse() {
         BluetoothGattCharacteristic featureChar = featureChar(BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE);

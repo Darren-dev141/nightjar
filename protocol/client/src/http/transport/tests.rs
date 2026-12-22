@@ -836,8 +836,7 @@ fn happy_eyeballs_falls_back_after_stagger_and_interleaves_families() {
 
     // 1. Stalled primary (v6_a) triggers staggered fallback to v4_a after HAPPY_EYEBALLS_DELAY
     //    instead of waiting for the full 3 s connect timeout, and cancels the losing v6_a attempt.
-    let v6_cancelled = Arc::new(AtomicBool::new(false));
-    let v6_cancelled_worker = Arc::clone(&v6_cancelled);
+    let (cancelled, v6_cancelled) = std::sync::mpsc::channel();
     let started = std::time::Instant::now();
     let winner = connect_happy_eyeballs_with(
         &[v6_a, v4_a],
@@ -850,7 +849,7 @@ fn happy_eyeballs_falls_back_after_stagger_and_interleaves_families() {
                 let until = std::time::Instant::now() + budget;
                 while std::time::Instant::now() < until {
                     if cancel.is_cancelled() {
-                        v6_cancelled_worker.store(true, Ordering::SeqCst);
+                        let _ = cancelled.send(());
                         return Err(std::io::Error::new(ErrorKind::Interrupted, "cancelled"));
                     }
                     std::thread::sleep(Duration::from_millis(5));
@@ -870,24 +869,20 @@ fn happy_eyeballs_falls_back_after_stagger_and_interleaves_families() {
             && elapsed < Duration::from_secs(2),
         "expected ~250 ms Happy Eyeballs fallback, took {elapsed:?}"
     );
-    let wait_cancel = std::time::Instant::now();
-    while !v6_cancelled.load(Ordering::SeqCst) && wait_cancel.elapsed() < Duration::from_millis(200)
-    {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(
-        v6_cancelled.load(Ordering::SeqCst),
-        "losing attempt must be cancelled"
-    );
+    // The loser gives up by itself after its 3 s budget, without ever reporting a cancel.
+    v6_cancelled
+        .recv_timeout(Duration::from_secs(10))
+        .expect("losing attempt must be cancelled");
 
-    // 2. Fast error on primary launches secondary immediately without waiting 250 ms.
+    // 2. Fast error on primary launches secondary immediately without waiting out the stagger.
+    let stagger = Duration::from_secs(30);
     let started = std::time::Instant::now();
     let winner = connect_happy_eyeballs_with(
         &[v6_a, v4_a],
-        Duration::from_secs(3),
+        Duration::from_secs(60),
         None,
         &[],
-        HAPPY_EYEBALLS_DELAY,
+        stagger,
         move |addr, _, _| {
             if addr == v6_a {
                 Err(ErrorKind::ConnectionRefused.into())
@@ -899,7 +894,7 @@ fn happy_eyeballs_falls_back_after_stagger_and_interleaves_families() {
     .unwrap();
     assert_eq!(winner, v4_a);
     assert!(
-        started.elapsed() < Duration::from_millis(200),
+        started.elapsed() < stagger,
         "fast primary error should fall back immediately, took {:?}",
         started.elapsed()
     );
@@ -909,10 +904,10 @@ fn happy_eyeballs_falls_back_after_stagger_and_interleaves_families() {
     let attempts_worker = Arc::clone(&attempts);
     let winner = connect_happy_eyeballs_with(
         &[v6_a, v4_a],
-        Duration::from_secs(3),
+        Duration::from_secs(60),
         None,
         &[],
-        HAPPY_EYEBALLS_DELAY,
+        stagger,
         move |addr, _, _| {
             attempts_worker.fetch_add(1, Ordering::SeqCst);
             Ok(addr)

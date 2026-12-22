@@ -33,15 +33,20 @@ public class PortFlagsTest {
         assertEquals(0, PortFlags.fromTerminationErrorCode(MoonBridge.ML_ERROR_NO_VIDEO_FRAME));
     }
 
+    @Test public void aPcOnAnotherBasePortHasItsPortsThere() {
+        assertEquals("TCP 48984, TCP 48989, TCP 49010, UDP 48998, UDP 48999, UDP 49000, UDP 49010",
+                PortFlags.stringify(MoonBridge.ML_PORT_FLAG_ALL, ", ", 48989));
+    }
+
     @Test public void stringifyListsEveryFlagInOrder() {
-        assertEquals("", PortFlags.stringify(0, "\n"));
-        assertEquals("TCP 47984", PortFlags.stringify(MoonBridge.ML_PORT_FLAG_TCP_47984, "\n"));
+        assertEquals("", PortFlags.stringify(0, "\n", 47989));
+        assertEquals("TCP 47984", PortFlags.stringify(MoonBridge.ML_PORT_FLAG_TCP_47984, "\n", 47989));
         assertEquals("TCP 48010\nUDP 47998\nUDP 48000",
                 PortFlags.stringify(MoonBridge.ML_PORT_FLAG_UDP_48000 | MoonBridge.ML_PORT_FLAG_UDP_47998
-                        | MoonBridge.ML_PORT_FLAG_TCP_48010, "\n"));
+                        | MoonBridge.ML_PORT_FLAG_TCP_48010, "\n", 47989));
         assertEquals("TCP 47984, TCP 47989, TCP 48010, UDP 47998, UDP 47999, UDP 48000, UDP 48010",
-                PortFlags.stringify(MoonBridge.ML_PORT_FLAG_ALL, ", "));
+                PortFlags.stringify(MoonBridge.ML_PORT_FLAG_ALL, ", ", 47989));
         assertEquals("TCP 47984UDP 48010",
-                PortFlags.stringify(MoonBridge.ML_PORT_FLAG_TCP_47984 | MoonBridge.ML_PORT_FLAG_UDP_48010, null));
+                PortFlags.stringify(MoonBridge.ML_PORT_FLAG_TCP_47984 | MoonBridge.ML_PORT_FLAG_UDP_48010, null, 47989));
     }
 }

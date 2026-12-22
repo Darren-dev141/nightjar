@@ -316,6 +316,8 @@ pub struct WorkInputTranslator {
     /// [`WorkShortcutMode::Smart`] until either a mapped remote chord key (`Win+E`, `Win+Arrow`)
     /// flushes it or bare release / local OS chord (`Win+Tab`) discards it.
     pending_smart_gui: Option<u16>,
+    /// "Swap Command and Option keys": Command is the Workstation's Alt, Option its Windows key.
+    swap_macos_modifiers: bool,
     pen: WorkPenState,
 }
 
@@ -330,6 +332,24 @@ impl WorkInputTranslator {
 
     pub fn shortcut_policy_mut(&mut self) -> &mut WorkShortcutPolicy {
         &mut self.shortcut_policy
+    }
+
+    pub fn set_swap_macos_modifiers(&mut self, swap: bool) {
+        self.swap_macos_modifiers = swap;
+    }
+
+    /// The key a pressed one stands for, as a game stream sends it. `Ctrl+Alt+Shift+R` is read
+    /// off the keys as they are, so the way out of a Work window stays where it was.
+    fn meant_key(
+        &self,
+        scancode: SDL_Scancode,
+        modifiers: SDL_Keymod,
+    ) -> (SDL_Scancode, SDL_Keymod) {
+        if self.swap_macos_modifiers && !is_release_input_chord(scancode, modifiers) {
+            crate::stream::swap_macos_modifier_key(scancode, modifiers)
+        } else {
+            (scancode, modifiers)
+        }
     }
 
     pub fn is_released_locally(&self) -> bool {
@@ -394,6 +414,7 @@ impl WorkInputTranslator {
         down: bool,
         repeat: bool,
     ) -> TranslatedKey {
+        let (scancode, modifiers) = self.meant_key(scancode, modifiers);
         let code = sdl_scancode_to_hid(scancode);
         let held_remote = code.is_some_and(|c| self.held_remote_keys.contains(&c));
         match self.shortcut_policy.evaluate_with_held(
@@ -425,6 +446,7 @@ impl WorkInputTranslator {
         down: bool,
         repeat: bool,
     ) -> WorkKeyDispatch {
+        let (scancode, modifiers) = self.meant_key(scancode, modifiers);
         let effective_mode = self.shortcut_policy.effective_mode();
         if effective_mode != WorkShortcutMode::Smart {
             self.pending_smart_gui = None;
@@ -834,8 +856,8 @@ impl WorkInputTranslator {
         down: bool,
         repeat: bool,
     ) -> Result<Option<InputId>, WindowError> {
-        let was_held =
-            sdl_scancode_to_hid(scancode).is_some_and(|code| self.held_remote_keys.contains(&code));
+        let was_held = sdl_scancode_to_hid(self.meant_key(scancode, modifiers).0)
+            .is_some_and(|code| self.held_remote_keys.contains(&code));
         let dispatch = self.translate_key_stateful(scancode, modifiers, down, repeat);
         for code in dispatch.modifier_releases {
             if controller.queue_key(u32::from(code), false).is_err() {
@@ -1889,5 +1911,51 @@ mod tests {
         );
         assert!(!translator.held_remote_keys().contains(&0xE3));
         assert!(!translator.held_remote_keys().contains(&0x08));
+    }
+
+    /// nightjar#311: a game stream swapped Command and Option, a Work window did not.
+    #[test]
+    fn swapped_command_and_option_reach_the_workstation_as_alt_and_win() {
+        let mut translator = WorkInputTranslator::new();
+        translator.set_swap_macos_modifiers(true);
+        let hid = |code, down| TranslatedKey::HidKey { code, down };
+
+        // Command+F4 is Alt+F4, and Command's release raises the Alt that went down.
+        let command =
+            translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_LGUI, true, false);
+        assert_eq!(command.key, hid(0xE2, true));
+        let f4 = translator.translate_key_stateful(SDL_SCANCODE_F4, SDL_KMOD_LGUI, true, false);
+        assert_eq!(f4.key, hid(0x3D, true));
+        let up = translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, false, false);
+        assert_eq!(up.key, hid(0xE2, false));
+        let _ = translator.translate_key_stateful(SDL_SCANCODE_F4, SDL_KMOD_NONE, false, false);
+        assert!(translator.held_remote_keys().is_empty());
+
+        // Smart routing sees the Windows key too: Option alone stays here, Option+E is Win+E.
+        translator
+            .shortcut_policy_mut()
+            .set_mode(WorkShortcutMode::Smart);
+        let option =
+            translator.translate_key_stateful(SDL_SCANCODE_RALT, SDL_KMOD_RALT, true, false);
+        assert_eq!(option.key, TranslatedKey::Ignored);
+        let e = translator.translate_key_stateful(SDL_SCANCODE_E, SDL_KMOD_RALT, true, false);
+        assert_eq!(
+            (e.modifier_presses.as_slice(), e.key),
+            (&[0xE7][..], hid(0x08, true))
+        );
+
+        // The way out is Ctrl+Option+Shift+R as printed on the keys, swapped or not.
+        let mods = SDL_KMOD_LCTRL | SDL_KMOD_LALT | SDL_KMOD_LSHIFT;
+        let release = translator.translate_key_stateful(SDL_SCANCODE_R, mods, true, false);
+        assert_eq!(release.key, TranslatedKey::ReleaseInput);
+
+        // Off, the keys go as they are.
+        translator.set_swap_macos_modifiers(false);
+        translator
+            .shortcut_policy_mut()
+            .set_mode(WorkShortcutMode::Remote);
+        let plain =
+            translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_LGUI, true, false);
+        assert_eq!(plain.key, hid(0xE3, true));
     }
 }

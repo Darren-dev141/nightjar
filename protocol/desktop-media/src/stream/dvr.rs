@@ -171,10 +171,10 @@ impl Dvr {
 pub fn reason_text(reason: Reason) -> &'static str {
     match reason {
         Reason::Disabled => tr(
-            "Instant Replay is turned off on the host PC. Turn on Stream DVR in the host PC’s settings to save clips.",
+            "Instant Replay is turned off on the host PC. Turn on “Instant replay & clips” in the host PC’s settings to save clips.",
         ),
         Reason::Pyrowave => tr(
-            "Clips cannot be saved while streaming with PyroWave. Switch to H.264, HEVC, or AV1 to use Stream DVR.",
+            "Clips cannot be saved while streaming with PyroWave. Switch to H.264, HEVC, or AV1 to use “Instant replay & clips”.",
         ),
         Reason::DiskFull | Reason::QuotaExceeded => tr(
             "Not enough free disk space on the host PC to save this clip. Free up space or delete older clips.",

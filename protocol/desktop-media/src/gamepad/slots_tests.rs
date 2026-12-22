@@ -46,6 +46,76 @@ fn a_controller_that_is_left_out_says_why() {
     }
 }
 
+/// A controller without a gyro borrows the phone's: as player one it arrives with motion, as a
+/// PlayStation controller where the type is Automatic (nightjar#235).
+#[test]
+fn player_one_arrives_with_the_phones_gyro() {
+    use crate::config::Settings;
+    use nightjar_core::control::HostCapabilities;
+    use nightjar_core::input::packets::{capability, magic};
+    let _sdl = crate::sdl::TEST_LOCK.lock().unwrap();
+    // SAFETY: SDL calls on this test's thread; the descriptor outlives the attaches.
+    unsafe {
+        assert!(SDL_Init(SDL_INIT_GAMEPAD), "{}", crate::sdl::error());
+        let mut desc: SDL_VirtualJoystickDesc = std::mem::zeroed();
+        desc.version = std::mem::size_of::<SDL_VirtualJoystickDesc>() as u32;
+        desc.r#type = SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16;
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT.0 as u16;
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT.0 as u16;
+        desc.button_mask = (1u32 << SDL_GAMEPAD_BUTTON_COUNT.0) - 1;
+        desc.axis_mask = (1u32 << SDL_GAMEPAD_AXIS_COUNT.0) - 1;
+        desc.name = c"Nightjar test pad".as_ptr();
+        let ids = [0; 2].map(|_| SDL_AttachVirtualJoystick(&desc));
+        let mut pads = Gamepads::default();
+        pads.configure(&Settings::default());
+        for id in ids {
+            assert!(id.0 != 0, "{}", crate::sdl::error());
+            pads.added(id).unwrap();
+        }
+        assert!(pads.has_player_one() && !pads.has_gyro());
+        // Type and motion capabilities of each player's arrival.
+        let arrivals = |pads: &mut Gamepads| {
+            let mut queue = InputQueue::new(&HostCapabilities {
+                app_version: [7, 1, 431, -1],
+                feature_flags: 0x03,
+                ..Default::default()
+            });
+            pads.announce_all(&mut queue);
+            let mut out = Vec::new();
+            queue.poll(std::time::Instant::now(), false, &mut out);
+            out.iter()
+                .map(|p| &p.data)
+                .filter(|d| {
+                    u32::from_le_bytes([d[4], d[5], d[6], d[7]]) == magic::CONTROLLER_ARRIVAL
+                })
+                .map(|d| {
+                    let caps = u16::from_le_bytes([d[10], d[11]]);
+                    (d[8], d[9], caps & (capability::ACCEL | capability::GYRO))
+                })
+                .collect::<Vec<_>>()
+        };
+        let plain = arrivals(&mut pads);
+        assert_eq!(plain.len(), 2);
+        assert!(plain.iter().all(|&(_, _, motion)| motion == 0));
+
+        pads.device_motion = true;
+        let lent = arrivals(&mut pads);
+        let motion = capability::ACCEL | capability::GYRO;
+        assert_eq!(lent[0], (0, CTYPE_PS, motion));
+        assert_eq!(lent[1], plain[1], "the phone's gyro is player one's alone");
+
+        // Pinned to Xbox it stays one, without motion.
+        pads.forced_ctype = CTYPE_XBOX;
+        assert_eq!(arrivals(&mut pads)[0], (0, CTYPE_XBOX, 0));
+
+        pads.close_all();
+        for id in ids {
+            SDL_DetachVirtualJoystick(id);
+        }
+        SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    }
+}
+
 /// "Controllers" One player: every controller reaches the PC as gamepad 0 with player 1 alone
 /// in the mask, and the PC's rumble for it reaches each of them; A player each keeps a gamepad
 /// per controller, and Off tells a launch of none.

@@ -35,7 +35,7 @@ public class NativeTouchpadFrameTest {
         float[] xs;
         float[] ys;
         float[] pressures;
-        int count;
+        int count, widthMm, heightMm;
     }
 
     private static final class RecordingConnection extends NvConnection {
@@ -55,6 +55,8 @@ public class NativeTouchpadFrameTest {
             frame.ys = ys;
             frame.pressures = pressures;
             frame.count = count;
+            frame.widthMm = widthMm;
+            frame.heightMm = heightMm;
             frames.add(frame);
             return 0;
         }
@@ -115,5 +117,36 @@ public class NativeTouchpadFrameTest {
         assertSame(both.xs, one.xs);
         assertSame(both.ys, one.ys);
         assertSame(both.pressures, one.pressures);
+    }
+
+    /** nightjar#250: a keyboard cover's rotated touchpad is turned upright for the PC too, its size included. */
+    @Test
+    public void swapAxisAndInversionReachThePcsTouchpad() {
+        RecordingConnection connection = new RecordingConnection();
+        Game game = Robolectric.buildActivity(Game.class).get();
+        ReflectionHelpers.setField(game, "conn", connection);
+        PreferenceConfiguration config = new PreferenceConfiguration();
+        config.nativeTouchpad = true;
+        config.trackpadSwapAxis = true;
+        config.trackpadSensitivityY = -100;
+        ReflectionHelpers.setField(game, "prefConfig", config);
+        GamePhysicalTouchpad touchpad = new GamePhysicalTouchpad(game);
+        MotionEvent event = event(MotionEvent.ACTION_DOWN, 0, new int[] {4});
+        try {
+            // The event has no device to ask for its ranges: a pad of 4 by 1 units, 100 by 60 mm.
+            ReflectionHelpers.setField(touchpad, "nativeRangeDeviceId", event.getDeviceId());
+            ReflectionHelpers.setField(touchpad, "nativeXMax", 4f);
+            ReflectionHelpers.setField(touchpad, "nativeYMax", 1f);
+            ReflectionHelpers.setField(touchpad, "nativeXLenMm", (short) 100);
+            ReflectionHelpers.setField(touchpad, "nativeYLenMm", (short) 60);
+            touchpad.sendNativeTouchpadFrame(event);
+        } finally {
+            event.recycle();
+        }
+        Frame frame = connection.frames.get(0);
+        assertEquals(0.5f, frame.xs[0], 1e-4f);
+        assertEquals("x becomes y, then turns around", 1f - 0.0625f, frame.ys[0], 1e-4f);
+        assertEquals(60, frame.widthMm);
+        assertEquals(100, frame.heightMm);
     }
 }

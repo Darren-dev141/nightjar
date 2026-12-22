@@ -489,9 +489,11 @@ final class GameStreamUiSetup {
         // From here the stream (connecting) counts as active for the decoder benchmark's
         // deferral, and a call on this device gets the lifecycle's audio/mic watch.
         if (mediaStream) DecoderBenchmark.setStreamActive(true);
+        // The session's own mute comes first: restored after the watch, it would undo the mute of a
+        // call that is already on.
+        game.streamRecovery.restoreMicrophoneMute();
         game.lifecycle.startCallAudioWatch();
         maybeShowBatteryHint(game);
-        game.streamRecovery.restoreMicrophoneMute();
         game.conn.setMicrophoneNoticeListener(() -> game.runOnUiThread(game.menuActions::showMicrophoneNotice));
         game.controllerHandler = new ControllerHandler(game, game.conn, game, game.prefConfig);
         game.controllerHandler.setControllerAddedListener(() -> game.sayControllersOff(1));
@@ -516,8 +518,8 @@ final class GameStreamUiSetup {
             if (game.trackpadPointer != null) game.trackpadPointer.syncCursor();
         });
         if (game.app.getRole() != NvApp.Role.REMOTE_MONITOR) {
-            String profile = TouchLayout.profileKey(
-                    game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), game.app.getAppUuid(), game.app.getAppId());
+            String profile = TouchLayout.savedKey(game, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID),
+                    game.app.getAppUuid(), game.app.getStableId(), game.app.getAppId());
             game.gameTouchControls = new GameTouchControls(game, profile, new HeldInputState.Sink() {
                 @Override public void key(int key, boolean down) { game.keyboardInput.sendCustomKey(key, down); }
                 @Override public void mouse(int button, boolean down) { game.touchInput.sendCustomMouse(button, down); }

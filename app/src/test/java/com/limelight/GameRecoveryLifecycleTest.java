@@ -117,7 +117,7 @@ public class GameRecoveryLifecycleTest {
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(5));
             long failedAt = SystemClock.elapsedRealtime();
             ReflectionHelpers.setField(stream, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { return false; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
             });
             stream.connectionTerminated(-1);
             Intent retry = awaitRecoveryLaunch(stream, 1);
@@ -146,7 +146,7 @@ public class GameRecoveryLifecycleTest {
             long resumedAt = SystemClock.elapsedRealtime();
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10));
             ReflectionHelpers.setField(stream, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { return false; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
             });
             stream.connectionTerminated(-1);
             // 20 s connected in all, short of the 30 s that would earn a fresh budget: had the
@@ -195,13 +195,13 @@ public class GameRecoveryLifecycleTest {
         try {
             long firstFailure = 0;
             int recoveries = 0;
-            long[] delays = {1, 2, 4, 8, 12};
+            long[] delays = {0, 2, 4, 8, 13};
             while (true) {
-                // A flapping connection: up 15 s at a time, never the 30 s that earns a new budget.
-                org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(15));
+                // A flapping connection: up 16 s at a time, never the 30 s that earns a new budget.
+                org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(16));
                 if (firstFailure == 0) firstFailure = SystemClock.elapsedRealtime();
                 ReflectionHelpers.setField(stream, "conn", new MuteConnection() {
-                    @Override public boolean hasEndedSession() { return false; }
+                    @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
                 });
                 stream.connectionTerminated(-1);
                 if (ReflectionHelpers.getField(stream, "pendingRecovery") == null) break;
@@ -217,7 +217,7 @@ public class GameRecoveryLifecycleTest {
                 startStream(stream, retry);
                 stream.streamRecovery.onStreamConnected(SystemClock.elapsedRealtime());
             }
-            // Failures at 0, 16, 33 and 52 s: the fourth attempt would end past the minute.
+            // Failures at 0, 16, 34 and 54 s: the fourth attempt would end past the minute.
             assertEquals(3, recoveries);
             assertTrue(SystemClock.elapsedRealtime() - firstFailure < NightjarPolicyJni.RECOVERY_WINDOW_MS);
             assertFalse(stream.isFinishing());
@@ -243,7 +243,7 @@ public class GameRecoveryLifecycleTest {
         ReflectionHelpers.setField(resumed, "connecting", true);
         ReflectionHelpers.setField(resumed.streamRecovery, "connectedAt", -1L);
         ReflectionHelpers.setField(resumed, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         try {
             resumed.connectionTerminated(-1);
@@ -296,7 +296,7 @@ public class GameRecoveryLifecycleTest {
         long started = SystemClock.elapsedRealtime() - 40000;
         setBudget(game, 4, started);
         ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         try {
             game.onPause();
@@ -326,7 +326,7 @@ public class GameRecoveryLifecycleTest {
         assertEquals(4, resumed.recoveryAttempts);
         assertEquals(58000, SystemClock.elapsedRealtime() - resumed.recoveryStartedAt);
         ReflectionHelpers.setField(resumed, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         try {
             resumed.connectionTerminated(-1);

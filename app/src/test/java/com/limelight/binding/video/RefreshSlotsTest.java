@@ -1,10 +1,7 @@
 package com.limelight.binding.video;
 
-import com.limelight.preferences.PreferenceConfiguration;
-
 import org.junit.Test;
 
-import static com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_BALANCED;
 import static org.junit.Assert.*;
 
 /**
@@ -28,7 +25,7 @@ public class RefreshSlotsTest {
     private final RefreshSlots.Slot slot = new RefreshSlots.Slot();
 
     private long plan(long releaseNs) {
-        slots.plan(releaseNs, VSYNC, INTERVAL_120, DEADLINE_120, FRAME_PACING_BALANCED, slot);
+        slots.plan(releaseNs, VSYNC, INTERVAL_120, DEADLINE_120, slot);
         return slot.vsyncNs;
     }
 
@@ -92,12 +89,12 @@ public class RefreshSlotsTest {
         assertEquals(VSYNC + 3 * INTERVAL_120, plan(VSYNC + 2_000_000L));
         // The screen drops to 60 Hz: the claim on the 120 Hz grid must not hold this output back
         // on the new grid, where the first refresh it can make comes a whole 16.7 ms later.
-        slots.plan(VSYNC + 3_000_000L, VSYNC, INTERVAL_60, DEADLINE_60, FRAME_PACING_BALANCED, slot);
+        slots.plan(VSYNC + 3_000_000L, VSYNC, INTERVAL_60, DEADLINE_60, slot);
         assertEquals(VSYNC + INTERVAL_60, slot.vsyncNs);
-        slots.plan(VSYNC + 4_000_000L, VSYNC, INTERVAL_60, DEADLINE_60, FRAME_PACING_BALANCED, slot);
+        slots.plan(VSYNC + 4_000_000L, VSYNC, INTERVAL_60, DEADLINE_60, slot);
         assertEquals(VSYNC + 2 * INTERVAL_60, slot.vsyncNs);
         // And back up to 120 Hz, on the 120 Hz grid again.
-        slots.plan(VSYNC + 40_000_000L, VSYNC, INTERVAL_120, DEADLINE_120, FRAME_PACING_BALANCED, slot);
+        slots.plan(VSYNC + 40_000_000L, VSYNC, INTERVAL_120, DEADLINE_120, slot);
         assertEquals(VSYNC + 7 * INTERVAL_120, slot.vsyncNs);
     }
 
@@ -144,12 +141,12 @@ public class RefreshSlotsTest {
 
     @Test public void withoutAGridTheOutputIsReleasedNow() {
         slot.holdNs = INTERVAL_120;
-        slots.plan(VSYNC, 0, INTERVAL_120, DEADLINE_120, FRAME_PACING_BALANCED, slot);
+        slots.plan(VSYNC, 0, INTERVAL_120, DEADLINE_120, slot);
         assertEquals(0, slot.vsyncNs);
         assertEquals(0, slot.targetNs);
         assertFalse(slot.shared);
         assertEquals(0L, slot.holdNs);
-        slots.plan(VSYNC, VSYNC, 0, DEADLINE_120, FRAME_PACING_BALANCED, slot);
+        slots.plan(VSYNC, VSYNC, 0, DEADLINE_120, slot);
         assertEquals(0, slot.vsyncNs);
         assertEquals(0L, slot.holdNs);
         assertEquals(0, slots.planned());
@@ -182,7 +179,7 @@ public class RefreshSlotsTest {
             long liveVsyncNs = VSYNC + frame * actualPeriodNs + jitterNs[frame % jitterNs.length];
             long releaseNs = liveVsyncNs + 1_000_000L;
             assertFalse("steady frame " + frame, slots.earliestClaimed(releaseNs, liveVsyncNs, INTERVAL_120, DEADLINE_120));
-            slots.plan(releaseNs, liveVsyncNs, INTERVAL_120, DEADLINE_120, FRAME_PACING_BALANCED, slot);
+            slots.plan(releaseNs, liveVsyncNs, INTERVAL_120, DEADLINE_120, slot);
             assertEquals(0L, slot.holdNs);
             long shiftedVsyncNs = liveVsyncNs + 300_000L;
             assertTrue("same-refresh burst frame " + frame,
@@ -198,7 +195,7 @@ public class RefreshSlotsTest {
         for (int frame = 0; frame < 600; frame++) {
             long liveVsyncNs = VSYNC + frame * actualPeriodNs + jitterNs[frame % jitterNs.length];
             long releaseNs = liveVsyncNs + 1_000_000L;
-            slots.plan(releaseNs, liveVsyncNs, INTERVAL_120, DEADLINE_120, FRAME_PACING_BALANCED, slot);
+            slots.plan(releaseNs, liveVsyncNs, INTERVAL_120, DEADLINE_120, slot);
             assertFalse("frame " + frame + " should not be forced into sharing", slot.shared);
             // Every planned slot stays locked onto the live vsyncNs grid (within 0 ns of a multiple).
             long gridRemainder = Math.floorMod(slot.vsyncNs - liveVsyncNs, INTERVAL_120);
@@ -210,11 +207,11 @@ public class RefreshSlotsTest {
 
     @Test public void sharedBurstSlotStaysSnappedToLiveDriftingVsyncGrid() {
         long liveVsync = VSYNC;
-        slots.plan(liveVsync + 1_000_000L, liveVsync, INTERVAL_120, DEADLINE_120, FRAME_PACING_BALANCED, slot);
-        slots.plan(liveVsync + 2_000_000L, liveVsync, INTERVAL_120, DEADLINE_120, FRAME_PACING_BALANCED, slot);
+        slots.plan(liveVsync + 1_000_000L, liveVsync, INTERVAL_120, DEADLINE_120, slot);
+        slots.plan(liveVsync + 2_000_000L, liveVsync, INTERVAL_120, DEADLINE_120, slot);
         // Live vsync shifts by +300 us when a burst third output shares the claimed slot.
         long shiftedVsync = liveVsync + 300_000L;
-        slots.plan(shiftedVsync + 2_500_000L, shiftedVsync, INTERVAL_120, DEADLINE_120, FRAME_PACING_BALANCED, slot);
+        slots.plan(shiftedVsync + 2_500_000L, shiftedVsync, INTERVAL_120, DEADLINE_120, slot);
         assertTrue(slot.shared);
         assertEquals(0L, Math.floorMod(slot.vsyncNs - shiftedVsync, INTERVAL_120));
         assertEquals(slot.vsyncNs - INTERVAL_120 / 2, slot.targetNs);
@@ -226,38 +223,20 @@ public class RefreshSlotsTest {
         assertEquals(VSYNC + INTERVAL_120, RefreshSlots.firstVsyncNs(VSYNC - 500_000L, VSYNC, INTERVAL_120, 0L));
     }
 
-    @Test public void lateOutputsThatKeepReturningFindTheHoldInBalancedOnly() {
-        for (int pacing : new int[] {PreferenceConfiguration.FRAME_PACING_MIN_LATENCY, FRAME_PACING_BALANCED}) {
-            slots.reset();
-            long vsync = VSYNC;
-            int repeats = 0;
-            long lastTurn = 0;
-            // Every half second one output misses the latch.
-            for (int i = 0; i < 300; i++) {
-                vsync += INTERVAL_60;
-                slots.plan(vsync + (i % 30 == 29 ? INTERVAL_60 - DEADLINE_60 + 1_000_000L : 2_000_000L),
-                        vsync, INTERVAL_60, DEADLINE_60, pacing, slot);
-                if (i > 60 && slot.vsyncNs > lastTurn + INTERVAL_60 * 3 / 2) repeats++;
-                lastTurn = slot.vsyncNs;
-            }
-            assertEquals("pacing " + pacing, pacing == FRAME_PACING_BALANCED ? 0 : 8, repeats);
-        }
-    }
-
     @Test public void sustainedOneRefreshHoldReleasesAfter300MsWhilePreservingShortBursts() {
         // Nightjar #7 (Shield L1_BAL / D_BAL): one early frame latches a 1-refresh (+16.67 ms) hold.
         // Short bursts (< 300 ms) stay unshared, while a sustained hold releases back to earliest.
         long vsync = VSYNC;
-        slots.plan(vsync + 2_000_000L, vsync, INTERVAL_60, DEADLINE_60, FRAME_PACING_BALANCED, slot);
+        slots.plan(vsync + 2_000_000L, vsync, INTERVAL_60, DEADLINE_60, slot);
         assertEquals(0L, slot.holdNs);
-        slots.plan(vsync + 4_000_000L, vsync, INTERVAL_60, DEADLINE_60, FRAME_PACING_BALANCED, slot);
+        slots.plan(vsync + 4_000_000L, vsync, INTERVAL_60, DEADLINE_60, slot);
         assertFalse(slot.shared);
         assertEquals(INTERVAL_60, slot.holdNs);
 
         // Stay held without sharing for 267 ms (short burst / jitter absorption).
         for (int i = 0; i < 16; i++) {
             vsync += INTERVAL_60;
-            slots.plan(vsync + 2_000_000L, vsync, INTERVAL_60, DEADLINE_60, FRAME_PACING_BALANCED, slot);
+            slots.plan(vsync + 2_000_000L, vsync, INTERVAL_60, DEADLINE_60, slot);
             assertFalse("frame " + i, slot.shared);
             assertEquals(INTERVAL_60, slot.holdNs);
         }
@@ -265,7 +244,7 @@ public class RefreshSlotsTest {
         boolean released = false;
         for (int i = 0; i < 5; i++) {
             vsync += INTERVAL_60;
-            slots.plan(vsync + 2_000_000L, vsync, INTERVAL_60, DEADLINE_60, FRAME_PACING_BALANCED, slot);
+            slots.plan(vsync + 2_000_000L, vsync, INTERVAL_60, DEADLINE_60, slot);
             if (slot.shared) {
                 assertEquals(0L, slot.holdNs);
                 released = true;
@@ -277,14 +256,14 @@ public class RefreshSlotsTest {
 
         for (int i = 0; i < 180; i++) {
             vsync += INTERVAL_60;
-            slots.plan(vsync + 2_000_000L, vsync, INTERVAL_60, DEADLINE_60, FRAME_PACING_BALANCED, slot);
+            slots.plan(vsync + 2_000_000L, vsync, INTERVAL_60, DEADLINE_60, slot);
             assertFalse("post-release frame " + i, slot.shared);
             assertEquals(0L, slot.holdNs);
         }
     }
 
     private long plan2(long releaseNs, long intervalNs, long deadlineNs) {
-        slots.plan(releaseNs, VSYNC, intervalNs, deadlineNs, FRAME_PACING_BALANCED, slot);
+        slots.plan(releaseNs, VSYNC, intervalNs, deadlineNs, slot);
         return slot.vsyncNs;
     }
 }

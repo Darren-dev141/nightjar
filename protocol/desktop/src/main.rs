@@ -484,9 +484,7 @@ mod ios_main {
         }
         app.step();
         #[cfg(target_os = "ios")]
-        if ios_bridge::known_foldable() {
-            app.hold_full_rate();
-        }
+        app.hold_full_rate();
         let keep_running = app.running;
         drop(app);
         // Drain any background suspend deferred while `app.step()` held the `RefCell` borrow,
@@ -546,16 +544,22 @@ fn main() {
     LAUNCH.get_or_init(std::time::Instant::now);
     // Every request to a host says which Nightjar asks: `User-Agent: Nightjar/<version>`.
     nightjar_core::http::set_app_version(VERSION);
-    // Package checks run without a window: `nightjar --check-pyrowave <report file>`.
+    // Checks of a package and of a device run without a window: `nightjar --check-pyrowave <report
+    // file>`, and on Linux `--check-decoders`.
     let mut args = std::env::args_os().skip(1);
-    if args.next().is_some_and(|flag| flag == "--check-pyrowave") {
+    let check: Option<fn(&std::path::Path) -> i32> =
+        match args.next().as_deref().and_then(|flag| flag.to_str()) {
+            Some("--check-pyrowave") => Some(stream::pyrowave_mode::package_check),
+            #[cfg(target_os = "linux")]
+            Some("--check-decoders") => Some(stream::pipeline::check_decoders),
+            _ => None,
+        };
+    if let Some(check) = check {
         let Some(report) = args.next() else {
-            eprintln!("nightjar: --check-pyrowave needs a report file");
+            eprintln!("nightjar: a check needs a report file");
             std::process::exit(64);
         };
-        std::process::exit(stream::pyrowave_mode::package_check(std::path::Path::new(
-            &report,
-        )));
+        std::process::exit(check(std::path::Path::new(&report)));
     }
     // Frontends start a stream directly (see `cli`); a release build has no console to print to.
     let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();

@@ -331,7 +331,20 @@ mod asm {
     }
 }
 
+/// Nightjar (2026-12-22, the Rubylight project): iPhone, iPad and Apple TV link FFmpeg and dav1d
+/// into the one executable this crate is in. Under dav1d's own names this crate's functions took
+/// their place there, and FFmpeg decoded without dav1d's ARM assembly. Rust callers need no C name.
+/// With this crate's own assembly (x86 simulators) the names stay: it refers to the tables by them.
+fn private_c_abi() {
+    println!("cargo:rustc-check-cfg=cfg(private_c_abi)");
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if matches!(os.as_str(), "ios" | "tvos") && !cfg!(feature = "asm") {
+        println!("cargo:rustc-cfg=private_c_abi");
+    }
+}
+
 fn main() {
+    private_c_abi();
     #[cfg(feature = "asm")]
     {
         asm::main();

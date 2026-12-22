@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_gamepad_radial_wheel">Koło szybkich akcji (przytrzymanie Start)</string>
-    <string name="summary_gamepad_radial_wheel">Przytrzymaj Start, aby otworzyć 8-sektorowe koło dla Centrum sterowania, myszy, klawiatury, przełączania HUD, zrzutu ekranu, zapisywania klipu, wyciszania mikrofonu i rozłączania z anulowaniem. Krótkie naciśnięcie trafia do gry bez opóźnienia, gdy wyłączone.</string>
+    <string name="summary_gamepad_radial_wheel">Przytrzymaj Start przez ok. 0,4 sekundy, aby otworzyć 8-sektorowe koło dla Centrum sterowania, myszy, klawiatury, przełączania HUD, zrzutu ekranu, zapisywania klipu, wyciszania mikrofonu i rozłączania z anulowaniem. Krótkie naciśnięcie trafia do gry bez opóźnienia, gdy wyłączone.</string>
     <string name="radial_wheel_control_center">Centrum\nsterowania</string>
     <string name="radial_wheel_mouse">Mysz</string>
     <string name="radial_wheel_keyboard">Klawiatura</string>

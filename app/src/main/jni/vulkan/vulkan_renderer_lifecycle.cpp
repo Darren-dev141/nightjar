@@ -462,7 +462,10 @@ std::string VulkanRenderer::diagnosticsText() {
     char text[96];
     snprintf(text, sizeof(text), "; waits over half a refresh since the start: image %u, GPU %u",
              slowAcquires_.load(std::memory_order_relaxed), slowFenceWaits_.load(std::memory_order_relaxed));
-    return "Vulkan output " + swapchainDescription_ + text;
+    const int hdr10Plus = hdr10PlusState();
+    return "Vulkan output " + swapchainDescription_ +
+            hdr10PlusReport(outputHdr() && config_.hdrTransfer == kHdrTransferPq,
+                            hdr10Plus == kHdr10PlusPassed, hdr10Plus == kHdr10PlusRefused) + text;
 }
 
 std::string VulkanRenderer::pacingText() {

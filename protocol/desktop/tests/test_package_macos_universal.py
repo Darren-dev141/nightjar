@@ -291,11 +291,18 @@ class PackageMacosUniversalTest(unittest.TestCase):
     def test_only_distributed_bundles_remap_cargo_paths(self):
         target = Path("target")
         with mock.patch.object(pkg_macos, "output", return_value="sysroot") as output:
-            debug = pkg_macos.macos_cargo_command(debug=True, triple=None, target_root=target)
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""}):
+                debug = pkg_macos.macos_cargo_command(debug=True, triple=None, target_root=target)
             output.assert_not_called()
             self.assertNotIn("--config", debug)
             self.assertNotIn("--target", debug)
             self.assertNotIn("--release", debug)
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+                ci_debug = pkg_macos.macos_cargo_command(debug=True, triple=None, target_root=target)
+                ci_release = pkg_macos.macos_cargo_command(debug=False, triple=None, target_root=target)
+            fast_ui = ["--config", "profile.dev.package.nightjar-desktop-ui.opt-level=0"]
+            self.assertEqual(ci_debug, debug + fast_ui)
+            self.assertNotIn(fast_ui[1], ci_release)
             triple = "x86_64-apple-darwin"
             release = pkg_macos.macos_cargo_command(debug=False, triple=triple, target_root=target)
             self.assertEqual(release[release.index("--target") + 1], triple)

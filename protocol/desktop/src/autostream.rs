@@ -101,7 +101,7 @@ impl Autostream {
         use crate::hosts::Apps;
         // Discovery may merge the manual address into an existing PC after serverinfo
         // supplies its UUID. Follow that same address to the surviving record.
-        let host = hosts.get(self.host?).or_else(|| {
+        let host = hosts.get(hosts.canonical_id(self.host?)).or_else(|| {
             hosts.list.iter().find(|h| {
                 self.port.is_none_or(|p| h.record.http_port == p)
                     && std::iter::once(&h.record.address)
@@ -303,6 +303,28 @@ mod tests {
         auto.host_added(99);
         auto.port = Some(48124);
         assert!(auto.host_seen(&hosts).is_none());
+    }
+
+    #[test]
+    fn a_merged_pc_is_followed_past_another_one_saved_at_its_address() {
+        use crate::config::HostRecord;
+        use crate::hosts::Hosts;
+
+        let record = |server: &str| HostRecord {
+            unique_id: server.into(),
+            address: "192.0.2.10".into(),
+            ..Default::default()
+        };
+        let mut hosts = Hosts::without_discovery(
+            vec![record("left"), record("there")],
+            std::sync::Arc::new(|| {}),
+        );
+        let there = hosts.list[1].id;
+        hosts.record_merge(99, there);
+        let mut auto = auto();
+        (auto.address, auto.port) = ("192.0.2.10".into(), None);
+        auto.host_added(99);
+        assert_eq!(auto.host_seen(&hosts).unwrap().id, there);
     }
 
     #[test]

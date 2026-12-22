@@ -242,8 +242,8 @@ final class PresetPcTransfer implements FileTransferController.Ui {
                     return;
                 }
                 close();
-                Toast.makeText(activity, activity.getString(R.string.files_sent_as, row.savedName),
-                        Toast.LENGTH_LONG).show();
+                activity.whenStarted(() -> Toast.makeText(activity,
+                        activity.getString(R.string.files_sent_as, row.savedName), Toast.LENGTH_LONG).show());
             } else {
                 worker.execute(this::readDownload);
             }
@@ -268,6 +268,15 @@ final class PresetPcTransfer implements FileTransferController.Ui {
         if (closed) return;
         close();
         activity.showError(activity.getString(message));
+    }
+
+    void pause() {
+        picker.pause();
+    }
+
+    /** A transfer already on its way needs no search. */
+    void resume() {
+        if (controller == null) picker.resume();
     }
 
     void close() {

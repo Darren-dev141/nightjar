@@ -11,6 +11,13 @@ use crate::conn_test;
 mod words;
 pub(super) use words::{Lead, Line, Placed, Under, Words, column as words_column};
 
+/// A dropped connection puts the scene in front of a player who goes on pressing: while it
+/// reconnects, OK and Back count once none has come for this many seconds, from the drop on.
+const QUIET_BEFORE_STOP: f64 = 1.0;
+/// While it reconnects the scene draws at least this often, without motion too. After four times
+/// as long without a frame it was away, and this is another drop.
+const RECONNECT_FRAME: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// A row of the failure page: the room at its sides, its least height, and its chevron.
 const ROW_PAD: f32 = 18.0;
 const ROW_LEAST: f32 = t::SIZE_ROW_HEIGHT;
@@ -97,6 +104,37 @@ pub(super) fn curtain_words(words: nightjar_policy::launch_curtain::Words) -> &'
         "failed" => tr("The game didn’t start on the PC."),
         _ => tr(words.en),
     }
+}
+
+/// Whether this frame's OK or Back was still meant for the game that dropped
+/// ([`QUIET_BEFORE_STOP`]). A pointer or a screen reader presses no key, so it always counts.
+fn pressed_for_the_game(ctx: &egui::Context) -> bool {
+    let id = Id::unique("reconnect-presses");
+    let (now, pressed) = ctx.input(|i| {
+        let pressed = [Key::Enter, Key::Space, Key::Escape]
+            .into_iter()
+            .any(|key| i.key_pressed(key));
+        (i.time, pressed)
+    });
+    ctx.request_repaint_after(RECONNECT_FRAME);
+    let away = 4.0 * RECONNECT_FRAME.as_secs_f64();
+    ctx.data_mut(|d| {
+        // The last frame, the last press (or the drop), and what that frame's press meant.
+        let before = d
+            .get_temp::<(f64, f64, bool)>(id)
+            .filter(|(drawn, ..)| now - drawn < away);
+        let (last, for_the_game) = match before {
+            // egui draws a frame twice when its layout changed.
+            Some((drawn, last, meant)) if drawn == now => (last, meant),
+            _ => {
+                let last = before.map_or(now, |(_, last, _)| last);
+                let meant = pressed && now - last < QUIET_BEFORE_STOP;
+                (if pressed { now } else { last }, meant)
+            }
+        };
+        d.insert_temp(id, (now, last, for_the_game));
+        for_the_game
+    })
 }
 
 impl ConnectingView {
@@ -186,7 +224,9 @@ impl Launcher {
         // game of the request, irrespective of changes to the library under the scene.
         if let Some(launch) = &view.connecting {
             let picture = self.launch_picture(ui, view, launch, commands);
-            if Self::connecting_words(ui, launch, picture, self.reconnecting) || escape {
+            let for_the_game = self.reconnecting && pressed_for_the_game(ui.ctx());
+            let stop = Self::connecting_words(ui, launch, picture, self.reconnecting);
+            if (stop || escape) && !for_the_game {
                 commands.push(Command::CancelConnect);
             }
             return;
@@ -586,7 +626,7 @@ fn remedy<'a>(pc: Option<&Host>, body: &'a str) -> (&'a str, Remedy) {
         return (tr("This PC is no longer in your list."), Remedy::Back);
     };
     let body = tr(body);
-    if body == tr("The PC presented a different certificate. Pair it again.") {
+    if body == tr(crate::hosts::ANOTHER_PC_ANSWERS) {
         return (body, Remedy::Back);
     }
     if !pc.paired() || body == tr("This PC is not paired.") {

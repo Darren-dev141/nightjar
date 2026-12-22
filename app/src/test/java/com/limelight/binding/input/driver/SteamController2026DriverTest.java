@@ -479,6 +479,31 @@ public class SteamController2026DriverTest {
         }
     }
 
+    // The controller stops by itself after about 50 ms, so a slower refresh turns a rumble into pulses.
+    @Test
+    public void aLongRumbleIsRefreshedBeforeTheControllerStopsIt() throws Exception {
+        assertTrue(SteamController2026Driver.RUMBLE_REFRESH_MS < 50L);
+        UsbPads.Connection.inputReport = buildInputReport(
+                0, (short) 0, (short) 0, (short) 0, (short) 0, (short) 0, (short) 0,
+                (short) 0, (short) 0, 0, (short) 0, (short) 0, 0, (short) 0, (short) 0, (short) 0);
+        UsbDevice usb = sc26Device("/dev/bus/usb/001/037", SteamController2026Driver.PRODUCT_ID_USB);
+        UsbDeviceConnection conn = Shadow.newInstanceOf(UsbDeviceConnection.class);
+        SteamController2026Driver driver = new SteamController2026Driver(usb, conn, 10, listener);
+        assertTrue(driver.start());
+        try {
+            driver.rumble((short) 0x1234, (short) 0x2345);
+            UsbPads.await(() -> !UsbPads.Connection.outputs.isEmpty());
+            int first = UsbPads.Connection.outputs.size();
+            long startedNs = System.nanoTime();
+            UsbPads.await(() -> UsbPads.Connection.outputs.size() >= first + 10);
+            long averageMs = (System.nanoTime() - startedNs) / 10_000_000L;
+            assertTrue("refreshed every " + averageMs + " ms", averageMs < 80L);
+        } finally {
+            driver.stop();
+            UsbPads.await(() -> UsbPads.Connection.closes.get() == 1);
+        }
+    }
+
     @Test
     public void readLoopFastFailDisconnectExitsCleanlyAndNotifiesRemoved() throws Exception {
         // Leaving inputReport == null causes bulkTransfer to fail fast (-1 in ~4 ms),
@@ -855,6 +880,48 @@ public class SteamController2026DriverTest {
                     bulkAfterDisconnect, UsbPads.Connection.outputs.size());
             assertEquals("unlinked puck must not send settings or IMU feature reports",
                     ctrlAfterDisconnect, UsbPads.Connection.controlOuts.size());
+        } finally {
+            UsbPads.releaseReads();
+            driver.stop();
+            UsbPads.await(() -> UsbPads.Connection.closes.get() == 1);
+        }
+    }
+
+    // nightjar#261, #298: without the refresh the firmware's watchdog turns keyboard and mouse input back on.
+    @Test
+    public void linkedPuckKeepsRefreshingLizardModeOffWithoutTouchingTheImu() throws Exception {
+        UsbDevice puck = sc26Device("/dev/bus/usb/001/036", SteamController2026Driver.PRODUCT_ID_PUCK);
+        UsbDeviceConnection conn = Shadow.newInstanceOf(UsbDeviceConnection.class);
+        SteamController2026Driver driver = new SteamController2026Driver(puck, conn, 9, listener);
+        driver.watchdogRefreshMs = 15L;
+        UsbPads.Connection.readGate = new java.util.concurrent.CountDownLatch(1);
+        assertTrue(driver.start());
+        try {
+            UsbPads.await(UsbPads.Connection.readHeld::get);
+            Thread.sleep(50);
+            assertEquals("an idle puck has nothing to refresh", 0, UsbPads.Connection.controlOuts.size());
+
+            driver.handleReport(new byte[]{
+                    SteamController2026Driver.WIRELESS_EVENT_REPORT_ID,
+                    SteamController2026Driver.WIRELESS_EVENT_CONNECT
+            }, 2);
+            int linkedAt = UsbPads.Connection.controlOuts.size();
+            UsbPads.await(() -> UsbPads.Connection.controlOuts.size() >= linkedAt + 3);
+            byte[] lizardOff = SteamController2026Driver.buildFeatureRequest(
+                    SteamController2026Driver.CMD_SET_SETTINGS_VALUES,
+                    SteamController2026Driver.SETTING_LIZARD_MODE, (byte) 0, (byte) 0);
+            for (byte[] report : UsbPads.Connection.controlOuts.subList(linkedAt, linkedAt + 3)) {
+                assertArrayEquals(lizardOff, report);
+            }
+
+            driver.handleReport(new byte[]{
+                    SteamController2026Driver.WIRELESS_EVENT_REPORT_ID,
+                    SteamController2026Driver.WIRELESS_EVENT_DISCONNECT
+            }, 2);
+            Thread.sleep(20);
+            int unlinkedAt = UsbPads.Connection.controlOuts.size();
+            Thread.sleep(60);
+            assertEquals(unlinkedAt, UsbPads.Connection.controlOuts.size());
         } finally {
             UsbPads.releaseReads();
             driver.stop();

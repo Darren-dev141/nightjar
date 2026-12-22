@@ -373,6 +373,8 @@ final class GameFingerTouchHandler {
         boolean rightTap = game.prefConfig.touchscreenTrackpad && !usesTrackpadGestures &&
                 twoFingerTap.onTouch(event, game.getResources().getDisplayMetrics().density);
         if (handleFingerTapGesture(event, coordScale, gestureOffsetX, gestureOffsetY)) return true;
+        // Direct touch and the trackpad gestures send their moves themselves, past TrackpadPointer.
+        if (usesTrackpadGestures || !game.prefConfig.touchscreenTrackpad) game.touchInput.noteOtherPointer();
 
         // If this is the parent view, we'll offset our coordinates to appear as if they
         // are relative to the StreamView like our StreamView touch events are.

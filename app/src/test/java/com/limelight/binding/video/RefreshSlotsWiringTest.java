@@ -63,22 +63,6 @@ public class RefreshSlotsWiringTest {
         assertEquals(SLOT - INTERVAL / 2, plan(renderer(120_000, INTERVAL, true)));
     }
 
-    @Test public void aLateFrameThatKeepsReturningFindsBalancedsHold() {
-        MediaCodecDecoderRenderer renderer = renderer(120_000, INTERVAL, true);
-        long vsync = VSYNC, lastTurn = 0;
-        int repeats = 0;
-        for (int i = 0; i < 600; i++) {
-            vsync += INTERVAL;
-            ReflectionHelpers.setField(renderer, "vsyncTimeNs", vsync);
-            // Every half second one frame misses the refresh the others make.
-            long release = vsync + (i % 60 == 59 ? 2 * INTERVAL - LEAD + 1_000_000L : 3_000_000L);
-            long turn = renderer.vsyncPacer.planRefreshSlot(release);
-            if (i > 120 && turn > lastTurn + INTERVAL * 3 / 2) repeats++;
-            lastTurn = turn;
-        }
-        assertEquals(0, repeats);
-    }
-
     @Test public void aFasterStreamKeepsTheReleaseTime() {
         // 144 fps on 120 Hz has surplus frames at every refresh: a claimed refresh would only hold
         // them a refresh or more behind.

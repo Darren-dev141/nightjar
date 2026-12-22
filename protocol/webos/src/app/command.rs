@@ -4,8 +4,12 @@
 use std::time::Instant;
 
 use nightjar_core::session::Interrupt;
-use nightjar_desktop_ui::hosts_model::Apps;
+use nightjar_desktop_config::strings::{tr, trf};
+use nightjar_desktop_ui::hosts_model::{
+    Apps, Host as UiHost, LaunchApp, launch_target, running_app_unlisted,
+};
 use nightjar_desktop_ui::ui::{Command, ConnectingView, Dialog, Screen, settings_line};
+use nightjar_policy::recovery::Backoff;
 
 use crate::logf;
 use crate::settings::StreamOptions;
@@ -19,6 +23,28 @@ pub(super) fn wake_allowed(launcher: &Launcher, model: &UiHosts, host: u64) -> b
     launcher.wake_enabled_for(model.get(host).map(|h| &h.record))
 }
 
+/// The app a launch starts: the PC's list has it, or a resume goes back into the game the PC runs
+/// although its list does not (a game started on the PC itself, a list that could not be read).
+pub(super) fn app_to_launch(
+    host: &UiHost,
+    app_id: i32,
+    resume: bool,
+) -> Option<nightjar_policy::http::App> {
+    if let Apps::Loaded(apps) = &host.apps
+        && let Some(app) = apps.iter().find(|app| app.id == app_id)
+    {
+        return Some(app.clone());
+    }
+    match launch_target(host, app_id, resume) {
+        LaunchApp::Ready(app) => Some(app),
+        // The list is only being read again, as after the stream that Reconnect ended.
+        _ if resume && host.running_app() == Some(app_id) => {
+            Some(running_app_unlisted(host, app_id))
+        }
+        _ => None,
+    }
+}
+
 impl<'a> App<'a> {
     pub(super) fn toast(&mut self, text: String) {
         if self.streaming() {
@@ -27,6 +53,34 @@ impl<'a> App<'a> {
             self.launcher.toast(text);
         }
         self.dirty = true;
+    }
+
+    pub(super) fn save_settings(&mut self) {
+        if let Err(e) = self.store.save_settings(&self.launcher.settings) {
+            self.save_failed("settings", &e);
+        }
+    }
+
+    pub(super) fn save_shortcuts(&mut self) {
+        if let Err(e) = self.store.save_shortcuts(&self.launcher.shortcuts) {
+            self.save_failed("shortcuts", &e);
+        }
+    }
+
+    /// Says once a run that a save failed, as the desktop does: a full or read-only storage would
+    /// otherwise drop every change at the next start without a word. The log keeps every failure.
+    pub(super) fn save_failed(&mut self, what: &str, error: &std::io::Error) {
+        logf!("saving {what} failed: {error}");
+        let Some((title, text)) = save_failed_words(&mut self.save_failed_told, self.store.dir())
+        else {
+            return;
+        };
+        if self.streaming() {
+            self.toast(format!("{title}. {text}"));
+        } else {
+            self.launcher.notify(title, text);
+            self.dirty = true;
+        }
     }
 
     pub(super) fn unavailable(&mut self) {
@@ -237,9 +291,7 @@ impl<'a> App<'a> {
                 }
             }
             Command::SaveSettings => {
-                if let Err(e) = self.store.save_settings(&self.launcher.settings) {
-                    logf!("saving settings failed: {e}");
-                }
+                self.save_settings();
                 self.pads.configure(&self.launcher.settings);
                 self.pads_view = self.pads.view();
             }
@@ -288,9 +340,13 @@ impl<'a> App<'a> {
             Command::SaveHostSettings(_)
             | Command::SaveAppSettings(_)
             | Command::SetQuitOnLeave { .. }
-            | Command::PinAddress { .. }
             | Command::WakeAddresses { .. } => {
                 self.apply_record_command(command);
+            }
+            Command::PinAddress { host, address } => {
+                if let Some(uuid) = self.uuid_of(host) {
+                    self.hosts.pin_address(&uuid, address.as_deref());
+                }
             }
             // A profile's own settings page, as the desktop opens it (desktop/src/app/command.rs).
             Command::ProfileSettings(id) => {
@@ -330,7 +386,7 @@ impl<'a> App<'a> {
             Command::ToggleFavourite(entry) => {
                 nightjar_policy::console::toggle_favourite(&mut self.launcher.favourites, entry);
                 if let Err(e) = self.store.save_favourites(&self.launcher.favourites) {
-                    logf!("saving favourites failed: {e}");
+                    self.save_failed("favourites", &e);
                 }
             }
             Command::SetHidden { games, hidden } => {
@@ -340,14 +396,12 @@ impl<'a> App<'a> {
                     hidden,
                 ) && let Err(e) = self.store.save_hidden_games(&self.launcher.hidden_games)
                 {
-                    logf!("saving hidden games failed: {e}");
+                    self.save_failed("hidden games", &e);
                 }
             }
             Command::Shortcuts => self.launcher.open(Screen::Shortcuts),
             Command::SaveShortcuts => {
-                if let Err(e) = self.store.save_shortcuts(&self.launcher.shortcuts) {
-                    logf!("saving shortcuts failed: {e}");
-                }
+                self.save_shortcuts();
             }
             Command::SearchAgain => {
                 self.launcher
@@ -467,11 +521,6 @@ impl<'a> App<'a> {
                     h.record.set_quit_on_leave(&uuid, id, enabled);
                 }
             }
-            Command::PinAddress { host, address } => {
-                if let Some(h) = self.model.get_mut(host) {
-                    h.record.pinned_address = address;
-                }
-            }
             Command::WakeAddresses { host, macs } => {
                 if let Some(h) = self.model.get_mut(host) {
                     h.record.own_wake_macs = macs;
@@ -480,13 +529,26 @@ impl<'a> App<'a> {
             _ => {}
         }
         let records: Vec<_> = self.model.list.iter().map(|h| h.record.clone()).collect();
-        match self.store.save_hosts(&records) {
-            Ok(()) => self.hosts.reload(),
-            Err(e) => logf!("saving the PCs failed: {e}"),
+        let saved = self
+            .hosts
+            .save_and_reload(|| self.store.save_hosts(&records));
+        if let Err(e) = saved {
+            self.save_failed("the PCs", &e);
         }
     }
 
     pub(super) fn launch(&mut self, host: u64, app_id: i32, intent: LaunchIntent) {
+        self.launch_with(host, app_id, intent, None);
+    }
+
+    /// [`Self::launch`], or with `recovery` the automatic way back into a stream that dropped.
+    pub(super) fn launch_with(
+        &mut self,
+        host: u64,
+        app_id: i32,
+        intent: LaunchIntent,
+        recovery: Option<Recovery>,
+    ) {
         if self.connecting.is_some() || self.running.is_some() {
             return;
         }
@@ -496,18 +558,14 @@ impl<'a> App<'a> {
         let Some(uuid) = self.uuid_of(host) else {
             return;
         };
-        let app = match &h.apps {
-            Apps::Loaded(apps) => apps.iter().find(|a| a.id == app_id).cloned(),
-            _ => None,
-        };
-        let Some(app) = app else {
+        let Some(app) = app_to_launch(h, app_id, intent.resume_only) else {
             self.launcher.message(
                 "Can’t start",
                 "The game is not in the PC’s list. Load the games again.",
             );
             return;
         };
-        let Some(address) = self.hosts.address(&uuid) else {
+        let Some(endpoint) = self.hosts.endpoint(&uuid) else {
             return;
         };
         // The PC's and the game's own settings over the profile in use and the shared ones, as the
@@ -529,6 +587,10 @@ impl<'a> App<'a> {
             StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
         let is_legacy_ndl = crate::ndl::media_path() == crate::ndl::MediaPath::Legacy;
         let legacy_adjusted = is_legacy_ndl && options.limit_to_legacy_for(&settings);
+        if let Some(recovery) = &recovery {
+            options.bitrate_kbps = recovery.bitrate_kbps;
+        }
+        let recovering = recovery.is_some();
         // Chosen on another device: the TV has no PyroWave decoder, and says so (below).
         let pyrowave = settings.codec.is_pyrowave();
         let (width, height, fps, bitrate_kbps) = (
@@ -541,6 +603,7 @@ impl<'a> App<'a> {
         self.pads.configure(&settings);
         self.stream_mouse_mode = settings.mouse_mode;
         self.stream_capture_system_keys = settings.capture_system_keys;
+        self.stream_auto_reconnect = settings.auto_reconnect;
         logf!(
             "launch {} on {}: {}x{}@{} {} kbps {}",
             app.name,
@@ -559,6 +622,10 @@ impl<'a> App<'a> {
             .then(|| {
                 stream_controls_hint(self.pads.count(), settings.capture_system_keys).to_owned()
             });
+        let names_other_device = h.info.as_ref().is_some_and(|info| {
+            info.capabilities
+                .has(nightjar_policy::http::Feature::ContinueHere)
+        });
         self.next_session_id += 1;
         let session_id = self.next_session_id;
         let interrupt = Interrupt::default();
@@ -579,17 +646,21 @@ impl<'a> App<'a> {
                 app: app_id,
                 intent,
             },
+            recovering,
             mode: settings_line((width, height, fps, bitrate_kbps)),
             pending_events: Vec::new(),
         });
         let request = stream::Request {
             session_id,
             uuid: uuid.clone(),
-            address,
+            address: endpoint.address,
+            http_port: endpoint.port,
             app,
             options,
             gamepad_mask: self.pads.launch_mask(),
             intent,
+            names_other_device,
+            recovery: recovery.map(|r| r.backoff),
         };
         stream::start(
             self.hosts.selected_client(&uuid),
@@ -597,6 +668,11 @@ impl<'a> App<'a> {
             self.tx.clone(),
             interrupt,
         );
+        self.dirty = true;
+        if recovering {
+            // The first start said what follows.
+            return;
+        }
         // One toast shows at a time, so what the start has to say goes in one.
         let mut notices = Vec::new();
         if legacy_adjusted {
@@ -632,8 +708,30 @@ impl<'a> App<'a> {
         ) {
             self.toast(text);
         }
-        self.dirty = true;
     }
+}
+
+/// What a dropped stream takes along into its automatic reconnect.
+pub(super) struct Recovery {
+    pub(super) backoff: Backoff,
+    /// The bitrate the stream had, which the player may have changed in it.
+    pub(super) bitrate_kbps: u32,
+}
+
+/// What the run's first failed save tells the player (title, text); `told` keeps later ones quiet.
+pub(super) fn save_failed_words(
+    told: &mut bool,
+    dir: &std::path::Path,
+) -> Option<(&'static str, String)> {
+    (!std::mem::replace(told, true)).then(|| {
+        (
+            tr("Changes could not be saved"),
+            trf(
+                "Nightjar could not write to {}. Changes apply until Nightjar closes, then go back to how they were; check that the folder is writable.",
+                &[&dir.display()],
+            ),
+        )
+    })
 }
 
 /// Joins pre-stream warning notices into a toast only when warnings are explicitly enabled.

@@ -23,6 +23,12 @@ impl Hosts {
             let mut resolved = None;
             let event = match event {
                 Event::Checked(mut selection, event) => {
+                    let strangers = std::mem::take(&mut selection.strangers);
+                    if let Some(from) = selection.source.as_ref().filter(|_| !strangers.is_empty())
+                    {
+                        let port = from.entry.shared.http_port;
+                        changed |= self.pass_on_sighting(from.id, port, strangers);
+                    }
                     if selection.current(self, &event) {
                         resolved = selection.key.map(|key| (key, selection.migrate));
                         *event
@@ -116,6 +122,9 @@ impl Hosts {
                             self.resume_pairing(id);
                         } else if !again {
                             self.fail_pending_pair(id, PAIR_NETWORK);
+                        }
+                        if answered || !again {
+                            changed |= self.settle_added(id, answered);
                         }
                         // Taken in for its address only: the pinned check that follows ends Checking….
                         check = self
@@ -1290,10 +1299,39 @@ impl Hosts {
         addresses: Vec<IpAddr>,
         port: u16,
     ) -> bool {
-        let Some(first) = addresses.first() else {
+        let texts = addresses.iter().map(IpAddr::to_string).collect();
+        self.sighted(name, texts, port, None)
+    }
+
+    /// A PC announced itself where a listed PC was, and that one's check found the other there: the
+    /// router gave the address to it, or this is another network with the same addresses. The
+    /// sighting goes to the PC that answered.
+    fn pass_on_sighting(&mut self, from: u64, port: u16, strangers: Vec<Stranger>) -> bool {
+        let Some(Stranger { server, name, .. }) = strangers.first().cloned() else {
             return false;
         };
-        let texts: Vec<String> = addresses.iter().map(IpAddr::to_string).collect();
+        let texts: Vec<String> = strangers
+            .into_iter()
+            .filter(|s| s.server == server)
+            .map(|s| s.address)
+            .collect();
+        if let Some(host) = self.get_mut(from) {
+            host.announced.retain(|a| !texts.contains(a));
+        }
+        self.sighted(name, texts, port, Some((from, &server)))
+    }
+
+    /// `answered`: the PC the sighting is not, and the server ID that answered there instead.
+    fn sighted(
+        &mut self,
+        name: String,
+        texts: Vec<String>,
+        port: u16,
+        answered: Option<(u64, &str)>,
+    ) -> bool {
+        let Some(first) = texts.first() else {
+            return false;
+        };
         // A PC is an address and a port: another port on the same address is another PC (a
         // second host on that machine, or one added by hand with its own port), until it
         // answers with a listed PC's unique ID.
@@ -1306,7 +1344,28 @@ impl Hosts {
         let listed = self
             .list
             .iter()
-            .position(|h| http_port(h.record.http_port) == port && at_address(h));
+            .enumerate()
+            .filter(|(_, h)| http_port(h.record.http_port) == port)
+            .filter(|(_, h)| match answered {
+                None => at_address(h),
+                Some((not, server)) => {
+                    h.id != not
+                        && (h.record.server_id() == server
+                            || (h.record.unique_id.is_empty() && at_address(h)))
+                }
+            })
+            // Several PCs can be saved under one address, after the router moved them around. The one
+            // that is there now comes first, then one that never said who it is.
+            .min_by_key(|(_, h)| {
+                let current = texts.contains(&h.record.address);
+                match h.reach {
+                    Reach::Online if current && h.via_remote.is_none() => 0,
+                    _ if h.record.unique_id.is_empty() => 1,
+                    _ if current => 2,
+                    _ => 3,
+                }
+            })
+            .map(|(at, _)| at);
         if let Some(host) = listed.map(|at| &mut self.list[at]) {
             if host.record.name.is_empty() {
                 host.record.name = name;
@@ -1330,7 +1389,11 @@ impl Hosts {
             // A stable IPv6 address can identify an existing card while DHCP
             // has changed its IPv4 address. Try the announcement before the
             // stale addresses, but only a verified reply can change the card.
-            if record.pinned_address.is_none()
+            // A pinned PC keeps its address, but another one may be there by now.
+            if record
+                .pinned_address
+                .as_ref()
+                .is_none_or(|pinned| texts.contains(pinned))
                 && http_port(record.http_port) == port
                 && (host.reach != Reach::Online
                     || host.via_remote.is_some()
@@ -1366,14 +1429,15 @@ impl Hosts {
             }
             return false;
         }
+        let ipv4 = first.parse::<Ipv4Addr>().is_ok();
         let id = self.insert(HostRecord {
             name,
-            address: first.to_string(),
+            address: first.clone(),
             other_addresses: texts[1..].to_vec(),
             http_port: port,
             ..Default::default()
         });
-        if first.is_ipv4() {
+        if ipv4 {
             self.find_remote_address(id);
         }
         self.poll_one(id);

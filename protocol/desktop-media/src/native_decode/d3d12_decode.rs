@@ -60,7 +60,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 #[cfg(any(windows, test))]
 use super::dpb::Dpb;
 use super::dpb::{DpbError, RefFrame, RefList};
-use super::hevc::hevc_default_scaling_lists;
+use super::hevc::{hevc_default_scaling_lists, long_term_used};
 #[cfg(any(windows, test))]
 use super::types::Av1SeqParams;
 use super::types::{
@@ -756,10 +756,9 @@ pub fn build_hevc_pic_params(
     let set = &info.short_term_ref_pic_set;
     let before = set.used_by_curr_pic_s0.iter().filter(|&&used| used).count();
     let after = set.used_by_curr_pic_s1.iter().filter(|&&used| used).count();
-    let long_term = info
-        .used_by_curr_pic_lt
-        .iter()
-        .filter(|&&used| used)
+    let long_term = usize::from(info.num_long_term_sps) + usize::from(info.num_long_term_pics);
+    let long_term = (0..long_term)
+        .filter(|&index| long_term_used(info, index))
         .count();
     if before > 8 || after > 8 || long_term > 8 || before + after + long_term > 15 {
         return Err(D3d12DecodeError::BadParams(
@@ -771,7 +770,8 @@ pub fn build_hevc_pic_params(
             "HEVC current slot outside the DPB capacity cannot be the DXVA CurrPic",
         ));
     }
-    if refs.len() != before + after + long_term {
+    // None at all is a picture whose references are lost, none of them read.
+    if !refs.is_empty() && refs.len() != before + after + long_term {
         return Err(D3d12DecodeError::BadParams(
             "HEVC resolved references do not match the picture's RPS used-by-current set",
         ));
@@ -929,14 +929,26 @@ pub fn build_hevc_pic_params(
     }
     let mut ref_pic_list = [0xFFu8; 15];
     let mut pic_order_cnt_val_list = [0i32; 15];
-    for (entry, reference) in refs.iter().enumerate() {
-        ref_pic_list[entry] = hevc_pic_entry(reference.slot as u32, reference.long_term)?;
-        pic_order_cnt_val_list[entry] = reference.poc;
+    // A picture standing in for a lost one is in the set twice, and in this list once.
+    let mut listed = smallvec::SmallVec::<[PocRef; 16]>::new();
+    let mut set_entries = smallvec::SmallVec::<[u8; 16]>::new();
+    for reference in refs {
+        let entry = listed.iter().position(|other| other == reference);
+        let entry = entry.unwrap_or(listed.len());
+        if entry == listed.len() {
+            ref_pic_list[entry] = hevc_pic_entry(reference.slot as u32, reference.long_term)?;
+            pic_order_cnt_val_list[entry] = reference.poc;
+            listed.push(*reference);
+        }
+        set_entries.push(entry as u8);
     }
     let rps_index = |start: usize, count: usize| -> [u8; 8] {
         let mut entries = [0xFFu8; 8];
-        for (offset, slot) in entries.iter_mut().take(count).enumerate() {
-            *slot = (start + offset) as u8;
+        for (slot, &entry) in entries
+            .iter_mut()
+            .zip(set_entries.iter().skip(start).take(count))
+        {
+            *slot = entry;
         }
         entries
     };
@@ -986,6 +998,29 @@ pub fn build_hevc_pic_params(
         reserved_bits7: 0,
         status_report_feedback_number: feedback,
     })
+}
+
+/// Adds the pictures `pp`'s picture keeps for later ones without predicting from them, after
+/// its used references. DXVA's `RefPicList` names every picture still marked for reference,
+/// as FFmpeg fills it: a driver may drop what it holds for a surface missing from the list,
+/// such as its motion vectors, and a later picture can still predict from it. The `RefPicSet`
+/// arrays index the used entries only, so they stay as built.
+#[cfg(any(windows, test))]
+fn list_kept_hevc_references(pp: &mut PicParamsHevc, kept: &[PocRef]) -> Result<()> {
+    let list = pp.ref_pic_list;
+    let used = list.iter().position(|&entry| entry == 0xFF);
+    let used = used.unwrap_or(list.len());
+    if used + kept.len() > pp.ref_pic_list.len() {
+        return Err(D3d12DecodeError::BadParams(
+            "HEVC keeps more references than the DXVA RefPicList holds (15)",
+        ));
+    }
+    for (offset, reference) in kept.iter().enumerate() {
+        pp.ref_pic_list[used + offset] =
+            hevc_pic_entry(reference.slot as u32, reference.long_term)?;
+        pp.pic_order_cnt_val_list[used + offset] = reference.poc;
+    }
+    Ok(())
 }
 
 /// Pure `DXVA_Qmatrix_HEVC` builder from the active scaling lists (PPS lists when the
@@ -1999,9 +2034,9 @@ fn poison_after_decode(poisoned: bool, is_recovery: bool, submitted: bool) -> bo
 }
 
 /// Maps the shared HEVC POC-table failures onto this session's typed refusals:
-/// a missing used reference and an all-long-term table are both fatal to the
-/// session (the pipeline falls back visibly, nothing was submitted), while the
-/// table's parameter refusal keeps its own message. Pure.
+/// after a missing used reference the pipeline asks for a key frame, a table with
+/// no room for the picture is fatal to the session, and the table's parameter
+/// refusal keeps its own message. Nothing was submitted in any of them. Pure.
 #[cfg(any(windows, test))]
 fn hevc_error(error: VkHevcDecodeError) -> D3d12DecodeError {
     match error {
@@ -2234,6 +2269,22 @@ impl PictureTracker {
 #[cfg(any(windows, test))]
 fn transient_output_count(dpb_slots: usize) -> usize {
     dpb_slots + 2
+}
+
+/// The most transient outputs a session makes, as many as the D3D11VA bridge's shared
+/// textures. The presenter caches this many opened ones.
+#[cfg(any(windows, test))]
+pub(crate) const MAX_TRANSIENT_OUTPUTS: usize = 32;
+
+/// How far the transient ring may grow for `waiting` pictures waiting to be shown
+/// (`pipeline::pool_waiting`), plus the ones held beyond them. Pacing by the PC's frame times
+/// holds every picture for up to 50 ms, more than the ring starts with at 60 FPS and up. Pure.
+#[cfg(any(windows, test))]
+fn transient_output_limit(dpb_slots: usize, waiting: usize) -> usize {
+    waiting
+        .saturating_add(crate::media::HELD_BEYOND_WAITING)
+        .min(MAX_TRANSIENT_OUTPUTS)
+        .max(transient_output_count(dpb_slots))
 }
 
 /// First unleased transient-ring entry at or after `next` (lease counters live beside the
@@ -2907,7 +2958,7 @@ mod session_impl {
         /// Codec-specific DPB + open-time parameter identity (see [`SessionState`]).
         state: SessionState,
         /// DPB slot resources first (`state.capacity()`), then the transient ring
-        /// (`transient_count` entries, [`transient_output_count`]).
+        /// (`transient_count` entries, from [`transient_output_count`] up to `transient_limit`).
         resources: Vec<ID3D12Resource>,
         /// Whether the probed configuration requires reference-only allocations
         /// (flag `0x4`): reference surfaces are the `ref_only` shadows below, never
@@ -2925,6 +2976,9 @@ mod session_impl {
         presenter_fences: Vec<ID3D12Fence>,
         presenter_signals: Vec<Arc<PresenterSignal>>,
         transient_count: usize,
+        /// What `transient_count` may grow to before a picture is dropped for want of an
+        /// output ([`Session::keep_waiting`]).
+        transient_limit: usize,
         next_transient: usize,
         /// The staging bitstream ring (`STAGING_RING_DEPTH` mapped upload
         /// buffers, round-robin): a buffer is overwritten only after its own
@@ -2973,6 +3027,32 @@ mod session_impl {
             CreationNodeMask: 0,
             VisibleNodeMask: 0,
         }
+    }
+
+    /// One transient output, resting in COMMON and shared so its lease can export a handle.
+    fn transient_texture(
+        device: &ID3D12Device,
+        width: u32,
+        height: u32,
+        format: DXGI_FORMAT,
+    ) -> Result<ID3D12Resource> {
+        let mut resource: Option<ID3D12Resource> = None;
+        win(
+            unsafe {
+                device.CreateCommittedResource(
+                    &default_heap(),
+                    D3D12_HEAP_FLAG_SHARED,
+                    &texture_desc(width, height, format),
+                    D3D12_RESOURCE_STATE_COMMON,
+                    None,
+                    &mut resource,
+                )
+            },
+            "CreateCommittedResource(transient texture)",
+        )?;
+        resource.ok_or_else(|| {
+            D3d12DecodeError::Windows("transient texture creation returned no resource".into())
+        })
     }
 
     /// A D3D12 device on adapter 0: the ignored GPU gates' and measurements' open path.
@@ -3291,25 +3371,7 @@ mod session_impl {
                 })?);
             }
             for _ in 0..transient_count {
-                let mut resource: Option<ID3D12Resource> = None;
-                win(
-                    unsafe {
-                        device.CreateCommittedResource(
-                            &default_heap(),
-                            D3D12_HEAP_FLAG_SHARED,
-                            &texture_desc(width, height, format),
-                            D3D12_RESOURCE_STATE_COMMON,
-                            None,
-                            &mut resource,
-                        )
-                    },
-                    "CreateCommittedResource(transient texture)",
-                )?;
-                resources.push(resource.ok_or_else(|| {
-                    D3d12DecodeError::Windows(
-                        "transient texture creation returned no resource".into(),
-                    )
-                })?);
+                resources.push(transient_texture(&device, width, height, format)?);
             }
             // Reference-only shadows (reference-only mode only): one individually
             // allocated texture per DPB slot, created in COMMON on a non-shared
@@ -3452,6 +3514,7 @@ mod session_impl {
                 resources,
                 state,
                 transient_count,
+                transient_limit: transient_count,
                 next_transient: 0,
                 bitstreams,
                 next_bitstream: 0,
@@ -3541,13 +3604,50 @@ mod session_impl {
             })
         }
 
-        fn pick_transient(&self) -> Option<usize> {
-            pick_transient_from(
+        /// Lets the transient ring grow for `waiting` pictures waiting to be shown.
+        pub fn keep_waiting(&mut self, waiting: usize) {
+            self.transient_limit = transient_output_limit(self.state.capacity(), waiting);
+        }
+
+        /// A free transient, a new one while the ring may still grow, or `None`, the
+        /// `PipelineFull` decision.
+        fn pick_transient(&mut self) -> Option<usize> {
+            let free = pick_transient_from(
                 &self.counters,
                 self.state.capacity(),
                 self.transient_count,
                 self.next_transient,
-            )
+            );
+            if free.is_some() || self.transient_count >= self.transient_limit {
+                return free;
+            }
+            let made = transient_texture(&self.device, self.width, self.height, self.format)
+                .and_then(|texture| {
+                    let fence: ID3D12Fence = win(
+                        unsafe { self.device.CreateFence(0, D3D12_FENCE_FLAG_SHARED) },
+                        "CreateFence(presenter)",
+                    )?;
+                    Ok((texture, fence))
+                });
+            match made {
+                Ok((texture, fence)) => {
+                    self.resources.push(texture);
+                    self.counters.push(Arc::new(AtomicUsize::new(0)));
+                    self.presenter_fences.push(fence);
+                    self.presenter_signals
+                        .push(Arc::new(PresenterSignal::default()));
+                    self.transient_count += 1;
+                    Some(self.resources.len() - 1)
+                }
+                Err(error) => {
+                    eprintln!(
+                        "nightjar: native D3D12VA keeps {} output pictures, no more could be made: {error}",
+                        self.transient_count
+                    );
+                    self.transient_limit = self.transient_count;
+                    None
+                }
+            }
         }
 
         /// Non-blocking health poll (submit entry): reads both fences’
@@ -3894,7 +3994,12 @@ mod session_impl {
                 SessionState::Hevc { dpb, .. } => {
                     let mut staged = dpb.clone();
                     let slot = staged.apply(info, &refs).map_err(hevc_error)?;
-                    let pic_params = build_hevc_pic_params(info, &refs, slot, capacity, feedback)?;
+                    let mut pic_params =
+                        build_hevc_pic_params(info, &refs, slot, capacity, feedback)?;
+                    let kept = staged.kept_unused(slot, &refs);
+                    list_kept_hevc_references(&mut pic_params, &kept)?;
+                    // Listed surfaces are bound for reading, like the used ones.
+                    reference_slots.extend(kept.iter().map(|reference| reference.slot));
                     let aux = if hevc_uses_qmatrix(&info.params) {
                         Some(build_hevc_qmatrix(&info.params)?)
                     } else {
@@ -4572,7 +4677,7 @@ mod session_impl {
     }
 
     #[cfg(test)]
-    mod tests {
+    pub(in crate::native_decode) mod tests {
         use super::*;
         use crate::latency_bench::H264_CLIP;
         use crate::native_decode::Parser;
@@ -4673,7 +4778,11 @@ mod session_impl {
             }
         }
 
-        fn read_planes(session: &Session, source: &ID3D12Resource) -> Vec<Vec<u8>> {
+        /// The picture's planes as tight rows of the whole texture.
+        pub(in crate::native_decode) fn read_planes(
+            session: &Session,
+            source: &ID3D12Resource,
+        ) -> Vec<Vec<u8>> {
             use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010};
 
             let desc = unsafe { source.GetDesc() };
@@ -5416,6 +5525,8 @@ mod session_impl {
     }
 }
 
+#[cfg(all(windows, test))]
+pub(super) use session_impl::tests::read_planes;
 #[cfg(windows)]
 pub use session_impl::{OutputLease, Probe, Session, probe_support};
 
