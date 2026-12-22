@@ -239,7 +239,7 @@ pub struct Settings {
     pub jumbo_frames: bool,
     /// Keep Wi-Fi awake (Android's `checkbox_wifi_keepawake`): on Wi-Fi with a Rubylight PC that
     /// offers it, asks the host to send tiny 4-byte keep-awake datagrams during silent video gaps
-    /// so aggressive Wi-Fi power saving does not batch frames into stutters. Off by default.
+    /// so aggressive Wi-Fi power saving does not batch frames into stutters. On by default.
     pub wifi_keepawake: bool,
     /// `--packet-size`: a video packet size for this run only, including the encryption header
     /// (0 follows the stream's route and the setting). Never above the PC's per-stream offer.
