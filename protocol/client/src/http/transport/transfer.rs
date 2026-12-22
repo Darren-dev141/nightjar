@@ -111,7 +111,22 @@ pub(super) const CONTINUE_WAIT: Duration = Duration::from_secs(1);
 
 /// When an upload stops waiting for `100 Continue`: armed once its head is out, it cuts the
 /// socket's reads short until `upload` disarms it.
-pub(super) type ContinueBy = std::rc::Rc<std::cell::Cell<Option<std::time::Instant>>>;
+#[derive(Clone, Default)]
+pub(super) struct ContinueBy(std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>);
+
+impl ContinueBy {
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<std::time::Instant>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(super) fn get(&self) -> Option<std::time::Instant> {
+        *self.slot()
+    }
+
+    pub(super) fn set(&self, by: Option<std::time::Instant>) {
+        *self.slot() = by;
+    }
+}
 
 /// What a read waiting for `100 Continue` fails with once [`CONTINUE_WAIT`] is over.
 #[derive(Debug)]

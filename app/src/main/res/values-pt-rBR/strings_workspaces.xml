@@ -50,4 +50,5 @@
     <string name="ws_toolbar_agent_pause">Pausar</string>
     <string name="ws_toolbar_agent_awaiting_approval">AGENTE DE IA SOLICITANDO CONTROLE</string>
     <string name="ws_toolbar_agent_killed">AGENTE DE IA PARADO — Parada de emergência ativa</string>
+    <string name="ws_window_failing">O PC não consegue mostrar uma das suas janelas no momento. O Nightjar continua tentando.</string>
 </resources>

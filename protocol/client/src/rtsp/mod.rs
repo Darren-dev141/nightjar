@@ -20,7 +20,7 @@ pub use describe::{
 };
 pub use handshake::Handshake;
 pub use message::{parse_response, RtspRequest, RtspResponse};
-pub use transport::transact;
+pub use transport::{transact, transact_together};
 
 use crate::sdp::{self, StreamConfig};
 use std::net::IpAddr;

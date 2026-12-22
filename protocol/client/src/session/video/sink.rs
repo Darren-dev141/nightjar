@@ -54,8 +54,7 @@ impl Direct {
                 self.done.push(frame);
                 continue;
             }
-            shared.counters.submitted.fetch_add(1, Ordering::Relaxed);
-            let need_idr = match self.decoder.submit(&frame) {
+            let need_idr = match shared.submitted(|| self.decoder.submit(&frame)) {
                 DecodeStatus::Ok => {
                     if frame.frame_type == FrameType::Idr {
                         self.decoded_key_frame = true;

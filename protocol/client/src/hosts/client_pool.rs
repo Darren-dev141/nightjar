@@ -221,6 +221,7 @@ impl HostClientPool {
         if client.is_cancelled() {
             return;
         }
+        client.close_kept();
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.sweep(now);
         if state.generation != generation {

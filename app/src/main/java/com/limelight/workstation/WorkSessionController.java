@@ -7,10 +7,12 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.limelight.R;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeWorkstation;
@@ -2983,7 +2985,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 state.supportsPenInput(), state.supportsClipboardImages(),
                 state.supportsFilesDownload(), state.supportsFileCancel(), state.supportsMultiApp(),
                 state.supportsMicrophone(), state.supportsDesktopPresentation(),
-                tabletGranted);
+                state.supportsWindowEnd(), tabletGranted);
     }
 
     private void drainPollEvents() {
@@ -3237,6 +3239,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 bridge.controlChannel("{\"op\":\"stop_clipboard\"}");
             }
             clipboardBridge.detach();
+            // The permission went away, not only the focus.
+            if (attached && !inputReleased) clipboardBridge.startSession();
             clipboardRequested = false;
             lastClipboardRead = false;
             lastClipboardWrite = false;
@@ -3272,6 +3276,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 }
             }
             clipboardBridge.updateGrants(read, write);
+            clipboardBridge.catchUp(System.nanoTime() / 1_000_000L);
         }
 
         // 5. Microphone capture (generation-owned and capability-gated).
@@ -3494,7 +3499,9 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (!state.supportsClipboardImages()) return;
         byte[] rgba = image.rgba();
         try {
-            bridge.copyClipboardImage(image.width, image.height, rgba);
+            if (!bridge.copyClipboardImage(image.width, image.height, rgba)) {
+                clipboardBridge.localCopyNotSent();
+            }
         } finally {
             java.util.Arrays.fill(rgba, (byte) 0);
             image.wipe();
@@ -3506,7 +3513,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (!bridge.isConnected() || state.isInputReleased()) return;
         if (!state.hasLiveControlAttachment() || !state.grants().canClipboardWrite()
                 || !state.clipboardWriteEnabled()) return;
-        bridge.copyClipboardText(text);
+        if (!bridge.copyClipboardText(text)) clipboardBridge.localCopyNotSent();
     }
 
     private void onLocalInputReleased() {
@@ -3680,6 +3687,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     handleFileEvent(ev);
                 }
                 if (paused) return;
+                if (bridge.takeWindowFailing()) showWindowFailing();
                 syncExternalSurfaceIncarnations(surfaces);
                 syncLiveMediaGrants();
                 maybeFlushPendingClipboardFileOp();
@@ -3692,6 +3700,13 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 maybePollAgentStatus();
             });
         }
+    }
+
+    /** Says why a window stands still. The native session keeps asking for it on its own. */
+    private void showWindowFailing() {
+        Context context = appContext;
+        if (context == null) return;
+        Toast.makeText(context, R.string.ws_window_failing, Toast.LENGTH_LONG).show();
     }
 
     private void stopPollLoop() {
@@ -4080,6 +4095,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
             return;
         }
         attachedTicket = token;
+        clipboardBridge.startSession();
         suppressedTicket = null;
         attachedRevision = state.revision();
         attachedPhase = state.phase();

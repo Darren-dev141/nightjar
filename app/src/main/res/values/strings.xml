@@ -549,6 +549,7 @@
     <string name="title_jumbo_frames">Jumbo frames (9000-byte)</string>
     <string name="summary_jumbo_frames">Uses larger 9000-byte packets on wired networks configured for jumbo frames. Adds a brief startup check; falls back automatically if unsupported.</string>
     <string name="jumbo_frames_fallback">Jumbo frames failed the network check; using standard packets instead.</string>
+    <string name="jumbo_untested_no_video">Jumbo frames passed a network test here before, so this start skipped it. Start the stream again and Nightjar tests the network first.</string>
     <string name="game_info_category">Artwork and game info</string>
     <string name="game_info_sgdb_title">SteamGridDB API key</string>
     <string name="game_info_sgdb_summary">Fetch missing cover art from SteamGridDB (sends game names). Leave empty to use only covers from your PC.</string>

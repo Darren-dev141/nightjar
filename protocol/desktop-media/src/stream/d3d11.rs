@@ -2,7 +2,7 @@
 
 use std::ffi::c_void;
 
-use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, Fxc::*, ID3DBlob};
+use windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::core::{Interface, PCSTR, s};
@@ -11,12 +11,14 @@ use super::gpu_planes::{Lease, Planes};
 use super::pyrowave_sdk::FenceWatchdog;
 use crate::media;
 
+mod compiled;
 mod filter;
 mod lut;
 mod packed;
 mod resources;
 mod surface_cache;
 
+pub(crate) use compiled::compile;
 pub use filter::Filter;
 pub use lut::LutPass;
 pub use packed::Packed;
@@ -1056,50 +1058,6 @@ impl PlanesPass {
             );
         }
         Ok(())
-    }
-}
-
-/// Compiles `source`, with Frame Warp's shared HLSL spliced in where it includes it
-/// (`frame_warp::hlsl`).
-///
-/// # Safety
-/// `entry` and `profile` must be valid NUL-terminated `PCSTR` strings.
-pub(crate) unsafe fn compile(
-    source: &[u8],
-    entry: PCSTR,
-    profile: PCSTR,
-) -> windows::core::Result<ID3DBlob> {
-    let source = super::frame_warp::hlsl(source);
-    let mut code = None;
-    let mut errors: Option<ID3DBlob> = None;
-    // SAFETY: `source` is in memory; `entry` and `profile` are valid NUL-terminated `PCSTR`s.
-    unsafe {
-        let result = D3DCompile(
-            source.as_ptr().cast(),
-            source.len(),
-            PCSTR::null(),
-            None,
-            None,
-            entry,
-            profile,
-            D3DCOMPILE_OPTIMIZATION_LEVEL3,
-            0,
-            &mut code,
-            Some(&mut errors),
-        );
-        if result.is_err()
-            && let Some(errors) = errors
-        {
-            eprintln!(
-                "nightjar shader: {}",
-                String::from_utf8_lossy(std::slice::from_raw_parts(
-                    errors.GetBufferPointer().cast(),
-                    errors.GetBufferSize()
-                ))
-            );
-        }
-        result?;
-        Ok(code.unwrap())
     }
 }
 

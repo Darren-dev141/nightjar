@@ -2,6 +2,7 @@
 
 mod dolby_ss;
 mod packed;
+mod parallel;
 
 use super::transport::{rtsp_iv, ENCRYPTED_HEADER, ENCRYPTED_RTSP_BIT};
 use super::*;

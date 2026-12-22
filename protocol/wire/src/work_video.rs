@@ -273,6 +273,30 @@ pub struct Stream {
     pub key: Zeroizing<[u8; 16]>,
 }
 
+/// Length of [`end_of_track`]. Every video packet is longer, so a receiver that doesn't
+/// know the notice drops it.
+pub const END_LEN: usize = 40;
+const END: &[u8; 8] = b"RWVE\x01\0\0\0";
+
+/// The last payload for `track`: the host has stopped it and sends nothing more. Only the
+/// two ends of this subscription hold `key`, so nobody else can end the track.
+pub fn end_of_track(key: &[u8; 16], track: &Track) -> [u8; END_LEN] {
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC accepts a 16-byte key");
+    mac.update(b"Rubylight.Workstation.VideoEnd.v1\0");
+    mac.update(END);
+    mac.update(&track.window.to_le_bytes());
+    mac.update(&track.incarnation.to_le_bytes());
+    let mut payload = [0; END_LEN];
+    payload[..END.len()].copy_from_slice(END);
+    payload[END.len()..].copy_from_slice(&mac.finalize().into_bytes());
+    payload
+}
+
+/// Whether a payload of [`END_LEN`] bytes is the `expected` end of its track.
+pub fn is_end_of_track(expected: &[u8; END_LEN], payload: &[u8]) -> bool {
+    bool::from(expected[..].ct_eq(payload))
+}
+
 /// One-shot handoff through the authenticated owner attachment only. Neither
 /// endpoint can clone, serialize or log the invitation keys through this API.
 pub struct Invitation {
@@ -866,6 +890,27 @@ mod tests {
             };
             assert_eq!(track.validate().is_ok(), ok, "{format:#x} {packing}");
         }
+    }
+
+    #[test]
+    fn the_end_of_a_track_belongs_to_its_key_window_and_incarnation() {
+        let shown = track(7);
+        let end = end_of_track(&[1; 16], &shown);
+        assert_eq!(&end[..8], b"RWVE\x01\0\0\0");
+        assert_eq!(end, end_of_track(&[1; 16], &shown));
+        let reopened = Track {
+            incarnation: shown.incarnation + 1,
+            ..shown
+        };
+        for other in [
+            end_of_track(&[2; 16], &shown),
+            end_of_track(&[1; 16], &track(8)),
+            end_of_track(&[1; 16], &reopened),
+        ] {
+            assert!(!is_end_of_track(&end, &other));
+        }
+        assert!(is_end_of_track(&end, &end));
+        assert!(!is_end_of_track(&end, &end[1..]));
     }
 
     #[test]

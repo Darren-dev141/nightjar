@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">Quadros jumbo (9000 bytes)</string>
     <string name="summary_jumbo_frames">Usa pacotes maiores de 9000 bytes em redes cabeadas configuradas para quadros jumbo. Faz uma verificação rápida ao iniciar e reverte automaticamente se não suportado.</string>
     <string name="jumbo_frames_fallback">Quadros jumbo falharam na verificação de rede; usando pacotes padrão.</string>
+    <string name="jumbo_untested_no_video">Os quadros jumbo já passaram aqui em uma verificação de rede, então este início a pulou. Inicie a transmissão novamente e o Nightjar verificará a rede primeiro.</string>
     <string name="game_info_category">Capas e informações dos jogos</string>
     <string name="game_info_sgdb_title">Chave de API do SteamGridDB</string>
     <string name="game_info_sgdb_summary">Busca capas ausentes no SteamGridDB (envia nomes dos jogos). Deixe em branco para usar apenas capas do seu PC.</string>

@@ -3834,7 +3834,7 @@ kind = "bool"
 xml_default = "false"
 scope = "global"
 desktop_key = "jumbo_frames"
-advice = "Off by default, and shown only when a saved PC offers more than stock 1400-byte video packets. Sends video in fewer, larger packets when the PC and every link carry 9000-byte jumbo frames. Each stream starts a few seconds later while Nightjar tests the network, and uses normal packets if the test fails. Leave it off unless your wired network is set up for jumbo frames."
+advice = "Off by default, and shown only when a saved PC offers more than stock 1400-byte video packets. Sends video in fewer, larger packets when the PC and every link carry 9000-byte jumbo frames. The first stream to a PC over a wired network starts a few seconds later while Nightjar tests the network, and uses normal packets if the test fails. A passed test counts for a week, unless the network changes or a stream loses video. Leave it off unless your wired network is set up for jumbo frames."
 
 [[android_setting]]
 key = "checkbox_wifi_keepawake"

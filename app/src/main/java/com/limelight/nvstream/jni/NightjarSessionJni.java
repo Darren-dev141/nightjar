@@ -187,6 +187,10 @@ public final class NightjarSessionJni {
             int configuredKbps,
             boolean automaticBitrate);
 
+    /** A launch begins: the engine logs one line with its steps once the first frame is decoded. */
+    public static native void beginLaunchTiming();
+
+    /** The packet size, whether jumbo packets failed their test, and whether an earlier start's test was relied on. */
     public static native int[] resolvePacketSizePreflight(
             int locationOrdinal,
             boolean isPrivateAddr,
@@ -197,6 +201,10 @@ public final class NightjarSessionJni {
             boolean jumboFrames,
             boolean autoReconnect,
             int negotiatedPacketSize,
+            String memoryDir,
+            String hostUuid,
+            String hostAddress,
+            int wiredLinkMbps,
             LinkProbe hostCallback);
 
     // --- Launch / Resume / Quit / ConfirmReplace ---

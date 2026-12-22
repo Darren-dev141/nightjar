@@ -423,6 +423,8 @@ public final class NativeWorkstation {
         public final boolean microphone;
         /** Host supports full-desktop presentation mode in addition to app windows. */
         public final boolean desktopPresentation;
+        /** Host says when it stops one of the windows, if the video request asks for it. */
+        public final boolean windowEnd;
 
         public Capabilities(Json.Obj raw) {
             this.securityKey = raw != null && raw.optBoolean("security_key", false);
@@ -434,6 +436,7 @@ public final class NativeWorkstation {
             this.multiApp = raw != null && raw.optBoolean("multi_app", false);
             this.microphone = raw != null && raw.optBoolean("microphone", false);
             this.desktopPresentation = raw != null && raw.optBoolean("desktop_presentation", false);
+            this.windowEnd = raw != null && raw.optBoolean("window_end", false);
         }
 
         public static Capabilities fromJson(Json.Obj json) {
@@ -443,7 +446,7 @@ public final class NativeWorkstation {
 
         public boolean isEmpty() {
             return !securityKey && !wheelInput && !penInput && !clipboardImage && !filesDownload && !fileCancel
-                    && !multiApp && !microphone && !desktopPresentation;
+                    && !multiApp && !microphone && !desktopPresentation && !windowEnd;
         }
     }
 

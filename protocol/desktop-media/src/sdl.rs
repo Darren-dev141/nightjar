@@ -409,6 +409,10 @@ pub fn choose_files(window: *mut SDL_Window, done: FilesChosen) {
     };
 }
 
+/// How many samples per channel an audio device takes at once unless its open asks for less
+/// (`SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES`): 10 ms at 48 kHz.
+pub const AUDIO_FRAMES: &CStr = c"480";
+
 pub fn set_hint(name: *const c_char, value: &CStr) {
     // SAFETY: both are NUL-terminated strings.
     unsafe { SDL_SetHint(name, value.as_ptr()) };

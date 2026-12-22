@@ -371,6 +371,9 @@ fn decode(
                 };
                 (info, map_state)
             });
+            if decoded.is_err() {
+                decoder.log_why();
+            }
             Ok((Attempt::of(&decoder), decoded))
         });
         match tried {

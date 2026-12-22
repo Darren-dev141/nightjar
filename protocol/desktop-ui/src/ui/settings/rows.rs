@@ -210,12 +210,8 @@ pub(in crate::ui) fn value_text_for(
             .map(|(key, id)| format!("{}: {}", key.cap(), stream_menu_button_name(Some(id))))
             .collect::<Vec<_>>()
             .join(", "),
-        "radial_wheel_slots" => tr(if s.radial_wheel_slots.is_empty() {
-            "Default"
-        } else {
-            "Custom"
-        })
-        .to_owned(),
+        "radial_wheel_slots" if s.radial_wheel_slots.is_empty() => tr("Default").to_owned(),
+        "radial_wheel_slots" => tr("Custom").to_owned(),
         "analog_scrolling" => scrolling_name(s.analog_scrolling).to_owned(),
         "guide_hold_ms" => guide_hold_name(s.guide_hold_ms),
         "audio" => audio_name(s.audio).to_owned(),

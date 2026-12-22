@@ -51,6 +51,7 @@ pub mod pyrowave;
 pub mod quick_suspend;
 pub mod rate_change;
 pub mod roaming;
+pub mod rtsp_parallel;
 pub mod session_cipher;
 pub mod steam_controller;
 pub mod stream_dvr;

@@ -94,6 +94,7 @@ final class AudioTrackBackend {
 
     int build() {
         renderer.bufferPolicy = null;
+        renderer.trackFill = null;
         renderer.reservePolicy = null;
         renderer.stallWatch = null;
         renderer.reserveFrames = 0;
@@ -134,7 +135,7 @@ final class AudioTrackBackend {
                     // Multichannel HDMI/AVR (e.g. Shield TV Android 11 DirectOutputThread): allocate at
                     // max(bufferSize, minBufferBytes) aligned to frame size and never shrink below
                     // capacity via setBufferSizeInFrames() or tuneBuffer(), avoiding API < 31
-                    // startThreshold deadlocks.
+                    // startThreshold deadlocks. TrackFill lowers how full it stays instead.
                     int capacityBytes = AudioBufferPolicy.multichannelTrackBufferBytes(bufferSize, minBytes, frameBytes);
                     bufferSize = capacityBytes;
                     created = renderer.createAudioTrack(renderer.channelConfig, renderer.sampleRate, capacityBytes, false);
@@ -143,7 +144,10 @@ final class AudioTrackBackend {
                     perfMode = renderer.trackPerformanceMode();
                     floorFrames = Math.max(renderer.samplesPerFrame * 2, minFrames);
                     int granted = created.getBufferSizeInFrames();
-                    renderer.setReserve(granted > 0 ? granted : capacityBytes / frameBytes);
+                    int bufferFrames = granted > 0 ? granted : capacityBytes / frameBytes;
+                    renderer.setReserve(bufferFrames);
+                    renderer.trackFill = new AudioBufferPolicy.TrackFill(bufferFrames, renderer.sampleRate,
+                            created.getUnderrunCount());
                 } else {
                     // The granted path is unknown until the track exists, so size for the normal mixer.
                     int capacityBytes = Math.max(bufferSize, AudioBufferPolicy.trackCapacityFrames(
@@ -343,6 +347,9 @@ final class AudioTrackBackend {
                 LimeLog.info("AudioTrack buffer " + renderer.reserveFrames + " frames, underruns " + underruns);
             }
         }
+        if (renderer.trackFill != null && renderer.trackFill.underruns(underruns)) {
+            LimeLog.info("AudioTrack underran; its surround buffer stays full from here on, underruns " + underruns);
+        }
         report(underruns);
     }
 
@@ -386,6 +393,7 @@ final class AudioTrackBackend {
         firstWrittenAtMs = 0;
         headAdvanced = false;
         renderer.bufferPolicy = null;
+        renderer.trackFill = null;
         AudioOutputSupport.releaseTrack(oldTrack, "AudioTrack was already stopped during release");
     }
 

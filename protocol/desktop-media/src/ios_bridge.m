@@ -588,8 +588,8 @@ static void nj_ios_audio_ask_again(unsigned gen) {
                        withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
                              error:nil];
             } else {
-                atomic_store(&g_audio_interrupted, false);
                 atomic_fetch_add(&g_audio_route_gen, 1);
+                atomic_store(&g_audio_interrupted, false);
             }
         });
 }
@@ -609,7 +609,6 @@ static void nj_ios_install_audio_observers(void) {
             if (type == AVAudioSessionInterruptionTypeBegan) {
                 atomic_store(&g_audio_interrupted, true);
             } else if (type == AVAudioSessionInterruptionTypeEnded) {
-                atomic_store(&g_audio_interrupted, false);
                 if (atomic_load(&g_audio_session_wanted)) {
                     NSError *err = nil;
                     if ([[AVAudioSession sharedInstance] setActive:YES error:&err]) {
@@ -618,6 +617,8 @@ static void nj_ios_install_audio_observers(void) {
                     }
                     atomic_fetch_add(&g_audio_route_gen, 1);
                 }
+                // Last: setActive can wait, and until then the output has a reason to be silent.
+                atomic_store(&g_audio_interrupted, false);
             }
         }];
         [nc addObserverForName:AVAudioSessionRouteChangeNotification

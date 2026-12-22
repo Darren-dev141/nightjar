@@ -296,6 +296,86 @@ final class AudioBufferPolicy {
     }
 
     /**
+     * How full a surround {@link android.media.AudioTrack} stays (below Android 12L, where AAudio takes no
+     * surround). It starts only once its whole buffer is filled, and before Android 12 a buffer made smaller
+     * after that never starts on a direct HDMI output, so the size stays. But it need not stay full: what is
+     * left just before the device takes its next period, the lowest fill seen, is all that covers a late
+     * packet. Packets late every few minutes count too, so the fill is judged over the last ten minutes, as
+     * long as the shared reserve of outputs that conceal nothing remembers (audio_reserve.rs). While all of
+     * them left more than {@link #KEEP_MS}, one packet goes at a time, faded out by the renderer. If the track
+     * then runs dry after all, this network needs the whole buffer: it fills up again by itself, and stays
+     * full for the rest of the stream.
+     */
+    static final class TrackFill {
+        // Two host periods and a packet of jitter, and 5 ms to spare.
+        static final int KEEP_MS = 30;
+        static final int PART_MS = 10_000, PARTS = 60;
+        static final int STEP_MS = 2000;
+        private final int grantedFrames, sampleRate;
+        // The lowest fill in each part of the last ten minutes of sound, as if what was left out since had
+        // been missing already.
+        private final int[] lowest = new int[PARTS];
+        private int parts, newest = PARTS - 1;
+        private int partLowest = Integer.MAX_VALUE;
+        // Sound seen in this part, and since the last packet left out.
+        private long partFrames, stepFrames;
+        private int lastUnderruns;
+        private boolean lowered, full;
+
+        TrackFill(int grantedFrames, int sampleRate, int underruns) {
+            this.grantedFrames = grantedFrames;
+            this.sampleRate = sampleRate;
+            lastUnderruns = underruns;
+        }
+
+        /** The track's underrun count, read about once a second. True when the track now stays full. */
+        boolean underruns(int underruns) {
+            boolean more = underruns > lastUnderruns;
+            lastUnderruns = underruns;
+            if (!more || full) return false;
+            parts = 0;
+            partFrames = 0;
+            partLowest = Integer.MAX_VALUE;
+            full = lowered;
+            return full;
+        }
+
+        /** Whether the packet about to be written, with queuedFrames before it, is one too many. */
+        boolean leaveOut(int queuedFrames, int packetFrames) {
+            // A playback head that does not move yet, or lags while an AVR locks on, says nothing.
+            if (full || packetFrames <= 0 || sampleRate <= 0 || queuedFrames <= 0 || queuedFrames > grantedFrames) {
+                return false;
+            }
+            partLowest = Math.min(partLowest, queuedFrames);
+            partFrames += packetFrames;
+            stepFrames += packetFrames;
+            if (partFrames >= (long)sampleRate * PART_MS / 1000) {
+                newest = (newest + 1) % PARTS;
+                lowest[newest] = partLowest;
+                parts = Math.min(PARTS, parts + 1);
+                partFrames = 0;
+                partLowest = Integer.MAX_VALUE;
+            }
+            if (parts < PARTS || stepFrames < (long)sampleRate * STEP_MS / 1000) return false;
+            int least = partLowest;
+            for (int part : lowest) least = Math.min(least, part);
+            // A device clock faster than the host's empties the buffer by itself.
+            boolean falls = lowest[newest] < lowest[(newest + 1) % PARTS] - packetFrames;
+            if (falls || least < (long)sampleRate * KEEP_MS / 1000 + packetFrames) return false;
+            lowered = true;
+            leftOut(packetFrames);
+            return true;
+        }
+
+        /** A packet was not written, by this rule or another: all that was seen would have been lower. */
+        void leftOut(int packetFrames) {
+            stepFrames = 0;
+            for (int i = 0; i < PARTS; i++) lowest[i] -= packetFrames;
+            if (partLowest != Integer.MAX_VALUE) partLowest -= packetFrames;
+        }
+    }
+
+    /**
      * After a route change disconnected AAudio: reopen it on the new route, unless the last reopen came
      * less than REOPEN_SETTLE_MS before and MAX_QUICK_REOPENS of them did so in a row, an output that
      * keeps dying, which AudioTrack takes over.

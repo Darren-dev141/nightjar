@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">Trames Jumbo (9000 octets)</string>
     <string name="summary_jumbo_frames">Utilise des paquets de 9000 octets sur les réseaux filaires configurés pour les trames Jumbo. Ajoute un bref test au démarrage et bascule automatiquement sinon.</string>
     <string name="jumbo_frames_fallback">Les trames Jumbo ont échoué au contrôle réseau ; utilisation de paquets standard.</string>
+    <string name="jumbo_untested_no_video">Les trames Jumbo ont déjà réussi un contrôle réseau ici, ce démarrage l’a donc ignoré. Relancez le stream et Nightjar contrôlera d’abord le réseau.</string>
     <string name="game_info_category">Jaquettes et infos de jeu</string>
     <string name="game_info_sgdb_title">Clé d’API SteamGridDB</string>
     <string name="game_info_sgdb_summary">Récupère les jaquettes manquantes sur SteamGridDB (envoie le nom des jeux). Laissez vide pour n’utiliser que celles du PC.</string>

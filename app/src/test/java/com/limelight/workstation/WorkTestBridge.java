@@ -27,6 +27,7 @@ class WorkTestBridge implements WorkSessionBridge {
     final List<int[]> wheels = new ArrayList<>();
     final List<float[]> pens = new ArrayList<>();
     final List<String> capabilityCalls = new ArrayList<>();
+    boolean windowFailing;
     final List<short[]> microphoneBlocks = new ArrayList<>();
     final List<String> fileBegins = new ArrayList<>();
     final List<String> clipboardFileBegins = new ArrayList<>();
@@ -222,12 +223,13 @@ class WorkTestBridge implements WorkSessionBridge {
     public void setCapabilities(boolean securityKey, boolean wheelInput, boolean penInput,
                                 boolean clipboardImage, boolean filesDownload, boolean fileCancel, boolean multiApp,
                                 boolean microphone, boolean desktopPresentation,
-                                boolean tabletGranted) {
+                                boolean windowEnd, boolean tabletGranted) {
         calls.add("setCapabilities");
         capabilityCalls.add((securityKey ? 1 : 0) + "," + (wheelInput ? 1 : 0) + ","
                 + (penInput ? 1 : 0) + "," + (clipboardImage ? 1 : 0) + ","
                 + (filesDownload ? 1 : 0) + "," + (fileCancel ? 1 : 0) + "," + (multiApp ? 1 : 0) + ","
                 + (microphone ? 1 : 0) + "," + (desktopPresentation ? 1 : 0) + ","
+                + (windowEnd ? 1 : 0) + ","
                 + (tabletGranted ? 1 : 0));
     }
 
@@ -442,6 +444,13 @@ class WorkTestBridge implements WorkSessionBridge {
     @Override
     public boolean isNegotiationInFlight() {
         return negotiationInFlight;
+    }
+
+    @Override
+    public boolean takeWindowFailing() {
+        boolean failing = windowFailing;
+        windowFailing = false;
+        return failing;
     }
 
     @Override

@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">Frame jumbo (9000 byte)</string>
     <string name="summary_jumbo_frames">Usa pacchetti più grandi da 9000 byte su reti cablate configurate per frame jumbo. Aggiunge un breve controllo iniziale e torna al normale se non supportato.</string>
     <string name="jumbo_frames_fallback">I frame jumbo non hanno superato la verifica di rete; verranno usati pacchetti standard.</string>
+    <string name="jumbo_untested_no_video">I frame jumbo avevano già superato qui una verifica di rete, quindi questo avvio l’ha saltata. Avvia di nuovo lo stream e Nightjar verificherà prima la rete.</string>
     <string name="game_info_category">Copertine e informazioni sui giochi</string>
     <string name="game_info_sgdb_title">Chiave API di SteamGridDB</string>
     <string name="game_info_sgdb_summary">Scarica le copertine mancanti da SteamGridDB (invia i nomi dei giochi). Lascia vuoto per usare solo le copertine del PC.</string>

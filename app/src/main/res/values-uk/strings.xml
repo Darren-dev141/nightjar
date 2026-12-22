@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">Jumbo-кадри (9000 байтів)</string>
     <string name="summary_jumbo_frames">Використовує збільшені пакети 9000 байтів у дротових мережах із підтримкою jumbo-кадрів. Додає коротку перевірку на старті та сам відкочується за відсутності підтримки.</string>
     <string name="jumbo_frames_fallback">Jumbo-кадри не пройшли перевірку мережі; використовуються стандартні пакети.</string>
+    <string name="jumbo_untested_no_video">Jumbo-кадри вже проходили тут перевірку мережі, тому під час цього запуску її пропущено. Запустіть трансляцію знову, і Nightjar спершу перевірить мережу.</string>
     <string name="game_info_category">Обкладинки та відомості про ігри</string>
     <string name="game_info_sgdb_title">Ключ API SteamGridDB</string>
     <string name="game_info_sgdb_summary">Завантажувати відсутні обкладинки зі SteamGridDB (надсилає назви ігор). Залиште порожнім, щоб використовувати лише обкладинки з ПК.</string>

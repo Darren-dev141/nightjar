@@ -142,7 +142,7 @@ pub(crate) mod serverinfo {
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use transport::{Cancel, Host, Request, Timeouts};
+use transport::{After, Cancel, Host, Kept, Request, Timeouts};
 
 const SHORT_CONNECT_TIMEOUT: Duration = Duration::from_millis(3000);
 pub(crate) const LONG_CONNECT_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -247,6 +247,8 @@ pub struct HostClient {
     device_name: String,
     second_screen: bool,
     state: Mutex<State>,
+    /// The connection a launch's requests share, with a host that keeps it open.
+    kept: Kept,
     pub(super) cancel: Arc<Cancel>,
 }
 
@@ -272,6 +274,7 @@ impl HostClient {
             device_name: "Nightjar".into(),
             second_screen: false,
             state: Mutex::new(State::default()),
+            kept: Kept::default(),
             cancel: Arc::new(Cancel::default()),
         })
     }
@@ -290,6 +293,7 @@ impl HostClient {
             device_name: "Nightjar".into(),
             second_screen: false,
             state: Mutex::new(State::default()),
+            kept: Kept::default(),
             cancel: Arc::new(Cancel::default()),
         })
     }
@@ -391,6 +395,7 @@ impl HostClient {
                 tls: state.tls.clone(),
                 pairing_refusal: None,
             }),
+            kept: Kept::default(),
             cancel: Arc::new(Cancel::default()),
         }
     }
@@ -486,17 +491,18 @@ impl HostClient {
         let timeouts = Timeouts { connect, read };
         #[cfg(test)]
         tests::SENT.with_borrow_mut(|sent| sent.push((path.to_owned(), timeouts)));
-        let response = transport::get(
-            &Request {
-                host: &self.host,
-                port,
-                target: &target,
-                tls,
-                timeouts,
-                body_limit,
-            },
-            &self.cancel,
-        )?;
+        let request = Request {
+            host: &self.host,
+            port,
+            target: &target,
+            tls: tls.clone(),
+            timeouts,
+            body_limit,
+        };
+        let response = match tls {
+            None => transport::get(&request, &self.cancel)?,
+            Some(tls) => self.get_kept(&request, &tls, path)?,
+        };
         match response.status {
             200..=299 => Ok(response.body),
             // Wolf sends the GameStream refusal with this HTTP status, Sunshine with 200.
@@ -507,6 +513,35 @@ impl HostClient {
                 message: response.reason,
             }),
         }
+    }
+
+    /// A GET over the client's kept connection where the host keeps them.
+    fn get_kept(
+        &self,
+        request: &Request<'_>,
+        tls: &Arc<rustls::ClientConfig>,
+        path: &str,
+    ) -> Result<transport::Response, Error> {
+        let certificate = self.server_certificate_der().unwrap_or_default();
+        // Only requests that read keep it. A launch goes over the same connection, but once,
+        // and closes it like every launch did.
+        let after = match path {
+            "serverinfo" | "applist" => {
+                transport::idle_time(request.host, request.port, &certificate)
+                    .map_or(After::Close, After::Keep)
+            }
+            _ => After::Close,
+        };
+        let response = self.kept.get(request, tls, &self.cancel, after)?;
+        if path == "serverinfo" {
+            transport::learn(request.host, request.port, &certificate, &response);
+        }
+        Ok(response)
+    }
+
+    /// Closes the connection kept for the next request, for a client that is put away.
+    pub(crate) fn close_kept(&self) {
+        self.kept.clear();
     }
 
     pub(super) fn request_text(
