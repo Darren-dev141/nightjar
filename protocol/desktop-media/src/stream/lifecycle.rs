@@ -419,6 +419,7 @@ impl Streaming {
             client_took_bitrate: false,
             launch_notice: None,
             keep_change: None,
+            start_bitrate_change: None,
             pipeline_rates: None,
             // A PC that set up no microphone gives Microphone only nothing to do.
             exit: mic_refused.then(|| Exit::Ended(Some(trf(MSG_MIC_NOT_ACCEPTED, &[&facts_host])))),

@@ -1125,4 +1125,6 @@
     <string name="library_unpaired">%1$s nie rozpoznaje już tego urządzenia. Sparuj je ponownie, aby zobaczyć gry.</string>
     <string name="backup_restore_not_saved">Nie udało się zapisać niektórych ustawień na tym urządzeniu, więc przywracanie jest niepełne. Zwolnij miejsce, a następnie ponownie przywróć kopię zapasową.</string>
     <string name="applist_quit_other_device_confirm">Inne urządzenie ma otwartą tę grę.\nZamknąć ją na komputerze? Niezapisany postęp zostanie utracony.</string>
+    <string name="stream_bitrate_keep">Od teraz zaczynaj z tą przepływnością</string>
+    <string name="stream_bitrate_kept">Następna transmisja zacznie się z %1$s</string>
 </resources>

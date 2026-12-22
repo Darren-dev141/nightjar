@@ -1125,4 +1125,6 @@
     <string name="library_unpaired">%1$s больше не узнаёт это устройство. Выполните сопряжение заново, чтобы увидеть игры.</string>
     <string name="backup_restore_not_saved">Некоторые настройки не удалось сохранить на этом устройстве, поэтому восстановление неполное. Освободите место и восстановите резервную копию ещё раз.</string>
     <string name="applist_quit_other_device_confirm">Эта игра открыта на другом устройстве.\nЗакрыть её на ПК? Несохранённый прогресс будет потерян.</string>
+    <string name="stream_bitrate_keep">Теперь начинать с этого битрейта</string>
+    <string name="stream_bitrate_kept">Следующая трансляция начнётся с %1$s</string>
 </resources>

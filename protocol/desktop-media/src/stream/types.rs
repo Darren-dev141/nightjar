@@ -130,6 +130,15 @@ pub struct LaunchPlan {
     pub resume_quality: Option<Reconfigure>,
 }
 
+/// What the Control Center says under a bitrate the player set ([`Streaming::start_bitrate`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartBitrate {
+    /// The next stream starts with another one; this one can be kept.
+    Offered,
+    /// The next stream starts with it, in kbps.
+    Kept(u32),
+}
+
 impl LaunchPlan {
     /// The HTTP port the PC names itself, which its stream's ports are counted from: a router may
     /// forward another one to it.
@@ -138,6 +147,29 @@ impl LaunchPlan {
             .into_iter()
             .find(|port| *port != 0)
             .unwrap_or(nightjar_core::http::DEFAULT_HTTP_PORT)
+    }
+
+    /// The Control Center's row under a bitrate the player set: whether the next stream starts with
+    /// it, or None without one. None too while the PC runs another one (`applied_kbps`: the Stream
+    /// Doctor's trial), and where a start would not take it: a limit for mobile data lowers it, or
+    /// the settings hold another codec's bitrate.
+    pub fn start_bitrate(&self, applied_kbps: i32, pyrowave: bool) -> Option<StartBitrate> {
+        let starts_with = self.bitrate_before_manual?;
+        let set = self.settings.bitrate_kbps;
+        let mobile = self.network.cellular || self.network.metered;
+        let limited =
+            mobile && (self.bitrate_limit_kbps > 0 || self.settings.mobile_bitrate_kbps > 0);
+        if limited
+            || i32::try_from(set) != Ok(applied_kbps)
+            || pyrowave != self.settings.codec.is_pyrowave()
+        {
+            return None;
+        }
+        Some(if starts_with == set {
+            StartBitrate::Kept(set)
+        } else {
+            StartBitrate::Offered
+        })
     }
 }
 

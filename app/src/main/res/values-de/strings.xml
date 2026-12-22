@@ -1121,4 +1121,6 @@
     <string name="library_unpaired">%1$s kennt dieses Gerät nicht mehr. Kopple es erneut, um die Spiele zu sehen.</string>
     <string name="backup_restore_not_saved">Einige Einstellungen konnten auf diesem Gerät nicht gespeichert werden, die Wiederherstellung ist daher unvollständig. Gib Speicherplatz frei und stelle die Sicherung dann erneut wieder her.</string>
     <string name="applist_quit_other_device_confirm">Ein anderes Gerät hat dieses Spiel geöffnet.\nAuf dem PC beenden? Nicht gespeicherter Fortschritt geht verloren.</string>
+    <string name="stream_bitrate_keep">Ab jetzt mit dieser Bitrate starten</string>
+    <string name="stream_bitrate_kept">Der nächste Stream startet mit %1$s</string>
 </resources>

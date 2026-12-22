@@ -97,6 +97,10 @@ public final class StreamMenu {
         public java.util.function.IntUnaryOperator bitrateChange;
         /** The PC has not said yet what it counts the stream's bitrate as: the slider shows it disabled. */
         public boolean bitrateWaiting;
+        /** The row under the slider for a bitrate the player set, in its words of now; it answers null for no row. */
+        public java.util.function.Supplier<CharSequence> startBitrateText;
+        /** Keeps that bitrate for the next streams. */
+        public Runnable startBitrateKeep;
         public boolean canSendInput = true;
         public boolean microphoneOffered, microphoneMuted;
         /** Client-side audio-to-haptics live sheet availability and active state. */
@@ -597,9 +601,18 @@ public final class StreamMenu {
         modulePage.showBitrate(kbps, usable);
     }
 
+    /** The row under the slider says whether the next streams start with the bitrate the player set. */
+    public void showStartBitrate() {
+        modulePage.showStartBitrate();
+    }
+
     /** The bitrate slider of the page that shows; null when it has none. */
     StepSlider bitrateSlider() {
         return modulePage.bitrateSlider();
+    }
+
+    MaterialButton startBitrateRow() {
+        return modulePage.startBitrateRow();
     }
 
     /** The local stream volume slider of the Audio page; null on other pages or when hidden. */
@@ -817,6 +830,7 @@ public final class StreamMenu {
             if (!sliding) refreshToggles(currentOffered);
             showHeader(o);
             modulePage.showEncoderLoad(o.encoderLoad);
+            modulePage.showStartBitrate();
             if (ControlCenterModel.QUICK.equals(module)) modulePage.showDvr(o.dvr);
             if (ControlCenterModel.AUDIO.equals(module)) modulePage.showLocalAudio(o, sliding);
             if (ControlCenterModel.PICTURE.equals(module)) modulePage.showMonitorSwitch(o);

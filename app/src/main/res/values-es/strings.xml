@@ -1121,4 +1121,6 @@
     <string name="library_unpaired">%1$s ya no reconoce este dispositivo. Vuelve a vincularlo para ver sus juegos.</string>
     <string name="backup_restore_not_saved">No se pudieron guardar algunos ajustes en este dispositivo, así que la restauración está incompleta. Libera espacio y vuelve a restaurar la copia de seguridad.</string>
     <string name="applist_quit_other_device_confirm">Otro dispositivo tiene abierto este juego.\n¿Cerrarlo en el PC? Se pierde el progreso no guardado.</string>
+    <string name="stream_bitrate_keep">Empezar con esta tasa de bits a partir de ahora</string>
+    <string name="stream_bitrate_kept">La próxima transmisión empieza con %1$s</string>
 </resources>

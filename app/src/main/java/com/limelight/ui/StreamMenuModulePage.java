@@ -54,7 +54,8 @@ final class StreamMenuModulePage {
     private View[] cells = new View[0];
     private StepSlider bitrateSlider, volumeSlider;
     private TextView bitrateShown, volumeShown, audioNote, launchNotice, encoderLoad, dvrSaveNote, dvrRecordNote;
-    private MaterialButton hostUpdateBanner;
+    private MaterialButton hostUpdateBanner, startBitrate;
+    private java.util.function.Supplier<CharSequence> startBitrateText;
     // What a call paused, on Quick: a line, or the button that turns it on again.
     private TextView callNote;
     private MaterialButton keepPlayingBanner;
@@ -82,7 +83,8 @@ final class StreamMenuModulePage {
         cells = new View[0];
         bitrateSlider = volumeSlider = null;
         bitrateShown = volumeShown = audioNote = launchNotice = encoderLoad = dvrSaveNote = dvrRecordNote = null;
-        hostUpdateBanner = null;
+        hostUpdateBanner = startBitrate = null;
+        startBitrateText = null;
         hostUpdateShown = null;
         callNote = null;
         keepPlayingBanner = null;
@@ -110,6 +112,11 @@ final class StreamMenuModulePage {
 
     StepSlider bitrateSlider() {
         return bitrateSlider;
+    }
+
+    /** The row under the slider for a bitrate the player set, gone without one; null on a page without the slider. */
+    MaterialButton startBitrateRow() {
+        return startBitrate;
     }
 
     StepSlider volumeSlider() {
@@ -392,6 +399,23 @@ final class StreamMenuModulePage {
         shown[0] = view.addSliderCard(activity.getString(R.string.stream_bitrate), BitrateSlider.text(activity, o.bitrateKbps), bitrateSlider);
         bitrateShown = shown[0];
         bitrateSlider.setEnabled(!o.bitrateWaiting);
+        if (o.startBitrateText == null || o.startBitrateKeep == null) return;
+        startBitrateText = o.startBitrateText;
+        startBitrate = view.addPassingAction(view.addRowGroup(), R.drawable.ic_speed, "");
+        startBitrate.setOnClickListener(pressed -> {
+            o.startBitrateKeep.run();
+            showStartBitrate();
+        });
+        showStartBitrate();
+    }
+
+    /** Pressed, the row stays and says what it did, so the focus keeps its place. */
+    void showStartBitrate() {
+        if (startBitrate == null) return;
+        CharSequence text = startBitrateText.get();
+        if (text == null && startBitrate.hasFocus() && bitrateSlider != null) bitrateSlider.requestFocus();
+        ((View) startBitrate.getParent()).setVisibility(text == null ? View.GONE : View.VISIBLE);
+        if (text != null) startBitrate.setText(text);
     }
 
     private void addVolumeSlider(Options o) {

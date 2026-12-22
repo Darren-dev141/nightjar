@@ -677,6 +677,11 @@ impl<'a> App<'a> {
                         if let Some(running) = self.running.as_mut() {
                             running.bitrate_kbps = kbps;
                         }
+                        self.overlay.next_start_kbps = self
+                            .overlay
+                            .bitrate_by_hand
+                            .then(|| self.next_start_kbps())
+                            .flatten();
                         self.toast(format!(
                             "Bitrate {}",
                             nightjar_desktop_ui::stream_overlay_widgets::bitrate_label(kbps)

@@ -4,13 +4,13 @@
 use std::time::Instant;
 
 use egui::{Align2, vec2};
-use nightjar_desktop_config::strings::{en, tr};
+use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_desktop_ui::glyphs::Icon;
 use nightjar_desktop_ui::input_source::InputSource;
 use nightjar_desktop_ui::menu_style;
 use nightjar_desktop_ui::session_page::HostExit;
 use nightjar_desktop_ui::stream_menu::{self, Chosen};
-use nightjar_desktop_ui::stream_overlay_widgets::bitrate_slider;
+use nightjar_desktop_ui::stream_overlay_widgets::{bitrate_label, bitrate_slider};
 use nightjar_desktop_ui::ui::control_center as center;
 use nightjar_desktop_ui::ui::control_center_cards as cards;
 use nightjar_desktop_ui::ui::stream_hud;
@@ -57,6 +57,10 @@ pub(super) struct Overlay {
     /// The bitrate the Picture card's slider shows, and a change on its way to the PC.
     pub(super) bitrate_kbps: u32,
     pub(super) bitrate_busy: bool,
+    /// The player moved the slider: the bitrate on its way is the player's, not the Doctor's.
+    pub(super) bitrate_by_hand: bool,
+    /// Under a bitrate the player set: what the next stream starts with, in kbps.
+    pub(super) next_start_kbps: Option<u32>,
     /// A sent shortcut's keys, let go of shortly after (with their modifier mask).
     pub(super) shortcut_held: Option<(Vec<u16>, Instant)>,
     /// What the stream measured once a second, for the Stream Doctor.
@@ -103,6 +107,8 @@ impl Default for Overlay {
             stalled: false,
             bitrate_kbps: 0,
             bitrate_busy: false,
+            bitrate_by_hand: false,
+            next_start_kbps: None,
             shortcut_held: None,
             health: nightjar_policy::health::StreamHealth::default(),
             started: Instant::now(),
@@ -174,6 +180,7 @@ impl<'a> App<'a> {
             running.width, running.height, running.fps, running.codec
         );
         let runtime_bitrate = running.runtime_bitrate;
+        let set_kbps = running.bitrate_kbps;
         let commands: Vec<String> = running.server_commands.clone();
         if self.launcher.settings.overlay && !self.overlay.stats.is_empty() {
             stream_hud::stats(
@@ -310,6 +317,8 @@ impl<'a> App<'a> {
         let mut kbps = self.overlay.bitrate_kbps;
         let slider_enabled = !self.overlay.bitrate_busy;
         let mut slid = false;
+        let next_start = self.overlay.next_start_kbps;
+        let mut keep_bitrate = false;
         let overlay_on = self.launcher.settings.overlay;
         let mut row_chosen: Option<&'static str> = None;
         let settings_asked = self.overlay.settings_asked;
@@ -373,6 +382,21 @@ impl<'a> App<'a> {
                             cards::wide(ui, Icon::Gauge, "Quality", None, |ui| {
                                 slid = bitrate_slider(ui, &mut kbps, slider_enabled);
                             });
+                            // The row stays once pressed and says what it did, so the focus keeps
+                            // its place.
+                            if let Some(next) = next_start {
+                                let kept = next == set_kbps;
+                                let label = if kept {
+                                    trf("The next stream starts with {}", &[&bitrate_label(next)])
+                                } else {
+                                    tr("Start with this bitrate from now on").to_owned()
+                                };
+                                menu_style::group(ui, |ui| {
+                                    keep_bitrate =
+                                        menu_style::action(ui, Icon::Gauge, &label, None).clicked()
+                                            && !kept;
+                                });
+                            }
                         }
                         // The page's rows, as the desktop draws them (app/control_center/pages.rs), for
                         // what a TV does: exporting statistics and Help are the desktop's.
@@ -613,6 +637,7 @@ impl<'a> App<'a> {
             },
         );
         let acted = slid
+            || keep_bitrate
             || kbps != self.overlay.bitrate_kbps
             || doctor_action.is_some()
             || audio_set.is_some()
@@ -628,17 +653,24 @@ impl<'a> App<'a> {
             || next.is_some();
         self.overlay.bitrate_kbps = kbps;
         if slid {
+            self.overlay.bitrate_by_hand = true;
             self.set_bitrate(kbps);
+        }
+        if keep_bitrate {
+            self.keep_start_bitrate();
+            self.overlay.next_start_kbps = self.next_start_kbps();
         }
         match doctor_action {
             Some(nightjar_desktop_ui::ui::doctor_card::Action::Apply(
                 nightjar_policy::doctor_v2::Remedy::BitrateStepdown { target_kbps, .. },
             )) => {
                 self.overlay.doctor_undo_kbps = Some(self.overlay.bitrate_kbps);
+                self.overlay.bitrate_by_hand = false;
                 self.set_bitrate(target_kbps);
             }
             Some(nightjar_desktop_ui::ui::doctor_card::Action::UndoBitrate) => {
                 if let Some(kbps) = self.overlay.doctor_undo_kbps.take() {
+                    self.overlay.bitrate_by_hand = false;
                     self.set_bitrate(kbps);
                 }
             }

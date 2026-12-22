@@ -4,6 +4,9 @@
 use std::time::Instant;
 
 use nightjar_core::session::Interrupt;
+use nightjar_desktop_config::config::{
+    HostRecord, Settings, StartBitrateLayer, keep_start_bitrate,
+};
 use nightjar_desktop_config::strings::{tr, trf};
 use nightjar_desktop_ui::hosts_model::{
     Apps, Host as UiHost, LaunchApp, launch_target, running_app_unlisted,
@@ -21,6 +24,15 @@ use super::{App, Connecting, Event, LaunchSpec, Launcher, UiHosts, send_event};
 /// Check the same profile and selected PC override as the launcher's Wake up action.
 pub(super) fn wake_allowed(launcher: &Launcher, model: &UiHosts, host: u64) -> bool {
     launcher.wake_enabled_for(model.get(host).map(|h| &h.record))
+}
+
+/// The PC's and the game's own settings over the profile in use and the shared ones, as the desktop
+/// starts them.
+fn start_settings(launcher: &Launcher, pc: &HostRecord, uuid: &str, id: i32) -> Settings {
+    let network = launcher.network.kind(&launcher.profiles.home_wifi);
+    let settings = pc.settings(&launcher.profiles.settings(&launcher.settings, network));
+    pc.app_settings(uuid, id)
+        .map_or_else(|| settings.clone(), |own| own.apply(&settings))
 }
 
 /// The app a launch starts: the PC's list has it, or a resume goes back into the game the PC runs
@@ -520,12 +532,55 @@ impl<'a> App<'a> {
             }
             _ => {}
         }
+        self.save_records();
+    }
+
+    fn save_records(&mut self) {
         let records: Vec<_> = self.model.list.iter().map(|h| h.record.clone()).collect();
         let saved = self
             .hosts
             .save_and_reload(|| self.store.save_hosts(&records));
         if let Err(e) = saved {
             self.save_failed("the PCs", &e);
+        }
+    }
+
+    /// The bitrate the next start of the running game begins with; None where the settings hold
+    /// PyroWave's, which the TV does not play.
+    pub(super) fn next_start_kbps(&self) -> Option<u32> {
+        let (running, spec) = (self.running.as_ref()?, self.running_launch?);
+        let pc = &self.model.get(spec.host)?.record;
+        let settings = start_settings(&self.launcher, pc, &running.app_uuid, spec.app);
+        if settings.codec.is_pyrowave() {
+            return None;
+        }
+        let options =
+            StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
+        Some(options.bitrate_kbps)
+    }
+
+    /// The player keeps the bitrate set in this stream for the next ones, as on the desktop.
+    pub(super) fn keep_start_bitrate(&mut self) {
+        let (Some(running), Some(spec)) = (self.running.as_ref(), self.running_launch) else {
+            return;
+        };
+        let (kbps, uuid) = (running.bitrate_kbps, running.app_uuid.clone());
+        let launcher = &mut self.launcher;
+        let network = launcher.network.kind(&launcher.profiles.home_wifi);
+        match keep_start_bitrate(
+            kbps,
+            (&uuid, spec.app),
+            self.model.get_mut(spec.host).map(|h| &mut h.record),
+            launcher.profiles.profile_mut(network),
+            &mut launcher.settings,
+        ) {
+            StartBitrateLayer::Game | StartBitrateLayer::Pc => self.save_records(),
+            StartBitrateLayer::Profile => {
+                if let Err(e) = self.store.save_profiles(&self.launcher.profiles) {
+                    self.save_failed("profiles", &e);
+                }
+            }
+            StartBitrateLayer::Main => self.save_settings(),
         }
     }
 
@@ -560,21 +615,7 @@ impl<'a> App<'a> {
         let Some(endpoint) = self.hosts.endpoint(&uuid) else {
             return;
         };
-        // The PC's and the game's own settings over the profile in use and the shared ones, as the
-        // desktop starts them.
-        let network = self
-            .launcher
-            .network
-            .kind(&self.launcher.profiles.home_wifi);
-        let mut settings = h.record.settings(
-            &self
-                .launcher
-                .profiles
-                .settings(&self.launcher.settings, network),
-        );
-        if let Some(overrides) = h.record.app_settings(&app.uuid, app.id) {
-            settings = overrides.apply(&settings);
-        }
+        let settings = start_settings(&self.launcher, &h.record, &app.uuid, app.id);
         let mut options =
             StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
         let is_legacy_ndl = crate::ndl::media_path() == crate::ndl::MediaPath::Legacy;

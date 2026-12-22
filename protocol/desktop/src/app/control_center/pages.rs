@@ -542,6 +542,26 @@ impl Host<'_> {
                     bitrate_slider_bar_for(ui, &mut rates.menu_kbps, ceiling, !busy && !locked);
             }
         });
+        // The row stays once pressed and says what it did, so the focus keeps its place.
+        if let Some(kept) = s.start_bitrate() {
+            let label = match kept {
+                stream::StartBitrate::Offered => {
+                    tr("Start with this bitrate from now on").to_owned()
+                }
+                stream::StartBitrate::Kept(kbps) => trf(
+                    "The next stream starts with {}",
+                    &[&nightjar_desktop_ui::stream_overlay_widgets::bitrate_label(
+                        kbps,
+                    )],
+                ),
+            };
+            let pressed = menu_style::group(ui, |ui| {
+                menu_style::action(ui, Icon::Gauge, &label, None).clicked()
+            });
+            if pressed {
+                s.keep_start_bitrate();
+            }
+        }
         apply
     }
 
@@ -810,9 +830,7 @@ impl Host<'_> {
                 if rate_change || controls.size_editor {
                     menu_style::note(
                         ui,
-                        tr(
-                            "The bitrate, frame rate and size you set here are for this session only.",
-                        ),
+                        tr("The frame rate and size you set here are for this session only."),
                     );
                 }
             });

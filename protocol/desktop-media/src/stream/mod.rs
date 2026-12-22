@@ -262,8 +262,8 @@ use state::*;
 use types::*;
 pub use types::{
     Display, Exit, Facts, HostDiagnostics, LATENCY_CSV, LaunchPlan, MenuSettings, Overlay,
-    OverlayChange, Sheet, SheetChord, Teardown, Wait, host_client_for, prune_teardowns,
-    reap_session, sheet_chord, spawn_background, spawn_background_checked,
+    OverlayChange, Sheet, SheetChord, StartBitrate, Teardown, Wait, host_client_for,
+    prune_teardowns, reap_session, sheet_chord, spawn_background, spawn_background_checked,
 };
 
 // Kept in `stream/mod.rs` so `desktop-config`'s `strings::tests` scans every marked stream literal.
@@ -497,6 +497,8 @@ pub struct Streaming {
     /// Keep my bitrate as the stream menu last turned it, for the main settings to keep; see
     /// `take_keep_change`.
     keep_change: Option<bool>,
+    /// The bitrate the player keeps for the next streams; see `take_start_bitrate`.
+    start_bitrate_change: Option<u32>,
     /// The host's latest pipeline frame rates; `None` until it sends them.
     pipeline_rates: Option<PipelineRatesReport>,
     pub exit: Option<Exit>,

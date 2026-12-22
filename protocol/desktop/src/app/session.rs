@@ -1381,6 +1381,41 @@ impl App {
                 streaming.note_overlay_updated();
             }
         }
+        if let Some(kbps) = streaming.take_start_bitrate() {
+            let network = self
+                .launcher
+                .network
+                .kind(&self.launcher.profiles.home_wifi);
+            let app = streaming.app();
+            let saved = match config::keep_start_bitrate(
+                kbps,
+                (&app.uuid, app.id),
+                self.hosts
+                    .get_mut(streaming.host_id)
+                    .map(|host| &mut host.record),
+                self.launcher.profiles.profile_mut(network),
+                &mut self.launcher.settings,
+            ) {
+                config::StartBitrateLayer::Game | config::StartBitrateLayer::Pc => {
+                    save_hosts(&self.store, &self.hosts)
+                }
+                config::StartBitrateLayer::Profile => {
+                    self.store.save_profiles(&self.launcher.profiles)
+                }
+                config::StartBitrateLayer::Main => {
+                    self.overlay
+                        .disk_io
+                        .schedule_settings(Instant::now(), true, false);
+                    Ok(())
+                }
+            };
+            if let Err(e) = saved {
+                eprintln!("nightjar: keeping the bitrate failed: {e}");
+                if first_save_failure(&mut self.save_failed_told) {
+                    streaming.show_toast(save_failed_text(self.store.dir()));
+                }
+            }
+        }
         save_stream_settings(
             &mut self.launcher.settings,
             &self.store,

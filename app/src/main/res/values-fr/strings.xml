@@ -1121,4 +1121,6 @@
     <string name="library_unpaired">%1$s ne reconnaît plus cet appareil. Associez-le à nouveau pour voir ses jeux.</string>
     <string name="backup_restore_not_saved">Certains réglages n’ont pas pu être enregistrés sur cet appareil, la restauration est donc incomplète. Libérez de l’espace de stockage, puis restaurez à nouveau la sauvegarde.</string>
     <string name="applist_quit_other_device_confirm">Un autre appareil a ce jeu ouvert.\nLe quitter sur le PC ? La progression non enregistrée est perdue.</string>
+    <string name="stream_bitrate_keep">Démarrer avec ce débit à partir de maintenant</string>
+    <string name="stream_bitrate_kept">Le prochain stream démarre avec %1$s</string>
 </resources>
