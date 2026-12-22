@@ -15,8 +15,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use guard::{
-    AgentGuard, AgentGuardConfig, HUD_AUDIT_TAIL_LEN, HeldRelease, MAX_AUDIT_ENTRIES,
-    MAX_MAX_ACTIONS_PER_SEC, MIN_MAX_ACTIONS_PER_SEC,
+    APPROVAL_REQUEST_TIMEOUT_MS, AgentGuard, AgentGuardConfig, HUD_AUDIT_TAIL_LEN, HeldRelease,
+    MAX_AUDIT_ENTRIES, MAX_MAX_ACTIONS_PER_SEC, MIN_MAX_ACTIONS_PER_SEC,
 };
 
 /// Current localhost MCP IPC wire protocol version.

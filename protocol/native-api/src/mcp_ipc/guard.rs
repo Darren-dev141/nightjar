@@ -329,6 +329,14 @@ impl AgentGuard {
         }
     }
 
+    /// The human clicked Approve, but the agent's display still has to be made: the pending
+    /// request must not expire before [`Self::approve_session`].
+    pub fn note_approval_started(&mut self, now_ms: u64) {
+        self.follow_clock(now_ms);
+        self.expire_request_if_unanswered(now_ms);
+        self.awaiting_since_ms = now_ms;
+    }
+
     /// Approves a pending [`AgentState::AwaitingApproval`] lease request.
     pub fn approve_session(&mut self, now_ms: u64) -> Result<AgentState, McpIpcError> {
         self.follow_clock(now_ms);
@@ -1023,7 +1031,20 @@ mod tests {
             guard.request_control(late, None).unwrap(),
             AgentState::AwaitingApproval
         );
-        assert_eq!(guard.approve_session(late + 1).unwrap(), AgentState::Active);
+        // Approved in the last moment, and the display takes a while.
+        let last = late + APPROVAL_REQUEST_TIMEOUT_MS - 1;
+        guard.note_approval_started(last);
+        let _ = guard.sweep_watchdog(last + 3_000);
+        assert_eq!(
+            guard.approve_session(last + 3_000).unwrap(),
+            AgentState::Active
+        );
+
+        // An expired request doesn't come back.
+        let mut guard = AgentGuard::new(enabled_config(true));
+        guard.request_control(asked, None).unwrap();
+        guard.note_approval_started(late);
+        assert_eq!(guard.state(late), AgentState::Idle);
     }
 
     #[test]
