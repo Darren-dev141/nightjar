@@ -373,8 +373,8 @@ mod tests {
             "today's: {others:?}"
         );
         assert!(others.contains(&"2001:db8:c7::5".to_owned()), "yesterday's");
-        // Four of each network, and today's IPv6 address.
-        assert_eq!(others.len(), typed.len() + 2 * MAX_FORMER_ADDRESSES + 1);
+        // The last IPv6 addresses and today's. An IPv4 address was the main one, which is replaced.
+        assert_eq!(others.len(), typed.len() + MAX_FORMER_ADDRESSES + 1);
         // Nothing left to change: the PC is not saved again at every poll.
         let before = shared.clone();
         sync_shared_from_slots(&mut shared, &slots);
@@ -386,7 +386,7 @@ mod tests {
         for (address, network, forgotten) in [
             ("192.168.1.20", "192.168.1.", true),
             ("10.0.0.7", "10.0.0.", true),
-            ("169.254.3.4", "169.254.3.", true),
+            ("169.254.3.40", "169.254.3.", true),
             ("2001:db8::7", "2001:db8:1::", true),
             ("fd12::7", "fd12::", true),
             ("fe80::7%wlan0", "2001:db8:1::", true),
