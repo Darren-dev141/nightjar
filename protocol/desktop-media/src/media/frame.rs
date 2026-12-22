@@ -95,7 +95,12 @@ pub(super) struct PlanarFrames {
 
 impl PlanarFrames {
     pub(super) fn new(frames: std::sync::Arc<FramePool>) -> Self {
-        Self { frames, pixels: Vec::new(), limit: 0, shape: (0, 0, 0) }
+        Self {
+            frames,
+            pixels: Vec::new(),
+            limit: 0,
+            shape: (0, 0, 0),
+        }
     }
 
     pub(super) fn clear(&mut self) {
@@ -106,7 +111,10 @@ impl PlanarFrames {
     /// backing buffers. A large picture still decodes when it exceeds this
     /// budget, and presenter references keep their own lifetimes.
     fn limit_for(bytes: usize) -> usize {
-        (128usize * 1024 * 1024).checked_div(bytes).unwrap_or(0).min(POOLED_FRAMES)
+        (128usize * 1024 * 1024)
+            .checked_div(bytes)
+            .unwrap_or(0)
+            .min(POOLED_FRAMES)
     }
 
     /// The caller fills every visible row and supplies the current metadata.
@@ -118,7 +126,16 @@ impl PlanarFrames {
         format: c_int,
         fill: impl FnOnce(&mut AVFrame) -> Option<()>,
     ) -> Option<Frame> {
-        if width <= 0 || height <= 0 || !matches!(format, AV_PIX_FMT_YUV420P | AV_PIX_FMT_YUV420P10LE | AV_PIX_FMT_YUV444P | AV_PIX_FMT_YUV444P10LE) {
+        if width <= 0
+            || height <= 0
+            || !matches!(
+                format,
+                AV_PIX_FMT_YUV420P
+                    | AV_PIX_FMT_YUV420P10LE
+                    | AV_PIX_FMT_YUV444P
+                    | AV_PIX_FMT_YUV444P10LE
+            )
+        {
             return None;
         }
         let shape = (width, height, format);
@@ -129,7 +146,9 @@ impl PlanarFrames {
         let free = self.pixels.iter().rposition(|picture| {
             // SAFETY: the decoder alone owns this header. Other threads can
             // release their references but cannot acquire one from this cache.
-            picture.raw_ptr().is_some_and(|p| unsafe { av_frame_is_writable(p) != 0 })
+            picture
+                .raw_ptr()
+                .is_some_and(|p| unsafe { av_frame_is_writable(p) != 0 })
         });
         let frame = if let Some(i) = free {
             self.pixels.swap_remove(i)
@@ -146,7 +165,10 @@ impl PlanarFrames {
                 // These video formats have at most three planes, all backed
                 // by live buffer references in buf, including stride padding.
                 if self.pixels.is_empty() {
-                    let bytes = raw.buf.iter().take_while(|p| !p.is_null())
+                    let bytes = raw
+                        .buf
+                        .iter()
+                        .take_while(|p| !p.is_null())
                         .fold(0usize, |total, &p| total.saturating_add((*p).size));
                     self.limit = Self::limit_for(bytes);
                 }
@@ -155,7 +177,9 @@ impl PlanarFrames {
         };
         // SAFETY: both paths give us exclusive access until the copy completes.
         fill(unsafe { &mut *frame.raw_ptr()? })?;
-        if self.pixels.len() < self.limit && let Some(spare) = frame.reference() {
+        if self.pixels.len() < self.limit
+            && let Some(spare) = frame.reference()
+        {
             self.pixels.push(spare);
         }
         Some(frame)

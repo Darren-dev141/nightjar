@@ -1019,7 +1019,10 @@ fn active_parameter_sets_are_shared_until_replaced() {
     assert!(std::ptr::eq(&*first, &*next));
     next.coded_width += 1;
     assert_ne!(first, next);
-    assert_eq!(parser.parse_access_unit(&clip.samples[2]).unwrap().params, first);
+    assert_eq!(
+        parser.parse_access_unit(&clip.samples[2]).unwrap().params,
+        first
+    );
     let reopened = parser.parse_access_unit(&clip.samples[0]).unwrap().params;
     assert_eq!(first, reopened);
     assert!(!std::ptr::eq(&*first, &*reopened));

@@ -897,11 +897,13 @@ fn planar_pixel_pools_keep_referenced_pictures_across_shape_changes() {
         AV_PIX_FMT_YUV444P10LE,
     ] {
         let mut next = |byte: u8| {
-            frames.picture(321, 179, format, |target| {
-                // SAFETY: one visible luma byte on an exclusively writable plane.
-                unsafe { target.data[0].write(byte) };
-                Some(())
-            }).unwrap()
+            frames
+                .picture(321, 179, format, |target| {
+                    // SAFETY: one visible luma byte on an exclusively writable plane.
+                    unsafe { target.data[0].write(byte) };
+                    Some(())
+                })
+                .unwrap()
         };
         let first = next(0);
         let second = next(format as u8);
@@ -933,7 +935,9 @@ fn planar_pixel_cache_limits_retention_and_discards_failed_copies() {
     let mut frames = PlanarFrames::new(pool.clone());
     let mut held = Vec::new();
     for i in 0..POOLED_FRAMES + 3 {
-        let picture = frames.picture(64, 32, AV_PIX_FMT_YUV420P, |_| Some(())).unwrap();
+        let picture = frames
+            .picture(64, 32, AV_PIX_FMT_YUV420P, |_| Some(()))
+            .unwrap();
         // SAFETY: this test owns the frame and the decoder is idle. Only the
         // bounded set has a second reference held by the decoder.
         let writable = unsafe { av_frame_is_writable(picture.raw_ptr().unwrap()) != 0 };
@@ -942,9 +946,17 @@ fn planar_pixel_cache_limits_retention_and_discards_failed_copies() {
     }
     drop(held);
     let cached = Arc::strong_count(&pool);
-    assert!(frames.picture(64, 32, AV_PIX_FMT_YUV420P, |_| None).is_none());
+    assert!(
+        frames
+            .picture(64, 32, AV_PIX_FMT_YUV420P, |_| None)
+            .is_none()
+    );
     assert_eq!(Arc::strong_count(&pool), cached - 1);
-    assert!(frames.picture(64, 32, AV_PIX_FMT_YUV420P, |_| Some(())).is_some());
+    assert!(
+        frames
+            .picture(64, 32, AV_PIX_FMT_YUV420P, |_| Some(()))
+            .is_some()
+    );
     frames.clear();
     assert_eq!(Arc::strong_count(&pool), 2);
 }

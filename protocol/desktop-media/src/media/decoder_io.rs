@@ -71,7 +71,11 @@ pub(super) fn lend_packet(bytes: &FrameBytes, data: &[u8], padding: usize) -> Op
 }
 
 /// Reborrow the packet from its immutable owner after checking the range and decoder padding.
-pub(super) fn packet_in<'a>(bytes: &'a FrameBytes, data: &[u8], padding: usize) -> Option<&'a [u8]> {
+pub(super) fn packet_in<'a>(
+    bytes: &'a FrameBytes,
+    data: &[u8],
+    padding: usize,
+) -> Option<&'a [u8]> {
     let padded = bytes.padded();
     if data.is_empty() {
         return None;

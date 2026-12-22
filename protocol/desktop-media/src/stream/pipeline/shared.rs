@@ -427,7 +427,9 @@ impl Shared {
         drop(frames);
         let replaced = u64::from(from_pool.is_some()) + u64::from(from_queue.is_some());
         if replaced != 0 {
-            self.counters.replaced.fetch_add(replaced, Ordering::Relaxed);
+            self.counters
+                .replaced
+                .fetch_add(replaced, Ordering::Relaxed);
             drop(from_pool);
             drop(from_queue);
         }

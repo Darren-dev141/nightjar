@@ -825,7 +825,9 @@ fn every_hlsl_presenter_includes_the_one_definition_and_direct3d_gets_it_spliced
     // shifted source stays on the HUD keeps its place, as `sample_at` does.
     assert!(
         HLSL.contains("if (frameWarpHud(source, size)) {")
-            && HLSL.contains("if (!frameWarpProbe(unfilled, source, size, shift, edgeFade)) return q;"),
+            && HLSL.contains(
+                "if (!frameWarpProbe(unfilled, source, size, shift, edgeFade)) return q;"
+            ),
         "frame_warp.hlsl draws the HUD's ghost"
     );
     // A flat picture is shifted as it was before lenses, and a lens holds the same least depth.

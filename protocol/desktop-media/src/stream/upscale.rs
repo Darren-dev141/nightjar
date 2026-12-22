@@ -215,7 +215,8 @@ impl Pass {
             if ready {
                 self.last_uniforms.set(Some(*parameters));
             }
-            let mut ok = ready && SDL_SetGPURenderState(renderer, self.state)
+            let mut ok = ready
+                && SDL_SetGPURenderState(renderer, self.state)
                 && SDL_RenderTexture(renderer, input, ptr::null(), area);
             if ok && flush {
                 ok = SDL_FlushRenderer(renderer);

@@ -314,7 +314,11 @@ impl Dpb {
             }
             let poc = i64::from(r.poc);
             if list1 {
-                if r.poc > info.poc { (0, poc) } else { (1, -poc) }
+                if r.poc > info.poc {
+                    (0, poc)
+                } else {
+                    (1, -poc)
+                }
             } else if r.poc < info.poc {
                 (0, -poc)
             } else {
@@ -530,16 +534,25 @@ impl Dpb {
         if let Some(index) = self.slots.iter().position(|s| s.state == SlotState::Empty) {
             return Ok(index);
         }
-        let transient = self.slots.iter().enumerate()
+        let transient = self
+            .slots
+            .iter()
+            .enumerate()
             .filter(|(_, s)| s.state == SlotState::Transient)
             .min_by_key(|(_, s)| s.poc);
         // Only a short-term eviction needs to reconstruct the reference lists.
-        let (index, _) = transient.or_else(|| {
-            let protected = self.protected_slots(info);
-            self.slots.iter().enumerate()
-                .filter(|(index, s)| s.state == SlotState::ShortTerm && protected & (1 << index) == 0)
-                .min_by_key(|(_, s)| s.poc)
-        }).ok_or(DpbError::Exhausted)?;
+        let (index, _) = transient
+            .or_else(|| {
+                let protected = self.protected_slots(info);
+                self.slots
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, s)| {
+                        s.state == SlotState::ShortTerm && protected & (1 << index) == 0
+                    })
+                    .min_by_key(|(_, s)| s.poc)
+            })
+            .ok_or(DpbError::Exhausted)?;
         self.slots[index] = Slot::EMPTY;
         Ok(index)
     }
