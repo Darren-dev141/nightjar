@@ -62,6 +62,31 @@ impl Drop for Object {
     }
 }
 
+/// SHA-256 of data that arrives in pieces.
+pub struct StreamingSha256(Context);
+
+impl Default for StreamingSha256 {
+    fn default() -> Self {
+        Self(Context::new(&SHA256))
+    }
+}
+
+impl StreamingSha256 {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn update(&mut self, data: &[u8]) {
+        self.0.update(data);
+    }
+
+    pub fn finalize(self) -> [u8; 32] {
+        let mut sha256 = [0; 32];
+        sha256.copy_from_slice(self.0.finish().as_ref());
+        sha256
+    }
+}
+
 impl Object {
     fn verify(&mut self, length: u64) -> Result<&mut Handle, Error> {
         let handle = self.handle.as_mut().ok_or(Error::Stale)?;
@@ -80,7 +105,7 @@ impl Object {
     fn digest(&mut self, file: File) -> Result<[u8; 32], Error> {
         let handle = self.verify(file.size)?;
         handle.rewind().map_err(io)?;
-        let mut hash = Context::new(&SHA256);
+        let mut hash = StreamingSha256::new();
         let mut bytes = Zeroizing::new(vec![0; MAX_CHUNK]);
         let mut remaining = file.size;
         while remaining > 0 {
@@ -90,8 +115,7 @@ impl Object {
             remaining -= count as u64;
         }
         self.verify(file.size)?.rewind().map_err(io)?;
-        let result = hash.finish();
-        if result.as_ref() != file.sha256 {
+        if hash.finalize() != file.sha256 {
             return Err(Error::Integrity);
         }
         Ok(file.sha256)
