@@ -30,6 +30,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -134,6 +135,37 @@ public class HeroArtLoaderTest {
         assertEquals("second call retries and succeeds", 2, calls.get());
         assertEquals(1, received.size());
         assertNotNull(received.get(0));
+    }
+
+    /** Every version of a game's artwork is a file of its own, and nothing but Android's cache limit removed them. */
+    @Test
+    public void artworkNobodySawForTwoMonthsIsDeletedWhenANewOneIsSaved() {
+        HeroArtLoader loader = new HeroArtLoader(context, "test-uid");
+        AtomicInteger fetches = new AtomicInteger();
+        byte[] png = pngBytes(64, 36);
+        loader.setTestHooks(Runnable::run, (h, a) -> {
+            fetches.incrementAndGet();
+            return png;
+        });
+        ComputerDetails h = host();
+        h.uuid = "prune-host";
+        File dir = new File(new File(context.getCacheDir(), "heroart"), h.uuid);
+        NvApp app = new NvApp("Cyberpunk 2077", 42, false);
+        loader.load(h, app, source("/hero/first"), bmp -> { });
+        File first = dir.listFiles()[0];
+        loader.load(h, app, source("/hero/second"), bmp -> { });
+        assertEquals(2, dir.list().length);
+
+        long longAgo = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(61);
+        for (File file : dir.listFiles()) assertTrue(file.setLastModified(longAgo));
+        // The second one is shown again, from disk, and so counts as used.
+        HeroArtLoader.clearMemoryCache();
+        loader.load(h, app, source("/hero/second"), bmp -> { });
+        assertEquals("shown from disk", 2, fetches.get());
+
+        loader.load(h, app, source("/hero/third"), bmp -> { });
+        assertFalse("the version nobody saw is gone", first.exists());
+        assertEquals("the one in use and the new one stay", 2, dir.list().length);
     }
 
     @Test
