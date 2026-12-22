@@ -2940,3 +2940,5 @@
 ["The frame rate and size you set here are for this session only.", "여기서 설정한 프레임 레이트와 크기는 이 세션에만 적용됩니다."]
 ["The PC says: “{}”", "PC의 메시지: “{}”"]
 ["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "Steam Deck의 모션 센서가 꺼져 있어 PC에 움직임이 전달되지 않습니다. Steam의 Nightjar 컨트롤러 레이아웃에서 자이로 동작을 ‘없음’이 아닌 것으로 고르고, 쓰지 않는 후면 버튼에 지정하세요."]
+["The previous stream is still ending. Please wait a moment and try again.", "이전 스트림이 아직 종료되는 중입니다. 잠시 기다린 후 다시 시도하세요."]
+["The previous stream does not end: a part of it hangs, often in the graphics driver. Close Nightjar and open it again.", "이전 스트림이 종료되지 않습니다. 일부가 멈춰 있으며, 그래픽 드라이버가 원인인 경우가 많습니다. Nightjar를 닫았다가 다시 여세요."]

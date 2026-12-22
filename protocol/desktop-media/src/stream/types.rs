@@ -408,17 +408,27 @@ enum TeardownState {
 /// it must: before the renderer it decodes on goes, or before the next launch's HTTP request. Every
 /// drop is a choice, so the handle is handed to the app and never silently detached.
 #[must_use = "a dropped teardown is a session still stopping on the renderer's device"]
-pub struct Teardown(TeardownState);
+pub struct Teardown(TeardownState, Refused);
+
+/// Whether this teardown already kept a stream from starting.
+struct Refused(bool);
 
 impl Teardown {
     pub fn none() -> Self {
-        Self(TeardownState::None)
+        Self(TeardownState::None, Refused(false))
     }
 
     /// A permanently unfinished teardown: a live worker/decoder thread was abandoned or leaked and
     /// may still hold the renderer's GPU device until process exit.
     pub fn abandoned() -> Self {
-        Self(TeardownState::Abandoned)
+        Self(TeardownState::Abandoned, Refused(false))
+    }
+
+    /// Keeps a stream from starting because this one still ends, and says whether waiting can
+    /// still help: not once it kept an earlier start waiting too, or left a thread behind.
+    pub(in crate::stream) fn refuse_start(&mut self) -> bool {
+        let refused_before = std::mem::replace(&mut self.1.0, true);
+        !refused_before && !self.is_abandoned()
     }
 
     /// Whether this teardown is already known to have permanently abandoned/leaked a live worker.
@@ -530,7 +540,7 @@ pub fn spawn_background_checked(work: impl FnOnce() -> bool + Send + 'static) ->
             clean
         });
     match spawned {
-        Ok(handle) => Teardown(TeardownState::Running { handle, outcome }),
+        Ok(handle) => Teardown(TeardownState::Running { handle, outcome }, Refused(false)),
         Err(e) => {
             // Never let `work` drop here: it owns the session, and dropping it would run
             // the whole stop on this (UI) thread. Leak it instead — the session ends with

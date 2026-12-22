@@ -2940,3 +2940,5 @@
 ["The frame rate and size you set here are for this session only.", "在此設定的畫面更新率和尺寸僅對本次工作階段有效。"]
 ["The PC says: “{}”", "電腦顯示：「{}」"]
 ["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "Steam Deck 的動作感測器已關閉，因此電腦收不到動作資料。請在 Steam 的 Nightjar 控制器配置中，將陀螺儀行為設為「無」以外的選項，並指定給一個未使用的背面按鈕。"]
+["The previous stream is still ending. Please wait a moment and try again.", "上一個串流仍在結束。請稍候再試。"]
+["The previous stream does not end: a part of it hangs, often in the graphics driver. Close Nightjar and open it again.", "上一個串流無法結束：其中一部分已卡住，通常是顯示卡驅動程式。請關閉 Nightjar 後重新開啟。"]

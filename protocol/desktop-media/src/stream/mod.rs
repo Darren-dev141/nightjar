@@ -284,6 +284,11 @@ const MSG_SHORTCUT_NEEDS_SYSTEM_KEYS: &str =
 const MSG_MIC_NOT_ACCEPTED: &str = en("{} did not accept the microphone");
 const MSG_AUTO_QUALITY_NO_MODE: &str =
     en("Automatic quality stopped: the stream reported no size or frame rate.");
+const MSG_PREVIOUS_STILL_ENDING: &str =
+    en("The previous stream is still ending. Please wait a moment and try again.");
+const MSG_PREVIOUS_NEVER_ENDS: &str = en(
+    "The previous stream does not end: a part of it hangs, often in the graphics driver. Close Nightjar and open it again.",
+);
 const MSG_CANNOT_USE_MODE: &str = en("This stream cannot use the requested size or frame rate.");
 const MSG_COULD_NOT_CHANGE_STREAM: &str = en("Could not change the stream: {}");
 const MSG_PC_DECIDES_NEXT_STREAM: &str =

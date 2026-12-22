@@ -801,13 +801,23 @@ impl Pinger {
         PingHandle(self.control.clone())
     }
 
-    pub fn stop(&mut self) {
+    /// Tells the thread to end and hands it over, for a join with a limit.
+    pub fn signal_stop(mut self) -> Option<JoinHandle<()>> {
+        self.signal();
+        self.thread.take()
+    }
+
+    fn signal(&self) {
         self.control
             .state
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .stopped = true;
         self.control.wake.notify_all();
+    }
+
+    pub fn stop(&mut self) {
+        self.signal();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }

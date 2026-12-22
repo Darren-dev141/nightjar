@@ -382,3 +382,47 @@ fn audio_ping_after_play_wakes_pinger_immediately() {
     assert_eq!(&buffer[..n], super::net::ping_datagram(payload, 2));
     pinger.stop();
 }
+
+/// nightjar#414: an audio service that never answers is left behind, and neither the video threads
+/// nor the next stream pay for the time it took.
+#[test]
+fn a_sound_output_that_hangs_does_not_hold_up_the_end_of_the_stream() {
+    struct Hanging {
+        released: std::sync::mpsc::Receiver<()>,
+        cleaned: Arc<AtomicBool>,
+    }
+    impl AudioRenderer for Hanging {
+        fn init(&mut self, _setup: &AudioSetup) -> Result<(), i32> {
+            Ok(())
+        }
+        fn play(&mut self, _packet: Option<&[u8]>) {}
+        fn cleanup(&mut self) {
+            let _ = self.released.recv();
+            self.cleaned.store(true, Ordering::SeqCst);
+        }
+        fn can_be_left_behind(&self) -> bool {
+            true
+        }
+    }
+    let (release, released) = std::sync::mpsc::channel();
+    let cleaned = Arc::new(AtomicBool::new(false));
+    let cleanups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (heard, _) = heard();
+    let mut parts = super::shared::Parts::new(heard.clone(), false, false);
+    parts.audio_renderer = Some(Box::new(Hanging {
+        released,
+        cleaned: cleaned.clone(),
+    }));
+    parts.video_decoder = Some(Box::new(TrackedVideo {
+        stops: Arc::default(),
+        cleanups: cleanups.clone(),
+    }));
+    assert!(parts.teardown(), "the next stream may start");
+    assert!(!cleaned.load(Ordering::SeqCst), "the sound still hangs");
+    assert_eq!(cleanups.load(Ordering::SeqCst), 1, "the decoder was released all the same");
+    assert!(
+        heard.warnings.lock().unwrap().iter().any(|line| line.contains("AudioRelease")),
+        "the log names it"
+    );
+    drop(release);
+}

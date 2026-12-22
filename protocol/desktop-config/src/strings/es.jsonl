@@ -2940,3 +2940,5 @@
 ["The frame rate and size you set here are for this session only.", "La tasa de fotogramas y el tamaño que elijas aquí solo valen para esta sesión."]
 ["The PC says: “{}”", "El PC dice: «{}»"]
 ["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "El sensor de movimiento de la Steam Deck está apagado, así que el PC no recibe movimiento. En la configuración del mando de Steam para Nightjar, elige un comportamiento del giroscopio distinto de «Ninguno» y asígnalo a un botón trasero que no uses."]
+["The previous stream is still ending. Please wait a moment and try again.", "La transmisión anterior todavía se está cerrando. Espera un momento e inténtalo de nuevo."]
+["The previous stream does not end: a part of it hangs, often in the graphics driver. Close Nightjar and open it again.", "La transmisión anterior no termina: una parte se ha quedado bloqueada, a menudo en el controlador gráfico. Cierra Nightjar y vuelve a abrirlo."]

@@ -2940,3 +2940,5 @@
 ["The frame rate and size you set here are for this session only.", "Tốc độ khung hình và kích thước đặt ở đây chỉ áp dụng cho phiên này."]
 ["The PC says: “{}”", "PC cho biết: “{}”"]
 ["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "Cảm biến chuyển động của Steam Deck đang tắt nên PC không nhận được chuyển động. Trong bố cục tay cầm của Steam cho Nightjar, hãy chọn hành vi con quay hồi chuyển khác “Không” và gán cho một nút mặt sau chưa dùng."]
+["The previous stream is still ending. Please wait a moment and try again.", "Luồng trước vẫn đang kết thúc. Hãy đợi một lát rồi thử lại."]
+["The previous stream does not end: a part of it hangs, often in the graphics driver. Close Nightjar and open it again.", "Luồng trước không kết thúc: một phần của nó bị treo, thường là trong trình điều khiển đồ họa. Hãy đóng Nightjar rồi mở lại."]

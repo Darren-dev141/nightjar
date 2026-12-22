@@ -1279,6 +1279,11 @@ impl AudioRenderer for Audio {
         self.controller_sinks.clear();
     }
 
+    fn can_be_left_behind(&self) -> bool {
+        // The output, its queue and its callback's state are this stream's own.
+        true
+    }
+
     fn cleanup(&mut self) {
         // Joins the render thread, which then holds no reference to the playout.
         #[cfg(windows)]

@@ -32,7 +32,7 @@ use refresh::KeyFrameRequests;
 use sink::{Direct, Sink};
 
 use super::net::{self, NextSocket, PingHandle, Pinger, REBIND_WAIT};
-use super::shared::{JoinOutcome, TEARDOWN_JOIN_BUDGET, join_bounded_outcome};
+use super::shared::{JoinOutcome, TEARDOWN_JOIN_BUDGET, join_bounded, join_bounded_outcome};
 use super::trace::{PacketTrace, Stream};
 use super::{DecodeStatus, Shared, VideoDecoder, error, now_us};
 use crate::control::driver::ControlHandle;
@@ -440,11 +440,11 @@ impl VideoStream {
     fn shutdown_inner(&mut self, deadline: Instant) -> VideoShutdown {
         self.stop.store(true, Ordering::Release);
         self.shared.queue.shutdown();
-        if let Some(mut pinger) = self.pinger.take() {
-            pinger.stop();
-        }
         let session = self.session.clone();
         let log = |line: &str| session.warn(line);
+        if let Some(thread) = self.pinger.take().and_then(Pinger::signal_stop) {
+            let _ = join_bounded(thread, "VideoPing", deadline, &log);
+        }
         let mut decoder = None;
         let mut abandoned = false;
         if let Some(thread) = self.receive.take() {

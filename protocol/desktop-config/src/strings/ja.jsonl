@@ -2940,3 +2940,5 @@
 ["The frame rate and size you set here are for this session only.", "ここで設定したフレームレートとサイズはこのセッションだけに適用されます。"]
 ["The PC says: “{}”", "PC からのメッセージ: 「{}」"]
 ["The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.", "Steam Deck のモーションセンサーがオフのため、PC に動きが送られません。Steam の Nightjar 用コントローラーレイアウトで、ジャイロの動作を「なし」以外にし、使っていない背面ボタンに割り当ててください。"]
+["The previous stream is still ending. Please wait a moment and try again.", "前のストリームがまだ終了処理中です。少し待ってからもう一度お試しください。"]
+["The previous stream does not end: a part of it hangs, often in the graphics driver. Close Nightjar and open it again.", "前のストリームが終了しません。一部の処理が止まっています（多くはグラフィックスドライバーが原因です）。Nightjarを閉じて、もう一度開いてください。"]

@@ -1678,7 +1678,17 @@ impl VideoDecoder for Decoder {
                 super::decoder_cache::park_pyrowave(key, decoder, name, self.generation);
             }
         }
+        // Each decoder's own release waits for its driver, some without a limit (FFmpeg's Vulkan
+        // decoder does): the log names the one that hangs (nightjar#414).
+        let watch = nightjar_core::hang::HangWatch::start(
+            self.decoder.as_ref().map_or_else(
+                || "closing the FFmpeg decoder".to_owned(),
+                |decoder| format!("closing FFmpeg's {} decoder", decoder.name),
+            ),
+            |line| eprintln!("nightjar: {line}"),
+        );
         self.decoder = None;
+        watch.next("closing Nightjar's own video decoder");
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
         {
             self.vt_direct = None;
@@ -1705,7 +1715,9 @@ impl VideoDecoder for Decoder {
             self.vaapi_direct = None;
             self.vaapi_refused = false;
         }
+        watch.next("closing the PyroWave decoder");
         self.pyrowave = None;
+        watch.next("letting go of the last decoded pictures");
         // Clear queues only after every decoder/callback session is stopped and dropped so late
         // async callbacks cannot push stale frames into freshly cleared queues.
         lock(&self.shared.frames).clear();

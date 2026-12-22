@@ -572,7 +572,12 @@ impl Streaming {
         window: *mut SDL_Window,
         pads: &mut Gamepads,
     ) -> (Option<host_abr::AbrStop>, Teardown) {
+        // These calls run on the window's thread: the log names the one that freezes it.
+        let watch = nightjar_core::hang::HangWatch::start("closing the microphone", |line| {
+            eprintln!("nightjar: {line}")
+        });
         self.microphone = None;
+        watch.next("letting go of keys, controllers and the pointer");
         self.stop_host_abr();
         if let Some(client) = &*lock(&self.shared.host_client) {
             client.cancel_pending_requests();
@@ -608,6 +613,7 @@ impl Streaming {
         // SAFETY: a live window.
         unsafe { SDL_ShowCursor() };
         pads.reset();
+        watch.next("releasing the stream's pictures on the GPU");
         self.skipped_picture = None;
         phase::reset_display_timing();
         self.taken_frames.clear();
@@ -632,6 +638,7 @@ impl Streaming {
         }
         self.lut.destroy();
         self.texture.destroy();
+        watch.next("reading the stream's last numbers");
         if self.facts.format & VIDEO_FORMAT_MASK_PYROWAVE != 0 {
             eprintln!("nightjar: decoder {}", lock(&self.shared.decoder_name));
         }
