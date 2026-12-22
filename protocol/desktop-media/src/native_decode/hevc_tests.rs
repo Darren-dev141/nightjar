@@ -542,7 +542,7 @@ fn no_lists(bits: &mut Vec<bool>) {
     push_ue(bits, 0);
 }
 
-fn refused_for_predicted_lists(unit: &[u8]) -> bool {
+fn refused_for_lists(unit: &[u8]) -> bool {
     let mut parser = HevcParser::new();
     let sps = small_sps(no_lists);
     assert_eq!(
@@ -550,7 +550,7 @@ fn refused_for_predicted_lists(unit: &[u8]) -> bool {
         Err(ParseError::NoVclNal)
     );
     match parser.parse_access_unit(unit) {
-        Err(ParseError::Malformed(why)) => why.contains("predicted from outside"),
+        Err(ParseError::Malformed(why)) => why.contains("reaches outside"),
         Err(ParseError::NoVclNal) => false, // every parameter set parsed
         other => panic!("{other:?}"),
     }
@@ -583,7 +583,7 @@ fn a_scaling_list_predicted_from_before_the_first_is_refused() {
             scaling_lists(bits, delta);
         });
         assert_eq!(
-            refused_for_predicted_lists(&unit_of(&[&pps])),
+            refused_for_lists(&unit_of(&[&pps])),
             refused,
             "PPS, {delta}"
         );
@@ -594,7 +594,7 @@ fn a_scaling_list_predicted_from_before_the_first_is_refused() {
             push_ue(bits, 0);
         });
         assert_eq!(
-            refused_for_predicted_lists(&unit_of(&[&sps])),
+            refused_for_lists(&unit_of(&[&sps])),
             refused,
             "SPS, {delta}"
         );
@@ -627,8 +627,54 @@ fn reference_sets_that_grow_past_the_flag_array_are_refused() {
             }
         })
     };
-    assert!(refused_for_predicted_lists(&unit_of(&[&sets(true)])));
-    assert!(!refused_for_predicted_lists(&unit_of(&[&sets(false)])));
+    assert!(refused_for_lists(&unit_of(&[&sets(true)])));
+    assert!(!refused_for_lists(&unit_of(&[&sets(false)])));
+}
+
+#[test]
+fn a_palette_table_longer_than_its_array_is_refused() {
+    // With both palette sizes 0, cros's bound for the count wrapped to 255 in a release build,
+    // and the 129th entry went past its array, which aborted the app.
+    let sps = small_sps(|bits| {
+        no_lists(bits);
+        bits.extend([false; 4]); // long-term pictures, temporal MVP, smoothing, VUI
+        bits.extend([true, false, false, false, true]); // extensions: screen content only
+        bits.extend([false, true]); // curr_pic_ref_enabled_flag, palette_mode_enabled_flag
+        push_ue(bits, 0); // palette_max_size
+        push_ue(bits, 0); // delta_palette_max_predictor_size
+        bits.push(true); // sps_palette_predictor_initializers_present_flag
+        push_ue(bits, 128); // sps_num_palette_predictor_initializers_minus1
+        bits.extend([true; 129 * 8]);
+    });
+    assert!(refused_for_lists(&unit_of(&[&sps])));
+}
+
+#[test]
+fn a_full_vui_is_not_taken_for_a_palette_table() {
+    let sps = small_sps(|bits| {
+        no_lists(bits);
+        bits.push(true); // long_term_ref_pics_present_flag
+        push_ue(bits, 32);
+        bits.extend([true; 32 * 5]); // a 4-bit picture order count and a flag each
+        bits.extend([false, false, true]); // temporal MVP, smoothing, VUI
+        bits.extend([false, false, true]); // aspect ratio, overscan, video signal type
+        bits.extend([true; 3 + 1 + 1]); // video_format, full range, colour description
+        bits.extend([true; 3 * 8]); // colour_primaries, transfer, matrix_coeffs
+        bits.extend([false; 4]); // chroma location, neutral chroma, field and frame info
+        bits.push(true); // default_display_window_flag
+        for _ in 0..4 {
+            push_ue(bits, 0);
+        }
+        bits.push(true); // vui_timing_info_present_flag
+        bits.extend([true; 2 * 32]); // vui_num_units_in_tick, vui_time_scale
+        bits.extend([false; 2]); // poc_proportional_to_timing_flag, hrd_parameters_present_flag
+        bits.push(true); // bitstream_restriction_flag
+        bits.extend([false; 3]);
+        for _ in 0..5 {
+            push_ue(bits, 0);
+        }
+    });
+    assert!(!refused_for_lists(&unit_of(&[&sps])));
 }
 
 #[test]
