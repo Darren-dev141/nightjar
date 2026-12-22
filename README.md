@@ -45,7 +45,7 @@ Your PC runs the game and sends its picture and sound to a phone, tablet, handhe
 
 ## New in 8.1
 
-- **A new look on every device.** Home opens with the game you played last, its art fills the screen, and one button resumes or starts it. Every game has its own page. Touch, controller, keyboard and TV remote all work the same way.
+- **A new look on every device, and a red icon.** Home opens with the game you played last, its art fills the screen, and one button resumes or starts it. Every game has its own page. Touch, controller, keyboard and TV remote all work the same way.
 - **A clearer Control Center.** Eight sections with large tiles over the running game. What is on is red.
 - **Steadier buttons and sticks on poor Wi-Fi.** The next packet, a few milliseconds later, brings along what a lost one held. Needs Rubylight 8.1 on the PC.
 - **Shortcuts from your controller.** Give a keyboard shortcut a combo such as **Select + X**, and choose what sits in each place of the quick wheel.
