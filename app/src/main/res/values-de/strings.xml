@@ -1120,4 +1120,5 @@
     <string name="stream_ended_by_pc_error">Der PC hat den Stream mit einem Fehler beendet (%1$s). Sieh auf dem Bildschirm des PCs und in seiner Streaming-App nach und verbinde dich dann erneut.</string>
     <string name="library_unpaired">%1$s kennt dieses Gerät nicht mehr. Kopple es erneut, um die Spiele zu sehen.</string>
     <string name="backup_restore_not_saved">Einige Einstellungen konnten auf diesem Gerät nicht gespeichert werden, die Wiederherstellung ist daher unvollständig. Gib Speicherplatz frei und stelle die Sicherung dann erneut wieder her.</string>
+    <string name="applist_quit_other_device_confirm">Ein anderes Gerät hat dieses Spiel geöffnet.\nAuf dem PC beenden? Nicht gespeicherter Fortschritt geht verloren.</string>
 </resources>

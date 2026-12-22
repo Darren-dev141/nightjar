@@ -1118,4 +1118,5 @@
     <string name="stream_ended_by_pc_error">PC がエラーでストリームを終了しました（%1$s）。PC の画面とストリーミングアプリを確認してから、もう一度接続してください。</string>
     <string name="library_unpaired">%1$s はこのデバイスを認識しなくなりました。ゲームを表示するには、もう一度ペアリングしてください。</string>
     <string name="backup_restore_not_saved">一部の設定をこのデバイスに保存できなかったため、復元は完了していません。ストレージの空き容量を増やしてから、もう一度バックアップを復元してください。</string>
+    <string name="applist_quit_other_device_confirm">別のデバイスがこのゲームを開いています。\nPC 上で終了しますか？保存していない進行状況は失われます。</string>
 </resources>

@@ -436,6 +436,10 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             }
             @Override public void onHeroPlay(HomeModel.GameCard card) { playHero(card); }
             @Override public boolean checking(String uuid) { return feed.checking(uuid) || feed.rechecking(uuid); }
+            @Override public boolean runsForOtherDevice(HomeModel.GameCard card) {
+                ComputerDetails pc = feed.host(card.hostUuid);
+                return pc != null && HomeHero.modelOf(card, pc, shownSnapshot).runsForOtherDevice;
+            }
             @Override public void onCheckAgain(ComputerDetails pc) {
                 if (!shown || destinations.showingWork()) return;
                 String filter = HomeHostFilter.chosen(ConsoleHomeActivity.this);

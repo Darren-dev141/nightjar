@@ -279,6 +279,8 @@ public class GameDetailWakeTest {
                 assertTrue(quit.performClick());
                 androidx.appcompat.app.AlertDialog dialog =
                         (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+                assertEquals(page.screen.getString(R.string.applist_quit_other_device_confirm),
+                        String.valueOf(dialog.<TextView>findViewById(android.R.id.message).getText()));
                 if (changes) page.otherDeviceRuns(false);
                 dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick();
                 page.readsDone();

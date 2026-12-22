@@ -52,6 +52,9 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
 
         default boolean checking(String uuid) { return false; }
 
+        /** The card's running game is another device's: there is nothing of this one to resume. */
+        default boolean runsForOtherDevice(HomeModel.GameCard card) { return false; }
+
         /** The PC shown on a saved game's Check again button. */
         default void onCheckAgain(ComputerDetails pc) { }
 
@@ -215,6 +218,8 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
     /** A press on a card of the hero: a neighbour comes to the middle, a line of the panel comes to the hero. */
     private final class HeroCards implements Listener {
         @Override public boolean checking(String uuid) { return listener.checking(uuid); }
+
+        @Override public boolean runsForOtherDevice(HomeModel.GameCard card) { return listener.runsForOtherDevice(card); }
 
         @Override public void onCheckAgain(ComputerDetails pc) { listener.onCheckAgain(pc); }
 

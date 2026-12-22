@@ -1118,4 +1118,5 @@
     <string name="stream_ended_by_pc_error">PC đã kết thúc stream do lỗi (%1$s). Hãy kiểm tra màn hình PC và ứng dụng stream của PC rồi kết nối lại.</string>
     <string name="library_unpaired">%1$s không còn nhận ra thiết bị này. Hãy ghép đôi lại để xem trò chơi.</string>
     <string name="backup_restore_not_saved">Không thể lưu một số cài đặt trên thiết bị này nên việc khôi phục chưa hoàn tất. Hãy giải phóng dung lượng rồi khôi phục lại bản sao lưu.</string>
+    <string name="applist_quit_other_device_confirm">Một thiết bị khác đang mở trò chơi này.\nThoát trò chơi trên PC? Tiến trình chưa lưu sẽ bị mất.</string>
 </resources>

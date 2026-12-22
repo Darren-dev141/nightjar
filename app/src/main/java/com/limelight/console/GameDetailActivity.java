@@ -725,7 +725,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         }
         GameAction actionShown = new GameAction(computer, feed.binder());
         NvApp app = model.app();
-        int message = model.endAction == GameDetailModel.EndAction.CLOSE_GAME
+        int message = model.playingElsewhere ? R.string.applist_quit_other_device_confirm
+                : model.endAction == GameDetailModel.EndAction.CLOSE_GAME
                 ? R.string.stream_close_game_confirm : R.string.applist_quit_confirmation;
         int action = R.string.applist_menu_quit;
         UiHelper.showDialog(this, new com.limelight.ui.NavigationDialogBuilder(this).startOnCancel()

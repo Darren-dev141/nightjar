@@ -105,7 +105,7 @@ final class HomeHero {
         boolean check = saved && card.hostCount == 1 && pc != null && card.hostUuid.equals(pc.uuid);
         boolean checking = check && listener.checking(pc.uuid);
         int label = checking ? R.string.pc_checking : check ? R.string.files_refresh : saved ? R.string.title_details
-                : open ? R.string.console_hint_open : playLabel(card);
+                : open ? R.string.console_hint_open : playLabel(card, listener.runsForOtherDevice(card));
         button.setIconResource(check ? R.drawable.ic_refresh : open ? R.drawable.ic_glass_right : R.drawable.ic_glass_play);
         button.setText(label);
         button.setEnabled(!checking);
@@ -144,9 +144,9 @@ final class HomeHero {
                 host.runningGameId, host.runningGameUuid);
     }
 
-    /** A running or suspended game resumes; Play says so. */
-    static int playLabel(HomeModel.GameCard card) {
-        return card.badge == HomeModel.Badge.NONE ? R.string.library_play : R.string.applist_menu_resume;
+    /** A running or suspended game resumes; Play says so. Another device's game is joined or taken over, as on its page. */
+    static int playLabel(HomeModel.GameCard card, boolean runsForOtherDevice) {
+        return card.badge == HomeModel.Badge.NONE || runsForOtherDevice ? R.string.library_play : R.string.applist_menu_resume;
     }
 
     /**

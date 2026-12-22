@@ -1118,4 +1118,5 @@
     <string name="stream_ended_by_pc_error">电脑因错误结束了串流（%1$s）。请检查电脑屏幕及其串流应用，然后重新连接。</string>
     <string name="library_unpaired">%1$s 不再识别此设备。请重新配对以查看其游戏。</string>
     <string name="backup_restore_not_saved">部分设置无法保存到此设备，因此恢复不完整。请释放存储空间，然后重新恢复备份。</string>
+    <string name="applist_quit_other_device_confirm">另一台设备已打开此游戏。\n要在电脑上退出吗？未保存的进度将会丢失。</string>
 </resources>

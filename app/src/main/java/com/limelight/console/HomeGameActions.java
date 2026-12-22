@@ -149,7 +149,10 @@ final class HomeGameActions {
     private void quitHero(HomeModel.GameCard card, GameAction shown) {
         Activity activity = host.activity();
         NvApp app = CoverLoaders.appOf(card.title, card.appId, card.source);
-        UiHelper.displayQuitConfirmationDialog(activity, () -> {
+        ComputerDetails asked = host.feed().host(card.hostUuid);
+        boolean elsewhere = asked != null && HomeHero.modelOf(card, asked, host.shownSnapshot()).playingElsewhere;
+        UiHelper.displayQuitConfirmationDialog(activity, elsewhere ? R.string.applist_quit_other_device_confirm
+                : R.string.applist_quit_confirmation, () -> {
             ComputerDetails current = host.feed().host(card.hostUuid);
             int issue = shown.problem(current, host.feed().binder(), true);
             if (issue == 0 && (!shown.sameSession(current)

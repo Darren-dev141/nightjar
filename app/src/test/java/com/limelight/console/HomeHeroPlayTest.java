@@ -194,7 +194,11 @@ public class HomeHeroPlayTest {
         HomeModel.GameCard card = new HomeModel.GameCard("k:portal", "Portal", "tower", "Tower", 11, HomeModel.Badge.RUNNING,
                 snapshot.host("tower").sources.get(0), 1, false, false, Collections.singletonList("tower"), null);
         assertEquals("Portal", card.source.title);
+        ConsoleHomeAdapter.Listener listener = ReflectionHelpers.callInstanceMethod(home, "cardListener");
+        assertTrue("its button says Play", listener.runsForOtherDevice(card));
         ReflectionHelpers.<HomeGameActions>getField(home, "gameActions").quitHero(card);
+        assertEquals(home.getString(R.string.applist_quit_other_device_confirm),
+                String.valueOf(prompt().<android.widget.TextView>findViewById(android.R.id.message).getText()));
     }
 
     private void otherDeviceRuns(boolean portal) {
