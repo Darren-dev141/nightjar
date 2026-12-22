@@ -12,6 +12,7 @@ import android.widget.ListView;
 
 import com.limelight.R;
 import com.limelight.ui.Motion;
+import com.limelight.ui.PageMetrics;
 
 /**
  * The motion of TV Settings, which is all it has: the selected pill of the current section on the rail, and the right
@@ -172,7 +173,8 @@ final class SettingsRail implements ViewTreeObserver.OnPreDrawListener {
 
     /**
      * Ensures the selected or marked row stays completely clear of the rail's bottom overscan padding so a row
-     * near the bottom (such as Display & image when More settings is expanded) never clips at the screen edge.
+     * near the bottom (such as Display & image when More settings is expanded) never clips at the screen edge. Rows that come
+     * in under the selected one (More settings unfolds) bring the list's fade with them: it moves up clear of that with its ring.
      */
     boolean snapBottomRow() {
         if (list == null || !list.isAttachedToWindow() || list.getChildCount() == 0) return false;
@@ -181,8 +183,7 @@ final class SettingsRail implements ViewTreeObserver.OnPreDrawListener {
         if (selected < 0) return false;
         View row = list.getChildAt(selected - list.getFirstVisiblePosition());
         if (row == null) return false;
-        int safeBottom = list.getHeight() - (slack > 0 ? basePadding : list.getListPaddingBottom());
-        int over = row.getBottom() - safeBottom;
+        int over = row.getBottom() - foot(0);
         if (over <= 0) return false;
         int before = row.getTop();
         list.scrollListBy(over);
@@ -192,6 +193,15 @@ final class SettingsRail implements ViewTreeObserver.OnPreDrawListener {
             return scrollPastEnd(remaining);
         }
         return moved > 0;
+    }
+
+    /** How far down the selected row may end once the rows moved by {@code dy}: over the padding, and with more under it over the fade with its ring. */
+    private int foot(int dy) {
+        int foot = list.getHeight() - (slack > 0 ? basePadding : list.getListPaddingBottom());
+        int selected = list.getSelectedItemPosition(), last = list.getChildCount() - 1;
+        if (selected < 0 || selected == list.getCount() - 1) return foot;
+        boolean more = list.getFirstVisiblePosition() + last < list.getCount() - 1 || list.getChildAt(last).getBottom() + dy > foot;
+        return more ? Math.min(foot, list.getHeight() - list.getVerticalFadingEdgeLength() - PageMetrics.ringReach(activity)) : foot;
     }
 
     /**
@@ -226,10 +236,9 @@ final class SettingsRail implements ViewTreeObserver.OnPreDrawListener {
         int top = list.getPaddingTop();
         int bottom = list.getHeight();
         // The list moves its selection on only from a row inside its padding (its selector's included); below that, a press
-        // scrolls instead. Keep every row (including the last) clear of the bottom overscan padding.
-        int safeBottom = bottom - (slack > 0 ? basePadding : list.getListPaddingBottom());
+        // scrolls instead. Keep every row (including the last) clear of the bottom overscan padding and the fade.
         if (row.getTop() + dy < list.getListPaddingTop()
-                || row.getBottom() + dy > safeBottom) return false;
+                || row.getBottom() + dy > foot(dy)) return false;
         int first = list.getFirstVisiblePosition();
         if (selected > 0) {
             View previous = list.getChildAt(selected - 1 - first);

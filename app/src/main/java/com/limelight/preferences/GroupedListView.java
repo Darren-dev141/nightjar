@@ -37,7 +37,6 @@ public final class GroupedListView extends ListView {
     private int hovered = INVALID_POSITION;
     private boolean plain;
     private boolean bottomFade;
-    private int rows;
 
     GroupedListView(Context context) {
         super(context);
@@ -81,22 +80,6 @@ public final class GroupedListView extends ListView {
     @Override
     protected float getBottomFadingEdgeStrength() {
         return bottomFade ? super.getBottomFadingEdgeStrength() : 0f;
-    }
-
-    /** Rows that come in under the selected one (More settings unfolds) bring the foot's fade with them: the row moves up clear of it. */
-    @Override
-    protected void layoutChildren() {
-        super.layoutChildren();
-        if (rows == getCount()) return;
-        rows = getCount();
-        if (bottomFade) post(this::clearFoot);
-    }
-
-    private void clearFoot() {
-        View row = isInTouchMode() || !hasFocus() ? null : getSelectedView();
-        if (row == null || !canScrollList(1)) return;
-        int over = row.getBottom() + com.limelight.ui.PageMetrics.ringReach(getContext()) - (getHeight() - getVerticalFadingEdgeLength());
-        if (over > 0) scrollListBy(over);
     }
 
     /** The platform leaves a row taller than a third of the list where it is, once a part of it shows: its ring stood in the fade. */
