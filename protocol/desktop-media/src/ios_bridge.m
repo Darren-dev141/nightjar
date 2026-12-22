@@ -544,6 +544,34 @@ void nj_ios_request_orientation(void *ui_window, int32_t mode) {
 static _Atomic uint64_t g_audio_route_gen = 1;
 static _Atomic bool g_audio_interrupted = false;
 static _Atomic bool g_audio_session_wanted = false;
+// Counts every configuration and the end of the session, so an older retry stops.
+static _Atomic unsigned g_audio_session_gen = 0;
+
+// A call that goes on refuses the session when the app returns, and its end tells nothing to a
+// session that was never active. Asks again every two seconds until the sound is ours or no longer
+// wanted. Only activates: setting the category again would reroute sound that plays.
+static void nj_ios_audio_ask_again(unsigned gen) {
+    dispatch_after(
+        dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)),
+        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
+        ^{
+            if (gen != atomic_load(&g_audio_session_gen)) {
+                return;
+            }
+            AVAudioSession *session = [AVAudioSession sharedInstance];
+            if (![session setActive:YES error:nil]) {
+                nj_ios_audio_ask_again(gen);
+            } else if (!atomic_load(&g_audio_session_wanted)) {
+                // The stream ended while iOS decided.
+                [session setActive:NO
+                       withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+                             error:nil];
+            } else {
+                atomic_store(&g_audio_interrupted, false);
+                atomic_fetch_add(&g_audio_route_gen, 1);
+            }
+        });
+}
 
 static void nj_ios_install_audio_observers(void) {
     static dispatch_once_t onceToken;
@@ -618,8 +646,10 @@ bool nj_ios_audio_configure(bool with_mic, bool allow_bluetooth) {
         // Wanted even while a call or Siri still holds the sound: the end of the interruption can
         // follow the app's return, and then activates the session and has the output reopened.
         atomic_store(&g_audio_session_wanted, true);
+        unsigned gen = atomic_fetch_add(&g_audio_session_gen, 1) + 1;
         if (![session setActive:YES error:&err]) {
             NSLog(@"Nightjar AVAudioSession setActive failed: %@", err);
+            nj_ios_audio_ask_again(gen);
             return false;
         }
         atomic_store(&g_audio_interrupted, false);
@@ -630,6 +660,7 @@ bool nj_ios_audio_configure(bool with_mic, bool allow_bluetooth) {
 void nj_ios_audio_deactivate(void) {
     @autoreleasepool {
         atomic_store(&g_audio_session_wanted, false);
+        atomic_fetch_add(&g_audio_session_gen, 1);
         NSError *err = nil;
         [[AVAudioSession sharedInstance]
             setActive:NO
