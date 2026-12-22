@@ -31,6 +31,7 @@ pub mod gamepad_override;
 pub mod hdr;
 pub mod hdr_calibration;
 pub mod ids;
+pub mod input_repeat;
 pub mod invite_uri;
 pub mod keyboard_layout;
 pub mod launch_curtain;
