@@ -3239,6 +3239,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 bridge.controlChannel("{\"op\":\"stop_clipboard\"}");
             }
             clipboardBridge.detach();
+            // The permission went away, not only the focus.
+            if (attached && !inputReleased) clipboardBridge.startSession();
             clipboardRequested = false;
             lastClipboardRead = false;
             lastClipboardWrite = false;
@@ -3274,6 +3276,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 }
             }
             clipboardBridge.updateGrants(read, write);
+            clipboardBridge.catchUp(System.nanoTime() / 1_000_000L);
         }
 
         // 5. Microphone capture (generation-owned and capability-gated).
@@ -3496,7 +3499,9 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (!state.supportsClipboardImages()) return;
         byte[] rgba = image.rgba();
         try {
-            bridge.copyClipboardImage(image.width, image.height, rgba);
+            if (!bridge.copyClipboardImage(image.width, image.height, rgba)) {
+                clipboardBridge.localCopyNotSent();
+            }
         } finally {
             java.util.Arrays.fill(rgba, (byte) 0);
             image.wipe();
@@ -3508,7 +3513,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (!bridge.isConnected() || state.isInputReleased()) return;
         if (!state.hasLiveControlAttachment() || !state.grants().canClipboardWrite()
                 || !state.clipboardWriteEnabled()) return;
-        bridge.copyClipboardText(text);
+        if (!bridge.copyClipboardText(text)) clipboardBridge.localCopyNotSent();
     }
 
     private void onLocalInputReleased() {
@@ -4090,6 +4095,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
             return;
         }
         attachedTicket = token;
+        clipboardBridge.startSession();
         suppressedTicket = null;
         attachedRevision = state.revision();
         attachedPhase = state.phase();
