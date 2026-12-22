@@ -25,6 +25,8 @@ pub(crate) fn connect(
     interrupt: &Interrupt,
 ) -> Result<(Session, Facts), ConnectError> {
     let timeline = Arc::new(nightjar_core::session::Timeline::default());
+    #[cfg(windows)]
+    crate::stream::direct::compile_ahead();
     plan.record.check_server_id(&plan.info.unique_id)?;
     if let Some(native) = &plan.native {
         plan.record
