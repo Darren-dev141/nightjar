@@ -1523,23 +1523,14 @@ impl VideoDecoder for Decoder {
         if self.vt_direct.is_some() {
             return recovers_with_rfi(Some(Hardware::VideoToolbox));
         }
-        // H.264 never recovers with reference frame invalidation (`ffmpeg::flushes_on_decode_error`).
-        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
-        if self.vk_direct.is_some() {
-            return false;
-        }
-        #[cfg(windows)]
-        if self.d3d12_direct.is_some() {
-            return false;
-        }
+        // A V4L2 driver follows the references by itself and does not say when one is missing.
         #[cfg(target_os = "linux")]
         if self.v4l2_direct.is_some() {
             return false;
         }
-        #[cfg(target_os = "linux")]
-        if self.vaapi_direct.is_some() {
-            return false;
-        }
+        // The other native decoders have none installed here and recover: they follow the
+        // references themselves and ask for a key frame when one they need is missing. Only HEVC
+        // and AV1 streams ask for it (`connect::video_capabilities`).
         recovers_with_rfi(self.decoder.as_ref().map(|decoder| decoder.hardware))
     }
 
@@ -1984,22 +1975,33 @@ mod rung_frame_failed_tests {
 
     #[test]
     #[cfg(windows)]
-    fn active_d3d12_rung_does_not_recover_with_rfi() {
-        // With no FFmpeg decoder installed `recovers_with_rfi(None)` is true, so a
-        // false here can only come from the active-D3D12-rung branch (like vk/v4l2).
+    fn an_active_d3d12_rung_recovers_with_rfi() {
         let shared = Shared::new(Arc::new(|| {}), 8);
         let mut decoder = Decoder::new(shared.clone(), Hardware::None);
-        assert!(decoder.recovers_with_rfi());
         decoder.d3d12_direct = Some(d3d12_direct::D3d12Direct::new(
             rung_setup(),
             shared.clone(),
             std::ptr::null_mut(),
-            3,
         ));
-        assert!(
-            !decoder.recovers_with_rfi(),
-            "an active D3D12 rung requests IDR recovery, not RFI"
-        );
+        assert!(decoder.recovers_with_rfi());
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn native_rungs_recover_with_rfi_unless_the_driver_hides_a_missing_reference() {
+        let shared = Shared::new(Arc::new(|| {}), 8);
+        let setup = rung_setup();
+        let mut decoder = Decoder::new(shared.clone(), Hardware::None);
+        let vaapi = vaapi_direct::VaapiDirect::new(setup, shared.clone(), None, 3);
+        decoder.vaapi_direct = Some(vaapi);
+        assert!(decoder.recovers_with_rfi());
+        let mut decoder = Decoder::new(shared.clone(), Hardware::None);
+        let vulkan = vk_direct::VkDirect::new(setup, shared.clone(), std::ptr::null_mut(), 3);
+        decoder.vk_direct = Some(vulkan);
+        assert!(decoder.recovers_with_rfi());
+        let mut decoder = Decoder::new(shared.clone(), Hardware::None);
+        decoder.v4l2_direct = Some(v4l2_direct::V4l2Direct::new(setup, shared));
+        assert!(!decoder.recovers_with_rfi());
     }
 
     #[test]
