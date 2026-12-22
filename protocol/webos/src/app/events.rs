@@ -1075,10 +1075,9 @@ impl<'a> App<'a> {
         // cannot, so they are not in the sum.
         if let Some(t) = &summary {
             if let Some((avg, p95)) = t.host {
-                self.overlay.stats.push((
-                    "Host processing".into(),
-                    format!("{avg:.1} ms (p95 {p95:.1})"),
-                ));
+                self.overlay
+                    .stats
+                    .push(("PC encode".into(), format!("{avg:.1} ms (p95 {p95:.1})")));
             }
             self.overlay.stats.push((
                 "Frame transfer".into(),
