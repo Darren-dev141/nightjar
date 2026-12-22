@@ -20,7 +20,10 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import com.limelight.R;
+import com.limelight.binding.input.HeldInputState;
+import com.limelight.binding.input.pad.ModernController;
 import com.limelight.nvstream.http.NvApp;
+import com.limelight.preferences.PreferenceConfiguration;
 
 import org.junit.Assume;
 import org.junit.Test;
@@ -49,7 +52,8 @@ import java.util.concurrent.TimeUnit;
  * {@code cc-picture} is that module of the Control Center, {@code cc-shortcuts} and {@code cc-overlay} are pages of it, and
  * {@code cc-problems}, {@code cc-call} and {@code cc-phonecall} are Quick with something to say. {@code stats-detailed} is that style of
  * the stats, {@code stats-dialog} what sets them up, {@code stats-call} a call's notice, and {@code wheel} the quick wheel.
- * The picture {@code game} is the demo's Racing Game, for pictures meant to be shown.
+ * {@code touch} is the on-screen controller. The picture {@code game} is the demo's Racing Game, for pictures meant to be shown:
+ * the stats stand over it without a notice.
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -59,7 +63,7 @@ public class OverlayShotsTest {
             "phone", "w412dp-h915dp-port-%s-xhdpi", "phone393", "w393dp-h852dp-port-%s-xhdpi", "small", "w360dp-h640dp-port-%s-xhdpi",
             "phoneland", "w915dp-h412dp-land-%s-xhdpi", "handheld", "w853dp-h480dp-land-%s-xhdpi", "low", "w640dp-h360dp-land-%s-xhdpi",
             "tablet", "w1280dp-h800dp-land-%s-xhdpi", "tabletport", "w800dp-h1280dp-port-%s-xhdpi",
-            "tv", "w960dp-h540dp-land-television-%s-xhdpi");
+            "tabletwide", "w960dp-h540dp-land-%s-xhdpi", "tv", "w960dp-h540dp-land-television-%s-xhdpi");
 
     private File directory;
     private String art;
@@ -111,7 +115,8 @@ public class OverlayShotsTest {
         boolean pad = form.equals("handheld") || form.equals("low");
         InputSource.remember(form.equals("tv") ? InputSource.REMOTE : pad ? InputSource.PAD : InputSource.NONE);
         try (var controller = Robolectric.buildActivity(ConnectingScreenTest.Stream.class).setup().visible()) {
-            if (state.startsWith("stats-") || state.equals("wheel")) stats(controller.get(), name, state, form);
+            if (state.equals("touch")) touch(controller.get(), name);
+            else if (state.startsWith("stats-") || state.equals("wheel")) stats(controller.get(), name, state, form);
             else if (state.startsWith("cc-")) controlCenter(controller.get(), name, state.substring(3), pad);
             else connecting(controller.get(), name, state);
         }
@@ -322,16 +327,40 @@ public class OverlayShotsTest {
             StatsPanel.opacity(panel, 1f, 1f, false, first, second);
             hint.setText(StreamMenuHint.text(activity, form.equals("tv") ? StreamMenuHint.Back.REMOTE : StreamMenuHint.Back.GESTURE, true,
                     "Ctrl + Alt + Shift + Tab"));
-            hint.setVisibility(line ? View.VISIBLE : View.GONE);
+            hint.setVisibility(line && !art.equals("game") ? View.VISIBLE : View.GONE);
             ((FrameLayout.LayoutParams) hint.getLayoutParams()).topMargin = Math.round(64 * size.density);
             notice.setText(R.string.slow_connection_msg);
-            notice.setVisibility(View.VISIBLE);
+            notice.setVisibility(art.equals("game") ? View.GONE : View.VISIBLE);
             ((FrameLayout.LayoutParams) notice.getLayoutParams()).topMargin = Math.round(180 * size.density);
             OverlayFit.show(first, second, panel, text, style.ordinal() == 0 ? 10 : line ? 13 : 12, !line, false);
         }
         window.measure(View.MeasureSpec.makeMeasureSpec(size.widthPixels, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(size.heightPixels, View.MeasureSpec.EXACTLY));
         window.layout(0, 0, size.widthPixels, size.heightPixels);
+        save(window, name);
+    }
+
+    /** The on-screen controller as a new stream shows it. */
+    private void touch(Activity activity, String name) throws Exception {
+        activity.setTheme(R.style.StreamTheme);
+        ModernController.clearLayouts(activity);
+        PreferenceConfiguration prefs = new PreferenceConfiguration();
+        prefs.oscOpacity = 90;
+        DisplayMetrics size = activity.getResources().getDisplayMetrics();
+        FrameLayout window = new FrameLayout(activity);
+        activity.setContentView(window, new FrameLayout.LayoutParams(size.widthPixels, size.heightPixels));
+        ModernController controller = new ModernController(activity, window, new HeldInputState.Sink() {
+            @Override public void key(int key, boolean down) { }
+            @Override public void mouse(int button, boolean down) { }
+            @Override public void gamepad(int buttons, short lx, short ly, short rx, short ry, byte lt, byte rt) { }
+        }, prefs, "pc/app");
+        controller.refreshLayout();
+        for (int i = 0; i < 2; i++) {
+            window.measure(View.MeasureSpec.makeMeasureSpec(size.widthPixels, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(size.heightPixels, View.MeasureSpec.EXACTLY));
+            window.layout(0, 0, size.widthPixels, size.heightPixels);
+            settle();
+        }
         save(window, name);
     }
 

@@ -33,10 +33,12 @@ public final class DemoFixtures {
     public static final String PC_UUID = "d3e00000-0000-4000-8000-000000000001";
     public static final String[] TITLES = {"Desktop", "Racing Game", "Open World", "Space Sim",
             "Puzzle Night", "Retro Arcade", "Strategy", "Music Studio", "Ocean Explorer", "Skybound"};
+    /** Living-room PC runs the app's own version, so no picture offers an update. */
+    public static final String HOST_VERSION = com.limelight.BuildConfig.VERSION_NAME;
     // Living-room PC's host: a Rubylight with every permission, so the stream menu and the PC settings
     // show their full layouts. It has no PyroWave, and nothing here is ever sent to or read from a host.
     private static final String HOST = "{\"v\":1,\"gameStream\":false,\"sunshineVersion\":true,\"paired\":true," +
-            "\"rustHostVersion\":\"6.4.5\",\"permission\":4294967295,\"serverCommands\":1,\"frameLimiter\":true," +
+            "\"rustHostVersion\":\"" + HOST_VERSION + "\",\"permission\":4294967295,\"serverCommands\":1,\"frameLimiter\":true," +
             "\"virtualDisplayCapable\":true,\"pyroWaveFields\":false,\"pyroWaveProbeBytes\":0,\"pyroWaveCodecs\":0," +
             "\"encoderBitrate\":true,\"hardwareMetricsVersion\":1,\"networkPathVersion\":0," +
             "\"controllerPreparation\":true,\"currentGameUuid\":true}";

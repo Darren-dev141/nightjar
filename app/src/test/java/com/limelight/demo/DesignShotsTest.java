@@ -69,6 +69,7 @@ public class DesignShotsTest {
         DEVICES.put("phoneland", "w915dp-h412dp-land-%s-xhdpi");
         DEVICES.put("handheld", "w853dp-h480dp-land-%s-xhdpi");
         DEVICES.put("handheldsmall", "w640dp-h360dp-land-%s-xhdpi");
+        DEVICES.put("tabletwide", "w960dp-h540dp-land-%s-xhdpi");
         DEVICES.put("tablet", "w1280dp-h800dp-land-%s-xhdpi");
         DEVICES.put("tabletport", "w800dp-h1280dp-port-%s-xhdpi");
         DEVICES.put("tv", "w960dp-h540dp-land-television-%s-xhdpi");
