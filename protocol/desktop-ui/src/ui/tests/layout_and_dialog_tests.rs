@@ -617,6 +617,46 @@ fn the_details_page_lists_co_op_sessions_only_where_the_pc_offers_them_and_joins
 }
 
 #[test]
+fn a_sections_browser_takes_the_focus_of_the_button_that_opened_it_and_gives_it_back() {
+    use crate::coop_page::tests::{Fake, waker};
+    use crate::hosts::tests::{NATIVE_EXTRAS, native_caps, native_info, native_lands};
+    let mut f = Frames::with(
+        record("uid", true, false),
+        Reach::Online,
+        Some(native_info()),
+        Vec::new(),
+    );
+    f.size = vec2(1280.0, 12000.0);
+    f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
+    let id = f.hosts.list[0].id;
+    native_lands(&mut f.hosts, id, native_caps(NATIVE_EXTRAS, true));
+    f.l.open(Screen::HostDetails(id));
+    f.l.restore_key = Some("coop".into());
+    f.settle();
+    assert!(focus_shows(&f, "Show sessions"));
+    let commands = f.press(Key::Enter);
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Coop(pc) if *pc == id))
+    );
+    f.l.coop.open(id, Arc::new(Fake::default()), waker());
+    for _ in 0..500 {
+        f.settle();
+        if f.l.coop.state_for(id).is_some_and(|open| !open.loading) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    f.settle();
+    assert!(focus_shows(&f, "Refresh"), "{:?}", f.l.focused_key);
+    f.press(Key::ArrowRight);
+    assert!(focus_shows(&f, "Close"));
+    f.press(Key::Enter);
+    assert!(focus_shows(&f, "Show sessions"), "{:?}", f.l.focused_key);
+}
+
+#[test]
 fn focus_on_the_web_ui_moves_to_the_check_when_the_pc_goes_away() {
     let mut f = details(Reach::Online, "SUNSHINE_SERVER_FREE", RUBYLIGHT);
     let id = f.hosts.list[0].id;

@@ -246,6 +246,24 @@ impl Launcher {
         }
     }
 
+    /// [`Self::focus_item`] for a button that stands in for ones that go away: a section's "Browse"
+    /// gives way to its browser, whose rows change with each folder. With the focus gone and last on
+    /// `from`, it comes here, rather than to the page's first item with the next press.
+    pub(super) fn focus_instead(&mut self, response: &Response, key: &str, from: &[&str]) {
+        if !matches!(self.input_source, crate::input_source::InputSource::None)
+            && matches!(self.dialog, Dialog::None)
+            && response.enabled()
+            && response.ctx.memory(|m| m.focused().is_none())
+            && self
+                .focused_key
+                .as_deref()
+                .is_some_and(|last| from.contains(&last))
+        {
+            self.restore_key = Some(key.to_owned());
+        }
+        self.focus_item(response, key, false);
+    }
+
     /// Scrolls an item into view, clear of the chrome content passes beneath.
     pub(super) fn reveal(&self, response: &Response) {
         let mut clear = response.clone();

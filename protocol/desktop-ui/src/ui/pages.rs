@@ -722,7 +722,7 @@ impl Launcher {
                 "Play a game together with other devices, each in its own copy of the game on this PC. Join a running session here, or start one with “<game> (Co-op)” in the library.",
                 |ui| quiet_button(ui, "Show sessions"),
             );
-            self.focus_item(&button, "coop", false);
+            self.focus_instead(&button, "coop", &["coop-refresh", "coop-close"]);
             if button.clicked() {
                 commands.push(Command::Coop(id));
             }
@@ -731,14 +731,16 @@ impl Launcher {
             }
             return;
         };
-        let (mut refresh, mut close, mut join) = (false, false, None);
-        ui.horizontal_wrapped(|ui| {
-            refresh = ui
-                .add_enabled_ui(!open.loading, |ui| quiet_button(ui, "Refresh"))
-                .inner
-                .clicked();
-            close = text_button(ui, "Close").clicked();
-        });
+        let mut join = None;
+        let (refresh_button, close_button) = ui
+            .horizontal_wrapped(|ui| {
+                let refresh = ui
+                    .add_enabled_ui(!open.loading, |ui| quiet_button(ui, "Refresh"))
+                    .inner;
+                (refresh, text_button(ui, "Close"))
+            })
+            .inner;
+        let (refresh, close) = (refresh_button.clicked(), close_button.clicked());
         if open.loading || open.joining.is_some() {
             ui.horizontal(|ui| {
                 spinner(ui, 10.0);
@@ -831,6 +833,12 @@ impl Launcher {
                 .color(OUTLINE),
             );
         }
+        self.focus_instead(
+            &refresh_button,
+            "coop-refresh",
+            &["coop", "coop-refresh", "coop-close"],
+        );
+        self.focus_item(&close_button, "coop-close", false);
         if refresh {
             self.coop.refresh();
         } else if close {
@@ -852,7 +860,11 @@ impl Launcher {
                 "Browse the folders this PC shares with this device, download files from them and, with a write grant, upload to them. The PC opens them as the user signed in on it.",
                 |ui| quiet_button(ui, "Browse"),
             );
-            self.focus_item(&button, "shared-folders", false);
+            self.focus_instead(
+                &button,
+                "shared-folders",
+                &["folders-refresh", "folders-close"],
+            );
             if button.clicked() {
                 commands.push(Command::SharedFolders(id));
             }
@@ -872,7 +884,7 @@ impl Launcher {
                 folder.writable(),
             ),
         };
-        let (mut up, mut refresh, mut close, mut cancel) = (false, false, false, false);
+        let (mut up, mut cancel) = (false, false);
         let mut enter_folder = None;
         let mut enter_dir = None;
         ui.label(
@@ -880,21 +892,24 @@ impl Launcher {
                 .font(semibold(text::BODY))
                 .color(ON_SURFACE),
         );
-        ui.horizontal_wrapped(|ui| {
-            if open.place != Place::Folders {
-                up = quiet_button(ui, "Up").clicked();
-            }
-            refresh = quiet_button(ui, "Refresh").clicked();
-            if writable
-                && ui
-                    .add_enabled_ui(!busy, |ui| quiet_button(ui, "Upload a file"))
-                    .inner
-                    .clicked()
-            {
-                commands.push(Command::FolderUpload(id));
-            }
-            close = text_button(ui, "Close").clicked();
-        });
+        let (refresh_button, close_button) = ui
+            .horizontal_wrapped(|ui| {
+                if open.place != Place::Folders {
+                    up = quiet_button(ui, "Up").clicked();
+                }
+                let refresh = quiet_button(ui, "Refresh");
+                if writable
+                    && ui
+                        .add_enabled_ui(!busy, |ui| quiet_button(ui, "Upload a file"))
+                        .inner
+                        .clicked()
+                {
+                    commands.push(Command::FolderUpload(id));
+                }
+                (refresh, text_button(ui, "Close"))
+            })
+            .inner;
+        let (refresh, close) = (refresh_button.clicked(), close_button.clicked());
         if open.loading {
             ui.horizontal(|ui| {
                 spinner(ui, 10.0);
@@ -1009,6 +1024,12 @@ impl Launcher {
                 }
             }
         }
+        self.focus_instead(
+            &refresh_button,
+            "folders-refresh",
+            &["shared-folders", "folders-refresh", "folders-close"],
+        );
+        self.focus_item(&close_button, "folders-close", false);
         if up {
             self.folders.up(id);
         } else if refresh {
@@ -1047,7 +1068,7 @@ impl Launcher {
                 ),
                 |ui| quiet_button(ui, "Browse"),
             );
-            self.focus_item(&button, "dvr-clips", false);
+            self.focus_instead(&button, "dvr-clips", &["clips-refresh", "clips-close"]);
             if button.clicked() {
                 commands.push(Command::DvrClips(id));
             }
@@ -1060,31 +1081,34 @@ impl Launcher {
         let can_delete = host.native.host_control();
         let busy_download = open.downloading.is_some();
         let busy_delete = open.deleting_id.is_some();
-        let (mut refresh, mut load_more, mut close) = (false, false, false);
+        let mut load_more = false;
         let mut save_target = None;
         let mut ask_delete = None;
         let mut cancel_delete = false;
         let mut confirm_delete = None;
 
-        ui.horizontal_wrapped(|ui| {
-            refresh = ui
-                .add_enabled_ui(!open.loading, |ui| quiet_button(ui, "Refresh"))
-                .inner
-                .clicked();
-            close = text_button(ui, "Close").clicked();
-            if open.quota_limit_bytes > 0 {
-                ui.add_space(space::S);
-                ui.label(
-                    RichText::new(format!(
-                        "{} / {}",
-                        size_text(open.quota_used_bytes),
-                        size_text(open.quota_limit_bytes)
-                    ))
-                    .font(regular(text::CAPTION))
-                    .color(ON_SURFACE_VARIANT),
-                );
-            }
-        });
+        let (refresh_button, close_button) = ui
+            .horizontal_wrapped(|ui| {
+                let refresh = ui
+                    .add_enabled_ui(!open.loading, |ui| quiet_button(ui, "Refresh"))
+                    .inner;
+                let close = text_button(ui, "Close");
+                if open.quota_limit_bytes > 0 {
+                    ui.add_space(space::S);
+                    ui.label(
+                        RichText::new(format!(
+                            "{} / {}",
+                            size_text(open.quota_used_bytes),
+                            size_text(open.quota_limit_bytes)
+                        ))
+                        .font(regular(text::CAPTION))
+                        .color(ON_SURFACE_VARIANT),
+                    );
+                }
+                (refresh, close)
+            })
+            .inner;
+        let (refresh, close) = (refresh_button.clicked(), close_button.clicked());
         if open.loading {
             ui.horizontal(|ui| {
                 spinner(ui, 10.0);
@@ -1202,6 +1226,12 @@ impl Launcher {
         {
             load_more = true;
         }
+        self.focus_instead(
+            &refresh_button,
+            "clips-refresh",
+            &["dvr-clips", "clips-refresh", "clips-close"],
+        );
+        self.focus_item(&close_button, "clips-close", false);
         if refresh {
             self.dvr_clips.list(false);
         } else if load_more {
