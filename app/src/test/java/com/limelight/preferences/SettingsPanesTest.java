@@ -181,16 +181,39 @@ public class SettingsPanesTest {
 
     @Test @Config(qualifiers = WIDE)
     public void aTouchOnASectionRowShowsItWithoutMovingFocus() {
+        // Without real graphics Robolectric's windows open for keys.
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
         ActivityController<StreamSettings> controller = open();
         try {
             StreamSettings screen = controller.get();
-            ListView list = sections(screen);
-            Preference streaming = (Preference) list.getItemAtPosition(row(list, "streaming"));
-            assertTrue(streaming.getOnPreferenceClickListener().onPreferenceClick(streaming));
-            settle(screen);
-            assertEquals("streaming", shownSection(screen));
-            assertFalse(content(screen).hasFocus());
+            assertFalse("no focus to move under a finger", sections(screen).hasFocus());
+            touchesStreaming(screen);
         } finally { controller.pause().stop().destroy(); }
+    }
+
+    /** Opened with a controller, then touched: the list the keys were on keeps the focus, and a tap went into the page like Center. */
+    @Test @Config(qualifiers = WIDE)
+    public void aTouchAfterKeysShowsTheSectionWithoutMovingFocus() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false);
+        ActivityController<StreamSettings> controller = open();
+        try {
+            StreamSettings screen = controller.get();
+            assertTrue("the keys start on the sections", sections(screen).hasFocus());
+            Object window = org.robolectric.util.ReflectionHelpers.callInstanceMethod(screen.getWindow().getDecorView(), "getViewRootImpl");
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod(window, "ensureTouchModeLocally",
+                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class, true));
+            touchesStreaming(screen);
+        } finally { controller.pause().stop().destroy(); }
+    }
+
+    private static void touchesStreaming(StreamSettings screen) {
+        ListView list = sections(screen);
+        assertTrue("a finger", list.isInTouchMode());
+        Preference streaming = (Preference) list.getItemAtPosition(row(list, "streaming"));
+        assertTrue(streaming.getOnPreferenceClickListener().onPreferenceClick(streaming));
+        settle(screen);
+        assertEquals("streaming", shownSection(screen));
+        assertFalse(content(screen).hasFocus());
     }
 
     @Test @Config(qualifiers = TV)
