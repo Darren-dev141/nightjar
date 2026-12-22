@@ -73,4 +73,7 @@
     <string name="console_pc_off_body">Comprueba que el PC esté activo, conectado y con la app de streaming en ejecución.</string>
     <string name="console_pc_off_title">PC inaccesible</string>
     <string name="console_host_cached_games">Juegos guardados: %1$d</string>
+    <string name="console_running_on">En curso en %1$s</string>
+    <string name="console_suspended_on">En pausa en %1$s</string>
+    <string name="console_played_time">%1$s jugadas</string>
 </resources>

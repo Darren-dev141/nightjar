@@ -67,4 +67,7 @@
     <string name="console_pc_off_body">请确认电脑已唤醒并连接到网络，且串流应用正在运行。</string>
     <string name="console_pc_off_title">无法连接电脑</string>
     <string name="console_host_cached_games">已保存的游戏：%1$d</string>
+    <string name="console_running_on">正在 %1$s 上运行</string>
+    <string name="console_suspended_on">已在 %1$s 上暂停</string>
+    <string name="console_played_time">已玩 %1$s</string>
 </resources>
