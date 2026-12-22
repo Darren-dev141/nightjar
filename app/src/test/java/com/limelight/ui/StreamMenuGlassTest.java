@@ -239,7 +239,7 @@ public class StreamMenuGlassTest {
         }
     }
 
-    /** Only a bitrate the player set can be kept; the row then says what it did and leaves the focus where it is. */
+    /** Only a bitrate the player set can be kept; the tile then says what it did and leaves the focus where it is. */
     @Test
     public void aBitrateThePlayerSetCanBeKeptForTheNextStreams() {
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
@@ -254,22 +254,22 @@ public class StreamMenuGlassTest {
                     text[0] = "The next stream starts with 30 Mbps";
                 };
             });
-            View row = menu.startBitrateRow();
-            assertEquals("nothing set yet", View.GONE, row.getVisibility());
+            View tile = menu.startBitrateTile();
+            assertEquals("nothing set yet", View.GONE, tile.getVisibility());
             text[0] = "Start with this bitrate from now on";
             menu.showStartBitrate();
-            assertEquals(View.VISIBLE, row.getVisibility());
-            assertEquals(text[0], menu.startBitrateRow().getText().toString());
-            menu.startBitrateRow().requestFocusFromTouch();
-            assertTrue(menu.startBitrateRow().hasFocus());
-            menu.startBitrateRow().performClick();
+            assertEquals(View.VISIBLE, tile.getVisibility());
+            assertEquals(text[0], menu.startBitrateTile().getText().toString());
+            menu.startBitrateTile().requestFocusFromTouch();
+            assertTrue(menu.startBitrateTile().hasFocus());
+            menu.startBitrateTile().performClick();
             assertEquals(1, kept[0]);
-            assertEquals("The next stream starts with 30 Mbps", menu.startBitrateRow().getText().toString());
-            assertTrue(menu.startBitrateRow().hasFocus());
-            // Automatic bitrate is on again: the row goes, and the focus with it to the slider.
+            assertEquals("The next stream starts with 30 Mbps", menu.startBitrateTile().getText().toString());
+            assertTrue(menu.startBitrateTile().hasFocus());
+            // Automatic bitrate is on again: the tile goes, and the focus with it to the slider.
             text[0] = null;
             menu.refresh();
-            assertEquals(View.GONE, row.getVisibility());
+            assertEquals(View.GONE, tile.getVisibility());
             assertTrue(menu.bitrateSlider().hasFocus());
             menu.sheet().dismiss();
         }

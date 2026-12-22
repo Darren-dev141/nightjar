@@ -500,15 +500,21 @@ final class StreamMenuCatalog {
                 R.string.stream_choice_selected : R.string.stream_choice_not_selected));
     }
 
-    /** Whether a row leads somewhere: a page, a dialog or a screen. The others act where they stand and have no chevron. */
-    static boolean leadsOn(Item item) {
-        switch (item) {
-            case MOUSE_CURSOR: case KEYBOARD_KEYS: case MIC_BUTTON: case MENU_BUTTON: case FLIP_SCREEN: case ZOOM_RESET:
-            case PICTURE_IN_PICTURE: case IMAGE_CLIPBOARD_SEND: case IMAGE_CLIPBOARD_RECEIVE: case RECONNECT:
-            case NATIVE_RESUME: case DISCONNECT: case END_HOST_SESSION: case CLOSE_GAME: case QUIT_GAME: case OVERLAY_COPY:
-                return false;
-            default:
+    /**
+     * Whether an entry is a tile: a switch, or something done at once. What leads to a page, a dialog or a screen is a row with a
+     * chevron, and one of several to choose from a row with a check.
+     */
+    static boolean isTile(Entry entry) {
+        if (entry.checked != null) return entry.icon != R.drawable.ic_check;
+        switch (entry.item) {
+            case KEYBOARD: case PC_KEYBOARD: case KEYBOARD_KEYS: case MOUSE_CURSOR: case MIC_BUTTON: case MENU_BUTTON:
+            case FLIP_SCREEN: case ZOOM_RESET: case PICTURE_IN_PICTURE: case HOST_MENU:
+            case CLIPBOARD_SEND: case CLIPBOARD_RECEIVE: case IMAGE_CLIPBOARD_SEND: case IMAGE_CLIPBOARD_RECEIVE:
+            case SUSPEND_GAME: case RESUME_GAME: case SAVE_CLIP: case RECORD: case OVERLAY_COPY:
+            case RECONNECT: case NATIVE_RESUME: case DISCONNECT: case END_HOST_SESSION: case END_SESSION: case CLOSE_GAME: case QUIT_GAME:
                 return true;
+            default:
+                return false;
         }
     }
 }

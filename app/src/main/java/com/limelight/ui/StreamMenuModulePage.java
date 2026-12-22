@@ -1,6 +1,6 @@
 /**
  * One module's page of the Control Center for {@link StreamMenu}: the tiles nightjar-policy's {@code control_center::dock}
- * gives the module, a switch among its rows as one more tile, a slider as a wide tile with its track inside, the rows that say
+ * gives the module, a switch or an action among its rows as one more tile, a slider as a wide tile with its track inside, the rows that say
  * something about the stream with their value, then the rows that lead one level down. Quick starts with what is wrong now, what a
  * call paused and what the stream had to say when it started, Picture ends with the video encoder's load while the PC reports it,
  * and Clips with Instant Replay's state.
@@ -58,7 +58,8 @@ final class StreamMenuModulePage {
     private TextView callNote;
     private MaterialButton keepPlayingTile;
     private String hostUpdateShown;
-    private MenuRow bitrateRow, monitorSwitchRow, startBitrate;
+    private MenuRow bitrateRow, monitorSwitchRow;
+    private TileGrid.Tile startBitrate;
     private java.util.function.Supplier<CharSequence> startBitrateText;
     private TileGrid.Tile streamMuteCard, privacyCurtainCard;
     // What Clips shows of Instant Replay's state; null on another page.
@@ -85,7 +86,8 @@ final class StreamMenuModulePage {
         hostUpdateShown = null;
         callNote = null;
         keepPlayingTile = null;
-        bitrateRow = monitorSwitchRow = startBitrate = null;
+        bitrateRow = monitorSwitchRow = null;
+        startBitrate = null;
         startBitrateText = null;
         streamMuteCard = privacyCurtainCard = null;
         dvrShown = null;
@@ -107,8 +109,8 @@ final class StreamMenuModulePage {
         return bitrateSlider;
     }
 
-    /** The row under the slider for a bitrate the player set, gone without one; null on a page without the slider. */
-    MenuRow startBitrateRow() {
+    /** The tile under the slider for a bitrate the player set, gone without one; null on a page without the slider. */
+    TileGrid.Tile startBitrateTile() {
         return startBitrate;
     }
 
@@ -254,12 +256,12 @@ final class StreamMenuModulePage {
             cells[at] = card;
             if (grid.getChildCount() == 1) view.setFirstAction(card);
         }
-        // A switch among the rows is a tile too: on and off read the same wherever the model put it.
+        // A switch or an action among the rows is a tile too: a row always leads on, wherever the model put it.
         List<Entry> below = new ArrayList<>();
         for (String id : page.rows) {
             Entry entry = StreamMenuCatalog.find(offered, id);
             if (entry == null) continue;
-            if (entry.checked != null) {
+            if (StreamMenuCatalog.isTile(entry)) {
                 TileGrid.Tile card = card(entry, activity.getString(entry.label), entry.checked, null, capsShown);
                 grid.addView(card);
                 if (grid.getChildCount() == 1) view.setFirstAction(card);
@@ -361,7 +363,6 @@ final class StreamMenuModulePage {
             }
             for (Entry entry : below) {
                 MenuRow row = view.addStatusRow(group, activity.getString(entry.label), null, null);
-                if (!StreamMenuCatalog.leadsOn(entry.item)) row.setActs();
                 host.put(entry, row);
                 row.setOnClickListener(pressed -> host.choose(entry));
             }
@@ -387,7 +388,7 @@ final class StreamMenuModulePage {
         bitrateSlider.setEnabled(!o.bitrateWaiting);
         if (o.startBitrateText == null || o.startBitrateKeep == null) return;
         startBitrateText = o.startBitrateText;
-        startBitrate = view.addPassingRow();
+        startBitrate = view.addPassingTile("", null);
         startBitrate.setOnClickListener(pressed -> {
             o.startBitrateKeep.run();
             showStartBitrate();
@@ -395,16 +396,16 @@ final class StreamMenuModulePage {
         showStartBitrate();
     }
 
-    /** Pressed, the row stays and says what it did, so the focus keeps its place. */
+    /** Pressed, the tile stays and says what it did, so the focus keeps its place. */
     void showStartBitrate() {
         if (startBitrate == null) return;
         CharSequence text = startBitrateText.get();
         if (text == null && startBitrate.hasFocus() && bitrateSlider != null) bitrateSlider.requestFocus();
         startBitrate.setVisibility(text == null ? View.GONE : View.VISIBLE);
         if (text == null || android.text.TextUtils.equals(text, startBitrate.getText())) return;
-        startBitrate.setText(text);
-        // What the row says aloud follows its words.
-        startBitrate.setValue(null);
+        boolean offers = android.text.TextUtils.equals(text, activity.getString(R.string.stream_bitrate_keep));
+        startBitrate.setIconResource(offers ? R.drawable.ic_speed : R.drawable.ic_check);
+        ControlCenterCards.write(startBitrate, text, null);
     }
 
     private void addVolumeSlider(Options o) {

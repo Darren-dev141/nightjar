@@ -157,6 +157,13 @@ final class ControlCenterPage {
         return card;
     }
 
+    /** The same tile for what removes or ends something: its name in the danger ink. */
+    TileGrid.Tile addEndingCard(TileGrid grid, int icon, CharSequence label) {
+        TileGrid.Tile card = addCard(grid, icon, label, null, null, null);
+        card.setTextColor(com.google.android.material.color.MaterialColors.getColor(StreamGlass.themed(context), R.attr.nightjarDangerText, 0));
+        return card;
+    }
+
     TextView addSection(int title) {
         TextView heading = ActionSheetRows.sectionHeading(context, context.getText(title), spacing, !television);
         heading.setPadding(spacing / 2, content.getChildCount() == 0 ? 0 : spacing * 2, spacing / 2, spacing / 2);
@@ -164,7 +171,7 @@ final class ControlCenterPage {
         return heading;
     }
 
-    /** An action as a row: a name, a chevron where it leads somewhere, a second quieter line where there is something to say. */
+    /** A row that leads on: a name, a chevron, a second quieter line where there is something to say. */
     MenuRow addAction(CharSequence label) {
         return addStatusRow(content, label, null, null);
     }
@@ -172,14 +179,6 @@ final class ControlCenterPage {
     MenuRow addAction(CharSequence label, CharSequence note) {
         MenuRow row = addStatusRow(content, label, null, null);
         if (note != null) row.setDetail(label, note);
-        return row;
-    }
-
-    /** An action that removes or ends something, in the danger ink. */
-    MenuRow addDestructiveAction(CharSequence label) {
-        MenuRow row = addAction(label);
-        row.setTextColor(com.google.android.material.color.MaterialColors.getColor(StreamGlass.themed(context), R.attr.nightjarDangerText, 0));
-        row.setActs();
         return row;
     }
 
@@ -199,13 +198,6 @@ final class ControlCenterPage {
     MenuRow addStatusRow(LinearLayout group, CharSequence label, CharSequence value, String hotkey) {
         MenuRow row = row(group, label, value, hotkey);
         claim(row);
-        return row;
-    }
-
-    /** A row that acts where it stands and shows only at times, so never the one D-pad focus starts on. */
-    MenuRow addPassingRow() {
-        MenuRow row = row(content, "", null, null);
-        row.setActs();
         return row;
     }
 
