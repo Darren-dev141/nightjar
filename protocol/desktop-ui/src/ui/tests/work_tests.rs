@@ -2298,9 +2298,10 @@ fn the_work_window_says_when_no_window_is_open() {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 720.0))),
                 ..Default::default()
             };
-            let output = ctx.run_ui(input, |_| {
+            let mut output = ctx.run_ui(input, |_| {
                 let _ = toolbar.show(&ctx, &state);
             });
+            output.textures_delta.clear();
             inks.clear();
             for clipped in &output.shapes {
                 galley_inks(&clipped.shape, "No window open in Work", &mut inks);
