@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use nightjar_core::session::Interrupt;
-use nightjar_desktop_ui::hosts_model::Apps;
+use nightjar_desktop_ui::hosts_model::{Apps, Host as UiHost, LaunchApp, launch_target};
 use nightjar_desktop_ui::ui::{Command, ConnectingView, Dialog, Screen, settings_line};
 
 use crate::logf;
@@ -16,6 +16,24 @@ use super::{App, Connecting, Event, LaunchSpec, Launcher, UiHosts, send_event};
 /// Check the same profile and selected PC override as the launcher's Wake up action.
 pub(super) fn wake_allowed(launcher: &Launcher, model: &UiHosts, host: u64) -> bool {
     launcher.wake_enabled_for(model.get(host).map(|h| &h.record))
+}
+
+/// The app a launch starts: the PC's list has it, or a resume goes back into the game the PC runs
+/// although its list does not (a game started on the PC itself, a list that could not be read).
+pub(super) fn app_to_launch(
+    host: &UiHost,
+    app_id: i32,
+    resume: bool,
+) -> Option<nightjar_policy::http::App> {
+    if let Apps::Loaded(apps) = &host.apps
+        && let Some(app) = apps.iter().find(|app| app.id == app_id)
+    {
+        return Some(app.clone());
+    }
+    match launch_target(host, app_id, resume) {
+        LaunchApp::Ready(app) => Some(app),
+        _ => None,
+    }
 }
 
 impl<'a> App<'a> {
@@ -487,11 +505,7 @@ impl<'a> App<'a> {
         let Some(uuid) = self.uuid_of(host) else {
             return;
         };
-        let app = match &h.apps {
-            Apps::Loaded(apps) => apps.iter().find(|a| a.id == app_id).cloned(),
-            _ => None,
-        };
-        let Some(app) = app else {
+        let Some(app) = app_to_launch(h, app_id, intent.resume_only) else {
             self.launcher.message(
                 "Can’t start",
                 "The game is not in the PC’s list. Load the games again.",

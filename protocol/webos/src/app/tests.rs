@@ -424,6 +424,31 @@ fn controllers_play_the_app_in_front_until_nightjar_is_back() {
 }
 
 #[test]
+fn resume_goes_back_into_a_running_game_the_pc_does_not_list() {
+    use super::command::app_to_launch;
+    use super::{Apps, ServerInfo, UiHost};
+    use nightjar_desktop_config::config::HostRecord;
+
+    let mut host = UiHost::new(1, HostRecord::default());
+    host.info = ServerInfo::parse(
+        r#"<root status_code="200"><uniqueid>pc</uniqueid><PairStatus>1</PairStatus><currentgame>42</currentgame><state>SUNSHINE_SERVER_BUSY</state></root>"#,
+        47989,
+    )
+    .ok();
+    assert_eq!(host.running_app(), Some(42));
+    for apps in [
+        Apps::Loaded(std::sync::Arc::new(Vec::new())),
+        Apps::Failed("no answer".into()),
+    ] {
+        host.apps = apps;
+        assert_eq!(app_to_launch(&host, 42, true).map(|app| app.id), Some(42));
+        // Only a resume, and only of the game that runs.
+        assert!(app_to_launch(&host, 42, false).is_none());
+        assert!(app_to_launch(&host, 7, true).is_none());
+    }
+}
+
+#[test]
 fn clamp_abs_mouse_prevents_i16_wraparound() {
     assert_eq!(
         super::input::clamp_abs_mouse(40_000, -40_000, 50_000, 0),
