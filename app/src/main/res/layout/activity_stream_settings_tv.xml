@@ -5,7 +5,7 @@
         android:orientation="horizontal" android:baselineAligned="false" android:clipChildren="false" android:clipToPadding="false">
         <LinearLayout android:layout_width="@dimen/settings_side_width" android:layout_height="match_parent" android:orientation="vertical" android:clipChildren="false">
             <include layout="@layout/view_settings_search" />
-            <FrameLayout android:id="@+id/settings_rail" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="@dimen/space_s"
+            <FrameLayout android:id="@+id/settings_rail" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
                 android:layout_marginStart="@dimen/settings_list_outset" android:layout_marginEnd="@dimen/settings_list_outset">
                 <!-- The selected fill of the section shown: one view behind the list that slides between its rows (SettingsRail). -->
                 <View android:id="@+id/settings_rail_bar" android:layout_width="match_parent" android:layout_height="@dimen/settings_entry_height"

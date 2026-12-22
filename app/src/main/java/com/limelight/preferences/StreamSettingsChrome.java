@@ -443,6 +443,13 @@ final class StreamSettingsChrome {
                         : yieldsFirstFocus(activity, owner);
                 if (!list.hasFocus() && free && list.isAttachedToWindow()) list.requestFocus();
             });
+        } else if (!((StreamSettings) activity).twoPane) {
+            // Opened with keys, one pane starts on its first row as well; Search over it is the nearest from no focus at all.
+            list.post(() -> {
+                if (list.isAttachedToWindow() && !list.isInTouchMode() && activity.findViewById(android.R.id.content).findFocus() == null) {
+                    list.requestFocus();
+                }
+            });
         }
         list.setDivider(null);
         list.setDividerHeight(0);
@@ -451,8 +458,8 @@ final class StreamSettingsChrome {
         StreamSettings settings = (StreamSettings) activity;
         GlassForm form = GlassForm.of(activity);
         int foot = settings.ui.listFoot > 0 ? settings.ui.contentFoot(contentPane && settings.twoPane, form) : 0;
-        // A phone's list of sections has no heading that would keep it from the title.
-        int over = contentPane || settings.twoPane ? 0 : view.getResources().getDimensionPixelSize(R.dimen.settings_first_gap);
+        // A list of sections has no heading that would keep it from what is over it. Beside a page the gap is the first row's ring's too.
+        int over = contentPane ? 0 : view.getResources().getDimensionPixelSize(settings.twoPane ? R.dimen.space_s : R.dimen.settings_first_gap);
         list.setPadding(0, over, 0, foot > 0 ? foot : view.getResources().getDimensionPixelSize(R.dimen.grid_padding_bottom));
         list.setClipToPadding(false);
         boolean tvRail = !contentPane && settings.twoPane && form == GlassForm.TELEVISION;
