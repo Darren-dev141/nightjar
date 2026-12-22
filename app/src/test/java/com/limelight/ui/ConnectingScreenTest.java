@@ -371,25 +371,27 @@ public class ConnectingScreenTest {
     }
 
     @Test
-    public void aRemotesBackTouchAndAFirstEscapeLeaveAReconnectAtOnce() {
-        for (int way = 0; way < 3; way++) {
+    public void aRemotesBackAndTouchLeaveAReconnectAtOnce() {
+        for (int way = 0; way < 2; way++) {
             try (ActivityController<Stream> controller = Robolectric.buildActivity(Stream.class).setup()) {
                 AtomicInteger cancelled = new AtomicInteger();
                 ConnectingScreen screen = reconnecting(controller.get(), cancelled);
                 if (way == 0) press(screen, android.view.KeyEvent.KEYCODE_BACK, KEYBOARD | android.view.InputDevice.SOURCE_DPAD);
-                if (way == 1) press(screen, android.view.KeyEvent.KEYCODE_ESCAPE, KEYBOARD);
-                if (way == 2) screen.dialog().findViewById(R.id.conn_cancel).performClick();
+                if (way == 1) screen.dialog().findViewById(R.id.conn_cancel).performClick();
                 ShadowLooper.idleMainLooper();
                 assertEquals("way " + way, 1, cancelled.get());
             }
         }
     }
 
+    /** As the picture freezes a keyboard's first Escape is for the game's own menu. */
     @Test
-    public void escapeAmongTheGamesKeysDoesNotCancelTheReconnect() {
+    public void escapeMeantForTheGameDoesNotCancelTheReconnect() {
         try (ActivityController<Stream> controller = Robolectric.buildActivity(Stream.class).setup()) {
             AtomicInteger cancelled = new AtomicInteger();
             ConnectingScreen screen = reconnecting(controller.get(), cancelled);
+            press(screen, android.view.KeyEvent.KEYCODE_ESCAPE, KEYBOARD);
+            assertEquals("the first key", 0, cancelled.get());
             press(screen, android.view.KeyEvent.KEYCODE_W, KEYBOARD);
             press(screen, android.view.KeyEvent.KEYCODE_ESCAPE, KEYBOARD);
             press(screen, android.view.KeyEvent.KEYCODE_ENTER, KEYBOARD);
