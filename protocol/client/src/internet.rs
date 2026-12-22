@@ -309,6 +309,17 @@ pub fn path_of(address: IpAddr, lan: &[IpAddr], info: Option<&InternetPlay>) -> 
 /// The attempt ends on the worker, before its result is queued. A stale
 /// completion therefore cannot replace or stop a newer device tunnel.
 pub(crate) fn with_invite_slot<T>(device: &str, redeem: impl FnOnce(&str) -> T) -> T {
+    let local = |name: &str| {
+        rubylight_traverse::tunnel::bindable_loopback(ClientConfig::loopback_for(name))
+    };
+    invite_slot_on(device, local, redeem)
+}
+
+fn invite_slot_on<T>(
+    device: &str,
+    local: impl Fn(&str) -> IpAddr,
+    redeem: impl FnOnce(&str) -> T,
+) -> T {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     // ':' is not legal in a serverinfo ID.
     // The local address is derived from only two bytes of the name.
@@ -320,6 +331,11 @@ pub(crate) fn with_invite_slot<T>(device: &str, redeem: impl FnOnce(&str) -> T) 
             break slot;
         }
     };
+    // Apple systems bind 127.0.0.1 only, where this PC's own tunnel already has its ports and
+    // polls keep it up. The invite goes through that one, which an accepted invite then replaces.
+    if active(device) && local(&slot) == local(device) {
+        return redeem(device);
+    }
     let result = redeem(&slot);
     stop(&slot);
     result
@@ -843,9 +859,9 @@ mod tests {
             (attempt, device)
         });
         assert!(attempt.is_none_or(|t| !t.is_active()));
-        // Force both slots onto the same real address even on platforms
+        // Force another PC's invite onto the same real address even on platforms
         // with multiple loopback addresses. Pairing must never be reached.
-        with_invite_slot(id, |slot| {
+        with_invite_slot("pending-other", |slot| {
             let err = reach_with(
                 slot,
                 &[],
@@ -864,6 +880,30 @@ mod tests {
         assert_eq!(device.status(), Status::Punching);
         assert!(active(id));
         stop(id);
+    }
+
+    #[test]
+    fn an_invite_uses_the_pcs_own_tunnel_where_both_would_bind_one_address() {
+        let _restore = test_lock_enabled(true);
+        let id = "invite-one-loopback";
+        let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let info = loopback_info(id, &peer);
+        let one = |_: &str| IpAddr::from([127, 0, 0, 1]);
+        let own = |name: &str| ClientConfig::loopback_for(name);
+        let is_pending = |slot: &str| slot.starts_with(":invite:");
+        assert!(invite_slot_on(id, one, is_pending), "no tunnel yet");
+        let device = tunnel_with(id, &info, offline).unwrap();
+        assert_bound(&device);
+        assert!(invite_slot_on(id, own, is_pending), "ports of its own");
+        assert!(invite_slot_on("invite-other-pc", one, is_pending));
+        invite_slot_on(id, one, |slot| {
+            assert_eq!(slot, id);
+            let used = tunnel_with(slot, &info, |_| panic!("started another tunnel")).unwrap();
+            assert!(used.same_attempt(&device));
+        });
+        assert!(active(id), "a failed invite leaves the tunnel up");
+        stop(id);
+        assert!(invite_slot_on(id, one, is_pending));
     }
 
     #[test]
