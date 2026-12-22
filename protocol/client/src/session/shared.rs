@@ -473,9 +473,32 @@ pub(super) fn io_code(e: &io::Error) -> i32 {
     e.raw_os_error().unwrap_or(error::FAILED)
 }
 
+/// The code a running session ends with after this device's own socket failed. An error that names no
+/// lost connection (an address gone while roaming, say) would read as the PC's: it is a lost connection
+/// too, and the log has the error itself.
+pub(super) fn lost_code(e: &io::Error) -> i32 {
+    let code = io_code(e);
+    if nightjar_policy::recovery::transport_termination(code) {
+        code
+    } else {
+        error::DISCONNECTED
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_socket_of_this_device_never_ends_the_stream_as_the_pcs_error() {
+        // An address that is gone: Linux and Android, Windows, Apple.
+        for code in [99, 10049, 49, 22] {
+            let gone = io::Error::from_raw_os_error(code);
+            assert_eq!(lost_code(&gone), error::DISCONNECTED, "{code}");
+        }
+        assert_eq!(lost_code(&io::Error::from_raw_os_error(104)), 104);
+        assert_eq!(lost_code(&io::Error::other("closed")), error::DISCONNECTED);
+    }
 
     #[test]
     fn a_thread_that_ends_returns_its_value() {

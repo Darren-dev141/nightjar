@@ -51,8 +51,11 @@ public class NvConnectionRevokedPairingTest {
     }
 
     @Test public void anotherPcAtTheAddressDoesNotSpeakForThePairing() throws Exception {
-        assertEquals(R.string.startup_connection_failed, start(200, TestHttpServer.otherCert()));
+        assertEquals("it may be a stranger, so never lead to pairing with it",
+                R.string.pc_another_answers, start(200, TestHttpServer.otherCert()));
         assertEquals(List.of(HTTP_PORTS), failurePorts);
+        assertTrue("a recovery keeps looking for its PC", NightjarPolicyJni.recoveryTransientStartup(
+                stages.get(0), failurePorts.get(0), failures.get(0)));
     }
 
     /** Sunshine's web UI has the PC's certificate and answers this to everybody. */

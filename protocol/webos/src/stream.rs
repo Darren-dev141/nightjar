@@ -292,6 +292,8 @@ fn transient_start(stage: Stage, code: i32) -> bool {
 
 struct EventListener {
     session_id: u64,
+    /// The PC's HTTP port, which its stream's ports are counted from.
+    http_port: u16,
     events: Sender<Event>,
     media: Arc<MediaShared>,
 }
@@ -326,7 +328,7 @@ impl Listener for EventListener {
             Event::StreamEnded {
                 session_id: self.session_id,
                 code: error,
-                reason: termination_text(error),
+                reason: termination_text(error, self.http_port),
             },
         );
     }
@@ -434,11 +436,11 @@ fn stage_words(stage: Stage) -> String {
 }
 
 /// Why a stream ended that nobody ended here; `None` when the PC ended it as asked.
-pub fn termination_text(code: i32) -> Option<String> {
+pub fn termination_text(code: i32, http_port: u16) -> Option<String> {
     if code == nightjar_core::session::error::HOST_GONE {
         return Some("The PC shut down, or its streaming app stopped.".into());
     }
-    failure_text::termination_text(code)
+    failure_text::termination_text(code, http_port)
 }
 
 fn flow_error_text(e: LaunchFlowError) -> String {
@@ -850,6 +852,7 @@ fn connect(
     let shared = MediaShared::new(audio, hdr);
     let listener = Arc::new(EventListener {
         session_id,
+        http_port: info.external_port,
         events: events.clone(),
         media: shared.clone(),
     });
@@ -994,9 +997,9 @@ mod tests {
             assert_eq!(flow_error_text(gone), APP_GONE);
         }
         assert!(!flow_error_text(LaunchFlowError::InputOnlyOtherGame).contains("InputOnly"));
-        assert_eq!(termination_text(0), None);
+        assert_eq!(termination_text(0, 47989), None);
         for code in [-1, 104, 110, -100, -101, -102, -108, 0x8000_4005_u32 as i32] {
-            let text = termination_text(code).unwrap();
+            let text = termination_text(code, 47989).unwrap();
             assert!(!text.contains("(1") && !text.contains("(-"), "{text}");
         }
     }

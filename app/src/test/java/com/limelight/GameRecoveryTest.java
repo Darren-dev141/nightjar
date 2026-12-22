@@ -369,8 +369,9 @@ public class GameRecoveryTest {
     @Test
     @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void aMissingGameOrPairingRequiresANewChoiceAndAnUnsupportedFormatOffersSettings() {
-        for (int reason : new int[]{R.string.startup_not_paired, R.string.stream_recovery_session_changed,
-                R.string.startup_app_missing, R.string.startup_resume_missing, R.string.startup_device_resolution_unsupported,
+        for (int reason : new int[]{R.string.startup_not_paired, R.string.pc_another_answers,
+                R.string.stream_recovery_session_changed, R.string.startup_app_missing,
+                R.string.startup_resume_missing, R.string.startup_device_resolution_unsupported,
                 R.string.startup_launch_cancelled, R.string.input_only_other_game, R.string.startup_permission_denied}) {
             Game game = recoveryGame();
             game.conn = new MuteConnection() {

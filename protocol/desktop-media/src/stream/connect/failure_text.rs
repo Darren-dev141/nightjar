@@ -167,7 +167,7 @@ mod tests {
             refused_text(503, "x"),
             refused_text(403, ""),
             declined_text(),
-            no_video_text(),
+            no_video_text(47989),
         ];
         set(Lang::En);
         for text in german {

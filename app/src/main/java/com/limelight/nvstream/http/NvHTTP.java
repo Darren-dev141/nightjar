@@ -87,6 +87,13 @@ public class NvHTTP implements AutoCloseable {
         }
     }
 
+    /** Something with another certificate answered at the PC's address: the PC set up again, or another machine. */
+    public static final class AnotherPcException extends IOException {
+        AnotherPcException() {
+            super("Another certificate answered at the PC's address");
+        }
+    }
+
     public NvHTTP(ComputerDetails.AddressTuple address, int httpsPort, String uniqueId,
                   X509Certificate serverCert, LimelightCryptoProvider cryptoProvider) throws IOException {
         this(address, httpsPort, uniqueId, serverCert, cryptoProvider, NightjarHttpJni::parseServerInfoXml);
@@ -178,6 +185,7 @@ public class NvHTTP implements AutoCloseable {
         serverInfoFromAnotherCertificate = "cert_mismatch".equals(path);
         // Discovery may fall back to HTTP. A stream must use the selected PC's pinned certificate.
         if (hostKey != null && "refused".equals(path)) throw new NotPairedException();
+        if (hostKey != null && serverInfoFromAnotherCertificate) throw new AnotherPcException();
         if (hostKey != null && !"pinned".equals(path)) {
             throw new IOException("Host certificate could not be verified");
         }

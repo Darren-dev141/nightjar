@@ -687,6 +687,7 @@ impl App {
         };
         // The stream doctor's report when it found something, unless the stream goes on.
         let health = streaming.health_summary().filter(|_| reconnect.is_none());
+        let http_port = streaming.http_port();
         let again = StreamAgain::of(&streaming).filter(|_| reconnect.is_none());
         eprintln!(
             "nightjar: stream ended ({})",
@@ -831,10 +832,10 @@ impl App {
                     None
                 }
                 Exit::User | Exit::Reconnect | Exit::Ended(None) => None,
-                Exit::Terminated(code) => stream::termination_text(code),
+                Exit::Terminated(code) => stream::termination_text(code, http_port),
                 // Not reconnecting after all (minimized since the network came back): the connection is lost.
                 Exit::NetworkReturned => {
-                    stream::termination_text(nightjar_core::session::error::FAILED)
+                    stream::termination_text(nightjar_core::session::error::FAILED, http_port)
                 }
                 Exit::RenderDeviceLost(message) | Exit::Ended(Some(message)) => Some(message),
             };

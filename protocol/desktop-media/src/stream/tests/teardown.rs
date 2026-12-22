@@ -129,19 +129,25 @@ fn the_link_notice_line_says_the_lowered_bitrate() {
 
 #[test]
 fn terminations_read_well() {
-    assert!(termination_text(0).is_none());
+    assert!(termination_text(0, 47989).is_none());
     assert_eq!(
-        termination_text(-100).unwrap(),
+        termination_text(-100, 47989).unwrap(),
         "The PC answered, but no video arrived. A firewall is probably blocking the stream.\n\nPorts to allow in the PC’s firewall, and to forward on the router if you play over the internet:\nUDP 47998\nUDP 48000"
+    );
+    // A PC on another base port has its stream's ports there too.
+    assert!(
+        termination_text(-100, 48989)
+            .unwrap()
+            .ends_with("\nUDP 48998\nUDP 49000")
     );
     // A stop before the first picture is usually the game closing, not protected content.
     assert_eq!(
-        termination_text(nightjar_core::session::error::UNEXPECTED_EARLY).unwrap(),
+        termination_text(nightjar_core::session::error::UNEXPECTED_EARLY, 47989).unwrap(),
         "The PC ended the stream before the first picture. The game may have closed; start it again."
     );
     // Large (HRESULT-style) codes read in hex through the shared formatter, small ones decimal.
     assert_eq!(
-        termination_text(0x8000_4005_u32 as i32).unwrap(),
+        termination_text(0x8000_4005_u32 as i32, 47989).unwrap(),
         "The PC ended the stream with an error (0x80004005). Check the PC’s screen and its streaming app, then connect again."
     );
     // Every lost connection says so plainly: the core's DISCONNECTED (-1), the classifier's
@@ -154,18 +160,18 @@ fn terminations_read_well() {
         10054,
     ] {
         assert_eq!(
-            termination_text(code).unwrap(),
+            termination_text(code, 47989).unwrap(),
             "The connection to the PC was lost.",
             "{code}"
         );
     }
     // The renderer's and decoder's own failures name the device part that failed, decimal.
     assert_eq!(
-        termination_text(-106).unwrap(),
+        termination_text(-106, 47989).unwrap(),
         "The video renderer failed on this device (error -106)."
     );
     assert_eq!(
-        termination_text(-107).unwrap(),
+        termination_text(-107, 47989).unwrap(),
         "The video decoder failed on this device (error -107)."
     );
 }

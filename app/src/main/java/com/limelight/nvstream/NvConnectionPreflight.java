@@ -730,7 +730,10 @@ final class NvConnectionPreflight {
         } catch (XmlPullParserException | IOException | RuntimeException e) {
             if (!conn.stopRequested) {
                 e.printStackTrace();
-                conn.reportStartupFailure(R.string.startup_connection_failed);
+                // It answered, but it may not be this PC: never lead to pairing with it. A reconnect still goes on,
+                // as for a PC that did not answer.
+                conn.reportStartupFailure(e instanceof NvHTTP.AnotherPcException
+                        ? R.string.pc_another_answers : R.string.startup_connection_failed);
                 int retryPorts = e instanceof IOException && !(e instanceof SSLException)
                         ? MoonBridge.ML_PORT_FLAG_TCP_47984 | MoonBridge.ML_PORT_FLAG_TCP_47989 : 0;
                 context.connListener.stageFailed(appName, retryPorts, 0);

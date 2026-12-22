@@ -81,7 +81,7 @@ Nightjar writes `nightjar.log` (and `nightjar.log.prev` from the run before) to 
 - **The app closes right after it starts (webOS 24 and later):** a firmware update can leave Developer Mode's jail without its settings. Turn Developer Mode off, restart the TV and turn it on again.
 - **It worked before a webOS update and now hangs:** reinstall the `.ipk`.
 - **No PCs appear:** add the PC by its address. Discovery needs mDNS, which some networks block.
-- **"No video arrived from the PC":** the PC's firewall must let the stream's UDP ports 47998–48010 through.
+- **"The PC answered, but no video arrived":** the PC's firewall must let TCP 48010 and UDP 47998–48000 through.
 - **The picture stutters or blocks up:** turn on **Statistics**, then lower Bitrate or Resolution. A wired connection helps most at 4K and 120 fps.
 - **The picture lags behind the controls:** **Statistics** splits the delay Nightjar can see into its stages: **PC encode** (the host's capture to send), **Frame transfer** (a frame's first packet to its last), **Nightjar** (its queue and the hand-off to the TV's decoder), **TV buffer** (pictures waiting inside the TV's decoder) and their sum, **Measured delay**; the TV's own decoding and picture processing are not in it. A TV buffer of more than one or two frames, or one that keeps rising, means the TV can't keep up: lower Resolution or Frame rate. A long Frame transfer means the link is slow for the bitrate. The TV's TruMotion (OLED Motion) and noise reduction add delay of their own; the remote's settings key turns them off during a stream.
 - **Surround sound shows "Stereo only on this TV":** the TV's NDL output does not report multichannel PCM, so Nightjar asks the PC for stereo.

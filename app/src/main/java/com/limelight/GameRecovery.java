@@ -797,7 +797,8 @@ final class GameRecovery {
 
     /** A changed session needs a fresh choice in the library. Repeating the old launch can target a different game. */
     private static Actions startupActions(int reason, boolean decoderFailed) {
-        if (reason == R.string.startup_not_paired || reason == R.string.startup_app_missing
+        if (reason == R.string.startup_not_paired || reason == R.string.pc_another_answers
+                || reason == R.string.startup_app_missing
                 || reason == R.string.startup_resume_missing || reason == R.string.stream_recovery_session_changed
                 || reason == R.string.startup_confirmation_rejected || reason == R.string.startup_confirmation_timed_out
                 || reason == R.string.startup_launch_cancelled || reason == R.string.input_only_other_game) return Actions.BACK;

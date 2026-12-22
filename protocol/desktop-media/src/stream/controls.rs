@@ -1582,6 +1582,14 @@ impl Streaming {
         self.first_frame
     }
 
+    /// The HTTP port of the PC, which its stream's ports are counted from.
+    pub fn http_port(&self) -> u16 {
+        match self.plan.record.http_port {
+            0 => nightjar_core::http::DEFAULT_HTTP_PORT,
+            port => port,
+        }
+    }
+
     /// The app this stream started or joined.
     pub fn app(&self) -> &App {
         &self.plan.app

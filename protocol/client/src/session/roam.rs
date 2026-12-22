@@ -409,7 +409,7 @@ impl Roamer {
                     "Roaming: the media cannot follow the control stream to {}: {error}",
                     control.ip()
                 ));
-                self.shared.terminate(super::io_code(&error));
+                self.shared.terminate(super::lost_code(&error));
             }
         }
     }
@@ -441,7 +441,7 @@ impl Roamer {
                      session",
                     local.ip()
                 ));
-                self.shared.terminate(super::io_code(&error));
+                self.shared.terminate(super::lost_code(&error));
             }
         }
         Err(error)
