@@ -321,6 +321,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             @Override public boolean hasRoom() {
                 return setupCard.getVisibility() != View.VISIBLE && waitingToPair.isEmpty() && !destinations.showingWork();
             }
+            @Override public boolean blank() { return list.getChildCount() == 0 && !empty.isShown(); }
             @Override public void changed() { chrome.fitSetupCard(); }
             @Override public void takeFocus() { (empty.isShown() ? recovery.firstAction() : list).requestFocus(); }
         });
@@ -691,6 +692,12 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         handler.removeCallbacks(settle);
         handler.removeCallbacks(stopWaiting);
         super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        tipCard.stop();
+        super.onStop();
     }
 
     @Override

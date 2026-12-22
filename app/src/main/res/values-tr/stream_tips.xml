@@ -28,9 +28,12 @@
     <string name="stream_tip_source">Bu cihaz tarafından %1$s bilgisayarından yaptığınız yayınlarda ölçüldü. Hiçbir yere bir şey gönderilmedi.</string>
     <string name="stream_tip_promise">Değişiklik %1$s için bir sonraki yayından itibaren geçerli olur. Nightjar ardından işe yarayıp yaramadığını denetler.</string>
     <string name="stream_tip_never">Bunu bir daha önerme</string>
-    <string name="stream_tip_done">%1$s, %2$s için bir sonraki yayından itibaren ayarlandı.</string>
+    <string name="stream_tip_done">%2$s için artık %1$s ayarlı.</string>
     <string name="stream_tip_undo">Geri al</string>
     <string name="stream_tip_mbps">%1$s Mbps</string>
     <string name="title_stream_tips">Yayın ipuçları</string>
     <string name="summary_stream_tips">Birkaç yayından sonra Nightjar, bu cihazda daha iyi sonuç veren bir ayarı rakamlarıyla önerir. Yalnızca bu cihazda ölçer ve kendiliğinden hiçbir şeyi değiştirmez. Kapatıldığında ölçümler silinir.</string>
+    <string name="stream_tip_router">Wi-Fi yönlendiriciniz her %1$s saniyede bir diğer kanallara bakmak için kendi kanalından ayrılıyor ve görüntü her seferinde takılıyor.</string>
+    <string name="stream_tip_router_hint">Yönlendirici ayarlarında sabit bir Wi-Fi kanalı seçmek bunu önleyebilir.</string>
+    <string name="stream_tip_seen">Görüldüğü yayınlar: %1$s / %2$s</string>
 </resources>

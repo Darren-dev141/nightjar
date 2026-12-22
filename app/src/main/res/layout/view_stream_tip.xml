@@ -15,6 +15,9 @@
             android:layout_marginTop="2dp" android:fontFamily="?attr/nightjarFaceStrong"
             android:accessibilityLiveRegion="polite"
             android:textAppearance="@style/TextAppearance.Nightjar.Body" android:textColor="?attr/colorOnSurface" />
+        <TextView android:id="@+id/stream_tip_hint" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="2dp" android:visibility="gone"
+            android:textAppearance="@style/TextAppearance.Nightjar.Body" android:textColor="?attr/colorOnSurface" />
     </LinearLayout>
     <com.limelight.ui.WrapRow android:id="@+id/stream_tip_buttons" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/space_s" android:clipChildren="false" android:clipToPadding="false">

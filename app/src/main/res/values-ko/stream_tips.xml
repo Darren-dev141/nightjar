@@ -28,9 +28,12 @@
     <string name="stream_tip_source">이 기기가 %1$s에서 받은 내 스트림에서 측정했습니다. 어디에도 전송되지 않았습니다.</string>
     <string name="stream_tip_promise">변경 사항은 다음 스트림부터 %1$s에 적용됩니다. 이후 Nightjar가 도움이 되었는지 확인합니다.</string>
     <string name="stream_tip_never">다시 제안하지 않기</string>
-    <string name="stream_tip_done">다음 스트림부터 %2$s에 %1$s이(가) 적용됩니다.</string>
+    <string name="stream_tip_done">%2$s에 %1$s을(를) 설정했습니다.</string>
     <string name="stream_tip_undo">실행 취소</string>
     <string name="stream_tip_mbps">%1$sMbps</string>
     <string name="title_stream_tips">스트림 팁</string>
     <string name="summary_stream_tips">몇 번 스트림한 뒤 이 기기에서 더 나은 설정을 수치와 함께 제안합니다. 측정은 이 기기에서만 이루어지며 저절로 바뀌는 것은 없습니다. 끄면 측정값이 삭제됩니다.</string>
+    <string name="stream_tip_router">Wi-Fi 공유기가 %1$s초마다 다른 채널을 살피려고 자기 채널을 떠나며, 그때마다 화면이 잠깐 멈춥니다.</string>
+    <string name="stream_tip_router_hint">공유기 설정에서 Wi-Fi 채널을 고정하면 해결될 수 있습니다.</string>
+    <string name="stream_tip_seen">확인된 스트림: %2$s회 중 %1$s회</string>
 </resources>

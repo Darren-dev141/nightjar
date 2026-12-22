@@ -45,6 +45,7 @@ public final class TipRecorder {
     private final String pcUuid;
     private final InetAddress host;
     private final StreamLayers.Result layers;
+    private final boolean temporary;
     private final long meter;
     private final HandleReaper.Token reaper;
     private String decoder;
@@ -53,22 +54,26 @@ public final class TipRecorder {
     private volatile TipPlace.Way way;
     private volatile String settings;
 
-    /** @param host the address the stream really uses; null when unknown, and then nothing is recorded */
-    public static TipRecorder start(Context context, String pcUuid, InetAddress host, StreamLayers.Result layers) {
-        StreamTips.started();
+    /**
+     * @param host the address the stream really uses; null when unknown, and then nothing is recorded
+     * @param temporary the stream began with something the player set for this evening only
+     */
+    public static TipRecorder start(Context context, String pcUuid, InetAddress host, StreamLayers.Result layers,
+                                    boolean temporary) {
         if (pcUuid == null || host == null || layers == null || !NightjarJni.isAvailable() || !TipBook.enabled(context)) {
             return null;
         }
-        TipRecorder recorder = new TipRecorder(context, pcUuid, host, layers);
+        TipRecorder recorder = new TipRecorder(context, pcUuid, host, layers, temporary);
         StreamTips.run(recorder::readStart);
         return recorder;
     }
 
-    private TipRecorder(Context context, String pcUuid, InetAddress host, StreamLayers.Result layers) {
+    private TipRecorder(Context context, String pcUuid, InetAddress host, StreamLayers.Result layers, boolean temporary) {
         this.context = context;
         this.pcUuid = pcUuid;
         this.host = host;
         this.layers = layers;
+        this.temporary = temporary;
         meter = NightjarAdviceJni.meterCreate();
         reaper = HandleReaper.register(this, meter, NightjarAdviceJni::meterDestroy);
     }
@@ -124,24 +129,29 @@ public final class TipRecorder {
             if (measured == null) return;
             // Another network than at the start: the numbers belong to neither.
             if (way == null || settings == null || !way.equals(TipPlace.way(context, host))) return;
-            boolean own = TipSettings.gameSetsOne(layers);
+            boolean own = temporary || TipSettings.gameSetsOne(layers);
             List<String> codecs = TipSettings.codecs(hostCodecModes, hdr);
             try {
                 JSONObject record = complete(new JSONObject(measured), ended,
                         TipPlace.json(pcUuid, way, layers.screen == null ? null : layers.screen.id, usedDecoder), settings, own);
-                if (TipBook.add(context, record, own ? null : new TipBook.LastPc(pcUuid, codecs, automaticBitrate), ended)) {
-                    StreamTips.added();
-                }
+                TipBook.LastPc last = record.getBoolean("own_settings") ? null
+                        : new TipBook.LastPc(pcUuid, codecs, automaticBitrate);
+                // Home came back before the stream was taken down: it shows this the next time it opens.
+                if (TipBook.add(context, record, last, ended)) StreamTips.prepare(context, null);
             } catch (JSONException e) {
                 LimeLog.warning("Stream tips: " + e);
             }
         });
     }
 
-    /** What only the app knows, added to the meter's numbers. */
+    /**
+     * What only the app knows, added to the meter's numbers. The meter already says {@code own_settings} when most of
+     * the stream ran with something changed during it.
+     */
     @VisibleForTesting
     static JSONObject complete(JSONObject measured, long ended, JSONObject place, String settings, boolean own)
             throws JSONException {
-        return measured.put("ended", ended).put("place", place).put("settings", settings).put("own_settings", own);
+        return measured.put("ended", ended).put("place", place).put("settings", settings)
+                .put("own_settings", own || measured.optBoolean("own_settings"));
     }
 }

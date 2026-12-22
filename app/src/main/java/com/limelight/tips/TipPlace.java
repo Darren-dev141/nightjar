@@ -23,7 +23,7 @@ import java.util.List;
 
 /**
  * Where a stream ran, as the stream tips compare it: which PC, over which network, on which screen and with which
- * decoder. The network, screen and decoder are kept only as marks ({@link TipCalls#mark}), so the file names no address
+ * decoder. The network, screen, system and decoder are kept only as marks ({@link TipCalls#mark}), so the file names no address
  * and no display.
  */
 final class TipPlace {
@@ -165,7 +165,9 @@ final class TipPlace {
     static JSONObject json(String pcUuid, Way way, String screen, String decoder) throws JSONException {
         return new JSONObject().put("peer", pcUuid).put("network", way.mark).put("link", way.link)
                 .put("screen", TipCalls.mark("screen", screen == null ? "" : screen))
-                // An update of the system starts over: it may bring another decoder under the same name.
-                .put("decoder", TipCalls.mark("decoder", decoder == null ? "" : decoder, Build.FINGERPRINT));
+                // An update of the system may bring other decoders under the same names, so it starts over.
+                .put("system", TipCalls.mark("system", Build.FINGERPRINT))
+                // Each codec has its own: only the streams with one codec have to share it.
+                .put("decoder", TipCalls.mark("decoder", decoder == null ? "" : decoder));
     }
 }

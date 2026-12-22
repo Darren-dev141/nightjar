@@ -163,6 +163,7 @@ final class PcViewChrome {
             if (tip == null) return;
             tip.attach(new com.limelight.tips.TipCard.Page() {
                 @Override public boolean hasRoom() { return view.pcGridAdapter != null && view.pcGridAdapter.getCount() > 0; }
+                @Override public boolean blank() { return !hasRoom(); }
                 @Override public void changed() { fitTip(); }
                 @Override public void takeFocus() { if (pcList != null) pcList.requestFocus(); }
             });
@@ -171,6 +172,10 @@ final class PcViewChrome {
             });
         }
         tip.resume();
+    }
+
+    void stopTip() {
+        if (tip != null) tip.stop();
     }
 
     void pauseTip() {

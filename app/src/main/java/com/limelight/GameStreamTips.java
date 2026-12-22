@@ -13,6 +13,11 @@ final class GameStreamTips {
     private final Game game;
     private TipRecorder recorder;
     private boolean automaticBitrate, hdr;
+    /** The stream tells what it runs with, and how long that was waited for. */
+    private boolean settled;
+    private int waited;
+    /** Seconds after which a stream that still tells nothing about HDR counts as SDR. */
+    private static final int WAIT = 10;
 
     GameStreamTips(Game game) {
         this.game = game;
@@ -21,21 +26,34 @@ final class GameStreamTips {
     /** The stream runs. */
     void start() {
         recorder = null;
+        settled = false;
+        waited = 0;
+        StreamTips.failed(false);
         if (game.app == null || game.app.getRole() == NvApp.Role.INPUT_ONLY || game.app.isMicOnly()
                 || game.app.isControlAction() || DualScreen.isSecond(game.getIntent())
                 || game.decoderRenderer == null || game.prefConfig == null) return;
         recorder = TipRecorder.start(game, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID),
-                HostLossWatch.parse(MoonBridge.getHostAddress()), game.prefConfig.layers);
+                HostLossWatch.parse(MoonBridge.getHostAddress()), game.prefConfig.layers,
+                // A bitrate this early comes from the stream before a reconnect, not from the settings.
+                game.sessionManualBitrate > 0);
     }
 
     /** The Stream Doctor's sample, once a second. */
     void sample(StreamHealth.Sample sample) {
         MediaCodecDecoderRenderer renderer = game.decoderRenderer;
         if (recorder == null || renderer == null || !game.connected) return;
+        // What the stream begins with counts as the settings', so it has to be known.
+        if (!settled && !(settled = tellsSetup(renderer.getActiveVideoFormat(), renderer.getStreamSize()[0],
+                renderer.getHostHdrReport() != null, ++waited))) return;
         TipRecorder.Setup setup = setup(renderer);
         hdr = setup.hdr;
         automaticBitrate = automaticLowersBitrate();
         recorder.tick(sample, game.streamFps, setup, renderer.getActiveDecoderName());
+    }
+
+    static boolean tellsSetup(int format, int width, boolean hdrReported, int waited) {
+        if (format == 0) return false;
+        return waited >= WAIT || width > 0 && (hdrReported || (format & MoonBridge.VIDEO_FORMAT_MASK_10BIT) == 0);
     }
 
     private TipRecorder.Setup setup(MediaCodecDecoderRenderer renderer) {
@@ -75,6 +93,6 @@ final class GameStreamTips {
         if (ended != null && game.decoderRenderer != null) {
             ended.finish(game.decoderRenderer.getHostCodecModeSupport(), hdr, automaticBitrate);
         }
-        StreamTips.ended(failed);
+        StreamTips.failed(failed);
     }
 }

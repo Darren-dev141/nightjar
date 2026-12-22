@@ -30,8 +30,16 @@ public final class TipCalls {
         final Object value;
 
         Arg(JSONObject json) throws JSONException {
-            is = json.getString("is");
-            value = json.get("value");
+            this(json.getString("is"), json.get("value"));
+        }
+
+        private Arg(String is, Object value) {
+            this.is = is;
+            this.value = value;
+        }
+
+        private static Arg optional(JSONObject json, String key) throws JSONException {
+            return json.isNull(key) ? null : new Arg(json.getJSONObject(key));
         }
 
         double number() {
@@ -39,7 +47,10 @@ public final class TipCalls {
         }
     }
 
-    /** One setting's change: {@code codec}, {@code bitrate}, {@code frame_rate}, {@code pacing} or {@code hdr}. */
+    /**
+     * One setting's change: {@code codec}, {@code bitrate}, {@code frame_rate}, {@code pacing} or {@code hdr}; or
+     * {@code router}, which Nightjar cannot set and which has no values.
+     */
     public static final class Change {
         public final String setting;
         public final Object from, to;
@@ -51,20 +62,35 @@ public final class TipCalls {
         }
 
         private Change(JSONObject json) throws JSONException {
-            this(json.getString("setting"), json.get("from"), json.get("to"));
+            this(json.getString("setting"), json.opt("from"), json.opt("to"));
+        }
+
+        /** The value it starts from, for a sentence; null for a setting without words. */
+        Arg start() {
+            switch (setting) {
+                case "bitrate": return new Arg("kbps", from);
+                case "frame_rate": return new Arg("fps", from);
+                case "codec":
+                case "pacing":
+                case "hdr": return new Arg(setting, from);
+                default: return null;
+            }
         }
     }
 
     /** The numbers of the streams with one value. A measurement that was not taken is null. */
     static final class Side {
+        /** Null for a hint without a setting. */
         final Arg value;
-        final int streams, minutes;
+        /** {@code troubled}: how many of the streams had the problem. */
+        final int streams, minutes, troubled;
         final Double shownMs, decodeMs, uneven, lossy, roomKbps, hotAfterMinutes;
 
         private Side(JSONObject json) throws JSONException {
-            value = new Arg(json.getJSONObject("value"));
+            value = Arg.optional(json, "value");
             streams = json.getInt("streams");
             minutes = json.getInt("minutes");
+            troubled = json.getInt("troubled");
             shownMs = optional(json, "shown_ms");
             decodeMs = optional(json, "decode_ms");
             uneven = optional(json, "uneven");
@@ -87,6 +113,7 @@ public final class TipCalls {
         final String peer;
         final String template;
         final List<Arg> args;
+        /** Null for a hint without a setting. */
         final Arg from, to;
         /** The streams in use first, then those with the suggested value, if there were any. */
         final List<Side> sides;
@@ -97,8 +124,8 @@ public final class TipCalls {
             missed = json.getBoolean("missed");
             peer = json.getString("peer");
             template = json.getString("template");
-            from = new Arg(json.getJSONObject("from"));
-            to = new Arg(json.getJSONObject("to"));
+            from = Arg.optional(json, "from");
+            to = Arg.optional(json, "to");
             change = new Change(json.getJSONObject("change"));
             List<Arg> values = new ArrayList<>();
             JSONArray array = json.getJSONArray("args");
@@ -113,6 +140,11 @@ public final class TipCalls {
         /** Whether streams with the suggested value were measured as well; otherwise it is a try. */
         boolean measured() {
             return sides.size() > 1;
+        }
+
+        /** Nothing here can be set: the player reads it, and that is all. */
+        boolean hint() {
+            return to == null;
         }
     }
 

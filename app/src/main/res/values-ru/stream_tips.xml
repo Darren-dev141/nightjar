@@ -28,9 +28,12 @@
     <string name="stream_tip_source">Измерено этим устройством в ваших трансляциях с %1$s. Никуда ничего не отправлялось.</string>
     <string name="stream_tip_promise">Изменение действует для %1$s со следующей трансляции. Затем Nightjar проверит, помогло ли оно.</string>
     <string name="stream_tip_never">Больше не предлагать</string>
-    <string name="stream_tip_done">%1$s будет использоваться для %2$s со следующей трансляции.</string>
+    <string name="stream_tip_done">Для %2$s теперь установлено: %1$s.</string>
     <string name="stream_tip_undo">Отменить</string>
     <string name="stream_tip_mbps">%1$s Мбит/с</string>
     <string name="title_stream_tips">Советы по трансляции</string>
     <string name="summary_stream_tips">После нескольких трансляций Nightjar предлагает настройку, которая лучше работает на этом устройстве, и показывает цифры. Измерения остаются на устройстве, само ничего не меняется. При выключении измерения удаляются.</string>
+    <string name="stream_tip_router">Wi-Fi-роутер каждые %1$s с уходит со своего канала, чтобы проверить другие, и картинка каждый раз замирает.</string>
+    <string name="stream_tip_router_hint">Фиксированный канал Wi-Fi в настройках роутера может это исправить.</string>
+    <string name="stream_tip_seen">Замечено в трансляциях: %1$s из %2$s</string>
 </resources>

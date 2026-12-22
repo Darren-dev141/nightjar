@@ -72,7 +72,7 @@ final class GameConnection {
     private Runnable openPlaySettled;
     volatile boolean streamFailed;
     /** The stream did not start, or ended with an error: no stream tip follows it. */
-    volatile boolean endedWithError;
+    private volatile boolean endedWithError;
     volatile String movedAwayTo;
     long moveWatchHandle;
     Runnable moveWatchTask;
@@ -345,6 +345,12 @@ final class GameConnection {
         if (videoActive.isEmpty()) {
             com.limelight.binding.video.CrashAccounting.clearStreamActive(game.tombstonePrefs);
         }
+    }
+
+    /** Known before the stream is taken down, which is when Home is in front again. */
+    void setEndedWithError(boolean failed) {
+        endedWithError = failed;
+        com.limelight.tips.StreamTips.failed(failed);
     }
 
     void stopConnection() {

@@ -28,9 +28,12 @@
     <string name="stream_tip_source">由此裝置在您來自 %1$s 的串流中測得。未向任何地方傳送資料。</string>
     <string name="stream_tip_promise">變更將從下次串流起對 %1$s 生效。之後 Nightjar 會檢查是否有幫助。</string>
     <string name="stream_tip_never">不再建議此項</string>
-    <string name="stream_tip_done">從下次串流起，%2$s 將使用 %1$s。</string>
+    <string name="stream_tip_done">已為 %2$s 設定 %1$s。</string>
     <string name="stream_tip_undo">復原</string>
     <string name="stream_tip_mbps">%1$s Mbps</string>
     <string name="title_stream_tips">串流提示</string>
     <string name="summary_stream_tips">串流幾次後，Nightjar 會建議在此裝置上效果更好的設定，並附上數據。只在此裝置上測量，不會自行變更任何內容。關閉後會刪除測量資料。</string>
+    <string name="stream_tip_router">你的 Wi-Fi 路由器每 %1$s 秒就會離開自己的頻道去查看其他頻道，畫面每次都會停頓。</string>
+    <string name="stream_tip_router_hint">在路由器設定中固定 Wi-Fi 頻道可能會解決此問題。</string>
+    <string name="stream_tip_seen">出現在串流中：%2$s 次中的 %1$s 次</string>
 </resources>

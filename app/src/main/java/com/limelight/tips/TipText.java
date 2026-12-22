@@ -36,34 +36,47 @@ final class TipText {
             case "room_wifi": return R.string.stream_tip_room_wifi;
             case "room": return R.string.stream_tip_room;
             case "missed": return R.string.stream_tip_missed;
+            case "router": return R.string.stream_tip_router;
             default: return 0;
         }
     }
 
     /** The button that makes the change. */
     String change(TipCalls.Tip tip) {
+        if (tip.hint()) return res.getString(R.string.guide_done);
         return res.getString(tip.missed ? R.string.stream_tip_back : tip.measured() ? R.string.stream_tip_switch
                 : R.string.stream_tip_try, value(tip.to));
     }
 
-    /** The button that leaves everything as it is. */
+    /** What to do about it outside Nightjar, or null. */
+    String hint(TipCalls.Tip tip) {
+        return tip.hint() ? res.getString(R.string.stream_tip_router_hint) : null;
+    }
+
+    /** The button that leaves everything as it is; null for a hint, which changes nothing anyway. */
     String leave(TipCalls.Tip tip) {
+        if (tip.hint()) return null;
         return tip.missed ? res.getString(R.string.stream_tip_keep, value(tip.from)) : res.getString(R.string.stream_tip_not_now);
     }
 
-    String done(StreamTips.Done done) {
-        return res.getString(R.string.stream_tip_done, value(done.value), done.pcName);
+    String made(StreamTips.Shown shown) {
+        return res.getString(R.string.stream_tip_done, value(shown.made), shown.pcName);
     }
 
     /** "Why?": the numbers of both sides, where they come from and what the change means. */
     String why(StreamTips.Shown shown) {
         StringBuilder text = new StringBuilder();
         for (TipCalls.Side side : shown.tip.sides) text.append(side(side)).append("\n\n");
-        return text.append(res.getString(R.string.stream_tip_source, shown.pcName)).append("\n\n")
-                .append(res.getString(R.string.stream_tip_promise, shown.pcName)).toString();
+        text.append(res.getString(R.string.stream_tip_source, shown.pcName));
+        // The way back is not checked, and a hint changes nothing.
+        if (!shown.tip.missed && !shown.tip.hint()) {
+            text.append("\n\n").append(res.getString(R.string.stream_tip_promise, shown.pcName));
+        }
+        return text.toString();
     }
 
     private String side(TipCalls.Side side) {
+        if (side.value == null) return res.getString(R.string.stream_tip_seen, whole(side.troubled), whole(side.streams));
         StringBuilder text = new StringBuilder(res.getString(R.string.stream_tip_side, value(side.value),
                 whole(side.streams), whole(side.minutes)));
         line(text, R.string.stream_tip_shown, side.shownMs, 1);

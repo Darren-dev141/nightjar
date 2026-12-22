@@ -16,14 +16,17 @@ import com.limelight.utils.UiHelper;
 
 /**
  * The stream tip on Home and on the PC list: one sentence, the change as a button, "Not now" and "Why?". It is part of
- * the page, so it covers nothing, and it appears only on a page in front with room for it. After a change it says what
- * was set and offers Undo.
+ * the page, so it covers nothing. What is known when the page opens is there from its first picture on; what is found
+ * later waits for the next time, as it would push the games down under a finger. After a change the card says what was
+ * set and offers Undo until it is closed.
  */
 public final class TipCard extends LinearLayout {
     /** The screen the card stands on. */
     public interface Page {
         /** Whether the card may stand there now: nothing else asks for the player's attention in its place. */
         boolean hasRoom();
+        /** The page shows no games and no PCs yet, so nothing can be pushed down. */
+        boolean blank();
         /** The card came, went or says something else. */
         void changed();
         /** The card goes while a button of it has the focus. */
@@ -31,14 +34,16 @@ public final class TipCard extends LinearLayout {
     }
 
     private Page page;
-    private TextView sentence;
+    private TextView sentence, hint;
     private TextView main, leave, why;
-    private final Runnable reload = this::load;
     private boolean resumed;
+    /** The page was not on the screen: when it comes back, it opens. */
+    private boolean opens = true;
     /** A tap waits for its answer; a second one must not count. */
     private boolean busy;
-    private int generation;
+    /** What there is to say on this page, in view or waiting for room; null for nothing. */
     private StreamTips.Shown shown;
+    private boolean counted;
 
     public TipCard(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -48,6 +53,7 @@ public final class TipCard extends LinearLayout {
     protected void onFinishInflate() {
         super.onFinishInflate();
         sentence = findViewById(R.id.stream_tip_sentence);
+        hint = findViewById(R.id.stream_tip_hint);
         main = findViewById(R.id.stream_tip_main);
         leave = findViewById(R.id.stream_tip_leave);
         why = findViewById(R.id.stream_tip_why);
@@ -74,28 +80,36 @@ public final class TipCard extends LinearLayout {
     /** The page came to the front. */
     public void resume() {
         resumed = true;
-        StreamTips.listen(reload);
-        load();
+        if (opens) {
+            opens = false;
+            say(StreamTips.ready(getContext()));
+        }
+        // The activity: the settings depend on the screen it is on.
+        StreamTips.prepare(getContext(), () -> {
+            if (resumed && shown == null && !busy && page.blank()) say(StreamTips.ready(getContext()));
+        });
     }
 
     /** The page is no longer in front. */
     public void pause() {
         resumed = false;
-        generation++;
-        busy = false;
-        StreamTips.unlisten(reload);
+    }
+
+    /** The page is no longer on the screen. */
+    public void stop() {
+        opens = true;
     }
 
     /** Whether there is room may have changed. */
     public void roomChanged() {
         if (!page.hasRoom()) hide();
-        else if (resumed && getVisibility() != VISIBLE) load();
+        else if (resumed && getVisibility() != VISIBLE) place();
     }
 
     /** The button a D-pad enters the card by; null while the card is not there. */
     public View entry() {
         if (getVisibility() != VISIBLE || getDescendantFocusability() == FOCUS_BLOCK_DESCENDANTS) return null;
-        return main.getVisibility() == VISIBLE ? main : leave;
+        return main;
     }
 
     /** A card scrolled away is no stop for a D-pad. */
@@ -104,64 +118,47 @@ public final class TipCard extends LinearLayout {
         if (getDescendantFocusability() != wanted) setDescendantFocusability(wanted);
     }
 
-    private void load() {
-        if (!resumed || busy) return;
-        int mine = ++generation;
-        if (StreamTips.quiet(getContext()) || !page.hasRoom()) {
+    private void say(StreamTips.Shown what) {
+        shown = what;
+        counted = false;
+        place();
+    }
+
+    private void place() {
+        if (shown == null || !page.hasRoom()) {
             hide();
             return;
         }
-        if (StreamTips.done() != null) {
-            bindDone(StreamTips.done());
-            return;
-        }
-        // The activity: the settings depend on the screen it is on.
-        Context context = getContext();
-        StreamTips.run(() -> {
-            StreamTips.Shown found = StreamTips.load(context, StreamTips.now());
-            StreamTips.post(() -> {
-                if (mine != generation || !resumed) return;
-                if (!page.hasRoom()) hide();
-                else if (StreamTips.done() != null) bindDone(StreamTips.done());
-                else if (found == null) hide();
-                else bind(found);
-            });
-        });
-    }
-
-    private void bind(StreamTips.Shown found) {
         TipText text = new TipText(getContext());
-        String says = text.sentence(found.tip);
+        TipCalls.Tip tip = shown.tip;
+        String says = tip == null ? text.made(shown) : text.sentence(tip);
         if (says == null) {
+            // A newer version's sentence.
+            shown = null;
             hide();
             return;
         }
-        shown = found;
-        show(says, text.change(found.tip), text.leave(found.tip), true);
-    }
-
-    private void bindDone(StreamTips.Done done) {
-        shown = null;
         boolean focused = hasFocus();
-        TipText text = new TipText(getContext());
-        show(text.done(done), done.undo == null ? null : getResources().getString(R.string.stream_tip_undo),
-                getResources().getString(android.R.string.ok), false);
-        // Not on Undo: the press that made the change may come twice.
-        if (focused) leave.requestFocus();
-    }
-
-    private void show(String says, String mainText, String leaveText, boolean explains) {
         if (!says.contentEquals(sentence.getText())) sentence.setText(says);
-        main.setText(mainText);
-        main.setVisibility(mainText == null ? GONE : VISIBLE);
-        leave.setText(leaveText);
-        why.setVisibility(explains ? VISIBLE : GONE);
+        String about = tip == null ? null : text.hint(tip);
+        hint.setText(about);
+        hint.setVisibility(about == null ? GONE : VISIBLE);
+        main.setText(tip == null ? getResources().getString(R.string.stream_tip_undo) : text.change(tip));
+        String leaves = tip == null ? getResources().getString(android.R.string.ok) : text.leave(tip);
+        leave.setText(leaves);
+        leave.setVisibility(leaves == null ? GONE : VISIBLE);
+        why.setVisibility(tip == null ? GONE : VISIBLE);
         setVisibility(VISIBLE);
         page.changed();
+        // Not on Undo: the press that made the change may come twice.
+        if (focused && tip == null) leave.requestFocus();
+        if (tip != null && !counted) {
+            counted = true;
+            StreamTips.seen(getContext(), shown);
+        }
     }
 
     private void hide() {
-        shown = null;
         if (getVisibility() == GONE) return;
         boolean focused = hasFocus();
         setVisibility(GONE);
@@ -169,65 +166,58 @@ public final class TipCard extends LinearLayout {
         if (focused) page.takeFocus();
     }
 
-    private void onMain() {
-        if (busy) return;
-        Context context = getContext();
-        StreamTips.Done done = StreamTips.done();
-        if (shown == null) {
-            if (done == null || done.undo == null) return;
-            busy = true;
-            StreamTips.run(() -> {
-                boolean undone = StreamTips.undo(context, done.undo, StreamTips.now());
-                StreamTips.post(() -> {
-                    busy = false;
-                    if (undone) StreamTips.setDone(null);
-                    finish(undone);
-                });
-            });
-            return;
-        }
-        StreamTips.Shown taken = shown;
+    /** Carries out an answer. A change that was made takes the tip's place; anything else waits for the next time. */
+    private void act(StreamTips.Work work) {
         busy = true;
-        StreamTips.run(() -> {
-            StreamTips.Result result = StreamTips.take(context, taken.tip, StreamTips.now());
-            StreamTips.post(() -> {
-                busy = false;
-                if (result.taken != StreamTips.Taken.DONE) {
-                    finish(result.taken != StreamTips.Taken.FAILED);
-                    return;
-                }
-                StreamTips.Done made = new StreamTips.Done(taken.tip.to, taken.pcName, result.undo);
-                StreamTips.setDone(made);
-                if (resumed) bindDone(made);
-            });
+        StreamTips.act(getContext(), work, (fine, next) -> {
+            busy = false;
+            if (!fine && resumed) Toast.makeText(getContext(), R.string.native_error_generic, Toast.LENGTH_LONG).show();
+            say(next != null && next.made != null ? next : null);
         });
     }
 
-    /** The card is through; a change that could not be written is said. */
-    private void finish(boolean fine) {
-        if (!fine && resumed) Toast.makeText(getContext(), R.string.native_error_generic, Toast.LENGTH_LONG).show();
-        hide();
+    private void onMain() {
+        StreamTips.Shown about = shown;
+        if (busy || about == null) return;
+        Context context = getContext();
+        if (about.tip == null) {
+            act(() -> StreamTips.undo(context, about.undo, StreamTips.now()));
+        } else if (about.tip.hint()) {
+            answer(about, TipCalls.NOT_NOW);
+        } else {
+            act(() -> StreamTips.take(context, about.tip, StreamTips.now()) != StreamTips.Taken.FAILED);
+        }
     }
 
     private void onLeave() {
-        if (busy) return;
-        if (shown == null) {
-            StreamTips.setDone(null);
-            hide();
+        StreamTips.Shown about = shown;
+        if (busy || about == null) return;
+        if (about.tip != null) {
+            answer(about, TipCalls.NOT_NOW);
             return;
         }
-        answer(shown, TipCalls.NOT_NOW);
+        Context context = getContext();
+        shown = null;
+        hide();
+        act(() -> {
+            TipBook.close(context);
+            return true;
+        });
     }
 
     private void answer(StreamTips.Shown about, String answer) {
-        Context context = getContext().getApplicationContext();
-        StreamTips.run(() -> TipBook.answer(context, about.tip.id, answer, StreamTips.now()));
+        Context context = getContext();
+        shown = null;
         hide();
+        act(() -> {
+            TipBook.answer(context, about.tip.id, answer, StreamTips.now());
+            return true;
+        });
     }
 
     private void onWhy() {
         StreamTips.Shown about = shown;
-        if (busy || about == null || !(getContext() instanceof Activity)) return;
+        if (busy || about == null || about.tip == null || !(getContext() instanceof Activity)) return;
         NavigationDialogBuilder dialog = new NavigationDialogBuilder(getContext());
         dialog.setTitle(R.string.stream_tip_why_title)
                 .setMessage(new TipText(getContext()).why(about))

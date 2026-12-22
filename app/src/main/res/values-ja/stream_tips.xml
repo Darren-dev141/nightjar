@@ -28,9 +28,12 @@
     <string name="stream_tip_source">%1$s からのご自身のストリームで、このデバイスが測定しました。どこにも送信されていません。</string>
     <string name="stream_tip_promise">変更は次回のストリームから %1$s に適用されます。その後、効果があったかを Nightjar が確認します。</string>
     <string name="stream_tip_never">今後この提案をしない</string>
-    <string name="stream_tip_done">次回のストリームから %2$s で %1$s を使用します。</string>
+    <string name="stream_tip_done">%2$s に %1$s を設定しました。</string>
     <string name="stream_tip_undo">元に戻す</string>
     <string name="stream_tip_mbps">%1$s Mbps</string>
     <string name="title_stream_tips">ストリームのヒント</string>
     <string name="summary_stream_tips">数回ストリームすると、このデバイスでより良い結果になる設定を数値とともに提案します。測定はこのデバイス内だけで行い、自動では何も変更しません。オフにすると測定値は削除されます。</string>
+    <string name="stream_tip_router">Wi-Fi ルーターが %1$s 秒ごとに自分のチャンネルを離れてほかのチャンネルを調べており、そのたびに映像が一瞬止まります。</string>
+    <string name="stream_tip_router_hint">ルーターの設定で Wi-Fi チャンネルを固定すると、止まらなくなることがあります。</string>
+    <string name="stream_tip_seen">確認されたストリーム: %2$s 回中 %1$s 回</string>
 </resources>

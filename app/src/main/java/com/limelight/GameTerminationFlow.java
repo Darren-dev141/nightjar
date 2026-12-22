@@ -42,7 +42,8 @@ final class GameTerminationFlow {
     static void stageFailed(Game game, GameConnection conn, final String stage,
             final int portFlags, final int errorCode) {
         LimeLog.info("Stream failed");
-        conn.streamFailed = conn.endedWithError = true;
+        conn.streamFailed = true;
+        conn.setEndedWithError(true);
         final boolean packedRefused = NightjarSessionJni.isPacked444Refused(errorCode);
         final boolean transientRecoveryFailure = !packedRefused && game.streamRecovery.isRecoveryAttempt()
                 && (NightjarPolicyJni.recoveryTransientStartup(stage, portFlags, errorCode)
@@ -154,7 +155,7 @@ final class GameTerminationFlow {
         int[] pre = NightjarSessionJni.sessionEvaluateTermination(
                 reportedErrorCode, exitRequested, hostGone, endedSession, false, false, videoStarted, autoReconnect);
         final int errorCode = pre[0];
-        conn.endedWithError = !exitRequested && errorCode != MoonBridge.ML_ERROR_GRACEFUL_TERMINATION;
+        conn.setEndedWithError(!exitRequested && errorCode != MoonBridge.ML_ERROR_GRACEFUL_TERMINATION);
         final boolean mayHaveMoved = !hostGone && !exitRequested
                 && (reportedErrorCode == MoonBridge.ML_ERROR_GRACEFUL_TERMINATION
                         || NightjarPolicyJni.recoveryTransientTermination(reportedErrorCode))

@@ -28,9 +28,12 @@
     <string name="stream_tip_source">Misurato da questo dispositivo nei tuoi stream da %1$s. Non è stato inviato nulla.</string>
     <string name="stream_tip_promise">La modifica vale per %1$s dal prossimo stream. Nightjar verifica poi se è servita.</string>
     <string name="stream_tip_never">Non suggerirlo più</string>
-    <string name="stream_tip_done">%1$s è impostato per %2$s dal prossimo stream.</string>
+    <string name="stream_tip_done">%1$s è ora impostato per %2$s.</string>
     <string name="stream_tip_undo">Annulla</string>
     <string name="stream_tip_mbps">%1$s Mbps</string>
     <string name="title_stream_tips">Consigli per lo stream</string>
     <string name="summary_stream_tips">Dopo alcuni stream, Nightjar suggerisce un’impostazione che rende meglio su questo dispositivo, con i relativi dati. Misura solo su questo dispositivo e non cambia nulla da solo. Disattivando l’opzione le misurazioni vengono eliminate.</string>
+    <string name="stream_tip_router">Il router Wi-Fi lascia il suo canale ogni %1$s secondi per controllarne altri, e ogni volta l’immagine si blocca un attimo.</string>
+    <string name="stream_tip_router_hint">Un canale Wi-Fi fisso nelle impostazioni del router può evitarlo.</string>
+    <string name="stream_tip_seen">Visto negli streaming: %1$s su %2$s</string>
 </resources>

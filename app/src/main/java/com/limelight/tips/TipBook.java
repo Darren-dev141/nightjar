@@ -73,8 +73,27 @@ public final class TipBook {
     static synchronized boolean add(Context context, JSONObject record, LastPc last, long nowSeconds) {
         return call(context, () -> TipCalls.add(record), nowSeconds, (state, answer) -> {
             if (last != null) state.put("last_pc", last.json());
+            // Judged, or changed back by hand: there is nothing left to undo.
+            if (wayBack(answer.getString("book"), nowSeconds) == null) state.remove("replaced");
             return true;
         }, false);
+    }
+
+    /** What an undo would do, which the asking does not: null while no change is being checked. */
+    private static TipCalls.Change wayBack(String book, long nowSeconds) throws JSONException {
+        JSONObject answer = TipCalls.ask(TipCalls.undo(), book, nowSeconds);
+        return answer == null ? null : TipCalls.change(answer);
+    }
+
+    /** The way back from the change being checked, or null. Changes nothing. */
+    static synchronized TipCalls.Change checking(Context context, long nowSeconds) {
+        if (!enabled(context)) return null;
+        try {
+            JSONObject state = read(context);
+            return state.isNull("book") ? null : wayBack(state.getString("book"), nowSeconds);
+        } catch (JSONException | RuntimeException e) {
+            return null;
+        }
     }
 
     static synchronized LastPc lastPc(Context context) {
@@ -85,7 +104,21 @@ public final class TipBook {
         }
     }
 
-    /** The tip to show now, or null. Being shown counts, so ask only when the player will see it. */
+    /** The tip there is to show now, or null. Reading it changes nothing. */
+    static synchronized TipCalls.Tip peek(Context context, TipCalls.Here here, long nowSeconds) {
+        if (!enabled(context)) return null;
+        try {
+            JSONObject state = read(context);
+            if (state.isNull("book")) return null;
+            JSONObject answer = TipCalls.ask(TipCalls.show(here), state.getString("book"), nowSeconds);
+            return answer == null ? null : TipCalls.tip(answer);
+        } catch (JSONException | RuntimeException e) {
+            LimeLog.warning("Stream tips: " + e);
+            return null;
+        }
+    }
+
+    /** The player sees the tip. That counts, and only a tip that was seen can be answered. */
     static synchronized TipCalls.Tip show(Context context, TipCalls.Here here, long nowSeconds) {
         return call(context, () -> TipCalls.show(here), nowSeconds, (state, answer) -> TipCalls.tip(answer), null);
     }
@@ -104,6 +137,17 @@ public final class TipBook {
     /** What the last change replaced ({@link com.limelight.preferences.TipSettings.Undo}), or null. */
     static synchronized JSONObject replaced(Context context) {
         return enabled(context) ? read(context).optJSONObject("replaced") : null;
+    }
+
+    /** The player has read what was changed: it is not said again. The check goes on. */
+    static synchronized void close(Context context) {
+        JSONObject replaced = replaced(context);
+        if (replaced == null) return;
+        try {
+            keepReplaced(context, replaced.put("closed", true));
+        } catch (JSONException e) {
+            LimeLog.warning("Stream tips: " + e);
+        }
     }
 
     static synchronized void keepReplaced(Context context, JSONObject replaced) {

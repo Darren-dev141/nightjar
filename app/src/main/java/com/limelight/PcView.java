@@ -476,6 +476,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
     protected void onStop() {
         super.onStop();
 
+        viewChrome.stopTip();
         Dialog.closeDialogs(PcView.this);
     }
 
