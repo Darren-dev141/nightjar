@@ -17,7 +17,7 @@ use crate::stream;
 
 use super::overlay::{MenuPage, Overlay};
 use super::session::stream_controls_hint;
-use super::{ART_RETRY_INTERVAL, AddedPc, App, Event, LAUNCHER_AWAKE, LaunchSpec};
+use super::{ART_RETRY_INTERVAL, AddedPc, App, Event, LAUNCHER_AWAKE, LaunchSpec, Launcher};
 
 impl<'a> App<'a> {
     pub fn pump(&mut self) {
@@ -187,10 +187,14 @@ impl<'a> App<'a> {
                 }
                 self.dirty = true;
             }
-            Event::Paired { uuid, result } => {
+            Event::Paired {
+                uuid,
+                attempt,
+                result,
+            } => {
                 self.sync_model();
                 if let Some(id) = self.id_of(&uuid)
-                    && self.launcher.pairing_finished(id, result)
+                    && pairing_ended(&mut self.launcher, &self.hosts.pairing, id, attempt, result)
                 {
                     self.load_apps(id);
                 }
@@ -1016,6 +1020,18 @@ pub(super) fn tv_decoder_behind_tick(
     let buffer_saturated = loss_percent < 2.0 && queue_ms >= (frame_ms * 4.0).max(50.0);
     let submit_stalled = submit_avg_ms.is_some_and(|avg| avg >= frame_ms * 0.8);
     throughput_behind || buffer_saturated || submit_stalled
+}
+
+/// Shows how pairing `attempt` with `host` ended, unless the player cancelled it or began another
+/// one since. Whether the PC is paired now.
+pub(super) fn pairing_ended(
+    launcher: &mut Launcher,
+    pairing: &crate::pairing::Attempts,
+    host: u64,
+    attempt: u64,
+    result: Result<(), String>,
+) -> bool {
+    pairing.answered(attempt) && launcher.pairing_finished(host, result)
 }
 
 /// Stream-start controls hint toast; suppressed by default while `hide_warnings` is enabled.

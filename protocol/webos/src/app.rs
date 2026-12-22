@@ -82,7 +82,8 @@ pub enum Event {
     SystemLanguage(String),
     /// The answer to a PC added by hand, with the address as it was typed.
     Added { address: String, result: Result<AddedPc, String> },
-    Paired { uuid: String, result: Result<(), String> },
+    /// Pairing `attempt` with a PC ended (`crate::pairing::Attempts`).
+    Paired { uuid: String, attempt: u64, result: Result<(), String> },
     /// The PC's games and its server info (boxed: the info is large beside the other events).
     Apps { uuid: String, result: Result<(Vec<HostApp>, Box<ServerInfo>), String> },
     Cover {

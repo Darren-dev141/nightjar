@@ -340,7 +340,7 @@ impl<'a> App<'a> {
                         .pair(&uuid, PairSecret::OneTime { pin, passphrase });
                 }
             }
-            Command::CancelPair => {}
+            Command::CancelPair => self.hosts.pairing.cancel(),
             Command::SleepOffer { host, ask } => self.power(host, ask, None, None),
             Command::Sleep {
                 host,

@@ -54,6 +54,46 @@ fn wake_command_applies_the_active_profile_and_the_selected_pcs_override() {
     assert!(wake_allowed(&launcher, &model, a));
 }
 
+/// Pair, Cancel, Pair again: the PC ends the first request while the second PIN is on the screen.
+#[test]
+fn an_older_pairings_answer_leaves_the_new_pin_on_the_screen() {
+    use super::events::pairing_ended;
+    use super::{Display, Launcher};
+    use nightjar_desktop_ui::ui::Dialog;
+
+    let display = Display {
+        width: 1920,
+        height: 1080,
+        refresh_hz: 60.0,
+        refresh_reported: true,
+    };
+    let mut launcher = Launcher::new(
+        Settings::default(),
+        Default::default(),
+        Default::default(),
+        display,
+    );
+    let pairing = crate::pairing::Attempts::default();
+    let shown = |launcher: &Launcher| match &launcher.dialog {
+        Dialog::Pairing { host: 7, pin } => Some(pin.clone()),
+        _ => None,
+    };
+
+    let first = pairing.begin();
+    pairing.cancel();
+    let second = pairing.begin();
+    launcher.dialog = Dialog::Pairing {
+        host: 7,
+        pin: "2222".into(),
+    };
+    for late in [Err("The PC ended the pairing.".to_owned()), Ok(())] {
+        assert!(!pairing_ended(&mut launcher, &pairing, 7, first, late));
+        assert_eq!(shown(&launcher).as_deref(), Some("2222"));
+    }
+    assert!(pairing_ended(&mut launcher, &pairing, 7, second, Ok(())));
+    assert_eq!(shown(&launcher), None);
+}
+
 #[test]
 fn waking_a_pc_goes_on_until_it_answers_and_offers_to_retry() {
     use super::command::{wake_check_due, wake_timed_out};
