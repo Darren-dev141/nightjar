@@ -45,7 +45,7 @@ pub(super) struct Place {
 
 /// How much of a ring shows, `along` its way out (0 at the bird, 1 at the last ring).
 fn strength(along: f32) -> f32 {
-    (1.0 - along.clamp(0.0, 1.0)).powf(0.8)
+    (1.0 - along.clamp(0.0, 1.0)).powf(1.3)
 }
 
 pub(super) fn paint(ctx: &Context, out: &mut Vec<Shape>, place: Place, scan: Scan) {
@@ -147,6 +147,9 @@ mod tests {
     fn only_the_ruby_ring_moves_and_only_while_the_search_runs() {
         own_look(Look::Night);
         let ctx = Context::default();
+        // A new context asks for its second frame at once, whatever is in the first.
+        frame(&ctx, 0.0, Scan::Still { found: 0 });
+        frame(&ctx, 0.5, Scan::Still { found: 0 });
         let (first, delay) = frame(&ctx, 1.0, Scan::Running);
         assert!(delay >= std::time::Duration::from_secs_f32(FRAME_SECONDS));
         let (second, _) = frame(&ctx, 1.4, Scan::Running);

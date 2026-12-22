@@ -574,6 +574,11 @@ impl FailurePage<'_> {
         if first || orphaned || self.primary == Remedy::Back {
             main.request_focus();
         }
+        if first || orphaned {
+            // Under a long reason in a low window it starts below the edge.
+            let still = egui::style::ScrollAnimation::none();
+            ui.scroll_to_rect_animation(rect.expand(space::S), None, still);
+        }
         // The card comes without a press, with the focus on its button: a screen reader hears
         // there what happened and why.
         ui.ctx().accesskit_node_builder(main.id, |node| {

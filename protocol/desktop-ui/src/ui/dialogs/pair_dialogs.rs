@@ -266,7 +266,12 @@ impl Launcher {
                         trf("From {0}, for {1}", &[&address, &pc]),
                         regular(text::BODY),
                     );
-                    ui.add_space(space::S);
+                    // Clear of the ring around the next digit's place.
+                    ui.add_space(if short_window(ctx) {
+                        space::S
+                    } else {
+                        space::L
+                    });
                     let digits: Vec<char> = pin.chars().collect();
                     let said = trf("{} of {} digits entered", &[&digits.len(), &PIN_LENGTH]);
                     let short = short_window(ctx);
