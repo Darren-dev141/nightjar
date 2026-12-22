@@ -373,7 +373,8 @@ impl Streaming {
             // drawn, so the copy comes after it on the same queue.
             let aimed = unsafe { SDL_SetRenderTarget(renderer, texture) };
             if aimed {
-                self.draw_picture(renderer, fresh);
+                // SAFETY: as above.
+                unsafe { self.draw_picture(renderer, fresh, true) };
             }
             // SAFETY: as above.
             let left = unsafe { SDL_SetRenderTarget(renderer, std::ptr::null_mut()) };

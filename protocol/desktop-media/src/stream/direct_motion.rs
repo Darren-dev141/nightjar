@@ -602,6 +602,12 @@ struct Shared<I = InputHandle> {
     pad_activity: Mutex<PadActivity>,
     /// Pending SC26 `SDL_WarpMouseInWindow` targets shared with the main loop (`nightjar#418`).
     sc26_pending_warps: Arc<Sc26PendingWarps>,
+    /// Split screen: this stream takes the keyboard and mouse, and every controller no other
+    /// stream holds ([`DirectMotion::set_primary`]).
+    primary: AtomicBool,
+    /// Split screen: the controllers this stream holds, by SDL instance id
+    /// ([`DirectMotion::set_pads`]): their events go to its filter.
+    pad_ids: Mutex<Vec<u32>>,
 }
 
 impl<I: InputSink> Shared<I> {
@@ -804,10 +810,48 @@ fn applies_to_pads(kind: SDL_EventType) -> bool {
     )
 }
 
-unsafe extern "C" fn filter(userdata: *mut c_void, event: *mut SDL_Event) -> bool {
-    // SAFETY: `userdata` is the Shared that DirectMotion keeps alive until it removes the filter,
-    // and SDL calls the filter under the lock SDL_SetEventFilter takes; `event` is SDL's event.
-    unsafe { route(&*(userdata as *const Shared), &mut *event) }
+/// The streams SDL's one event filter serves: a stream alone, or split screen's two sides.
+fn served() -> &'static Mutex<Vec<Arc<Shared>>> {
+    static SERVED: OnceLock<Mutex<Vec<Arc<Shared>>>> = OnceLock::new();
+    SERVED.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// The stream an event is for: a controller's goes to the stream that holds that controller, and
+/// everything else (and a controller no stream holds) to the one that takes the keyboard and
+/// mouse.
+///
+/// # Safety
+/// `event` is an event SDL built.
+unsafe fn served_by<I>(list: &[Arc<Shared<I>>], event: &SDL_Event) -> Option<Arc<Shared<I>>> {
+    if list.len() > 1 {
+        // SAFETY: the type, then the device member every joystick and gamepad event begins with.
+        let kind = unsafe { event.r#type };
+        if (SDL_EVENT_JOYSTICK_AXIS_MOTION.0..=SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED.0)
+            .contains(&kind)
+        {
+            // SAFETY: as above.
+            let pad = unsafe { event.gdevice.which.0 };
+            if let Some(owner) = list.iter().find(|s| lock(&s.pad_ids).contains(&pad)) {
+                return Some(owner.clone());
+            }
+        }
+    }
+    list.iter()
+        .find(|s| s.primary.load(Ordering::Acquire))
+        .or_else(|| list.first())
+        .cloned()
+}
+
+unsafe extern "C" fn filter(_userdata: *mut c_void, event: *mut SDL_Event) -> bool {
+    // SAFETY: SDL calls the filter with its own event. The stream is cloned out of the list, so
+    // the list's lock is not held while it routes (a stream that ends meanwhile stays alive until
+    // this event is routed).
+    unsafe {
+        let Some(shared) = served_by(&lock(served()), &*event) else {
+            return true;
+        };
+        route(&shared, &mut *event)
+    }
 }
 
 /// The filter: true lets the event through to the main loop, marked; false drops it, sent.
@@ -999,6 +1043,11 @@ unsafe fn route_with_now<I: InputSink>(
                         .pads
                         .as_mut()
                         .filter(|_| direct_pad(Some(rules), held))?;
+                    // A controller these controllers do not hold (split screen's other side's)
+                    // waits for the main loop, which hands it to its own stream.
+                    if !pads.pads.iter().any(|p| p.id == event.gdevice.which) {
+                        return None;
+                    }
                     let action = shared.input.with_input(|q| {
                         pads.handle_with_local_actions(&*event, rules.pads_local_actions, q)
                     });
@@ -1619,6 +1668,8 @@ impl DirectMotion {
             panic_kill_triggered: AtomicBool::new(false),
             pad_activity: Mutex::new(PadActivity::default()),
             sc26_pending_warps: Arc::new(Sc26PendingWarps::new()),
+            primary: AtomicBool::new(true),
+            pad_ids: Mutex::new(Vec::new()),
         });
         let installed = std::env::var("NIGHTJAR_DIRECT_MOTION").map_or(true, |v| v.trim() != "0");
         let direct_input =
@@ -1633,8 +1684,9 @@ impl DirectMotion {
             shared
                 .input
                 .input(|q| q.set_relative_motion_floor(FAST_MOUSE_FLOOR));
-            // SAFETY: the Arc outlives the filter (Drop removes it first).
-            unsafe { SDL_SetEventFilter(Some(filter), Arc::as_ptr(&shared) as *mut c_void) };
+            lock(served()).push(shared.clone());
+            // SAFETY: the filter reads only the served list, which outlives it.
+            unsafe { SDL_SetEventFilter(Some(filter), std::ptr::null_mut()) };
         } else {
             eprintln!("nightjar: mouse motion through the main loop (NIGHTJAR_DIRECT_MOTION=0)");
         }
@@ -1783,6 +1835,19 @@ impl DirectMotion {
 
     /// Call once the main loop is done with `event` (every event it takes while streaming): a
     /// click, key or controller event it has sent, or the menu took, no longer holds others back.
+    /// Split screen: whether this stream takes the keyboard and mouse (and every controller no
+    /// other stream holds) in the filter.
+    pub fn set_primary(&self, primary: bool) {
+        self.shared.primary.store(primary, Ordering::Release);
+    }
+
+    /// Split screen: the controllers this stream holds, whose events its filter takes.
+    pub fn set_pads(&self, ids: impl IntoIterator<Item = u32>) {
+        let mut held = lock(&self.shared.pad_ids);
+        held.clear();
+        held.extend(ids);
+    }
+
     pub fn dispatched(&self, event: &SDL_Event) {
         release(
             &self.shared.ordered,
@@ -2015,8 +2080,15 @@ impl Drop for DirectMotion {
             self.input_thread = None;
         }
         if self.installed {
-            // SAFETY: SDL takes the filter lock, so no call is running once this returns.
-            unsafe { SDL_SetEventFilter(None, std::ptr::null_mut()) };
+            let empty = {
+                let mut served = lock(served());
+                served.retain(|s| !Arc::ptr_eq(s, &self.shared));
+                served.is_empty()
+            };
+            if empty {
+                // SAFETY: SDL takes the filter lock, so no call is running once this returns.
+                unsafe { SDL_SetEventFilter(None, std::ptr::null_mut()) };
+            }
         }
         #[cfg(windows)]
         {
@@ -2089,6 +2161,8 @@ mod sc26_warp_echo_tests {
             panic_kill_triggered: AtomicBool::new(false),
             pad_activity: Mutex::new(PadActivity::default()),
             sc26_pending_warps: Arc::new(Sc26PendingWarps::new()),
+            primary: AtomicBool::new(true),
+            pad_ids: Mutex::new(Vec::new()),
         }
     }
 
@@ -2292,5 +2366,115 @@ mod sc26_warp_echo_tests {
         );
         shared.sc26_pending_warps.clear();
         assert!(shared.sc26_pending_warps.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod split_screen_filter_tests {
+    use super::*;
+
+    struct Nothing;
+
+    impl InputSink for Nothing {
+        fn with_input<R>(&self, f: impl FnOnce(&mut InputQueue) -> R) -> R {
+            let mut queue = InputQueue::new(&nightjar_core::control::HostCapabilities::default());
+            f(&mut queue)
+        }
+    }
+
+    fn stream(primary: bool, pads: &[u32]) -> Arc<Shared<Nothing>> {
+        let shared = Shared {
+            input: Nothing,
+            active: AtomicBool::new(false),
+            speed: AtomicU32::new(1.0f32.to_bits()),
+            touch: false,
+            touchpad: AtomicBool::new(false),
+            banner_pointer_isolated: AtomicBool::new(false),
+            withhold_start_for_radial: AtomicBool::new(false),
+            remainder: Mutex::new((0.0, 0.0)),
+            ordered: AtomicU32::new(0),
+            queued: AtomicU32::new(0),
+            queued_pads: Arc::new(AtomicU32::new(0)),
+            frozen: Arc::new(Mutex::new(Frozen::default())),
+            sent_down: Mutex::new(SentDown::default()),
+            sent_direct: AtomicU64::new(0),
+            sent_queued: AtomicU64::new(0),
+            sent_input: AtomicU64::new(0),
+            last_pad_activity_us: Arc::new(AtomicU64::new(0)),
+            human_input_epoch: AtomicU64::new(0),
+            panic_kill_triggered: AtomicBool::new(false),
+            pad_activity: Mutex::new(PadActivity::default()),
+            sc26_pending_warps: Arc::new(Sc26PendingWarps::new()),
+            unsent_motion: AtomicBool::new(false),
+            sent_positions: Mutex::new(VecDeque::new()),
+            human_press_epoch: AtomicU64::new(0),
+            primary: AtomicBool::new(primary),
+            pad_ids: Mutex::new(pads.to_vec()),
+        };
+        Arc::new(shared)
+    }
+
+    fn pad_event(kind: SDL_EventType, pad: u32) -> SDL_Event {
+        SDL_Event {
+            gbutton: SDL_GamepadButtonEvent {
+                r#type: kind,
+                which: SDL_JoystickID(pad),
+                ..Default::default()
+            },
+        }
+    }
+
+    #[test]
+    fn each_controller_goes_to_the_side_that_holds_it() {
+        let first = stream(true, &[3]);
+        let second = stream(false, &[7, 9]);
+        let list = [first.clone(), second.clone()];
+        // SAFETY: events built here.
+        unsafe {
+            let to = |e: &SDL_Event| served_by(&list, e).unwrap();
+            assert!(Arc::ptr_eq(
+                &to(&pad_event(SDL_EVENT_GAMEPAD_BUTTON_DOWN, 7)),
+                &second
+            ));
+            assert!(Arc::ptr_eq(
+                &to(&pad_event(SDL_EVENT_GAMEPAD_AXIS_MOTION, 9)),
+                &second
+            ));
+            assert!(Arc::ptr_eq(
+                &to(&pad_event(SDL_EVENT_GAMEPAD_BUTTON_DOWN, 3)),
+                &first
+            ));
+            // A controller no side holds yet (just plugged in), and every key, go to the side
+            // with the keyboard and mouse.
+            assert!(Arc::ptr_eq(
+                &to(&pad_event(SDL_EVENT_GAMEPAD_ADDED, 11)),
+                &first
+            ));
+            let key = SDL_Event {
+                key: SDL_KeyboardEvent {
+                    r#type: SDL_EVENT_KEY_DOWN,
+                    ..Default::default()
+                },
+            };
+            assert!(Arc::ptr_eq(&to(&key), &first));
+            // The keyboard's side may be either.
+            first.primary.store(false, Ordering::Release);
+            second.primary.store(true, Ordering::Release);
+            assert!(Arc::ptr_eq(&to(&key), &second));
+        }
+    }
+
+    #[test]
+    fn a_stream_alone_takes_everything() {
+        let alone = stream(true, &[]);
+        let list = [alone.clone()];
+        // SAFETY: an event built here.
+        let to = unsafe { served_by(&list, &pad_event(SDL_EVENT_GAMEPAD_BUTTON_DOWN, 5)) };
+        assert!(Arc::ptr_eq(&to.unwrap(), &alone));
+        let none: [Arc<Shared<Nothing>>; 0] = [];
+        // SAFETY: as above.
+        assert!(
+            unsafe { served_by(&none, &pad_event(SDL_EVENT_GAMEPAD_BUTTON_DOWN, 5)) }.is_none()
+        );
     }
 }

@@ -1409,10 +1409,27 @@ impl Streaming {
 
     /// Whether incoming host rumble/haptic feedback should drive local motors right now.
     pub(super) fn rumble_allowed(&self) -> bool {
-        !self.menu_visible
+        (!self.menu_visible || self.split_pads_play())
+            && !self.split_input_held()
             && !self.quick_suspend.paused()
             && !self.network_lost
             && (self.pads_focused() || self.settings.background_controllers)
+    }
+
+    /// What the menu had open ends with it.
+    pub(super) fn end_menu_pages(&mut self, window: *mut SDL_Window) {
+        self.flush_party_audio();
+        self.session_page_open = false;
+        self.session_page_busy = false;
+        self.close_session_page_requested = false;
+        self.shortcut_sheet = None;
+        // The menu's own text field takes no more text once it closes.
+        // SAFETY: a live window on the main thread.
+        unsafe {
+            if SDL_TextInputActive(window) && !SDL_StopTextInput(window) {
+                eprintln!("nightjar: could not stop the menu's text input");
+            }
+        }
     }
 
     pub fn toggle_menu(&mut self, window: *mut SDL_Window, pads: &mut Gamepads) {
@@ -1429,22 +1446,14 @@ impl Streaming {
             pads.stop_rumble();
             self.refresh_host_audio();
         } else {
-            self.flush_party_audio();
-            self.session_page_open = false;
-            self.session_page_busy = false;
-            self.close_session_page_requested = false;
-            self.shortcut_sheet = None;
-            // The menu's own text field takes no more text once it closes.
-            // SAFETY: a live window on the main thread.
-            unsafe {
-                if SDL_TextInputActive(window) && !SDL_StopTextInput(window) {
-                    eprintln!("nightjar: could not stop the menu's text input");
-                }
-            }
+            self.end_menu_pages(window);
         }
         self.text_field.apply(window, self.menu_visible);
         self.raise_all_keys_with_pad_mask(pads.active_mask());
-        self.session.input(|q| pads.release(q));
+        // Split screen: these controllers played on under a menu the other side's drove.
+        if !self.split_pads_play() {
+            self.session.input(|q| pads.release(q));
+        }
         // The launch curtain's buttons keep the pointer until it lifts (`follow_curtain`), and
         // nested overlays (built-in PC virtual keyboard, MCP agent banner, or pre-menu released
         // input) keep capture off until all overlays close and restore the saved pre-overlay state.

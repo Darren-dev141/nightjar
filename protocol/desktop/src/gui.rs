@@ -273,6 +273,7 @@ fn key_of(code: SDL_Keycode) -> Option<Key> {
         SDLK_INSERT => Key::Insert,
         SDLK_F1 => Key::F1,
         SDLK_F2 => Key::F2,
+        SDLK_F6 => Key::F6,
         SDLK_F10 => Key::F10,
         SDLK_F11 => Key::F11,
         SDLK_EQUALS => Key::Equals,

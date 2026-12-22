@@ -39,6 +39,8 @@ pub enum Icon {
     Eye,
     EyeOff,
     Monitor,
+    /// Split screen: a screen cut in two.
+    Split,
     Gear,
     Plus,
     Dots,
@@ -363,6 +365,15 @@ pub fn shapes(icon: Icon, rect: Rect, color: Color32) -> Vec<Shape> {
             fill_rect(10.8, 16.0, 13.2, 19.2, 0.6);
             fill_rect(7.2, 18.4, 16.8, 20.4, 1.0);
         }
+        Icon::Split => {
+            painter.rect_stroke(
+                Rect::from_min_max(p(3.0, 4.4), p(21.0, 19.6)),
+                CornerRadius::same((2.6 * s).round() as u8),
+                stroke,
+                StrokeKind::Middle,
+            );
+            fill_rect(11.1, 4.4, 12.9, 19.6, 0.4);
+        }
         Icon::Gear => {
             closed(gear(&p));
             painter.circle_stroke(p(12.0, 12.0), 3.1 * s, heavy);
@@ -583,7 +594,7 @@ fn gear(p: &impl Fn(f32, f32) -> Pos2) -> Vec<Pos2> {
 mod tests {
     use super::*;
 
-    const ALL: [Icon; 42] = [
+    const ALL: [Icon; 43] = [
         Icon::Search,
         Icon::Down,
         Icon::Up,
@@ -611,6 +622,7 @@ mod tests {
         Icon::Eye,
         Icon::EyeOff,
         Icon::Monitor,
+        Icon::Split,
         Icon::Gear,
         Icon::Plus,
         Icon::Dots,

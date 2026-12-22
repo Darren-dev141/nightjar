@@ -1,0 +1,1710 @@
+//! Split screen (`docs/split-screen.md`, `nightjar_policy::split_screen`): two streams from two
+//! different PCs in one window, each in its half, with the controllers, and the keyboard and
+//! mouse together, placed on a side each.
+//!
+//! The app keeps one stream in `App::streaming`, the side the keyboard and mouse play on (or
+//! whose Control Center page is open), and the other side's here. The stream in
+//! `App::streaming` runs the app's whole frame (`stream_frame`) and presents; the other is pumped
+//! beside it, and draws into its half of the same frame (`stream::split`). Each side has its own
+//! controllers (`App::pads` and [`SplitScreen::other_pads`]), so each PC numbers its own players,
+//! and its rumble reaches its own controllers. A controller moves between the sides as if it were
+//! unplugged from one and plugged into the other.
+//!
+//! The sides start one after the other through the launcher's start, the one up first waiting
+//! meanwhile; a side that reconnects does the same. When a side ends for good, the other
+//! reconnects at the whole screen's size and bitrate and plays alone.
+//!
+//! One Control Center serves both sides: it shows `App::streaming`'s side, and its switch changes
+//! which side that is without closing it. The side that opened it drives it throughout
+//! ([`SplitScreen::panel`]): its controllers, and the keyboard and mouse, stay on the Control
+//! Center after a switch, while the side shown plays on with its own controllers.
+
+use super::*;
+use nightjar_policy::split_screen::{self as policy, Assignments, Input, Side};
+
+pub(crate) use nightjar_desktop_ui::ui::split_screen::{SideSetup, SplitSetup};
+
+/// Split screen while it runs.
+pub(crate) struct SplitScreen {
+    pub setup: SplitSetup,
+    /// The whole screen's width and height: split screen's resolution, or the screen's own.
+    pub full: (u32, u32),
+    /// Each side's whole-screen bitrate, which its share is taken from: the one chosen, or what a
+    /// stream of the whole screen starts at with that side's frame rate and codec. Kept from its
+    /// start (`apply_split_side`).
+    totals: std::cell::Cell<[u32; 2]>,
+    pub assignments: Assignments,
+    /// The side `App::streaming` streams and `App::pads` plays.
+    pub current: Side,
+    /// The other side's stream, once it plays.
+    other: Option<(Streaming, TimerResolution)>,
+    /// The other side's controllers.
+    other_pads: Gamepads,
+    /// The side being started (or reconnected): its start takes this side's settings, and the
+    /// other side waits meanwhile.
+    pub starting: Option<Side>,
+    /// The screen selector is up (`ui::split_screen::selector`).
+    pub selector: bool,
+    /// Both sides have played: a side that reconnects does not open the selector again.
+    introduced: bool,
+    /// The side whose controllers drive the open Control Center, whichever side it shows. None
+    /// while it is closed.
+    panel: Option<Side>,
+    /// Each controller's last stick direction on the selector (-1, 0, 1), so a held stick moves
+    /// it once.
+    stick: std::collections::HashMap<u32, i32>,
+}
+
+impl SplitScreen {
+    fn side(&self, side: Side) -> &SideSetup {
+        &self.setup.sides[side.index()]
+    }
+
+    /// A side's stream size.
+    pub(crate) fn side_size(&self) -> (u32, u32) {
+        policy::side_size(self.full, self.setup.layout)
+    }
+
+    /// A side's share of its whole-screen bitrate.
+    pub(crate) fn side_kbps(&self, side: Side) -> u32 {
+        policy::side_kbps(self.totals.get()[side.index()], self.setup.share)[side.index()]
+    }
+
+    /// The other side's stream, while it plays.
+    pub(crate) fn other(&self) -> Option<&Streaming> {
+        self.other.as_ref().map(|(s, _)| s)
+    }
+
+    pub(crate) fn other_mut(&mut self) -> Option<&mut Streaming> {
+        self.other.as_mut().map(|(s, _)| s)
+    }
+
+    /// Both sides play.
+    pub(crate) fn both_play(&self) -> bool {
+        self.other.is_some() && self.starting.is_none()
+    }
+
+    /// The other side's stream and its controllers, once it plays.
+    pub(crate) fn other_with_pads(&mut self) -> Option<(&mut Streaming, &mut Gamepads)> {
+        let (other, _) = self.other.as_mut()?;
+        Some((other, &mut self.other_pads))
+    }
+
+    /// A side's game is being started, for the first time or beside the other.
+    pub(crate) fn is_starting(&self) -> bool {
+        self.starting.is_some()
+    }
+
+    /// The other side's controllers, while they drive the Control Center that shows this side.
+    fn driving_pads(&self) -> Option<&Gamepads> {
+        (self.both_play() && self.panel == Some(self.current.other())).then_some(&self.other_pads)
+    }
+
+    /// Whether the other side's controllers hold this one.
+    fn other_has_pad(&self, id: SDL_JoystickID) -> bool {
+        self.other_pads.pads.iter().any(|p| p.id == id)
+    }
+
+    /// Where each side draws this frame, for a window of `output` pixels.
+    pub(crate) fn rects(&self, output: (i32, i32)) -> [policy::Rect; 2] {
+        policy::side_rects(output, self.setup.layout)
+    }
+}
+
+/// The controllers that drive the Control Center: the presenting side's (`pads`), or the other
+/// side's where that side opened it.
+pub(crate) fn menu_pads<'a>(split: Option<&'a SplitScreen>, pads: &'a Gamepads) -> &'a Gamepads {
+    split.and_then(SplitScreen::driving_pads).unwrap_or(pads)
+}
+
+/// A gamepad event's controller, for the events that name one.
+fn pad_of(event: &SDL_Event) -> Option<SDL_JoystickID> {
+    // SAFETY: reading the type, then the device member every joystick and gamepad event begins with.
+    unsafe {
+        let kind = event.r#type;
+        (SDL_EVENT_JOYSTICK_AXIS_MOTION.0..=SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED.0)
+            .contains(&kind)
+            .then_some(event.gdevice.which)
+    }
+}
+
+fn device_event(kind: SDL_EventType, which: SDL_JoystickID) -> SDL_Event {
+    SDL_Event {
+        gdevice: SDL_GamepadDeviceEvent {
+            r#type: kind,
+            which,
+            ..Default::default()
+        },
+    }
+}
+
+/// The events both sides see: the window's and the displays', and the audio devices'. Focus is
+/// not among them: the other side follows it each frame (`split_step`) without taking the pointer.
+fn for_both(kind: SDL_EventType) -> bool {
+    matches!(
+        kind,
+        SDL_EVENT_WINDOW_RESIZED
+            | SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED
+            | SDL_EVENT_WINDOW_EXPOSED
+            | SDL_EVENT_WINDOW_MINIMIZED
+            | SDL_EVENT_WINDOW_RESTORED
+            | SDL_EVENT_WINDOW_HDR_STATE_CHANGED
+            | SDL_EVENT_WINDOW_DISPLAY_CHANGED
+            | SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED
+            | SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED
+            | SDL_EVENT_DISPLAY_ADDED
+            | SDL_EVENT_DISPLAY_REMOVED
+            | SDL_EVENT_AUDIO_DEVICE_ADDED
+            | SDL_EVENT_AUDIO_DEVICE_REMOVED
+            | SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED
+    )
+}
+
+/// A fresh set of controllers for a side, with the app's mappings and that side's settings.
+fn side_pads(main: &Gamepads, settings: &config::Settings) -> Gamepads {
+    let mut pads = Gamepads::default();
+    pads.mappings = main.mappings.clone();
+    pads.configure(settings);
+    pads
+}
+
+impl App {
+    /// Whether a stream holds the renderer: the one playing, or a split screen side waiting while
+    /// the other starts, whose pictures are on it too.
+    pub(crate) fn stream_holds_renderer(&self) -> bool {
+        self.streaming.is_some() || self.split.as_ref().is_some_and(|s| s.other.is_some())
+    }
+
+    /// On a stream that is not split: the Control Center's form for adding a second PC, its
+    /// PCs' games read while it is open, and its start.
+    fn split_add_step(&mut self) {
+        let Some((s, _)) = self.streaming.as_ref() else {
+            self.overlay.split_add = None;
+            return;
+        };
+        let offered = ui::split_screen::OFFERED
+            && s.menu_visible
+            && s.facts.role == nightjar_core::http::AppRole::Stream
+            && !s.mic_only()
+            && !second_screen::this_process();
+        if !offered {
+            self.overlay.split_add = None;
+            return;
+        }
+        let current = s.host_id;
+        // The PCs' answers arrive while the form is open: their games show as they are read.
+        let (_, changed, _) = self.hosts.drain_tracked(&self.gui.ctx);
+        if changed {
+            self.save_hosts();
+        }
+        let mut view = self.overlay.split_add.take().unwrap_or_default();
+        view.hosts = self
+            .hosts
+            .list
+            .iter()
+            .filter(|h| h.id != current && h.paired())
+            .map(|h| ui::split_screen::AddHost {
+                id: h.id,
+                name: h.record.name.clone(),
+                games: match &h.apps {
+                    Apps::Loaded(apps) => Some(
+                        apps.iter()
+                            .filter(|a| !a.is_control_action())
+                            .map(|a| (a.id, a.name.clone()))
+                            .collect(),
+                    ),
+                    _ => None,
+                },
+            })
+            .collect();
+        if let Some(host) = view.host
+            && matches!(self.hosts.get(host).map(|h| &h.apps), Some(Apps::NotLoaded))
+        {
+            self.hosts.load_apps(host);
+        }
+        // Nothing to add without another paired PC: the Control Center has no page for it then.
+        self.overlay.split_add = (!view.hosts.is_empty()).then_some(view);
+        if let Some(ui::split_screen::CardAction::Add { host, app, layout }) =
+            self.overlay.split_action.take()
+            && let Err(why) = self.start_split_beside(host, app, layout)
+            && let Some((s, _)) = self.streaming.as_mut()
+        {
+            s.show_toast(tr(why));
+        }
+    }
+
+    /// Turns the stream into split screen's first side: the second side starts beside it, and
+    /// once both play the first reconnects in its half.
+    fn start_split_beside(
+        &mut self,
+        host: u64,
+        app: i32,
+        layout: policy::Layout,
+    ) -> Result<(), &'static str> {
+        let window = self.window;
+        let Some((s, _)) = self.streaming.as_mut() else {
+            return Err("No stream is playing.");
+        };
+        policy::check_pair(Some(&s.host_id), Some(&host)).map_err(policy::PairRefusal::en)?;
+        if s.menu_visible {
+            s.toggle_menu(window, &mut self.pads);
+        }
+        let first = SideSetup {
+            host: s.host_id,
+            app: s.app().id,
+            profile: None,
+            audio_output: s.settings.audio_output_device.clone(),
+            microphone: s.settings.mic_input_device.clone(),
+        };
+        let bitrate_kbps = s.settings.bitrate_kbps;
+        let display = stream_display_of(window);
+        let full = (display.width, display.height);
+        let mut whole = s.settings.clone();
+        (whole.width, whole.height) = full;
+        whole.native_scale = 100;
+        let (_, _, _, total) = stream::stream_mode(&whole, display);
+        let setup = SplitSetup {
+            layout,
+            share: policy::SHARE_EVEN,
+            resolution: None,
+            bitrate_kbps,
+            sides: [
+                first,
+                SideSetup {
+                    host,
+                    app,
+                    profile: None,
+                    audio_output: String::new(),
+                    microphone: String::new(),
+                },
+            ],
+        };
+        eprintln!(
+            "nightjar: split screen {} beside the stream, at {}x{}",
+            layout.key(),
+            full.0,
+            full.1
+        );
+        let mut assignments = Assignments::new();
+        assignments.follow_pads(
+            &self
+                .pads
+                .pads
+                .iter()
+                .map(|p| u64::from(p.id.0))
+                .collect::<Vec<_>>(),
+        );
+        self.overlay.split_add = None;
+        self.split = Some(SplitScreen {
+            setup,
+            full,
+            totals: std::cell::Cell::new([total, 0]),
+            assignments,
+            current: Side::First,
+            other: None,
+            other_pads: Gamepads::default(),
+            starting: None,
+            selector: false,
+            introduced: false,
+            panel: None,
+            stick: Default::default(),
+        });
+        self.start_split_side(Side::Second);
+        Ok(())
+    }
+
+    /// Starts split screen from its setup page: the first side now, the second once the first
+    /// plays. Refuses two sides on the same PC.
+    pub(crate) fn start_split(&mut self, mut setup: SplitSetup) -> Result<(), &'static str> {
+        policy::check_pair(Some(&setup.sides[0].host), Some(&setup.sides[1].host))
+            .map_err(policy::PairRefusal::en)?;
+        if self.launch_pending() || self.streaming.is_some() {
+            return Err("A stream is already starting.");
+        }
+        setup.share = policy::normalize_share(setup.share);
+        let full = setup.resolution.unwrap_or_else(|| {
+            let display = stream_display_of(self.window);
+            (display.width, display.height)
+        });
+        eprintln!(
+            "nightjar: split screen {} at {}x{} and {}, {}% to the first side",
+            setup.layout.key(),
+            full.0,
+            full.1,
+            match setup.bitrate_kbps {
+                0 => "an automatic bitrate".to_owned(),
+                kbps => format!("{kbps} kbps"),
+            },
+            setup.share
+        );
+        let mut assignments = Assignments::new();
+        assignments.follow_pads(
+            &self
+                .pads
+                .pads
+                .iter()
+                .map(|p| u64::from(p.id.0))
+                .collect::<Vec<_>>(),
+        );
+        self.split = Some(SplitScreen {
+            setup,
+            full,
+            totals: Default::default(),
+            assignments,
+            current: Side::First,
+            other: None,
+            other_pads: Gamepads::default(),
+            starting: Some(Side::First),
+            selector: false,
+            introduced: false,
+            panel: None,
+            stick: Default::default(),
+        });
+        self.start_split_side(Side::First);
+        Ok(())
+    }
+
+    /// A profile's settings: the main settings with it applied.
+    fn split_profile_settings(&self, profile: Option<u64>) -> config::Settings {
+        let profiles = &self.launcher.profiles;
+        match profile.and_then(|id| profiles.entries.iter().find(|p| p.id == id)) {
+            Some(p) => p.settings.apply(&self.launcher.settings),
+            None => self.launcher.settings.clone(),
+        }
+    }
+
+    fn start_split_side(&mut self, side: Side) {
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        split.starting = Some(side);
+        if self.streaming.is_none() {
+            split.current = side;
+        }
+        let (host, app) = (split.side(side).host, split.side(side).app);
+        let resume = self
+            .hosts
+            .get(host)
+            .is_some_and(|h| h.running_app() == Some(app));
+        eprintln!(
+            "nightjar: split screen: starting the {} side",
+            side.label(split.setup.layout).to_lowercase()
+        );
+        self.launch(host, app, resume, LaunchKind::Stream, LaunchFrom::Launcher);
+    }
+
+    /// The settings a split screen side's start begins with, in place of the profile a stream
+    /// would use: the side's own profile over the main settings. None outside a split start.
+    pub(crate) fn split_base_settings(&self, host_id: u64) -> Option<config::Settings> {
+        let split = self.split.as_ref()?;
+        let side = split.starting?;
+        let setup = split.side(side);
+        (setup.host == host_id && setup.profile.is_some())
+            .then(|| self.split_profile_settings(setup.profile))
+    }
+
+    /// The settings a side's stream would start with, before its split screen size and
+    /// bitrate: the side's profile (or the one a stream would use), then its PC's and its game's.
+    fn split_side_settings(&self, side: Side) -> Option<config::Settings> {
+        let split = self.split.as_ref()?;
+        let setup = split.side(side);
+        let host = self.hosts.get(setup.host)?;
+        let base = if setup.profile.is_some() {
+            self.split_profile_settings(setup.profile)
+        } else {
+            self.launcher.profiles.settings(
+                &self.launcher.settings,
+                self.launcher
+                    .network
+                    .kind(&self.launcher.profiles.home_wifi),
+            )
+        };
+        let mut settings = host.record.settings(&base);
+        let app = match &host.apps {
+            Apps::Loaded(apps) => apps.iter().find(|a| a.id == setup.app),
+            _ => None,
+        };
+        if let Some(overrides) = app.and_then(|a| host.record.app_settings(&a.uuid, a.id)) {
+            settings = overrides.apply(&settings);
+        }
+        Some(settings)
+    }
+
+    /// The settings the renderer is made for at a split screen side's start: the first side's,
+    /// with what the second side needs of the renderer too (HDR, 10-bit, full chroma, PyroWave,
+    /// an upscaler, a hardware decoder), so nothing remakes it while one side plays. Outside a
+    /// split screen's first start, the stream's own settings.
+    pub(crate) fn split_renderer_settings(&self, settings: &config::Settings) -> config::Settings {
+        let mut merged = settings.clone();
+        let Some(split) = self.split.as_ref() else {
+            return merged;
+        };
+        if split.starting != Some(Side::First) || split.other.is_some() {
+            return merged;
+        }
+        let Some(other) = self.split_side_settings(Side::Second) else {
+            return merged;
+        };
+        merged.hdr |= other.hdr;
+        merged.sdr_10bit |= other.sdr_10bit;
+        merged.prefer_yuv444 |= other.prefer_yuv444;
+        if other.codec.is_pyrowave() && !merged.codec.is_pyrowave() {
+            merged.codec = other.codec;
+        }
+        let shader = |u: config::Upscaling| u.is_shader() || u == config::Upscaling::Ai;
+        if shader(other.upscaling) && !shader(merged.upscaling) {
+            merged.upscaling = other.upscaling;
+        }
+        if merged.decoder == DecoderPreference::Software {
+            merged.decoder = other.decoder;
+        }
+        merged
+    }
+
+    /// A split screen side's start: its half of the screen, its share of the bitrate, and its own
+    /// sound output and microphone. Its frame rate and every other setting stay its own.
+    pub(crate) fn apply_split_side(&self, host_id: u64, settings: &mut config::Settings) {
+        let Some(split) = self.split.as_ref() else {
+            return;
+        };
+        let Some(side) = split.starting else {
+            return;
+        };
+        let setup = split.side(side);
+        if setup.host != host_id {
+            return;
+        }
+        // The whole screen at this side's frame rate and codec gives the bitrate it takes a share of.
+        let mut whole = settings.clone();
+        (whole.width, whole.height) = split.full;
+        whole.native_scale = 100;
+        whole.bitrate_kbps = split.setup.bitrate_kbps;
+        let (_, _, fps, total) = stream::stream_mode(&whole, stream_display_of(self.window));
+        let mut totals = split.totals.get();
+        totals[side.index()] = total;
+        split.totals.set(totals);
+        let (width, height) = split.side_size();
+        let kbps = split.side_kbps(side);
+        settings.width = width;
+        settings.height = height;
+        settings.native_scale = 100;
+        settings.bitrate_kbps = kbps;
+        settings.audio_output_device.clone_from(&setup.audio_output);
+        settings.mic_input_device.clone_from(&setup.microphone);
+        // Exactly half: the PC renders the side on a display of its own at the side's size. Without
+        // one it would fit its own screen (16:9, say) into the half, with bars in the picture.
+        settings.virtual_display = true;
+        if settings.host_display == config::HostDisplay::Physical {
+            settings.host_display = config::HostDisplay::HostDefault;
+        }
+        // Both sides share the window: neither takes it to another mode or monitor of its own.
+        settings.dual_screen = false;
+        eprintln!(
+            "nightjar: split screen: the {} side streams {}x{}@{} at {} kbps",
+            side.label(split.setup.layout).to_lowercase(),
+            width,
+            height,
+            fps,
+            kbps
+        );
+    }
+
+    /// A stream began (`begin_stream`): the first side waits while the second starts, and once
+    /// both play the controllers go to their sides and the selector opens.
+    pub(crate) fn split_began(&mut self) {
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        let Some(started) = split.starting.take() else {
+            return;
+        };
+        split.current = started;
+        if split.other.is_none() {
+            // The first side up plays in its half, with every controller, while the other starts
+            // beside it (`split_connect_step`).
+            self.start_split_side(started.other());
+            return;
+        }
+        let first_start = !split.introduced;
+        split.introduced = true;
+        // A side still at another size (the stream split screen began beside) reconnects in its
+        // half while the other plays.
+        let size = split.side_size();
+        let other_side = split.current.other();
+        let kbps = split.side_kbps(other_side);
+        let label = other_side.label(split.setup.layout).to_lowercase();
+        if let Some(other) = split.other_mut() {
+            let s = &other.plan.settings;
+            if (s.width, s.height) != size {
+                eprintln!(
+                    "nightjar: split screen: the {} side reconnects at {}x{}",
+                    label, size.0, size.1
+                );
+                other.take_split_size(size.0, size.1, kbps);
+            }
+        }
+        self.split_follow_keyboard();
+        // The first time both play, the selector asks who plays where, and the controllers go
+        // there as it closes.
+        if first_start {
+            self.split_follow_pads();
+            self.set_split_selector(true);
+        } else if self.split.as_ref().is_some_and(|s| s.selector) {
+            // The side that just came back knows nothing of the selector, which has every key and
+            // controller while it is up: told nothing, it would send them to its PC.
+            self.split_follow_pads();
+            self.split_hold_inputs(true);
+        } else {
+            self.split_place_inputs();
+        }
+    }
+
+    /// A split side's start failed or was cancelled: the side that plays takes the whole
+    /// screen, or split screen ends when none does.
+    pub(crate) fn split_launch_failed(&mut self) {
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        let Some(side) = split.starting.take() else {
+            return;
+        };
+        // A side waiting aside (from before the start ran beside the stream) plays again.
+        if let Some(other) = split.other.take() {
+            self.streaming = Some(other);
+            std::mem::swap(&mut self.pads, &mut split.other_pads);
+            split.current = side.other();
+        }
+        if self.streaming.is_none() {
+            eprintln!("nightjar: split screen: the first side did not start; split screen ends");
+            self.split = None;
+            return;
+        }
+        eprintln!("nightjar: split screen: a side did not start; the other plays on alone");
+        let others = std::mem::take(&mut split.other_pads);
+        if let Some((s, _)) = self.streaming.as_mut() {
+            s.show_toast(tr("The other side could not start."));
+        }
+        self.split_survivor(others);
+    }
+
+    /// Before a split screen side's stream begins (`begin_stream`): the side playing beside its
+    /// start steps aside into the other slot with its controllers, and the new stream takes
+    /// `App::streaming`. A side starting for the first time gets a set of controllers of its own.
+    pub(crate) fn split_park_for(&mut self, settings: &config::Settings) {
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        let Some(side) = split.starting else {
+            return;
+        };
+        if split.other.is_some() || self.streaming.is_none() {
+            return;
+        }
+        if !split.introduced {
+            split.other_pads = side_pads(&self.pads, settings);
+        }
+        std::mem::swap(&mut self.pads, &mut split.other_pads);
+        split.other = self.streaming.take();
+        split.current = side;
+        if let Some((s, _)) = split.other.as_mut() {
+            s.set_capture(self.window, false);
+        }
+    }
+
+    /// After a split screen side's stream ended to reconnect (`finish_stream_exit`): the side
+    /// still playing takes the window back while the other reconnects beside it.
+    pub(crate) fn split_after_end(&mut self) {
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        if split.starting.is_none() || self.streaming.is_some() || split.other.is_none() {
+            return;
+        }
+        self.streaming = split.other.take();
+        std::mem::swap(&mut self.pads, &mut split.other_pads);
+        split.current = split.current.other();
+        // What the stream's end let go of, the stream still playing holds again.
+        drop(self.session_lock.take());
+        self.session_lock = Some(stream::session_lock::SessionLock::start());
+        self.ui_feedback.suspend_for_stream();
+        self.work.set_stream_audio_suppressed(true);
+        ui::feedback_hook::set_stream_active(&self.gui.ctx, true);
+        if let Some(pacing) = self.streaming.as_ref().map(|(s, _)| s.plan.pacing) {
+            self.set_render_vsync(stream::present::sync_interval(
+                pacing,
+                stream::present::VrrSync::Off,
+            ));
+        }
+        if let Some((s, _)) = self.streaming.as_mut() {
+            s.needs_redraw = true;
+        }
+    }
+
+    /// While a side starts beside the one playing: the start's network read, its decoder checks
+    /// and its connection go on from the stream's frame, as the launcher's frame would run them.
+    fn split_connect_step(&mut self) {
+        self.probe_step();
+        if let Some(receiver) = &self.network_query
+            && let Ok(network) = receiver.try_recv()
+        {
+            self.launcher.network = network;
+            self.network_query = None;
+            if let Some((host, app, resume, kind)) = self.network_launch.take() {
+                self.launch_ready(host, app, resume, kind);
+            }
+        }
+        if self.network_query.is_none()
+            && let Some((host, app, resume, kind)) = self.network_launch
+            && !matches!(self.hosts.get(host).map(|h| &h.apps), Some(Apps::Loading))
+        {
+            self.network_launch = None;
+            self.launch_ready(host, app, resume, kind);
+        }
+        self.poll_attempt();
+    }
+
+    /// What the empty half says while its side starts: the game and the PC, and the start's
+    /// stage when it reports one.
+    fn split_connecting_view(&self) -> Option<(SDL_FRect, String)> {
+        let split = self.split.as_ref()?;
+        let side = split.starting?;
+        if self.streaming.is_none() || split.other.is_some() {
+            return None;
+        }
+        let setup = split.side(side);
+        let host = self.hosts.get(setup.host)?;
+        let game = match &host.apps {
+            Apps::Loaded(apps) => apps
+                .iter()
+                .find(|a| a.id == setup.app)
+                .map(|a| a.name.clone()),
+            _ => None,
+        }
+        .unwrap_or_default();
+        let (mut w, mut h) = (0, 0);
+        // SAFETY: a live renderer.
+        unsafe { SDL_GetCurrentRenderOutputSize(self.renderer, &mut w, &mut h) };
+        let rect = split.rects((w, h))[side.index()];
+        Some((
+            stream::split::view_rect(rect),
+            trf("Starting {} on {}…", &[&game, &host.record.name]),
+        ))
+    }
+
+    /// Before the frame: the other side's stream runs on (its notices, its pictures, its end),
+    /// the keyboard's side is the one that presents, and a side's request for the Control Center
+    /// brings its page up.
+    pub(crate) fn split_step(&mut self) {
+        let window = self.window;
+        let Some(split) = self.split.as_mut() else {
+            self.split_add_step();
+            return;
+        };
+        if split.starting.is_some() && split.other.is_none() && self.streaming.is_some() {
+            // A side starts beside the one playing.
+            self.overlay.split_connecting = self.split_connecting_view();
+            self.split_connect_step();
+            return;
+        }
+        self.overlay.split_connecting = None;
+        if !split.both_play() {
+            return;
+        }
+        // SAFETY: a live window.
+        let flags = unsafe { SDL_GetWindowFlags(window) };
+        let away = flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN) != 0;
+        let focused = flags & SDL_WINDOW_INPUT_FOCUS != 0;
+        let SplitScreen {
+            other, other_pads, ..
+        } = split;
+        let Some((other, _)) = other.as_mut() else {
+            return;
+        };
+        other.set_focused(focused);
+        other.drain_notices(other_pads, away, false);
+        let sc26_events = other_pads.take_sc26_events();
+        let sc26_pointer = other_pads.take_sc26_pointer_events();
+        other.pump();
+        other.tick_controller_mouse(other_pads);
+        // As `stream_frame` does for its own: a held button or stick keeps them in use.
+        let background = self.launcher.settings.background_controllers;
+        if handheld::overlay::has_controllers()
+            || controllers_allowed_for(other, window, background)
+        {
+            other.direct_motion.keep_pads_in_use(|| other_pads.held());
+        }
+        // Its statistics, drawn in its half by the side that presents.
+        if other.update_overlay() && other.overlay_visible {
+            other.note_overlay_updated();
+        }
+        if let Some((text, at)) = &other.toast
+            && at.elapsed() > strings::notice_shown(text)
+            && !other.network_lost
+        {
+            other.toast = None;
+            other.needs_redraw = true;
+        }
+        // The other side's controller asked for the Control Center.
+        if other.menu_visible {
+            self.split_open_panel_for_other();
+            return;
+        }
+        if other.exit.is_some() {
+            // It ends as the side that presents does (`finish_stream_exit`).
+            self.split_swap();
+            if let Some(exit) = self.streaming.as_mut().and_then(|(s, _)| s.exit.take()) {
+                self.finish_stream_exit(exit);
+            }
+            return;
+        }
+        self.split_sync_panel();
+        // A Steam Controller on the side that drives the Control Center moves in it.
+        if self
+            .split
+            .as_ref()
+            .and_then(SplitScreen::driving_pads)
+            .is_some()
+        {
+            let local = focused && !away;
+            if !sc26_events.is_empty() {
+                self.dispatch_sc26_stream_events(&sc26_events, local);
+            }
+            self.handle_sc26_stream_pointer(&sc26_pointer, local, away);
+        }
+        // The keyboard and mouse play on the side that presents, unless its Control Center or
+        // the selector is up.
+        let menu_open = self.streaming.as_ref().is_some_and(|(s, _)| s.menu_visible);
+        let selector = self.split.as_ref().is_some_and(|s| s.selector);
+        if !menu_open && !selector {
+            self.split_follow_keyboard();
+        }
+        let view = self.split_selector_view();
+        self.overlay.split_selector = view;
+        self.overlay.split_card = self.split_card_view();
+        if let Some(action) = self.overlay.split_action.take() {
+            self.split_card_action(action);
+        }
+        self.split_sync_filter();
+        if std::mem::take(&mut self.overlay.split_selector_done) {
+            self.set_split_selector(false);
+            self.split_follow_keyboard();
+        }
+    }
+
+    /// Who the open Control Center takes its input from, kept with what is open: the side that
+    /// opened it drives it, and while it shows the other side, that side plays on with its own
+    /// controllers and nothing of the driving side's reaches its PC.
+    fn split_sync_panel(&mut self) {
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        let Some((current, _)) = self.streaming.as_mut() else {
+            return;
+        };
+        split.panel = policy::panel_driver(split.panel, split.current, current.menu_visible);
+        let away = split.both_play() && split.panel == Some(split.current.other());
+        current.set_split_pads_play(away);
+        let held = split.selector || away;
+        if let Some(other) = split.other_mut() {
+            other.set_split_pads_play(false);
+            other.set_split_input_held(held);
+        }
+        self.overlay.split_driver = split.driving_pads().map(overlay::MenuHands::of);
+    }
+
+    /// The other side's controller asked for the Control Center while this side presents: the one
+    /// Control Center shows that side, driven by it. Open already on this side, it moves there; it
+    /// never opens on both, which would swap the sides every frame.
+    fn split_open_panel_for_other(&mut self) {
+        let window = self.window;
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        let asking = split.current.other();
+        let SplitScreen {
+            other, other_pads, ..
+        } = split;
+        let Some((other, _)) = other.as_mut() else {
+            return;
+        };
+        other.toggle_menu(window, other_pads);
+        let open = self.streaming.as_ref().is_some_and(|(s, _)| s.menu_visible);
+        if open {
+            if self.split_show_side(asking)
+                && let Some(split) = self.split.as_mut()
+            {
+                split.panel = Some(asking);
+            }
+        } else {
+            self.split_swap();
+            if let Some((current, _)) = self.streaming.as_mut() {
+                current.toggle_menu(window, &mut self.pads);
+            }
+            self.split_follow_host();
+        }
+        self.split_sync_panel();
+    }
+
+    /// Shows a side in the open Control Center, which stays open and keeps its tab: the sides swap
+    /// under it. Returns whether it shows that side; a page waiting for its PC keeps it.
+    fn split_show_side(&mut self, side: Side) -> bool {
+        let window = self.window;
+        let Some(split) = self.split.as_mut().filter(|s| s.both_play()) else {
+            return false;
+        };
+        if split.current == side {
+            return true;
+        }
+        let (Some((current, _)), Some(other)) = (self.streaming.as_mut(), split.other_mut()) else {
+            return false;
+        };
+        // A slider let go of just now is still this side's.
+        current.settle_bitrate_slider(
+            nightjar_desktop_ui::stream_overlay_widgets::take_pending_bitrate_slider(&self.gui.ctx),
+        );
+        if !current.hand_menu_to(other, window) {
+            return false;
+        }
+        // The pages open on this side are its own; the Control Center itself carries on.
+        self.overlay.sync_to_stream(current);
+        self.split_swap();
+        self.split_follow_host();
+        self.overlay.split_card = self.split_card_view();
+        self.split_sync_panel();
+        true
+    }
+
+    /// What the Control Center keeps about the PC it shows starts over for the side shown now.
+    fn split_follow_host(&mut self) {
+        self.overlay.privacy_curtain.reset();
+        self.overlay.monitor_switch.reset();
+        let Some((s, _)) = self.streaming.as_ref() else {
+            return;
+        };
+        let disconnect_quits = self.disconnect_quits(s);
+        let update = self.host_update_offer(s);
+        self.overlay.disconnect_quits = disconnect_quits;
+        self.overlay.host_update_version = update;
+    }
+
+    /// While the Control Center shows one side and the other drives it: the driving side's
+    /// controllers go to the Control Center, and the shown side's to its game. Returns whether
+    /// the event was one of those.
+    pub(crate) fn split_panel_event(&mut self, event: &SDL_Event) -> bool {
+        let Some(split) = self.split.as_ref() else {
+            return false;
+        };
+        if split.driving_pads().is_none()
+            || !self.streaming.as_ref().is_some_and(|(s, _)| s.menu_visible)
+        {
+            return false;
+        }
+        let Some(pad) = pad_of(event) else {
+            return false;
+        };
+        // SAFETY: reading the event type.
+        let kind = SDL_EventType(unsafe { event.r#type });
+        let drives = split.other_has_pad(pad);
+        if kind == SDL_EVENT_GAMEPAD_ADDED {
+            return false;
+        }
+        if kind == SDL_EVENT_GAMEPAD_REMOVED {
+            // Nothing it held keeps moving the selection; its side lets it go as ever.
+            if drives {
+                self.stick_nav.remove_pad(pad.0);
+                self.trigger_nav.remove_pad(pad.0);
+                self.nav_repeat.remove_pad(pad.0);
+                self.overlay.menu_gate = Default::default();
+            }
+            return false;
+        }
+        if drives {
+            if self.stream_controllers_allowed() {
+                self.note_gamepad_activity(event);
+            }
+            self.dispatch_stream_menu(event, kind, None, false);
+            return true;
+        }
+        if !self.pads.pads.iter().any(|p| p.id == pad) {
+            return false;
+        }
+        let (window, renderer) = (self.window, self.renderer);
+        if let Some((s, _)) = self.streaming.as_mut() {
+            s.handle(event, window, renderer, &mut self.pads);
+            // Its own menu button closes the Control Center over its game.
+            if !s.menu_visible {
+                self.overlay.sync_to_stream(s);
+            }
+        }
+        true
+    }
+
+    /// The input filter's split: the side that presents takes the keyboard and mouse, and each
+    /// side its own controllers.
+    fn split_sync_filter(&mut self) {
+        let Some(split) = self.split.as_ref() else {
+            return;
+        };
+        let ids = |pads: &Gamepads| pads.pads.iter().map(|p| p.id.0).collect::<Vec<_>>();
+        if let Some((s, _)) = self.streaming.as_ref() {
+            s.direct_motion.set_primary(true);
+            s.direct_motion.set_pads(ids(&self.pads));
+        }
+        if let Some(other) = split.other() {
+            other.direct_motion.set_primary(false);
+            other.direct_motion.set_pads(ids(&split.other_pads));
+        }
+    }
+
+    /// An event the split screen took (the selector's, or the other side's controller's) no
+    /// longer holds later input back in the filter of the side whose controller sent it.
+    pub(crate) fn split_release(&self, event: &SDL_Event) {
+        let owner = pad_of(event)
+            .zip(self.split.as_ref())
+            .filter(|(pad, split)| split.other_has_pad(*pad))
+            .and_then(|(_, split)| split.other());
+        match owner {
+            Some(other) => other.direct_motion.dispatched(event),
+            None => {
+                if let Some((s, _)) = self.streaming.as_ref() {
+                    s.direct_motion.dispatched(event);
+                }
+            }
+        }
+    }
+
+    /// Swaps the sides: the other side's stream and controllers become `App::streaming` and
+    /// `App::pads`, so the app's frame and the Control Center act on it.
+    pub(crate) fn split_swap(&mut self) {
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        let Some(other) = split.other.take() else {
+            return;
+        };
+        let Some(current) = self.streaming.replace(other) else {
+            return;
+        };
+        let captured = current.0.is_captured();
+        split.other = Some(current);
+        std::mem::swap(&mut self.pads, &mut split.other_pads);
+        split.current = split.current.other();
+        // The side that no longer presents gives the pointer back and stops reading the keys.
+        let window = self.window;
+        if let Some((s, _)) = split.other.as_mut() {
+            s.set_capture(window, false);
+            // The magnifier follows the side that presents (`StreamMagnifier::follow`).
+            s.set_lens(None);
+            s.needs_redraw = true;
+        }
+        // The keyboard and mouse stay in the game where they were in one.
+        if let Some((s, _)) = self.streaming.as_mut() {
+            if captured {
+                s.set_capture(window, true);
+            }
+            s.needs_redraw = true;
+        }
+        self.split_sync_filter();
+    }
+
+    /// The keyboard and mouse's side presents.
+    fn split_follow_keyboard(&mut self) {
+        let Some(split) = self.split.as_ref() else {
+            return;
+        };
+        if split.both_play() && split.assignments.keyboard_mouse() != split.current {
+            self.split_swap();
+        }
+    }
+
+    /// Gives every connected controller a side in the assignments, without moving it there.
+    /// Returns the controllers there are.
+    fn split_follow_pads(&mut self) -> Vec<u64> {
+        let Some(split) = self.split.as_mut() else {
+            return Vec::new();
+        };
+        let present: Vec<u64> = self
+            .pads
+            .pads
+            .iter()
+            .chain(split.other_pads.pads.iter())
+            .map(|p| u64::from(p.id.0))
+            .collect();
+        split.assignments.follow_pads(&present);
+        present
+    }
+
+    /// Moves every controller to the side the assignments give it.
+    fn split_place_inputs(&mut self) {
+        let present = self.split_follow_pads();
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        let moves: Vec<(SDL_JoystickID, Side)> = present
+            .iter()
+            .filter_map(|id| {
+                let side = split.assignments.side_of(Input::Pad(*id))?;
+                let pad = SDL_JoystickID(*id as u32);
+                let on_other = split.other_has_pad(pad);
+                let wanted_other = side != split.current;
+                (on_other != wanted_other).then_some((pad, side))
+            })
+            .collect();
+        for (pad, side) in moves {
+            self.split_move_pad(pad, side);
+        }
+    }
+
+    /// Moves a controller to a side: unplugged from the side that has it, plugged into the other.
+    fn split_move_pad(&mut self, pad: SDL_JoystickID, to: Side) {
+        let (window, renderer) = (self.window, self.renderer);
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        let to_current = to == split.current;
+        let SplitScreen {
+            other, other_pads, ..
+        } = split;
+        let (Some((current, _)), Some((other, _))) = (self.streaming.as_mut(), other.as_mut())
+        else {
+            return;
+        };
+        let (from, from_pads, into, into_pads) = if to_current {
+            (other, other_pads, current, &mut self.pads)
+        } else {
+            (current, &mut self.pads, other, other_pads)
+        };
+        if !from_pads.pads.iter().any(|p| p.id == pad) {
+            return;
+        }
+        from.handle(
+            &device_event(SDL_EVENT_GAMEPAD_REMOVED, pad),
+            window,
+            renderer,
+            from_pads,
+        );
+        into.handle(
+            &device_event(SDL_EVENT_GAMEPAD_ADDED, pad),
+            window,
+            renderer,
+            into_pads,
+        );
+        into_pads.rumble_hello(pad);
+    }
+
+    /// The screen selector moved an input to a side.
+    pub(crate) fn split_place(&mut self, input: Input, side: Side) {
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        if !split.assignments.place(input, side) {
+            return;
+        }
+        let Input::Pad(id) = input else {
+            return;
+        };
+        let pad = SDL_JoystickID(id as u32);
+        if split.selector {
+            // Only the choice moves while the selector is up, so it answers every press at once:
+            // handing a controller over closes and opens it again, which takes some a good part of
+            // a second. They go to their sides as it closes (`set_split_selector`).
+            self.pads.rumble_hello(pad);
+            split.other_pads.rumble_hello(pad);
+            return;
+        }
+        self.split_move_pad(pad, side);
+    }
+
+    /// Cuts the screen the other way while both sides play. This side reconnects in its new half as
+    /// the other plays on, and the other after it (`split_began`), whose picture fits its new half
+    /// until then.
+    fn set_split_layout(&mut self, layout: policy::Layout) {
+        let Some(split) = self.split.as_mut().filter(|s| s.both_play()) else {
+            return;
+        };
+        if split.setup.layout == layout {
+            return;
+        }
+        eprintln!("nightjar: split screen: the layout is {} now", layout.key());
+        split.setup.layout = layout;
+        let ((width, height), kbps) = (split.side_size(), split.side_kbps(split.current));
+        if let Some(other) = split.other_mut() {
+            other.needs_redraw = true;
+        }
+        if let Some((s, _)) = self.streaming.as_mut() {
+            s.take_split_size(width, height, kbps);
+        }
+    }
+
+    /// The bitrate share slider moved: each side asks its PC for its new share.
+    pub(crate) fn set_split_share(&mut self, share: u8) {
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        let share = policy::normalize_share(share);
+        if split.setup.share == share {
+            return;
+        }
+        split.setup.share = share;
+        let (current, other) = (split.current, split.current.other());
+        let (current_kbps, other_kbps) = (split.side_kbps(current), split.side_kbps(other));
+        if let Some(s) = split.other_mut() {
+            s.set_split_bitrate(other_kbps);
+        }
+        if let Some((s, _)) = self.streaming.as_mut() {
+            s.set_split_bitrate(current_kbps);
+        }
+    }
+
+    /// Routes an event during split screen: a controller's to the side that has it, a new
+    /// controller's to the side the assignments give it, and the window's to both. Returns
+    /// whether the event was the other side's alone.
+    pub(crate) fn split_route_event(&mut self, event: &SDL_Event) -> bool {
+        let (window, renderer) = (self.window, self.renderer);
+        let Some(split) = self.split.as_mut() else {
+            return false;
+        };
+        if !split.both_play() {
+            return false;
+        }
+        // SAFETY: reading the event type.
+        let kind = SDL_EventType(unsafe { event.r#type });
+        let SplitScreen {
+            other,
+            other_pads,
+            assignments,
+            current,
+            ..
+        } = split;
+        let Some((other, _)) = other.as_mut() else {
+            return false;
+        };
+        if for_both(kind) {
+            other.handle(event, window, renderer, other_pads);
+            other.needs_redraw = true;
+            return false;
+        }
+        let Some(pad) = pad_of(event) else {
+            return false;
+        };
+        if kind == SDL_EVENT_GAMEPAD_ADDED {
+            let side = assignments.add_pad(u64::from(pad.0));
+            if side == *current {
+                return false;
+            }
+            other.handle(event, window, renderer, other_pads);
+            other_pads.rumble_hello(pad);
+            return true;
+        }
+        if !other_pads.pads.iter().any(|p| p.id == pad) {
+            return false;
+        }
+        if kind == SDL_EVENT_GAMEPAD_REMOVED {
+            assignments.remove_pad(u64::from(pad.0));
+        }
+        other.handle(event, window, renderer, other_pads);
+        true
+    }
+
+    /// The screen selector's view for this frame, or None while it is down.
+    pub(crate) fn split_selector_view(&self) -> Option<ui::split_screen::SelectorView> {
+        let split = self
+            .split
+            .as_ref()
+            .filter(|s| s.selector && s.both_play())?;
+        let (current, _) = self.streaming.as_ref()?;
+        let other = split.other()?;
+        let name_of = |s: &Streaming| trf("{} on {}", &[&s.facts.app_name, &s.facts.host_name]);
+        let mut sides = [String::new(), String::new()];
+        sides[split.current.index()] = name_of(current);
+        sides[split.current.other().index()] = name_of(other);
+        let pad_name = |id: u64| {
+            self.pads
+                .pads
+                .iter()
+                .chain(split.other_pads.pads.iter())
+                .find(|p| u64::from(p.id.0) == id)
+                .map(|p| p.name.clone())
+        };
+        let inputs = split
+            .assignments
+            .all()
+            .iter()
+            .filter_map(|(input, side)| {
+                let name = match input {
+                    Input::KeyboardMouse => tr("Keyboard and mouse").to_owned(),
+                    Input::Pad(id) => pad_name(*id)?,
+                };
+                Some(ui::split_screen::SelectorInput {
+                    input: *input,
+                    name,
+                    side: *side,
+                })
+            })
+            .collect();
+        Some(ui::split_screen::SelectorView {
+            layout: split.setup.layout,
+            sides,
+            inputs,
+        })
+    }
+
+    /// The selector takes every key and controller: nothing reaches either PC while it is up.
+    fn split_hold_inputs(&mut self, held: bool) {
+        let window = self.window;
+        if let Some((other, _)) = self.split.as_mut().and_then(|s| s.other.as_mut()) {
+            other.set_split_input_held(held);
+        }
+        if let Some((s, _)) = self.streaming.as_mut() {
+            s.set_split_input_held(held);
+            // The pointer is free to click Done while the selector is up.
+            s.set_capture(window, !held);
+            s.needs_redraw = true;
+        }
+    }
+
+    /// Opens or closes the screen selector; the streams run on either way.
+    pub(crate) fn set_split_selector(&mut self, open: bool) {
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        if split.selector == open {
+            return;
+        }
+        split.selector = open;
+        split.stick.clear();
+        eprintln!(
+            "nightjar: split screen: the screen selector {}",
+            if open { "opens" } else { "closes" }
+        );
+        self.split_hold_inputs(open);
+        if !open {
+            self.split_place_inputs();
+        }
+    }
+
+    /// Split screen's row in the Control Center, while both sides play.
+    fn split_card_view(&self) -> Option<ui::split_screen::CardView> {
+        let split = self.split.as_ref().filter(|s| s.both_play())?;
+        let (current, _) = self.streaming.as_ref()?;
+        let other = split.other()?;
+        let mut sides = [String::new(), String::new()];
+        sides[split.current.index()].clone_from(&current.facts.app_name);
+        sides[split.current.other().index()].clone_from(&other.facts.app_name);
+        Some(ui::split_screen::CardView {
+            layout: split.setup.layout,
+            current: split.current,
+            sides,
+            share: split.setup.share,
+        })
+    }
+
+    /// Does what split screen's Control Center row asked for.
+    fn split_card_action(&mut self, action: ui::split_screen::CardAction) {
+        use ui::split_screen::CardAction;
+        let window = self.window;
+        match action {
+            CardAction::ShowSide(side) => {
+                self.split_show_side(side);
+            }
+            CardAction::Selector => {
+                if let Some((s, _)) = self.streaming.as_mut()
+                    && s.menu_visible
+                {
+                    s.toggle_menu(window, &mut self.pads);
+                }
+                self.set_split_selector(true);
+            }
+            CardAction::Share(share) => self.set_split_share(share),
+            CardAction::Layout(layout) => {
+                if let Some((s, _)) = self.streaming.as_mut()
+                    && s.menu_visible
+                {
+                    s.toggle_menu(window, &mut self.pads);
+                }
+                self.set_split_layout(layout);
+            }
+            // Only offered on a stream that is not split (`split_add_step`).
+            CardAction::Add { .. } => {}
+            CardAction::EndSide(side) => {
+                if self.split.as_ref().map(|s| s.current) != Some(side) {
+                    self.split_swap();
+                }
+                if let Some((s, _)) = self.streaming.as_mut() {
+                    if s.menu_visible {
+                        s.toggle_menu(window, &mut self.pads);
+                    }
+                    s.exit = Some(Exit::User);
+                }
+            }
+        }
+    }
+
+    /// An event while the screen selector is up: a controller's direction moves that
+    /// controller, the arrow keys move the keyboard and mouse, A, Start, Enter or Escape close
+    /// it, and the pointer goes to its Done button. Returns whether the selector took it.
+    pub(crate) fn split_selector_event(&mut self, event: &SDL_Event) -> bool {
+        let Some(split) = self.split.as_mut().filter(|s| s.selector && s.both_play()) else {
+            return false;
+        };
+        let layout = split.setup.layout;
+        // SAFETY: reading the type, then the member that type names.
+        let kind = SDL_EventType(unsafe { event.r#type });
+        if matches!(
+            kind,
+            SDL_EVENT_GAMEPAD_BUTTON_DOWN | SDL_EVENT_GAMEPAD_AXIS_MOTION
+        ) && handheld::overlay::has_controllers()
+        {
+            // A Steam overlay over the window has the controllers.
+            return true;
+        }
+        let mut moved: Option<(Input, policy::SelectorPress)> = None;
+        let mut close = false;
+        match kind {
+            SDL_EVENT_GAMEPAD_BUTTON_DOWN => {
+                // SAFETY: a gamepad button event.
+                let b = unsafe { event.gbutton };
+                let pad = Input::Pad(u64::from(b.which.0));
+                let button = SDL_GamepadButton(i32::from(b.button));
+                let (dx, dy) = match button {
+                    SDL_GAMEPAD_BUTTON_DPAD_LEFT => (-1, 0),
+                    SDL_GAMEPAD_BUTTON_DPAD_RIGHT => (1, 0),
+                    SDL_GAMEPAD_BUTTON_DPAD_UP => (0, -1),
+                    SDL_GAMEPAD_BUTTON_DPAD_DOWN => (0, 1),
+                    _ => (0, 0),
+                };
+                if let Some(press) = policy::direction_press(layout, dx, dy) {
+                    moved = Some((pad, press));
+                }
+                close = matches!(button, SDL_GAMEPAD_BUTTON_SOUTH | SDL_GAMEPAD_BUTTON_START);
+            }
+            SDL_EVENT_GAMEPAD_AXIS_MOTION => {
+                // SAFETY: a gamepad axis event.
+                let a = unsafe { event.gaxis };
+                let along = match layout {
+                    policy::Layout::SideBySide => SDL_GAMEPAD_AXIS_LEFTX,
+                    policy::Layout::TopBottom => SDL_GAMEPAD_AXIS_LEFTY,
+                };
+                if SDL_GamepadAxis(i32::from(a.axis)) == along {
+                    let dir = if a.value < -20_000 {
+                        -1
+                    } else if a.value > 20_000 {
+                        1
+                    } else if a.value.unsigned_abs() < 8_000 {
+                        0
+                    } else {
+                        return true;
+                    };
+                    let last = split.stick.insert(a.which.0, dir).unwrap_or(0);
+                    if dir != 0 && dir != last {
+                        let (dx, dy) = match layout {
+                            policy::Layout::SideBySide => (dir, 0),
+                            policy::Layout::TopBottom => (0, dir),
+                        };
+                        moved = policy::direction_press(layout, dx, dy)
+                            .map(|press| (Input::Pad(u64::from(a.which.0)), press));
+                    }
+                }
+            }
+            SDL_EVENT_GAMEPAD_BUTTON_UP
+            | SDL_EVENT_JOYSTICK_AXIS_MOTION
+            | SDL_EVENT_JOYSTICK_BUTTON_DOWN
+            | SDL_EVENT_JOYSTICK_BUTTON_UP
+            | SDL_EVENT_JOYSTICK_HAT_MOTION => {}
+            SDL_EVENT_KEY_DOWN => {
+                // SAFETY: a key event.
+                let k = unsafe { event.key };
+                let (dx, dy) = match k.scancode {
+                    SDL_SCANCODE_LEFT => (-1, 0),
+                    SDL_SCANCODE_RIGHT => (1, 0),
+                    SDL_SCANCODE_UP => (0, -1),
+                    SDL_SCANCODE_DOWN => (0, 1),
+                    _ => (0, 0),
+                };
+                if let Some(press) = policy::direction_press(layout, dx, dy) {
+                    moved = Some((Input::KeyboardMouse, press));
+                }
+                close = matches!(
+                    k.scancode,
+                    SDL_SCANCODE_RETURN | SDL_SCANCODE_KP_ENTER | SDL_SCANCODE_ESCAPE
+                );
+            }
+            SDL_EVENT_KEY_UP | SDL_EVENT_TEXT_INPUT => {}
+            SDL_EVENT_MOUSE_MOTION
+            | SDL_EVENT_MOUSE_BUTTON_DOWN
+            | SDL_EVENT_MOUSE_BUTTON_UP
+            | SDL_EVENT_MOUSE_WHEEL => {
+                self.gui.handle(event, Scale::of(self.window));
+                if let Some((s, _)) = self.streaming.as_mut() {
+                    s.needs_redraw = true;
+                }
+            }
+            _ => return false,
+        }
+        if let Some((input, press)) = moved {
+            let side = match press {
+                policy::SelectorPress::TowardFirst => Side::First,
+                _ => Side::Second,
+            };
+            // The keyboard's side presents once the selector closes.
+            self.split_place(input, side);
+        }
+        if close {
+            self.set_split_selector(false);
+            self.split_follow_keyboard();
+        }
+        if let Some((s, _)) = self.streaming.as_mut() {
+            s.needs_redraw = true;
+        }
+        true
+    }
+
+    /// A stream's end during split screen. A side that reconnects does so in its half while the
+    /// other waits; a side that ended for good leaves the other to take the whole screen.
+    /// Returns whether split screen dealt with the end.
+    pub(crate) fn split_stream_exit(&mut self, exit: &Exit) -> bool {
+        let Some(split) = self.split.as_mut() else {
+            return false;
+        };
+        let Some((current, _)) = self.streaming.as_ref() else {
+            return false;
+        };
+        if split.other.is_none() {
+            // Nothing else plays: split screen ends with this stream.
+            self.split = None;
+            return false;
+        }
+        let retries = matches!(exit, Exit::Reconnect)
+            || exit.retryable(current.video_started() || current.mic_only());
+        if retries {
+            split.starting = Some(split.current);
+            return false;
+        }
+        if matches!(exit, Exit::CloseWindow) {
+            // Closing the window ends both.
+            self.split_end_other();
+            self.split = None;
+            return false;
+        }
+        // This side ended for good: end it here, and the other plays on alone.
+        let ended = split.current;
+        eprintln!(
+            "nightjar: split screen: the {} side ended; the other takes the whole screen",
+            ended.label(split.setup.layout).to_lowercase()
+        );
+        self.split_swap();
+        self.split_end_other();
+        let others = self
+            .split
+            .as_mut()
+            .map(|s| std::mem::take(&mut s.other_pads))
+            .unwrap_or_default();
+        self.split_survivor(others);
+        true
+    }
+
+    /// Ends the other side's stream (quitting its game when it was chosen so for a leave).
+    fn split_end_other(&mut self) {
+        let window = self.window;
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        let Some((ended, _)) = split.other.take() else {
+            return;
+        };
+        let host = ended.host_id;
+        if matches!(ended.exit, Some(Exit::User) | None) && self.disconnect_quits(&ended) {
+            self.quitting_on_leave = Some((host, ended.app().name.clone()));
+            self.hosts.quit_app(host);
+        }
+        let split = self.split.as_mut().expect("split screen");
+        let (stop, teardown) = ended.finish(window, &mut split.other_pads);
+        self.abr_stops.extend(stop.map(|stop| (host, stop)));
+        self.push_teardown(teardown);
+        self.hosts.refresh_after_exit(host);
+    }
+
+    /// The side left plays alone: every controller back on it, and a reconnect at the whole
+    /// screen's size and bitrate.
+    fn split_survivor(&mut self, others: Gamepads) {
+        let (window, renderer) = (self.window, self.renderer);
+        let Some(split) = self.split.take() else {
+            return;
+        };
+        let (w, h) = split.full;
+        let total = split.totals.get()[split.current.index()];
+        let whole = policy::survivor((w, h), 0, total);
+        let Some((survivor, _)) = self.streaming.as_mut() else {
+            return;
+        };
+        // No panel holds its input, or lets it past one, any more.
+        survivor.set_split_input_held(false);
+        survivor.set_split_pads_play(false);
+        let mut others = others;
+        for id in others.pads.iter().map(|p| p.id).collect::<Vec<_>>() {
+            others.removed(id);
+            survivor.handle(
+                &device_event(SDL_EVENT_GAMEPAD_ADDED, id),
+                window,
+                renderer,
+                &mut self.pads,
+            );
+        }
+        survivor.take_whole_screen(whole.width, whole.height, whole.bitrate_kbps);
+        // The input that ended the other side (still held, or queued) must not end this one, nor
+        // cancel its reconnect: it is dropped, and for a moment a leave or a cancel is ignored.
+        self.split_takeover = Some(Instant::now());
+        self.overlay.radial_wheel.cancel_disconnect_countdown();
+        self.overlay.radial_wheel.dismiss(true);
+        // SAFETY: SDL's own event queue, on the main thread.
+        unsafe {
+            SDL_FlushEvents(SDL_EVENT_KEY_DOWN.0, SDL_EVENT_TEXT_INPUT.0);
+            SDL_FlushEvents(SDL_EVENT_MOUSE_BUTTON_DOWN.0, SDL_EVENT_MOUSE_BUTTON_UP.0);
+            SDL_FlushEvents(
+                SDL_EVENT_JOYSTICK_AXIS_MOTION.0,
+                SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED.0,
+            );
+        }
+    }
+
+    /// Whether a side took the whole screen a moment ago ([`App::split_takeover`]).
+    pub(crate) fn split_taking_over(&mut self) -> bool {
+        match self.split_takeover {
+            Some(at) if at.elapsed() < SPLIT_TAKEOVER_SETTLE => true,
+            Some(_) => {
+                self.split_takeover = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// A stream's exit right after its side took the whole screen: a leave there is the input
+    /// that ended the other side, so the side left goes on with its reconnect instead.
+    pub(crate) fn split_takeover_exit(&mut self, exit: Exit) -> Exit {
+        let taking_over = matches!(exit, Exit::User) && self.split_taking_over();
+        let exit = takeover_exit(exit, taking_over);
+        if taking_over {
+            eprintln!(
+                "nightjar: split screen: a leave right after the other side ended is ignored; the side left takes the whole screen"
+            );
+        }
+        exit
+    }
+}
+
+/// The exit a stream ends with while its side may be taking the whole screen: a leave then is
+/// the input that ended the other side, and the side left reconnects across the screen instead.
+fn takeover_exit(exit: Exit, taking_over: bool) -> Exit {
+    if taking_over && matches!(exit, Exit::User) {
+        Exit::Reconnect
+    } else {
+        exit
+    }
+}
+
+/// How long after a side took the whole screen the input that ended the other side is ignored.
+const SPLIT_TAKEOVER_SETTLE: Duration = Duration::from_millis(1500);
+
+/// Where both sides draw, before the side that presents does: its own half, and the other's half
+/// in the same frame. Returns the other side's stream, for it to draw into that frame, and its
+/// controllers, which its input filter holds while the frame is presented.
+pub(crate) fn split_views<'a>(
+    split: Option<&'a mut SplitScreen>,
+    presenting: &mut Streaming,
+    renderer: *mut SDL_Renderer,
+) -> Option<(&'a mut Streaming, &'a mut Gamepads)> {
+    let split = split?;
+    let (mut w, mut h) = (0, 0);
+    // SAFETY: a live renderer.
+    unsafe { SDL_GetCurrentRenderOutputSize(renderer, &mut w, &mut h) };
+    let rects = split.rects((w, h));
+    // Display planes (KMS): the side that presents holds them, for both sides.
+    presenting.set_split_planes(renderer, Some((split.setup.layout, split.current)));
+    if split.starting.is_some() && split.other.is_none() {
+        // The side playing keeps its half while the other starts.
+        presenting.set_split_view(Some(stream::split::SplitView {
+            area: stream::split::view_rect(rects[split.current.index()]),
+            pq_target: false,
+            other_draws_planes_direct: false,
+            presents: true,
+            clock: None,
+        }));
+        return None;
+    }
+    if !split.both_play() {
+        return None;
+    }
+    let (current, other_side) = (split.current, split.current.other());
+    let SplitScreen {
+        other, other_pads, ..
+    } = split;
+    let (other, _) = other.as_mut()?;
+    // The side that does not present lets go of any planes it held before the other takes them.
+    other.set_split_planes(renderer, None);
+    presenting.set_split_view(Some(stream::split::SplitView {
+        area: stream::split::view_rect(rects[current.index()]),
+        pq_target: false,
+        other_draws_planes_direct: other.split_draws_planes_direct(),
+        presents: true,
+        clock: None,
+    }));
+    other.set_split_view(Some(stream::split::SplitView {
+        area: stream::split::view_rect(rects[other_side.index()]),
+        pq_target: false,
+        other_draws_planes_direct: false,
+        presents: false,
+        clock: presenting.split_clock(),
+    }));
+    // On display planes the other side's picture goes on its own plane in the presenting side's
+    // commit; else a picture due on either side makes the frame the renderer draws both into.
+    if presenting.split_rests(renderer, other) {
+        return Some((other, other_pads));
+    }
+    if !presenting.split_planes_peer(other) && other.split_due(nightjar_core::session::now_us()) {
+        presenting.needs_redraw = true;
+    }
+    Some((other, other_pads))
+}
+
+/// The other side draws into the frame the presenting side is making, after its picture and
+/// before the overlay, writing PQ where that frame does.
+pub(crate) fn split_draw_other(
+    other: &mut Streaming,
+    presenting: &Streaming,
+    renderer: *mut SDL_Renderer,
+) {
+    if let Some(mut view) = other.split_view() {
+        view.pq_target = presenting.split_pq_target();
+        other.set_split_view(Some(view));
+    }
+    other.draw_split_side(renderer);
+}
+
+/// How long the frame may wait for events: until either side's next picture.
+pub(crate) fn split_wait(wait: stream::Wait, other: stream::Wait) -> stream::Wait {
+    match (wait, other) {
+        (stream::Wait::For(a), stream::Wait::For(b)) => stream::Wait::For(a.min(b)),
+        _ => stream::Wait::Now,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_leave_right_after_the_other_side_ended_is_the_side_left_taking_the_screen() {
+        assert!(matches!(takeover_exit(Exit::User, true), Exit::Reconnect));
+        // Afterwards a leave is a leave, and other ends are what they are.
+        assert!(matches!(takeover_exit(Exit::User, false), Exit::User));
+        assert!(matches!(
+            takeover_exit(Exit::CloseWindow, true),
+            Exit::CloseWindow
+        ));
+        assert!(matches!(
+            takeover_exit(Exit::Reconnect, true),
+            Exit::Reconnect
+        ));
+    }
+}

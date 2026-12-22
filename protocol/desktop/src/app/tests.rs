@@ -1431,6 +1431,7 @@ fn dock_vrr_recovery_does_not_force_vrr_pacing_and_refresh_recomputes_plan_vrr()
         display_id: String::new(),
         display_name: String::new(),
         bitrate_before_manual: None,
+        start_or_resume: false,
         resume_bitrate_kbps: None,
         resume_quality: None,
     };

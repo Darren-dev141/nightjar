@@ -1069,6 +1069,6 @@ use menus::{
     stored_favourite, two_rows,
 };
 pub(super) use menus::{
-    approve_dialog, classic_of, dialog_buttons, dialog_field, game_menu, hide_keys_of,
-    hover_takes_focus, open_game_of, open_on_start_action, short_device_name, waking,
+    SheetChoice, approve_dialog, choice_sheet, classic_of, dialog_buttons, dialog_field, game_menu,
+    hide_keys_of, hover_takes_focus, open_game_of, open_on_start_action, short_device_name, waking,
 };

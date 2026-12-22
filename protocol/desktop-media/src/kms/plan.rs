@@ -241,6 +241,9 @@ pub struct Layout {
     /// An ARGB8888 plane above the picture for the overlay, the stream menu and notices.
     pub overlay: Option<u32>,
     pub zpos: Vec<(u32, u64)>,
+    /// Split screen: the plane of the other side's picture, beside the picture on `video`
+    /// ([`split_candidates`]).
+    pub peer: Option<u32>,
 }
 
 impl Layout {
@@ -321,6 +324,60 @@ pub fn candidates(planes: &[Plane], crtc_index: u32, format: u32, modifier: u64)
     found
 }
 
+/// Split screen's layouts, best first: each side's picture on a plane of its own on one CRTC,
+/// both of `format` and `modifier`, and the overlay above them. The pictures do not overlap, so
+/// their order between them does not matter. Two overlay planes over a black primary come first,
+/// as every card takes them; then the first side on the primary and the second on an overlay
+/// plane, which a card that wants the primary to cover the screen refuses in the test commit.
+pub fn split_candidates(planes: &[Plane], crtc_index: u32, format: u32, modifier: u64) -> Vec<Layout> {
+    let usable: Vec<&Plane> = planes
+        .iter()
+        .filter(|p| p.on_crtc(crtc_index) && p.kind != PlaneKind::Cursor)
+        .collect();
+    let primary = usable.iter().copied().find(|p| p.kind == PlaneKind::Primary);
+    let mut videos: Vec<&Plane> = usable
+        .iter()
+        .copied()
+        .filter(|p| p.kind == PlaneKind::Overlay && p.takes(format, modifier))
+        .collect();
+    videos.sort_by_key(|p| (p.z(0), p.id));
+    let mut found: Vec<Layout> = Vec::new();
+    let mut add = |below: Vec<&Plane>, video: &Plane, peer: &Plane, background: Option<&Plane>| {
+        let overlay = overlay_for(&usable, &below);
+        let mut with = below.clone();
+        with.extend(overlay);
+        for (order, overlay) in [(with, overlay), (below, None)] {
+            if let Some(zpos) = stack(&order) {
+                let layout = Layout {
+                    video: video.id,
+                    background: background.map(|p| p.id),
+                    overlay: overlay.map(|p| p.id),
+                    zpos,
+                    peer: Some(peer.id),
+                };
+                if !found.contains(&layout) {
+                    found.push(layout);
+                }
+            }
+        }
+    };
+    // 1. Both pictures on overlay planes over a black primary.
+    for (i, first) in videos.iter().enumerate() {
+        for second in &videos[i + 1..] {
+            let below: Vec<&Plane> = primary.into_iter().chain([*first, *second]).collect();
+            add(below, first, second, primary);
+        }
+    }
+    // 2. The first side on the primary plane, the second on an overlay plane above it.
+    if let Some(primary) = primary.filter(|p| p.takes(format, modifier)) {
+        for second in &videos {
+            add(vec![primary, *second], primary, second, None);
+        }
+    }
+    found.sort_by_key(|layout| layout.overlay.is_none());
+    found
+}
+
 /// The first free ARGB8888 overlay plane that can go above `below` (bottom to top); without zpos
 /// on the card, a plane of a higher id is taken to be above.
 fn overlay_for<'a>(usable: &[&'a Plane], below: &[&'a Plane]) -> Option<&'a Plane> {
@@ -356,6 +413,7 @@ fn add_layouts<'a>(
                 background: background.map(|p| p.id),
                 overlay: overlay.map(|p| p.id),
                 zpos,
+                peer: None,
             };
             if !found.contains(&layout) {
                 found.push(layout);

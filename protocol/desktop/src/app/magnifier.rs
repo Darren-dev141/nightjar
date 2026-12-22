@@ -341,14 +341,19 @@ impl StreamMagnifier {
                 Default::default()
             };
             let inset = |points: f32| (points * scale.density).max(0.0);
+            let screen = Rect::new(
+                inset(safe.left),
+                inset(safe.top),
+                surface.w - inset(safe.left) - inset(safe.right),
+                surface.h - inset(safe.top) - inset(safe.bottom),
+            );
             self.model.set_view(View {
                 picture: Rect::new(rect.x, rect.y, rect.w, rect.h),
-                screen: Rect::new(
-                    inset(safe.left),
-                    inset(safe.top),
-                    surface.w - inset(safe.left) - inset(safe.right),
-                    surface.h - inset(safe.top) - inset(safe.bottom),
-                ),
+                // Split screen: the other side draws its own half, so the lens stays in this one.
+                screen: s.split_view().map_or(screen, |split| {
+                    let half = split.area;
+                    Rect::new(half.x, half.y, half.w, half.h)
+                }),
                 density: scale.pixels_per_point,
             });
             placed = self.model.placement();

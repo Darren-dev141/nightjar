@@ -138,7 +138,7 @@ impl App {
     }
 
     fn switch_swapchain_linear(&mut self, linear: bool, reason: &str) -> bool {
-        if self.streaming.is_some()
+        if self.stream_holds_renderer()
             || self.attempts.is_busy()
             || self.probe.is_some()
             || !self.ending_probes.is_empty()

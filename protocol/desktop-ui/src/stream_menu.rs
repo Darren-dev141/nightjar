@@ -123,6 +123,9 @@ pub struct Available {
     pub controller_settings: bool,
     /// This device manages the guests of its game (`session.guests`).
     pub guests: bool,
+    /// Split screen's row: its sides, who plays where and the bitrate share
+    /// (`ui::split_screen::show_section`).
+    pub split_screen: bool,
     /// Quick Suspend, as the host offers it: Some(false) offers Suspend game, Some(true) Resume
     /// game while the game is paused on the PC.
     pub suspend: Option<bool>,
@@ -228,6 +231,9 @@ pub fn offers(a: &Available) -> Vec<Offer> {
     }
     if a.guests {
         offers.push(Offer::action("guests"));
+    }
+    if a.split_screen {
+        offers.push(Offer::action("split_screen"));
     }
     offers.push(Offer::action("export_statistics"));
     offers.push(Offer::action("help"));

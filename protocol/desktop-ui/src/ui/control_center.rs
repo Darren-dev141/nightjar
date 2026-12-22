@@ -14,6 +14,7 @@ use egui::{
     UiBuilder, pos2, vec2,
 };
 use nightjar_policy::control_center::{self as model, Dock, Module, Placement, Surface};
+use nightjar_policy::split_screen::Side;
 use nightjar_policy::ui_feedback_contract::Event;
 use nightjar_policy::viewport_scale::FormFactor;
 
@@ -35,12 +36,14 @@ pub const COMPACT_BELOW: f32 = tokens::LAYOUT_TV_CANVAS_W;
 const SHEET_PART: f32 = 0.72;
 /// Height of the 4-pill top tab bar.
 pub const TAB_BAR_H: f32 = 38.0;
+/// Height of split screen's [`SideSwitch`].
+const SIDE_BAR_H: f32 = 34.0;
 const TAB_BAR_PAD: f32 = 3.0;
 const TAB_GAP: f32 = 3.0;
 const TAB_RADIUS: u8 = 10;
 const TAB_BAR_RADIUS: u8 = 12;
 
-/// The four focused tabs of the Obsidian Ruby Control Center drawer, shared with Android via
+/// The tabs of the Obsidian Ruby Control Center drawer, shared with Android via
 /// `nightjar_policy::control_center::DrawerTab`.
 pub use nightjar_policy::control_center::DrawerTab;
 
@@ -51,6 +54,7 @@ pub fn tab_label(tab: DrawerTab) -> &'static str {
         DrawerTab::Picture => en("Picture"),
         DrawerTab::Audio => en("Audio"),
         DrawerTab::ControlsPc => en("Controls & PC"),
+        DrawerTab::Split => en("Split screen"),
     };
     debug_assert_eq!(key, tab.label().en);
     tr(key)
@@ -73,6 +77,8 @@ pub struct State {
     horiz_from: Option<Id>,
     /// Where the scrolling page showed last frame, for Up and Down ([`vertical_target`]).
     page_area: Option<Rect>,
+    /// Split screen: the left stick's click asked for the other side ([`SideSwitch`]).
+    other_side: bool,
 }
 
 impl Default for State {
@@ -85,6 +91,7 @@ impl Default for State {
             step: None,
             horiz_from: None,
             page_area: None,
+            other_side: false,
         }
     }
 }
@@ -96,6 +103,7 @@ impl State {
         self.on_tabs = false;
         self.step = None;
         self.horiz_from = None;
+        self.other_side = false;
     }
 
     pub fn is_open(&self) -> bool {
@@ -105,6 +113,11 @@ impl State {
     /// A bumper (`LB`/`RB`) or trigger (`LT`/`RT`) steps to the next (`forward`) or previous tab.
     pub fn request_step(&mut self, forward: bool) {
         self.step = Some(forward);
+    }
+
+    /// Split screen: a controller's left stick click shows the other side ([`SideSwitch`]).
+    pub fn request_other_side(&mut self) {
+        self.other_side = true;
     }
 
     /// Shows the drawer tab that owns `module` (used by hotkeys and guest join notifications).
@@ -141,6 +154,21 @@ fn surrender(ctx: &Context) {
 /// A tab pill's own focus/interaction id in the 4-pill top tab bar.
 pub fn tab_id(tab: DrawerTab) -> Id {
     Id::unique(("control-center-tab", tab.key()))
+}
+
+/// Split screen's switch in the one Control Center both sides share: the sides, and which one the
+/// page acts on. A click, A on it, the left stick's click or F6 changes the side in place.
+#[derive(Clone, Copy, Debug)]
+pub struct SideSwitch<'a> {
+    /// Each side's name for the layout and what plays there (`Left`, `Racing`).
+    pub sides: [(&'a str, &'a str); 2],
+    /// The side the page acts on.
+    pub current: Side,
+}
+
+/// A side's own focus and interaction id in the [`SideSwitch`].
+pub fn side_id(side: Side) -> Id {
+    Id::unique(("control-center-side", side.index()))
 }
 
 /// Where the Control Center's parts are in a window.
@@ -274,6 +302,11 @@ pub struct Frame<'a> {
     pub input: InputSource,
     /// A sub-page or confirmation is up: the 4-pill tab bar rests until it is left.
     pub sub_page: bool,
+    /// Split screen: the half of the window whose stream this Control Center acts on. It stays
+    /// clear of the scrim, outlined, so it is plain which side the page is for.
+    pub side: Option<Rect>,
+    /// Split screen: the switch between the sides, over the tab bar.
+    pub sides: Option<SideSwitch<'a>>,
 }
 
 /// What the user did around the page.
@@ -281,6 +314,8 @@ pub struct Frame<'a> {
 pub struct Shown {
     /// A click on the video beside the dock: back to the stream.
     pub scrim_clicked: bool,
+    /// Split screen: the side the switch was moved to.
+    pub side: Option<Side>,
 }
 
 /// The shoulder triggers that switch tabs, as the controller in hand names them.
@@ -295,10 +330,25 @@ fn triggers(style: glyphs::Style) -> (&'static str, &'static str) {
 }
 
 /// Paints the restrained Smoked Obsidian drawer panel (zero stream-time blur, zero `LIVE_BACKDROP`).
-fn paint_panel(ui: &Ui, g: &Geometry, _surface: Surface) {
+fn paint_panel(ui: &Ui, g: &Geometry, _surface: Surface, side: Option<Rect>) {
     let ctx = ui.ctx();
     let screen = ctx.content_rect();
-    ui.painter().rect_filled(screen, 0, ob::DRAWER_SCRIM);
+    match side {
+        Some(side) => {
+            for rect in scrim_around(screen, side) {
+                ui.painter().rect_filled(rect, 0, ob::DRAWER_SCRIM);
+            }
+            ui.painter().rect_stroke(
+                side.shrink(1.5),
+                0,
+                Stroke::new(3.0, ob::RUBY_FILL),
+                StrokeKind::Inside,
+            );
+        }
+        None => {
+            ui.painter().rect_filled(screen, 0, ob::DRAWER_SCRIM);
+        }
+    }
     let high = crate::theme::high_contrast();
     let dock = g.placement == Placement::Dock;
     let outer = if dock {
@@ -346,6 +396,20 @@ fn paint_panel(ui: &Ui, g: &Geometry, _surface: Surface) {
         glass::rim(&mut shapes, ctx, outer, RADIUS, 1.0, &rim_grad);
     }
     ui.painter().extend(shapes);
+}
+
+/// The scrim's rectangles around `side`: the screen less the side the Control Center acts on.
+fn scrim_around(screen: Rect, side: Rect) -> Vec<Rect> {
+    let side = side.intersect(screen);
+    [
+        Rect::from_min_max(screen.min, pos2(screen.max.x, side.min.y)),
+        Rect::from_min_max(pos2(screen.min.x, side.max.y), screen.max),
+        Rect::from_min_max(pos2(screen.min.x, side.min.y), pos2(side.min.x, side.max.y)),
+        Rect::from_min_max(pos2(side.max.x, side.min.y), pos2(screen.max.x, side.max.y)),
+    ]
+    .into_iter()
+    .filter(|r| r.width() > 0.0 && r.height() > 0.0)
+    .collect()
 }
 
 /// Compact live telemetry header: title + right-aligned trigger/key hint, live telemetry line below.
@@ -436,6 +500,97 @@ fn header(ui: &mut Ui, rect: Rect, frame: &Frame<'_>) -> f32 {
     bottom
 }
 
+/// Split screen's [`SideSwitch`]: one pill for each side, the shown one filled, and the button that
+/// changes sides at the end. Returns the side chosen.
+fn side_switch(
+    ui: &mut Ui,
+    frame: &Frame<'_>,
+    switch: &SideSwitch<'_>,
+    bar: Rect,
+    allow_focus: bool,
+    asked: bool,
+) -> Option<Side> {
+    let (ink, quiet) = inks();
+    let high = crate::theme::high_contrast();
+    let mut chosen = (asked && !frame.sub_page).then(|| switch.current.other());
+    let hint = match frame.input {
+        InputSource::Pad(style) => Some(vec![Piece::Pill(left_stick_click(style))]),
+        InputSource::Keyboard => Some(vec![Piece::Key("F6".to_owned())]),
+        InputSource::None | InputSource::Remote => None,
+    }
+    .filter(|_| !frame.sub_page);
+    let hint_w = hint.as_ref().map_or(0.0, |pieces| {
+        let w = glyphs::width(ui, pieces);
+        glyphs::paint(ui, pos2(bar.right() - w, bar.center().y), pieces);
+        w + 8.0
+    });
+    let pills = bar.with_max_x(bar.right() - hint_w);
+    let w = (pills.width() - TAB_GAP) / 2.0;
+    for side in Side::BOTH {
+        let at = side.index() as f32 * (w + TAB_GAP);
+        let pill = Rect::from_min_size(pos2(pills.left() + at, pills.top()), vec2(w, bar.height()));
+        let selected = side == switch.current;
+        let sense = if !frame.sub_page && allow_focus {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let response = ui.interact(pill, side_id(side), sense);
+        if response.clicked() && !selected {
+            chosen = Some(side);
+        }
+        let live = !frame.sub_page && response.hovered();
+        let fill = match (high, selected || live) {
+            (true, _) => Color32::BLACK,
+            (false, true) => ob::DRAWER_CARD_FILL,
+            (false, false) => ob::DRAWER_TAB_BAR_FILL,
+        };
+        ui.painter().rect_filled(pill, TAB_RADIUS, fill);
+        // The shown side has the outline its half of the screen has.
+        let rim = match (selected, high) {
+            (true, false) => Stroke::new(2.0, ob::RUBY_FILL),
+            (true, true) => Stroke::new(3.0, ob::HC_RIM),
+            (false, false) => Stroke::new(1.0, ob::DRAWER_PANEL_RIM),
+            (false, true) => Stroke::new(1.0, ob::GLASS_SOLID_RIM),
+        };
+        ui.painter()
+            .rect_stroke(pill, TAB_RADIUS, rim, StrokeKind::Inside);
+        super::focus_ring(ui, pill, &response, TAB_RADIUS);
+        let (name, plays) = switch.sides[side.index()];
+        let label = format!("{name} · {plays}");
+        let label_ink = if selected || live { ink } else { quiet };
+        let galley = line(
+            ui,
+            &label,
+            semibold(text::CAPTION),
+            label_ink,
+            (pill.width() - 16.0).max(16.0),
+        );
+        let elided = galley.elided;
+        ui.painter()
+            .galley(pill.center() - galley.size() / 2.0, galley, label_ink);
+        let response = if elided {
+            response.on_hover_text(&label)
+        } else {
+            response
+        };
+        let enabled = !frame.sub_page;
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, selected, &label)
+        });
+    }
+    chosen
+}
+
+/// The left stick's click, as the controller in hand names it.
+fn left_stick_click(style: glyphs::Style) -> &'static str {
+    if style == glyphs::Style::PlayStation {
+        "L3"
+    } else {
+        "LS"
+    }
+}
+
 /// Distributes `avail` across tab pills proportionally to `measured` without letting a minimum
 /// width floor starve the final pill when `measured` exceeds `avail`.
 fn tab_widths(measured: &[f32], avail: f32) -> Vec<f32> {
@@ -489,7 +644,7 @@ fn tab_widths(measured: &[f32], avail: f32) -> Vec<f32> {
     widths
 }
 
-/// 4-pill top tab bar (`Quick` | `Picture` | `Audio` | `Controls & PC`) directly under the header.
+/// Top tab bar (`Quick` | `Picture` | `Audio` | `Controls & PC` | `Split screen`) directly under the header.
 fn tab_bar(
     ui: &mut Ui,
     state: &mut State,
@@ -675,7 +830,11 @@ pub fn show(
         state.tab = available.first().copied().unwrap_or(DrawerTab::Quick);
     }
     let mut step = state.step.take();
+    let mut other_side = std::mem::take(&mut state.other_side);
     if !frame.sub_page {
+        if frame.sides.is_some() {
+            other_side |= ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6));
+        }
         ctx.input_mut(|i| {
             if i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab) {
                 step = Some(false);
@@ -765,9 +924,17 @@ pub fn show(
                 .interact(beside, Id::unique("control-center-scrim"), Sense::CLICK)
                 .clicked();
             ui.interact(g.panel, Id::unique("control-center-panel"), Sense::CLICK);
-            paint_panel(ui, &g, frame.surface);
+            paint_panel(ui, &g, frame.surface, frame.side);
 
-            let header_bottom = header(ui, g.content, frame);
+            let mut header_bottom = header(ui, g.content, frame);
+            let sides_rect = frame.sides.map(|_| {
+                let rect = Rect::from_min_size(
+                    pos2(g.content.left(), header_bottom + 12.0),
+                    vec2(g.content.width(), SIDE_BAR_H),
+                );
+                header_bottom = rect.bottom() - 4.0;
+                rect
+            });
             let tabs_rect = Rect::from_min_size(
                 pos2(g.content.left(), header_bottom + 12.0),
                 vec2(g.content.width(), TAB_BAR_H),
@@ -857,6 +1024,14 @@ pub fn show(
             // (nightjar#256: on 960x540 TV viewports, the Audio tab pill scores closer than Card 1).
             let allow_tab_focus = state.on_tabs || !horiz_key;
             tab_bar(ui, state, &available, frame, tabs_rect, allow_tab_focus);
+            if let Some((switch, rect)) = frame.sides.as_ref().zip(sides_rect) {
+                let on_switch = ctx.memory(|m| {
+                    m.focused()
+                        .is_some_and(|id| Side::BOTH.map(side_id).contains(&id))
+                });
+                shown.side =
+                    side_switch(ui, frame, switch, rect, on_switch || !horiz_key, other_side);
+            }
         });
 
     if horiz_key

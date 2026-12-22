@@ -29,6 +29,7 @@ fn everything() -> Available {
         usb: true,
         controller_settings: true,
         guests: true,
+        split_screen: false,
         suspend: Some(false),
         dvr: None,
         party_audio: false,
@@ -65,6 +66,8 @@ struct Demo {
     chosen: Option<Chosen>,
     leave: Option<Leave>,
     shown: Shown,
+    /// Split screen: the side shown, and the switch.
+    sides: Option<(Side, SideSwitch<'static>)>,
     /// Drawn under the Control Center: the video.
     video: Option<(egui::TextureId, Color32)>,
     /// Every frame's texture changes, for the canvas.
@@ -119,6 +122,7 @@ impl Demo {
             chosen: None,
             leave: None,
             shown: Shown::default(),
+            sides: None,
             video: None,
             textures: Default::default(),
         }
@@ -200,6 +204,8 @@ impl Demo {
                 surface: self.surface,
                 input: self.input,
                 sub_page: self.sub_page.is_some(),
+                side: self.sides.map(|(current, _)| half(self.size, current)),
+                sides: self.sides.map(|(_, switch)| switch),
             };
             let (saved, kbps, night_mode, headphone_surround, adaptive_bitrate, keep_bitrate, picture_switches, audio_surround_row, usb_panel, controller_settings_note, notice, host_update, confirm_host_update, sub_page) = (
                 &self.saved,
@@ -382,6 +388,17 @@ impl Demo {
                                         crate::stream_overlay_widgets::GuestsInviteView::None,
                                     );
                                 }
+                                "split_screen" => {
+                                    crate::ui::split_screen::show_section(
+                                        ui,
+                                        &crate::ui::split_screen::CardView {
+                                            layout: Default::default(),
+                                            current: self.sides.map_or(Side::First, |(side, _)| side),
+                                            sides: ["Racing".to_owned(), "Puzzle".to_owned()],
+                                            share: 50,
+                                        },
+                                    );
+                                }
                                 "reconnect" => {
                                     menu_style::action(ui, glyphs::Icon::Reconnect, tr("Reconnect"), None);
                                 }
@@ -433,6 +450,25 @@ impl Demo {
         }
         panic!("Down did not reach Return to stream");
     }
+}
+
+/// The half of a side-by-side window a side plays in.
+fn half(size: egui::Vec2, side: Side) -> Rect {
+    let w = size.x / 2.0;
+    Rect::from_min_size(pos2(w * side.index() as f32, 0.0), vec2(w, size.y))
+}
+
+/// A split screen's Control Center on `current`'s side.
+fn split(current: Side) -> Demo {
+    let mut demo = Demo::new();
+    demo.available.split_screen = true;
+    show_side(&mut demo, current);
+    demo
+}
+
+fn show_side(demo: &mut Demo, current: Side) {
+    let sides = [("Left", "Racing"), ("Right", "Puzzle")];
+    demo.sides = Some((current, SideSwitch { sides, current }));
 }
 
 fn context() -> Context {
@@ -555,7 +591,7 @@ fn german_tv_quick_keeps_the_focused_row_and_pinned_actions_in_view() {
         demo.down_to_return(&ctx);
         let shapes = demo.settle(&ctx);
         let page = demo.state.page_area.unwrap();
-        for tab in DrawerTab::ALL {
+        for tab in demo.dock().tabs() {
             let hit = ctx.read_response(tab_id(tab)).unwrap().rect;
             assert!(
                 hit.width().min(hit.height()) >= tokens::LAYOUT_TOUCH_MIN,
@@ -627,6 +663,93 @@ fn the_four_pill_top_tab_bar_groups_available_modules_cleanly() {
         shown,
         [DrawerTab::Quick, DrawerTab::Picture, DrawerTab::ControlsPc]
     );
+}
+
+#[test]
+fn split_screen_has_its_own_tab_at_the_end_that_the_triggers_reach() {
+    let ctx = context();
+    let mut demo = split(Side::First);
+    demo.settle(&ctx);
+    assert_eq!(demo.dock().tab_of("split_screen"), Some(DrawerTab::Split));
+    for _ in 0..DrawerTab::ALL.len() + 1 {
+        demo.state.request_step(true);
+        demo.frame(&ctx, Vec::new());
+    }
+    assert_eq!(demo.state.tab, DrawerTab::Split);
+    let shapes = demo.settle(&ctx);
+    let all = texts(&shapes);
+    for row in ["Who plays where", "End this side"] {
+        assert!(all.iter().any(|(t, _)| t == row), "{row}: {all:?}");
+    }
+    demo.state.request_step(false);
+    demo.frame(&ctx, Vec::new());
+    assert_eq!(demo.state.tab, DrawerTab::ControlsPc);
+    // A stream that is not split, with no PC to add, has no such tab.
+    assert!(!Demo::new().dock().tabs().contains(&DrawerTab::Split));
+}
+
+#[test]
+fn the_switch_asks_for_the_other_side_by_click_f6_and_left_stick() {
+    let ctx = context();
+    let mut demo = split(Side::First);
+    demo.settle(&ctx);
+    assert_eq!(demo.shown.side, None);
+    let pill = ctx.read_response(side_id(Side::Second)).unwrap().rect;
+    for events in click(pill.center()) {
+        demo.frame(&ctx, events);
+    }
+    assert_eq!(demo.shown.side, Some(Side::Second), "a click on its pill");
+    show_side(&mut demo, Side::Second);
+    demo.settle(&ctx);
+    assert_eq!(demo.shown.side, None, "asked once");
+    demo.frame(&ctx, key(Key::F6, Modifiers::NONE));
+    assert_eq!(demo.shown.side, Some(Side::First), "F6");
+    demo.state.request_other_side();
+    demo.frame(&ctx, Vec::new());
+    assert_eq!(demo.shown.side, Some(Side::First), "the left stick's click");
+    // A page over the tabs is this side's own.
+    demo.sub_page = Some("Shortcuts");
+    demo.state.request_other_side();
+    demo.frame(&ctx, key(Key::F6, Modifiers::NONE));
+    assert_eq!(demo.shown.side, None);
+}
+
+#[test]
+fn the_switch_keeps_the_tab_and_the_selection_as_the_sides_swap_under_it() {
+    let ctx = context();
+    let mut demo = split(Side::First);
+    demo.state.select_tab(&ctx, DrawerTab::Picture);
+    demo.settle(&ctx);
+    demo.frame(&ctx, key(Key::ArrowUp, Modifiers::NONE));
+    demo.settle(&ctx);
+    for _ in 0..4 {
+        if focused(&ctx).is_some_and(|id| Side::BOTH.map(side_id).contains(&id)) {
+            break;
+        }
+        demo.frame(&ctx, key(Key::ArrowUp, Modifiers::NONE));
+        demo.settle(&ctx);
+    }
+    let on = focused(&ctx).expect("a selection");
+    assert!(
+        Side::BOTH.map(side_id).contains(&on),
+        "Up from the tabs reaches the switch"
+    );
+    // As the app does it: this side's pages end, the other side's begin.
+    demo.state.closed();
+    show_side(&mut demo, Side::Second);
+    demo.settle(&ctx);
+    assert_eq!(demo.state.tab, DrawerTab::Picture);
+    assert_eq!(focused(&ctx), Some(on), "the selection stays");
+    // Left and right move between the sides.
+    let target = Side::BOTH.map(side_id).into_iter().find(|id| *id != on);
+    let way = if on == side_id(Side::First) {
+        Key::ArrowRight
+    } else {
+        Key::ArrowLeft
+    };
+    demo.frame(&ctx, key(way, Modifiers::NONE));
+    demo.settle(&ctx);
+    assert_eq!(focused(&ctx), target);
 }
 
 #[test]
@@ -1084,9 +1207,14 @@ fn spanish_german_and_japanese_control_center_tabs_and_rows_stay_inside_panel() 
     for lang in [Lang::Es, Lang::De, Lang::Ja] {
         for size in [vec2(1280.0, 800.0), vec2(720.0, 480.0)] {
             let g = geometry(Rect::from_min_size(egui::Pos2::ZERO, size));
-            for tab in [DrawerTab::Picture, DrawerTab::Audio, DrawerTab::ControlsPc] {
+            for tab in [
+                DrawerTab::Picture,
+                DrawerTab::Audio,
+                DrawerTab::ControlsPc,
+                DrawerTab::Split,
+            ] {
                 let ctx = context();
-                let mut demo = Demo::new();
+                let mut demo = split(Side::Second);
                 demo.size = size;
                 demo.lang = Some(lang);
                 demo.state.tab = tab;
@@ -1097,9 +1225,9 @@ fn spanish_german_and_japanese_control_center_tabs_and_rows_stay_inside_panel() 
                 demo.controller_settings_note = true;
                 let shapes = demo.settle(&ctx);
 
-                // All 4 tab pills stay inside `g.content`, strictly ordered and non-overlapping.
+                // All the tab pills stay inside `g.content`, strictly ordered and non-overlapping.
                 let mut prev_right = g.content.left();
-                for pill_tab in DrawerTab::ALL {
+                for pill_tab in demo.dock().tabs() {
                     let pill = ctx.read_response(tab_id(pill_tab)).expect("tab pill").rect;
                     assert!(
                         pill.left() >= prev_right - 0.5,
@@ -1254,6 +1382,26 @@ fn control_center_screenshots() {
                     demo.input = InputSource::Pad(glyphs::Style::Xbox);
                 });
             }
+        }
+    }
+    for (name, current, tab, lang) in [
+        ("cc-sides-left-quick", Side::First, DrawerTab::Quick, None),
+        ("cc-sides-right-split", Side::Second, DrawerTab::Split, None),
+        (
+            "cc-sides-right-split-de",
+            Side::Second,
+            DrawerTab::Split,
+            Some(De),
+        ),
+    ] {
+        if wanted(name) {
+            shoot(&dir, name, deck, Look::Night, true, |demo, _| {
+                demo.available.split_screen = true;
+                demo.state.tab = tab;
+                demo.lang = lang;
+                demo.input = InputSource::Pad(glyphs::Style::Xbox);
+                show_side(demo, current);
+            });
         }
     }
     let cases = [
@@ -1626,4 +1774,26 @@ fn down_walks_a_scrolling_page_to_its_end_before_the_footer_and_never_back() {
         after.rect.center().x < first.rect.center().x,
         "the left way out (Disconnect) first, under Return to stream"
     );
+}
+
+/// Split screen: the scrim covers the window less the side the Control Center acts on.
+#[test]
+fn the_scrim_leaves_the_sides_half_clear() {
+    let screen = Rect::from_min_max(pos2(0.0, 0.0), pos2(2560.0, 1440.0));
+    let left = Rect::from_min_max(pos2(0.0, 0.0), pos2(1276.0, 1440.0));
+    let around = super::scrim_around(screen, left);
+    assert_eq!(
+        around,
+        vec![Rect::from_min_max(pos2(1276.0, 0.0), pos2(2560.0, 1440.0))]
+    );
+    let bottom = Rect::from_min_max(pos2(0.0, 723.0), pos2(2560.0, 1440.0));
+    assert_eq!(
+        super::scrim_around(screen, bottom),
+        vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(2560.0, 723.0))]
+    );
+    let area: f32 = super::scrim_around(screen, left)
+        .iter()
+        .map(|r| r.area())
+        .sum();
+    assert_eq!(area + left.area(), screen.area());
 }

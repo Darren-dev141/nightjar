@@ -65,6 +65,7 @@ pub(super) fn launch_plan() -> LaunchPlan {
         display_id: String::new(),
         display_name: String::new(),
         bitrate_before_manual: None,
+        start_or_resume: false,
         resume_bitrate_kbps: None,
         resume_quality: None,
     }

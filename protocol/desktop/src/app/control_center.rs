@@ -65,6 +65,15 @@ impl Navigation {
         false
     }
 
+    /// Split screen: the left stick's click shows the other side, on the first page only.
+    pub(crate) fn other_side(&mut self, button: SDL_GamepadButton) -> bool {
+        let asked = button == SDL_GAMEPAD_BUTTON_LEFT_STICK && self.page == Page::Grid;
+        if asked {
+            self.center.request_other_side();
+        }
+        asked
+    }
+
     fn change(&mut self, ctx: &egui::Context, next: Page) {
         if next == Page::Grid {
             self.center.restore_focus(ctx);
@@ -231,6 +240,7 @@ fn available_now(
         usb: s.usb.is_some() || s.usb_refused.is_some(),
         controller_settings: !s.closes_app,
         guests: s.guests.shown(),
+        split_screen: overlay.split_card.is_some() || overlay.split_add.is_some(),
         suspend: s.quick_suspend.tile(),
         dvr: s
             .dvr_menu()
@@ -324,6 +334,12 @@ fn telemetry_header(s: &Streaming, mode_line: &str) -> (String, Option<[u8; 3]>)
     (parts.join(" · "), dot)
 }
 
+/// Split screen: the half of the window of the side whose Control Center is open, in points.
+fn split_side(ctx: &egui::Context, s: &Streaming) -> Option<egui::Rect> {
+    s.split_view()
+        .map(|view| super::overlay::split_half_points(ctx, view.area))
+}
+
 /// A page of the Control Center that no module draws (Session and graphics, Shortcuts & help):
 /// it stands in the dock's frame with the tab bar at rest, as a page a card opened does, and brings
 /// its own ways back, so no footer is pinned under it.
@@ -346,6 +362,8 @@ pub(crate) fn show_page(
         surface: surface(ctx),
         input: overlay.input,
         sub_page: true,
+        side: split_side(ctx, s),
+        sides: overlay.split_card.as_ref().map(|card| card.switch()),
     };
     let menu_focus = &mut overlay.menu.focus;
     center::show(
@@ -423,8 +441,13 @@ pub(crate) fn show(
         surface: surface(ctx),
         input: overlay.input,
         sub_page: overlay.menu.page != stream_menu::Page::Grid,
+        side: split_side(ctx, s),
+        sides: overlay.split_card.as_ref().map(|card| card.switch()),
     };
-    let swap = pads.swap_face_buttons;
+    let mut side_chosen = None;
+    let swap = overlay
+        .split_driver
+        .map_or(pads.swap_face_buttons, |hands| hands.swap_face_buttons);
     let mut host = pages::Host {
         ctx,
         window,
@@ -444,6 +467,9 @@ pub(crate) fn show(
         privacy_curtain: &mut overlay.privacy_curtain,
         monitor_switch: &mut overlay.monitor_switch,
         screenshot_after_menu: &mut overlay.screenshot_after_menu,
+        split_card: overlay.split_card.as_ref(),
+        split_add: overlay.split_add.as_mut(),
+        split_action: &mut overlay.split_action,
         next: None,
         select: None,
         shortcuts_changed: false,
@@ -457,6 +483,7 @@ pub(crate) fn show(
         &mut overlay.menu,
         swap,
         overlay.disconnect_quits,
+        &mut side_chosen,
         |ui, input| {
             host.page(ui, input);
             host.next.take()
@@ -468,6 +495,12 @@ pub(crate) fn show(
         host.slider_drawn,
         host.audio_fold_drawn,
     );
+    if let Some(side) = side_chosen {
+        overlay.split_action = Some(nightjar_desktop_ui::ui::split_screen::CardAction::ShowSide(
+            side,
+        ));
+        s.needs_redraw = true;
+    }
     if !audio_fold_drawn {
         overlay.controller_audio.on_fold_closed();
     }
@@ -527,6 +560,7 @@ fn back(page: &Page, pending_command: &mut Option<usize>) -> Option<Page> {
 
 /// Draw the live menu and apply navigation before returning a confirmed way out to the session.
 /// The caller supplies the stream's cards and rows, never the confirmation handling.
+#[allow(clippy::too_many_arguments)]
 fn drawer(
     ctx: &egui::Context,
     dock: &Dock,
@@ -534,6 +568,7 @@ fn drawer(
     menu: &mut Navigation,
     swap: bool,
     disconnect_quits: bool,
+    side_chosen: &mut Option<nightjar_policy::split_screen::Side>,
     body: impl FnOnce(&mut egui::Ui, pages::Input<'_>) -> Option<Page>,
 ) -> Option<Leave> {
     menu.hotkeys.clear();
@@ -611,6 +646,7 @@ fn drawer(
             };
         },
     );
+    *side_chosen = shown.side;
     let clicked = clicked.or(shown.scrim_clicked.then_some(Leave::Close));
     // Controller shortcuts always ask, as does any disconnect that would quit the game.
     match clicked.or(button) {

@@ -72,6 +72,7 @@ pub mod settings_catalog_gen;
 pub mod settings_search;
 pub mod shortcuts;
 pub mod simple_profile;
+pub mod split_screen;
 pub mod stats;
 pub mod stick;
 pub mod stream_menu;

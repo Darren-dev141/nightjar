@@ -1234,6 +1234,7 @@ fn store_info_chip(ui: &Ui, left: f32, center_y: f32, kind: StoreKind, label: &s
 }
 
 mod rows;
+pub(super) use rows::paint_switch;
 
 /// Places buttons left to right on a common centre line, starting a new line when one would not fit.
 struct Flow {

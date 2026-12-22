@@ -178,6 +178,14 @@ fn paint_text(
     width
 }
 
+/// Whether Home offers split screen: on a computer (`split_screen::OFFERED`, and not in the LG TV app,
+/// which has one stream), with a paired PC for each side.
+fn splits_screen(tv: bool, view: &View<'_>) -> bool {
+    super::split_screen::OFFERED
+        && !tv
+        && view.hosts.list.iter().filter(|h| h.paired()).count() >= 2
+}
+
 /// The width of the Add PC capsule.
 fn add_pc_width(ui: &Ui) -> f32 {
     16.0 + 19.0 + 8.0 + measure(ui, tr("Add PC"), semibold(TAB_FONT)) + 20.0
@@ -405,8 +413,9 @@ impl Launcher {
                         settings.left() - CAPSULE_GAP
                     };
                     let management = !use_bottom_tabs && bar.width() >= 540.0;
-                    let shortcuts = if management { 2.0 } else { 1.0 };
-                    let tools_w = shortcuts * (BAR_H + CAPSULE_GAP);
+                    let split = splits_screen(self.tv, view);
+                    let shortcuts = 1 + usize::from(management) + usize::from(split);
+                    let tools_w = shortcuts as f32 * (BAR_H + CAPSULE_GAP);
                     let reserve = if pc_choice.is_some() && !below {
                         260.0
                     } else {
@@ -416,7 +425,12 @@ impl Launcher {
                     let pc_w = if free < 96.0 { BAR_H } else { pc_w.min(free) };
                     let pc =
                         Rect::from_min_size(pos2(pc_right - pc_w, bar.top()), vec2(pc_w, BAR_H));
-                    let pcs = tool(pc.left() - CAPSULE_GAP);
+                    let beside_pc = tool(pc.left() - CAPSULE_GAP);
+                    let pcs = if split {
+                        tool(beside_pc.left() - CAPSULE_GAP)
+                    } else {
+                        beside_pc
+                    };
                     let search = if management {
                         tool(pcs.left() - CAPSULE_GAP)
                     } else {
@@ -443,6 +457,9 @@ impl Launcher {
                     self.search_capsule(ui, search, true, sense);
                     if management {
                         self.navigation_tool(ui, pcs, Screen::Hosts, sense, commands);
+                    }
+                    if split {
+                        self.split_tool(ui, beside_pc, sense);
                     }
                     self.pc_capsule(ui, pc, view, sense);
                     if !use_bottom_tabs {
@@ -535,6 +552,35 @@ impl Launcher {
         focus_ring(ui, rect, &response, radius::CONTROL);
         if response.clicked() {
             self.go_destination(screen, commands);
+        }
+    }
+
+    /// Split screen's setup, beside the PC picker, once there are two PCs to share the screen.
+    fn split_tool(&mut self, ui: &mut Ui, rect: Rect, sense: Sense) {
+        let label = tr("Split screen");
+        let response = ui
+            .interact(rect, Id::unique("top-split-screen"), sense)
+            .on_hover_text(label);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, sense.interactive(), label)
+        });
+        self.focus_chrome(&response, "top-split-screen");
+        let ink = if response.hovered() || response.has_focus() {
+            ui.painter()
+                .rect_filled(rect, radius::CONTROL, *SURFACE_HIGH);
+            *ON_SURFACE
+        } else {
+            secondary()
+        };
+        icons::paint(
+            ui.painter(),
+            Icon::Split,
+            Rect::from_center_size(rect.center(), Vec2::splat(21.0)),
+            ink,
+        );
+        focus_ring(ui, rect, &response, radius::CONTROL);
+        if response.clicked() {
+            self.open(Screen::SplitScreen);
         }
     }
 
@@ -855,14 +901,23 @@ impl Launcher {
                 ui.painter()
                     .hline(panel.x_range(), y, Stroke::new(1.0, *OUTLINE_VARIANT));
                 self.navigation_tool(ui, pcs, Screen::Hosts, sense, commands);
+                let split = splits_screen(self.tv, view);
+                let split_w = if split { BAR_H + CAPSULE_GAP } else { 0.0 };
                 let width = self
                     .pc_capsule_width(ui, view)
-                    .min(settings.left() - pcs.right() - 2.0 * CAPSULE_GAP);
+                    .min(settings.left() - pcs.right() - 2.0 * CAPSULE_GAP - split_w);
                 let pc = Rect::from_min_size(
                     pcs.right_top() + vec2(CAPSULE_GAP, 0.0),
                     vec2(width, BAR_H),
                 );
                 self.pc_capsule(ui, pc, view, sense);
+                if split {
+                    let beside_pc = Rect::from_min_size(
+                        pc.right_top() + vec2(CAPSULE_GAP, 0.0),
+                        Vec2::splat(BAR_H),
+                    );
+                    self.split_tool(ui, beside_pc, sense);
+                }
                 self.navigation_tool(ui, settings, Screen::Settings, sense, commands);
             });
     }

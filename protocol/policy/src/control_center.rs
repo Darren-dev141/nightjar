@@ -1,4 +1,4 @@
-//! The in-stream Control Center on both clients. Four tabs group the available actions into
+//! The in-stream Control Center on both clients. Its tabs group the available actions into
 //! modules, with Return to stream and the ways out under every page. Each offered tile has
 //! one home. A single Shortcuts card opens the full list and editor.
 //!
@@ -37,10 +37,12 @@ pub enum Module {
     Guests,
     /// Reconnecting and ending the PC's session.
     Power,
+    /// Split screen: who plays where, the bitrate share, and a second PC beside this stream.
+    Split,
 }
 
 impl Module {
-    pub const ALL: [Module; 8] = [
+    pub const ALL: [Module; 9] = [
         Module::Quick,
         Module::Picture,
         Module::Audio,
@@ -49,11 +51,12 @@ impl Module {
         Module::Controller,
         Module::Guests,
         Module::Power,
+        Module::Split,
     ];
 
     /// The name under its icon on the rail: `key` names Android's `control_center_<key>` string
-    /// and `en` is the English text the desktop translates. One short word, so eight fit a
-    /// phone's width.
+    /// and `en` is the English text the desktop translates. One short word or two, so a rail of
+    /// them fits a phone's width.
     pub fn label(self) -> Label {
         let (key, en) = match self {
             Module::Quick => ("quick", "Quick"),
@@ -64,6 +67,7 @@ impl Module {
             Module::Controller => ("controller", "Controller"),
             Module::Guests => ("guests", "Guests"),
             Module::Power => ("power", "Power"),
+            Module::Split => ("split", "Split screen"),
         };
         Label { key, en }
     }
@@ -78,7 +82,7 @@ impl Module {
     }
 }
 
-/// Focused 4-tab top-level drawer grouping over [`Module`], preserving full backward
+/// Focused top-level drawer grouping over [`Module`], preserving full backward
 /// compatibility with [`Module`] for callers that still render the 8-module breakdown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -92,14 +96,17 @@ pub enum DrawerTab {
     Audio,
     /// On-screen controls, connected controllers, PC actions, guests, and session power.
     ControlsPc,
+    /// Split screen, on a stream that is split or that another PC can join.
+    Split,
 }
 
 impl DrawerTab {
-    pub const ALL: [DrawerTab; 4] = [
+    pub const ALL: [DrawerTab; 5] = [
         DrawerTab::Quick,
         DrawerTab::Picture,
         DrawerTab::Audio,
         DrawerTab::ControlsPc,
+        DrawerTab::Split,
     ];
 
     /// The tab's Android string key suffix (`control_center_<key>`) and English label.
@@ -109,11 +116,12 @@ impl DrawerTab {
             DrawerTab::Picture => ("picture", "Picture"),
             DrawerTab::Audio => ("audio", "Audio"),
             DrawerTab::ControlsPc => ("controls_pc", "Controls & PC"),
+            DrawerTab::Split => ("split", "Split screen"),
         };
         Label { key, en }
     }
 
-    /// Stable wire key for JNI and tests (`quick`, `picture`, `audio`, `controls_pc`).
+    /// Stable wire key for JNI and tests (`quick`, `picture`, `audio`, `controls_pc`, `split`).
     pub fn key(self) -> &'static str {
         self.label().key
     }
@@ -122,7 +130,7 @@ impl DrawerTab {
         DrawerTab::ALL.into_iter().find(|tab| tab.key() == key)
     }
 
-    /// Maps any legacy 8-module value onto its focused 4-tab drawer destination.
+    /// Maps any legacy 8-module value onto its drawer destination.
     pub fn from_module(module: Module) -> DrawerTab {
         match module {
             Module::Quick | Module::Clips => DrawerTab::Quick,
@@ -131,6 +139,7 @@ impl DrawerTab {
             Module::Controller | Module::Pc | Module::Guests | Module::Power => {
                 DrawerTab::ControlsPc
             }
+            Module::Split => DrawerTab::Split,
         }
     }
 
@@ -146,6 +155,7 @@ impl DrawerTab {
                 Module::Guests,
                 Module::Power,
             ],
+            DrawerTab::Split => &[Module::Split],
         }
     }
 }
@@ -188,6 +198,7 @@ pub fn module_of(tile: &str) -> Option<Module> {
         | "mouse_cursor"
         | "keyboard_keys" => Module::Controller,
         "guests" => Module::Guests,
+        "split_screen" => Module::Split,
         // Quick Suspend: the host offers one of the two, as its game runs or waits paused.
         "suspend_game" | "resume_game" | "reconnect" | "end_host_session" | "end_session" => {
             Module::Power
@@ -353,7 +364,7 @@ impl Dock {
         })
     }
 
-    /// The focused 4-tab drawer tabs that have at least one constituent page, in [`DrawerTab::ALL`] order.
+    /// The drawer tabs that have at least one constituent page, in [`DrawerTab::ALL`] order.
     pub fn tabs(&self) -> Vec<DrawerTab> {
         let mut shown: Vec<DrawerTab> = DrawerTab::ALL
             .into_iter()
@@ -660,7 +671,8 @@ mod tests {
                 Module::Pc,
                 Module::Controller,
                 Module::Guests,
-                Module::Power
+                Module::Power,
+                Module::Split
             ]
         );
         assert!(
@@ -879,7 +891,8 @@ mod tests {
             Module::Pc,
             "Clips is skipped while it has nothing"
         );
-        assert_eq!(dock.step(Module::Power, true), Module::Power);
+        assert_eq!(dock.step(Module::Power, true), Module::Split);
+        assert_eq!(dock.step(Module::Split, true), Module::Split);
         assert_eq!(
             dock.step(Module::Clips, true),
             Module::Quick,
@@ -891,7 +904,7 @@ mod tests {
     fn module_names_are_stable_and_short() {
         for module in Module::ALL {
             assert_eq!(Module::parse(module.key()), Some(module));
-            assert!(module.label().en.chars().count() <= 10, "{module:?}");
+            assert!(module.label().en.chars().count() <= 12, "{module:?}");
         }
         assert_eq!(Module::parse("more"), None);
     }
@@ -1008,9 +1021,11 @@ mod tests {
                 DrawerTab::Quick,
                 DrawerTab::Picture,
                 DrawerTab::Audio,
-                DrawerTab::ControlsPc
+                DrawerTab::ControlsPc,
+                DrawerTab::Split
             ]
         );
+        assert_eq!(full.tab_of("split_screen"), Some(DrawerTab::Split));
         assert_eq!(full.tab_of("keyboard"), Some(DrawerTab::Quick));
         assert_eq!(full.tab_of("bitrate"), Some(DrawerTab::Picture));
         assert_eq!(full.tab_of("microphone"), Some(DrawerTab::Audio));
@@ -1025,10 +1040,8 @@ mod tests {
         assert_eq!(full.step_tab(DrawerTab::Quick, false), DrawerTab::Quick);
         assert_eq!(full.step_tab(DrawerTab::Quick, true), DrawerTab::Picture);
         assert_eq!(full.step_tab(DrawerTab::Audio, true), DrawerTab::ControlsPc);
-        assert_eq!(
-            full.step_tab(DrawerTab::ControlsPc, true),
-            DrawerTab::ControlsPc
-        );
+        assert_eq!(full.step_tab(DrawerTab::ControlsPc, true), DrawerTab::Split);
+        assert_eq!(full.step_tab(DrawerTab::Split, true), DrawerTab::Split);
         assert_eq!(full.tab_pages(DrawerTab::ControlsPc).len(), 4);
 
         // Without audio or picture offers, Quick steps directly to Controls & PC.

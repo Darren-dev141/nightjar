@@ -94,6 +94,8 @@ impl Menu {
                 surface: surface(ui.ctx()),
                 input: overlay.input,
                 sub_page: overlay.menu.page != Page::Grid,
+                side: None,
+                sides: None,
             };
             let leave = drawer(
                 ui.ctx(),
@@ -102,6 +104,7 @@ impl Menu {
                 &mut overlay.menu,
                 self.swap,
                 overlay.disconnect_quits,
+                &mut None,
                 |ui, input| {
                     let choice = Controls {
                         platform: nightjar_policy::http::HostPlatform::Windows,

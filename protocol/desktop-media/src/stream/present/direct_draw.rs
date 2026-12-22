@@ -77,6 +77,12 @@ impl VideoTexture {
         self.pq_target = pq_target;
     }
 
+    /// Whether the frame being drawn writes PQ (`set_pq_target`).
+    #[cfg(target_os = "linux")]
+    pub fn pq_target(&self) -> bool {
+        self.pq_target
+    }
+
     #[cfg(target_os = "linux")]
     pub fn video_only(&mut self) -> &mut VideoOnly {
         &mut self.video_only

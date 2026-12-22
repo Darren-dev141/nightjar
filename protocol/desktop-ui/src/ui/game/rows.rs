@@ -3,7 +3,14 @@
 use super::*;
 
 /// A switch on a tint: moon when on, a paper thumb.
-fn paint_switch(ui: &Ui, out: &mut Vec<Shape>, rect: Rect, id: Id, on: bool, enabled: bool) {
+pub(in crate::ui) fn paint_switch(
+    ui: &Ui,
+    out: &mut Vec<Shape>,
+    rect: Rect,
+    id: Id,
+    on: bool,
+    enabled: bool,
+) {
     let ctx = ui.ctx();
     let along = spring::animate(ctx, id, if on { 1.0 } else { 0.0 }, SWITCH_TUNE);
     let r = rect.height() / 2.0;
