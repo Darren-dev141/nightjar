@@ -595,6 +595,20 @@ fn hdr_brightness_is_the_pcs_by_default_and_a_pc_can_follow_the_desktop() {
 }
 
 #[test]
+fn motion_cover_is_off_by_default_and_a_pc_may_have_its_own() {
+    assert!(!Settings::default().motion_cover);
+    let old: Settings = serde_json::from_str("{\"frame_warp\": true}").unwrap();
+    assert!(!old.motion_cover, "an older file gets the default");
+    let on: Settings = serde_json::from_str("{\"motion_cover\": true}").unwrap();
+    assert!(on.motion_cover && !on.frame_warp);
+    let mut overrides = Overrides::default();
+    overrides
+        .0
+        .insert("motion_cover".into(), serde_json::json!(true));
+    assert!(overrides.apply(&Settings::default()).motion_cover);
+}
+
+#[test]
 fn frame_warp_is_off_by_default_and_saved_under_its_own_key() {
     assert!(
         !Settings::default().frame_warp,

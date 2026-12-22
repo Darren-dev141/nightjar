@@ -534,12 +534,18 @@ impl Streaming {
             ));
         }
         // With the setting on: what the PC's model learnt and the shift, or that the PC refused it.
-        let frame_warp_line = match &self.frame_warp {
-            Some(presenter) => Some(frame_warp::status_line(Some(&presenter.status()))),
-            None => self.facts.frame_warp_refused.line(),
+        let warp_status = self.frame_warp.as_ref().map(frame_warp::Presenter::status);
+        let frame_warp_line = match &warp_status {
+            Some(status) if status.warps => Some(frame_warp::status_line(Some(status))),
+            _ => self.facts.frame_warp_refused.line(),
         };
         if let Some(line) = &frame_warp_line {
             lines.push(("Frame Warp".into(), line.clone()));
+        }
+        let cover_line = (self.settings.motion_cover && self.facts.role == AppRole::Stream)
+            .then(|| frame_warp::cover_line(warp_status.and_then(|status| status.cover)));
+        if let Some(line) = &cover_line {
+            lines.push(("Lost frames".into(), line.clone()));
         }
         // With the Automatic mouse mode setting: the mode it is in, locked, or why it is not.
         let mouse_line = self.mouse_overlay_line();
@@ -677,6 +683,7 @@ impl Streaming {
         lines.extend(overlay::wire(&measures));
         let mut statistics = overlay::statistics(&lines[0].1, &measures);
         statistics.extend(frame_warp_line.map(|line| ("Frame Warp".to_owned(), line)));
+        statistics.extend(cover_line.map(|line| ("Lost frames".to_owned(), line)));
         statistics.extend(mouse_line.map(|line| ("Mouse".to_owned(), line.to_owned())));
         if let Some(line) = overlay::device_line(self.power.text(), heat) {
             statistics.push(("This device".to_owned(), line.clone()));

@@ -203,6 +203,19 @@ On Android it draws through Vulkan where the device has it (Android 10 and newer
 
 The protocol is described in [Frame Warp](protocol/frame-warp.md).
 
+## Smooth over lost frames
+
+**Smooth over lost frames** (Video settings on Android and the desktop, off by default) is for a Wi-Fi, mobile or internet link that loses frames now and then. Without it, the last whole frame stands still until the stream recovers. With it, that frame goes on moving with the game's camera, as the PC measured it, until the next one arrives.
+
+What to expect:
+
+- A turn or a sidestep of a few frames looks close to the real thing. Running past near walls gains little, because every distance moves differently.
+- Whatever moves on its own, such as a walking figure, keeps its pose until the next frame. What comes into view at the edges is the picture's edge stretched and darkened, as with Frame Warp.
+- It stops at a change of scene, after a quarter of a second, or when more than a third of the picture would be missing. Then the picture stands still as before.
+- A frame that arrives on time is never touched, and nothing is delayed. A game that stops drawing, such as in a menu, stands still as ever.
+
+It needs a PC that offers it (Rubylight 8.0.2 or newer) and sends about 50 kbit/s more at 60 fps. It works with Frame Warp or alone: with it, your own turn keeps moving the picture too, and the HUD stays in place. It is drawn the same way, so the same limits apply: not with Full chroma on Android, nor for HDR on a device without Vulkan. The Statistics and Debug overlays on the desktop show how many frames it covered.
+
 ## Custom GPU drivers
 
 **Settings → Advanced → Custom GPU driver** selects the Vulkan driver used by PyroWave and the Vulkan video renderer (H.264, HEVC and AV1 when **Render through Vulkan** or Vulkan Frame Warp is active); it is shown on arm64 Adreno and Mali (MediaTek, Exynos, Tensor) devices only. **System GPU driver** is the default. Custom drivers require Android 10+, an arm64 app and an Adreno (`/dev/kgsl-3d0`) or Mali (`/dev/mali0`) GPU; they do not replace Android's system driver or MediaCodec's hardware video decoders. The selected driver must still pass the renderer's Vulkan checks, and if a custom driver lacks extensions required by the Vulkan video presenter (such as AHardwareBuffer import or YCbCr conversion), Nightjar logs the reason and falls back cleanly to the system Vulkan driver without clearing your selected driver.

@@ -3,6 +3,8 @@
     <string name="title_packed_444">Croma completo</string>
     <string name="title_frame_warp">Frame Warp</string>
     <string name="summary_frame_warp">Desplaza el último fotograma al girar la cámara con el ratón o el stick derecho para una respuesta visual instantánea. Requiere soporte en el PC (usa HDR10 en pantallas Dolby Vision).</string>
+    <string name="title_motion_cover">Suavizar fotogramas perdidos</string>
+    <string name="summary_motion_cover">Cuando se pierden fotogramas, el último sigue moviéndose con la cámara en lugar de congelarse. Los personajes mantienen su postura y los bordes pueden verse borrosos. Requiere soporte en el PC.</string>
     <string name="frame_warp_overlay_mouse">Frame Warp: fijado %1$s px/cuenta, retraso %2$s ms, desplazamiento %3$s px (pico %4$s)</string>
     <string name="frame_warp_overlay_stick">Frame Warp: fijado %1$s px/s, retraso %2$s ms, desplazamiento %3$s px (pico %4$s)</string>
     <string name="frame_warp_overlay_learning">Frame Warp: aprendiendo</string>

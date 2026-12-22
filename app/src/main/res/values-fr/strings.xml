@@ -3,6 +3,8 @@
     <string name="title_packed_444">Chroma complet</string>
     <string name="title_frame_warp">Frame Warp</string>
     <string name="summary_frame_warp">Décale la dernière image lors des mouvements de caméra à la souris ou au stick droit pour une réactivité instantanée. Nécessite la prise en charge du PC (utilise HDR10 sur écrans Dolby Vision).</string>
+    <string name="title_motion_cover">Masquer les images perdues</string>
+    <string name="summary_motion_cover">Quand des images se perdent, la dernière continue de suivre la caméra au lieu de se figer. Les personnages gardent leur pose et les bords peuvent devenir flous. Nécessite la prise en charge du PC.</string>
     <string name="frame_warp_overlay_mouse">Frame Warp : calé %1$s px/unité, délai %2$s ms, décalage %3$s px (pic %4$s)</string>
     <string name="frame_warp_overlay_stick">Frame Warp : calé %1$s px/s, délai %2$s ms, décalage %3$s px (pic %4$s)</string>
     <string name="frame_warp_overlay_learning">Frame Warp : apprentissage</string>

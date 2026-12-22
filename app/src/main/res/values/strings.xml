@@ -3,6 +3,8 @@
     <string name="title_packed_444">Full chroma</string>
     <string name="title_frame_warp">Frame Warp</string>
     <string name="summary_frame_warp">Shifts the latest frame during mouse or right-stick camera turns for instant visual response. Requires PC support (uses HDR10 on Dolby Vision screens).</string>
+    <string name="title_motion_cover">Smooth over lost frames</string>
+    <string name="summary_motion_cover">When frames are lost, the last one keeps moving with the camera instead of freezing. Characters hold their pose and the edges may blur. Requires PC support.</string>
     <string name="frame_warp_overlay_mouse">Frame Warp: locked %1$s px/count, lag %2$s ms, shift %3$s px (peak %4$s)</string>
     <string name="frame_warp_overlay_stick">Frame Warp: locked %1$s px/s, lag %2$s ms, shift %3$s px (peak %4$s)</string>
     <string name="frame_warp_overlay_learning">Frame Warp: learning</string>

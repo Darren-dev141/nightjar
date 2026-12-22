@@ -41,6 +41,8 @@ pub struct Conditions {
     pub hdr: bool,
     /// Frame Warp runs for the stream (not this present's shift, which comes and goes).
     pub frame_warp: bool,
+    /// Motion cover runs for the stream, which draws the way Frame Warp does.
+    pub motion_cover: bool,
     /// SDL's native Metal renderer draws the stream; 4:4:4, PyroWave and similar formats take
     /// SDL's GPU renderer, which has no Metal layer.
     pub metal_renderer: bool,
@@ -82,6 +84,9 @@ pub fn blocker(c: &Conditions) -> Option<&'static str> {
     }
     if c.frame_warp {
         return Some("Frame Warp is on");
+    }
+    if c.motion_cover {
+        return Some("Smooth over lost frames is on");
     }
     // Before the renderer: software decoding of 10-bit SDR also takes SDL's GPU renderer.
     if !c.hardware {
@@ -356,6 +361,7 @@ mod tests {
             failed: false,
             hdr: false,
             frame_warp: false,
+            motion_cover: false,
             metal_renderer: true,
             hardware: true,
             bt2020: false,
@@ -375,6 +381,10 @@ mod tests {
         assert_eq!(named(|c| c.failed = true), Some("MetalFX unavailable"));
         assert_eq!(named(|c| c.hdr = true), Some("HDR"));
         assert_eq!(named(|c| c.frame_warp = true), Some("Frame Warp is on"));
+        assert_eq!(
+            named(|c| c.motion_cover = true),
+            Some("Smooth over lost frames is on")
+        );
         assert_eq!(
             named(|c| c.metal_renderer = false),
             Some("4:4:4 or PyroWave needs SDL's GPU renderer")

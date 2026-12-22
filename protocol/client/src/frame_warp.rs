@@ -365,6 +365,11 @@ impl FrameWarp {
         self.warps() || self.covers()
     }
 
+    /// The time from one picture to the next.
+    pub fn period_us(&self) -> u64 {
+        self.cover().period_us()
+    }
+
     /// The size of the stream's picture.
     pub fn set_picture(&self, width: u16, height: u16) {
         self.picture.store(

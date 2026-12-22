@@ -71,7 +71,7 @@ pub fn possible(video_planes: bool, renderer_name: &str) -> Result<(), String> {
 }
 
 /// What a stream's settings ask of the renderer that pictures on a plane would pass by: shader
-/// upscaling, Frame Warp, and the 4:4:4 paths the renderer rebuilds or converts.
+/// upscaling, Frame Warp, motion cover, and the 4:4:4 paths the renderer rebuilds or converts.
 pub fn renderer_work(settings: &crate::config::Settings) -> Option<&'static str> {
     [
         // MetalFX is macOS's and never runs here: as Bilinear, as `kms::without_gpu` keeps it.
@@ -83,6 +83,7 @@ pub fn renderer_work(settings: &crate::config::Settings) -> Option<&'static str>
             "Upscaling",
         ),
         (settings.frame_warp, "Frame Warp"),
+        (settings.motion_cover, "Smooth over lost frames"),
         (settings.codec.is_pyrowave(), "PyroWave"),
         (settings.prefer_yuv444, "4:4:4 full color"),
     ]
@@ -544,9 +545,7 @@ impl Scanout {
             .picture
             .frame()
             .ok_or("the picture is not a decoded frame")?;
-        let export = frame
-            .dmabuf()
-            .ok_or("the picture has no DMA-BUF export")?;
+        let export = frame.dmabuf().ok_or("the picture has no DMA-BUF export")?;
         let info = frame.info();
         let visible = decoded.visible.unwrap_or((info.width, info.height));
         // VA-API can look up a surface without exporting. PRIME already has its

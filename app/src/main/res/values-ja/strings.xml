@@ -3,6 +3,8 @@
     <string name="title_packed_444">フルクロマ</string>
     <string name="title_frame_warp">Frame Warp</string>
     <string name="summary_frame_warp">マウスや右スティックでカメラを回す際、最新フレームをずらして即座に視覚へ反映します。PC の対応が必要です（Dolby Vision 画面では HDR10 を使用）。</string>
+    <string name="title_motion_cover">失われたフレームを補う</string>
+    <string name="summary_motion_cover">フレームが失われたとき、最後のフレームが止まらずカメラに合わせて動き続けます。キャラクターの姿勢はそのままで、画面の端がぼやけることがあります。PC の対応が必要です。</string>
     <string name="frame_warp_overlay_mouse">Frame Warp: 確定 %1$s px/カウント、遅延 %2$s ms、シフト %3$s px（最大 %4$s）</string>
     <string name="frame_warp_overlay_stick">Frame Warp: 確定 %1$s px/秒、遅延 %2$s ms、シフト %3$s px（最大 %4$s）</string>
     <string name="frame_warp_overlay_learning">Frame Warp: 学習中</string>

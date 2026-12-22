@@ -359,6 +359,7 @@ settings_fields!(
     bool virtual_display,
     bool full_range,
     bool frame_warp,
+    bool motion_cover,
     bool console_home,
     bool quick_resume,
     bool input_only_any_host,

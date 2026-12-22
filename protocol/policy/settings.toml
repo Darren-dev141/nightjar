@@ -1385,6 +1385,12 @@ type = "String"
 value = "checkbox_frame_warp"
 
 [[android_const]]
+name = "MOTION_COVER_PREF_STRING"
+vis = "package"
+type = "String"
+value = "checkbox_motion_cover"
+
+[[android_const]]
 name = "RTX_HDR_PREF_STRING"
 vis = "package"
 type = "String"
@@ -2321,6 +2327,16 @@ xml_default = "false"
 scope = "global"
 desktop_key = "frame_warp"
 advice = "Off by default. Turn on to see a mouse or right-stick camera turn on the next refresh of this screen: each picture is shifted by the turn the PC has not drawn yet, and the game's HUD stays in place. Needs a host that offers Frame Warp (Rubylight); the host learns each game first, so the overlay reads learning until it locks. It draws through Vulkan (Android 10 and a GPU with Vulkan 1.1) or else OpenGL ES without upscaling, which adds a render pass; PyroWave streams draw it in their own renderer, with their upscaling and HDR. Off for HDR without Vulkan and for Full chroma, with a message. A Dolby Vision screen streams HDR10 with it on, since its Dolby Vision decoder cannot feed a drawn picture. The shift is a translation: right for a turn, approximate near the edges at wide fields of view, and not used for movement."
+
+[[android_setting]]
+key = "checkbox_motion_cover"
+category = "category_basic_settings"
+tier = "more"
+kind = "bool"
+xml_default = "false"
+scope = "global"
+desktop_key = "motion_cover"
+advice = "Off by default. Turn on for a Wi-Fi or mobile link that loses frames now and then: the last whole frame goes on moving with the game's camera until the next one arrives, instead of standing still. The PC (Rubylight) sends how the camera moved, about 50 kbit/s more. A turn or a sidestep looks right for up to a quarter of a second; a walking figure keeps its pose, and what comes into view at the edges is filled in blurred. It needs the GPU path, as Frame Warp does, and works with it or alone."
 
 [[android_setting]]
 key = "list_rtx_hdr"
@@ -5085,6 +5101,14 @@ default_expr = "false"
 scope = "layer"
 override_allowed = true
 android_key = "checkbox_frame_warp"
+
+[[desktop_setting]]
+key = "motion_cover"
+rust_type = "bool"
+default_expr = "false"
+scope = "layer"
+override_allowed = true
+android_key = "checkbox_motion_cover"
 
 [[desktop_setting]]
 key = "open_on_start"

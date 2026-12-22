@@ -306,6 +306,10 @@ pub struct Settings {
     /// the picture by the mouse and right-stick input the PC had not seen when it rendered it,
     /// keeping the HUD in place (`stream::frame_warp`). Off by default.
     pub frame_warp: bool,
+    /// Motion cover (Android's `checkbox_motion_cover`): with a PC that offers it, the last whole
+    /// picture keeps moving with the game's camera while the next ones are missing
+    /// (`nightjar_core::motion_cover`). Off by default.
+    pub motion_cover: bool,
     /// What a cold start opens (Android's `list_open_on_start`). Not a per-PC or per-game override.
     pub open_on_start: OpenOnStart,
     /// Open on Home (Continue playing, the library across PCs) when a paired PC has the

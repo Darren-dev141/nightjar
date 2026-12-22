@@ -409,6 +409,7 @@ pub(in crate::ui) const ANDROID_KEYS: &[(&str, &str)] = &[
     ("prefer_yuv444", "sharp_color"),
     ("sdr_10bit", "checkbox_enable_sdr_10bit"),
     ("frame_warp", "checkbox_frame_warp"),
+    ("motion_cover", "checkbox_motion_cover"),
     ("rtx_hdr", "list_rtx_hdr"),
     ("rtx_video", "list_rtx_video"),
     ("adaptive_quality", "adaptive_quality_mode"),

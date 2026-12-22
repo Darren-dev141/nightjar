@@ -3,6 +3,8 @@
     <string name="title_packed_444">Volle Farbauflösung</string>
     <string name="title_frame_warp">Frame Warp</string>
     <string name="summary_frame_warp">Verschiebt das letzte Bild bei Maus- oder Rechts-Stick-Kameradrehungen für sofortige visuelle Reaktion. Erfordert PC-Unterstützung (nutzt HDR10 auf Bildschirmen mit Dolby Vision).</string>
+    <string name="title_motion_cover">Verlorene Bilder überbrücken</string>
+    <string name="summary_motion_cover">Gehen Bilder verloren, bewegt sich das letzte mit der Kamera weiter, statt einzufrieren. Figuren behalten ihre Haltung, und die Ränder können verschwimmen. Erfordert PC-Unterstützung.</string>
     <string name="frame_warp_overlay_mouse">Frame Warp: erfasst %1$s px/Zähler, Verzögerung %2$s ms, Verschiebung %3$s px (Spitze %4$s)</string>
     <string name="frame_warp_overlay_stick">Frame Warp: erfasst %1$s px/s, Verzögerung %2$s ms, Verschiebung %3$s px (Spitze %4$s)</string>
     <string name="frame_warp_overlay_learning">Frame Warp: lernt</string>

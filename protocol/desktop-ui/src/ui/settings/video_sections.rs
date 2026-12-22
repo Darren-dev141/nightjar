@@ -797,6 +797,15 @@ pub(super) fn draw_video_sections(
         ui,
         s,
         rows,
+        &["motion_cover"],
+        "Smooth over lost frames",
+        "When frames are lost, the last one keeps moving with the camera instead of freezing. Characters hold their pose and the edges may blur. Requires PC support.",
+        |ui, s| toggle(ui, &mut s.motion_cover),
+    );
+    setting_row(
+        ui,
+        s,
+        rows,
         &["adaptive_quality"],
         "Adaptive quality",
         "Automatically lowers resolution or FPS if the network or device struggles, then restores it when stable. Requires PC support.",

@@ -3047,3 +3047,5 @@
 ["The PC is set to send only one app’s sound and can’t pick it up right now, so the stream is silent. It keeps trying. If the sound stays away, open the streaming app’s console on the PC, set “Audio source” to “System audio” and reconnect.", "电脑设置为只发送一个应用的声音，目前无法采集该声音，因此串流没有声音。它会继续尝试。如果声音仍未恢复，请在电脑上打开串流应用的控制台，将“Audio source”设为“System audio”，然后重新连接。"]
 ["Windows on the PC refused some of your input. This can happen while the PC is locked or asks for permission. If so, sign in or answer the question on the PC.", "电脑上的 Windows 拒绝了你的部分输入。电脑锁定或正在请求权限时可能会出现这种情况。如果是这样，请在电脑上登录或回答提示。"]
 ["Waiting for the network…", "正在等待网络…"]
+["Smooth over lost frames", "平滑过渡丢失的帧"]
+["When frames are lost, the last one keeps moving with the camera instead of freezing. Characters hold their pose and the edges may blur. Requires PC support.", "丢帧时，最后一帧会继续随视角移动，而不是停住。人物保持原有姿势，画面边缘可能变模糊。需要电脑支持。"]

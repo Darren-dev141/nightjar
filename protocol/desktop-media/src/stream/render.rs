@@ -333,7 +333,12 @@ impl Streaming {
                             super::metalfx::blocker(&super::metalfx::Conditions {
                                 failed: self.upscale_failed,
                                 hdr: self.texture.is_hdr(),
-                                frame_warp: self.frame_warp.is_some(),
+                                frame_warp: self
+                                    .facts
+                                    .frame_warp
+                                    .as_ref()
+                                    .is_some_and(|warp| warp.warps()),
+                                motion_cover: self.frame_warp.is_some(),
                                 metal_renderer: !SDL_GetRenderMetalLayer(renderer).is_null(),
                                 hardware: source.is_some(),
                                 bt2020: source

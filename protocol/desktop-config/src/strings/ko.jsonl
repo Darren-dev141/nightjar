@@ -3047,3 +3047,5 @@
 ["The PC is set to send only one app’s sound and can’t pick it up right now, so the stream is silent. It keeps trying. If the sound stays away, open the streaming app’s console on the PC, set “Audio source” to “System audio” and reconnect.", "PC가 앱 하나의 소리만 보내도록 설정되어 있는데 지금은 그 소리를 가져올 수 없어 스트림에서 소리가 나지 않습니다. PC가 계속 다시 시도합니다. 소리가 돌아오지 않으면 PC에서 스트리밍 앱의 콘솔을 열고 ‘Audio source’를 ‘System audio’로 설정한 다음 다시 연결하세요."]
 ["Windows on the PC refused some of your input. This can happen while the PC is locked or asks for permission. If so, sign in or answer the question on the PC.", "PC의 Windows가 일부 입력을 거부했습니다. PC가 잠겨 있거나 권한을 묻고 있을 때 발생할 수 있습니다. 그런 경우 PC에서 로그인하거나 표시된 질문에 답하세요."]
 ["Waiting for the network…", "네트워크를 기다리는 중…"]
+["Smooth over lost frames", "손실된 프레임 보완"]
+["When frames are lost, the last one keeps moving with the camera instead of freezing. Characters hold their pose and the edges may blur. Requires PC support.", "프레임이 손실되면 마지막 프레임이 멈추지 않고 카메라를 따라 계속 움직입니다. 캐릭터의 자세는 그대로 유지되며 가장자리가 흐려질 수 있습니다. PC 지원이 필요합니다."]
