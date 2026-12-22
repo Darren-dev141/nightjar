@@ -1133,4 +1133,5 @@
     <string name="launch_confirm_played_elsewhere">%1$s jest uruchomione na %2$s. Tamten strumień się zakończy, a niezapisane postępy przepadną.</string>
     <string name="title_av1_low_latency">Flagi niskich opóźnień AV1</string>
     <string name="summary_av1_low_latency">Steruje flagami niskiego opóźnienia dla dekoderów AV1. Automatycznie pomija je, gdy dekoder się z nimi zawiesił; wybierz Wył., jeśli AV1 ma dźwięk, ale nie ma obrazu.</string>
+    <string name="applist_quit_screen_left">Ekran został opuszczony, zanim komputer odpowiedział, więc gra %1$s nie została zamknięta.</string>
 </resources>

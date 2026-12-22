@@ -1129,4 +1129,5 @@
     <string name="launch_confirm_played_elsewhere">%1$s è in gioco su %2$s. Quello stream terminerà e i progressi non salvati andranno persi.</string>
     <string name="title_av1_low_latency">Opzioni AV1 a bassa latenza</string>
     <string name="summary_av1_low_latency">Controlla i flag a bassa latenza dei decoder AV1. Automatico li omette quando un decoder si è bloccato con essi; scegli Disattivato se AV1 ha l’audio ma non l’immagine.</string>
+    <string name="applist_quit_screen_left">Hai lasciato la schermata prima della risposta del PC, quindi %1$s non è stato chiuso.</string>
 </resources>

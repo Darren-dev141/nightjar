@@ -409,7 +409,7 @@ public class GameDetailWakeTest {
         page.readsDone();
         assertTrue(quit.performClick());
         page.confirmQuit((androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog());
-        String notQuit = page.screen.getString(R.string.applist_quit_fail_check, "Portal");
+        String notQuit = page.screen.getString(R.string.applist_quit_screen_left, "Portal");
         page.close();
         shadowOf(Looper.getMainLooper()).idle();
         assertTrue(page.screen.quits.isEmpty());
