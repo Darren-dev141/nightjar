@@ -369,7 +369,7 @@ public class CachedAppAssetLoader {
         android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         com.limelight.console.GameInfo.get(context).cover(com.limelight.console.GameInfo.Game.of(tuple.app), file -> {
             if (shutdown) return;
-            ScaledBitmap art = file == null ? null : decodeFallback(file);
+            ScaledBitmap art = file == null ? null : new DiskAssetLoader(context).decodeCover(file);
             main.post(() -> {
                 coverFallbackAsked.remove(tuple.app.getAppId());
                 if (shutdown || art == null) return;
@@ -387,16 +387,6 @@ public class CachedAppAssetLoader {
                 if (artListener != null) artListener.accept(tuple.app);
             });
         });
-    }
-
-    private ScaledBitmap decodeFallback(java.io.File file) {
-        android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
-        android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
-        options.inSampleSize = Math.max(1, (int) scalingDivider);
-        Bitmap bitmap = android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(), options);
-        return bitmap == null ? null : new ScaledBitmap(bounds.outWidth, bounds.outHeight, bitmap);
     }
 
     /** A cover frame crops its art to fill it, whatever the art's shape. */

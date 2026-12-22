@@ -6,11 +6,12 @@ import android.graphics.BitmapFactory;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.util.LruCache;
 import android.widget.ImageView;
 
 
 import com.limelight.R;
+import com.limelight.grid.assets.ArtCache;
+import com.limelight.grid.assets.ArtMemory;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.grid.assets.PlaceholderArt;
 import com.limelight.nvstream.http.NvApp;
@@ -36,7 +37,7 @@ final class TileBackdrops {
     private static final float DOWN = .85f;
     private static final Executor WORKER = worker();
     /** A few PCs, under a megabyte each. */
-    private static final LruCache<String, Bitmap> CACHE = new LruCache<>(8);
+    private static final ArtCache CACHE = new ArtCache(ArtMemory.Kind.TILES);
     /** How long a cover that was not on disk is left alone before the next bind looks again; it may have been fetched since. */
     static final long RETRY_MS = 5000;
     private static Executor executor = WORKER;
@@ -57,6 +58,7 @@ final class TileBackdrops {
 
     TileBackdrops(Context context) {
         this.context = context.getApplicationContext();
+        ArtMemory.watch(context);
     }
 
     /** Tests run the decode on their own thread. */
@@ -65,7 +67,7 @@ final class TileBackdrops {
     }
 
     static void clear() {
-        CACHE.evictAll();
+        CACHE.clear();
     }
 
     static String key(String hostUuid, NvApp running) {
@@ -80,7 +82,7 @@ final class TileBackdrops {
             cover(view, null, null);
             return;
         }
-        Bitmap cached = CACHE.get(key);
+        Bitmap cached = CACHE.find(key);
         if (cached != null) {
             missing.remove(key);
             settledNoArt.remove(key);

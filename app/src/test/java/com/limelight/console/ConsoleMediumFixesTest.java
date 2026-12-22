@@ -72,7 +72,7 @@ public class ConsoleMediumFixesTest {
     public void cleanupCaches() {
         HeroArtLoader.clearMemoryCache();
         CoverLoaders.clearMemoryCache();
-        MemoryAssetLoader.trimMemory(true);
+        new MemoryAssetLoader().clearCache();
     }
 
     @Test
@@ -90,7 +90,7 @@ public class ConsoleMediumFixesTest {
         assertTrue(HeroArtLoader.memoryCacheSizeForTest() > 0);
         assertTrue(infoMem.size() > 0);
 
-        HeroArtLoader.handleTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
+        com.limelight.grid.assets.ArtMemory.trim(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
         assertEquals(0, HeroArtLoader.memoryCacheSizeForTest());
         assertEquals(0, infoMem.size());
 
