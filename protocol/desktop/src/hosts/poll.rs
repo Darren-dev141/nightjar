@@ -98,12 +98,14 @@ impl Selection {
                     old.unpaired_as(now);
                 }
             }
-            let alone = [&*self, &current]
-                .iter()
-                .all(|s| usize::from(s.source.is_some()) + s.peers.len() <= 1);
+            let by_port = [&*self, &current].iter().all(|s| {
+                let mut seen = std::collections::HashSet::new();
+                let mut cards = s.source.iter().chain(&s.peers);
+                cards.all(|card| seen.insert(card.entry.shared.http_port))
+            });
             for snapshot in [&mut *self, &mut current] {
                 for target in snapshot.source.iter_mut().chain(&mut snapshot.peers) {
-                    target.pairing_route(alone);
+                    target.pairing_route(by_port);
                 }
             }
         }

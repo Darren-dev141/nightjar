@@ -505,14 +505,15 @@ impl Host {
 }
 
 impl Target {
-    /// Leaves what a finished pairing depends on. A PC that is `alone` with its server ID proved
-    /// itself in that exchange: a poll that meanwhile found it at another of its addresses changes
-    /// nothing. Services that share an ID are told apart by their route, so theirs stays.
+    /// Leaves what a finished pairing depends on. A PC whose server ID and port no other card has
+    /// (`by_port`) proved itself in that exchange: a poll that meanwhile found it at another of
+    /// its addresses changes nothing. Only the route tells two PCs with a copied ID apart, so
+    /// theirs stays.
     ///
     /// STUN can update an unrelated WAN slot while the user is entering a PIN.
     /// Keep a WAN endpoint if it is the one selected for this connection.
-    pub(super) fn pairing_route(&mut self, alone: bool) {
-        if alone {
+    pub(super) fn pairing_route(&mut self, by_port: bool) {
+        if by_port {
             let r = std::mem::take(&mut self.entry).shared;
             self.entry.shared = nightjar_policy::hosts::SharedHostFields {
                 unique_id: r.unique_id,

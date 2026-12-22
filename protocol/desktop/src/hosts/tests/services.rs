@@ -707,14 +707,19 @@ fn answers_at(hosts: &mut Hosts, id: u64, address: &str) {
 
 #[test]
 fn a_pin_typed_while_a_poll_finds_the_pcs_other_address_still_pairs() {
-    for sibling in [false, true] {
+    // Alone, beside a second service of the same PC, and beside another PC with a copied ID.
+    let mut copy = saved("pc#copy", FIRST);
+    copy.address = "192.0.2.3".into();
+    for (other, kept) in [
+        (None, true),
+        (Some(saved("pc#48989", SECOND)), true),
+        (Some(copy), false),
+    ] {
         let mut record = saved("pc", FIRST);
         record.server_certificate = None;
         record.other_addresses.push(NEW.into());
         let mut records = vec![record];
-        if sibling {
-            records.push(saved("pc#48989", SECOND));
-        }
+        records.extend(other);
         let mut hosts = Hosts::without_discovery(records, Arc::new(|| {}));
         let id = hosts.list[0].id;
         answers_at(&mut hosts, id, OLD);
@@ -729,8 +734,8 @@ fn a_pin_typed_while_a_poll_finds_the_pcs_other_address_still_pairs() {
         send(&mut hosts, paired);
         assert_eq!(
             hosts.get(id).unwrap().record.server_certificate.is_some(),
-            !sibling,
-            "only the route tells two services with one ID apart"
+            kept,
+            "only the route tells two PCs with one ID and port apart"
         );
     }
 }
