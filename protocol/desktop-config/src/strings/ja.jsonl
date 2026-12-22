@@ -3021,3 +3021,6 @@
 ["Could not open the folder", "フォルダーを開けませんでした"]
 ["OpenGL cannot play HDR, upscaling, PyroWave, or 4:4:4 streams. Leave on Automatic to switch to Vulkan automatically when needed. Applies once nothing is streaming.", "OpenGL は HDR、アップスケーリング、PyroWave、4:4:4 配信を再生できません。必要時に自動で Vulkan へ切り替わる「自動」のままにしてください。ストリーム中でなければすぐに適用されます。"]
 ["Send system shortcuts like Command+W and the Command key to the PC instead of this device. In full screen only captures them when full screen. iOS keeps some system shortcuts (such as Command+Tab) on this device; those cannot be captured.", "Command+W や Command キーなどのシステムショートカットをこのデバイスではなくPCへ送信します。「フルスクリーンのみ」の場合はフルスクリーン時のみ取得します。iOS は Command+Tab などの一部のシステムショートカットをこのデバイスに保持します。これらは取得できません。"]
+["Shows live stream stats, such as frame rate, ping and lost frames, over the game.", "フレームレート、ping、失われたフレームなど、ストリームの状態をゲームの上にリアルタイムで表示します。"]
+["Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.", "「キャプチャ」はマウスやリモコンの移動量を送ります。ゲーム向きです。「デスクトップポインター」は指した位置に PC のポインターを置きます。デスクトップやメニュー向きです。"]
+["Choose what opens at launch: Home with your games, or the list of your PCs.", "起動時に開く画面を選びます。ゲームが並ぶホーム、または PC の一覧です。"]

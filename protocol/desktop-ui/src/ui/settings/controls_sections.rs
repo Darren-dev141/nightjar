@@ -150,7 +150,16 @@ pub(super) fn draw_controls_sections(
         rows,
         &["mouse_mode"],
         "Mouse mode",
-        "Automatic captures the mouse when a game takes it and gives you a desktop pointer drawn by this device when the PC shows its pointer; on PCs that can’t report their pointer it stays Captured. Pick Captured or Desktop pointer to keep one mode for every game.",
+        // The TV's app offers no Automatic.
+        if tv {
+            en(
+                "Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.",
+            )
+        } else {
+            en(
+                "Automatic captures the mouse when a game takes it and gives you a desktop pointer drawn by this device when the PC shows its pointer; on PCs that can’t report their pointer it stays Captured. Pick Captured or Desktop pointer to keep one mode for every game.",
+            )
+        },
         |ui, s| {
             // On a TV (webOS), Automatic falls back to Captured at runtime: show Captured or Desktop pointer only.
             let current = super::tv::effective_tv_mouse_mode(tv, s.mouse_mode);
@@ -726,16 +735,24 @@ pub(super) fn draw_controls_sections(
     );
 
     rows.section(ui, en("Streaming"));
+    let modes = super::tv::overlay_modes(tv);
     setting_row(
         ui,
         s,
         rows,
         &["overlay", "overlay_mode"],
         "Performance overlay",
-        "Displays live stream stats. Compact shows one line (FPS, ping, loss); Statistics and Debug show full diagnostics.",
+        if modes.len() > 1 {
+            en(
+                "Displays live stream stats. Compact shows one line (FPS, ping, loss); Statistics and Debug show full diagnostics.",
+            )
+        } else {
+            en("Shows live stream stats, such as frame rate, ping and lost frames, over the game.")
+        },
         |ui, s| {
+            let current = super::tv::overlay_mode(tv, s.overlay_mode);
             let shown = if s.overlay {
-                tr(s.overlay_mode.label())
+                tr(current.label())
             } else {
                 tr("Off")
             };
@@ -745,9 +762,9 @@ pub(super) fn draw_controls_sections(
                     if ui.selectable_label(!s.overlay, tr("Off")).clicked() {
                         s.overlay = false;
                     }
-                    for mode in crate::config::OverlayMode::ALL {
+                    for &mode in modes {
                         if ui
-                            .selectable_label(s.overlay && s.overlay_mode == mode, tr(mode.label()))
+                            .selectable_label(s.overlay && current == mode, tr(mode.label()))
                             .clicked()
                         {
                             (s.overlay, s.overlay_mode) = (true, mode);
@@ -1080,7 +1097,13 @@ pub(super) fn draw_controls_sections(
             rows,
             &["open_on_start", "console_home"],
             "Startup screen",
-            "Choose what opens at launch: Home, PC list, or a cancelable 3-second countdown to launch your last or favorite game.",
+            if super::tv::starts_games(tv) {
+                en(
+                    "Choose what opens at launch: Home, PC list, or a cancelable 3-second countdown to launch your last or favorite game.",
+                )
+            } else {
+                en("Choose what opens at launch: Home with your games, or the list of your PCs.")
+            },
             |ui, s| {
                 let current = start_screen(s);
                 let mut choice = current;

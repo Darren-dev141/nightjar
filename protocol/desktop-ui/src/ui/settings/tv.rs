@@ -4,6 +4,7 @@
 //! and panel take care of the picture, so these would change nothing there.
 
 use super::{en, tr};
+use crate::config::OverlayMode;
 
 /// Row ids (a row's first settings key, or its action id) that a TV does not draw.
 const HIDDEN: &[&str] = &[
@@ -175,6 +176,23 @@ const APPLE_TV_HIDDEN_SECTIONS: &[&str] = &[en("Mouse & keyboard"), en("Advanced
 /// an Apple TV decodes it on its processor as an iPhone does.
 pub(super) fn pyrowave_offered(tv: bool) -> bool {
     !tv || cfg!(target_os = "tvos")
+}
+
+/// The performance overlays on offer: webOS draws one, Statistics.
+pub(super) fn overlay_modes(tv: bool) -> &'static [OverlayMode] {
+    if tv && !cfg!(target_os = "tvos") {
+        &[OverlayMode::Statistics]
+    } else {
+        &OverlayMode::ALL
+    }
+}
+
+/// The overlay `saved` stands for where not every one is drawn ([`overlay_modes`]).
+pub(super) fn overlay_mode(tv: bool, saved: OverlayMode) -> OverlayMode {
+    match overlay_modes(tv) {
+        [only] => *only,
+        _ => saved,
+    }
 }
 
 /// Whether the app can start with a game: webOS's opens on Home or on the PC list only.

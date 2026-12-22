@@ -220,7 +220,9 @@ pub(in crate::ui) fn value_text_for(
         "mic_gain" => format!("{}%", s.mic_gain),
         "mic_input_device" if s.mic_input_device.is_empty() => tr("System default").to_owned(),
         "mic_input_device" => s.mic_input_device.clone(),
-        "overlay" | "overlay_mode" if s.overlay => tr(s.overlay_mode.label()).to_owned(),
+        "overlay" | "overlay_mode" if s.overlay => {
+            tr(super::tv::overlay_mode(tv, s.overlay_mode).label()).to_owned()
+        }
         "overlay" | "overlay_mode" => tr("Off").to_owned(),
         "overlay_position" => tr(s.overlay_position.label()).to_owned(),
         "overlay_opacity" => format!("{}%", s.overlay_opacity),

@@ -1705,6 +1705,39 @@ fn the_search_on_a_tv_finds_no_setting_the_tv_ignores() {
     }
 }
 
+/// An LG TV's app draws one overlay, Statistics: the row offers that one, and names it whatever
+/// another device saved. Its texts speak only of what the TV has.
+#[test]
+fn a_tv_names_the_one_overlay_it_draws() {
+    let mut f = settings_with(Settings {
+        overlay: true,
+        overlay_mode: crate::config::OverlayMode::Micro,
+        ..Settings::default()
+    });
+    let says = |f: &mut Frames, section: &'static str, words: &str| {
+        in_section(f, section);
+        open_folds(f);
+        f.drawn.iter().any(|text| text.contains(words))
+    };
+    for tv in [false, true] {
+        f.l.tv = tv;
+        for (section, words) in [
+            ("Mouse & keyboard", "Automatic captures the mouse"),
+            ("Streaming", "Compact shows one line"),
+            ("App", "3-second countdown"),
+        ] {
+            assert_eq!(says(&mut f, section, words), !tv, "{words} on a TV: {tv}");
+        }
+    }
+    let at = SECTION_KEYS
+        .iter()
+        .position(|keys| keys.iter().any(|k| k[0] == "overlay"))
+        .unwrap();
+    in_section(&mut f, SETTINGS_SECTIONS[at]);
+    click_value(&mut f, "Performance overlay", "Statistics");
+    assert!(shows(&f, "Off") && !shows(&f, "Compact"), "{:?}", f.drawn);
+}
+
 /// An LG TV's app starts on Home or the PC list; it has no countdown into a game.
 #[test]
 fn a_tv_offers_only_the_start_screens_it_has() {

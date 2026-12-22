@@ -3021,3 +3021,6 @@
 ["Could not open the folder", "无法打开文件夹"]
 ["OpenGL cannot play HDR, upscaling, PyroWave, or 4:4:4 streams. Leave on Automatic to switch to Vulkan automatically when needed. Applies once nothing is streaming.", "OpenGL 不支持 HDR、超分缩放、PyroWave 或 4:4:4 串流。保持自动可在需要时自动切换至 Vulkan。没有串流运行时立即生效。"]
 ["Send system shortcuts like Command+W and the Command key to the PC instead of this device. In full screen only captures them when full screen. iOS keeps some system shortcuts (such as Command+Tab) on this device; those cannot be captured.", "将 Command+W 和 Command 键等系统快捷键发送到电脑，而不是留在本机。仅全屏时仅在全屏模式下捕获它们。iOS 会将某些系统快捷键（如 Command+Tab）保留在本机，无法捕获。"]
+["Shows live stream stats, such as frame rate, ping and lost frames, over the game.", "在游戏画面上实时显示串流数据，例如帧率、延迟和丢帧。"]
+["Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.", "“已捕获”传送鼠标或遥控器的移动距离，适合游戏。“桌面指针”把电脑的指针放到你指向的位置，适合桌面和菜单。"]
+["Choose what opens at launch: Home with your games, or the list of your PCs.", "选择启动时打开的界面：显示游戏的主页，或电脑列表。"]
