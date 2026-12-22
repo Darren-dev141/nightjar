@@ -3057,3 +3057,4 @@
 ["This PC has no PyroWave HDR, so the HDR stream uses {}.", "この PC には PyroWave HDR がないため、HDR ストリームは {} を使用します。"]
 ["The PC and this device share no HDR codec, so the stream is in SDR.", "PC とこのデバイスに共通の HDR コーデックがないため、SDR でストリーミングします。"]
 ["This PC was set up again, or another PC has its address.", "この PC をセットアップし直したか、別の PC がこのアドレスを使っています。"]
+["Windows shows games at most four Xbox controllers, and four are in use. So one of yours plays as a DualShock 4. Many games know it too, but not all.", "Windowsがゲームに見せるXboxコントローラーは最大4台で、すでに4台が使われています。そのため、あなたのコントローラーのうち1台はDualShock 4として動作します。多くのゲームが対応していますが、すべてではありません。"]

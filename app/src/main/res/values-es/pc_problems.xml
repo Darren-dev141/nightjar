@@ -12,4 +12,5 @@
     <string name="pc_problem_games_on_monitor">Los juegos se abren en el monitor del PC y no en esta transmisión. En el PC, abre la consola de la aplicación de transmisión, selecciona este dispositivo en «Devices» y pon «Monitor layout while streaming» en «Exclusive». Después, vuelve a conectar.</string>
     <string name="stream_problem_sound_off">El sonido de la transmisión está desactivado en este dispositivo. Vuelve a activarlo en «Audio».</string>
     <string name="stream_problem_device_volume">El volumen de este dispositivo está a cero. Súbelo para oír la transmisión.</string>
+    <string name="pc_problem_xbox_controllers_full">Windows muestra a los juegos cuatro mandos de Xbox como máximo, y ya hay cuatro en uso. Por eso, uno de los tuyos juega como un DualShock 4. Muchos juegos también lo reconocen, pero no todos.</string>
 </resources>

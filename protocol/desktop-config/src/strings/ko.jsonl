@@ -3057,3 +3057,4 @@
 ["This PC has no PyroWave HDR, so the HDR stream uses {}.", "이 PC에는 PyroWave HDR이 없어 HDR 스트림이 {}을(를) 사용합니다."]
 ["The PC and this device share no HDR codec, so the stream is in SDR.", "PC와 이 기기가 공통으로 지원하는 HDR 코덱이 없어 SDR로 스트리밍합니다."]
 ["This PC was set up again, or another PC has its address.", "이 PC를 다시 설정했거나 다른 PC가 이 주소를 사용하고 있습니다."]
+["Windows shows games at most four Xbox controllers, and four are in use. So one of yours plays as a DualShock 4. Many games know it too, but not all.", "Windows는 게임에 Xbox 컨트롤러를 최대 4개까지만 보여 주며, 이미 4개가 사용 중입니다. 그래서 내 컨트롤러 중 하나는 DualShock 4로 작동합니다. 많은 게임이 이를 인식하지만 모든 게임이 그런 것은 아닙니다."]

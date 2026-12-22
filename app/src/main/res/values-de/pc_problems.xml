@@ -12,4 +12,5 @@
     <string name="pc_problem_games_on_monitor">Spiele öffnen sich auf dem Monitor des PCs statt in diesem Stream. Öffne am PC die Konsole der Streaming-App, wähle dieses Gerät unter „Devices“ aus und stelle „Monitor layout while streaming“ auf „Exclusive“. Verbinde dich dann neu.</string>
     <string name="stream_problem_sound_off">Der Ton des Streams ist auf diesem Gerät ausgeschaltet. Schalte ihn unter „Audio“ wieder ein.</string>
     <string name="stream_problem_device_volume">Die Lautstärke dieses Geräts steht auf null. Stelle sie höher, um den Stream zu hören.</string>
+    <string name="pc_problem_xbox_controllers_full">Windows zeigt Spielen höchstens vier Xbox-Controller, und vier sind schon in Benutzung. Deshalb spielt einer von deinen als DualShock 4. Viele Spiele kennen auch ihn, aber nicht alle.</string>
 </resources>

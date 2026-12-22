@@ -248,6 +248,9 @@ pub fn problem(problem: HostProblem) -> Option<&'static str> {
         HostProblem::GamesOnMonitor => tr(
             "Games open on the PC’s own monitor instead of in this stream. On the PC, open the streaming app’s console, select this device under “Devices” and set “Monitor layout while streaming” to “Exclusive”. Then reconnect.",
         ),
+        HostProblem::XboxControllersFull => tr(
+            "Windows shows games at most four Xbox controllers, and four are in use. So one of yours plays as a DualShock 4. Many games know it too, but not all.",
+        ),
         HostProblem::Unknown => return None,
     })
 }

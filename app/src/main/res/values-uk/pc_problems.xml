@@ -12,4 +12,5 @@
     <string name="pc_problem_games_on_monitor">Ігри відкриваються на моніторі ПК, а не в цій трансляції. На ПК відкрийте консоль застосунку для трансляції, виберіть цей пристрій у розділі «Devices» і встановіть для «Monitor layout while streaming» значення «Exclusive». Потім перепід’єднайтеся.</string>
     <string name="stream_problem_sound_off">Звук трансляції на цьому пристрої вимкнено. Увімкніть його знову в розділі «Звук».</string>
     <string name="stream_problem_device_volume">Гучність цього пристрою на нулі. Збільште її, щоб чути трансляцію.</string>
+    <string name="pc_problem_xbox_controllers_full">Windows показує іграм щонайбільше чотири контролери Xbox, і чотири вже зайняті. Тому один із ваших працює як DualShock 4. Багато ігор знають і його, але не всі.</string>
 </resources>

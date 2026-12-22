@@ -80,6 +80,8 @@ pub enum HostProblem {
     InputNotAllowed,
     /// Windows keeps another display as the main one, so games open there.
     GamesOnMonitor,
+    /// Windows' four Xbox controllers are taken, so one of this device's plays as a DualShock 4.
+    XboxControllersFull,
     /// A problem from a newer host.
     #[serde(other)]
     Unknown,

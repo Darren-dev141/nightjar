@@ -3057,3 +3057,4 @@
 ["This PC has no PyroWave HDR, so the HDR stream uses {}.", "У этого ПК нет PyroWave HDR, поэтому HDR-трансляция использует {}."]
 ["The PC and this device share no HDR codec, so the stream is in SDR.", "У ПК и этого устройства нет общего HDR-кодека, поэтому трансляция идёт в SDR."]
 ["This PC was set up again, or another PC has its address.", "Этот ПК настроили заново, или его адрес занял другой ПК."]
+["Windows shows games at most four Xbox controllers, and four are in use. So one of yours plays as a DualShock 4. Many games know it too, but not all.", "Windows показывает играм не больше четырёх контроллеров Xbox, и четыре уже заняты. Поэтому один из ваших работает как DualShock 4. Многие игры знают и его, но не все."]
