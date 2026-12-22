@@ -67,6 +67,8 @@ final class GameCallNotice {
         View keep = notice.findViewById(R.id.callNoticeKeep);
         keep.setVisibility(canKeep ? View.VISIBLE : View.GONE);
         keep.setOnClickListener(view -> game.lifecycle.keepPlayingDuringCall());
+        // The game's own touch buttons cover the whole stream and would send a tap on Keep playing to the PC.
+        notice.bringToFront();
         notice.setVisibility(View.VISIBLE);
         game.overlays.placeStreamMenuHint();
         game.bitrateHandler.postDelayed(expire, showMs());
