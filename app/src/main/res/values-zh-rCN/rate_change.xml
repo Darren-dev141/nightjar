@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_rate_change">更改码率 / 帧率</string>
-    <string name="stream_rate_change_help">电脑会更改正在运行的串流。未改动的值保持不变。</string>
+    <string name="stream_rate_change_help">码率和帧率仅对本次会话有效。未改动的值保持不变。</string>
     <string name="stream_rate_change_fps">帧率 (fps)</string>
     <string name="stream_rate_change_fps_invalid">请输入 10 到 500 fps 之间的帧率</string>
     <string name="stream_rate_change_nothing">请先更改码率或帧率</string>

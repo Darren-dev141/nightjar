@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_rate_change">Cambia bitrate / frequenza fotogrammi</string>
-    <string name="stream_rate_change_help">Il PC modifica lo stream in corso. Un valore lasciato invariato resta com’è.</string>
+    <string name="stream_rate_change_help">Bitrate e frequenza dei fotogrammi valgono solo per questa sessione. Un valore lasciato invariato resta com’è.</string>
     <string name="stream_rate_change_fps">Frequenza fotogrammi (fps)</string>
     <string name="stream_rate_change_fps_invalid">Inserisci una frequenza fotogrammi da 10 a 500 fps</string>
     <string name="stream_rate_change_nothing">Cambia prima il bitrate o la frequenza fotogrammi</string>

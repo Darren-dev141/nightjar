@@ -2921,3 +2921,4 @@
 ["Audio could not start on this device. Check its sound output, then try again.", "Bu cihazda ses başlatılamadı. Ses çıkışını kontrol edip tekrar deneyin."]
 ["Uses the default settings", "Varsayılan ayarları kullanır"]
 ["Couldn’t check for updates. Check your internet connection, or try again later.", "Güncellemeler denetlenemedi. İnternet bağlantınızı kontrol edin veya daha sonra yeniden deneyin."]
+["The bitrate, frame rate and size you set here are for this session only.", "Burada ayarladığınız bit hızı, kare hızı ve boyut yalnızca bu oturum için geçerlidir."]

@@ -17,7 +17,7 @@ use super::{
     MSG_LOCAL_NOT_PNG, MSG_SHORTCUT_NEEDS_SYSTEM_KEYS, MSG_SHORTCUT_NOT_TAKING_INPUT, color_probe,
     overlay, pipeline, present::PacingMode, rate_change, recovery,
 };
-use crate::config::{HostRecord, OverlayCorner, OverlayMode, QualityMode, Settings};
+use crate::config::{HostRecord, OverlayCorner, OverlayMode, QualityMode, Settings, VideoScaling};
 use crate::media::Hardware;
 use crate::strings::{tr, trf};
 
@@ -598,6 +598,51 @@ pub(super) fn overlay_change(
             (now.2 != kept.2).then_some(now.2),
         )
     })
+}
+
+/// The settings the stream menu changes for good, besides the overlay's: the ones Android's menu
+/// saves too (`GameTouchInput`, `GameVideoOutput.setVideoScaling`, `GameHostActions`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct MenuSettings {
+    touch_mode: nightjar_policy::touch_modes::TouchMode,
+    onscreen_controls: bool,
+    audio_haptics: bool,
+    video_scaling: VideoScaling,
+}
+
+impl MenuSettings {
+    pub(super) fn of(settings: &Settings) -> Self {
+        Self {
+            touch_mode: settings.touch_mode,
+            onscreen_controls: settings.show_onscreen_controls,
+            audio_haptics: settings.audio_haptics,
+            video_scaling: settings.video_scaling,
+        }
+    }
+
+    pub(super) fn apply(self, settings: &mut Settings) {
+        settings.touch_mode = self.touch_mode;
+        settings.show_onscreen_controls = self.onscreen_controls;
+        settings.audio_haptics = self.audio_haptics;
+        settings.video_scaling = self.video_scaling;
+    }
+
+    /// Writes what differs from `kept` into `settings`, and only that: the other values may be this
+    /// PC's, game's or profile's own.
+    pub(super) fn store_changes(self, kept: Self, settings: &mut Settings) {
+        if self.touch_mode != kept.touch_mode {
+            settings.touch_mode = self.touch_mode;
+        }
+        if self.onscreen_controls != kept.onscreen_controls {
+            settings.show_onscreen_controls = self.onscreen_controls;
+        }
+        if self.audio_haptics != kept.audio_haptics {
+            settings.audio_haptics = self.audio_haptics;
+        }
+        if self.video_scaling != kept.video_scaling {
+            settings.video_scaling = self.video_scaling;
+        }
+    }
 }
 
 /// How long a stream's notice shows (the lost-network notice stays until a network returns).

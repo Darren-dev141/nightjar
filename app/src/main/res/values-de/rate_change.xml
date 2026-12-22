@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_rate_change">Bitrate / Bildrate ändern</string>
-    <string name="stream_rate_change_help">Der PC ändert den laufenden Stream. Ein unveränderter Wert bleibt.</string>
+    <string name="stream_rate_change_help">Bitrate und Bildrate gelten nur für diese Sitzung. Ein Wert, den du nicht änderst, bleibt.</string>
     <string name="stream_rate_change_fps">Bildrate (fps)</string>
     <string name="stream_rate_change_fps_invalid">Gib eine Bildrate von 10 bis 500 fps ein</string>
     <string name="stream_rate_change_nothing">Ändere zuerst die Bitrate oder die Bildrate</string>

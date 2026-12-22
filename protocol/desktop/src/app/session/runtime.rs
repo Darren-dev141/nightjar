@@ -408,7 +408,7 @@ impl App {
     }
 }
 
-/// Persists overlay, bitrate-keep and automatic-USB toggles changed inside the stream menu
+/// Persists the overlay, bitrate-keep, touch, scaling and automatic-USB changes made in the stream menu
 /// without blocking the video-present thread: discrete toggles queue immediately to the async
 /// writer, while overlay opacity slider drags debounce until release (or 250 ms idle).
 pub(super) fn save_stream_settings(
@@ -428,6 +428,7 @@ pub(super) fn save_stream_settings(
         settings.overlay_position = corner.unwrap_or(settings.overlay_position);
         discrete_changed = true;
     }
+    discrete_changed |= streaming.keep_menu_changes(settings);
     let opacity = streaming.take_overlay_opacity_change();
     // Keep my bitrate turned on or off in the stream menu: Lower bitrate's choice in the main
     // settings, stored as Settings stores Never or The PC decides.
