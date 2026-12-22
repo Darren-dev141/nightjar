@@ -79,9 +79,10 @@ final class MediaCodecVsyncPacer {
     private boolean externalHoldLogged;
     /**
      * How long a picture takes from here to the compositor, on top of the deadline Android names. A picture that gets a
-     * refresh by the clock alone needs it: on two devices at 60 Hz (a handheld on Android 13, a TV on Android 14) those
-     * handed over 16 to 16.5 ms before their refresh all came one later, and from 17.5 ms on none did, while Android's
-     * deadline is 15.7 ms. Android does not tell the app: the handheld reports the time asked for as the time shown.
+     * refresh by the clock alone needs it. Android names 15.7 ms at 60 Hz; on a handheld (Android 13) 128 of 135
+     * pictures handed over 16 to 16.5 ms before their refresh came one later, and about 2 in 100 of those 17.5 to
+     * 18 ms before it. A TV (Android 14) is alike. Android does not tell the app: the handheld reports the time asked
+     * for as the time shown.
      */
     static final long BEAT_HANDOFF_NS = 1_700_000;
     /** Whether the game's own rhythm ({@link SourceBeat}) was asked for the last picture. Decoder thread. */
