@@ -62,6 +62,7 @@ pub mod session_actions;
 pub mod sharp_color;
 pub mod simple_profile;
 mod slab;
+pub mod spatial_sound;
 pub mod stream_menu;
 pub mod stun;
 mod touchpad;

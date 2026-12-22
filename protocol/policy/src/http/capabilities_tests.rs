@@ -718,6 +718,29 @@ fn stream_doctor_v2_needs_the_native_feature_and_view_or_launch() {
 }
 
 #[test]
+fn headphone_surround_needs_only_the_native_feature() {
+    let xml =
+        include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");
+    let host = HostCapabilities::from_server_info_xml(xml).unwrap();
+    let native = |features: &str| {
+        serde_json::from_str::<NativeCapabilities>(&format!(
+            r#"{{"api_version":1,"host":{{"name":"RL","version":"7.0.0","unique_id":"rl"}},"features":[{features}],"permissions":{{"list":true,"view":false,"launch":true,"host_control":false}}}}"#
+        ))
+        .unwrap()
+    };
+    assert!(!host.has(Feature::HeadphoneSurround));
+    assert!(
+        !host
+            .with_native(&native(r#""audio.night_mode""#))
+            .has(Feature::HeadphoneSurround)
+    );
+    let offered = host.with_native(&native(r#""audio.headphone_surround""#));
+    assert!(offered.has(Feature::HeadphoneSurround));
+    let json = offered.to_versioned_json().unwrap();
+    assert!(HostCapabilities::from_versioned_json(&json).has(Feature::HeadphoneSurround));
+}
+
+#[test]
 fn launch_curtain_needs_the_serverinfo_field_or_the_native_feature() {
     let xml =
         include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");

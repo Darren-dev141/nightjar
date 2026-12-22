@@ -205,6 +205,10 @@ impl Evidence {
             "launchCurtainOffered".into(),
             Value::from(self.launch_curtain_offered),
         );
+        map.insert(
+            "headphoneSurroundOffered".into(),
+            Value::from(self.headphone_surround_offered),
+        );
         map.insert("hubSyncOffered".into(), Value::from(self.hub_sync_offered));
         map.insert(
             "partyAudioVersion".into(),
@@ -419,6 +423,7 @@ impl Evidence {
             stream_doctor_offered: opt_bool("streamDoctorOffered")?,
             launch_curtain_version: opt_i32("launchCurtainVersion", -1)?,
             launch_curtain_offered: opt_bool("launchCurtainOffered")?,
+            headphone_surround_offered: opt_bool("headphoneSurroundOffered")?,
             hub_sync_offered: opt_bool("hubSyncOffered")?,
             party_audio_version: opt_i32("partyAudioVersion", -1)?,
             party_audio_offered: opt_bool("partyAudioOffered")?,
