@@ -157,10 +157,10 @@ fn a_refused_or_outdated_answer_changes_no_setting() {
 fn a_missed_promise_goes_back_to_exactly_what_was() {
     let (mut tips, mut pc, finding, now) = with_tip(host("a"));
     assert!(tips.answer(&finding, Answer::Accept, &mut pc, now));
-    for day in 4..7 {
+    for day in 4..8 {
         play(&mut tips, &pc, day, 60);
     }
-    let now = START + 6 * DAY;
+    let now = START + 7 * DAY;
     let missed = tips
         .show(&offered(&pc), now)
         .expect("the promise was not kept");
@@ -174,7 +174,7 @@ fn a_missed_promise_goes_back_to_exactly_what_was() {
 fn a_kept_promise_leaves_nothing_to_undo() {
     let (mut tips, mut pc, finding, now) = with_tip(host("a"));
     assert!(tips.answer(&finding, Answer::Accept, &mut pc, now));
-    for day in 4..7 {
+    for day in 4..8 {
         play(&mut tips, &pc, day, 0);
     }
     assert!(tips.undoable(&pc).is_none());

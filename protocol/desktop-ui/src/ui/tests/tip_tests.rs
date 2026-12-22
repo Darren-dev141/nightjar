@@ -193,6 +193,20 @@ fn a_tip_waits_behind_a_dialog_and_a_device_that_asks_to_pair() {
     assert!(answers(&f.settle()).is_empty());
 }
 
+/// It comes when a PC answers, seconds after the start: Play must not move away under the pointer.
+#[test]
+fn a_tip_that_comes_late_waits_until_home_opens_again() {
+    let mut f = home_with_tip();
+    f.l.tip.as_mut().unwrap().late = true;
+    assert!(answers(&f.settle()).is_empty());
+    assert!(!shows(&f, SENTENCE));
+    f.l.go(Screen::AllGames);
+    f.settle();
+    f.l.go(Screen::Home);
+    assert_eq!(answers(&f.settle()), [TipAction::Seen]);
+    assert!(shows(&f, SENTENCE));
+}
+
 #[test]
 fn the_card_fits_a_phone_and_a_small_window() {
     let mut f = home_with_tip();

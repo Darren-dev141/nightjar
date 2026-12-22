@@ -60,7 +60,7 @@ impl App {
             .add_tip_stream(&self.store, &host.record, stream);
     }
 
-    /// Home's tip as it stands now: after a stream, at the start and after a settings change.
+    /// Home's tip as it stands now: after a stream and after a settings change.
     pub(crate) fn refresh_tip(&mut self) {
         if second_screen::this_process() {
             return;
@@ -69,6 +69,18 @@ impl App {
         let host = self.hosts.list.iter_mut().find(|host| about(&tips, host));
         self.launcher
             .refresh_tip(&self.store, &tips, host.map(tip_pc));
+    }
+
+    /// The same when nothing asked for it: Home is on the screen, and its tip waits until it opens
+    /// again.
+    fn refresh_tip_late(&mut self) {
+        if second_screen::this_process() {
+            return;
+        }
+        let tips = self.store.tips();
+        let host = self.hosts.list.iter_mut().find(|host| about(&tips, host));
+        self.launcher
+            .refresh_tip_late(&self.store, &tips, host.map(tip_pc));
     }
 
     /// The start's tip needs its PC's answer, which says what the PC can do: reads the tip again
@@ -80,7 +92,7 @@ impl App {
         }
         self.tip_pcs = answered;
         if self.launcher.tip.is_none() {
-            self.refresh_tip();
+            self.refresh_tip_late();
         }
     }
 
