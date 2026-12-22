@@ -406,6 +406,24 @@ impl Hosts {
         send_event(&self.events, Event::HostsChanged);
     }
 
+    /// Keeps to one of the PC's addresses, or with `None` to whichever answers. The host manager
+    /// keeps the choice: `hosts.json` alone would lose it at the next poll.
+    pub fn pin_address(&self, uuid: &str, address: Option<&str>) {
+        let Some(pc) = self.manager.get_snapshot(uuid) else {
+            return;
+        };
+        let endpoint = address.and_then(|address| pinned_slot(&pc.entry, address));
+        match self.manager.pin_address(uuid, endpoint) {
+            Ok(true) => self.refresh(uuid),
+            Ok(false) => {
+                let text = "Another PC uses this address now, so it was not chosen.";
+                send_event(&self.events, Event::Toast(text.into()));
+            }
+            Err(e) => save_failed(&self.events, "the PC's address", e),
+        }
+        send_event(&self.events, Event::HostsChanged);
+    }
+
     /// Unpairs on the PC where it answers, and forgets its certificate here either way.
     pub fn unpair(&self, uuid: &str) {
         let manager = self.manager.clone();
@@ -466,6 +484,22 @@ impl Hosts {
     pub fn shutdown(&self) {
         self.manager.shutdown();
     }
+}
+
+/// `address` with the port the PC answers on there.
+fn pinned_slot(entry: &HostEntry, address: &str) -> Option<EndpointSlot> {
+    let slots = entry.slots();
+    [slots.local, slots.manual, slots.remote, slots.ipv6]
+        .into_iter()
+        .flatten()
+        .find(|slot| slot.address == address)
+        .or_else(|| {
+            let port = match entry.shared.http_port {
+                0 => DEFAULT_HTTP_PORT,
+                port => port,
+            };
+            EndpointSlot::new(address, port)
+        })
 }
 
 fn save_failed(events: &Sender<Event>, what: &'static str, error: std::io::Error) {
@@ -851,6 +885,25 @@ mod tests {
             verify_identity("pc", &info).unwrap_err(),
             "This PC is not paired."
         );
+    }
+
+    #[test]
+    fn a_chosen_address_keeps_the_port_the_pc_answers_on_there() {
+        let mut entry = HostEntry::default();
+        entry.local_endpoint = EndpointSlot::new("192.0.2.5", 47989);
+        entry.remote_endpoint = EndpointSlot::new("198.51.100.7", 48989);
+        entry.sync_shared_from_slots();
+        for (address, port) in [
+            ("192.0.2.5", 47989),
+            ("198.51.100.7", 48989),
+            // Only listed as another address: the PC's usual port.
+            ("192.0.2.9", 47989),
+        ] {
+            assert_eq!(
+                pinned_slot(&entry, address),
+                EndpointSlot::new(address, port)
+            );
+        }
     }
 
     #[test]

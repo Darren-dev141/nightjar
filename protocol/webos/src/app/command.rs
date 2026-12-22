@@ -331,9 +331,13 @@ impl<'a> App<'a> {
             Command::SaveHostSettings(_)
             | Command::SaveAppSettings(_)
             | Command::SetQuitOnLeave { .. }
-            | Command::PinAddress { .. }
             | Command::WakeAddresses { .. } => {
                 self.apply_record_command(command);
+            }
+            Command::PinAddress { host, address } => {
+                if let Some(uuid) = self.uuid_of(host) {
+                    self.hosts.pin_address(&uuid, address.as_deref());
+                }
             }
             // A profile's own settings page, as the desktop opens it (desktop/src/app/command.rs).
             Command::ProfileSettings(id) => {
@@ -506,11 +510,6 @@ impl<'a> App<'a> {
             } => {
                 if let Some(h) = self.model.get_mut(host) {
                     h.record.set_quit_on_leave(&uuid, id, enabled);
-                }
-            }
-            Command::PinAddress { host, address } => {
-                if let Some(h) = self.model.get_mut(host) {
-                    h.record.pinned_address = address;
                 }
             }
             Command::WakeAddresses { host, macs } => {
