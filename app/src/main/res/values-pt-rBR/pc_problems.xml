@@ -10,4 +10,6 @@
     <string name="pc_problem_input_blocked">O Windows no PC recusou parte dos seus comandos. Isso acontece quando o PC está bloqueado ou pede permissão. Entre no PC ou responda à pergunta nele.</string>
     <string name="pc_problem_input_not_allowed">O PC ignora parte dos comandos deste dispositivo porque as permissões dele não os aceitam. No PC, abra o console do app de transmissão, selecione este dispositivo em “Devices” e permita teclado, mouse ou controles. Depois, reconecte.</string>
     <string name="pc_problem_games_on_monitor">Os jogos abrem no monitor do PC, e não nesta transmissão. No PC, abra o console do app de transmissão, selecione este dispositivo em “Devices” e defina “Monitor layout while streaming” como “Exclusive”. Depois, reconecte.</string>
+    <string name="stream_problem_sound_off">O som da transmissão está desativado neste dispositivo. Ative-o de novo em “Áudio”.</string>
+    <string name="stream_problem_device_volume">O volume deste dispositivo está em zero. Aumente-o para ouvir a transmissão.</string>
 </resources>

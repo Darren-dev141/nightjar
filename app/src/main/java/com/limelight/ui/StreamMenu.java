@@ -179,7 +179,7 @@ public final class StreamMenu {
         public ConnectionInfo connection;
         /** What the stream said when it started (the launch notice), in its own words; null or empty for nothing. */
         public String launchNotice;
-        /** What the PC says is wrong with the stream right now, in this app's words; null for nothing. */
+        /** What this device and the PC say is wrong with the stream right now, in this app's words; null for nothing. */
         public String problems;
         /** A reconnect helps against {@link #problems}: the first page offers one beside them. */
         public boolean problemsReconnect;
@@ -890,7 +890,7 @@ public final class StreamMenu {
         return modulePage.launchNotice();
     }
 
-    /** The line with what the PC says is wrong right now, or null when the page has none. */
+    /** The line with what is wrong with the stream right now, or null when the page has none. */
     public TextView problems() {
         return modulePage.problems();
     }

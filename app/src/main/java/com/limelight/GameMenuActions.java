@@ -264,6 +264,7 @@ final class GameMenuActions {
         hostActions.resetPrivacyCurtain();
         hostActions.resetSessionDisplays();
         hostActions.quickSuspend.forget();
+        doctor.forgetProblems();
         streamMenuSheet = new com.limelight.ui.StreamMenu(game, this::streamMenuOptions, this::onStreamMenuItem,
                 hostActions.nativeMenuController(), menuShortcuts, menuSession);
         streamMenuSheet.sheet().setMenuCombo(com.limelight.nvstream.jni.NightjarInputJni.menuComboMask(
@@ -413,8 +414,8 @@ final class GameMenuActions {
                 game.conn.getLaunchWarningCode(), game.conn.getLaunchWarningMessage(),
                 game.getString(R.string.launch_warning_virtual_display_unavailable),
                 game.getString(R.string.launch_warning_virtual_display_disabled_by_client));
-        options.problems = doctor.problems().text(game.getResources());
-        options.problemsReconnect = doctor.problems().reconnect;
+        options.problems = doctor.problemsText();
+        options.problemsReconnect = doctor.reconnectHelps();
         options.encoderLoad = game.overlays.encoderLoad();
         options.dvr = game.streamDvr;
         options.callPaused = game.callNotice.paused();

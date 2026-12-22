@@ -10,4 +10,6 @@
     <string name="pc_problem_input_blocked">電腦上的 Windows 拒絕了你的部分輸入。電腦鎖定或正在要求權限時會出現這種情況。請在電腦上登入或回答提示。</string>
     <string name="pc_problem_input_not_allowed">電腦忽略了此裝置的部分輸入，因為它的權限不允許。請在電腦上開啟串流應用程式的主控台，在「Devices」中選取此裝置，並允許鍵盤、滑鼠或控制器。然後重新連線。</string>
     <string name="pc_problem_games_on_monitor">遊戲在電腦自己的螢幕上開啟，而不是在此串流中。請在電腦上開啟串流應用程式的主控台，在「Devices」中選取此裝置，並將「Monitor layout while streaming」設為「Exclusive」。然後重新連線。</string>
+    <string name="stream_problem_sound_off">此裝置上的串流聲音已關閉。請在「音訊」中重新開啟。</string>
+    <string name="stream_problem_device_volume">此裝置的音量為零。調高音量即可聽到串流聲音。</string>
 </resources>

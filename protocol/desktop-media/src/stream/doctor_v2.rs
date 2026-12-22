@@ -73,6 +73,19 @@ pub fn active_upscaler(upscaling: config::Upscaling, macos: bool) -> ActiveUpsca
     }
 }
 
+/// Why this device plays none of the stream's sound: no output, or the player turned it off here.
+pub(crate) fn sound_problem(no_output: bool, muted: bool, volume: f32) -> Option<&'static str> {
+    if no_output {
+        Some(tr(pipeline::NO_OUTPUT))
+    } else if muted || volume <= 0.0 {
+        Some(tr(
+            "The stream’s sound is turned off on this device. Turn it back on under Audio.",
+        ))
+    } else {
+        None
+    }
+}
+
 /// The text of an error the PC answered: its own plain words when it gave them.
 fn plain(error: &HttpError) -> String {
     match error {
@@ -122,6 +135,33 @@ impl Streaming {
         self.doctor_v2
             .poll
             .read_every(every, offered, Instant::now(), read);
+    }
+
+    /// What this device itself knows keeps sound or a controller from working, for the same place
+    /// as [`Self::pc_problems`]. The toasts for these are hidden by default.
+    pub fn problems_here(&self, pads: &Gamepads) -> Vec<String> {
+        let no_output = self
+            .shared
+            .counters
+            .audio_no_output
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let sound = self
+            .local_audio_available()
+            .then(|| sound_problem(no_output, self.stream_muted(), self.stream_volume()))
+            .flatten();
+        let off = crate::app_types::controllers_notice(
+            &self.settings,
+            &self.plan.controllers_from,
+            pads.connected_count(),
+        );
+        let refused = self
+            .sends_controllers()
+            .then(|| pads.refused_text())
+            .flatten();
+        [sound.map(str::to_owned), off, refused]
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     /// What the PC says is wrong with this stream right now, of the parts this device uses. Call

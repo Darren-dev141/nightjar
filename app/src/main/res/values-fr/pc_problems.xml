@@ -10,4 +10,6 @@
     <string name="pc_problem_input_blocked">Windows a refusé une partie de vos commandes sur le PC. Cela arrive quand le PC est verrouillé ou demande une autorisation. Ouvrez la session sur le PC ou répondez-y à la question.</string>
     <string name="pc_problem_input_not_allowed">Le PC ignore une partie des commandes de cet appareil, car ses autorisations ne les permettent pas. Sur le PC, ouvrez la console de l’application de streaming, sélectionnez cet appareil sous « Devices » et autorisez le clavier, la souris ou les manettes. Reconnectez-vous ensuite.</string>
     <string name="pc_problem_games_on_monitor">Les jeux s’ouvrent sur l’écran du PC au lieu de ce stream. Sur le PC, ouvrez la console de l’application de streaming, sélectionnez cet appareil sous « Devices » et réglez « Monitor layout while streaming » sur « Exclusive ». Reconnectez-vous ensuite.</string>
+    <string name="stream_problem_sound_off">Le son du stream est coupé sur cet appareil. Réactivez-le sous « Audio ».</string>
+    <string name="stream_problem_device_volume">Le volume de cet appareil est à zéro. Augmentez-le pour entendre le stream.</string>
 </resources>

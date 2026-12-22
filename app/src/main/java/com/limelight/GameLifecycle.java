@@ -606,6 +606,11 @@ final class GameLifecycle {
         com.limelight.nvstream.jni.NightjarJni.setBackgroundAudioMuted(muted);
     }
 
+    /** Whether a call on this device keeps the stream silent, which has its own words and way out. */
+    boolean callSilencesSound() {
+        return callMuted || audioFocusMuted;
+    }
+
     /** The window-state form of {@link #followFocusForAudio}: in front, and not in PiP. */
     private void followFocusForAudioForWindowState() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return;

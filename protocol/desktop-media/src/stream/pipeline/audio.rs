@@ -11,6 +11,11 @@ use crate::media;
 use nightjar_core::session::{self, AudioRenderer, AudioSetup};
 use sdl3_sys::everything::*;
 
+/// Said when the stream's sound has no output here.
+pub(crate) const NO_OUTPUT: &str = crate::strings::en(
+    "No audio output device: this stream plays without sound. Connect an output device or choose one in Settings › Audio.",
+);
+
 /// Computes the effective linear playback gain in `0.0..=1.0` from atomic `f32` bits and mute flag.
 /// Non-finite values fall back to unity (`1.0`).
 pub(crate) fn effective_stream_gain(gain_bits: u32, muted: bool) -> f32 {
@@ -620,12 +625,25 @@ impl Audio {
     /// left users with a silent stream and no reason.
     fn note_no_output(&mut self) {
         eprintln!("nightjar: no audio output ({})", crate::sdl::error());
+        self.say_no_output();
+    }
+
+    fn say_no_output(&mut self) {
+        self.output_open(false);
         if !self.no_output_noted {
             self.no_output_noted = true;
             self.shared.notify(Notice::EchoCancelOff(
-                crate::strings::tr("No audio output device: this stream plays without sound. Connect an output device or choose one in Settings › Audio.").to_owned(),
+                crate::strings::tr(NO_OUTPUT).to_owned(),
             ));
         }
+    }
+
+    /// Whether the sound has an output, for the Control Center's first page.
+    fn output_open(&self, open: bool) {
+        self.shared
+            .counters
+            .audio_no_output
+            .store(!open, Ordering::Relaxed);
     }
 
     /// Opens (or reopens after audio device hotplug) SDL's playback stream for `self.playout`.
@@ -661,6 +679,7 @@ impl Audio {
                 return;
             }
             self.opened_device_id = device_id;
+            self.output_open(true);
             log_sdl_audio_device(self.stream, self.channels, self.sample_rate);
             let device_frames = sdl_device_frames(self.stream, self.sample_rate);
             {
@@ -806,9 +825,11 @@ impl Audio {
                 );
                 self.playout = Some(playout);
                 self.wasapi = Some(output);
+                self.output_open(true);
             }
             Err(e) => {
                 eprintln!("nightjar: no 7.1.4 audio output ({e})");
+                self.say_no_output();
                 self.playout = Some(Arc::new(Mutex::new(Playout::with_sample_rate(
                     decoder,
                     WASAPI_RATE,
@@ -1222,6 +1243,7 @@ impl AudioRenderer for Audio {
                 return Ok(());
             }
             self.opened_device_id = device_id;
+            self.output_open(true);
             log_sdl_audio_device(self.stream, channels, sample_rate);
             // How much the device takes at once: the cushion led with must cover it.
             let playout = Arc::new(Mutex::new(Playout::with_sample_rate(

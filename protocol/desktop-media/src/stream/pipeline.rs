@@ -43,12 +43,12 @@ mod vaapi_direct;
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 mod vk_direct;
 
-pub(super) use audio::AudioDecoder;
 #[cfg(windows)]
 pub(super) use audio::effective_stream_gain;
 pub use audio::{
     Audio, audio_renderer, passthrough_codecs, playback_device_names, resolve_playback_device,
 };
+pub(super) use audio::{AudioDecoder, NO_OUTPUT};
 pub use audio_list::{GuardedList, Lockable};
 pub use ffmpeg::MAC_CPU_INSTEAD;
 pub(super) use ffmpeg::{Attempt, backends_after, map_to_vulkan};

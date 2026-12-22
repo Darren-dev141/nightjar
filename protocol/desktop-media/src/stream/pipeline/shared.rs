@@ -138,6 +138,8 @@ pub struct Counters {
     pub audio_underruns: AtomicU64,
     /// Packets' time filled with Opus concealment: lost, or late for the device.
     pub audio_concealed: AtomicU64,
+    /// The stream's sound has no output here: none could be opened, or the one it had is gone.
+    pub audio_no_output: std::sync::atomic::AtomicBool,
     /// Output channels, 0 without an audio device.
     pub audio_channels: AtomicU64,
     /// Active audio codec (`rubylight_protocol::audio_ext::CODEC_*`, 0 while unknown).

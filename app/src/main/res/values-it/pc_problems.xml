@@ -10,4 +10,6 @@
     <string name="pc_problem_input_blocked">Windows sul PC ha rifiutato alcuni dei tuoi comandi. Succede quando il PC è bloccato o chiede un’autorizzazione. Accedi al PC o rispondi lì alla domanda.</string>
     <string name="pc_problem_input_not_allowed">Il PC ignora alcuni comandi di questo dispositivo perché le sue autorizzazioni non li consentono. Sul PC, apri la console dell’app di streaming, seleziona questo dispositivo in «Devices» e consenti tastiera, mouse o controller. Poi riconnetti.</string>
     <string name="pc_problem_games_on_monitor">I giochi si aprono sul monitor del PC invece che in questo stream. Sul PC, apri la console dell’app di streaming, seleziona questo dispositivo in «Devices» e imposta «Monitor layout while streaming» su «Exclusive». Poi riconnetti.</string>
+    <string name="stream_problem_sound_off">L’audio dello stream è disattivato su questo dispositivo. Riattivalo in «Audio».</string>
+    <string name="stream_problem_device_volume">Il volume di questo dispositivo è a zero. Alzalo per sentire lo stream.</string>
 </resources>

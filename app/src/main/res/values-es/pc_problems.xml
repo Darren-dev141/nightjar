@@ -10,4 +10,6 @@
     <string name="pc_problem_input_blocked">Windows en el PC rechazó parte de tus controles. Ocurre cuando el PC está bloqueado o pide permiso. Inicia sesión en el PC o responde allí a la pregunta.</string>
     <string name="pc_problem_input_not_allowed">El PC ignora parte de los controles de este dispositivo porque sus permisos no los permiten. En el PC, abre la consola de la aplicación de transmisión, selecciona este dispositivo en «Devices» y permite el teclado, el ratón o los mandos. Después, vuelve a conectar.</string>
     <string name="pc_problem_games_on_monitor">Los juegos se abren en el monitor del PC y no en esta transmisión. En el PC, abre la consola de la aplicación de transmisión, selecciona este dispositivo en «Devices» y pon «Monitor layout while streaming» en «Exclusive». Después, vuelve a conectar.</string>
+    <string name="stream_problem_sound_off">El sonido de la transmisión está desactivado en este dispositivo. Vuelve a activarlo en «Audio».</string>
+    <string name="stream_problem_device_volume">El volumen de este dispositivo está a cero. Súbelo para oír la transmisión.</string>
 </resources>

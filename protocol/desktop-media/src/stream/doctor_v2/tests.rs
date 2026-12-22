@@ -475,3 +475,20 @@ fn the_first_page_reads_the_pc_less_often_than_the_card() {
     let next = start + POLL_EVERY + PROBLEMS_EVERY;
     assert!(poll.read_every(PROBLEMS_EVERY, true, next, || {}));
 }
+
+#[test]
+fn no_sound_names_the_reason_that_lies_on_this_device() {
+    use crate::strings::{Lang, with_lang};
+    with_lang(Lang::En, || {
+        assert_eq!(sound_problem(false, false, 1.0), None);
+        assert_eq!(sound_problem(false, false, 0.05), None);
+        let off = sound_problem(false, true, 1.0).unwrap();
+        assert!(off.contains("under Audio"), "{off}");
+        assert_eq!(sound_problem(false, false, 0.0), Some(off));
+        assert_eq!(
+            sound_problem(true, true, 0.0),
+            Some(pipeline::NO_OUTPUT),
+            "turning the sound on again helps nothing without an output"
+        );
+    });
+}

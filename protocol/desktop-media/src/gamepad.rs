@@ -813,16 +813,18 @@ impl Gamepads {
     /// The once-a-stream notice for the controllers this host has no slot for, if one is past the
     /// limit: "This PC takes 4 controllers".
     pub fn refused_notice(&mut self) -> Option<String> {
-        if self.refused_notice_shown
-            || (!self.pads.iter().any(|pad| pad.refused) && !self.sc26.has_refused())
-        {
+        if self.refused_notice_shown {
             return None;
         }
+        let text = self.refused_text()?;
         self.refused_notice_shown = true;
-        Some(trf(
-            "This PC takes {} controllers",
-            &[&self.controller_limit()],
-        ))
+        Some(text)
+    }
+
+    /// The words of [`Self::refused_notice`] while a controller is past the limit.
+    pub fn refused_text(&self) -> Option<String> {
+        (self.pads.iter().any(|pad| pad.refused) || self.sc26.has_refused())
+            .then(|| trf("This PC takes {} controllers", &[&self.controller_limit()]))
     }
 
     /// The gamepads the PC has during the stream: player 1 alone with "Controllers" One player

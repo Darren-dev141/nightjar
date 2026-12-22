@@ -2977,3 +2977,4 @@
 ["Windows on the PC refused some of your input. That happens while the PC is locked or asks for permission. Sign in or answer the question on the PC.", "电脑上的 Windows 拒绝了你的部分输入。电脑锁定或正在请求权限时会出现这种情况。请在电脑上登录或回答提示。"]
 ["The PC ignores some of this device’s input because its permissions don’t allow it. On the PC, open the streaming app’s console, select this device under “Devices” and allow the keyboard, mouse or controllers. Then reconnect.", "电脑忽略了此设备的部分输入，因为它的权限不允许。请在电脑上打开串流应用的控制台，在“Devices”中选择此设备，并允许键盘、鼠标或手柄。然后重新连接。"]
 ["Games open on the PC’s own monitor instead of in this stream. On the PC, open the streaming app’s console, select this device under “Devices” and set “Monitor layout while streaming” to “Exclusive”. Then reconnect.", "游戏在电脑自己的显示器上打开，而不是在此串流中。请在电脑上打开串流应用的控制台，在“Devices”中选择此设备，并将“Monitor layout while streaming”设为“Exclusive”。然后重新连接。"]
+["The stream’s sound is turned off on this device. Turn it back on under Audio.", "此设备上的串流声音已关闭。请在“音频”中重新打开。"]

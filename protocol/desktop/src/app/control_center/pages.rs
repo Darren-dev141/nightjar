@@ -248,7 +248,7 @@ impl Host<'_> {
             ui.add_space(cards::GAP);
         }
         if on_module && tab == DrawerTab::Quick {
-            self.pc_problems(ui);
+            self.problems(ui);
         }
         let choice = Controls {
             platform: self.s.facts.host_platform,
@@ -282,10 +282,15 @@ impl Host<'_> {
         }
     }
 
-    /// What the PC says is wrong with the stream right now, each in a line, with Reconnect under
-    /// them where a reconnect helps. Gone with the PC's next answer once the cause is.
-    fn pc_problems(&mut self, ui: &mut egui::Ui) {
+    /// What this device and the PC say is wrong with the stream right now, each in a line, with
+    /// Reconnect under them where a reconnect helps. A line goes with its cause: this device's at
+    /// once, the PC's with its next answer.
+    fn problems(&mut self, ui: &mut egui::Ui) {
         use nightjar_desktop_ui::ui::doctor_card::copy;
+        for text in self.s.problems_here(self.pads) {
+            cards::notice_row(ui, &text);
+            ui.add_space(cards::GAP);
+        }
         let problems = self.s.pc_problems(self.pads);
         // A still picture draws no frames of its own: the page asks for the next look.
         ui.ctx()
