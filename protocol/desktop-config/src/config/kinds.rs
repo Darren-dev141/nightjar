@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::files::Kind;
 use super::merge::Rule;
 use super::migrate::{tidy_layer, tidy_settings};
-use super::store::{HOTKEYS_FILE, each_profiles_settings};
+use super::store::{HOTKEYS_FILE, PAD_SHORTCUTS_FILE, each_profiles_settings};
 
 /// Settings that one choice writes together, which two windows' changes must not mix. The rows of
 /// the settings page with several keys are all here (a test in `settings.rs` holds them to it).
@@ -111,6 +111,25 @@ pub(super) static SHORTCUTS: Kind = Kind {
     keep: None,
     // Together the two windows' shortcuts may be more than the file takes.
     check: Some(|merged| crate::shortcuts::parse(&merged.to_string()).map(drop)),
+};
+
+/// Each controller combo and the shortcut it sends are one choice.
+pub(super) static PAD_SHORTCUTS: Kind = Kind {
+    name: PAD_SHORTCUTS_FILE,
+    rule: Rule::Fields {
+        named: &[(
+            "data",
+            Rule::Entries {
+                id: |entry| entry["combo"].to_string(),
+                entry: &Rule::Whole,
+                comes_back: |_, _| true,
+            },
+        )],
+        together: &[],
+    },
+    tidy: None,
+    keep: None,
+    check: Some(one_combo_each),
 };
 
 pub(super) static HOTKEYS: Kind = Kind {
@@ -325,6 +344,14 @@ fn check_hotkeys(merged: &mut Value) -> Result<(), String> {
     Err(format!(
         "{HOTKEYS_FILE} is not in a form this version reads"
     ))
+}
+
+/// Two windows may have given one shortcut two combos: the file keeps the one it is read with.
+fn one_combo_each(combos: &mut Value) -> Result<(), String> {
+    let read = nightjar_policy::shortcuts::pad::PadShortcuts::parse(&combos.to_string())
+        .map_err(|e| format!("{PAD_SHORTCUTS_FILE} is left as it is: {e}"))?;
+    *combos = serde_json::to_value(read).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// A game as `Favourite::same_game` and `Recent::same_game` tell it apart: by its install ID in any

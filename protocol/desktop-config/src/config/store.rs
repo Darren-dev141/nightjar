@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::files::{Files, Kind};
 use super::kinds::{
     COLOR_LUTS, CONTROLLERS, FAVOURITES, HDR_CALIBRATIONS, HIDDEN_GAMES, HOSTS, HOTKEYS,
-    OSC_LANDSCAPE, OSC_PORTRAIT, PROFILES, RECENTS, SETTINGS, SHORTCUTS,
+    OSC_LANDSCAPE, OSC_PORTRAIT, PAD_SHORTCUTS, PROFILES, RECENTS, SETTINGS, SHORTCUTS,
 };
 use super::{HostRecord, Identity, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
@@ -963,34 +963,45 @@ impl Store {
 
     /// The controller combos of the saved shortcuts; none when there is no file or it doesn't read.
     pub fn pad_shortcuts(&self) -> nightjar_policy::shortcuts::pad::PadShortcuts {
+        use nightjar_policy::shortcuts::pad::PadShortcuts;
         let path = self.dir.join(PAD_SHORTCUTS_FILE);
-        let read = match std::fs::read_to_string(&path) {
-            Ok(text) => nightjar_policy::shortcuts::pad::PadShortcuts::parse(&text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Default::default(),
-            Err(e) => Err(e.to_string()),
-        };
-        read.unwrap_or_else(|e| {
-            eprintln!(
-                "nightjar: cannot read {}: {e}; no controller combo is assigned",
-                path.display()
-            );
-            // The next save replaces it: a newer version may still read the copy.
-            if let Err(e) = back_up(&path, "bad") {
-                eprintln!("nightjar: cannot copy {}: {e}", path.display());
+        let text = std::fs::read_to_string(&path);
+        let combos = match &text {
+            Ok(text) => PadShortcuts::parse(text).unwrap_or_else(|e| {
+                eprintln!(
+                    "nightjar: cannot read {}: {e}; no controller combo is assigned",
+                    path.display()
+                );
+                // The next save replaces it: a newer version may still read the copy.
+                if !self.read_only
+                    && let Err(e) = back_up(&path, "bad")
+                {
+                    eprintln!("nightjar: cannot copy {}: {e}", path.display());
+                }
+                PadShortcuts::default()
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => PadShortcuts::default(),
+            Err(e) => {
+                eprintln!(
+                    "nightjar: cannot read {} ({e}); it is left as it is",
+                    path.display()
+                );
+                self.leave_as_it_is(&path);
+                PadShortcuts::default()
             }
-            Default::default()
-        })
+        };
+        self.files.has_read(&PAD_SHORTCUTS, &combos, text.ok());
+        combos
     }
 
     pub fn save_pad_shortcuts(
         &self,
         combos: &nightjar_policy::shortcuts::pad::PadShortcuts,
     ) -> std::io::Result<()> {
-        let path = self.dir.join(PAD_SHORTCUTS_FILE);
-        if combos.is_empty() && !path.exists() {
+        if combos.is_empty() && !self.dir.join(PAD_SHORTCUTS_FILE).exists() {
             return Ok(());
         }
-        self.write(&path, combos)
+        self.save(&PAD_SHORTCUTS, combos)
     }
 
     /// The user's changes to the stream hotkeys, by action ID (nightjar-policy's `HotkeyBindings`),

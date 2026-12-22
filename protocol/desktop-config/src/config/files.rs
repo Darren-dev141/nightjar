@@ -25,7 +25,7 @@ const POLL: Duration = Duration::from_millis(4);
 const AGAIN: Duration = Duration::from_millis(250);
 /// How long the end of Nightjar waits for another window. After it the saves are written without
 /// the lock: losing them for certain is worse than two windows writing in the same moment.
-const LAST_WAIT: Duration = Duration::from_secs(1);
+pub(super) const LAST_WAIT: Duration = Duration::from_secs(1);
 
 /// One of the shared files.
 pub(super) struct Kind {
@@ -59,7 +59,7 @@ struct Waiting {
 }
 
 /// Another window holds the lock.
-struct Busy;
+pub(super) struct Busy;
 
 /// The shared files of one folder, as one window has them.
 pub(super) struct Files {
@@ -83,6 +83,28 @@ fn left_as_it_is(path: &Path) -> io::Error {
         "{} could not be read, so it is left as it is to keep what it holds",
         path.display()
     ))
+}
+
+/// The lock between the windows of `dir`, held until the file is dropped. None where the folder
+/// takes no lock: a network share without them, or a folder nothing can be written to, which the
+/// save itself then says.
+pub(super) fn turn(dir: &Path, wait: Duration) -> Result<Option<File>, Busy> {
+    let mut options = File::options();
+    options.create(true).truncate(false).write(true);
+    let Ok(file) = options.open(dir.join(LOCK_FILE)) else {
+        return Ok(None);
+    };
+    let until = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(TryLockError::WouldBlock) if Instant::now() < until => {
+                std::thread::sleep(POLL);
+            }
+            Err(TryLockError::WouldBlock) => return Err(Busy),
+            Err(TryLockError::Error(_)) => return Ok(None),
+        }
+    }
 }
 
 impl Files {
@@ -178,26 +200,8 @@ impl Files {
         }
     }
 
-    /// The lock between the windows, held until the file is dropped. None where the folder takes
-    /// no lock: a network share without them, or a folder nothing can be written to, which the
-    /// save itself then says.
     fn turn(&self, wait: Duration) -> Result<Option<File>, Busy> {
-        let mut options = File::options();
-        options.create(true).truncate(false).write(true);
-        let Ok(file) = options.open(self.dir.join(LOCK_FILE)) else {
-            return Ok(None);
-        };
-        let until = Instant::now() + wait;
-        loop {
-            match file.try_lock() {
-                Ok(()) => return Ok(Some(file)),
-                Err(TryLockError::WouldBlock) if Instant::now() < until => {
-                    std::thread::sleep(POLL);
-                }
-                Err(TryLockError::WouldBlock) => return Err(Busy),
-                Err(TryLockError::Error(_)) => return Ok(None),
-            }
-        }
+        turn(&self.dir, wait)
     }
 
     fn write(&self, kind: &'static Kind, now: Value) -> io::Result<()> {

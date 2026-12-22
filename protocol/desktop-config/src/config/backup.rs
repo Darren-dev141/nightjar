@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 
 use nightjar_policy::hosts::IdentityFile;
 
+use super::files::{LAST_WAIT, turn};
 use super::store::{HOTKEYS_FILE, PAD_SHORTCUTS_FILE, back_up, back_up_copy, write_private};
 
 /// The files a backup takes along. Caches, the window's place and the last games stay behind, and so
@@ -204,9 +205,19 @@ impl Contents {
 
 /// Carries out a restore [`Contents::stage`] left. Call before anything opens the folder. Each file it
 /// replaces is kept as `<name>.before-restore`. If one cannot be written the rest waits for the
-/// next start, which begins again.
+/// next start, which begins again. Another window may be open: it holds the same lock for its saves,
+/// and puts only its own later changes into the restored files.
 pub fn apply_pending(dir: &Path) -> std::io::Result<bool> {
     let path = dir.join(PENDING);
+    if !path.try_exists()? {
+        return Ok(false);
+    }
+    let Ok(_turn) = turn(dir, LAST_WAIT) else {
+        return Err(std::io::Error::other(
+            "another window is saving; the restore waits for the next start",
+        ));
+    };
+    // Read under the lock: another start may have carried it out meanwhile.
     let files = match read(dir, PENDING) {
         Ok(None) => return Ok(false),
         Ok(Some(Value::Object(files))) => files,
@@ -325,6 +336,21 @@ mod tests {
         kept.stage(&old.0, false).unwrap();
         apply_pending(&old.0).unwrap();
         assert_eq!(old.json(HOSTS)[0]["server_certificate"], "PC");
+    }
+
+    #[test]
+    fn a_restore_does_not_write_while_another_window_does() {
+        let new = Folder::new("beside-a-save");
+        new.put("settings.json", r#"{"fps":60}"#);
+        backup(&old_device(), false).stage(&new.0, false).unwrap();
+        let Ok(Some(other)) = turn(&new.0, LAST_WAIT) else {
+            panic!("the other window's lock");
+        };
+        assert!(apply_pending(&new.0).is_err());
+        assert_eq!(new.json("settings.json")["fps"], 60, "nothing is written");
+        drop(other);
+        assert!(apply_pending(&new.0).unwrap(), "it was kept for later");
+        assert_eq!(new.json("settings.json")["fps"], 90);
     }
 
     #[test]

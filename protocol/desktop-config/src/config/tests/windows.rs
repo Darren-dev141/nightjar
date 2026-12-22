@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::config::files::LOCK_FILE;
+use crate::config::store::PAD_SHORTCUTS_FILE;
 
 /// A new folder with the stores of two windows.
 fn windows(name: &str) -> (PathBuf, Store, Store) {
@@ -302,6 +303,88 @@ fn shortcuts_added_in_two_windows_are_all_kept_up_to_the_limit() {
     assert!(launcher.save_shortcuts(&ours).is_err());
     assert_eq!(names(&restarted), ["Desktop", "Close", "Lock", "Capture"]);
     std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn controller_combos_given_in_two_windows_are_all_kept() {
+    use nightjar_policy::controller::pad_shortcut::Combo;
+    use nightjar_policy::shortcuts::pad::Target;
+    let (dir, launcher, stream) = windows("combos");
+    let keys = ["WIN".to_owned()];
+    let target = |id| Target { id, keys: &keys };
+    let mut ours = launcher.pad_shortcuts();
+    assert!(ours.assign(target("a"), Some(Combo::X)));
+    assert!(ours.assign(target("b"), Some(Combo::A)));
+    launcher.save_pad_shortcuts(&ours).unwrap();
+
+    // One window gives a third shortcut a combo, the other takes one away and moves nothing else.
+    let mut theirs = stream.pad_shortcuts();
+    assert!(ours.assign(target("c"), Some(Combo::B)));
+    launcher.save_pad_shortcuts(&ours).unwrap();
+    theirs.assign(target("a"), None);
+    stream.save_pad_shortcuts(&theirs).unwrap();
+    let saved = Store::at(dir.clone()).unwrap().pad_shortcuts();
+    let combos = ["a", "b", "c"].map(|id| saved.combo_of(target(id)));
+    assert_eq!(combos, [None, Some(Combo::A), Some(Combo::B)]);
+
+    // Both give the same shortcut a combo: the file holds one of them, not two.
+    let (mut ours, mut theirs) = (launcher.pad_shortcuts(), stream.pad_shortcuts());
+    assert!(ours.assign(target("a"), Some(Combo::X)));
+    launcher.save_pad_shortcuts(&ours).unwrap();
+    assert!(theirs.assign(target("a"), Some(Combo::Up)));
+    stream.save_pad_shortcuts(&theirs).unwrap();
+    let file = read(&dir, PAD_SHORTCUTS_FILE);
+    let entries = file["data"].as_array().unwrap();
+    assert_eq!(entries.iter().filter(|e| e["id"] == "a").count(), 1);
+
+    // A newer version wrote it since: it is left as it is, and the save says so.
+    let newer = json!({"version": 2, "data": []});
+    std::fs::write(dir.join(PAD_SHORTCUTS_FILE), newer.to_string()).unwrap();
+    theirs.assign(target("b"), None);
+    assert!(stream.save_pad_shortcuts(&theirs).is_err());
+    assert_eq!(read(&dir, PAD_SHORTCUTS_FILE), newer);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A restore is carried out by a new start while another window is still open, and that window goes
+/// on saving what it does.
+#[test]
+fn a_restored_backup_stays_restored_beside_an_open_window() {
+    use crate::config::backup::{Contents, apply_pending, collect};
+    let (old, saved, _) = windows("restore-from");
+    let settings = Settings {
+        fps: 90,
+        ..Settings::default()
+    };
+    saved.save_settings(&settings).unwrap();
+    saved.save_hosts(&[pc("restored", None)]).unwrap();
+    let backup = collect(&old, false, "8.0.3", 1).unwrap();
+
+    let (dir, open, _) = windows("restore-to");
+    let mut theirs = open.settings();
+    open.save_settings(&theirs).unwrap();
+    open.save_hosts(&[pc("before", None)]).unwrap();
+    let contents = Contents::parse(&backup, |_| true).unwrap();
+    contents.stage(&dir, false).unwrap();
+    assert!(apply_pending(&dir).unwrap());
+
+    // The open window changes a setting, and its poll finds the PC it knew under another name.
+    theirs.mute_audio = true;
+    open.save_settings(&theirs).unwrap();
+    let renamed = HostRecord {
+        name: "New name".into(),
+        ..pc("before", None)
+    };
+    open.save_hosts(&[renamed]).unwrap();
+
+    let restarted = Store::at(dir.clone()).unwrap();
+    let now = restarted.settings();
+    assert_eq!((now.fps, now.mute_audio), (90, true));
+    let pcs: Vec<String> = restarted.hosts().into_iter().map(|h| h.unique_id).collect();
+    assert_eq!(pcs, ["restored"]);
+    for dir in [old, dir] {
+        std::fs::remove_dir_all(dir).ok();
+    }
 }
 
 #[test]

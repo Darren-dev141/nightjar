@@ -173,6 +173,8 @@ impl App {
                             self.command(command);
                         }
                         self.save_hosts();
+                        // Also what still waits for another window to finish its save.
+                        self.store.finish_saves();
                         let (sender, answer) = channel();
                         let (dir, waker) = (self.store.dir().to_owned(), self.waker.clone());
                         std::thread::spawn(move || {
