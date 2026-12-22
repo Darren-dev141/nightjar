@@ -29,6 +29,8 @@ mod media;
 #[cfg(target_os = "linux")]
 mod ndl;
 #[cfg(target_os = "linux")]
+mod net_test;
+#[cfg(target_os = "linux")]
 mod opus;
 #[cfg(target_os = "linux")]
 mod pads;
@@ -97,6 +99,7 @@ fn platform_hooks() -> nightjar_desktop_ui::platform_hooks::PlatformHooks {
         // Homebrew Channel updates the app, from the repository added for this TV's webOS: a
         // release has two packages under one app ID, and Nightjar offers neither.
         self_update_checks: || false,
+        conn_test_start: net_test::start,
         ..nightjar_desktop_ui::platform_hooks::PlatformHooks::default()
     }
 }
@@ -114,13 +117,14 @@ fn run() -> i32 {
             " (lost when the TV restarts)"
         }
     );
+    log::keep_panics();
     for refused in paths::data_dir_refused() {
         logf!("data folder not writable: {refused}");
     }
     let sdl = match sdl::Sdl::load() {
         Ok(sdl) => sdl,
         Err(e) => {
-            logf!("{e}");
+            trouble::without_a_window(&e);
             return 1;
         }
     };
@@ -147,8 +151,7 @@ fn run() -> i32 {
         )
     };
     if rc != 0 {
-        logf!("SDL_Init failed: {}", sdl.error());
-        log::flush();
+        trouble::without_a_window(&format!("video did not start: {}", sdl.error()));
         return 1;
     }
     sdl::enable_audio();
@@ -179,7 +182,7 @@ fn run() -> i32 {
     let mut gfx = match gfx::Gfx::new(&sdl) {
         Ok(gfx) => gfx,
         Err(e) => {
-            logf!("{e}");
+            trouble::without_a_window(&e);
             logf!(
                 "On webOS 24 and later a failed window usually means Developer Mode's jail lost its settings after a firmware update: turn Developer Mode off, restart the TV and turn it on again."
             );
