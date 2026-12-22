@@ -972,7 +972,7 @@ final class MediaCodecSession {
             r.vulkanHelper.closeUpscaler();
         }
         r.framePresenter.cadenceGuard.resetDisplayCallbacks();
-        r.refreshSlots.close(); r.sourceBeat.close(); r.vsyncPacer.holdStamp.close(); r.residency.close(); r.debt.close();
+        r.refreshSlots.close(); r.vsyncPacer.holdStamp.close(); r.residency.close(); r.debt.close();
         r.inFlight.close(); r.framePresenter.displayQueue.close(); r.presentScheduler.close(); r.compositorWatch.close();
         r.telemetry.lossWindow.close(); r.telemetry.pyroWaveLossWindow.close(); r.lateFrames.close();
         if (r.recoveryBackoff != null) r.recoveryBackoff.close();

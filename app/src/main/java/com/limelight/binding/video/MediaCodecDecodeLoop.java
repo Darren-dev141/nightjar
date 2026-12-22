@@ -603,7 +603,7 @@ final class MediaCodecDecodeLoop {
                               char frameHostProcessingLatency, long receiveTimeNs, long enqueueTimeNs,
                               long presentationTimeUs) {
         // Before queuing: the decoder may hand the frame back before queueInputBuffer returns.
-        r.hostFrameClock.onQueued(timestampUs, presentationTimeUs);
+        if (r.hostFrameTimes || r.session.trackContentRate) r.hostFrameClock.onQueued(timestampUs, presentationTimeUs);
         if (!queueNextInputBuffer(timestampUs, currentCodecFlags, frameNumber, receiveTimeNs, enqueueTimeNs,
                 frameHostProcessingLatency, presentationTimeUs)) {
             return MoonBridge.DR_NEED_IDR;
