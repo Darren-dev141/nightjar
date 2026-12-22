@@ -550,7 +550,6 @@
 ["The PC did not answer.", "電腦沒有回應。"]
 ["The PC refused the connection. Is its streaming app running?", "電腦拒絕了連線。其串流應用程式是否正在執行？"]
 ["This PC is not paired.", "此電腦未配對。"]
-["The PC presented a different certificate. Pair it again.", "電腦提供了不同的憑證。請重新配對。"]
 ["No address", "沒有位址"]
 ["Nightjar has no client identity yet, so it cannot unpair. Restart Nightjar and try again.", "Nightjar 還沒有客戶端身份，因此無法取消配對。請重新啟動 Nightjar 後重試。"]
 ["The PC declined to quit the app.", "電腦拒絕退出應用程式。"]

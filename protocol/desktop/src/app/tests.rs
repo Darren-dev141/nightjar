@@ -1357,6 +1357,12 @@ fn dock_vrr_recovery_does_not_force_vrr_pacing_and_refresh_recomputes_plan_vrr()
         resume_bitrate_kbps: None,
         resume_quality: None,
     };
+    // Reached through a router's port 50000, the PC's stream still uses the ports beside its own.
+    plan.record.http_port = 50_000;
+    assert_eq!(plan.http_port(), 47_989);
+    plan.info.external_port = 0;
+    assert_eq!(plan.http_port(), 50_000);
+
     // Reconnect takes the menu's values along; a start that never streamed has none.
     assert!(StreamKept::of(&plan).menu.is_none());
     plan.reconnecting = true;

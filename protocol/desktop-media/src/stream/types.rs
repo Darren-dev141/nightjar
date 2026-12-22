@@ -130,6 +130,17 @@ pub struct LaunchPlan {
     pub resume_quality: Option<Reconfigure>,
 }
 
+impl LaunchPlan {
+    /// The HTTP port the PC names itself, which its stream's ports are counted from: a router may
+    /// forward another one to it.
+    pub fn http_port(&self) -> u16 {
+        [self.info.external_port, self.record.http_port]
+            .into_iter()
+            .find(|port| *port != 0)
+            .unwrap_or(nightjar_core::http::DEFAULT_HTTP_PORT)
+    }
+}
+
 /// Optional host platform and version metadata gathered from Native API `/capabilities`
 /// (with `ServerInfo::app_version` as fallback for older or third-party hosts).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

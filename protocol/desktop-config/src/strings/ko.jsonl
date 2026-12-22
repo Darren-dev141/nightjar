@@ -550,7 +550,6 @@
 ["The PC did not answer.", "PC가 응답하지 않았습니다."]
 ["The PC refused the connection. Is its streaming app running?", "PC가 연결을 거부했습니다. 스트리밍 앱이 실행 중인가요?"]
 ["This PC is not paired.", "이 PC는 페어링되어 있지 않습니다."]
-["The PC presented a different certificate. Pair it again.", "PC가 다른 인증서를 제시했습니다. 다시 페어링하세요."]
 ["No address", "주소 없음"]
 ["Nightjar has no client identity yet, so it cannot unpair. Restart Nightjar and try again.", "Nightjar에 아직 클라이언트 ID가 없어 페어링을 해제할 수 없습니다. Nightjar를 다시 시작하고 다시 시도하세요."]
 ["The PC declined to quit the app.", "PC가 앱 종료를 거부했습니다."]

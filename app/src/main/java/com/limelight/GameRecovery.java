@@ -798,7 +798,9 @@ final class GameRecovery {
     private enum Actions { BACK, SETTINGS, RETRY, ALL }
 
     /** A changed session needs a fresh choice in the library. Repeating the old launch can target a different game. */
-    private static Actions startupActions(int reason, boolean decoderFailed) {
+    private static Actions startupActions(int reason, boolean decoderFailed, boolean exhausted) {
+        // The PC itself may answer again soon, on the network the stream ran on.
+        if (reason == R.string.pc_another_answers && exhausted) return Actions.ALL;
         if (reason == R.string.startup_not_paired || reason == R.string.pc_another_answers
                 || reason == R.string.startup_app_missing
                 || reason == R.string.startup_resume_missing || reason == R.string.stream_recovery_session_changed
@@ -821,7 +823,7 @@ final class GameRecovery {
     void showStartupFailure(String message, boolean decoderFailed, boolean exhausted) {
         int reason = game.conn == null ? 0 : game.conn.getStartupFailureMessage();
         showFailure(exhausted ? R.string.conn_terminated_title : R.string.conn_error_title,
-                message, startupActions(reason, decoderFailed));
+                message, startupActions(reason, decoderFailed, exhausted));
     }
 
     void showReconnectDialog(int title, String message) {

@@ -279,9 +279,7 @@ pub(crate) fn describe(error: &nightjar_core::http::Error) -> String {
             en("The PC refused the connection. Is its streaming app running?").into()
         }
         Error::Status { code: 401, .. } | Error::NotPaired => en("This PC is not paired.").into(),
-        Error::CertificateMismatch => {
-            en("The PC presented a different certificate. Pair it again.").into()
-        }
+        Error::CertificateMismatch => ANOTHER_PC_ANSWERS.into(),
         other => {
             let text = other.to_string();
             let mut chars = text.chars();

@@ -550,7 +550,6 @@
 ["The PC did not answer.", "Le PC n’a pas répondu."]
 ["The PC refused the connection. Is its streaming app running?", "Le PC a refusé la connexion. Son application de streaming est-elle lancée ?"]
 ["This PC is not paired.", "Ce PC n’est pas associé."]
-["The PC presented a different certificate. Pair it again.", "Le PC a présenté un autre certificat. Associez-le à nouveau."]
 ["No address", "Aucune adresse"]
 ["Nightjar has no client identity yet, so it cannot unpair. Restart Nightjar and try again.", "Nightjar n’a pas encore d’identité client, il ne peut donc pas dissocier. Redémarrez Nightjar et réessayez."]
 ["The PC declined to quit the app.", "Le PC a refusé de quitter l’app."]

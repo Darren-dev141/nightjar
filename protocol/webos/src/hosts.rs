@@ -104,9 +104,7 @@ const NOT_PAIRED: &str = "This PC is not paired.";
 pub fn request_text(error: &HttpError) -> String {
     logf!("the request to the PC failed: {error}");
     match error {
-        HttpError::CertificateMismatch => {
-            tr("The PC presented a different certificate. Pair it again.").into()
-        }
+        HttpError::CertificateMismatch => tr(failure_text::ANOTHER_PC_ANSWERS).into(),
         HttpError::NotPaired => tr(NOT_PAIRED).into(),
         HttpError::Status { code, message } => failure_text::refused_text(*code, message),
         _ => failure_text::unreachable_text().into(),

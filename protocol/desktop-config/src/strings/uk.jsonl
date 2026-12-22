@@ -550,7 +550,6 @@
 ["The PC did not answer.", "ПК не відповів."]
 ["The PC refused the connection. Is its streaming app running?", "ПК відхилив під’єднання. Чи запущено на ньому застосунок для трансляції?"]
 ["This PC is not paired.", "Цей ПК не сполучено."]
-["The PC presented a different certificate. Pair it again.", "ПК надав інший сертифікат. Сполучіться знову."]
 ["No address", "Немає адреси"]
 ["Nightjar has no client identity yet, so it cannot unpair. Restart Nightjar and try again.", "Nightjar ще не має посвідчення клієнта, тому не може скасувати сполучення. Перезапустіть Nightjar і спробуйте знову."]
 ["The PC declined to quit the app.", "ПК відмовився вийти із застосунку."]

@@ -796,7 +796,7 @@ fn remedy<'a>(pc: Option<&Host>, body: &'a str) -> (&'a str, Remedy) {
         return (tr("This PC is no longer in your list."), Remedy::Back);
     };
     let body = tr(body);
-    if body == tr("The PC presented a different certificate. Pair it again.") {
+    if body == tr(crate::hosts::ANOTHER_PC_ANSWERS) {
         return (body, Remedy::Back);
     }
     if !pc.paired() || body == tr("This PC is not paired.") {

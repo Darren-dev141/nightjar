@@ -98,10 +98,7 @@ pub(crate) fn connect(
         party_audio: role == AppRole::Stream && plan.info.capabilities.party_audio_control(),
         ..Default::default()
     };
-    let http_port = match plan.record.http_port {
-        0 => nightjar_core::http::DEFAULT_HTTP_PORT,
-        port => port,
-    };
+    let http_port = plan.http_port();
     if plan.record.server_certificate.is_none() {
         return Err(not_paired_text().into());
     }

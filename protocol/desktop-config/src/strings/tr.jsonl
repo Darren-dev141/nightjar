@@ -550,7 +550,6 @@
 ["The PC did not answer.", "Bilgisayar yanıt vermedi."]
 ["The PC refused the connection. Is its streaming app running?", "Bilgisayar bağlantıyı reddetti. Yayın uygulaması çalışıyor mu?"]
 ["This PC is not paired.", "Bu bilgisayar eşlenmemiş."]
-["The PC presented a different certificate. Pair it again.", "Bilgisayar farklı bir sertifika sundu. Yeniden eşleyin."]
 ["No address", "Adres yok"]
 ["Nightjar has no client identity yet, so it cannot unpair. Restart Nightjar and try again.", "Nightjar'ın henüz bir istemci kimliği yok, bu yüzden eşlemeyi kaldıramıyor. Nightjar'ı yeniden başlatıp tekrar deneyin."]
 ["The PC declined to quit the app.", "Bilgisayar uygulamadan çıkmayı reddetti."]

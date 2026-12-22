@@ -550,7 +550,6 @@
 ["The PC did not answer.", "PC không phản hồi."]
 ["The PC refused the connection. Is its streaming app running?", "PC từ chối kết nối. Ứng dụng stream của PC có đang chạy không?"]
 ["This PC is not paired.", "PC này chưa được ghép đôi."]
-["The PC presented a different certificate. Pair it again.", "PC đưa ra chứng chỉ khác. Hãy ghép đôi lại."]
 ["No address", "Không có địa chỉ"]
 ["Nightjar has no client identity yet, so it cannot unpair. Restart Nightjar and try again.", "Nightjar chưa có danh tính máy khách nên không thể hủy ghép đôi. Hãy khởi động lại Nightjar và thử lại."]
 ["The PC declined to quit the app.", "PC từ chối thoát ứng dụng."]

@@ -29,8 +29,13 @@ final class GameTerminationFlow {
         return game.prefConfig == null || game.prefConfig.conntestAuto;
     }
 
-    /** The PC's HTTP port, which its stream's ports are counted from. */
-    private static int httpPort(Game game) {
+    /**
+     * The PC's HTTP port, which its stream's ports are counted from: the one it names itself, as a router may forward
+     * another port to it. Until it answered, the one dialled.
+     */
+    static int httpPort(Game game) {
+        com.limelight.nvstream.http.ComputerDetails pc = game.conn == null ? null : game.conn.getHostDetails();
+        if (pc != null && pc.externalPort != 0) return pc.externalPort;
         return game.getIntent().getIntExtra(Game.EXTRA_PORT, com.limelight.nvstream.http.NvHTTP.DEFAULT_HTTP_PORT);
     }
 
