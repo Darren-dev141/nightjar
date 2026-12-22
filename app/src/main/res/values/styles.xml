@@ -22,6 +22,7 @@
         <item name="glassHover">@color/glass_hover</item>
         <item name="glassPress">@color/glass_press</item>
         <item name="glassTrack">@color/glass_track</item>
+        <item name="glassSwitchOff">@color/glass_track</item>
         <item name="glassSegmentOn">@color/glass_segment_on</item>
         <item name="glassSeparator">@color/glass_separator</item>
         <item name="glassRing">@color/glass_ring</item>
@@ -185,6 +186,7 @@
         <item name="glassHover">@color/night_glass_hover</item>
         <item name="glassPress">@color/night_glass_press</item>
         <item name="glassTrack">@color/night_glass_track</item>
+        <item name="glassSwitchOff">@color/night_glass_track</item>
         <item name="glassSegmentOn">@color/night_glass_segment_on</item>
         <item name="glassSeparator">@color/night_glass_separator</item>
         <item name="glassRing">@color/night_glass_ring</item>
@@ -410,6 +412,7 @@
         <item name="glassGroupFill">@color/nj_hc_color_night</item>
         <item name="glassGroupRim">@color/nj_hc_color_rim</item>
         <item name="glassGroupRimWidth">2dp</item>
+        <item name="glassSwitchOff">@color/nj_hc_color_night</item>
         <item name="glassSeparator">@color/nj_hc_color_rim</item>
         <item name="glassSegmentOn">@color/nj_hc_color_night</item>
         <item name="glassRing">@color/nj_hc_focus_ring_color</item>
