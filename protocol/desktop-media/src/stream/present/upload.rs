@@ -1879,8 +1879,8 @@ impl VideoTexture {
                 0,
                 0,
             ];
-            // The picture's own HDR10+ peak tone maps it in the unpacking shader, as the 4:2:0 draw
-            // does; without one the picture is static HDR10, as ever.
+            // The picture's own HDR10+ peak tone maps it in the unpacking shader, and SDL's draw no
+            // more (`tone::plan`); without one the picture is static HDR10, as ever.
             let peak = source.frame().hdr10_plus_peak().filter(|_| hdr);
             if let Some(peak) = peak
                 && self.packed_peak.is_none()
@@ -1890,6 +1890,14 @@ impl VideoTexture {
                 );
             }
             self.packed_peak = peak;
+            self.packed_own_tone |= peak.is_some();
+            let (peak, texture_headroom) = super::super::packed444::tone::plan(
+                self.packed_own_tone && hdr,
+                peak,
+                self.hdr_metadata
+                    .filter(|_| self.hdr_mode == Some(true))
+                    .and_then(static_peak),
+            );
             // SAFETY: The live renderer belongs to the presenting thread.
             let headroom = unsafe {
                 SDL_GetFloatProperty(
@@ -1946,7 +1954,7 @@ impl VideoTexture {
                             SDL_PROP_RENDERER_OUTPUT_COLORSPACE_NUMBER,
                             0,
                         ) == i64::from(SDL_COLORSPACE_SRGB_LINEAR.0)
-                            && (self.packed_peak.is_some()
+                            && (texture_headroom.is_some()
                                 || packed_peak_fits(
                                     crate::sdl::hdr_available(renderer),
                                     headroom,
@@ -1981,13 +1989,15 @@ impl VideoTexture {
                 }
                 return success;
             }
-            if !self.ensure(
+            if !self.ensure_with(
                 renderer,
                 SDL_PIXELFORMAT_RGBA64_FLOAT,
                 setup.logical_width,
                 setup.logical_height,
                 SDL_COLORSPACE_SRGB_LINEAR,
                 white_level,
+                texture_headroom,
+                std::ptr::null_mut(),
             ) {
                 return false;
             }

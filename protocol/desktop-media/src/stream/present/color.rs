@@ -361,6 +361,16 @@ pub(in crate::stream) unsafe fn hdr_white_level(renderer: *mut SDL_Renderer) -> 
     )
 }
 
+/// The peak in nits the static HDR10 metadata names: the content's, else the mastering display's.
+pub(super) fn static_peak(metadata: nightjar_core::control::HdrMetadata) -> Option<f32> {
+    let peak = if metadata.max_content_light_level != 0 {
+        metadata.max_content_light_level
+    } else {
+        metadata.max_display_luminance
+    };
+    (peak > 0).then(|| f32::from(peak))
+}
+
 /// The white point and headroom a texture is created with. `white_level` is the renderer's SDR
 /// white as a multiple of 80 nits; a value that is not a positive finite number is not passed on.
 pub(super) fn hdr_properties(
@@ -375,14 +385,7 @@ pub(super) fn hdr_properties(
             headroom: None,
         };
     }
-    let headroom = metadata.and_then(|metadata| {
-        let peak = if metadata.max_content_light_level != 0 {
-            metadata.max_content_light_level
-        } else {
-            metadata.max_display_luminance
-        };
-        (peak > 0).then(|| f32::from(peak) / white_nits)
-    });
+    let headroom = metadata.and_then(static_peak).map(|peak| peak / white_nits);
     HdrProperties {
         white_point: hdr10.then_some(white_nits),
         headroom,

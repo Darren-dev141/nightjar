@@ -26,6 +26,20 @@ pub fn set(parameters: &mut Parameters, peak: Option<f32>, white_level: f32, hea
     parameters[TONE_MAP].copy_from_slice(&[a.to_bits(), b.to_bits()]);
 }
 
+/// Who tone maps a packed HDR picture, as the peak in nits the shader maps it by and the headroom
+/// SDL's texture of the result is made with (None: SDL's own, from the static metadata).
+/// `own`: a picture of this stream has had an HDR10+ `peak`. From then on the shader does all of
+/// it, a picture without a peak by the `static_peak`, and SDL nothing, since no output has less
+/// headroom than 1: SDL reads a texture's headroom only as it makes it, and would map the mapped
+/// picture again. Until then SDL maps by the static metadata, as without HDR10+.
+pub fn plan(own: bool, peak: Option<f32>, static_peak: Option<f32>) -> (Option<f32>, Option<f32>) {
+    if own {
+        (peak.or(static_peak), Some(1.0))
+    } else {
+        (None, None)
+    }
+}
+
 /// What a 10-bit packed stream asked of its PC, for the statistics overlay.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hdr10Plus {
@@ -73,7 +87,8 @@ mod tests {
     /// display here.
     const SCENES: [f32; 4] = [260.0, 620.0, 1500.0, 4000.0];
 
-    /// The tone map of a 4:2:0 picture on this platform, from its own code.
+    /// The tone map this platform's own 4:2:0 code gives a picture for a peak. Which peak that is
+    /// differs: Windows takes the picture's HDR10+ one, SDL's draw on Linux the static metadata's.
     fn plain(peak: f32, white_level: f32, headroom: f32) -> Option<(f32, f32)> {
         #[cfg(windows)]
         {
@@ -97,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn the_same_scene_gets_the_same_curve_in_420_and_packed_444() {
+    fn the_same_peak_gets_the_same_curve_in_420_and_packed_444() {
         let mut mapped = 0;
         for peak in SCENES {
             // SDR white at 80, 203 and 480 nits, on outputs from SDR to 1600 nits.
@@ -135,6 +150,20 @@ mod tests {
         }
         set(&mut parameters, Some(4000.0), 0.0, 1.0);
         assert_eq!(parameters[10..], [0; 2], "no SDR white known");
+    }
+
+    #[test]
+    fn a_picture_is_tone_mapped_once() {
+        // Without HDR10+: SDL, by the static metadata.
+        assert_eq!(plan(false, None, Some(1000.0)), (None, None));
+        // With it: the shader, and SDL's test (texture headroom above the output's) never holds.
+        assert_eq!(
+            plan(true, Some(600.0), Some(1000.0)),
+            (Some(600.0), Some(1.0))
+        );
+        // A picture that lost its metadata falls back to the static peak, still in the shader.
+        assert_eq!(plan(true, None, Some(1000.0)), (Some(1000.0), Some(1.0)));
+        assert_eq!(plan(true, None, None), (None, Some(1.0)));
     }
 
     #[test]

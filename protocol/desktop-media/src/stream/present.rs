@@ -183,6 +183,8 @@ pub struct VideoTexture {
     packed_format: Option<[u32; 12]>,
     /// The last packed picture's HDR10+ peak in nits (`packed444::tone`).
     packed_peak: Option<f32>,
+    /// A packed picture of this stream has had such a peak (`packed444::tone::plan`).
+    packed_own_tone: bool,
     white_level: f32,
     /// The HDR headroom the texture was made with on its own (`ensure_with`), None for SDL's.
     texture_headroom: Option<f32>,
@@ -358,6 +360,7 @@ impl Default for VideoTexture {
             ),
             packed_format: None,
             packed_peak: None,
+            packed_own_tone: false,
             white_level: 1.0,
             texture_headroom: None,
             hdr_mode: None,
@@ -1041,6 +1044,7 @@ impl VideoTexture {
             hlg_frame: self.hlg_frame,
             dolby_vision_frame: self.dolby_vision_frame,
             packed_peak: self.packed_peak,
+            packed_own_tone: self.packed_own_tone,
             #[cfg(windows)]
             pending_dovi: self.pending_dovi.take(),
             #[cfg(not(windows))]
