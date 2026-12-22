@@ -1,3 +1,5 @@
+//! Portable CDEF. Modified 2026-12-22 for Nightjar by the Rubylight project
+//! (RamazanKara, https://github.com/RamazanKara/Rubylight). See COPYING and NOTICE.
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::include::common::bitdepth::AsPrimitive;
@@ -176,8 +178,6 @@ fn padding<BD: BitDepth>(
     h: usize,
     edges: CdefEdgeFlags,
 ) {
-    let top = top - 2_usize;
-    let bottom = bottom - 2_usize;
     let stride = src.pixel_stride::<BD>();
 
     // Fill extended input buffer.
@@ -202,11 +202,16 @@ fn padding<BD: BitDepth>(
         x_end -= 2;
     }
 
+    // At the left edge, the two padding pixels precede the row and can
+    // belong to another worker's mutable slice. Borrow only the pixels
+    // the copy loop will actually use.
+    let left_margin = 2_usize - x_start;
+    let row_len = x_end - x_start;
     for (i, y) in (y_start..2).enumerate() {
-        let top = top + i as isize * stride;
-        let top = top.data.slice_as::<_, BD::Pixel>((top.offset.., ..x_end));
+        let top = top + i as isize * stride - left_margin;
+        let top = top.data.slice_as::<_, BD::Pixel>((top.offset.., ..row_len));
         for x in x_start..x_end {
-            tmp[x + y * TMP_STRIDE] = top[x].as_::<i16>();
+            tmp[x + y * TMP_STRIDE] = top[x - x_start].as_::<i16>();
         }
     }
     for y in 0..h {
@@ -224,15 +229,15 @@ fn padding<BD: BitDepth>(
     }
     for (i, y) in (h + 2..y_end).enumerate() {
         let tmp = &mut tmp[y * TMP_STRIDE..];
-        let bottom = bottom + i as isize * stride;
+        let bottom = bottom + i as isize * stride - left_margin;
         // This is a fallback `fn`, so perf is not as important here, so an extra branch
         // here should be okay.
         let bottom = match bottom.data {
-            PicOrBuf::Pic(pic) => &*pic.slice::<BD, _>((bottom.offset.., ..x_end)),
-            PicOrBuf::Buf(buf) => &*buf.slice_as((bottom.offset.., ..x_end)),
+            PicOrBuf::Pic(pic) => &*pic.slice::<BD, _>((bottom.offset.., ..row_len)),
+            PicOrBuf::Buf(buf) => &*buf.slice_as((bottom.offset.., ..row_len)),
         };
         for x in x_start..x_end {
-            tmp[x] = bottom[x].as_::<i16>();
+            tmp[x] = bottom[x - x_start].as_::<i16>();
         }
     }
 }

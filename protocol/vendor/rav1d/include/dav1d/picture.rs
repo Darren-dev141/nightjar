@@ -599,7 +599,7 @@ pub struct Dav1dPicAllocator {
     ///     * [`Dav1dPicture::p`]
     ///     * [`Dav1dPicture::seq_hdr`]
     ///     * [`Dav1dPicture::frame_hdr`]
-    ///     
+    ///
     ///     This is not a change from the original `DAV1D_API`,
     ///     just a clarification of it.
     ///
@@ -638,12 +638,12 @@ pub struct Dav1dPicAllocator {
     /// # Args
     ///
     /// * `pic`: The picture that was filled by [`alloc_picture_callback`].
-    ///     
+    ///
     ///     The only fields of `pic` that will be set are
     ///     the ones allocated by [`Self::alloc_picture_callback`]:
     ///     * [`Dav1dPicture::data`]
     ///     * [`Dav1dPicture::allocator_data`]
-    ///     
+    ///
     ///     NOTE: This is a slight change from the original `DAV1D_API`, which was underspecified.
     ///     However, all known uses of this API follow this already:
     ///     * `libdav1d`: [`dav1d_default_picture_release`](https://code.videolan.org/videolan/dav1d/-/blob/16ed8e8b99f2fcfffe016e929d3626e15267ad3e/src/picture.c#L85-87)
