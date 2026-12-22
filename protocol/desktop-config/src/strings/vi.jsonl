@@ -3105,7 +3105,6 @@
 ["A tap with three fingers opens the Control Center", "Chạm ba ngón mở Trung tâm điều khiển"]
 ["A tap with four fingers opens the Control Center", "Chạm bốn ngón mở Trung tâm điều khiển"]
 ["Windows keeps these touches for its own gestures. To use them here, turn off Three- and four-finger touch gestures in Windows Settings under Bluetooth & devices, Touch.", "Windows giữ các thao tác chạm này cho cử chỉ riêng. Để dùng chúng ở đây, hãy tắt cử chỉ chạm ba và bốn ngón trong Cài đặt Windows, mục Bluetooth và thiết bị, Cảm ứng."]
-["No window open in Work", "Không có cửa sổ nào đang mở trong Làm việc"]
 ["Installed with {0}. You can also update it with: {1}", "Đã cài đặt bằng {0}. Bạn cũng có thể cập nhật bằng: {1}"]
 ["Installed with {0}. Update it with: {1}", "Đã cài đặt bằng {0}. Cập nhật bằng: {1}"]
 ["The PCs Moonlight knows can work here without pairing again.", "Các PC mà Moonlight đã biết có thể hoạt động tại đây mà không cần ghép đôi lại."]

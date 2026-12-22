@@ -3105,7 +3105,6 @@
 ["A tap with three fingers opens the Control Center", "3本指タップでコントロールセンターを開く"]
 ["A tap with four fingers opens the Control Center", "4本指タップでコントロールセンターを開く"]
 ["Windows keeps these touches for its own gestures. To use them here, turn off Three- and four-finger touch gestures in Windows Settings under Bluetooth & devices, Touch.", "Windowsはこのタッチを独自のジェスチャに使います。ここで使うには、Windowsの設定の「Bluetoothとデバイス」、「タッチ」で、3本指と4本指のタッチジェスチャをオフにしてください。"]
-["No window open in Work", "仕事で開いているウィンドウはありません"]
 ["Installed with {0}. You can also update it with: {1}", "{0} でインストールされています。次のコマンドでも更新できます: {1}"]
 ["Installed with {0}. Update it with: {1}", "{0} でインストールされています。次のコマンドで更新します: {1}"]
 ["The PCs Moonlight knows can work here without pairing again.", "Moonlight に登録されている PC は、再ペアリングなしでここでも使えます。"]

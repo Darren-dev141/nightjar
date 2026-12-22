@@ -3105,7 +3105,6 @@
 ["A tap with three fingers opens the Control Center", "三指輕點開啟控制中心"]
 ["A tap with four fingers opens the Control Center", "四指輕點開啟控制中心"]
 ["Windows keeps these touches for its own gestures. To use them here, turn off Three- and four-finger touch gestures in Windows Settings under Bluetooth & devices, Touch.", "Windows 會將這些觸控保留給自己的手勢。若要在此使用，請在 Windows 設定的「藍牙與裝置」、「觸控」中關閉三指和四指觸控手勢。"]
-["No window open in Work", "工作中沒有開啟的視窗"]
 ["Installed with {0}. You can also update it with: {1}", "透過 {0} 安裝。也可以用此指令更新：{1}"]
 ["Installed with {0}. Update it with: {1}", "透過 {0} 安裝。用此指令更新：{1}"]
 ["The PCs Moonlight knows can work here without pairing again.", "Moonlight 已知的電腦無需重新配對即可在此使用。"]

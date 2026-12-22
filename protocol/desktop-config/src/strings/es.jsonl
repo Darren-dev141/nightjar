@@ -3105,7 +3105,6 @@
 ["A tap with three fingers opens the Control Center", "Un toque con tres dedos abre el Centro de control"]
 ["A tap with four fingers opens the Control Center", "Un toque con cuatro dedos abre el Centro de control"]
 ["Windows keeps these touches for its own gestures. To use them here, turn off Three- and four-finger touch gestures in Windows Settings under Bluetooth & devices, Touch.", "Windows reserva estos toques para sus propios gestos. Para usarlos aquí, desactiva los gestos táctiles de tres y cuatro dedos en Configuración de Windows, en Bluetooth y dispositivos, Entrada táctil."]
-["No window open in Work", "No hay ninguna ventana abierta en Trabajo"]
 ["Installed with {0}. You can also update it with: {1}", "Instalado con {0}. También puedes actualizarlo con: {1}"]
 ["Installed with {0}. Update it with: {1}", "Instalado con {0}. Actualízalo con: {1}"]
 ["The PCs Moonlight knows can work here without pairing again.", "Los PC que conoce Moonlight pueden funcionar aquí sin volver a vincularlos."]

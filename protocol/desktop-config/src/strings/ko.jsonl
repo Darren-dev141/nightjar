@@ -3105,7 +3105,6 @@
 ["A tap with three fingers opens the Control Center", "세 손가락 탭으로 제어 센터 열기"]
 ["A tap with four fingers opens the Control Center", "네 손가락 탭으로 제어 센터 열기"]
 ["Windows keeps these touches for its own gestures. To use them here, turn off Three- and four-finger touch gestures in Windows Settings under Bluetooth & devices, Touch.", "Windows가 이 터치를 자체 제스처에 사용합니다. 여기에서 사용하려면 Windows 설정의 Bluetooth 및 장치, 터치에서 세 손가락 및 네 손가락 터치 제스처를 끄세요."]
-["No window open in Work", "업무에 열린 창이 없습니다"]
 ["Installed with {0}. You can also update it with: {1}", "{0}(으)로 설치했습니다. 다음 명령으로도 업데이트할 수 있습니다: {1}"]
 ["Installed with {0}. Update it with: {1}", "{0}(으)로 설치했습니다. 다음 명령으로 업데이트하세요: {1}"]
 ["The PCs Moonlight knows can work here without pairing again.", "Moonlight가 알고 있는 PC를 다시 페어링하지 않고 여기에서 사용할 수 있습니다."]

@@ -3105,7 +3105,6 @@
 ["A tap with three fingers opens the Control Center", "Касание тремя пальцами открывает Центр управления"]
 ["A tap with four fingers opens the Control Center", "Касание четырьмя пальцами открывает Центр управления"]
 ["Windows keeps these touches for its own gestures. To use them here, turn off Three- and four-finger touch gestures in Windows Settings under Bluetooth & devices, Touch.", "Windows использует эти касания для собственных жестов. Чтобы они работали здесь, отключите сенсорные жесты тремя и четырьмя пальцами в Параметрах Windows, раздел «Bluetooth и устройства», «Касание»."]
-["No window open in Work", "В разделе «Работа» нет открытых окон"]
 ["Installed with {0}. You can also update it with: {1}", "Установлено через {0}. Обновить можно и командой: {1}"]
 ["Installed with {0}. Update it with: {1}", "Установлено через {0}. Обновите командой: {1}"]
 ["The PCs Moonlight knows can work here without pairing again.", "ПК, которые знает Moonlight, могут работать здесь без нового сопряжения."]
