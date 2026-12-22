@@ -196,13 +196,14 @@ fn two_presses_together_leave_as_one_packet_each() {
     // A third one at the very moment does not put the copy off, or a drum roll had none.
     send_pad(&mut q, 0x7000, 0);
     q.poll(t0 + ms(2), false, &mut out);
-    assert!(q.poll_repeat(t0 + ms(2), true).is_some());
+    assert_eq!(q.poll_repeat(t0 + ms(2), true), Some(t0 + ms(4)));
     let datagram = pc.next().unwrap();
     assert_eq!(
         pc.direct(datagram),
         [pad(0x1000, 0), pad(0x3000, 0), pad(0x7000, 0)]
     );
-    assert!(q.poll_repeat(t0 + ms(4), true).is_some());
+    // It has its second copy as soon as any other.
+    assert_eq!(q.poll_repeat(t0 + ms(4), true), Some(t0 + ms(8)));
     let _lost = pc.next().unwrap();
     // Later, with those still unconfirmed, a press leaves alone all the same.
     send_pad(&mut q, 0, 0);
