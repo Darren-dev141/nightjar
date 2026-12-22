@@ -117,8 +117,8 @@ the app. No host or physical controller is needed.
 Run them with PowerShell 7 (`pwsh`). The scripts temporarily set 1080x2400, density 420, portrait rotation,
 the dark system theme (`-Theme light` captures the day palette instead), a fixed status bar (SystemUI demo mode:
 10:30, full battery and signal, no notification icons), no soft keyboard for the emulator's virtual hardware
-keyboard and no "Viewing full screen" confirmation, then restore the prior values in `finally`. The store
-screenshots and the trailer use the dark theme.
+keyboard and no "Viewing full screen" confirmation, then restore the prior values in `finally`. The trailer
+uses the dark theme.
 On an emulator, software AV1/HEVC 10-bit playback can render corrupt, so the demo plays the 10-bit samples
 only when the device has a hardware decoder for them and otherwise falls back to the 8-bit H.264 sample, with the
 overlay labelled to match. Every state is still launched with `--es codec h264` to force the 8-bit sample (the
@@ -217,7 +217,7 @@ still screen shows 1.
 
 ## Pictures
 
-The pictures in both READMEs and on both websites come from the apps' own tests, without a device or a PC. Each test
+The pictures in both READMEs, on both websites and on Google Play come from the apps' own tests, without a device or a PC. Each test
 reads the scenes it draws from `scenes.txt` in its output folder: `DesignShotsTest` and `OverlayShotsTest` on Android
 (`NIGHTJAR_PREVIEW_OUTPUT`), `scene_screenshots`, `work_screenshots` and their neighbours in
 `protocol/desktop-ui/src/ui/tests` on the desktop (`NIGHTJAR_SHOTS`).
@@ -225,6 +225,7 @@ reads the scenes it draws from `scenes.txt` in its output folder: `DesignShotsTe
 ```sh
 python scripts/demo/pictures.py --list anything            # the scenes it needs
 python scripts/demo/pictures.py <screenshots>              # READMEs, website and the first picture
+python scripts/demo/pictures.py <screenshots> store        # Google Play's screenshots
 node scripts/demo/social-card.mjs                          # the website's link preview, afterwards
 ```
 

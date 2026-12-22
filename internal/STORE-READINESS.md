@@ -14,19 +14,16 @@ what a first Play upload needs. Updated 2026-11-10. This is not a claim that the
 | 15 languages packaged (`localeFilters`); the store listing is English and German | `app/build.gradle`, [translations](../docs/TRANSLATIONS.md) |
 | Store title, short and full description, changelogs (English through `versionCode` 381, German through 357) | `fastlane/metadata/android/{en-US,de}` |
 | Icon 512 px, feature graphic 1024x500, TV banner 1280x720 | `fastlane/metadata/android/en-US/images` |
-| Phone screenshots (1080x1920 and 1920x1080, from demo-mode captures) | `fastlane/metadata/android/en-US/images/phoneScreenshots`, made by `scripts/store/store-screenshots.py` |
-| Android TV screenshots (1920x1080, 24-bit PNG: Home, a game's page, the stream, All games) | `fastlane/metadata/android/en-US/images/tvScreenshots`, made by `scripts/store/tv-screenshots.ps1` |
-| Tablet screenshots (1920x1080 landscape, 24-bit PNG: Home, a game's page, the stream, All games, PCs), the same set for 7-inch and 10-inch | `fastlane/metadata/android/en-US/images/{sevenInch,tenInch}Screenshots`, made by `scripts/store/tv-screenshots.ps1 -Tablet` |
+| Phone screenshots (1080x1920 and 1920x1080, each under a line of text) | `fastlane/metadata/android/en-US/images/phoneScreenshots` |
+| Android TV screenshots (1920x1080, 24-bit PNG: Home, a game's page, the Control Center, All games) | `fastlane/metadata/android/en-US/images/tvScreenshots` |
+| Tablet screenshots (1920x1080, 24-bit PNG: Home, a game's page, the Control Center, All games, touch controls, the statistics) | `fastlane/metadata/android/en-US/images/sevenInchScreenshots`, which `scripts/play_upload.py` also sends as the 10-inch set |
 | Android TV support in the one bundle: `android.software.leanback` and the touchscreen not required, `LEANBACK_LAUNCHER`, `android:banner`, D-pad navigation throughout | `app/src/main/AndroidManifest.xml` |
 | Privacy policy | [PRIVACY.md](../docs/PRIVACY.md), published at `https://ramazankara.github.io/nightjar/privacy.html` |
 | Draft answers for Data safety and content rating | [PLAY-DATA-SAFETY.md](PLAY-DATA-SAFETY.md) |
 
-Store screenshots: the demo mode plays a local sample video and its performance overlay shows
-illustrative values. Regenerate the stills with `scripts/demo/capture-stills.ps1`, then run
-`python scripts/store/store-screenshots.py`. The TV screenshots are plain captures of the same demo mode on an
-Android TV at 1920x1080 (the `nj-tv` AVD, see [demo](../docs/demo/README.md)): install the debug APK there, set
-`ANDROID_SERIAL` and run `pwsh scripts/store/tv-screenshots.ps1`. For the tablet set, run it with `-Tablet` on a phone
-AVD set to `adb shell wm size 1920x1080` and `adb shell wm density 240` (reset both afterwards).
+Store screenshots: the app's own screens, drawn by the tests `DesignShotsTest` and `OverlayShotsTest` with the demo
+library, so the figures in them are illustrative and carry a DEMO mark. `python3 scripts/demo/pictures.py <shots> store`
+writes all three sets; the [demo guide](../docs/demo/README.md) says how to draw the shots.
 
 ## Owner steps in the Play Console
 

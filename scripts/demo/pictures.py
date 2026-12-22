@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds every picture of the app in the README and on both websites from one folder of screenshots.
 
-    python scripts/demo/pictures.py <screenshots> [readme] [guides] [site] [showcase] [film] [--partial]
+    python scripts/demo/pictures.py <screenshots> [readme] [guides] [site] [showcase] [film] [store] [--partial]
 
 <screenshots> and the folders in it hold what the apps' own tests draw, without a device or a PC: the demo library on
 the real screens. Android's are `DesignShotsTest` and `OverlayShotsTest`, the desktop's `scene_screenshots`,
@@ -11,6 +11,8 @@ run before anything is written, `--partial` builds the rest.
 
     docs/assets/readme/   the READMEs of Nightjar and Rubylight, Rubylight's website, the stores and the trailer
     docs/assets/shots/    the guides
+    fastlane/             Google Play's screenshots and header, 24-bit PNG
+    docs/assets/          the wide banner;
     site/assets/app/      Nightjar's website; `node scripts/demo/social-card.mjs` afterwards takes its card from it
 
 PICTURES_OUT names another folder to write below, for a trial. What shows simulated figures gets a DEMO mark.
@@ -30,8 +32,10 @@ OUT = Path(os.environ.get('PICTURES_OUT', ROOT)).resolve()
 README = OUT / 'docs/assets/readme'
 GUIDES = OUT / 'docs/assets/shots'
 SITE = OUT / 'site/assets/app'
+STORE = OUT / 'fastlane/metadata/android/en-US/images'
 BACKDROP = ROOT / 'app/src/debug/assets/demo/wide/2.jpg'
 FONT = ROOT / 'site/assets/Figtree-700.ttf'
+PLAIN = ROOT / 'site/assets/Figtree-400.ttf'
 TOKENS = json.loads((ROOT / 'design/tokens.json').read_text(encoding='utf-8'))
 
 DESKTOP, WIDE, PHONE = (1600, 1000), (1600, 900), (824, 1830)
@@ -69,7 +73,7 @@ README_PICTURES = [
 
 GUIDE_PICTURES = [
     ('tv-game-page', 'tv-game-page', WIDE, False),
-    ('tv-home-stores', 'tv-home-stores-2', WIDE, False),
+    ('tv-home-stores', 'tv-home-stores', WIDE, False),
     ('tv-away-from-home', 'tv-away-from-home', WIDE, False),
     ('session-and-graphics', 'session-night', (1600, 1250), True),
     ('desktop-files', 'desktop-files', DESKTOP, False),
@@ -91,6 +95,28 @@ def site_pictures():
 
 # The README's first picture, in both themes: Home on a computer and on a phone.
 SHOWCASE = {'showcase': ('desktop-home', 'phone-home'), 'showcase-light': ('desktop-home-light', 'phone-home-light')}
+
+
+# Google Play takes 16:9 or 9:16. A phone's pictures stand under two lines, a TV's and a tablet's fill the picture.
+# Simulated figures get the DEMO mark, at the foot where the statistics fill the top corner.
+STORE_PHONE = [
+    ('1_home', 'phone-home', False, 'All your PC games', 'On your phone, tablet, handheld or TV'),
+    ('2_game', 'phone-game', False, 'A page for every game', 'Play it, or give it settings of its own'),
+    ('3_control_center', 'cc-quick-handheld-dark-en-1-game', True, 'Change it while you play', 'Picture, sound, controls and the PC'),
+    ('4_handheld', 'handheld-home', False, 'At home on a handheld', 'Sticks and buttons reach everything'),
+    ('5_controls', 'touch-handheld-dark-en-1-game', False, 'Touch controls you arrange', 'Move, resize or hide each one'),
+    ('6_stats', 'stats-detailed-handheld-dark-en-1-game', 'foot', 'See how the stream runs', 'Frame rate, loss and delay, live'),
+    ('7_themes', 'handheld-home-light', False, 'Dark, light or pure black', 'Follow your device, or choose one'),
+]
+STORE_FULL = {
+    'tvScreenshots': [('1_home', 'tv-home', False), ('2_game_page', 'tv-game-page', False),
+                      ('3_control_center', 'cc-quick-tv-dark-en-1-game', True), ('4_all_games', 'tv-all-games', False)],
+    'sevenInchScreenshots': [('1_home', 'tabletwide-home', False), ('2_game_page', 'tabletwide-game', False),
+                             ('3_control_center', 'cc-quick-tabletwide-dark-en-1-game', True),
+                             ('4_all_games', 'tabletwide-all-games', False),
+                             ('5_controls', 'touch-tabletwide-dark-en-1-game', False),
+                             ('6_stats', 'stats-detailed-tabletwide-dark-en-1-game', 'foot')],
+}
 
 
 def colour(name):
@@ -165,6 +191,58 @@ def showcase(name, computer, phone):
     save(canvas, README / f'{name}.webp', 90)
 
 
+def store_phone(name, shot, demo, head, line):
+    """A screen under a heading and a line of text."""
+    screen = Image.open(shot).convert('RGB')
+    upright = screen.height > screen.width
+    size = (1080, 1920) if upright else (1920, 1080)
+    canvas = Image.new('RGB', size, colour('day.color.canvas' if name == '7_themes' else 'color.canvas'))
+    light = name == '7_themes'
+    write = ImageDraw.Draw(canvas)
+    top, big, small = (88, 84, 44) if upright else (52, 72, 38)
+    write.text((size[0] / 2, top), head, font=ImageFont.truetype(str(FONT), big),
+               fill=colour('day.color.label' if light else 'color.label'), anchor='ma')
+    write.text((size[0] / 2, top + round(big * 1.35)), line, font=ImageFont.truetype(str(PLAIN), small),
+               fill=colour('day.color.labelSecondary' if light else 'color.labelSecondary'), anchor='ma')
+    under = top + round(big * 1.35 + small * 2.3)
+    scale = min((size[0] - 180) / screen.width, (size[1] - under - 72) / screen.height)
+    screen = screen.resize((round(screen.width * scale), round(screen.height * scale)), Image.LANCZOS)
+    if demo:
+        demo_mark(screen, (28, screen.height - 72 if demo == 'foot' else 28), colour('color.surface'), colour('color.label'))
+    place(canvas, screen, ((size[0] - screen.width) // 2 - 10, under), 40 if upright else 24, 10,
+          colour('day.tint.separator' if light else 'color.surfaceBright'))
+    save_png(canvas, STORE / 'phoneScreenshots' / f'{name}.png')
+
+
+def store_full(folder, name, shot, demo):
+    """A screen as large as Google Play's picture."""
+    screen = Image.open(shot).convert('RGB').resize((1920, 1080), Image.LANCZOS)
+    if demo:
+        demo_mark(screen, (36, 1000 if demo == 'foot' else 36), colour('color.surface'), colour('color.label'))
+    save_png(screen, STORE / folder / f'{name}.png')
+
+
+def header(target, size, tv, handheld):
+    """The name and what it does beside a TV and a handheld: each device is its place and width."""
+    canvas = Image.new('RGB', size, colour('color.canvas'))
+    for shot, (x, y, width), radius in ((*tv, 10), (*handheld, 12)):
+        screen = Image.open(shot).convert('RGB').resize((width, width * 9 // 16), Image.LANCZOS)
+        place(canvas, screen, (x, y), radius, 7, colour('color.surfaceBright'))
+    name = Image.open(ROOT / 'docs/assets/readme/wordmark-dark.png')
+    top = size[1] // 2 - 118
+    canvas.paste(name, (56, top), name)
+    write = ImageDraw.Draw(canvas)
+    for n, (line, ink) in enumerate((('Your PC games.', 'color.label'), ('Every screen.', 'color.labelSecondary'))):
+        write.text((60, top + 132 + n * 50), line, font=ImageFont.truetype(str(FONT), 40), fill=colour(ink))
+    save_png(canvas, target)
+
+
+def save_png(image, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    image.save(target, optimize=True)
+    print(f'{target.relative_to(OUT)}  {image.width}x{image.height}  {round(target.stat().st_size / 1000)} KB')
+
+
 def film(frames):
     """The tour through the desktop app."""
     target = README / 'nightjar-tour.mp4'
@@ -177,13 +255,18 @@ def film(frames):
 
 def main():
     arguments = [a for a in sys.argv[1:] if not a.startswith('--')]
-    wanted = arguments[1:] or ['readme', 'guides', 'site', 'showcase', 'film']
+    wanted = arguments[1:] or ['readme', 'guides', 'site', 'showcase', 'film', 'store']
     jobs = [(README, *row) for row in README_PICTURES if 'readme' in wanted]
     jobs += [(GUIDES, *row) for row in GUIDE_PICTURES if 'guides' in wanted]
     jobs += [(SITE, *row) for row in site_pictures() if 'site' in wanted]
     showcases = SHOWCASE if 'showcase' in wanted else {}
     tour = {'tour-0000'} if 'film' in wanted else set()
+    phones = STORE_PHONE if 'store' in wanted else []
+    full = [(folder, *row) for folder, rows in STORE_FULL.items() for row in rows] if 'store' in wanted else []
     scenes = tour | {row[2] for row in jobs} | {scene for pair in showcases.values() for scene in pair}
+    scenes |= {row[1] for row in phones} | {row[2] for row in full}
+    headed = {'tv-home', 'handheld-home'} if 'store' in wanted else set()
+    scenes |= headed
     if '--list' in sys.argv:
         print('\n'.join(sorted(scenes)))
         return
@@ -206,6 +289,16 @@ def main():
     for name, pair in showcases.items():
         if not set(pair) & set(missing):
             showcase(name, *(found[scene] for scene in pair))
+    for name, scene, demo, head, line in phones:
+        if scene not in missing:
+            store_phone(name, found[scene], demo, head, line)
+    for folder, name, scene, demo in full:
+        if scene not in missing:
+            store_full(folder, name, found[scene], demo)
+    if headed and not headed & set(missing):
+        tv, handheld = found['tv-home'], found['handheld-home']
+        header(STORE / 'featureGraphic.png', (1024, 500), (tv, (500, 92, 440)), (handheld, (728, 258, 240)))
+        header(OUT / 'docs/assets/banner.png', (1280, 400), (tv, (640, 48, 480)), (handheld, (940, 196, 264)))
     if tour - set(missing):
         film(found['tour-0000'].parent)
 
