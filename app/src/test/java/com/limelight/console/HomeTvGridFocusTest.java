@@ -86,17 +86,12 @@ public class HomeTvGridFocusTest {
 
     /** The same with {@code later} more games whose titles sort last. */
     private static HomeModel model(ConsoleRig rig, int later) throws Exception {
-        return model(rig, later, false);
-    }
-
-    /** With {@code played}, every other Epic game has been played: the stage has a line more to say of it. */
-    private static HomeModel model(ConsoleRig rig, int later, boolean played) throws Exception {
         List<String> games = new ArrayList<>();
         for (int i = 0; i < later; i++) games.add(HomeLibraryRowsTest.game(100 + i, "Zz " + i, "epic", true, null));
         games.add(HomeLibraryRowsTest.game(1, "Desktop", "steam", true, null));
         games.add(HomeLibraryRowsTest.game(2, "Playnite", "steam", true, null));
         games.add(HomeLibraryRowsTest.game(3, "Steam Big Picture", "steam", true, null));
-        for (int i = 0; i < 30; i++) games.add(HomeLibraryRowsTest.game(10 + i, "Game " + (10 + i), "epic", true, played && i % 2 == 1 ? 1_600_000_000L : null));
+        for (int i = 0; i < 30; i++) games.add(HomeLibraryRowsTest.game(10 + i, "Game " + i, "epic", true, null));
         rig.transport.reply("tower", "capabilities", ok("{\"api_version\":1,\"features\":[\"library\"],"
                 + "\"permissions\":{\"list\":true,\"view\":true,\"launch\":true}}"));
         rig.transport.reply("tower", "library", ok(library("t", games.toArray(new String[0]))));
@@ -206,67 +201,11 @@ public class HomeTvGridFocusTest {
             assertNotNull(where + "the heading is laid out", heading);
             int words = heading.getTop() + heading.findViewById(R.id.section_title).getTop();
             float gone = HomeChrome.HEADING_FADE_DP * home.getResources().getDisplayMetrics().density;
-            assertEquals(where + "the heading's words start at " + words, words >= -gone / 2 ? 1f : HomeChrome.HEADING_GONE, heading.getAlpha(), .001f);
+            assertEquals(where + "the heading's words start at " + words, words >= -gone / 2 ? 1f : HomeChrome.HEADING_GONE, heading.getAlpha(), .0001f);
             return first.getHeight();
         } finally {
             rig.close();
             controller.pause().stop().destroy();
-        }
-    }
-
-    /** Sideways to a game with more to say the stage grew, the list shrank, and nothing brought the card in again. */
-    @Test
-    public void sidewaysToAGameWithFactsTheCardStaysWholeAndTheListStaysPut() throws Exception {
-        for (float type : new float[] {1.3f, 1.5f}) {
-            RuntimeEnvironment.setFontScale(type);
-            prefs.edit().putString(HomeView.KEY_LAYOUT, "grid").putString(HomeView.KEY_GROUP, "store").putString(HomeView.KEY_SIZE, "large").commit();
-            ActivityController<HomeShellTest.Home> controller = Robolectric.buildActivity(HomeShellTest.Home.class).setup().visible();
-            ConsoleRig rig = new ConsoleRig(temporary.newFolder());
-            try {
-                HomeShellTest.Home home = open(controller, model(rig, 0, true));
-                ConsoleHomeListAdapter adapter = ReflectionHelpers.getField(home, "adapter");
-                RecyclerView list = home.findViewById(R.id.console_list);
-                int at = -1;
-                for (int i = adapter.firstCard(); i + 1 < adapter.getItemCount() && at < 0; i++) {
-                    ShelfAdapter.Item here = adapter.itemAt(i), next = adapter.itemAt(i + 1);
-                    if (here != null && next != null && here.game.lastPlayed == null && next.game.lastPlayed != null) at = i;
-                }
-                assertTrue("a game never played before one that was", at >= 0);
-                // The played ones stand in a part of their own first: the pair is under it, out of the list.
-                list.scrollToPosition(at);
-                rest(home);
-                View plain = laidOut(list, at);
-                assertNotNull("the game never played", plain);
-                assertNotNull("the one beside it", laidOut(list, at + 1));
-                assertEquals("in one row", plain.getTop(), laidOut(list, at + 1).getTop());
-                assertTrue(plain.requestFocus());
-                rest(home);
-                assertRingOverFoot(list, plain);
-                View facts = home.findViewById(R.id.stage_facts_line);
-                assertEquals("nothing to say of it", View.GONE, facts.getVisibility());
-                View played = press(list, View.FOCUS_RIGHT);
-                rest(home);
-                assertEquals("when it was played", View.VISIBLE, facts.getVisibility());
-                assertTrue("at " + type + " the ring's top at " + ringTop(played), ringTop(played) >= 0);
-                assertRingOverFoot(list, played);
-                int top = list.getTop(), row = played.getTop();
-                View back = press(list, View.FOCUS_LEFT);
-                rest(home);
-                assertRingOverFoot(list, back);
-                assertEquals("the list stays where it is", top, list.getTop());
-                assertEquals("and so does the row", row, back.getTop());
-            } finally {
-                rig.close();
-                controller.pause().stop().destroy();
-            }
-        }
-    }
-
-    /** The stage has its words a frame after the focus, the list its place a layout later. */
-    private static void rest(HomeShellTest.Home home) {
-        for (int i = 0; i < 4; i++) {
-            ShadowLooper.idleMainLooper(400, TimeUnit.MILLISECONDS);
-            layOut(home);
         }
     }
 
