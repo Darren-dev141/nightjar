@@ -102,15 +102,15 @@ impl Launcher {
             return;
         }
         commands.extend(self.screen.save_command());
-        let destination = DESTINATIONS
-            .iter()
-            .any(|(_, screen)| *screen == self.screen);
-        if destination
-            || matches!(
-                self.screen,
-                Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_)
-            )
-        {
+        if matches!(
+            self.screen,
+            Screen::Home
+                | Screen::Hosts
+                | Screen::Settings
+                | Screen::HostSettings(_)
+                | Screen::AppSettings(_)
+                | Screen::ProfileSettings(_)
+        ) {
             self.switch(Screen::Help);
         } else {
             self.open(Screen::Help);
@@ -134,7 +134,7 @@ impl Launcher {
         // iPhone Duo: the chips scroll away with the page. Its narrow screens wrap them onto two rows,
         // too much to keep over the page, and the chrome's shade would dim the upper one.
         let duo = safe_area::duo(&ctx).is_some();
-        let below = chrome::page_top(&ctx) + if duo { 0.0 } else { chips_h + space::S };
+        let below = frame::page_top(&ctx) + if duo { 0.0 } else { chips_h + space::S };
         let mut heads: Vec<(&'static str, f32)> = Vec::new();
         let mut head = |ui: &mut Ui, title: &'static str, jump: &mut Option<&'static str>| {
             heads.push((title, ui.cursor().top() + space::L));
@@ -174,7 +174,7 @@ impl Launcher {
         let top = if duo {
             slot.top()
         } else {
-            slot.top().max(view_top + chrome::page_top(&ctx))
+            slot.top().max(view_top + frame::page_top(&ctx))
         };
         let bar = Rect::from_min_size(Pos2::new(slot.left(), top), vec2(width, chips_h));
         if top > slot.top() {

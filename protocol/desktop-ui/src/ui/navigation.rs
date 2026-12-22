@@ -98,6 +98,13 @@ impl Launcher {
             self.search_pushed = false;
             self.library_query.clear();
         }
+        // A TV's stage goes back to the game to continue, unless the player only looked at one.
+        if !matches!(
+            screen,
+            Screen::Home | Screen::AllGames | Screen::Game { .. }
+        ) {
+            self.follow = Default::default();
+        }
         self.screen = screen;
         self.focus_screen = true;
         self.focused_key = None;
@@ -693,6 +700,23 @@ impl Launcher {
             self.header_width = used;
             ui.ctx().request_repaint();
         }
+    }
+}
+
+impl Launcher {
+    /// Add PC at the end of the PCs page's title. Returns the width it takes from the title.
+    fn hosts_head(&mut self, ui: &mut Ui) -> f32 {
+        let face = Face::new(Some(Icon::Plus), tr("Add PC"), Tone::Quiet, Size::CONTROL);
+        let size = vec2(face.width(ui), Size::CONTROL.height);
+        let row = ui.min_rect();
+        let end = ui.available_rect_before_wrap().right();
+        let rect = Rect::from_min_size(pos2(end - size.x, row.center().y - size.y / 2.0), size);
+        let add = button_in(ui, rect, Id::unique("add-pc"), face, true);
+        self.focus_item(&add, "add-pc", false);
+        if add.clicked() {
+            self.add_host_dialog();
+        }
+        size.x
     }
 }
 

@@ -1,7 +1,9 @@
 //! The screen a page stands on: its form, the sizes that follow from it, and the room the bar on top and
 //! what is fixed at the bottom take. Pages ask here instead of comparing widths themselves.
 
-use egui::{Color32, Context, Id, Rangef, Rect, Vec2, vec2};
+#[cfg(test)]
+use egui::vec2;
+use egui::{Color32, Context, Id, Rangef, Rect, Vec2};
 
 use super::design_tokens as t;
 use super::safe_area;
@@ -12,7 +14,7 @@ use crate::theme::{Look, NIGHT, look};
 pub(super) enum Form {
     /// Narrow: one column, the destinations across the bottom.
     Phone,
-    /// Wide but small: a handheld, a tablet, a phone held sideways.
+    /// Wide but low: a handheld, a phone held sideways, a flat window.
     Handheld,
     Desktop,
     Tv,
@@ -20,8 +22,10 @@ pub(super) enum Form {
 
 /// Narrower than this a window is laid out as a phone's.
 const PHONE_BELOW: f32 = 600.0;
-/// A wide window needs both of these for the desktop's sizes.
-const DESKTOP_FROM: Vec2 = vec2(1000.0, 620.0);
+/// Lower than this a wide window packs closer, as a handheld's does.
+const LOW_BELOW: f32 = 580.0;
+/// A desktop window narrower than this keeps less margin, and nothing stands beside each other in it.
+const NARROW_BELOW: f32 = 900.0;
 
 impl Form {
     pub(super) fn of(ctx: &Context) -> Self {
@@ -33,18 +37,19 @@ impl Form {
             Self::Tv
         } else if size.x < PHONE_BELOW {
             Self::Phone
-        } else if size.x < DESKTOP_FROM.x || size.y < DESKTOP_FROM.y {
+        } else if size.y < LOW_BELOW {
             Self::Handheld
         } else {
             Self::Desktop
         }
     }
 
-    /// Between the window's edge and a page.
-    pub(super) fn margin(self) -> f32 {
+    /// Between the edge of a window `width` wide and a page.
+    fn margin(self, width: f32) -> f32 {
         match self {
             Self::Phone => t::LAYOUT_PHONE_MARGIN,
             Self::Handheld => 24.0,
+            Self::Desktop if width < NARROW_BELOW => 24.0,
             Self::Desktop => 40.0,
             Self::Tv => t::LAYOUT_SAFE_TV,
         }
@@ -59,10 +64,15 @@ impl Form {
     pub(super) fn head_gaps(self) -> (f32, f32) {
         match self {
             Self::Phone => (0.0, 12.0),
-            Self::Handheld | Self::Tv => (8.0, 12.0),
-            Self::Desktop => (16.0, 16.0),
+            Self::Tv => (8.0, 12.0),
+            Self::Handheld | Self::Desktop => (16.0, 16.0),
         }
     }
+}
+
+/// Whether a wide window has no room for two columns, or for words beside a stage's art.
+pub(super) fn is_narrow(ctx: &Context) -> bool {
+    Form::of(ctx) == Form::Desktop && ctx.content_rect().width() < NARROW_BELOW
 }
 
 /// The colour every page stands on. A TV's is a step darker by night: its room is dark.
@@ -90,7 +100,7 @@ pub(super) fn side_clear(ctx: &Context, inset: f32) -> f32 {
 pub(super) fn margins(ctx: &Context) -> (f32, f32) {
     let width = ctx.content_rect().width();
     let middle = (width - t::LAYOUT_STAGE_MAX_WIDTH) / 2.0;
-    safe_area::page_sides(ctx, middle.max(Form::of(ctx).margin()))
+    safe_area::page_sides(ctx, middle.max(Form::of(ctx).margin(width)))
 }
 
 /// The air above and below the bar's 48 high buttons.
@@ -129,7 +139,7 @@ pub(super) fn has_bottom_bar(ctx: &Context) -> bool {
 }
 
 /// The room under the page for the button hints, with a line of them in it.
-const HINTS_H: f32 = 44.0;
+const HINTS_H: f32 = 46.0;
 /// Between the hints' line and the window's bottom.
 const HINTS_AT: f32 = 18.0;
 
@@ -178,7 +188,8 @@ mod tests {
             (vec2(393.0, 852.0), Form::Phone),
             (vec2(852.0, 393.0), Form::Handheld),
             (vec2(960.0, 540.0), Form::Handheld),
-            (vec2(834.0, 1194.0), Form::Handheld),
+            (vec2(834.0, 1194.0), Form::Desktop),
+            (vec2(720.0, 600.0), Form::Desktop),
             (vec2(1280.0, 720.0), Form::Desktop),
             (vec2(1280.0, 800.0), Form::Desktop),
             (vec2(1920.0, 1080.0), Form::Desktop),
@@ -202,6 +213,7 @@ mod tests {
             out
         };
         assert_eq!(at(1280.0), (40.0, 40.0));
+        assert_eq!(at(720.0), (24.0, 24.0));
         assert_eq!(at(393.0), (16.0, 16.0));
         assert_eq!(at(3840.0), (1040.0, 1040.0));
     }

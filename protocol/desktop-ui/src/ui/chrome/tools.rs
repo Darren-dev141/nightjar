@@ -18,10 +18,11 @@ const NAME_MOST: f32 = 200.0;
 fn search_keys(source: crate::input_source::InputSource) -> &'static str {
     use crate::input_source::InputSource;
     match source {
-        // A pointer means a keyboard is there too; a pad or a remote has no such keys.
+        // A pointer has a keyboard beside it; a finger, a pad or a remote has none.
+        InputSource::Pad(_) | InputSource::Remote => "",
+        InputSource::None if cfg!(target_os = "ios") => "",
         InputSource::Keyboard | InputSource::None if cfg!(target_os = "macos") => "\u{2318}K",
         InputSource::Keyboard | InputSource::None => "Ctrl K",
-        InputSource::Pad(_) | InputSource::Remote => "",
     }
 }
 
@@ -178,7 +179,6 @@ impl Launcher {
             out.push(Shape::galley(at, name, *ON_SURFACE));
         }
         ui.painter().extend(out);
-        note_name(&ctx, whole);
         focus_ring(ui, rect, &response, radius::CONTROL);
         let response = if whole {
             response
@@ -231,20 +231,6 @@ impl Launcher {
     }
 }
 
-fn name_id() -> Id {
-    Id::unique("picker-name-whole")
-}
-
-fn note_name(ctx: &egui::Context, whole: bool) {
-    ctx.data_mut(|d| d.insert_temp(name_id(), whole));
-}
-
-/// Whether the picker said the whole of its PC's name when it was last drawn: a page about that PC then
-/// does not have to say it again.
-pub(in crate::ui) fn picker_name_whole(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp(name_id())).unwrap_or(false)
-}
-
 /// A PC's state as a dot. The words beside it or the button's own say the same.
 pub(in crate::ui) fn pc_dot(out: &mut Vec<Shape>, at: Pos2, host: &Host) {
     let up = host.reach == Reach::Online && host.paired();
@@ -270,13 +256,14 @@ mod tests {
     }
 
     #[test]
-    fn a_bar_gives_up_its_search_field_its_name_and_its_words_in_that_order() {
-        let words = [60.0, 40.0, 40.0, 70.0];
+    fn a_bar_first_gives_up_what_it_says_twice_and_its_words_last() {
+        let words = [51.0, 31.0, 31.0, 61.0];
         let parts = Parts {
             mark: 54.0,
             name: 92.0,
             words: &words,
-            dest: 48.0,
+            icon: 29.0,
+            pads: 28.0,
             current: Some(0),
             field: FIELD_W,
             picker: 144.0,
@@ -285,6 +272,7 @@ mod tests {
         let all = Fit {
             field: true,
             name: true,
+            icons: true,
             picker: 144.0,
             words: true,
         };
@@ -297,9 +285,12 @@ mod tests {
             }
         );
         let narrow = fit(&parts, 780.0, true);
-        assert_eq!((narrow.name, narrow.picker), (false, 144.0));
-        let cut = fit(&parts, 720.0, true);
+        assert_eq!((narrow.name, narrow.icons), (false, true));
+        let bare = fit(&parts, 700.0, true);
+        assert_eq!((bare.icons, bare.words, bare.picker), (false, true, 144.0));
+        let cut = fit(&parts, 600.0, true);
         assert!(cut.words && cut.picker < 144.0 && cut.picker >= PICKER_LEAST);
-        assert!(!fit(&parts, 560.0, true).words);
+        let least = fit(&parts, 520.0, true);
+        assert_eq!((least.icons, least.words), (true, false));
     }
 }

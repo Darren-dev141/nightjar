@@ -95,7 +95,7 @@ pub fn trigger_width(ui: &Ui, leading: PopoverLeading, label: &str) -> f32 {
         .painter()
         .layout_no_wrap(
             label.to_owned(),
-            semibold(Size::COMPACT.font),
+            semibold(Size::CONTROL.font),
             Color32::PLACEHOLDER,
         )
         .size()
@@ -127,7 +127,7 @@ pub fn trigger(
     chosen: bool,
 ) -> Response {
     let width = trigger_width(ui, leading, label);
-    let (slot, _) = ui.allocate_exact_size(vec2(width, Size::COMPACT.height), Sense::hover());
+    let (slot, _) = ui.allocate_exact_size(vec2(width, Size::CONTROL.height), Sense::hover());
     let response = ui.interact(slot, id, Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     let feel = glass::feel(ui.ctx(), &response, 1.0, 1.0);
@@ -154,7 +154,7 @@ pub fn trigger(
     }
     let words = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), semibold(Size::COMPACT.font), ink);
+        .layout_no_wrap(label.to_owned(), semibold(Size::CONTROL.font), ink);
     shapes.push(Shape::galley(
         pos2(x, middle - words.size().y / 2.0),
         words,
@@ -216,8 +216,8 @@ pub fn menu(
     // Inside the screen's safe area (a TV's overscan) as the pages are.
     let safe = super::safe_area::safe_area(ctx);
     let (left, right) = (
-        super::chrome::side_clear(safe.left),
-        super::chrome::side_clear(safe.right),
+        super::frame::side_clear(ctx, safe.left),
+        super::frame::side_clear(ctx, safe.right),
     );
     let (left, right) = (
         screen.left() + left.max(12.0),

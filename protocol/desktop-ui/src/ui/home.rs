@@ -196,6 +196,7 @@ impl Launcher {
             pos2(page.left() + left, page.top()),
             pos2(page.right() - right, page.bottom()),
         );
+        self.page_scrolled = 0.0;
         let below = ui
             .scope_builder(UiBuilder::new().max_rect(inside), |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -221,15 +222,18 @@ impl Launcher {
         first: &mut bool,
         commands: &mut Vec<Command>,
     ) {
+        // Where the window starts on the page, which scrolls.
+        let top = ui.cursor().top();
         let staged = self.home_stage(ui, view, sources, data, first, commands);
         if staged.is_none() {
             if library_loading(view) {
                 // The shelves take the stage's place under the bar until the first game is known.
-                ui.add_space(frame::bar_end(ui.ctx()));
+                ui.add_space(frame::bar_end(ui.ctx()) + space::S);
             } else {
                 self.empty_stage(ui, view, commands);
             }
         }
+        self.phone_row(ui, view, top);
         // A failed read stays on screen beside the last good data.
         for host in &view.hosts.list {
             if let Some(error) = &host.native.error {
@@ -298,11 +302,11 @@ impl Launcher {
                     host,
                     app,
                     title,
-                    cover: entry.and_then(|e| e.cover()).map(|_| (host, app)),
-                    badge: if playing.is_some() {
-                        Badge::Running
-                    } else {
-                        Badge::None
+                    cover: entry.and_then(|e| cover_of(e, host, app)),
+                    badge: match playing {
+                        Some(console::Playing::Running) => Badge::Running,
+                        Some(console::Playing::Suspended) => Badge::Suspended,
+                        None => Badge::None,
                     },
                     game: entry.map_or_else(|| key.clone(), |e| e.key.clone()),
                     key,
@@ -320,9 +324,7 @@ impl Launcher {
                     host: item.host,
                     app: item.app_id,
                     title: &item.title,
-                    cover: entry
-                        .and_then(|e| e.cover())
-                        .map(|_| (item.host, item.app_id)),
+                    cover: entry.and_then(|e| cover_of(e, item.host, item.app_id)),
                     badge: entry.map_or(Badge::None, badge_of),
                     game: entry.map_or_else(|| key.clone(), |e| e.key.clone()),
                     key,
@@ -429,10 +431,19 @@ impl Launcher {
         for key in [&self.restore_key, &self.focused_key].into_iter().flatten() {
             push_pinned_row(&mut pinned, items.iter().position(|item| item.key == *key));
         }
+        let mut unstarred = None;
         let row = shelves::row_of_covers(ui, id, items.len(), size, &pinned, |ui, n| {
             let takes = wants_first && n == 0;
-            self.game_cover(ui, view, &items[n], caption, width, takes, commands);
+            if self.game_cover(ui, view, &items[n], caption, width, takes, commands) {
+                unstarred = Some(n);
+            }
         });
+        // The focus moves to the next favourite (else the one before), not back to the top.
+        if let Some(n) = unstarred {
+            self.restore_key =
+                console::neighbour(items.len(), n).map(|near| items[near].key.clone());
+            self.focus_screen = true;
+        }
         self.follow_shelf(ui, before.as_deref(), row.with_min_y(top));
     }
 
@@ -488,7 +499,7 @@ impl Launcher {
         let list = self.settings.home_layout == HomeLayout::List;
         let caption = Caption::for_row(games().map(badge_of));
         let (columns, width) = if list {
-            (1, ui.available_width())
+            (1, ui.available_width().min(LIST_MAX_W))
         } else {
             grid_up_to(ui.available_width(), self.cover_widest())
         };
@@ -514,6 +525,9 @@ impl Launcher {
         }
         let now = hero::unix_now();
         ui.push_id(&row.key, |ui| {
+            if list {
+                ui.set_max_width(width);
+            }
             ui.spacing_mut().item_spacing.y = if list { 0.0 } else { GRID_ROW_GAP };
             draw_culled_rows(ui, lines, height, &pinned, |ui, line| {
                 let start = line * columns;
@@ -522,9 +536,8 @@ impl Launcher {
                     let entry = &entries[shown[0]];
                     let played = console::last_played(entry, sources, &self.recents);
                     let words = console::list_line(entry, played, now);
-                    let place = (line, count);
                     let takes = wants_first && line == 0;
-                    self.library_line(ui, view, &row.key, entry, &words, place, takes, commands);
+                    self.library_line(ui, view, &row.key, entry, &words, takes, commands);
                     return;
                 }
                 ui.horizontal_top(|ui| {
@@ -541,7 +554,8 @@ impl Launcher {
         });
     }
 
-    /// A game as a cover on a shelf or in a grid: pressing it opens its page, its menu offers the rest.
+    /// A game as a cover on a shelf or in a grid: pressing it opens its page, its menu offers the rest. True
+    /// when Delete took its star off.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn game_cover(
         &mut self,
@@ -552,7 +566,7 @@ impl Launcher {
         width: f32,
         first: bool,
         commands: &mut Vec<Command>,
-    ) {
+    ) -> bool {
         let art = item
             .cover
             .and_then(|(host, app)| shown_cover_art(view, host, app, true));
@@ -574,13 +588,11 @@ impl Launcher {
                 app: item.app,
             });
         }
-        if let Some(star) = item.star
-            && response.has_focus()
-            && unstar_pressed(ui)
-        {
+        let star = item
+            .star
+            .filter(|_| response.has_focus() && unstar_pressed(ui));
+        if let Some(star) = star {
             commands.push(Command::ToggleFavourite(star.clone()));
-            // The focus moves to the next favourite (else the one before), not back to the top.
-            self.unstarred = Some(item.key.clone());
         }
         if let Some(anchor) = menu_request(ui, &response, dots.as_ref()) {
             let game = GameTarget::Library {
@@ -593,7 +605,17 @@ impl Launcher {
             };
             self.open_menu(menu, anchor, item.key.clone());
         }
+        star.is_some()
     }
+}
+
+/// The copy whose cover stands for a game on `host`: its own where it has one, else the best there is.
+fn cover_of(entry: &console::Entry, host: u64, app: u32) -> Option<(u64, u32)> {
+    let own = entry
+        .copies
+        .iter()
+        .find(|c| c.host == host && c.app_id == app && c.has_cover);
+    own.or_else(|| entry.cover()).map(|c| (c.host, c.app_id))
 }
 
 /// A game on a shelf or in a grid.

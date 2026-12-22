@@ -63,7 +63,7 @@ fn joined(parts: impl IntoIterator<Item = String>) -> Option<Line> {
 /// nobody counted.
 pub(in crate::ui) fn game_lines(
     host: &Host,
-    state: GameState,
+    state: &PlayState,
     running: bool,
     known: Known,
     recency: String,
@@ -79,9 +79,13 @@ pub(in crate::ui) fn game_lines(
                 let words = format!("{pc} \u{b7} {}", line.words());
                 Some(Line::new(words, ink).dot(shade::COLOR_OFFLINE.get()))
             }
-            _ if state == GameState::Suspended => {
+            _ if state.detail.state == GameState::Suspended => {
                 let words = format!("{} \u{b7} {pc}", tr("Suspended"));
                 Some(Line::new(words, ink).dot(*WARN))
+            }
+            _ if !state.detail.installed => {
+                let words = format!("{} \u{b7} {pc}", tr("Not installed"));
+                Some(Line::new(words, ink).dot(shade::COLOR_OFFLINE.get()))
             }
             _ => None,
         }
@@ -176,7 +180,7 @@ impl Launcher {
             use nightjar_policy::tile::{tile_pair, title_hash};
             tile_pair(title_hash(title))
         };
-        if let Some(version) = host.wide_request(app as i32, view.hosts.offers_art()) {
+        if let Some(version) = host.wide_request(app as i32, view.hosts.art_offered()) {
             commands.push(Command::RequestHeroArt {
                 host: host.id,
                 app: app as i32,
@@ -249,7 +253,7 @@ impl Launcher {
             },
             ..known
         };
-        let (status, facts) = game_lines(host, state.detail.state, running, known, recency);
+        let (status, facts) = game_lines(host, &state, running, known, recency);
         let problem = state.list_problem(host);
         let mut lines: Vec<Line> = facts.into_iter().collect();
         if let Some(why) = &problem {
@@ -350,14 +354,14 @@ impl Launcher {
         let main = self.main_action(host, game, state);
         let more = height + ACTION_GAP;
         let retry = tr("Try again");
-        let retry_face = Face::new(Some(Icon::Refresh), retry, Tone::Quiet, Size::STAGE);
+        let retry_face = Face::new(Some(Icon::Refresh), retry, Tone::Quiet, Size::STAGE).on_art();
         let retry_w = if problem {
             retry_face.width(ui) + ACTION_GAP
         } else {
             0.0
         };
         let left = room.width() - more - retry_w;
-        let width = if placed.upright && ui.available_width() < 500.0 {
+        let width = if Form::of(ui.ctx()) == Form::Phone {
             left
         } else {
             main.face().width(ui).min(left)
@@ -400,7 +404,9 @@ impl Launcher {
             }
         }
         let rect = Rect::from_min_size(pos2(x, room.top()), Vec2::splat(height));
-        let face = Face::new(Some(Icon::Dots), "", Tone::Quiet, Size::STAGE).said(tr("Options"));
+        let face = Face::new(Some(Icon::Dots), "", Tone::Quiet, Size::STAGE)
+            .said(tr("Options"))
+            .on_art();
         let options = button_in(ui, rect, Id::unique("hero-options"), face, true)
             .on_hover_text(tr("Options"));
         self.focus_item(&options, "hero-options", std::mem::take(first));

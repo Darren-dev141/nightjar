@@ -326,6 +326,22 @@ pub fn paint(ui: &Ui, left: Pos2, pieces: &[Piece]) {
     paint_measured(ui, left, pieces, pieces.iter().map(|p| measure(ui, p)));
 }
 
+/// Draws `pieces` as one small flat key from `left`, centred on its height, for a line of hints. Returns how
+/// wide it is.
+pub fn paint_hint(ui: &Ui, left: Pos2, pieces: &[Piece]) -> f32 {
+    const CAP: egui::Vec2 = vec2(22.0, 20.0);
+    const PAD: f32 = 7.0;
+    let words = galley(ui, &spoken(pieces), semibold(text::CAPTION), *ON_SURFACE);
+    let size = vec2((words.size().x + 2.0 * PAD).max(CAP.x), CAP.y);
+    let cap = Rect::from_min_size(left - vec2(0.0, CAP.y / 2.0), size);
+    let mut shapes = Vec::new();
+    crate::ui::glass::control(&mut shapes, ui.ctx(), cap, f32::from(radius::SMALL) - 2.0);
+    ui.painter().extend(shapes);
+    let at = centred_on_ink(&words, cap.center());
+    ui.painter().galley(at, words, *ON_SURFACE);
+    size.x
+}
+
 fn paint_measured(
     ui: &Ui,
     left: Pos2,

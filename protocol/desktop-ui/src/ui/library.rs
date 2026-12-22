@@ -919,40 +919,7 @@ impl Launcher {
         }
     }
 
-    /// Try again beside a Play the list stopped: reads the list again, whatever it last said.
-    pub(super) fn list_retry(
-        &mut self,
-        ui: &mut Ui,
-        rect: Rect,
-        key: &'static str,
-        first: bool,
-        host: u64,
-        commands: &mut Vec<Command>,
-    ) {
-        let face = Face::new(
-            Some(Icon::Refresh),
-            tr("Try again"),
-            Tone::Quiet,
-            Size::CONTROL,
-        );
-        let r = button_in(ui, rect, Id::unique(key), face, true);
-        self.focus_item(&r, key, first);
-        if r.clicked() {
-            commands.push(Command::ReadAppsAgain(host));
-        }
-    }
-
     /// Quit game, through the native Close game where the PC allows it, else the classic quit.
-    pub(super) fn press_end(
-        &mut self,
-        host: &Host,
-        game: &rubylight_native_api::library::Game,
-        state: &PlayState,
-    ) {
-        self.dialog = Self::end_prompt(host, game, state);
-        self.focus_dialog = true;
-    }
-
     pub(super) fn end_prompt(
         host: &Host,
         game: &rubylight_native_api::library::Game,

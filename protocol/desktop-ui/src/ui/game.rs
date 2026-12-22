@@ -141,11 +141,7 @@ impl Launcher {
             status,
             title: &game.title,
             lines,
-            over: if self.way_back_shows(ui.ctx()) {
-                t::SIZE_TOUCH_MIN + space::XS
-            } else {
-                0.0
-            },
+            over: self.over_stage(ui.ctx()),
         }
         .show(ui);
         let heading = ui.interact(placed.title, Id::unique("game-title"), Sense::hover());
@@ -247,7 +243,7 @@ impl Launcher {
             status: None,
             title,
             lines: Vec::new(),
-            over: t::SIZE_TOUCH_MIN,
+            over: self.over_stage(ui.ctx()),
         }
         .show(ui);
         self.way_back(ui, view, placed.stage.top());
@@ -261,43 +257,12 @@ impl Launcher {
         }
     }
 
-    /// Whether the stage carries the way back in words: not on a TV, whose remote has a key for it, nor
-    /// where it stands fixed on the window (a phone, iPhone Duo's rail).
-    fn way_back_shows(&self, ctx: &egui::Context) -> bool {
-        !self.tv && Form::of(ctx) != Form::Phone && safe_area::duo(ctx).is_none()
-    }
-
-    /// Back at the top of the stage, saying where it leads.
-    fn way_back(&mut self, ui: &mut Ui, view: &View<'_>, top: f32) {
-        const REACH: f32 = 14.0;
-        if self.tv {
-            return;
-        }
-        let ctx = ui.ctx().clone();
-        let page = ui.available_rect_before_wrap();
-        let words = match self.trail.last() {
-            Some((Screen::AllGames, _)) => tr("All games"),
-            Some((Screen::Apps(id), _)) => {
-                view.hosts.get(*id).map_or(tr("PCs"), |h| h.display_name())
-            }
-            Some((Screen::Home, _)) | None => tr("Games"),
-            Some(_) => tr("Back"),
-        };
-        let back = if self.way_back_shows(&ctx) {
-            let size = Size {
-                pad: 13.0,
-                ..Size::CONTROL
-            };
-            let face = Face::new(Some(Icon::Back), words, Tone::Plain, size).said(tr("Back"));
-            let at = pos2(page.left() - REACH, top + frame::bar_end(&ctx));
-            let rect = Rect::from_min_size(at, vec2(face.width(ui).min(320.0), size.height));
-            button_in(ui, rect, Id::unique("back"), face, true)
+    /// What the way back takes of the stage under the bar.
+    fn over_stage(&self, ctx: &egui::Context) -> f32 {
+        if self.back_takes_a_line(ctx) {
+            t::SIZE_TOUCH_MIN + space::XS
         } else {
-            let slot = Rect::from_min_size(page.min, Vec2::splat(chrome::BACK_SIZE));
-            self.back_button(ui, slot, tr("Back"))
-        };
-        if back.clicked() {
-            self.back_pressed = true;
+            0.0
         }
     }
 
@@ -327,7 +292,9 @@ impl Launcher {
         };
         let star_icon = if starred { Icon::StarOn } else { Icon::Star };
         let quiet = |icon: Icon, words: &'static str, said: &'static str| {
-            Face::new(Some(icon), words, Tone::Quiet, Size::STAGE).said(said)
+            Face::new(Some(icon), words, Tone::Quiet, Size::STAGE)
+                .said(said)
+                .on_art()
         };
         let retry = quiet(Icon::Refresh, tr("Try again"), tr("Try again"));
         let retry_w = if problem {

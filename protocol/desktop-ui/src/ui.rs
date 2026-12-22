@@ -77,7 +77,7 @@ use crate::strings::{en, tr, trf};
 use crate::theme::*;
 pub use about::SOURCE as ABOUT_SOURCE;
 use cards::*;
-pub(crate) use chrome::{BACK_SIZE, PAGE_TITLE};
+pub(crate) use chrome::BACK_SIZE;
 use covers::*;
 use dialogs::*;
 pub use hdr_calibration::{HdrCalibrationNotice, calibration_notice};
@@ -186,6 +186,8 @@ pub struct Launcher {
     length_filter: Option<nightjar_policy::game_info::library::Length>,
     /// Currently open inverted filter/sort popover on All games, if any.
     pub(crate) library_popover: Option<LibraryPopover>,
+    /// All games' drop-downs stand on a line of their own: its title leaves them no room beside it.
+    tools_below: bool,
     /// The SteamGridDB and IGDB keys as Settings → Advanced edits them; taken in when a field is left.
     pub game_info_keys: nightjar_policy::game_info::job::Keys,
     /// The item to focus when the screen is drawn again after Back.
@@ -426,6 +428,7 @@ impl Launcher {
             genre_filter: None,
             length_filter: None,
             library_popover: None,
+            tools_below: false,
             game_info_keys: Default::default(),
             restore_key: None,
             cards: Vec::new(),
@@ -719,8 +722,8 @@ impl Launcher {
         self.settle_play(&view, &sources, &mut commands);
         // Every page scrolls whole beneath the bar, so whatever is revealed rests below it.
         self.scroll_inset = frame::bar_end(&ctx) + space::S;
-        self.page_scrolled = 0.0;
         let drawn_screen = self.screen;
+        let wanted = self.restore_key.clone();
         ui.add_enabled_ui(!blocked, |ui| {
             if let Some(pc) = self
                 .destination_pc(&view)
@@ -728,9 +731,12 @@ impl Launcher {
             {
                 let to_top = self.chrome_to_top();
                 self.page_scrolled = page_scroll(ui, ("work", self.screen, pc.id), to_top, |ui| {
-                    if frame::Form::of(ui.ctx()) == frame::Form::Phone {
-                        // Under the PC picker and Search.
-                        ui.add_space(design_tokens::SIZE_TOUCH_MIN + space::M);
+                    if self.screen == Screen::Home
+                        && frame::Form::of(ui.ctx()) == frame::Form::Phone
+                    {
+                        let top = ui.cursor().top() - frame::page_top(ui.ctx());
+                        self.phone_row(ui, &view, top);
+                        ui.add_space(design_tokens::SIZE_TOUCH_MIN + space::L);
                     }
                     self.header(ui, &view, &mut commands);
                     self.work_page(ui, pc, &mut commands);
@@ -800,14 +806,15 @@ impl Launcher {
             // What rose over its neighbours, under the bar and whatever covers the page.
             glass::flush_deferred(ui);
         });
-        self.paint_ground(ui, &view);
+        self.paint_ground(ui);
         self.paint_hints(ui, &view);
         if blocked {
             self.focus_screen = held_focus;
         } else if self.restore_key.is_some() {
-            // Header Back runs after the old page draws. Only discard a missing focus target
-            // after its own page has had a pass to draw it, then fall back to the first item.
-            if self.screen == drawn_screen {
+            // Header Back runs after the old page draws, and a page may name the next target while it
+            // draws. Only discard a missing one after its own page has had a pass to draw it, then
+            // fall back to the first item.
+            if self.screen == drawn_screen && self.restore_key == wanted {
                 self.restore_key = None;
             }
             ctx.request_repaint();
@@ -990,60 +997,79 @@ impl Launcher {
         }
     }
 
-    /// The row that names a page under the bar: the way back at its start, the page's actions at its end.
+    /// How many of what the title names there are.
+    fn page_count(&self, view: &View<'_>) -> Option<usize> {
+        if self.screen != Screen::AllGames {
+            return None;
+        }
+        let sources: Vec<Source> = view.hosts.list.iter().map(Source::of).collect();
+        let library = self.library.get(&sources, &self.hidden_games);
+        Some(library.shown().len()).filter(|count| *count > 0)
+    }
+
+    /// The head of a page: the way back over it, then its name with the page's actions at the end. A phone has
+    /// the way back in a row of its own on top, and Search beside it where the page lists games.
     fn header(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>) {
         let Some(title) = self.page_title(view) else {
             return;
         };
         let ctx = ui.ctx().clone();
         let form = frame::Form::of(&ctx);
-        let on_rail = safe_area::duo(&ctx).is_some();
-        let back = self.has_back() && !self.tv;
-        // Work has no row of its own: its heading stands beside Back.
-        let bare = title.is_empty();
-        let height = chrome::BACK_SIZE;
-        let start = ui.cursor().min;
-        let mut indent = 0.0;
-        if back {
-            let slot = Rect::from_min_size(
-                start - vec2(chrome::ICON_OVERHANG, 0.0),
-                Vec2::splat(height),
-            );
-            if self.back_button(ui, slot, self.back_said()).clicked() {
-                self.back_pressed = true;
+        let (above, below) = form.head_gaps();
+        let height = design_tokens::SIZE_TOUCH_MIN;
+        // Where the window starts on the page, which scrolls.
+        let top = ui.cursor().top() - frame::page_top(&ctx);
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if self.way_back(ui, view, top) {
+                ui.add_space(height - above);
+            } else if form == frame::Form::Phone
+                && self.has_back()
+                && safe_area::duo(&ctx).is_none()
+            {
+                if matches!(self.screen, Screen::AllGames | Screen::Apps(_)) {
+                    self.phone_search(ui, top);
+                }
+                ui.add_space(height + space::L);
             }
-            indent = if on_rail {
-                0.0
-            } else if form == frame::Form::Phone {
-                height + space::M
-            } else {
-                height - chrome::ICON_OVERHANG + 2.0
-            };
-        }
-        if bare {
-            return;
-        }
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            ui.set_min_height(height);
-            ui.add_space(indent);
-            // A long name ends in an ellipsis before the page's actions, after it has given way in size.
-            let gap = if self.header_width > 0.0 {
-                space::L
-            } else {
-                0.0
-            };
-            let room = (ui.available_width() - self.header_width - gap).max(1.0);
-            let title = title_galley(ui, &title, room);
-            let (rect, _) = ui.allocate_exact_size(vec2(title.size().x, height), Sense::hover());
-            let heading = ui.interact(rect, Id::unique("page-title"), Sense::hover());
-            heading
-                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title.text()));
-            let at = pos2(rect.left(), rect.center().y - title.size().y / 2.0);
-            ui.painter().galley(at, title, *ON_SURFACE);
-            self.actions(ui, view, commands);
+            // Work names its PC itself.
+            if title.is_empty() {
+                return;
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.set_min_height(height);
+                // A long name ends in an ellipsis before the page's actions, after it has given way in size.
+                let gap = if self.header_width > 0.0 {
+                    space::L
+                } else {
+                    0.0
+                };
+                let count = self.page_count(view).map(|count| {
+                    let font = regular(text::LARGE_TITLE);
+                    ui.painter()
+                        .layout_no_wrap(count.to_string(), font, *ON_SURFACE_VARIANT)
+                });
+                let count_w = count.as_ref().map_or(0.0, |c| space::S + c.size().x);
+                let room = ui.available_width() - self.header_width - gap - count_w;
+                let title = title_galley(ui, &title, room.max(1.0));
+                let size = vec2(title.size().x + count_w, height);
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                let heading = ui.interact(rect, Id::unique("page-title"), Sense::hover());
+                heading.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Heading, true, title.text())
+                });
+                let at = pos2(rect.left(), rect.center().y - title.size().y / 2.0);
+                let end = at.x + title.size().x + space::S;
+                ui.painter().galley(at, title, *ON_SURFACE);
+                if let Some(count) = count {
+                    let at = pos2(end, rect.center().y - count.size().y / 2.0);
+                    ui.painter().galley(at, count, *ON_SURFACE_VARIANT);
+                }
+                self.actions(ui, view, commands);
+            });
+            ui.add_space(below);
         });
-        ui.add_space(form.head_gaps().1);
     }
 }
 
@@ -1075,9 +1101,6 @@ pub fn inherited_from(
     pc.into_iter().chain(profile).collect()
 }
 
-// The standalone raster fixtures still exercise the legacy backdrop renderer.
-#[cfg(test)]
-mod backdrop;
 #[cfg(test)]
 mod glass_shots;
 #[cfg(test)]

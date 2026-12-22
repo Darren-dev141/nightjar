@@ -102,7 +102,7 @@ pub(crate) fn paint_focus_ring(painter: &egui::Painter, rect: Rect, radius: u8) 
 /// The ring of a row in a list, whose neighbours and edge leave no room around it: on the row's own
 /// edge, with the gap inside.
 pub(crate) fn focus_ring_inside(painter: &egui::Painter, rect: Rect, radius: u8) {
-    let inset = glass::focus_reach();
+    let inset = glass::focus_reach(painter.ctx());
     let mut shapes = Vec::new();
     glass::focus(
         &mut shapes,

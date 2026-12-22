@@ -68,6 +68,12 @@ fn scrim() -> Scrim {
     }
 }
 
+/// How much of the canvas lies over the art where the words stand.
+#[cfg(test)]
+pub(in crate::ui) fn words_scrim() -> f32 {
+    scrim().words
+}
+
 /// How strong a blurred wash is over the canvas.
 fn wash_alpha(tile: bool) -> f32 {
     match (look(), tile) {
@@ -237,7 +243,8 @@ pub(super) fn paint_scrim(ui: &Ui, rect: Rect, safe_top: f32) {
         (1.0, 1.0),
     ];
     painter.add(veil(rect, true, foot.map(|(at, a)| (at * h, a)), canvas));
-    painter.add(veil(rect, false, side_stops(rect.width(), words), canvas));
+    let side = side_stops(rect.width(), words, frame::is_narrow(ui.ctx()));
+    painter.add(veil(rect, false, side, canvas));
 }
 
 /// The bar stands on this wherever the art goes up behind it.
@@ -251,17 +258,16 @@ fn bar_stops((edge, middle): (f32, f32), safe_top: f32) -> [(f32, f32); 5] {
     ]
 }
 
-/// Constant under the words' column, then eased to nothing before the end side.
-const WORDS_END: f32 = 0.38;
-const CLEAR_FROM: f32 = 0.84;
-
-fn side_stops(width: f32, words: f32) -> Vec<(f32, f32)> {
+/// Constant under the words' column, then eased to nothing before the end side: where that starts and where
+/// it ends. A narrow window's words take more of it.
+fn side_stops(width: f32, words: f32, narrow: bool) -> Vec<(f32, f32)> {
     const STEPS: usize = 10;
-    let mut stops = vec![(0.0, words * 1.16), (WORDS_END * width, words)];
+    let (from, to) = if narrow { (0.66, 1.0) } else { (0.38, 0.84) };
+    let mut stops = vec![(0.0, words * 1.16), (from * width, words)];
     stops.extend((1..=STEPS).map(|n| {
         let t = n as f32 / STEPS as f32;
         let eased = 1.0 - t * t * (3.0 - 2.0 * t);
-        (egui::lerp(WORDS_END..=CLEAR_FROM, t) * width, words * eased)
+        (egui::lerp(from..=to, t) * width, words * eased)
     }));
     stops
 }

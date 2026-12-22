@@ -6,7 +6,7 @@ use super::*;
 /// Between two shelves.
 const SHELF_GAP: f32 = 24.0;
 /// A heading is this high to press and stands closer to what is above it: its words are 12 over the covers.
-const HEAD_H: f32 = t::SIZE_TOUCH_MIN;
+pub(super) const HEAD_H: f32 = t::SIZE_TOUCH_MIN;
 const HEAD_RISE: f32 = 12.0;
 /// How far a heading's press reaches past its words at the start and the end.
 const HEAD_PAD: f32 = 10.0;
@@ -31,8 +31,6 @@ pub(super) fn cover_width(ctx: &egui::Context) -> f32 {
     match Form::of(ctx) {
         Form::Phone => 128.0,
         Form::Desktop => 152.0,
-        // A tablet has the height for the desktop's covers.
-        Form::Handheld if height >= 700.0 => 152.0,
         Form::Handheld => (106.0 * height / 540.0).clamp(88.0, 122.0).round(),
         Form::Tv => (110.0 * height / 540.0).clamp(96.0, 160.0).round(),
     }

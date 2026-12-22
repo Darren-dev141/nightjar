@@ -47,7 +47,7 @@ fn back_from_a_game_restores_the_focus_on_home() {
         f.press(Key::ArrowDown);
         let id = f.ctx.memory(|m| m.focused())?;
         let rect = f.ctx.read_response(id)?.rect;
-        (rect.height() == cover_height(rect.width()) && rect.top() > chrome::page_top(&f.ctx))
+        (rect.height() == cover_height(rect.width()) && rect.top() > frame::page_top(&f.ctx))
             .then_some(id)
     });
     let shelf = shelf.expect("a shelf's cover");
@@ -189,10 +189,10 @@ fn a_game_hides_from_home_and_shows_again_from_all_games() {
     assert!(shows(&f, "Beta"), "{:?}", f.drawn);
 }
 
-/// Home has a row per store, largest first, each as wide as the window and ending in an All tile
-/// when more games follow; the apps of no store come last as Other apps.
+/// Home has a shelf per store, largest first, that runs off the window's edge; the apps of no store come
+/// last as Other apps. A shelf's heading opens all of its games.
 #[test]
-fn home_shows_a_row_per_store_that_ends_in_an_all_tile() {
+fn home_has_a_shelf_per_store_whose_heading_opens_it() {
     let mut f = store_mix();
     f.size = vec2(1280.0, 2400.0);
     f.settle();
@@ -212,17 +212,13 @@ fn home_shows_a_row_per_store_that_ends_in_an_all_tile() {
     );
     f.size = vec2(1280.0, 720.0);
     f.settle();
-    // Twelve Steam games do not fit one row at 1280: the row ends in "All 12", which opens All
-    // games on Steam.
-    assert!(shows(&f, "All 12"), "{:?}", f.drawn);
-    assert!(!shows(&f, "Steam 11"), "the rest wait behind the tile");
-    let tile = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "All 12")
-        .map(|p| p.1)
-        .unwrap();
-    f.click_at(tile.center(), egui::PointerButton::Primary);
+    assert!(
+        !shows(&f, "Steam 11"),
+        "the rest wait past the window's edge"
+    );
+    let heading = Id::unique("heading:row:store:steam");
+    let heading = f.ctx.read_response(heading).expect("Steam's heading").rect;
+    f.click_at(heading.center(), egui::PointerButton::Primary);
     assert_eq!(f.l.screen, Screen::AllGames);
     assert_eq!(
         f.l.library_filter,
@@ -238,89 +234,10 @@ fn home_shows_a_row_per_store_that_ends_in_an_all_tile() {
     assert_eq!(f.l.screen, Screen::Home);
 }
 
-/// A column so narrow that one cover fills a line still shows each long row's All tile, alone,
-/// instead of a header over nothing; the tile still opens the row's games. (The top bar keeps the
-/// window's page wider than that, so Home is drawn into a narrow column of its own here.)
-#[test]
-fn at_one_column_a_long_row_is_its_all_tile() {
-    let mut f = store_mix();
-    let column = vec2(210.0, 2400.0);
-    assert_eq!(
-        grid(column.x - 2.0 * chrome::page_margin(column.x)).0,
-        1,
-        "one column"
-    );
-    let mut drawn = Vec::new();
-    let mut tile = None;
-    let mut clicked_at = None;
-    for n in 0..6 {
-        // The last passes click where the tile was drawn.
-        let button = |pos, pressed| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let events = match (n, tile.or(clicked_at)) {
-            (3, Some(at)) => {
-                clicked_at = Some(at);
-                vec![egui::Event::PointerMoved(at)]
-            }
-            (4, Some(at)) => vec![button(at, true)],
-            (5, Some(at)) => vec![button(at, false)],
-            _ => Vec::new(),
-        };
-        f.time += 0.05;
-        let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, column)),
-            time: Some(f.time),
-            events,
-            focused: true,
-            ..Default::default()
-        };
-        let mut commands = Vec::new();
-        let mut output = f.ctx.run_ui(input, |ui| {
-            let view = View {
-                hosts: &f.hosts,
-                pads: &f.pads,
-                connecting: None,
-                waking: None,
-            };
-            draw_home(&mut f.l, ui, &view, &mut commands);
-        });
-        // Debug builds of epaint refuse to drop font textures nobody uploaded.
-        output.textures_delta.clear();
-        drawn.clear();
-        let mut placed = Vec::new();
-        for clipped in &output.shapes {
-            collect_text(&clipped.shape, &mut drawn);
-            collect_placed(&clipped.shape, clipped.clip_rect, &mut placed);
-        }
-        tile = placed
-            .iter()
-            .find(|(t, ..)| t == "All 12")
-            .map(|p| p.1.center());
-    }
-    assert!(
-        drawn.iter().any(|t| t == "All 2"),
-        "every long row ends in its tile: {drawn:?}"
-    );
-    assert!(
-        !drawn.iter().any(|t| t == "Steam 00"),
-        "no cover fits beside the tile: {drawn:?}"
-    );
-    assert!(tile.is_some(), "Steam's row is its All tile: {drawn:?}");
-    assert_eq!(f.l.screen, Screen::AllGames, "the tile opens All games");
-    assert_eq!(
-        f.l.library_filter,
-        console::LibraryFilter::Store("steam".into())
-    );
-}
-
-/// A screen reader hears whose games an All tile opens, which destination is the current one,
+/// A screen reader hears whose games a shelf's heading opens, which destination is the current one,
 /// and a subpage's Back apart from the destination of the same name.
 #[test]
-fn screen_readers_hear_the_all_tiles_store_the_current_destination_and_where_back_leads() {
+fn screen_readers_hear_a_shelfs_store_the_current_destination_and_where_back_leads() {
     fn node<'a>(f: &'a Frames, label: &str) -> Option<&'a egui::accesskit::Node> {
         f.access
             .as_ref()?
@@ -335,12 +252,12 @@ fn screen_readers_hear_the_all_tiles_store_the_current_destination_and_where_bac
     f.settle();
     assert!(
         node(&f, "All Steam games, 12").is_some(),
-        "the tile names its store"
+        "the heading names its store"
     );
     assert_eq!(
-        node(&f, "Home").and_then(|n| n.toggled()),
+        node(&f, "Games").and_then(|n| n.toggled()),
         Some(Toggled::True),
-        "Home is the current destination"
+        "Games is the current destination"
     );
     assert_eq!(
         node(&f, "PCs").and_then(|n| n.toggled()),
@@ -356,9 +273,9 @@ fn screen_readers_hear_the_all_tiles_store_the_current_destination_and_where_bac
         "Back is not a second \"PCs\""
     );
     assert_eq!(
-        node(&f, "PCs").and_then(|n| n.toggled()),
+        node(&f, "Games").and_then(|n| n.toggled()),
         Some(Toggled::True),
-        "the PCs pill, marked"
+        "a PC's games belong to Games"
     );
 }
 
@@ -871,24 +788,6 @@ fn home_list_lines_walk_with_the_pad_and_open_their_game() {
         "{:?}",
         f.l.screen
     );
-}
-
-/// Rows, not by store: one Library line of what fits, its All tile opening All games.
-#[test]
-fn home_rows_of_one_library_end_in_its_all_tile() {
-    let mut f = store_mix();
-    f.l.settings.home_group = HomeGroup::None;
-    f.settle();
-    assert!(shows(&f, "Library") && shows(&f, "All 19"), "{:?}", f.drawn);
-    let tile = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "All 19")
-        .map(|p| p.1)
-        .unwrap();
-    f.click_at(tile.center(), egui::PointerButton::Primary);
-    assert_eq!(f.l.screen, Screen::AllGames);
-    assert_eq!(f.l.library_filter, console::LibraryFilter::All);
 }
 
 /// A focused cover's title that is cut short runs sideways after a pause, and only then.
