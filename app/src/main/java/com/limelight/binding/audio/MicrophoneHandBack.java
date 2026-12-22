@@ -52,7 +52,8 @@ public final class MicrophoneHandBack {
 
     /** Gives the permission back and closes Nightjar; false, with nothing done, when something started since the row was drawn. */
     public static boolean press(Context context) {
-        if (!canGiveBack(context)) return false;
+        // canGiveBack asks for the version too; lint only sees it here, in front of the call.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !canGiveBack(context)) return false;
         LimeLog.info("Microphone: the permission goes back to Android");
         try {
             context.revokeSelfPermissionOnKill(Manifest.permission.RECORD_AUDIO);
