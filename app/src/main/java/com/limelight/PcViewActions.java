@@ -45,7 +45,7 @@ final class PcViewActions {
     /** Type an address or scan the code a host shows. A device with no camera has only the first, so + goes straight to it. */
     void offerAddPc() {
         Intent add = new Intent(view, AddComputerManually.class);
-        if (!view.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) {
+        if (!com.limelight.preferences.QrScanActivity.hasCamera(view)) {
             view.startActivity(add);
             return;
         }

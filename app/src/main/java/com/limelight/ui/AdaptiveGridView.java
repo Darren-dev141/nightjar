@@ -500,6 +500,9 @@ public class AdaptiveGridView extends GridView {
         if (markedAction != null) markedAction.setHovered(false);
         markedAction = action;
         if (action != null) action.setHovered(true);
+        // The card draws the ring, around itself or around the button. The button's own state draws only the button again.
+        View card = getSelectedView();
+        if (card != null) card.invalidate();
         if (wasMarked != (markedAction != null) && onMarkChanged != null) {
             onMarkChanged.run();
         }

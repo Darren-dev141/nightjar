@@ -484,8 +484,7 @@ public class PcViewHostActionsTest {
     /** + offers both ways in where there is a camera; with none there is one way, and + takes it. */
     @Test
     public void plusOffersAddAndScanWithACamera() {
-        org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
-                .setSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY, true);
+        TestCamera.plugIn();
         ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
         try {
             Library screen = controller.get();
@@ -498,6 +497,22 @@ public class PcViewHostActionsTest {
             assertTrue(button(choices, screen.getString(R.string.addpc_scan_code)).performClick());
             Intent scan = Shadows.shadowOf(screen).getNextStartedActivity();
             assertTrue(scan.getBooleanExtra(com.limelight.preferences.AddComputerManually.EXTRA_SCAN, false));
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /** A TV that could take a USB camera and has none offered to scan a code. */
+    @Test
+    public void plusGoesStraightToAddWhereACameraIsOnlyPossible() {
+        TestCamera.possible();
+        ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
+        try {
+            Library screen = controller.get();
+            screen.findViewById(R.id.manuallyAddPc).performClick();
+            assertNull(ReflectionHelpers.getField(screen, "addPcSheet"));
+            assertEquals(com.limelight.preferences.AddComputerManually.class.getName(),
+                    Shadows.shadowOf(screen).getNextStartedActivity().getComponent().getClassName());
         } finally {
             controller.pause().stop().destroy();
         }

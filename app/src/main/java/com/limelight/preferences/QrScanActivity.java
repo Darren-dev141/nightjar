@@ -1,8 +1,11 @@
 package com.limelight.preferences;
 
 import android.Manifest;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraManager;
 import android.os.Bundle;
 import android.widget.TextView;
 
@@ -34,6 +37,18 @@ import java.util.concurrent.Executors;
  */
 public class QrScanActivity extends NightjarActivity {
     public static final String EXTRA_LINK = "com.limelight.preferences.QrScanActivity.link";
+
+    /** Whether a camera is there to scan with. Many a TV and TV box says it could take one and has none. */
+    public static boolean hasCamera(Context context) {
+        if (!context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) return false;
+        CameraManager cameras = (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
+        try {
+            return cameras == null || cameras.getCameraIdList().length > 0;
+        } catch (CameraAccessException | RuntimeException e) {
+            // Blocked or busy is not absent: the scan itself says what is wrong.
+            return true;
+        }
+    }
 
     private final ExecutorService analysis = Executors.newSingleThreadExecutor(
             task -> new Thread(task, "QR scan"));
