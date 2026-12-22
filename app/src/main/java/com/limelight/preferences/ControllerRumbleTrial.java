@@ -43,8 +43,6 @@ final class ControllerRumbleTrial {
         void felt(UsbDevice device, GameSirHidRumbleSink sink);
     }
 
-    /** About 38 % of full strength, at which owners of a Legion G9 2026 felt it. */
-    static final short STRENGTH = 0x6000;
     static final int RUMBLE_MS = 500;
 
     private final Context context;
@@ -168,7 +166,8 @@ final class ControllerRumbleTrial {
             return;
         }
         result.setOnFailure(() -> handler.post(() -> lost(mine)));
-        result.rumble(STRENGTH, STRENGTH);
+        short level = GameSirHidRumbleSink.tryLevel(running.getProductId());
+        result.rumble(level, level);
         handler.postDelayed(stopAndAsk, RUMBLE_MS);
     }
 

@@ -70,7 +70,10 @@ import java.util.function.BooleanSupplier;
                 PcViewLifecycleTest.NoNativeMoonBridge.class})
 public class GameSirRumbleTrialTest {
     private static final int WUJI = 0x1161;
+    /** The try-out's half second. */
     private static final byte[] WEAK = {4, 0x60, 1, 0x60, 1, 0, 0, 0, 0};
+    /** A game's rumble at 38 %, on a model that is sent 100 at most. */
+    private static final byte[] GAME = {4, 38, 1, 38, 1, 0, 0, 0, 0};
     private static final byte[] STOP = {4, 0, 0, 0, 0, 0, 0, 0, 0};
 
     // Interface 1 as the owner read it: vendor page 0xFF7A, 64 bytes in and out, no report ID.
@@ -107,10 +110,44 @@ public class GameSirRumbleTrialTest {
 
     @Test
     public void aModelWithoutAPublishedCommandGetsTheNineByteForm() {
-        assertArrayEquals(WEAK, GameSirHidRumbleSink.buildTimedReport((short) 0x6000, (short) 0x6000));
-        assertArrayEquals(bytes(4, 0xFF, 1, 0, 0, 0, 0, 0, 0), GameSirHidRumbleSink.buildTimedReport((short) 0xFFFF, (short) 0));
-        assertArrayEquals(bytes(4, 0, 0, 0x80, 1, 0, 0, 0, 0), GameSirHidRumbleSink.buildTimedReport((short) 0, (short) 0x8000));
-        assertArrayEquals(STOP, GameSirHidRumbleSink.buildTimedReport((short) 0, (short) 0));
+        assertArrayEquals(bytes(4, 0x60, 1, 0x60, 1, 0, 0, 0, 0),
+                GameSirHidRumbleSink.buildTimedReport((short) 0x6000, (short) 0x6000, 0xFF));
+        assertArrayEquals(bytes(4, 0xFF, 1, 0, 0, 0, 0, 0, 0),
+                GameSirHidRumbleSink.buildTimedReport((short) 0xFFFF, (short) 0, 0xFF));
+        assertArrayEquals(bytes(4, 0, 0, 0x80, 1, 0, 0, 0, 0),
+                GameSirHidRumbleSink.buildTimedReport((short) 0, (short) 0x8000, 0xFF));
+        assertArrayEquals(STOP, GameSirHidRumbleSink.buildTimedReport((short) 0, (short) 0, 0xFF));
+    }
+
+    // Nobody published what a strength above 100 does on these: scaled into 0 to 100, so light and strong stay different.
+    @Test
+    public void onlyModelsWithAPublishedRangeAreSentMoreThan100() throws Exception {
+        assertEquals(255, GameSirHidRumbleSink.maxStrength(0x1134));
+        assertEquals(255, GameSirHidRumbleSink.maxStrength(0x1136));
+        for (int model : new int[] {0x100F, WUJI, 0x1234}) assertEquals(100, GameSirHidRumbleSink.maxStrength(model));
+        int before = 0;
+        for (int level = 0; level <= 0xFF; level++) {
+            byte[] sent = GameSirHidRumbleSink.buildTimedReport((short) (level << 8), (short) (level << 8), 100);
+            assertTrue("never weaker for more", sent[1] >= before && sent[1] <= 100 && sent[3] == sent[1]);
+            assertEquals("a light rumble is not lost", level != 0, sent[1] != 0);
+            before = sent[1];
+        }
+        assertEquals(100, before);
+
+        GameSirHidRumbleSink sink = GameSirHidRumbleSink.openTried(usb, plugIn(pad(0x3537, 0x100F), true));
+        assertNotNull(sink);
+        sink.rumble((short) 0xFFFF, (short) 0x4000);
+        await(() -> !FakeUsbConnectionShadow.bulkOutputs.isEmpty());
+        assertArrayEquals(bytes(4, 100, 1, 26, 1, 0, 0, 0, 0), FakeUsbConnectionShadow.bulkOutputs.get(0));
+        sink.stop();
+        assertEndedWithStop();
+
+        // The try-out itself: 96 where the range is 255 or unknown, 38 where it is known to end at 100.
+        for (int model : new int[] {0x1134, 0x1136, WUJI, 0x100F}) {
+            short level = GameSirHidRumbleSink.tryLevel(model);
+            assertEquals(model == 0x100F ? 38 : 96,
+                    GameSirHidRumbleSink.buildTimedReport(level, level, GameSirHidRumbleSink.maxStrength(model))[1]);
+        }
     }
 
     // The bytes its owner recorded and felt (NOTICE: tb322fc-linux), without hidraw's leading report number 0.
@@ -177,7 +214,7 @@ public class GameSirRumbleTrialTest {
         assertTrue("opening it sends nothing", FakeUsbConnectionShadow.attempts.isEmpty());
         sink.rumble((short) 0x6000, (short) 0x6000);
         await(() -> FakeUsbConnectionShadow.bulkOutputs.size() >= 4);
-        for (byte[] sent : FakeUsbConnectionShadow.bulkOutputs) assertArrayEquals(WEAK, sent);
+        for (byte[] sent : FakeUsbConnectionShadow.bulkOutputs) assertArrayEquals(GAME, sent);
         sink.stop();
         assertEndedWithStop();
     }
@@ -210,7 +247,7 @@ public class GameSirRumbleTrialTest {
             await(() -> !registered.isEmpty());
             registered.get(0).rumble((short) 0x6000, (short) 0x6000);
             await(() -> !FakeUsbConnectionShadow.bulkOutputs.isEmpty());
-            assertArrayEquals(WEAK, FakeUsbConnectionShadow.bulkOutputs.get(0));
+            assertArrayEquals(GAME, FakeUsbConnectionShadow.bulkOutputs.get(0));
         } finally {
             companion.stop();
             handler.destroy();

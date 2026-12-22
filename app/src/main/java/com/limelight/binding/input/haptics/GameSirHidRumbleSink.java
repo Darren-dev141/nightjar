@@ -36,10 +36,11 @@ import java.util.concurrent.TimeUnit;
  * G9 Wuji {@code 3537:1161}:
  * <ul>
  * <li>Nine bytes, the last four for trigger motors: Legion G9 2025 {@code 3537:1134} as Lenovo's own app sends it, the G8+
- * MFi, and the Nova 2 Lite {@code 3537:100f}, there with strengths up to 100 only. Every model without a form of its own
- * gets this one, the Wuji too.
+ * MFi, and the Nova 2 Lite {@code 3537:100f}. Every model without a form of its own gets this one, the Wuji too.
  * <li>Six bytes, the last one the sum of the others: Legion G9 2026 {@code 3537:1136}. Only that model gets it.
  * </ul>
+ * <p>Strengths run from 0 to 255 on the two Legion G9 with a published command. The Nova 2 Lite was only run with 0 to 100,
+ * and for the other models nobody published a range: they get 0 to 100 ({@link #maxStrength}).
  */
 public final class GameSirHidRumbleSink implements UsbRumbleSink {
     public static final int VENDOR_ID = 0x3537;
@@ -59,6 +60,11 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
     /** The Legion G9 2026, whose published command ends in a sum instead. */
     static final int SUMMED_PRODUCT_ID = 0x1136;
     static final int SUMMED_REPORT_SIZE = 6;
+    private static final int LEGION_G9_2025_PRODUCT_ID = 0x1134;
+    private static final int NOVA_2_LITE_PRODUCT_ID = 0x100F;
+    static final int FULL_STRENGTH = 0xFF;
+    /** The highest strength for a model whose range nobody published. */
+    static final int SAFE_STRENGTH = 100;
     private static final long TIMED_KEEPALIVE_INTERVAL_NS = TimeUnit.MILLISECONDS.toNanos(100L);
 
     private final UsbDeviceConnection connection;
@@ -67,6 +73,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
     /** A controller other than the G8+ MFi: commands that run out by themselves. */
     private final boolean timed;
     private final boolean summed;
+    private final int maxStrength;
     private final long keepaliveNs;
     private final Object lock = new Object();
     private final CountDownLatch shutdownLatch = new CountDownLatch(1);
@@ -87,12 +94,13 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
             UsbInterface vendorInterface,
             UsbEndpoint outEndpoint,
             boolean timed,
-            boolean summed) {
+            int productId) {
         this.connection = connection;
         this.vendorInterface = vendorInterface;
         this.outEndpoint = outEndpoint;
         this.timed = timed;
-        this.summed = summed;
+        this.summed = timed && productId == SUMMED_PRODUCT_ID;
+        this.maxStrength = maxStrength(productId);
         this.keepaliveNs = timed ? TIMED_KEEPALIVE_INTERVAL_NS : KEEPALIVE_INTERVAL_NS;
         this.worker = new Thread(this::runOutput, "GameSir HID rumble");
         this.worker.setDaemon(true);
@@ -215,10 +223,32 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
                 && !hasItem(descriptor, length, 1, 8, -1);
     }
 
+    /** The highest strength this model is sent: what somebody ran it with and published. */
+    static int maxStrength(int productId) {
+        return productId == PRODUCT_ID || productId == LEGION_G9_2025_PRODUCT_ID || productId == SUMMED_PRODUCT_ID
+                ? FULL_STRENGTH : SAFE_STRENGTH;
+    }
+
+    /** A motor level in the model's own range. Scaled, not cut off, and rounded up: a light rumble stays one. */
+    private static byte strength(short motor, int maxStrength) {
+        int level = (motor >>> 8) & 0xFF;
+        return (byte) ((level * maxStrength + 0xFE) / 0xFF);
+    }
+
+    /**
+     * The motor level for the try-out in Controller test: strength 96 of 255, which the owner of a Legion G9 2026 felt. A
+     * model with an unknown range gets the same 96, or its owner might feel nothing and say no; the Nova 2 Lite, which is
+     * known to count to 100, gets 38.
+     */
+    public static short tryLevel(int productId) {
+        boolean unknownRange = maxStrength(productId) == SAFE_STRENGTH && productId != NOVA_2_LITE_PRODUCT_ID;
+        return (short) (unknownRange ? 0xF400 : 0x6000);
+    }
+
     /** The command for GameSir's other controllers: both grip motors for one time step, the trigger motors off. */
-    static byte[] buildTimedReport(short lowFreqMotor, short highFreqMotor) {
-        byte left = (byte) (lowFreqMotor >>> 8);
-        byte right = (byte) (highFreqMotor >>> 8);
+    static byte[] buildTimedReport(short lowFreqMotor, short highFreqMotor, int maxStrength) {
+        byte left = strength(lowFreqMotor, maxStrength);
+        byte right = strength(highFreqMotor, maxStrength);
         byte[] report = new byte[TIMED_REPORT_SIZE];
         report[0] = REPORT_ID_RUMBLE;
         report[1] = left;
@@ -230,7 +260,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
 
     /** The same for the Legion G9 2026: no trigger motors, and the low byte of the sum of the other five at the end. */
     static byte[] buildSummedReport(short lowFreqMotor, short highFreqMotor) {
-        byte[] report = Arrays.copyOf(buildTimedReport(lowFreqMotor, highFreqMotor), SUMMED_REPORT_SIZE);
+        byte[] report = Arrays.copyOf(buildTimedReport(lowFreqMotor, highFreqMotor, FULL_STRENGTH), SUMMED_REPORT_SIZE);
         report[5] = (byte) (report[0] + report[1] + report[2] + report[3] + report[4]);
         return report;
     }
@@ -305,8 +335,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
                 + GameSirRumbleChoice.key(device.getVendorId(), device.getProductId())
                 + " on interface " + vendorIface.getId()
                 + (outEndpoint != null ? " (interrupt OUT)" : " (HID SET_REPORT fallback)"));
-        return new GameSirHidRumbleSink(conn, vendorIface, outEndpoint, tried,
-                tried && device.getProductId() == SUMMED_PRODUCT_ID);
+        return new GameSirHidRumbleSink(conn, vendorIface, outEndpoint, tried, device.getProductId());
     }
 
     private static ProbedInterface findVendorInterface(UsbDevice device, UsbDeviceConnection conn, boolean tried) {
@@ -555,7 +584,8 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
 
     private byte[] buildReport(short lowFreqMotor, short highFreqMotor) {
         if (summed) return buildSummedReport(lowFreqMotor, highFreqMotor);
-        return timed ? buildTimedReport(lowFreqMotor, highFreqMotor) : buildRumbleReport(lowFreqMotor, highFreqMotor);
+        return timed ? buildTimedReport(lowFreqMotor, highFreqMotor, maxStrength)
+                : buildRumbleReport(lowFreqMotor, highFreqMotor);
     }
 
     private boolean sendReport(byte[] report) {
