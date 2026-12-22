@@ -249,6 +249,9 @@ pub struct Facts {
     /// Early decode was asked for on a PyroWave stream but the host sent no records, so the
     /// frames arrive whole; the overlay and the log say so.
     pub early_without_records: bool,
+    /// HDR was asked for and the stream has none: what to tell the player, once per PC
+    /// (`hdr_lost_notice`).
+    pub hdr_lost: Option<String>,
     /// What "Prefer YUV 4:4:4" and "10-bit color (SDR)" came to, told once the stream starts.
     pub color_notice: Option<String>,
     /// PyroWave was chosen and the stream runs another codec: what to tell the player, once per

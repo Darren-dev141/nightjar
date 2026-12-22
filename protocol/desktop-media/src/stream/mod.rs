@@ -243,9 +243,9 @@ pub use connect::{
 pub use frame_warp::frame_warp_notice;
 use negotiate::*;
 pub use negotiate::{
-    base_probe_formats, claimed_color_notice, codec_name, color_probe_formats, plain_formats,
-    probes_color, pyrowave_bitrate_warning, pyrowave_minimum_notice, pyrowave_notice,
-    pyrowave_notices_if_stream, stream_mode,
+    base_probe_formats, claimed_color_notice, codec_name, color_probe_formats, hdr_lost_notice,
+    plain_formats, probes_color, pyrowave_bitrate_warning, pyrowave_minimum_notice,
+    pyrowave_notice, pyrowave_notices_if_stream, stream_mode,
 };
 use pipeline::{Notice, Shared, lock};
 use present::{Pacer, PacingMode, VideoTexture, viewport};

@@ -1280,6 +1280,62 @@ fn a_chosen_pyrowave_that_does_not_stream_is_logged_and_told() {
     );
 }
 
+/// HDR was on and the stream ran in 8-bit SDR, as with a PC set to HEVC without Main10, and the
+/// start said nothing.
+#[test]
+fn a_stream_that_lost_hdr_says_so_once_per_pc() {
+    let hdr = |codec| Settings {
+        codec,
+        hdr: true,
+        ..Default::default()
+    };
+    let text = "The PC and this device share no HDR codec, so the stream is in SDR.";
+    for codec in [
+        CodecPreference::Auto,
+        CodecPreference::Hevc,
+        CodecPreference::Av1,
+        CodecPreference::PyroWave,
+        CodecPreference::PyroWave444,
+    ] {
+        for (negotiated, told) in [
+            (VIDEO_FORMAT_H264, true),
+            (VIDEO_FORMAT_H265, true),
+            (VIDEO_FORMAT_AV1_MAIN8, true),
+            (VIDEO_FORMAT_PYROWAVE, true),
+            (VIDEO_FORMAT_H265_MAIN10, false),
+            (VIDEO_FORMAT_AV1_MAIN10, false),
+            (VIDEO_FORMAT_PYROWAVE_MAIN10, false),
+        ] {
+            assert_eq!(
+                hdr_notice(&hdr(codec), negotiated).as_deref(),
+                told.then_some(text),
+                "{codec:?} streaming {negotiated:#x}"
+            );
+            let sdr = Settings {
+                hdr: false,
+                ..hdr(codec)
+            };
+            assert_eq!(hdr_notice(&sdr, negotiated), None, "HDR off");
+        }
+    }
+    assert_eq!(
+        hdr_notice(&hdr(CodecPreference::H264), VIDEO_FORMAT_H264),
+        None,
+        "H.264 was chosen, which has no HDR"
+    );
+    // Once per PC, until HDR streams from it; a 10-bit SDR stream is no HDR.
+    let mut pc = HostRecord::default();
+    let mut notice = |hdr, lost, format| hdr_lost_notice(&mut pc, hdr, lost, format);
+    let first = (Some(text.to_owned()), true);
+    assert_eq!(notice(true, Some(text), VIDEO_FORMAT_H265), first);
+    let quiet = (None, false);
+    assert_eq!(notice(true, Some(text), VIDEO_FORMAT_H265), quiet);
+    assert_eq!(notice(false, None, VIDEO_FORMAT_H265_MAIN10), quiet);
+    assert_eq!(notice(true, Some(text), VIDEO_FORMAT_H265), quiet);
+    assert_eq!(notice(true, None, VIDEO_FORMAT_H265_MAIN10), (None, true));
+    assert_eq!(notice(true, Some(text), VIDEO_FORMAT_H265), first);
+}
+
 /// A PC tests each PyroWave mode on its own, so one can have 8-bit PyroWave and no 10-bit. The
 /// handshake takes PyroWave first: an HDR stream ran in 8-bit SDR although both ends had HEVC HDR.
 #[test]

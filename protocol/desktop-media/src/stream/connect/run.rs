@@ -703,6 +703,7 @@ pub(crate) fn connect(
             outcome.negotiated_video_format & VIDEO_FORMAT_MASK_PYROWAVE != 0,
             outcome.pyrowave_records_enabled,
         ) == EarlyState::NoRecords,
+        hdr_lost: hdr_notice(settings, outcome.negotiated_video_format),
         color_notice: color_notice(&offer, outcome.negotiated_video_format),
         pyrowave_fallback: None,
         pyrowave_link,

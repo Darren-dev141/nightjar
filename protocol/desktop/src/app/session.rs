@@ -329,10 +329,19 @@ impl App {
             ),
             None => (streaming.facts.color_notice.clone(), false),
         };
-        if notices_changed || frame_warp_changed || color_changed {
+        let (hdr_lost, hdr_changed) = match self.hosts.get_mut(streaming.host_id) {
+            Some(host) => stream::hdr_lost_notice(
+                &mut host.record,
+                settings.hdr,
+                streaming.facts.hdr_lost.as_deref(),
+                streaming.facts.format,
+            ),
+            None => (streaming.facts.hdr_lost.clone(), false),
+        };
+        if notices_changed || frame_warp_changed || color_changed || hdr_changed {
             self.save_hosts();
         }
-        let hdr_note = self.hdr_note.take();
+        let hdr_note = self.hdr_note.take().or(hdr_lost);
         #[cfg(target_os = "linux")]
         let decoder_notes =
             self.linux_stream_start(&settings, pacing == stream::present::PacingMode::Vsync);
