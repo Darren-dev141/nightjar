@@ -8,7 +8,7 @@ use nightjar_policy::http::NativeLibrary;
 use nightjar_policy::onscreen_pad::PadLayout;
 use serde::{Deserialize, Serialize};
 
-use super::files::{Files, Kind};
+use super::files::{Files, Kind, LAST_WAIT, turn};
 use super::kinds::{
     COLOR_LUTS, CONTROLLERS, FAVOURITES, HDR_CALIBRATIONS, HIDDEN_GAMES, HOSTS, HOTKEYS,
     OSC_LANDSCAPE, OSC_PORTRAIT, PAD_SHORTCUTS, PROFILES, RECENTS, SETTINGS, SHORTCUTS,
@@ -209,13 +209,13 @@ pub(super) fn back_up(path: &Path, suffix: &str) -> std::io::Result<PathBuf> {
     unreachable!("a free name")
 }
 
-/// Puts `from` in the place of `to`. Windows refuses that while a program has either open, as virus
-/// scanners and backup programs do for a moment, so there it is tried again for up to 70 ms.
-pub(super) fn put_in_place(from: &Path, to: &Path) -> std::io::Result<()> {
-    // Only Windows refuses it; elsewhere an open file can be replaced.
+/// Opens, reads or replaces a file. Windows refuses that while a program has the file for itself, as
+/// virus scanners and backup programs do for a moment, so there it is tried again for up to 70 ms.
+fn unless_held<T>(work: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+    // Only Windows refuses it; elsewhere an open file can be read and replaced.
     #[cfg(windows)]
     for wait in [10, 20, 40] {
-        match std::fs::rename(from, to) {
+        match work() {
             // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION.
             Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {
                 std::thread::sleep(std::time::Duration::from_millis(wait));
@@ -223,7 +223,16 @@ pub(super) fn put_in_place(from: &Path, to: &Path) -> std::io::Result<()> {
             done => return done,
         }
     }
-    std::fs::rename(from, to)
+    work()
+}
+
+pub(super) fn read_text(path: &Path) -> std::io::Result<String> {
+    unless_held(|| std::fs::read_to_string(path))
+}
+
+/// Puts `from` in the place of `to`.
+pub(super) fn put_in_place(from: &Path, to: &Path) -> std::io::Result<()> {
+    unless_held(|| std::fs::rename(from, to))
 }
 
 /// Writes `bytes` to `path` whole or not at all: a temporary file of its own name, synced to disk,
@@ -422,10 +431,41 @@ impl Store {
         self.files.save(kind, now)
     }
 
-    /// Writes the saves that waited for another window's to end. Call it before the process ends,
-    /// or hands over to one that reads the files.
-    pub fn finish_saves(&self) {
-        self.files.finish();
+    /// Writes the saves that waited for another window's to end, and says if one can't be written.
+    /// Call it before the process ends, or hands over to one that reads the files.
+    pub fn finish_saves(&self) -> std::io::Result<()> {
+        self.files.finish()
+    }
+
+    /// Runs `tell`, on another thread, when a save fails that waited for another window's and so
+    /// counted as done. [`Self::failed_late`] says so then.
+    pub fn on_late_failure(&self, tell: impl Fn() + Send + Sync + 'static) {
+        self.files.on_late_failure(tell);
+    }
+
+    /// Whether such a save failed since the last call.
+    pub fn failed_late(&self) -> bool {
+        self.files.failed_late()
+    }
+
+    /// Runs `work` while no other window writes to the folder. If one never lets go it runs all the
+    /// same. `work` must not save through this store, which would wait for itself.
+    pub fn alone<T>(&self, work: impl FnOnce() -> T) -> T {
+        let _turn = turn(&self.dir, LAST_WAIT);
+        work()
+    }
+
+    /// Whether a PC is paired as the file has it, in any window. A file that can't be read may hold
+    /// one.
+    pub fn has_paired_pc_saved(&self) -> bool {
+        let text = match read_text(&self.dir.join(HOSTS.name)) {
+            Ok(text) => text,
+            Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+        };
+        let Ok(serde_json::Value::Array(pcs)) = serde_json::from_str(&text) else {
+            return true;
+        };
+        pcs.iter().any(|pc| pc["server_certificate"].is_string())
     }
 
     pub fn dir(&self) -> &Path {
@@ -438,7 +478,7 @@ impl Store {
         kind: &'static Kind,
         keep_readable: fn(&mut serde_json::Value),
     ) -> T {
-        let text = std::fs::read_to_string(self.dir.join(kind.name));
+        let text = read_text(&self.dir.join(kind.name));
         let value = self.readable(kind.name, &text, keep_readable);
         self.files.has_read(kind, &value, text.ok());
         value
@@ -452,7 +492,7 @@ impl Store {
         name: &str,
         keep_readable: fn(&mut serde_json::Value),
     ) -> T {
-        let text = std::fs::read_to_string(self.dir.join(name));
+        let text = read_text(&self.dir.join(name));
         self.readable(name, &text, keep_readable)
     }
 
@@ -510,7 +550,7 @@ impl Store {
 
     pub fn settings(&self) -> Settings {
         let path = self.dir.join("settings.json");
-        let text = std::fs::read_to_string(&path);
+        let text = read_text(&path);
         let mut settings = match text.as_deref() {
             Ok(text) => match serde_json::from_str::<serde_json::Value>(text) {
                 Ok(mut value) => {
@@ -592,7 +632,7 @@ impl Store {
     }
 
     pub fn hdr_calibrations(&self) -> nightjar_policy::hdr_calibration::CalibrationStore {
-        let text = std::fs::read_to_string(self.dir.join(HDR_CALIBRATIONS.name));
+        let text = read_text(&self.dir.join(HDR_CALIBRATIONS.name));
         let calibrations = self.readable_hdr_calibrations(&text);
         self.files
             .has_read(&HDR_CALIBRATIONS, &calibrations, text.ok());
@@ -659,7 +699,7 @@ impl Store {
     /// Loads `color-luts.json` from the config directory. Unreadable files are left untouched so
     /// defaults never overwrite user data.
     pub fn color_luts(&self) -> nightjar_policy::color_lut::ColorLutStore {
-        let text = std::fs::read_to_string(self.dir.join(COLOR_LUTS.name));
+        let text = read_text(&self.dir.join(COLOR_LUTS.name));
         let luts = self.readable_color_luts(&text);
         self.files.has_read(&COLOR_LUTS, &luts, text.ok());
         luts
@@ -718,7 +758,7 @@ impl Store {
     /// The `.njlut` files the saved list names, with another window's in it; None when it can't be
     /// read.
     fn saved_lut_files(&self) -> Option<std::collections::BTreeSet<String>> {
-        let text = std::fs::read_to_string(self.dir.join(COLOR_LUTS.name)).ok()?;
+        let text = read_text(&self.dir.join(COLOR_LUTS.name)).ok()?;
         let luts = nightjar_policy::color_lut::ColorLutStore::from_json(&text)?;
         let files = luts.referenced_file_ids().into_iter();
         Some(files.map(str::to_owned).collect())
@@ -852,7 +892,7 @@ impl Store {
 
     fn osc_layout(&self, kind: &'static Kind, default: fn() -> PadLayout) -> PadLayout {
         let path = self.dir.join(kind.name);
-        let text = std::fs::read_to_string(&path);
+        let text = read_text(&path);
         let layout = match text.as_deref().map(serde_json::from_str::<PadLayout>) {
             Ok(Ok(layout)) => layout,
             Ok(Err(e)) => {
@@ -910,7 +950,7 @@ impl Store {
     fn read_shortcuts(&self, contents: &mut Option<String>) -> crate::shortcuts::Shortcuts {
         use std::io::Read as _;
         let path = self.dir.join(SHORTCUTS.name);
-        let file = match std::fs::File::open(&path) {
+        let file = match unless_held(|| std::fs::File::open(&path)) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return crate::shortcuts::Shortcuts::default();
@@ -969,7 +1009,7 @@ impl Store {
     /// Where the player left the magnifier; None before its first use or when it doesn't read.
     pub fn magnifier(&self) -> Option<nightjar_policy::magnifier::Saved> {
         let path = self.dir.join("magnifier.json");
-        let text = match std::fs::read_to_string(&path) {
+        let text = match read_text(&path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
             Err(e) => {
@@ -994,7 +1034,7 @@ impl Store {
     pub fn pad_shortcuts(&self) -> nightjar_policy::shortcuts::pad::PadShortcuts {
         use nightjar_policy::shortcuts::pad::PadShortcuts;
         let path = self.dir.join(PAD_SHORTCUTS_FILE);
-        let text = std::fs::read_to_string(&path);
+        let text = read_text(&path);
         let combos = match &text {
             Ok(text) => PadShortcuts::parse(text).unwrap_or_else(|e| {
                 eprintln!(
@@ -1038,7 +1078,7 @@ impl Store {
     /// missing file, or one that doesn't read at all (logged), leaves every hotkey at its default.
     pub fn hotkeys(&self) -> nightjar_policy::shortcuts::HotkeyBindings {
         let path = self.dir.join(HOTKEYS_FILE);
-        let text = std::fs::read_to_string(&path);
+        let text = read_text(&path);
         let bindings = match read_hotkeys(&text) {
             Ok(Some(file)) => {
                 if file.version > HOTKEYS_VERSION {
@@ -1079,7 +1119,7 @@ impl Store {
     ) -> std::io::Result<()> {
         if !self.read_only {
             let path = self.dir.join(HOTKEYS_FILE);
-            match read_hotkeys(&std::fs::read_to_string(&path)) {
+            match read_hotkeys(&read_text(&path)) {
                 Ok(Some(file)) if file.version > HOTKEYS_VERSION => {
                     back_up(&path, &format!("v{}", file.version))?;
                 }
@@ -1104,7 +1144,7 @@ impl Store {
     /// identity, whose save would overwrite the pairing key the user may still recover.
     pub fn identity(&self) -> Result<Option<Identity>, String> {
         let path = self.dir.join("identity.json");
-        let text = match std::fs::read_to_string(&path) {
+        let text = match read_text(&path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => {
@@ -1183,7 +1223,7 @@ impl Store {
     }
 
     fn read_games(&self, kind: &'static Kind) -> Vec<Favourite> {
-        let text = std::fs::read_to_string(self.dir.join(kind.name));
+        let text = read_text(&self.dir.join(kind.name));
         let games = self.readable_games(kind.name, &text);
         self.files.has_read(kind, &games, text.ok());
         games
@@ -1513,6 +1553,47 @@ fn new_color_lut_file_id(parsed: &nightjar_policy::color_lut::ParsedLut) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A save reads the file first: one that a program has for itself at that moment is read again.
+    // Windows: only there a program can have a file for itself.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_for_a_moment_is_read_all_the_same() {
+        use std::cell::Cell;
+        use std::io::Error;
+        // Refused twice, then not any more.
+        for code in [5, 32, 33] {
+            let left = Cell::new(2);
+            let read = unless_held(|| match left.replace(left.get() - 1) {
+                0 => Ok("read"),
+                _ => Err(Error::from_raw_os_error(code)),
+            });
+            assert_eq!(read.unwrap(), "read", "{code}");
+        }
+        // A file that isn't there is not waited for.
+        let asked = Cell::new(0);
+        let missing = unless_held(|| {
+            asked.set(asked.get() + 1);
+            Err::<(), _>(Error::from_raw_os_error(2))
+        });
+        assert!(missing.is_err() && asked.get() == 1);
+
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = std::env::temp_dir().join(format!("nightjar-held-read-{}", std::process::id()));
+        std::fs::write(&path, "text").unwrap();
+        let held = std::fs::File::options()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        assert!(
+            read_text(&path).is_err(),
+            "one that keeps it does not hang Nightjar"
+        );
+        drop(held);
+        assert_eq!(read_text(&path).unwrap(), "text");
+        std::fs::remove_file(path).ok();
+    }
 
     /// A virus scanner that looks at the file for a moment must not cost a pairing or a setting.
     // Windows: only there an open file cannot be replaced.

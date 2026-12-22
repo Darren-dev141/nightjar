@@ -1,20 +1,22 @@
 //! The config files that several Nightjar windows write: the launcher, and a stream a frontend or a
 //! second start opened beside it. A save puts this window's changes into the file as it is now
 //! (`merge.rs`), under a lock between the windows. It never waits long for that lock: a save that
-//! does not get it stays in memory, and a thread tries it again.
+//! does not get it stays in memory, and a thread tries it again. One that fails then is told
+//! ([`Files::failed_late`]) and tried once more when Nightjar ends.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
 
 use super::merge::{Rule, merge};
-use super::store::{back_up, back_up_copy, write_private};
+use super::store::{back_up, back_up_copy, read_text, write_private};
 
 /// The file whose lock a window holds while it reads, changes and writes a file of the folder.
 pub(super) const LOCK_FILE: &str = "nightjar.lock";
@@ -58,6 +60,9 @@ struct Waiting {
     trying: bool,
 }
 
+/// Runs when a save failed after [`Files::save`] had returned.
+type Tell = Box<dyn Fn() + Send + Sync>;
+
 /// Another window holds the lock.
 pub(super) struct Busy;
 
@@ -72,6 +77,9 @@ pub(super) struct Files {
     writing: Mutex<()>,
     seen: Mutex<BTreeMap<&'static str, Seen>>,
     waiting: Mutex<Waiting>,
+    /// A save failed after [`Self::save`] had returned, and nobody asked about it yet.
+    late: AtomicBool,
+    tell: OnceLock<Tell>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -115,6 +123,8 @@ impl Files {
             writing: Mutex::default(),
             seen: Mutex::default(),
             waiting: Mutex::default(),
+            late: AtomicBool::new(false),
+            tell: OnceLock::new(),
         }
     }
 
@@ -163,17 +173,28 @@ impl Files {
             self.try_again(&mut waiting);
             return Ok(());
         };
-        lock(&self.waiting).saves.remove(kind.name);
         let _writing = lock(&self.writing);
+        // Not before: a waiting save that just failed goes back there, and this one is newer.
+        lock(&self.waiting).saves.remove(kind.name);
         self.write(kind, now)
     }
 
+    /// Runs `tell`, on another thread, whenever [`Self::failed_late`] has something new to say.
+    pub fn on_late_failure(&self, tell: impl Fn() + Send + Sync + 'static) {
+        let _ = self.tell.set(Box::new(tell));
+    }
+
+    /// Whether a save that counted as done failed since the last call.
+    pub fn failed_late(&self) -> bool {
+        self.late.swap(false, Ordering::Relaxed)
+    }
+
     /// Writes the saves that still wait for another window, before Nightjar ends or hands over.
-    pub fn finish(&self) {
+    pub fn finish(&self) -> io::Result<()> {
         let idle = lock(&self.waiting).saves.is_empty();
         let _turn = (!idle).then(|| self.turn(LAST_WAIT));
         // With nothing waiting this still lets a write that is under way end.
-        self.write_waiting();
+        self.write_waiting()
     }
 
     fn try_again(self: &Arc<Self>, waiting: &mut Waiting) {
@@ -189,22 +210,32 @@ impl Files {
                     break turn;
                 }
             };
-            files.write_waiting();
+            if files.write_waiting().is_err() {
+                files.late.store(true, Ordering::Relaxed);
+                if let Some(tell) = files.tell.get() {
+                    tell();
+                }
+            }
         });
         // Without a thread the next save of the file or the end of Nightjar writes it.
         waiting.trying = spawned.is_ok();
     }
 
-    /// A save that fails here stays a change of this window, so the next save of its file tries it
-    /// once more.
-    fn write_waiting(&self) {
+    /// A save that fails here waits on, for the next save of its file or the end of Nightjar. Returns
+    /// the last failure.
+    fn write_waiting(&self) -> io::Result<()> {
         let _writing = lock(&self.writing);
         let waiting = std::mem::take(&mut *lock(&self.waiting));
+        let mut result = Ok(());
         for (kind, now) in waiting.saves.into_values() {
-            if let Err(e) = self.write(kind, now) {
+            if let Err(e) = self.write(kind, now.clone()) {
                 eprintln!("nightjar: saving {} failed: {e}", kind.name);
+                let mut waiting = lock(&self.waiting);
+                waiting.saves.entry(kind.name).or_insert((kind, now));
+                result = Err(e);
             }
         }
+        result
     }
 
     fn turn(&self, wait: Duration) -> Result<Option<File>, Busy> {
@@ -214,7 +245,7 @@ impl Files {
     fn write(&self, kind: &'static Kind, now: Value) -> io::Result<()> {
         let path = self.dir.join(kind.name);
         self.check_writable(&path)?;
-        let text = match std::fs::read_to_string(&path) {
+        let text = match read_text(&path) {
             Ok(text) => Some(text),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(_) => return Err(left_as_it_is(&path)),

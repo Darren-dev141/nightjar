@@ -14,7 +14,7 @@ use super::files::{LAST_WAIT, turn};
 use super::store::{
     HOTKEYS_FILE, PAD_SHORTCUTS_FILE, back_up, back_up_copy, keep_readable_controller_mappings,
     keep_readable_hosts, keep_readable_profiles, keep_readable_settings, parse_favourites,
-    put_in_place, read_hotkeys, write_private,
+    put_in_place, read_hotkeys, read_text, write_private,
 };
 use super::{Profiles, Settings};
 
@@ -136,12 +136,12 @@ fn usable(name: &str, value: &Value) -> bool {
 }
 
 fn read(dir: &Path, name: &str) -> std::io::Result<Option<Value>> {
-    let bytes = match std::fs::read(dir.join(name)) {
-        Ok(bytes) => bytes,
+    let text = match read_text(&dir.join(name)) {
+        Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(std::io::Error::new(e.kind(), format!("{name}: {e}"))),
     };
-    serde_json::from_slice(&bytes)
+    serde_json::from_str(&text)
         .map(Some)
         .map_err(|e| std::io::Error::other(format!("{name}: {e}")))
 }

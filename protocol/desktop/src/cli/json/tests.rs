@@ -479,6 +479,33 @@ fn a_changed_setting_is_all_that_changes_in_the_file() {
     assert_eq!((saved.fps, saved.hdr), (90, false));
 }
 
+/// The save waits for a window that writes, and fails when it gets its turn.
+#[test]
+fn a_setting_that_did_not_reach_the_file_is_no_success() {
+    let folder = Folder::new("not-written");
+    let store = &folder.1;
+    let path = folder.0.join("settings.json");
+    let change = SettingsChange {
+        fps: Some(90),
+        ..Default::default()
+    };
+    let lock = std::fs::File::create(folder.0.join("nightjar.lock")).unwrap();
+    lock.lock().unwrap();
+    let writer = std::thread::spawn({
+        let path = path.clone();
+        move || {
+            // Longer than a save waits, shorter than the end of the program does.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            std::fs::create_dir(path).unwrap();
+            drop(lock);
+        }
+    });
+    let refused = settings(store, &change, || Ok(Vec::new())).unwrap_err();
+    writer.join().unwrap();
+    assert_eq!(refused.code, "failed");
+    std::fs::remove_dir(path).unwrap();
+}
+
 #[test]
 fn settings_are_not_written_under_a_window_that_did_not_take_them() {
     let folder = Folder::new("under");

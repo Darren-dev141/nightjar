@@ -11,6 +11,7 @@ use std::sync::mpsc::channel;
 
 use nightjar_core::hosts::IdentityFile;
 use nightjar_core::hosts::moonlight::{self, KeyUse, MoonlightSettings};
+use nightjar_core::http::ClientIdentity;
 
 use crate::strings::{en, tr, trf};
 use crate::ui::{Command, FromMoonlight};
@@ -353,6 +354,15 @@ fn notice_of_problem(problem: Problem) -> Notice {
     Notice::Message(tr(NOT_READ), why)
 }
 
+/// `identity` as its file has it.
+fn file_of(identity: &ClientIdentity) -> IdentityFile {
+    IdentityFile {
+        unique_id: identity.unique_id().to_owned(),
+        certificate_pem: identity.certificate_pem().to_owned(),
+        private_key_pem: identity.private_key_pem().to_owned(),
+    }
+}
+
 impl App {
     /// Starts reading Moonlight's settings: the ones on this computer, or the chosen `file`.
     pub(crate) fn from_moonlight(&mut self, file: Option<PathBuf>) {
@@ -420,8 +430,60 @@ impl App {
         changed
     }
 
+    /// Saves the key a new device just made. A window that started at the same moment may have saved
+    /// its own already, and paired a PC with it: this one goes on with that.
+    pub(crate) fn keep_first_identity(&mut self, made: ClientIdentity) -> ClientIdentity {
+        let file = file_of(&made);
+        let saved = self
+            .store
+            .alone(|| self.identity_store.save_first(&file))
+            .and_then(|saved| {
+                if saved == file {
+                    return Ok(None);
+                }
+                ClientIdentity::from_pem(
+                    saved.unique_id,
+                    &saved.certificate_pem,
+                    &saved.private_key_pem,
+                )
+                .map(Some)
+                .map_err(|e| std::io::Error::other(e.to_string()))
+            });
+        match saved {
+            Ok(others) => others.unwrap_or(made),
+            Err(e) => {
+                eprintln!("nightjar: saving the pairing key failed: {e}");
+                self.launcher.notify(
+                    tr("Could not save this choice"),
+                    trf(
+                        "The pairing key could not be saved, so the PCs paired with this device have to be paired again after a restart: {}",
+                        &[&e],
+                    ),
+                );
+                made
+            }
+        }
+    }
+
+    /// Before a pairing: another window may have taken over Moonlight's key since this one started,
+    /// and the PC has to know the key that is saved. Only while no PC is paired with the old one.
+    pub(crate) fn use_saved_identity(&mut self) {
+        if self.hosts.has_paired_pc() {
+            return;
+        }
+        let Some(own) = self.hosts.identity() else {
+            return;
+        };
+        if let Ok(Some(saved)) = self.identity_store.load_existing_client()
+            && saved.certificate_pem() != own.certificate_pem()
+        {
+            eprintln!("nightjar: another window changed the pairing key; this one uses it too");
+            self.hosts.set_identity(Arc::new(saved));
+        }
+    }
+
     /// Saves the key first and the PCs after it: a stop in between leaves no PC paired, and the
-    /// offer comes back. A PC paired here meanwhile keeps Nightjar's own key.
+    /// offer comes back. A PC paired meanwhile, here or in another window, keeps Nightjar's own key.
     fn take_from_moonlight(&mut self, settings: &MoonlightSettings) -> Notice {
         let Some(own) = self
             .hosts
@@ -440,14 +502,18 @@ impl App {
                 tr("A PC is being paired. Finish that first, then try again.").to_owned(),
             );
         }
-        let import = settings.import(&own, self.hosts.has_paired_pc());
-        if let Some(identity) = import.identity {
-            let file = IdentityFile {
-                unique_id: identity.unique_id().to_owned(),
-                certificate_pem: identity.certificate_pem().to_owned(),
-                private_key_pem: identity.private_key_pem().to_owned(),
+        let paired = self.hosts.has_paired_pc();
+        // No other window can save a pairing between the look and the new key.
+        let (import, replaced) = self.store.alone(|| {
+            let import = settings.import(&own, paired || self.store.has_paired_pc_saved());
+            let replaced = match &import.identity {
+                Some(identity) => self.identity_store.replace_identity(&file_of(identity)),
+                None => Ok(()),
             };
-            if let Err(e) = self.identity_store.replace_identity(&file) {
+            (import, replaced)
+        });
+        if let Some(identity) = import.identity {
+            if let Err(e) = replaced {
                 eprintln!("nightjar: Moonlight's pairing was not taken over: {e}");
                 return Notice::Message(
                     tr("Changes could not be saved"),

@@ -265,6 +265,7 @@ impl App {
                     host,
                     pin: pin.clone(),
                 });
+                self.use_saved_identity();
                 self.hosts.pair(host, pin, None);
             }
             Command::PairAgain(host) => {
@@ -307,6 +308,7 @@ impl App {
                     host,
                     pin: String::new(),
                 });
+                self.use_saved_identity();
                 self.hosts.pair(host, pin, Some(passphrase));
             }
             Command::ApprovePairing {

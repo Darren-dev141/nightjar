@@ -1015,6 +1015,11 @@ fn init_app_inner(
         ios_main::wake();
     });
 
+    store.on_late_failure({
+        let waker = waker.clone();
+        move || waker()
+    });
+
     let mut gui = Gui::new();
     startup::prime_gui_touch(&mut gui);
     // Before the window shows: UI Automation's adapter has to be on it from the start.
@@ -1478,6 +1483,9 @@ impl App {
         self.sync_tray();
         self.sync_mcp_bridge();
         self.handle_tray_events();
+        if self.store.failed_late() {
+            self.save_failed();
+        }
         self.answer_control();
         if !self.running {
             return;
