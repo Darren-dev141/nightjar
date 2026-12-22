@@ -551,7 +551,10 @@ fn an_answer_to_something_no_longer_shown_changes_nothing() {
     let (mut book, now) = book(two_codecs(3.));
     let before = book.clone();
     assert!(!book.answer("sooner:av1>hevc", Answer::Accept, now));
+    let _ = book.peek(&here(), now);
+    assert_eq!(book.last_shown(), 0, "read, not shown");
     let _ = book.show(&here(), now);
+    assert_eq!(book.last_shown(), now);
     assert!(!book.answer("sooner:hevc>av1", Answer::Accept, now));
     assert_eq!(before.checking(), book.checking());
 }

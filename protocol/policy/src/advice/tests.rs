@@ -238,6 +238,8 @@ fn the_app_gets_from_a_stream_to_a_tip_and_back() {
     let id = tip["id"].clone();
     let book = shown["book"].take();
 
+    let seen = ask(json!({"do": "last_shown", "book": book, "now": now + DAY}));
+    assert_eq!((&seen["at"], &seen["book"]), (&json!(now), &book));
     let wrong =
         ask(json!({"do": "answer", "book": book, "now": now, "id": "other", "answer": "accept"}));
     assert_eq!(wrong["done"], false);
