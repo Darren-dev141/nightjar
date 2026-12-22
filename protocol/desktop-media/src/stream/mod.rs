@@ -72,6 +72,8 @@ pub mod macos_vt;
 mod metalfx;
 pub mod session_lock;
 mod shader;
+// The Mac looks once a second; iOS and tvOS tell of a new route themselves.
+#[cfg_attr(target_vendor = "apple", allow(dead_code))]
 mod output_watch;
 #[cfg(target_os = "linux")]
 mod pactl;

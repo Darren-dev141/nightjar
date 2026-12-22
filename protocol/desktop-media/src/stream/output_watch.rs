@@ -41,7 +41,6 @@ impl Drop for OutputWatch {
 
 /// Reads the output after every `wake` and calls `changed` when it is another than before, until
 /// `wake` says false.
-#[cfg_attr(any(target_os = "ios", target_os = "tvos"), allow(dead_code))]
 fn run<T: PartialEq>(
     mut wake: impl FnMut() -> bool,
     mut now: impl FnMut() -> T,
@@ -58,7 +57,6 @@ fn run<T: PartialEq>(
 }
 
 /// Waits for a signal and until it settled. False at the end.
-#[cfg_attr(target_vendor = "apple", allow(dead_code))]
 fn settled(signals: &Receiver<Signal>, quiet: Duration, at_most: Duration) -> bool {
     if signals.recv() != Ok(Signal::Look) {
         return false;
@@ -80,7 +78,7 @@ fn settled(signals: &Receiver<Signal>, quiet: Duration, at_most: Duration) -> bo
 /// Watches the output named `wanted` (empty is the default one). None where the system can't be
 /// watched, or tells by itself (iOS and tvOS).
 pub(super) fn start(wanted: &str, changed: impl Fn() + Send + 'static) -> Option<OutputWatch> {
-    let (stop, signals) = channel();
+    let (stop, signals) = channel::<Signal>();
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
     {
         let _ = (wanted, changed, stop, signals);
