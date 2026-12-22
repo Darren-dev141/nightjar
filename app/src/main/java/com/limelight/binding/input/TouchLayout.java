@@ -2,6 +2,7 @@ package com.limelight.binding.input;
 
 import android.content.Context;
 import com.limelight.nvstream.input.ControllerPacket;
+import com.limelight.utils.ImportedJson;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -264,7 +265,7 @@ public final class TouchLayout {
         JSONArray buttons;
         int version;
         try {
-            document = new JSONObject(json);
+            document = ImportedJson.object(json);
             Object value = document.get("version");
             double number = value instanceof Number ? ((Number) value).doubleValue() : Double.NaN;
             if (number != 1 && number != VERSION) {

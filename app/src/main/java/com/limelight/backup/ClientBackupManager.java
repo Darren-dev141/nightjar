@@ -25,6 +25,7 @@ import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.GamepadStickCalibration;
 import com.limelight.files.FileShareIntents;
+import com.limelight.utils.ImportedJson;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -715,7 +716,7 @@ public final class ClientBackupManager {
         byte[] plaintext = BackupCrypto.decrypt(envelopeJson, password);
         try {
             String raw = new String(plaintext, StandardCharsets.UTF_8);
-            JSONObject root = new JSONObject(raw);
+            JSONObject root = ImportedJson.object(raw);
             if (!Integer.valueOf(PAYLOAD_SCHEMA_VERSION).equals(root.opt("schemaVersion"))
                     || root.has(TouchPresetTransfer.SCHEMA)) {
                 throw new BackupCrypto.InvalidBackupFormatException("Unsupported backup payload schema");
@@ -725,11 +726,25 @@ public final class ClientBackupManager {
             sections.getJSONObject("defaultPreferences");
             sections.getJSONObject("profileStores");
             sections.getJSONObject("touchLayoutStores");
+            checkStoredJson(sections);
             return root;
         } catch (JSONException e) {
             throw new BackupCrypto.InvalidBackupFormatException("Decrypted backup payload is malformed", e);
         } finally {
             Arrays.fill(plaintext, (byte) 0);
+        }
+    }
+
+    /** Many settings hold JSON of their own, which is only read once they are restored. */
+    private static void checkStoredJson(Object value) throws JSONException {
+        if (value instanceof String) {
+            ImportedJson.checked((String) value);
+        } else if (value instanceof JSONObject) {
+            JSONObject object = (JSONObject) value;
+            for (Iterator<String> keys = object.keys(); keys.hasNext(); ) checkStoredJson(object.get(keys.next()));
+        } else if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            for (int i = 0; i < array.length(); i++) checkStoredJson(array.get(i));
         }
     }
 
@@ -830,7 +845,7 @@ public final class ClientBackupManager {
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(bytes))
                     .toString();
-            new JSONObject(json);
+            ImportedJson.object(json);
         } catch (CharacterCodingException | JSONException e) {
             throw new BackupCrypto.InvalidBackupFormatException("Pairing identity payload is not valid JSON", e);
         }
