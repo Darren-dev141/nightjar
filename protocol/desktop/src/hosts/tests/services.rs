@@ -32,7 +32,7 @@ fn answer(hosts: &Hosts, id: u64, old_https: Option<u16>) -> Event {
     };
     hosts.selection(Some(host), host.record.server_id()).finish(
         event,
-        true,
+        host.record.manual,
         |server, probe, cert| {
             assert_eq!(server, "pc");
             if let Some(cert) = cert {
@@ -40,6 +40,7 @@ fn answer(hosts: &Hosts, id: u64, old_https: Option<u16>) -> Event {
             }
             let mut info = native_info_of(server, cert.is_some());
             if probe.port == FIRST {
+                assert_eq!(probe.address, OLD);
                 info.https_port = old_https.ok_or_else(|| PollIpError {
                     candidate: probe.clone(),
                     kind: PollErrorKind::Unreachable,
@@ -58,6 +59,44 @@ fn answer(hosts: &Hosts, id: u64, old_https: Option<u16>) -> Event {
             })
         },
     )
+}
+
+#[test]
+fn a_completed_ipv6_sighting_cannot_move_a_distinct_live_ipv4_service() {
+    let v6 = "fd00::7";
+    for (old_https, distinct) in [(Some(47983), true), (Some(47984), false), (None, false)] {
+        let mut hosts = Hosts::without_discovery(vec![saved("pc", FIRST)], Arc::new(|| {}));
+        sight(&mut hosts, "B", v6, SECOND);
+        let id = hosts.list[1].id;
+        // The worker can finish before the IPv4 part of the announcement.
+        let event = answer(&hosts, id, old_https);
+        send(&mut hosts, event);
+        if distinct {
+            assert_eq!(hosts.list[0].record, saved("pc", FIRST));
+            let sibling = hosts.get(id).unwrap();
+            assert_eq!(sibling.record.unique_id, "pc#48989");
+            assert!(sibling.record.server_certificate.is_none());
+            hosts.apply_discovery(
+                "B".into(),
+                vec![v6.parse().unwrap(), OLD.parse().unwrap()],
+                SECOND,
+            );
+            assert_eq!(hosts.list.len(), 2);
+            assert_eq!(hosts.list[0].record, saved("pc", FIRST));
+        } else {
+            // A live alias preserves the original port. An offline primary
+            // can still move with the verified certificate.
+            assert_eq!(hosts.list.len(), 1);
+            assert_eq!(
+                hosts.list[0].record.http_port,
+                if old_https.is_some() { FIRST } else { SECOND }
+            );
+            assert_eq!(
+                hosts.list[0].record.server_certificate.as_deref(),
+                Some(PEM)
+            );
+        }
+    }
 }
 
 #[test]
