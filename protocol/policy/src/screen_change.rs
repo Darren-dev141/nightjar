@@ -77,6 +77,9 @@ pub enum Action {
     Notice,
 }
 
+/// The bounds and mode of a screen, as far as they are known.
+type Seen = (Option<(u32, u32)>, Option<(u32, u32)>);
+
 /// Longer side first, none for an empty size.
 fn flat((width, height): (u32, u32)) -> Option<(u32, u32)> {
     (width > 0 && height > 0).then_some((width.max(height), width.min(height)))
@@ -164,7 +167,7 @@ pub struct Follow {
     owed: bool,
     phase: Phase,
     /// The bounds and mode last seen, none while the stream is not in front.
-    seen: Option<(Option<(u32, u32)>, Option<(u32, u32)>)>,
+    seen: Option<Seen>,
     /// The last sequence number used.
     sequence: u32,
     told: bool,

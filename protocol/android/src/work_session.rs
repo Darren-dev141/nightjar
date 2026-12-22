@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JLongArray, JShortArray, JString};
