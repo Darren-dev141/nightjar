@@ -342,6 +342,54 @@ public class SettingsStructureTest {
         }
     }
 
+    /** protocol/policy/search-questions.json: what people type, which every app answers among its first three results. */
+    @Test
+    public void theSharedQuestionsAreAnsweredAmongTheFirstThree() throws Exception {
+        touchscreen();
+        mobileData(true);
+        org.json.JSONArray questions = new org.json.JSONArray(new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("../protocol/policy/search-questions.json")), java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(60, questions.length());
+        try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            StreamSettings.SettingsFragment fragment = open(controller.get(), "video");
+            List<String> missed = new ArrayList<>();
+            int asked = 0;
+            for (int i = 0; i < questions.length(); i++) {
+                String ask = questions.getJSONObject(i).getString("ask");
+                org.json.JSONArray wanted = questions.getJSONObject(i).optJSONArray("android");
+                if (wanted == null) continue;
+                Set<String> offered = new HashSet<>();
+                for (int k = 0; k < wanted.length(); k++) {
+                    // This device can lack what a row needs, such as a second screen.
+                    if (fragment.allPreferences.containsKey(wanted.getString(k)) && !fragment.hidden.contains(wanted.getString(k))) {
+                        offered.add(wanted.getString(k));
+                    }
+                }
+                if (offered.isEmpty()) continue;
+                asked++;
+                List<String> first = new ArrayList<>();
+                for (StreamSettingsSearchAndSummaries.Found row : StreamSettingsSearchAndSummaries.find(fragment, ask)) {
+                    if (first.size() < 3) first.add(row.pref.getKey());
+                }
+                if (java.util.Collections.disjoint(first, offered)) missed.add(ask + " " + first + " not " + offered);
+            }
+            assertEquals("missed", new ArrayList<String>(), missed);
+            assertTrue("asked " + asked, asked >= 40);
+        }
+    }
+
+    @Test
+    public void aResultSaysWhichOfPeoplesWordsFoundItAndAnEmptySearchOffersPages() {
+        try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            StreamSettings screen = controller.get();
+            Preference pacing = search(screen, "judder").getPreferenceScreen().findPreference("search_result_frame_pacing");
+            assertTrue(String.valueOf(pacing.getSummary()).endsWith(screen.getString(R.string.settings_search_also, "judder")));
+            StreamSettings.SettingsFragment nothing = search(screen, "teleport");
+            assertEquals(0, nothing.displayedResultCount);
+            assertNotNull(nothing.getPreferenceScreen().findPreference("search_result_help"));
+        }
+    }
+
     @Test
     public void automaticQualityMinimumsFollowTheMode() {
         try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
