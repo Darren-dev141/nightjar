@@ -196,6 +196,9 @@ pub struct Shared {
     /// Why the last failed attempt of an automatic recovery failed, for the message when the
     /// recovery gives up (`connect::recovery_gave_up`).
     pub last_failure: Mutex<Option<String>>,
+    /// Why the PC ended the stream, when the session already asked it ([`Listener::host_failure`]):
+    /// the end's message does not ask again.
+    pub host_reason: Mutex<Option<String>>,
     /// The game another device plays, which this start would close: named in the question.
     pub replaces: Mutex<Option<nightjar_core::http::PlayingOn>>,
     /// The connect attempt whose listener may still end the stream; changed only with
@@ -280,6 +283,7 @@ impl Shared {
             pacer_backlog: Default::default(),
             notices: Mutex::new(Vec::new()),
             last_failure: Mutex::new(None),
+            host_reason: Mutex::new(None),
             replaces: Mutex::new(None),
             attempt: AtomicU32::new(0),
             decoder_name: Mutex::new(String::new()),
@@ -475,13 +479,27 @@ pub struct Events {
     shared: Arc<Shared>,
     /// The connect attempt this listener belongs to.
     attempt: u32,
+    /// What the PC answered [`Listener::host_failure`].
+    said: Mutex<Option<String>>,
 }
 
 impl Events {
     /// The listener of the current connect attempt.
     pub fn new(shared: Arc<Shared>) -> Self {
         let attempt = shared.attempt.load(Ordering::SeqCst);
-        Self { shared, attempt }
+        Self {
+            shared,
+            attempt,
+            said: Mutex::new(None),
+        }
+    }
+
+    /// A listener whose PC has given `reason` for the end.
+    #[cfg(test)]
+    pub(super) fn answered(shared: Arc<Shared>, reason: &str) -> Self {
+        let events = Self::new(shared);
+        *lock(&events.said) = Some(reason.to_owned());
+        events
     }
 }
 
@@ -495,6 +513,11 @@ impl Listener for Events {
     }
 
     fn connection_terminated(&self, error: i32) {
+        if self.shared.attempt.load(Ordering::SeqCst) == self.attempt {
+            // A connection only lost reconnects, or says so itself.
+            let ended = nightjar_policy::launch::host_ended_stream(error);
+            *lock(&self.shared.host_reason) = lock(&self.said).take().filter(|_| ended);
+        }
         if !self
             .shared
             .notify_from(self.attempt, Notice::Terminated(error))
@@ -506,7 +529,9 @@ impl Listener for Events {
     fn host_failure(&self) -> Option<String> {
         let client = lock(&self.shared.host_client).clone()?;
         // The app may cancel this client's requests as it leaves the stream.
-        client.detached().server_info_https().ok()?.last_failure
+        let said = client.detached().failure_reason();
+        lock(&self.said).clone_from(&said);
+        said
     }
 
     fn control_event(&self, event: ControlEvent) {

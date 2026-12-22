@@ -5,6 +5,7 @@
 //! [`Control`] mirror Android's `NvApp` enums (the desktop client's `AppRole` and `AppControl`), so
 //! this crate stays free of the protocol crates.
 
+use rubylight_protocol::control::DEVICE_LOST;
 use serde_json::Value;
 
 use crate::trace::{Args, Subject};
@@ -100,9 +101,6 @@ pub fn host_ended_stream(error_code: i32) -> bool {
     ) || error_code < -0xFFFF
 }
 
-/// What the PC records (`RustHostLastFailure`) for a device it gave up because it no longer heard
-/// it, in these words since Rubylight 6.0.0 at the latest.
-const DEVICE_LOST: &str = "the client's control stream timed out";
 const HOST_FAILED: i32 = 0x8000_4005_u32 as i32;
 const DISCONNECTED: i32 = -1;
 

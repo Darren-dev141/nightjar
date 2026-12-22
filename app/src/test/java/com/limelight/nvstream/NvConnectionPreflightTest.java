@@ -3,6 +3,7 @@
  */
 package com.limelight.nvstream;
 
+import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 
 import org.junit.Test;
@@ -13,6 +14,19 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.assertEquals;
 
 public class NvConnectionPreflightTest {
+    @Test
+    public void onlyAPersonBringsARemovedGuestBack() {
+        StreamConfiguration byItself = new StreamConfiguration.Builder().setAutomaticReconnect(true).build();
+        StreamConfiguration pressed = new StreamConfiguration.Builder().setResumeOnly(true).build();
+        String removed = "The player removed you from the game";
+
+        assertEquals(R.string.guest_removed, NvConnectionPreflight.guestStaysOut(byItself, removed));
+        assertEquals(0, NvConnectionPreflight.guestStaysOut(pressed, removed));
+        for (String other : new String[] {"", "the client's control stream timed out", "Encoder failed"}) {
+            assertEquals(other, 0, NvConnectionPreflight.guestStaysOut(byItself, other));
+        }
+    }
+
     @Test
     public void singleResolvedAddressSkipsTcpProbe() throws Exception {
         ConnectionContext ctx = new ConnectionContext();

@@ -745,6 +745,7 @@ impl App {
         self.launcher.tip = None;
         let http_port = streaming.http_port();
         let jumbo_untested = streaming.facts.jumbo_untested;
+        let host_reason = streaming.host_reason();
         let again = StreamAgain::of(&streaming).filter(|_| reconnect.is_none());
         eprintln!(
             "nightjar: stream ended ({})",
@@ -877,9 +878,12 @@ impl App {
         } else {
             self.push_teardown(teardown);
             // A failure the PC ended the stream on: the message waits for the poll just started,
-            // which carries the PC's own words for it where it says them.
+            // which carries the PC's own words for it where it says them. After a silence the
+            // session has asked already.
             let reason_poll = match exit {
-                Exit::Terminated(code) if stream::host_ended_stream(code) => {
+                Exit::Terminated(code)
+                    if host_reason.is_none() && stream::host_ended_stream(code) =>
+                {
                     self.hosts.polling_seq(host)
                 }
                 _ => None,
@@ -924,7 +928,9 @@ impl App {
                         until: Instant::now() + REASON_WAIT,
                     });
                 }
-                _ if self.running => self.show_stream_end(ended, health, None, again),
+                _ if self.running => {
+                    self.show_stream_end(ended, health, host_reason.as_deref(), again)
+                }
                 _ => {}
             }
         }
