@@ -772,7 +772,7 @@ struct Shows {
 
 impl Shows {
     /// What came of `pictures`.
-    fn after(self, pictures: i64) -> Outcome {
+    fn after(self, pictures: i64) -> Followed {
         let mut follows = Follows::default();
         follows.asked(Some((self.shortest, self.longest)), false);
         let mut state = 1_u32;
@@ -822,7 +822,7 @@ impl Shows {
             }
             picture += 1;
         }
-        Outcome {
+        Followed {
             fixed: follows.fixed(),
             waited_us: waited / counted,
             held,
@@ -831,7 +831,7 @@ impl Shows {
     }
 }
 
-struct Outcome {
+struct Followed {
     fixed: Option<Fixed>,
     /// How long the later half of the pictures waited beyond their way to the screen, on average.
     waited_us: i64,
