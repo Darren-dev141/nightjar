@@ -64,6 +64,10 @@ either (libsdl-org/SDL issue 10876; pull request 14157 adds no Vulkan path).
   the framework's controller in the joystick property `SDL.joystick.ios.gc_controller` while it is
   connected. SDL sends no controller effects there, so Nightjar sets a DualSense's trigger effects
   on the framework's own object (`desktop-media/src/ios_bridge.m`).
+- `patches/metal-texture-pointer.patch` (Metal renderer, iOS only) puts a texture's `MTLTexture` in
+  its property `SDL.texture.metal.texture`, as SDL's Direct3D and OpenGL renderers do with theirs.
+  A stream on a connected monitor is drawn into a target texture and copied from there into the
+  monitor's own layer.
 - `patches/window-target.patch` (GPU renderer only) draws a frame straight into its swapchain
   image instead of the backbuffer, which SDL 3.4.20 blits to the swapchain at present. The image
   is acquired on the frame's first draw into the window's target (a clear before it is folded into
