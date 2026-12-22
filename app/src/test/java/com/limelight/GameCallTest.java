@@ -9,6 +9,7 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.media.AudioManager;
 import android.os.Looper;
@@ -18,11 +19,13 @@ import android.text.TextWatcher;
 import android.view.View;
 import android.widget.TextView;
 
+import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.nvstream.http.TestHosts;
 import com.limelight.ui.StreamMenu;
 import com.limelight.ui.StreamMenuHint;
 
 import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -45,6 +48,15 @@ public class GameCallTest {
     private final AudioManager audio = RuntimeEnvironment.getApplication().getSystemService(AudioManager.class);
     private final List<ActivityController<Game>> open = new ArrayList<>();
 
+    /** Robolectric answers a binding without a binder, which Android never does: no controller service runs here. */
+    @Before
+    public void withoutControllerServices() {
+        Application app = RuntimeEnvironment.getApplication();
+        shadowOf(app).declareComponentUnbindable(new ComponentName(app, UsbDriverService.class));
+        shadowOf(app).declareComponentUnbindable(
+                new ComponentName("com.nvidia.blakepairing", "com.nvidia.blakepairing.AccessoryService"));
+    }
+
     @After
     public void close() {
         audio.setMode(AudioManager.MODE_NORMAL);
@@ -63,6 +75,11 @@ public class GameCallTest {
         open.add(controller);
         Game game = controller.get();
         assertNotNull("the screen got as far as its connection", game.conn);
+        // Without an H.264 decoder here the start ended in a dialog. A stream that shows its picture has none open.
+        if (game.streamMenu != null) {
+            game.streamMenu.dismiss();
+            game.streamMenu = null;
+        }
         game.connected = true;
         game.foreground = true;
         game.callNotice.refresh();
