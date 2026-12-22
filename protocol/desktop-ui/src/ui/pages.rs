@@ -1151,16 +1151,31 @@ impl Launcher {
                         save_target = Some(clip.clone());
                     }
                     if can_delete {
+                        // The question's first frame: its button stands where Delete was and has
+                        // Delete's focus, so Cancel takes it. A second press must not lose the clip.
+                        let asked = Id::unique("clip-delete-asked");
                         if confirming {
+                            let fresh =
+                                ui.data(|d| d.get_temp::<String>(asked)).as_ref() != Some(&clip.id);
                             let yes = ui
                                 .add_enabled_ui(!busy_delete, |ui| {
                                     quiet_button(ui, en("Confirm delete"))
                                 })
                                 .inner;
                             let no = text_button(ui, "Cancel");
-                            if yes.clicked() {
+                            name_for_item(ui, &yes, title);
+                            if fresh {
+                                ui.data_mut(|d| d.insert_temp(asked, clip.id.clone()));
+                                if yes.has_focus() {
+                                    no.request_focus();
+                                }
+                            } else if yes.clicked() {
                                 confirm_delete = Some(clip.id.clone());
                             } else if no.clicked() {
+                                if no.has_focus() {
+                                    // Delete comes back in its place.
+                                    yes.request_focus();
+                                }
                                 cancel_delete = true;
                             }
                         } else {
@@ -1169,6 +1184,7 @@ impl Launcher {
                                 .inner;
                             name_for_item(ui, &del, title);
                             if del.clicked() {
+                                ui.data_mut(|d| d.remove::<String>(asked));
                                 ask_delete = Some(clip.id.clone());
                             }
                         }

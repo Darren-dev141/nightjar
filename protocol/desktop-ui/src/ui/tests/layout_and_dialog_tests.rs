@@ -1260,3 +1260,105 @@ fn connection_test_judges_configured_stream_mode_bitrate() {
         "4K120 bitrate ({expected}) must exceed 1080p60 ({baseline_1080p60})"
     );
 }
+
+/// One clip on the PC; deletions are counted.
+struct OneClip(std::sync::Mutex<Vec<String>>);
+
+impl DvrClipSource for OneClip {
+    fn list(
+        &self,
+        _limit: u32,
+        _cursor: Option<&str>,
+    ) -> Result<rubylight_native_api::dvr::ClipList, String> {
+        use rubylight_native_api::dvr::{ClipKind, ClipList, ClipSummary};
+        Ok(ClipList {
+            clips: vec![ClipSummary {
+                id: "clip-1".into(),
+                app_title: "Racing Game".into(),
+                created_unix_ms: 1_764_158_400_000,
+                duration_ms: 30_000,
+                width: 1920,
+                height: 1080,
+                fps: 60.0,
+                codec: "hevc".into(),
+                hdr: false,
+                container: "mp4".into(),
+                size_bytes: 42_000_000,
+                kind: ClipKind::Replay,
+                recovered: false,
+            }],
+            next_cursor: None,
+            quota_used_bytes: 42_000_000,
+            quota_limit_bytes: 20_000_000_000,
+        })
+    }
+    fn download(
+        &self,
+        _id: &str,
+        _dest: &std::path::Path,
+        _progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(std::path::PathBuf, u64), String> {
+        Err("not asked for".into())
+    }
+    fn delete(&self, id: &str) -> Result<(), String> {
+        self.0.lock().unwrap().push(id.to_owned());
+        Ok(())
+    }
+    fn cancel(&self) {}
+}
+
+#[test]
+fn a_second_press_on_delete_does_not_lose_the_clip() {
+    use crate::hosts::tests::{native_caps, native_info, native_lands};
+    let mut f = Frames::with(
+        record("uid", true, false),
+        Reach::Online,
+        Some(native_info()),
+        Vec::new(),
+    );
+    f.size = vec2(1280.0, 6000.0);
+    let id = f.hosts.list[0].id;
+    let mut caps = native_caps(&["stream.dvr", "stream.dvr.download"], false);
+    caps.capabilities.permissions.host_control = true;
+    native_lands(&mut f.hosts, id, caps);
+    f.l.open(Screen::HostDetails(id));
+    let clips = Arc::new(OneClip(Default::default()));
+    f.l.dvr_clips.open(
+        id,
+        clips.clone(),
+        Ok(std::path::PathBuf::from("clips")),
+        Arc::new(|| {}),
+    );
+    f.ctx.enable_accesskit();
+    for _ in 0..200 {
+        f.settle();
+        if shows(&f, "Racing Game") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let delete = f
+        .access
+        .as_ref()
+        .unwrap()
+        .nodes
+        .iter()
+        .find(|(_, n)| n.label() == Some("Delete") && n.description() == Some("Racing Game"))
+        .unwrap_or_else(|| panic!("Delete says which clip: {:?}", f.drawn))
+        .0;
+    f.frame(vec![egui::Event::AccessKitActionRequest(
+        egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::Focus,
+            target_tree: egui::accesskit::TreeId::ROOT,
+            target_node: delete,
+            data: None,
+        },
+    )]);
+    f.settle();
+    assert!(focus_shows(&f, "Delete"));
+    f.press(Key::Enter);
+    assert!(shows(&f, "Confirm delete") && focus_shows(&f, "Cancel"));
+    f.press(Key::Enter);
+    assert!(!shows(&f, "Confirm delete") && focus_shows(&f, "Delete"));
+    assert!(clips.0.lock().unwrap().is_empty());
+}
