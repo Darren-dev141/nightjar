@@ -74,7 +74,8 @@ pub(crate) const COVERS: [&[u8]; 36] = covers!(
 const RUNNING: usize = 1;
 /// What Continue holds, as in the design's Home: a game's place and the days since it was played.
 const RECENTS: [(usize, u64); 3] = [(2, 1), (8, 3), (3, 8)];
-const PLAYED_GAME: u32 = 1002;
+/// The first of [`RECENTS`]: what Home continues when nothing runs, and whose page the demo opens.
+pub(super) const PLAYED_GAME: u32 = 1002;
 const FIRST_APP: u32 = 1000;
 const PROFILE: u64 = 1;
 pub const PAD: &str = "054c:0ce6";
