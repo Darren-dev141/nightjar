@@ -15,7 +15,7 @@ use super::{
     route_line, session_config, start_cause, tells_host_wireless,
 };
 use super::{EARLY_NO_RECORDS, EarlyState, early_decode, early_state, video_capabilities};
-use nightjar_core::connect::preflight as core_preflight;
+use nightjar_core::connect::{launch as core_launch, preflight as core_preflight};
 
 pub(crate) fn connect(
     plan: &mut LaunchPlan,
@@ -135,7 +135,11 @@ pub(crate) fn connect(
         let offered =
             plan.info.capabilities.availability(Feature::ContinueHere) == Availability::Supported;
         check_resume(plan.join, plan.info.paired, running, offered, || {
-            client.stream_move()
+            client.stream_move().map(|read| {
+                core_launch::name_new_player(read, |id, uuid| {
+                    plan.app.matches_running_app(id, uuid)
+                })
+            })
         })?;
         let (rl_gamepad, _) = nightjar_policy::controller::resolve_emulated_controller(
             &settings.emulated_controller,

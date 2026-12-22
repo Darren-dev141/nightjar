@@ -11,7 +11,7 @@ use nightjar_core::connect::join_wait::saying_a_join_wait;
 use nightjar_core::connect::launch::{
     ConfirmChoice, ConfirmReplace, HostClientLaunch, LaunchFlowError, LaunchFlowOptions,
     LaunchOutcome, LaunchTarget, execute_launch_or_resume, is_retryable_http_error,
-    resume_moved_to,
+    name_new_player, resume_moved_to,
 };
 use nightjar_core::control::{ConnectionStatus, ControlEvent};
 use nightjar_core::http::{Error as HttpError, HostClient, LaunchRequest, StreamMove};
@@ -597,7 +597,9 @@ fn still_here(
     let running = target.matches_running_app(info.current_game, info.current_game_uuid.as_deref());
     let mut unread = None;
     let moved = resume_moved_to(info.paired, running, offered, || {
-        read().inspect_err(|e| unread = Some(request_text(e)))
+        read()
+            .map(|read| name_new_player(read, |id, uuid| target.matches_running_app(id, uuid)))
+            .inspect_err(|e| unread = Some(request_text(e)))
     });
     match moved {
         Ok(None) => Ok(()),
@@ -1274,6 +1276,23 @@ mod tests {
         });
         assert!(matches!(taken, Err(ConnectError::Moved(device)) if device == "Phone"));
         assert_eq!(tries, 1);
+
+        // The phone took it once this TV's stream and display were gone: the PC wrote no note.
+        let playing = |app_id: u32, owns_game: bool| {
+            serde_json::from_value::<StreamMove>(serde_json::json!({
+                "playing_on": {
+                    "device": "Phone",
+                    "app": { "install_id": "", "app_id": app_id, "title": "Game" },
+                },
+                "owns_game": owns_game,
+            }))
+            .map_err(|e| panic!("{e}"))
+        };
+        let taken = still_here(&info(0), &target, true, || playing(7, false));
+        assert!(matches!(taken, Err(ConnectError::Moved(device)) if device == "Phone"));
+        // It plays another game, or the game is this TV's again.
+        assert!(still_here(&info(0), &target, true, || playing(8, false)).is_ok());
+        assert!(still_here(&info(0), &target, true, || playing(7, true)).is_ok());
 
         // The game is this TV's, or the PC cannot say: it is not asked.
         let unasked = || panic!("not asked");
