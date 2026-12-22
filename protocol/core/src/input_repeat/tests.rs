@@ -494,6 +494,41 @@ proptest! {
     }
 }
 
+/// Ten minutes with 5 % loss each way: every press, release, key and click arrives once and in
+/// order, and nothing stays held.
+#[test]
+fn ten_minutes_at_five_percent_loss_lose_no_tap_and_hold_no_key() {
+    for (delay, resend) in [(2000, 12_000), (10_000, 52_000)] {
+        let link = Link {
+            delay,
+            jitter: 2000,
+            loss: 50,
+            doubled: 5,
+            resend,
+            enet: true,
+            direct: true,
+        };
+        let mut world = World::new(link, delay);
+        for second in 0..600 {
+            for n in 0..50 {
+                let at = second * 1_000_000 + n * 20_000 + world.rng.below(20_000);
+                world.at(at, Event::Act);
+            }
+            world.run((second + 1) * 1_000_000);
+            // They hold the whole history; the next second makes its own.
+            world.snapshots.clear();
+        }
+        world.run(660_000_000);
+        assert_eq!(world.host, world.hands);
+        assert!(!world.sender.pending());
+        let changes = world.hands.pressed.iter().map(Vec::len).sum::<usize>();
+        assert!(
+            changes > 5000 && world.hands.typed.len() > 1000,
+            "{changes}"
+        );
+    }
+}
+
 /// The check in `World::host_datagram` is not idle: most datagrams that arrive in order bring
 /// the PC up to date on their own.
 #[test]
