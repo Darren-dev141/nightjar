@@ -258,7 +258,8 @@ final class PadCustomButtonView extends View {
             pressLevel = 1f;
             applyAllNonSwitch(true);
         }
-        // A toggle button aims while it is switched on, every other one while the finger is on it.
+        // A toggle button aims while it is switched on, every other one while the finger is on it. Some Android versions
+        // take the window's focus for a moment when the screen turns; that lets go of everything held, a toggle too.
         holdGyro(pressed || latched);
         if (button.dragAim) {
             dragAim.begin(event.getX(index), event.getY(index));

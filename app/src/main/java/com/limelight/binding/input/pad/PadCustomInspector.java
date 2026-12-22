@@ -46,7 +46,7 @@ final class PadCustomInspector {
     private TextView gyroMode, gyroValue;
     private LinearLayout gyroOptions;
     private SeekBar gyroSensitivity;
-    private SwitchCompat gyroAcceleration;
+    private final TextView[] gyroCurveChips = new TextView[PadGyroCurve.values().length];
 
     // Zone inspector widgets
     private final TextView[] kindChips = new TextView[4];
@@ -255,16 +255,27 @@ final class PadCustomInspector {
                 gyroValue, PadTouchZone.MAX_SENSITIVITY - PadTouchZone.MIN_SENSITIVITY, progress -> {
                     PadTouchZone z = editor.selectedZone();
                     if (z == null || z.gyro == null) return;
-                    z.gyro = z.gyro.tune(progress + PadTouchZone.MIN_SENSITIVITY, z.gyro.accelerate);
+                    z.gyro = z.gyro.tune(progress + PadTouchZone.MIN_SENSITIVITY, z.gyro.curve);
                 });
-        gyroAcceleration = makeSwitch(context.getString(R.string.touch_gyro_accel), checked -> {
-            PadTouchZone z = editor.selectedZone();
-            if (binding || z == null || z.gyro == null) return;
-            editor.recordCheckpoint();
-            z.gyro = z.gyro.tune(z.gyro.sensitivity, checked);
-            editor.notifyEdited();
-        });
-        gyroOptions.addView(gyroAcceleration);
+        String gyroCurveTitle = context.getString(R.string.touch_gyro_accel);
+        gyroOptions.addView(makeSectionLabel(gyroCurveTitle), marginLp(0, gap, 0, dp(4)));
+        LinearLayout gyroCurveRow = makeRow(gap);
+        for (PadGyroCurve curve : PadGyroCurve.values()) {
+            int i = curve.ordinal();
+            TextView chip = makeChip(context.getString(curveLabels[i]));
+            // The zone's own acceleration has the same four names just above.
+            chip.setContentDescription(gyroCurveTitle + ", " + chip.getText());
+            chip.setOnClickListener(v -> {
+                PadTouchZone z = editor.selectedZone();
+                if (z == null || z.gyro == null || z.gyro.curve == curve) return;
+                editor.recordCheckpoint();
+                z.gyro = z.gyro.tune(z.gyro.sensitivity, curve);
+                editor.notifyEdited();
+            });
+            gyroCurveChips[i] = chip;
+            gyroCurveRow.addView(chip, weightLp(i < gyroCurveChips.length - 1 ? gap : 0));
+        }
+        gyroOptions.addView(gyroCurveRow, marginLp(0, 0, 0, gap));
         lookCol.addView(gyroOptions);
         lookGroup = lookCol;
         zoneSection.addView(lookCol);
@@ -452,7 +463,9 @@ final class PadCustomInspector {
             if (zone.gyro != null) {
                 gyroSensitivity.setProgress(zone.gyro.sensitivity - PadTouchZone.MIN_SENSITIVITY);
                 gyroValue.setText(java.text.NumberFormat.getPercentInstance().format(zone.gyro.sensitivity / 100d));
-                gyroAcceleration.setChecked(zone.gyro.accelerate);
+                for (PadGyroCurve curve : PadGyroCurve.values()) {
+                    setChipSelected(gyroCurveChips[curve.ordinal()], curve == zone.gyro.curve);
+                }
             }
             int sensProg = Math.max(0, Math.min(
                     PadTouchZone.MAX_SENSITIVITY - PadTouchZone.MIN_SENSITIVITY,
