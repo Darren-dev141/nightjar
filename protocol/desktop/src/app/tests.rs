@@ -3,6 +3,48 @@
 use super::*;
 
 #[test]
+fn a_pc_added_by_address_is_paired_once_it_answers() {
+    use hosts::Reach::{Offline, Online, Unknown};
+    let step = |pc, busy, free, late| added_step(pc, busy, free, late);
+    // Asked, then answered.
+    assert_eq!(
+        step(Some((Unknown, false)), true, true, false),
+        AddedStep::Wait
+    );
+    assert_eq!(
+        step(Some((Online, false)), false, true, false),
+        AddedStep::Pair
+    );
+    // One already in the list keeps its old state until this check is over.
+    assert_eq!(
+        step(Some((Offline, false)), true, true, false),
+        AddedStep::Wait
+    );
+    assert_eq!(
+        step(Some((Online, false)), true, true, false),
+        AddedStep::Wait
+    );
+    assert_eq!(
+        step(Some((Offline, false)), false, true, false),
+        AddedStep::NoAnswer
+    );
+    assert_eq!(
+        step(Some((Unknown, false)), true, true, true),
+        AddedStep::NoAnswer
+    );
+    // Paired already, removed again, or the player opened something else meanwhile.
+    assert_eq!(
+        step(Some((Online, true)), false, true, false),
+        AddedStep::Done
+    );
+    assert_eq!(step(None, false, true, false), AddedStep::Done);
+    assert_eq!(
+        step(Some((Online, false)), false, false, false),
+        AddedStep::Done
+    );
+}
+
+#[test]
 fn a_manual_pc_recheck_uses_the_answer_even_when_the_worker_beats_the_next_frame() {
     let mut hosts = Hosts::without_discovery(
         vec![config::HostRecord {

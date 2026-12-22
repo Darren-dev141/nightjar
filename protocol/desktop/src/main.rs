@@ -133,6 +133,9 @@ struct App {
     quitting_on_leave: Option<(u64, String)>,
     /// The message for a stream the PC failed, until the PC said why (`show_pending_end`).
     pending_end: Option<PendingEnd>,
+    /// A PC just added by its address and until when its first answer starts the pairing
+    /// (`pair_added_step`).
+    added: Option<(u64, Instant)>,
     identity: Option<Receiver<Result<ClientIdentity, String>>>,
     shortcut_file: Option<(bool, sdl::FileChoice)>,
     /// Where Export latency CSV saves the last stream's measurements, being chosen.
@@ -1152,6 +1155,7 @@ fn init_app_inner(
         pending_replace: None,
         quitting_on_leave: None,
         pending_end: None,
+        added: None,
         identity: None,
         shortcut_file: None,
         latency_csv_file: None,
