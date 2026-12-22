@@ -446,7 +446,21 @@ fn a_pc_paired_again_is_compared_once_its_network_adapters_are_read() {
     old.wake_macs = vec!["00:1a:2b:3c:4d:5e".into()];
     let mut hosts = away(vec![old, pc("new", ELSEWHERE)]);
     let (old, new) = (hosts.list[0].id, hosts.list[1].id);
-    info_lands(&mut hosts, new, native_info());
+    let answer = |paired: u8| {
+        let xml = format!(
+            "<root status_code=\"200\"><hostname>PC</hostname><uniqueid>new</uniqueid>\
+             <PairStatus>{paired}</PairStatus><state>SUNSHINE_SERVER_FREE</state></root>"
+        );
+        ServerInfo::parse(&xml, 47989).unwrap()
+    };
+    for (info, may) in [
+        (answer(0), true),
+        (answer(1), false),
+        (native_info_of("new", true), true),
+    ] {
+        hosts.list[1].info = Some(info);
+        assert_eq!(hosts.list[1].may_list_adapters(), may);
+    }
     assert!(hosts.adapters_unread(old, new), "nothing read yet");
     native_lands(&mut hosts, new, native_caps(&[feature::WAKE], false));
     assert!(

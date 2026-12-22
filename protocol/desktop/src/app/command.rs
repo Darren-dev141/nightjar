@@ -250,6 +250,7 @@ impl App {
                     let words = trf("{} is online.", &[&known.display_name()]);
                     self.launcher.toast(words);
                     // It may have paired before without taking this card's place.
+                    self.hosts.refresh_native(new, true);
                     self.take_over_soon(host, new);
                     return;
                 }

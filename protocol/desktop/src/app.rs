@@ -566,9 +566,13 @@ impl App {
             if Instant::now() < until {
                 return false;
             }
-            if self.hosts.get(id).is_none_or(hosts::Host::native_api) {
-                // The read failed, so this can be another PC: both cards stay, and "Pair again"
-                // compares them once more.
+            if self
+                .hosts
+                .get(id)
+                .is_none_or(hosts::Host::may_list_adapters)
+            {
+                // The read failed or never came, so this can be another PC: both cards stay, and
+                // "Pair again" compares them once more.
                 self.taking_over = None;
                 return false;
             }
@@ -617,7 +621,12 @@ impl App {
                 self.launcher
                     .toast(no_answer_text(error, cfg!(target_os = "ios"), answered));
             }
-            AddedStep::Done => {}
+            // It may be a PC that was paired all along, now found at another address.
+            AddedStep::Done => {
+                if self.hosts.get(id).is_some_and(hosts::Host::paired) {
+                    self.paired_again(id);
+                }
+            }
         }
         self.added = None;
         step != AddedStep::Done
