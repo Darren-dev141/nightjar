@@ -6,7 +6,7 @@
     <string name="touch_layout_kind_trigger">아날로그 트리거</string>
     <string name="touch_layout_kind_dpad">방향 패드</string>
     <string name="touch_layout_kind_wasd">WASD 스틱(키 전송)</string>
-    <string name="touch_layout_side">방향</string>
+    <string name="touch_layout_side">좌우</string>
     <string name="touch_layout_side_left">왼쪽</string>
     <string name="touch_layout_side_right">오른쪽</string>
     <string name="touch_layout_floating">플로팅: 엄지가 닿은 곳을 중심으로</string>

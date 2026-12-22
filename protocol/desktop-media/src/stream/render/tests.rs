@@ -24,7 +24,7 @@ fn ai_enhancement_is_in_effect_only_where_it_runs() {
 /// not apply.
 #[test]
 fn an_unconfirmed_mode_says_automatic_quality_stopped_only_when_it_was_on() {
-    assert!(unconfirmed_mode_toast(true).contains("Automatic quality stopped"));
+    assert!(unconfirmed_mode_toast(true).contains("Adaptive quality stopped"));
     let manual = unconfirmed_mode_toast(false);
     assert!(!manual.contains("Automatic quality"), "{manual}");
     assert!(manual.contains("did not apply"), "{manual}");

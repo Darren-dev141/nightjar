@@ -32,7 +32,7 @@
     <string name="controller_test_rumble_left_trigger">Left trigger</string>
     <string name="controller_test_rumble_right_trigger">Right trigger</string>
     <string name="controller_test_rumble_stop">Stop</string>
-    <string name="controller_test_rumble_disabled_note">Disable rumble is on, so streams will not vibrate. These tests still do.</string>
+    <string name="controller_test_rumble_disabled_note">Vibration is off, so streams will not vibrate. These tests still do.</string>
     <string name="controller_test_lights">Lights</string>
     <string name="controller_test_light_red">Red</string>
     <string name="controller_test_light_green">Green</string>

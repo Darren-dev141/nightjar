@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_touch_mode">Сенсорний режим</string>
-    <string name="stream_controls_show">Показати екранні елементи керування</string>
-    <string name="stream_controls_hide">Сховати екранні елементи керування</string>
+    <string name="stream_controls_show">Показати екранне керування</string>
+    <string name="stream_controls_hide">Сховати екранне керування</string>
     <string name="stream_controls_layout">Змінити розкладку контролера</string>
     <string name="stream_reconnect">Перепідключити трансляцію</string>
     <string name="stream_reconnecting">Повторне підключення до запущеного застосунку…</string>

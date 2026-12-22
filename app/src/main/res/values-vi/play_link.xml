@@ -7,7 +7,7 @@
     <string name="play_link_failed">Không thể mở liên kết</string>
     <string name="play_link_newer">Liên kết này do phiên bản Nightjar mới hơn tạo. Hãy cập nhật Nightjar rồi mở lại liên kết.</string>
     <string name="play_link_invalid">Liên kết đến trò chơi này bị hỏng. Hãy sao chép lại từ trang của trò chơi.</string>
-    <string name="play_link_not_paired">PC của liên kết này chưa được ghép nối. Hãy ghép nối rồi mở lại liên kết.</string>
+    <string name="play_link_not_paired">PC của liên kết này chưa được ghép đôi. Hãy ghép đôi rồi mở lại liên kết.</string>
     <string name="play_link_no_pc">PC của liên kết này không có trên thiết bị này. Hãy thêm PC rồi mở lại liên kết.</string>
     <string name="play_link_no_game">Nightjar không biết trò chơi này trên PC đó. Hãy mở PC trong Nightjar một lần rồi mở lại liên kết.</string>
 </resources>

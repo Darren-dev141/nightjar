@@ -23,7 +23,7 @@
     <string name="touch_layout_toggle">탭하면 누른 상태 유지, 다시 탭하면 해제</string>
     <string name="touch_layout_hold">누르고 있는 동안 유지</string>
     <string name="touch_layout_pressed">누름</string>
-    <string name="touch_layout_released">해제됨</string>
+    <string name="touch_layout_released">뗌</string>
     <string name="touch_layout_invalid">이름, 키 또는 버튼, 숫자가 범위 안에 있는지 확인하세요.</string>
     <string name="desktop_zoom_enable">핀치 확대/축소 및 이동 사용</string>
     <string name="desktop_zoom_disable">핀치 확대/축소 및 이동 사용 안함</string>

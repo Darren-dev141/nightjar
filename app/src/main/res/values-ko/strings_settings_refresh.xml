@@ -12,4 +12,5 @@
     <string name="settings_profile_unsaved_context">이 PC에 저장되지 않은 변경 사항</string>
     <string name="settings_profile_reset_message">모든 PC의 기본값을 사용합니다. 이 PC에 적용하려면 저장하세요.</string>
     <string name="settings_profile_display_immediate">디스플레이 모드는 해당 대화상자에서 따로 저장됩니다.</string>
+    <string name="settings_search_also">다른 이름: %1$s</string>
 </resources>

@@ -26,8 +26,8 @@ import static com.limelight.preferences.SettingsCatalogGen.*;
  * Reads global and layered (named profile, PC, game) {@link PreferenceConfiguration} snapshots from {@link SharedPreferences}.
  */
 final class PreferenceReader {
-    // Android-only switch (the desktop runs the network test only by hand), so it is not in the
-    // shared settings catalog: the automatic port test after a failure may be turned off.
+    // Android-only switch (the desktop runs the network test only by hand): the automatic port test
+    // after a failure may be turned off.
     static final String CONNTEST_AUTO_PREF_STRING = "conntest_auto";
 
     private PreferenceReader() {}

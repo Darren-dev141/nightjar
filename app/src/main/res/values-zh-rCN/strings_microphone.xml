@@ -36,7 +36,7 @@
     <string name="mic_input_usb">USB 麦克风</string>
     <string name="mic_input_bluetooth">蓝牙耳麦</string>
     <string name="title_checkbox_mic_allow_bluetooth">允许使用蓝牙耳机麦克风</string>
-    <string name="summary_checkbox_mic_allow_bluetooth">允许从经典蓝牙耳机（HFP/SCO）采集语音。启用后，经典蓝牙耳机的游戏音频会在开麦时从立体声切换为单声道通话音质；LE Audio 耳机仍保持立体声。</string>
+    <string name="summary_checkbox_mic_allow_bluetooth">允许使用经典蓝牙耳机（HFP/SCO）的麦克风。启用期间，经典蓝牙耳机的游戏音频会从立体声切换为单声道通话音质；LE Audio 耳机仍保持立体声。</string>
     <string name="stream_mic_input_menu">麦克风输入</string>
     <string name="mic_input_sheet_active">当前输入：%1$s</string>
     <string name="mic_input_sheet_not_connected">未连接</string>

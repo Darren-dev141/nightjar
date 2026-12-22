@@ -12,7 +12,7 @@
     <string name="quality_battery">Extend battery life</string>
     <string name="quality_use_settings">Use app settings</string>
     <string name="quality_about">How it works</string>
-    <string name="quality_stream_help">Saved for this PC. Motion lowers resolution first; Detail lowers FPS first. Battery gradually limits work to at most 60 FPS and a 1080-pixel short edge, within your minimum limits. Codec, HDR and the display choice stay as negotiated.</string>
+    <string name="quality_stream_help">Saved for this PC. Preserve motion lowers resolution first; Preserve detail lowers FPS first. Extend battery life gradually limits work to at most 60 FPS and a 1080-pixel short edge, within your minimum limits. Codec, HDR and the display choice stay as negotiated.</string>
     <string name="quality_unavailable">Adaptive quality is off: this PC or device cannot change resolution and frame rate mid-stream.</string>
     <string name="quality_request_failed">Adaptive quality stopped: the PC could not apply the new resolution. Pick another mode in the Control Center.</string>
     <string name="quality_status">Adaptive quality: %1$s · %2$d × %3$d · target %4$d FPS</string>

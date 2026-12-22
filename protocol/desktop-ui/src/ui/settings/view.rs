@@ -111,19 +111,6 @@ pub(super) fn search_id() -> Id {
     Id::unique("settings-search")
 }
 
-/// The search's words in lower case: a row is found when each of them is in its label, its
-/// description, its section or its group.
-pub(super) fn search_words(query: &str) -> Vec<String> {
-    query.split_whitespace().map(str::to_lowercase).collect()
-}
-
-pub(super) fn found(words: &[String], texts: &[&str]) -> bool {
-    let texts: Vec<String> = texts.iter().map(|t| t.to_lowercase()).collect();
-    words
-        .iter()
-        .all(|w| texts.iter().any(|t| t.contains(w.as_str())))
-}
-
 impl SettingsView {
     /// Whether the main settings' list shows what is behind "More settings": it was chosen, a
     /// search looks everywhere, or the open section is one of them (a link or a result led there).

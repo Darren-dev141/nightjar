@@ -4,7 +4,7 @@
     <string name="files_menu">Arquivos</string>
     <string name="files_share_label">Enviar ao PC</string>
     <string name="files_open">Abrir</string>
-    <string name="files_stream_leaves">Arquivos abre sua própria tela e sai da transmissão; o jogo continua rodando no PC.</string>
+    <string name="files_stream_leaves">“Arquivos” abre em uma tela própria e sai da transmissão; o jogo continua rodando no PC.</string>
     <string name="files_send">Enviar arquivos</string>
     <string name="files_refresh">Verificar de novo</string>
     <string name="files_clear_finished">Limpar concluídas</string>
@@ -27,9 +27,9 @@
     <string name="files_upload_name">%1$s → %2$s</string>
     <string name="files_checking">Consultando o PC…</string>
     <string name="files_check_failed">Não foi possível consultar o PC: %1$s</string>
-    <string name="files_no_upload_permission">Este dispositivo não pode enviar arquivos a este PC. No PC, abra a página “Devices” da interface web e permita “Upload files” para ele.</string>
-    <string name="files_no_download_permission">Este dispositivo não pode baixar os arquivos deste PC. No PC, abra a página “Devices” da interface web e permita “Download files” para ele.</string>
-    <string name="files_off">A transferência de arquivos está desativada neste PC. Ative-a na interface web do PC, em “File transfer”.</string>
+    <string name="files_no_upload_permission">Este dispositivo não pode enviar arquivos a este PC. No PC, abra a página “Dispositivos” da interface web e permita “Enviar arquivos” para ele.</string>
+    <string name="files_no_download_permission">Este dispositivo não pode baixar os arquivos deste PC. No PC, abra a página “Dispositivos” da interface web e permita “Baixar arquivos” para ele.</string>
+    <string name="files_off">A transferência de arquivos está desativada neste PC. Ative-a na interface web do PC, em “Transferência de arquivos”.</string>
     <string name="files_unavailable">O app de transmissão deste PC não tem transferência de arquivos.</string>
     <string name="files_no_library">Esta versão do Nightjar não pode transferir arquivos.</string>
     <string name="files_offline">O PC não está online.</string>
@@ -42,13 +42,13 @@
         <item quantity="other">%1$d itens compartilhados não foram enviados: só arquivos de outro app podem ser enviados.</item>
     </plurals>
     <string name="files_size_unknown">%1$s não foi enviado: o tamanho é desconhecido.</string>
-    <string name="files_problem_no_permission">Este dispositivo não tem a permissão; permita na interface web do PC, em “Devices”.</string>
+    <string name="files_problem_no_permission">Este dispositivo não tem essa permissão; conceda-a na interface web do PC, em “Dispositivos”.</string>
     <string name="files_problem_transfer_off">A transferência de arquivos está desativada no PC; ative-a na interface web dele.</string>
     <string name="files_problem_invalid_name">O PC recusou o nome do arquivo.</string>
     <string name="files_problem_interrupted">O envio parou antes do fim.</string>
     <string name="files_problem_too_large">O arquivo é maior do que o PC permite.</string>
     <string name="files_problem_no_space">O PC não tem espaço livre suficiente.</string>
-    <string name="files_problem_no_console_user">Ninguém está conectado no PC.</string>
+    <string name="files_problem_no_console_user">Nenhum usuário fez login no PC.</string>
     <string name="files_problem_busy">O PC está ocupado com outras transferências; tente novamente em breve.</string>
     <string name="files_problem_not_found">O arquivo não está mais no PC.</string>
     <string name="files_problem_network">A conexão com o PC falhou.</string>

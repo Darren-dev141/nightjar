@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_adaptive_quality">Calidad adaptable</string>
-    <string name="summary_adaptive_quality">Baja automáticamente la resolución o los FPS ante congestión, decodificación lenta o calor, y luego los recupera. Requiere soporte del host; no disponible con PyroWave.</string>
+    <string name="summary_adaptive_quality">Baja automáticamente la resolución o los FPS ante congestión, decodificación lenta o calor, y luego los recupera. Requiere soporte en el PC; no disponible con PyroWave.</string>
     <string name="title_adaptive_quality_min_resolution">Resolución mínima</string>
     <string name="summary_adaptive_quality_min_resolution">Resolución mínima a la que bajará Calidad adaptable.</string>
-    <string name="title_adaptive_quality_min_fps">Velocidad de fotogramas mínima</string>
+    <string name="title_adaptive_quality_min_fps">Tasa de fotogramas mínima</string>
     <string name="summary_adaptive_quality_min_fps">Tasa de fotogramas mínima a la que bajará Calidad adaptable.</string>
     <string name="quality_off">Desactivada</string>
     <string name="quality_motion">Priorizar fluidez</string>
@@ -12,7 +12,7 @@
     <string name="quality_battery">Ahorrar batería</string>
     <string name="quality_use_settings">Usar ajustes de la aplicación</string>
     <string name="quality_about">Cómo funciona</string>
-    <string name="quality_stream_help">Se guarda para este PC. Fluidez reduce primero la resolución; Detalle reduce primero los FPS. Batería limita el trabajo poco a poco a un máximo de 60 FPS y un lado corto de 1080 píxeles, dentro de tus límites mínimos. El códec, HDR y la pantalla elegida se mantienen tal como se negociaron.</string>
+    <string name="quality_stream_help">Se guarda para este PC. «Priorizar fluidez» reduce primero la resolución; «Priorizar detalle» reduce primero los FPS. «Ahorrar batería» limita el trabajo poco a poco a un máximo de 60 FPS y un lado corto de 1080 píxeles, dentro de tus límites mínimos. El códec, HDR y la pantalla elegida se mantienen tal como se negociaron.</string>
     <string name="quality_unavailable">Calidad adaptable está desactivada: este PC o dispositivo no puede cambiar la resolución ni la tasa de fotogramas durante la transmisión.</string>
     <string name="quality_request_failed">Calidad adaptable se detuvo: el PC no pudo aplicar la nueva resolución. Elige otro modo en el Centro de control.</string>
     <string name="quality_status">Calidad adaptable: %1$s · %2$d × %3$d · objetivo %4$d FPS</string>

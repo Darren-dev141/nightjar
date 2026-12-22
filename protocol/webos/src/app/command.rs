@@ -27,6 +27,7 @@ use crate::logf;
 use crate::settings::StreamOptions;
 use crate::stream::{self, LaunchIntent};
 
+use super::overlay::StreamShows;
 use super::session::stream_controls_hint;
 use super::{App, Connecting, Event, LaunchSpec, Launcher, UiHosts, send_event};
 
@@ -37,7 +38,12 @@ pub(super) fn wake_allowed(launcher: &Launcher, model: &UiHosts, host: u64) -> b
 
 /// The PC's and the game's own settings over the profile in use and the shared ones, as the desktop
 /// starts them.
-fn start_settings(launcher: &Launcher, pc: &HostRecord, uuid: &str, id: i32) -> Settings {
+pub(super) fn start_settings(
+    launcher: &Launcher,
+    pc: &HostRecord,
+    uuid: &str,
+    id: i32,
+) -> Settings {
     let network = launcher.network.kind(&launcher.profiles.home_wifi);
     let settings = pc.settings(&launcher.profiles.settings(&launcher.settings, network));
     pc.app_settings(uuid, id)
@@ -937,6 +943,7 @@ impl<'a> App<'a> {
         self.stream_controllers_off = controllers_off(&self.launcher, &h.record, &app.uuid, app.id);
         self.stream_capture_system_keys = settings.capture_system_keys;
         self.stream_auto_reconnect = settings.auto_reconnect;
+        self.stream_shows = StreamShows::of(&settings);
         logf!(
             "launch {} on {}: {}x{}@{} {} kbps {}",
             app.name,
@@ -953,7 +960,8 @@ impl<'a> App<'a> {
             && !intent.resume_only
             && app.role(false) != nightjar_core::http::AppRole::InputOnly)
             .then(|| {
-                stream_controls_hint(self.pads.count(), settings.capture_system_keys).to_owned()
+                stream_controls_hint(self.pads.start_back_count(), settings.capture_system_keys)
+                    .to_owned()
             });
         let names_other_device = h.info.as_ref().is_some_and(|info| {
             info.capabilities

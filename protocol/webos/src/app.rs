@@ -251,6 +251,11 @@ pub struct App<'a> {
     stream_capture_system_keys: bool,
     /// Auto-reconnect snapshotted for the active stream (honouring PC/game overrides).
     stream_auto_reconnect: bool,
+    /// What the running stream shows over its picture, from its own effective settings.
+    stream_shows: overlay::StreamShows,
+    /// Nothing was pressed since the start, so Home may still take the place of the PC list once a
+    /// PC's library is there to show ([`events::opens_home`]).
+    just_started: bool,
     /// Currently applied SDL pointer/relative/Meta-key state so transitions stay idempotent.
     applied_input_mode: StreamInputMode,
     tx: Sender<Event>,
@@ -347,6 +352,8 @@ impl<'a> App<'a> {
         let mut launcher = Launcher::new(settings, store.profiles(), store.shortcuts(), display);
         // Settings leaves out what only the desktop app does with a stream.
         launcher.tv = true;
+        // Interface scale's Auto, which Reset all settings goes back to, is the size of a first start.
+        launcher.auto_zoom = Some(crate::settings::tv_zoom_percent());
         // Favourite and hidden games, as the desktop keeps them (favourites.json, hidden_games.json).
         launcher.favourites = store.favourites();
         launcher.hidden_games = store.hidden_games();
@@ -379,6 +386,8 @@ impl<'a> App<'a> {
             stream_controllers_off: None,
             stream_capture_system_keys: true,
             stream_auto_reconnect: true,
+            stream_shows: overlay::StreamShows::default(),
+            just_started: true,
             applied_input_mode: StreamInputMode::default(),
             tx,
             rx,

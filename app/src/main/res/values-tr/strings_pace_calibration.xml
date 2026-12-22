@@ -8,10 +8,10 @@
     <string name="pace_calibration_preparing">Test hazırlanıyor…</string>
     <string name="pace_calibration_running">%1$d Mbps ile gönderilen kareler test ediliyor…</string>
     <string name="pace_calibration_result">Kare temposu: bu %2$d Mbps bağlantıda %1$d Mbps. Bu PC için kaydedildi.</string>
-    <string name="pace_calibration_result_unqualified">Test edilen hiçbir hız tüm kayıp sınırlarını karşılamadı. En iyisi olan %1$d Mbps (bu %2$d Mbps bağlantıda) bu PC için kaydedildi. Görüntü bozulmaları kalabilir.</string>
+    <string name="pace_calibration_result_unqualified">Test edilen hiçbir hız tüm kayıp sınırlarını karşılamadı. En iyisi olan %1$d Mbps (bu %2$d Mbps bağlantıda) bu bilgisayar için kaydedildi. Görüntü bozulmaları kalabilir.</string>
     <string name="pace_calibration_no_link">Kare temposu için bu cihazın ya da PC’nin kablolu bağlantı hızı gerekir, ancak ikisi de bilinmiyor.</string>
     <string name="pace_calibration_too_fast">Yayın zaten %1$d Mbps gerektiriyor; bu %2$d Mbps bağlantıya çok yakın. Önce bit hızını düşürün.</string>
-    <string name="pace_calibration_streaming">PC yayın yapıyor ya da zaten bir test çalıştırıyor. Yayını durdurup yeniden deneyin.</string>
+    <string name="pace_calibration_streaming">Bilgisayar yayın yapıyor ya da zaten bir test çalıştırıyor. Yayını durdurup yeniden deneyin.</string>
     <string name="pace_calibration_unsupported">Bu bilgisayar kare temposunu test edemiyor. Yayın uygulamasının PyroWave tempo testlerini desteklemesi gerekir.</string>
     <string name="pace_calibration_failed">Kalibrasyon tamamlanamadı. Bağlantıyı kontrol edip yeniden deneyin.</string>
     <string name="pace_calibration_none">Hiçbir test tamamlanmadı. Yeniden deneyin.</string>

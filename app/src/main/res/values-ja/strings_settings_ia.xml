@@ -8,7 +8,7 @@
     <string name="settings_section_streaming_summary">オーバーレイ、ピクチャーインピクチャー、ネットワーク回復</string>
     <string name="settings_category_refresh">リフレッシュレート</string>
     <string name="settings_category_image">画質</string>
-    <string name="settings_category_pc_display">PC の表示</string>
+    <string name="settings_category_pc_display">PC のディスプレイ</string>
     <string name="settings_category_usb">USB</string>
     <string name="settings_category_keyboard">キーボード</string>
     <string name="settings_category_diagnostics">診断</string>

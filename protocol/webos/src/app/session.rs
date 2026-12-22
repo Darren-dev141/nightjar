@@ -455,7 +455,8 @@ impl<'a> App<'a> {
         match chosen {
             Chosen::Tile("keyboard") => self.open_stream_keyboard(),
             Chosen::Tile("overlay") => {
-                self.launcher.settings.overlay = !self.launcher.settings.overlay;
+                self.stream_shows.overlay = !self.stream_shows.overlay;
+                self.launcher.settings.overlay = self.stream_shows.overlay;
                 self.save_settings();
             }
             Chosen::Tile("reconnect") => self.reconnect(),

@@ -259,7 +259,7 @@
     <string name="dialog_text_reset_osc">Reset all on-screen buttons to default sizes and positions? Also resets per-game layouts.</string>
     <string name="toast_reset_osc_success">On-screen controls reset to default</string>
     <string name="title_osc_opacity">Opacity</string>
-    <string name="summary_osc_opacity">Transparency of the on-screen controls. Lower values show more of the game underneath.</string>
+    <string name="summary_osc_opacity">Opacity of the on-screen controls. Lower values show more of the game underneath.</string>
     <string name="suffix_osc_opacity">%</string>
 
     <string name="title_checkbox_enable_pip">Picture in picture</string>
@@ -274,7 +274,7 @@
 
     <string name="title_unlock_fps">Show all frame rates</string>
     <string name="title_checkbox_disable_warnings">Hide connection warnings</string>
-    <string name="summary_checkbox_disable_warnings">Hides in-stream poor connection banners once your network is already tuned.</string>
+    <string name="summary_checkbox_disable_warnings">Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.</string>
     <string name="title_video_format">Video codec</string>
     <string name="summary_video_format">Video compression format. Leave on Automatic unless video stalls; try H.264 for widest compatibility.</string>
     <string name="pyrowave_ready">Ready on this phone. Needs PC support.</string>
@@ -355,7 +355,7 @@
     <string name="title_vrr">Variable refresh rate</string>
     <string name="summary_vrr">Syncs adaptive-refresh displays to incoming frames (replaces Frame pacing).</string>
     <string name="title_lower_refresh">Battery-saving refresh rate</string>
-    <string name="summary_lower_refresh">Lowers display Hz to save battery instead of staying at max refresh rate. Matched to game follows the game\'s FPS (requires PC support); Off gives lowest latency.</string>
+    <string name="summary_lower_refresh">Lowers display Hz to save battery instead of staying at max refresh rate. On, matched to the game follows the game\'s FPS (requires PC support); Off gives lowest latency.</string>
     <string-array name="lower_refresh_choice_names">
         <item>Off</item>
         <item>On</item>
@@ -519,7 +519,7 @@
     <string name="upscaling_last_timing">Last GPU path estimate: %1$s</string>
     <string name="keyboard_shortcuts_title">Keyboard shortcuts</string>
     <string name="keyboard_shortcuts_summary">Custom key combos (such as Alt+F4) available as one-tap tiles inside the Control Center.</string>
-    <string name="keyboard_shortcuts_help">Create up to 32 shortcuts for Extra keyboard keys in the Control Center. Enter keys separated by +, for example CTRL + SHIFT + ESC or WIN + D. Each button presses the keys in order and releases them in reverse order.</string>
+    <string name="keyboard_shortcuts_help">Create up to 32 shortcuts, shown under Shortcuts in the Control Center. Enter keys separated by +, for example CTRL + SHIFT + ESC or WIN + D. Each button presses the keys in order and releases them in reverse order.</string>
     <string name="keyboard_shortcuts_add">Add shortcut</string>
     <string name="keyboard_shortcuts_reorder">Drag, or select and press up or down, to change the order</string>
     <string name="keyboard_shortcuts_move_up">Move up</string>
@@ -642,7 +642,7 @@
     <string name="hub_sync_keep_mine">Keep mine</string>
     <string name="hub_sync_use_pc">Use PC’s</string>
     <string name="hub_sync_save_copy">Save as new</string>
-    <string name="hub_sync_permission_denied">This device can view profiles from this PC, but needs Launch permission in the host console to save changes.</string>
+    <string name="hub_sync_permission_denied">This device can view profiles from this PC, but needs “Launch apps” in the PC’s web UI to save changes.</string>
     <string name="hub_sync_offline_saved">PC is offline. Changes are saved on this device and will sync automatically when the PC reconnects.</string>
     <string name="hub_override_badge">Overridden on PC for this game</string>
     <string name="hub_override_explain">Host overrides take precedence in order: game on this device, game, device, then PC defaults (%1$s).</string>
@@ -1022,7 +1022,7 @@
     <string name="ws_task_manager_process_row">PID %1$d · started %2$d · %3$s</string>
     <string name="ws_task_manager_end_process">End process</string>
     <string name="ws_terminal_title">Integrated Terminal</string>
-    <string name="ws_terminal_grant_required">The terminal grant is required before the integrated terminal can open.</string>
+    <string name="ws_terminal_grant_required">“Integrated terminal” must be on for this device before the terminal can open.</string>
     <string name="ws_terminal_open">Open Terminal</string>
     <string name="ws_terminal_running">Terminal app %1$d · since %2$d</string>
     <string name="ws_displays_refresh">Refresh displays</string>
@@ -1079,7 +1079,7 @@
     <string name="ws_msg_app_launch_requested">Launch requested for app %1$d.</string>
     <string name="ws_msg_app_window_closed">Window closed for app %1$d.</string>
     <string name="ws_msg_app_transfer_requested">Transfer requested for app %1$d.</string>
-    <string name="ws_err_terminal_grant_required">The terminal grant is required for the integrated terminal.</string>
+    <string name="ws_err_terminal_grant_required">“Integrated terminal” must be on for this device to use the terminal.</string>
     <string name="ws_msg_terminal_opened">Terminal opened in the workstation.</string>
     <string name="ws_msg_process_terminated">Process %1$d terminated.</string>
     <string name="ws_msg_peripheral_updated">Peripheral updated.</string>

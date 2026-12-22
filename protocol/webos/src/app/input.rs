@@ -71,6 +71,8 @@ impl<'a> App<'a> {
     }
 
     fn set_input_source(&mut self, source: InputSource) {
+        // A pointer that only moves over the PC list leaves the start to go on to Home.
+        self.just_started &= source == InputSource::None;
         self.input_source = source;
         self.launcher.input_source = source;
     }
@@ -213,6 +215,7 @@ impl<'a> App<'a> {
             }
             sdl::MOUSEBUTTONDOWN | sdl::MOUSEBUTTONUP => {
                 let down = e.kind() == sdl::MOUSEBUTTONDOWN;
+                self.just_started &= !down;
                 let (b, x, y) = e.mouse_button();
                 if self.streaming_input() {
                     let (w, h) = self.window;

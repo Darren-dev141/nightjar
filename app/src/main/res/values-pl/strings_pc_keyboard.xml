@@ -8,7 +8,7 @@
     <string name="pc_keyboard_layout_title">Układ klawiatury</string>
     <string name="pc_keyboard_layout_summary">Oznaczenia klawiszy na ekranowej klawiaturze PC. Dopasuj do układu klawiatury Windows na komputerze, aby wpisywane znaki się zgadzały.</string>
     <string name="pc_keyboard_size_title">Rozmiar klawiatury</string>
-    <string name="pc_keyboard_opacity_title">Przezroczystość klawiatury</string>
+    <string name="pc_keyboard_opacity_title">Krycie klawiatury</string>
     <string name="pc_keyboard_layout_fr">Francuski (AZERTY)</string>
     <string name="pc_keyboard_function_title">Pokaż klawisze funkcyjne</string>
     <string name="pc_keyboard_function_summary">Esc i F1–F12 na ekranowej klawiaturze PC. Po wyłączeniu pozostałe klawisze są większe, a Esc przechodzi do rzędu cyfr lub obok Ctrl.</string>

@@ -4,6 +4,7 @@
 //! and panel take care of the picture, so these would change nothing there.
 
 use super::{en, tr};
+use crate::config::{AudioChannels, OverlayMode};
 
 /// Row ids (a row's first settings key, or its action id) that a TV does not draw.
 const HIDDEN: &[&str] = &[
@@ -39,6 +40,8 @@ const HIDDEN: &[&str] = &[
     "upscale_sharpness",
     "align_video_top",
     "full_range",
+    "fractional_vsync",
+    "phase_lock",
     // Mouse & keyboard (Mouse mode, Mouse speed, the side buttons and Send system keys apply on
     // webOS TVs too)
     "pointer_region_lock",
@@ -53,8 +56,11 @@ const HIDDEN: &[&str] = &[
     "pc_keyboard_function_keys",
     "pc_keyboard_number_row",
     "pc_keyboard_navigation_keys",
+    // Work, whose shortcuts it routes, is not in the TV's app.
+    "work_shortcut_mode",
     // Controller: the TV's app is always in front, its USB devices stay its own, and the Control
-    // Center is driven with the D-pad.
+    // Center is driven with the D-pad, always at the interface's size.
+    "control_center_scale",
     "background_controllers",
     "disable_ui_gamepad",
     // The webOS app has no Hold Start wheel.
@@ -66,6 +72,7 @@ const HIDDEN: &[&str] = &[
     // Audio
     "audio_output_device",
     "microphone",
+    "mic_input_device",
     "mic_echo_cancel",
     "mic_noise_suppression",
     "mic_auto_gain",
@@ -98,6 +105,8 @@ const HIDDEN: &[&str] = &[
     "sign_in",
     "windowed_launcher",
     "minimize_to_tray",
+    // The TV's app plays the stream's sound only.
+    "ui_sounds",
     "show_debug_settings",
     "logs",
     // Advanced
@@ -105,6 +114,10 @@ const HIDDEN: &[&str] = &[
     "renderer",
     "display_output",
     "steamos_dock_vrr_recovery",
+    "mcp_computer_use_enabled",
+    "mcp_require_session_approval",
+    "mcp_human_takeover_cooldown_ms",
+    "mcp_max_actions_per_sec",
     "steamgriddb_key",
     "igdb_client_id",
     "igdb_client_secret",
@@ -144,6 +157,7 @@ const APPLE_TV_HIDDEN: &[&str] = &[
     "pc_keyboard_function_keys",
     "pc_keyboard_number_row",
     "pc_keyboard_navigation_keys",
+    "work_shortcut_mode",
     "keyboard_shortcuts",
     "microphone",
     "mic_echo_cancel",
@@ -175,6 +189,37 @@ const APPLE_TV_HIDDEN_SECTIONS: &[&str] = &[en("Mouse & keyboard"), en("Advanced
 /// Whether PyroWave is on offer. A webOS TV decodes in its video hardware, which has no PyroWave;
 /// an Apple TV decodes it on its processor as an iPhone does.
 pub(super) fn pyrowave_offered(tv: bool) -> bool {
+    !tv || cfg!(target_os = "tvos")
+}
+
+/// The performance overlays on offer: webOS draws one, Statistics.
+pub(super) fn overlay_modes(tv: bool) -> &'static [OverlayMode] {
+    if tv && !cfg!(target_os = "tvos") {
+        &[OverlayMode::Statistics]
+    } else {
+        &OverlayMode::ALL
+    }
+}
+
+/// The overlay `saved` stands for where not every one is drawn ([`overlay_modes`]).
+pub(super) fn overlay_mode(tv: bool, saved: OverlayMode) -> OverlayMode {
+    match overlay_modes(tv) {
+        [only] => *only,
+        _ => saved,
+    }
+}
+
+/// The sound `saved` stands for: webOS's decoder plays 5.1 for any surround.
+pub(super) fn audio_channels(tv: bool, saved: AudioChannels) -> AudioChannels {
+    if tv && !cfg!(target_os = "tvos") && saved != AudioChannels::Stereo {
+        AudioChannels::Surround51
+    } else {
+        saved
+    }
+}
+
+/// Whether the app can start with a game: webOS's opens on Home or on the PC list only.
+pub(in crate::ui) fn starts_games(tv: bool) -> bool {
     !tv || cfg!(target_os = "tvos")
 }
 

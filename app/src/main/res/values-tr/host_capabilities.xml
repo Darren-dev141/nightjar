@@ -29,8 +29,8 @@
     <string name="host_feature_reason_virtual_display_driver">Bilgisayarın sanal ekran sürücüsü hazır değil</string>
     <string name="host_feature_reason_hardware_metrics_off">Bilgisayarın web arayüzünden donanım ölçümlerini açın</string>
     <string name="host_feature_reason_sleep_permission">Bu cihazın bilgisayarı uyutma izni yok</string>
-    <string name="host_feature_reason_restart_shutdown_permission">Bu cihazın PC’yi yeniden başlatma veya kapatma izni yok</string>
-    <string name="host_feature_reason_pairing_approve_permission">Devices sayfasında “Approve new devices” gerekir</string>
+    <string name="host_feature_reason_restart_shutdown_permission">Bu cihazın bilgisayarı yeniden başlatma veya kapatma izni yok</string>
+    <string name="host_feature_reason_pairing_approve_permission">Bilgisayarın “Cihazlar” sayfasında “Yeni cihazları onaylama” izni gerekir</string>
     <string name="host_feature_reason_file_permission">Dosya izni yok: bilgisayarın web arayüzünden verin</string>
     <string name="host_feature_reason_usb_permission">USB izni yok: bilgisayarın web arayüzünden verin</string>
     <string name="host_feature_reason_folder_permission">Paylaşılan klasör izni yok: web arayüzünden verin</string>

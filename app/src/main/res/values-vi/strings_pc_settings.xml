@@ -22,7 +22,7 @@
     <string name="connection_test_ms">%1$s ms</string>
     <string name="connection_test_percent">%1$s%%</string>
     <string name="connection_test_speed">Tốc độ %1$.1f Mbps</string>
-    <string name="connection_test_speed_needs_pairing">Chưa đo tốc độ: hãy ghép đôi PC này trước</string>
+    <string name="connection_test_speed_needs_pairing">Không đo được tốc độ: trước hết hãy ghép đôi PC này</string>
     <string name="connection_test_speed_no_answer">Chưa đo tốc độ: PC không phản hồi</string>
     <string name="connection_test_speed_unsupported">Chưa đo tốc độ: PC này không có bài kiểm tra tốc độ</string>
 </resources>

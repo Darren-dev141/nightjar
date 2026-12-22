@@ -1,27 +1,6 @@
-//! Unit tests for settings search, presets, stream-menu bindings, and banner alignment.
+//! Unit tests for presets, stream-menu bindings, and banner alignment.
 
 use super::*;
-
-#[test]
-fn the_search_needs_every_word_somewhere_in_the_row() {
-    let words = search_words("  Frame   RATE ");
-    assert_eq!(words, ["frame", "rate"]);
-    assert!(found(
-        &words,
-        &["Frame rate", "Target frames per second.", "Video", ""]
-    ));
-    assert!(
-        found(
-            &search_words("video frames"),
-            &["Frame rate", "Target frames per second.", "Video", ""]
-        ),
-        "words may come from the section and the description"
-    );
-    assert!(!found(
-        &search_words("frame audio"),
-        &["Frame rate", "Target frames per second.", "Video", ""]
-    ));
-}
 
 #[test]
 fn reset_all_keeps_the_language_and_the_settings_without_a_row() {

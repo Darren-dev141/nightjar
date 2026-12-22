@@ -212,7 +212,7 @@ pub(super) fn draw_controller_section(
             rows,
             &["osc_opacity"],
             "On-screen controls opacity",
-            "Transparency of the virtual touch gamepad overlay.",
+            "Opacity of the virtual touch gamepad overlay.",
             |ui, s| {
                 slider(
                     ui,
@@ -236,7 +236,7 @@ pub(super) fn draw_controller_section(
                 slider(
                     ui,
                     &mut s.osc_scale,
-                    50..=180,
+                    nightjar_policy::onscreen_pad::PAD_SIZES,
                     5.0,
                     percent,
                     |rail| rail.step_by(5.0),

@@ -20,7 +20,7 @@
     <string name="title_seekbar_mic_gain">麥克風增益</string>
     <string name="summary_seekbar_mic_gain">調整傳送到電腦前的麥克風音量。</string>
     <string name="title_checkbox_mic_button">麥克風按鈕</string>
-    <string name="summary_checkbox_mic_button">在串流畫面上顯示可拖曳的浮動按鈕，輕點一下即可靜音或取消靜音麥克風。</string>
+    <string name="summary_checkbox_mic_button">在串流畫面上顯示可拖曳的浮動按鈕，輕觸一下即可將麥克風靜音或取消靜音。</string>
     <string name="mic_button_mute">將麥克風靜音</string>
     <string name="mic_button_unmute">取消麥克風靜音</string>
     <string name="stream_mic_button_show">顯示麥克風按鈕</string>
@@ -32,16 +32,16 @@
     <string name="summary_list_mic_input_device">選擇要傳送的 Android 麥克風輸入。自動模式會使用內建麥克風，讓經典藍牙耳機維持立體聲音質。</string>
     <string name="mic_input_auto">自動</string>
     <string name="mic_input_builtin">內建麥克風</string>
-    <string name="mic_input_wired">有線耳麥</string>
+    <string name="mic_input_wired">有線耳機麥克風</string>
     <string name="mic_input_usb">USB 麥克風</string>
-    <string name="mic_input_bluetooth">藍牙耳麥</string>
+    <string name="mic_input_bluetooth">藍牙耳機麥克風</string>
     <string name="title_checkbox_mic_allow_bluetooth">允許使用藍牙耳機麥克風</string>
-    <string name="summary_checkbox_mic_allow_bluetooth">允許從經典藍牙耳機（HFP/SCO）擷取語音。啟用後，經典藍牙耳機的遊戲音訊會在開麥時從立體聲切換為單聲道通話音質；LE Audio 耳機仍維持立體聲。</string>
+    <string name="summary_checkbox_mic_allow_bluetooth">從傳統藍牙耳機（HFP/SCO）擷取語音。使用期間，傳統藍牙的遊戲音訊會從立體聲切換為單聲道通話音質；LE Audio 耳機仍維持立體聲。</string>
     <string name="stream_mic_input_menu">麥克風輸入</string>
     <string name="mic_input_sheet_active">目前輸入：%1$s</string>
     <string name="mic_input_sheet_not_connected">未連線</string>
-    <string name="mic_input_sheet_a2dp_protected">已維持經典藍牙耳機立體聲輸出（使用內建麥克風）。</string>
-    <string name="mic_input_sheet_bt_sco_active">經典藍牙耳機麥克風已啟用（遊戲音訊目前為單聲道通話模式）。</string>
-    <string name="mic_input_sheet_bt_blocked">請在下方開啟「允許使用藍牙耳機麥克風」以從經典藍牙耳機錄音。</string>
-    <string name="mic_input_sheet_bt_tradeoff">開啟後可使用經典藍牙耳機錄音，但未靜音時經典藍牙音訊會從立體聲（A2DP）降為單聲道（HFP）。LE Audio 仍維持立體聲。</string>
+    <string name="mic_input_sheet_a2dp_protected">傳統藍牙耳機維持立體聲（使用內建麥克風）。</string>
+    <string name="mic_input_sheet_bt_sco_active">傳統藍牙耳機的麥克風使用中（遊戲音訊為單聲道通話模式）。</string>
+    <string name="mic_input_sheet_bt_blocked">請在下方開啟「允許使用藍牙耳機麥克風」，才能從傳統藍牙耳機收音。</string>
+    <string name="mic_input_sheet_bt_tradeoff">開啟後可從傳統藍牙耳機收音，但未靜音時，傳統藍牙音訊會從立體聲（A2DP）降為單聲道（HFP）。LE Audio 仍維持立體聲。</string>
 </resources>
