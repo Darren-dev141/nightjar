@@ -339,3 +339,32 @@ fn controllers_mapped_in_two_windows_are_all_kept() {
     assert_eq!(restarted.controller_mappings(), expected);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn games_starred_and_hidden_in_two_windows_are_all_kept() {
+    let (dir, launcher, stream) = windows("games");
+    let titles = |games: Vec<Favourite>| -> Vec<String> {
+        games.into_iter().map(|game| game.install_id).collect()
+    };
+    type Read = fn(&Store) -> Vec<Favourite>;
+    type Save = fn(&Store, &[Favourite]) -> std::io::Result<()>;
+    let lists: [(Read, Save); 2] = [
+        (Store::favourites, Store::save_favourites),
+        (Store::hidden_games, Store::save_hidden_games),
+    ];
+    for (games, save) in lists {
+        let first = [star("pc", "A", 1), star("pc", "B", 2), star("pc", "C", 3)];
+        save(&launcher, &first).unwrap();
+        let (mut ours, mut theirs) = (games(&launcher), games(&stream));
+        // A new one goes first; both windows also take one off.
+        toggle_favourite(&mut ours, star("pc", "D", 4));
+        toggle_favourite(&mut ours, star("pc", "b", 2));
+        save(&launcher, &ours).unwrap();
+        toggle_favourite(&mut theirs, star("other", "A", 1));
+        toggle_favourite(&mut theirs, star("pc", "C", 3));
+        save(&stream, &theirs).unwrap();
+        let restarted = Store::at(dir.clone()).unwrap();
+        assert_eq!(titles(games(&restarted)), ["A", "D", "A"]);
+    }
+    std::fs::remove_dir_all(dir).ok();
+}

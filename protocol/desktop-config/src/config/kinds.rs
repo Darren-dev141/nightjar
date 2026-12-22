@@ -132,6 +132,22 @@ pub(super) static CONTROLLERS: Kind = Kind {
     check: None,
 };
 
+pub(super) static FAVOURITES: Kind = Kind {
+    name: "favourites.json",
+    rule: GAMES,
+    tidy: None,
+    keep: None,
+    check: None,
+};
+
+pub(super) static HIDDEN_GAMES: Kind = Kind {
+    name: "hidden-games.json",
+    rule: GAMES,
+    tidy: None,
+    keep: None,
+    check: None,
+};
+
 /// Every field a choice of its own.
 const FIELDS: Rule = Rule::Fields {
     named: &[],
@@ -143,6 +159,13 @@ const NAMES: Rule = Rule::Entries {
     id: |name| name.to_string(),
     entry: &Rule::Whole,
     comes_back: |_, _| true,
+};
+
+/// A list of games, each there or not. One taken off in another window stays off.
+const GAMES: Rule = Rule::Entries {
+    id: game_id,
+    entry: &Rule::Whole,
+    comes_back: |_, _| false,
 };
 
 /// Downgrade retention, as the stream hotkeys keep unread entries (`save_hotkeys`): keys a newer
@@ -224,4 +247,13 @@ fn check_hotkeys(merged: &mut Value) -> Result<(), String> {
     Err(format!(
         "{HOTKEYS_FILE} is not in a form this version reads"
     ))
+}
+
+/// A game as `Favourite::same_game` and `Recent::same_game` tell it apart: by its install ID in any
+/// case, else by its app number.
+fn game_id(game: &Value) -> String {
+    match game["install_id"].as_str() {
+        None | Some("") => format!("{} {}", game["host"], game["app_id"]),
+        Some(id) => format!("{} {}", game["host"], id.to_ascii_lowercase()),
+    }
 }

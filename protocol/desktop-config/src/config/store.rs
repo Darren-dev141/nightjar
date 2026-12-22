@@ -8,7 +8,9 @@ use nightjar_policy::http::NativeLibrary;
 use serde::{Deserialize, Serialize};
 
 use super::files::{Files, Kind};
-use super::kinds::{CONTROLLERS, HOSTS, HOTKEYS, PROFILES, SETTINGS, SHORTCUTS};
+use super::kinds::{
+    CONTROLLERS, FAVOURITES, HIDDEN_GAMES, HOSTS, HOTKEYS, PROFILES, SETTINGS, SHORTCUTS,
+};
 use super::{HostRecord, Identity, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
 pub use crate::{downloads_dir, register_internet_hook};
@@ -974,9 +976,16 @@ impl Store {
         self.save_scan_untrusted(&ScanUntrusted { displays })
     }
 
-    fn read_favourites_file(&self, name: &str) -> Vec<Favourite> {
+    fn read_games(&self, kind: &'static Kind) -> Vec<Favourite> {
+        let text = std::fs::read_to_string(self.dir.join(kind.name));
+        let games = self.readable_games(kind.name, &text);
+        self.files.has_read(kind, &games, text.ok());
+        games
+    }
+
+    fn readable_games(&self, name: &str, text: &std::io::Result<String>) -> Vec<Favourite> {
         let path = self.dir.join(name);
-        let text = match std::fs::read_to_string(&path) {
+        let text = match text {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
             Err(e) => {
@@ -988,7 +997,7 @@ impl Store {
                 return Vec::new();
             }
         };
-        let (list, damaged) = parse_favourites(&text);
+        let (list, damaged) = parse_favourites(text);
         if damaged {
             // Keep the list as it was, so a bad entry (or a file the next save would replace) is not lost.
             eprintln!("nightjar: {name} has entries that could not be read; kept as {name}.bak");
@@ -1002,20 +1011,20 @@ impl Store {
     }
 
     pub fn favourites(&self) -> Vec<Favourite> {
-        self.read_favourites_file("favourites.json")
+        self.read_games(&FAVOURITES)
     }
 
     pub fn save_favourites(&self, favourites: &[Favourite]) -> std::io::Result<()> {
-        self.write(&self.dir.join("favourites.json"), &favourites)
+        self.save(&FAVOURITES, &favourites)
     }
 
     /// The games hidden on this device, like the favourites' file; no other device reads it.
     pub fn hidden_games(&self) -> Vec<Favourite> {
-        self.read_favourites_file("hidden-games.json")
+        self.read_games(&HIDDEN_GAMES)
     }
 
     pub fn save_hidden_games(&self, games: &[Favourite]) -> std::io::Result<()> {
-        self.write(&self.dir.join("hidden-games.json"), &games)
+        self.save(&HIDDEN_GAMES, &games)
     }
 
     /// Box art cache: `art/<host>/<app>.img`, or `<app>-<version>.img` for a cover the host
