@@ -313,6 +313,9 @@ final class GameTerminationFlow {
                         || hostFailure != null
                         // Its text names the setting to turn off.
                         || errorCode == MoonBridge.CLIENT_ERROR_VULKAN_RENDERER
+                        // Closing after the 10 s this takes looked like the app closing itself (nightjar#366).
+                        || (NightjarPolicyJni.recoveryTransportTermination(errorCode)
+                                && game.streamRecovery.waitsForFirstPicture())
                         || NightjarPolicyJni.exitTerminationNeedsAction(
                                 errorCode, portTestBlocked, graceGaveUp, recoveryExhausted);
                 if (game.foreground && guestText != 0) {

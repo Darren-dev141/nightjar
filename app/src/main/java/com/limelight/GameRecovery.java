@@ -343,6 +343,8 @@ final class GameRecovery {
         connectedAt = -1;
         game.stoppedStreamResumeIntent = createStreamHandoffIntent(LaunchSource.RETURN)
                 .putExtra(Game.EXTRA_APP_ID, game.recoveryAppId).putExtra(Game.EXTRA_APP_UUID, game.recoveryAppUuid);
+        // Losing the PC before the first picture after the return is a drop, not a start that never worked.
+        if (videoStarted()) game.stoppedStreamResumeIntent.putExtra(EXTRA_RECOVERY_VIDEO, true);
         // A failure already reported as the user left is a failure: its resume spends the budget.
         if (userTrip && !game.streamTerminated) {
             game.stoppedStreamResumeIntent.putExtra(EXTRA_TRIP_BUDGET,
@@ -615,6 +617,11 @@ final class GameRecovery {
         MediaCodecDecoderRenderer videoRenderer = game.decoderRenderer;
         return (videoRenderer != null && videoRenderer.hasReceivedVideo())
                 || game.getIntent().getBooleanExtra(EXTRA_RECOVERY_VIDEO, false);
+    }
+
+    /** Whether the player still waits for this game's first picture: a start that lost the PC says so and stays. */
+    boolean waitsForFirstPicture() {
+        return !videoStarted() && game.app != null && game.app.getRole() == NvApp.Role.STREAM && !game.app.isControlAction();
     }
 
     /**
