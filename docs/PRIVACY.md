@@ -247,13 +247,16 @@ on for this access; it usually passes those to its provider too. Apart from your
   to learn this network's public IPv4 address, so a PC on your home network
   can be reached from outside it. With that setting off, no such PC gets a
   remote address this way (local and manual addresses still work).
+- The servers and the public directory named above under **Play over the
+  internet**, only while that setting is on, to find a PC that does not answer
+  directly, as described there.
 - `qt.conntest.moonlight-stream.org`, Moonlight's port-test server, only when
   you choose **Test the network** on the card of a stream that could not
   start; never during a stream. It tries TCP ports 47984, 47989 and 48010 and
   UDP ports 47998 to 48000 and 48010, after port 443 as a reference, to tell
   whether a firewall blocks streaming.
 
-All three receive your public IP address. To remove the desktop client's data on
+All of them receive your public IP address. To remove the desktop client's data on
 Windows, choose "Remove them too" in the uninstaller: it deletes everything in
 `%APPDATA%\Nightjar\config` except the `screenshots` and `statistics`
 folders, which hold your own files; delete those yourself. On Linux, delete
