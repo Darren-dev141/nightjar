@@ -1193,11 +1193,21 @@ impl WorkCoordinator {
         }
     }
 
+    /// "Swap Command and Option keys" for the open Work windows, as a game stream takes it
+    /// (`Streaming::swap_macos_modifiers`): only on Apple devices, where the row is shown.
+    fn sync_work_modifier_swap(&mut self, swap: bool) {
+        if let Some(rt) = self.runtime.as_mut() {
+            rt.media_input_mut()
+                .set_swap_macos_modifiers(cfg!(target_vendor = "apple") && swap);
+        }
+    }
+
     /// B2: Synchronizes `launcher.work_ui` with the coordinator's live attachment identity
     /// and immediately closes any open launcher confirmation modal & drops stale queued
     /// confirmation intents whenever an attachment invalidation (e.g. transport loss) occurred.
     pub fn sync_launcher_attachment(&mut self, launcher: &mut Launcher) {
         self.sync_work_shortcut_mode(launcher.settings.work_shortcut_mode);
+        self.sync_work_modifier_swap(launcher.settings.swap_macos_modifiers);
         let tag = self.current_attachment_tag();
         if std::mem::take(&mut self.pending_close_launcher_dialog) {
             launcher.work_ui.close_dialog();

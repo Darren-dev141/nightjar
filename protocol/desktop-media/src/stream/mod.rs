@@ -179,6 +179,7 @@ pub(crate) mod connect;
 pub mod decoder_cache;
 mod ime_guard;
 mod input;
+pub(crate) use input::swap_macos_modifier_key;
 mod launch_curtain;
 mod microphone_watch;
 mod notices;
