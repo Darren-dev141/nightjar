@@ -182,6 +182,8 @@ pub struct Running {
     pub uuid: String,
     pub app_name: String,
     pub app_uuid: String,
+    /// What this session shows and sends: a remote monitor and an input-only one leave parts out.
+    pub role: AppRole,
     pub width: u32,
     pub height: u32,
     pub fps: u32,
@@ -1086,6 +1088,7 @@ fn connect(
         uuid: request.uuid.clone(),
         app_name: request.app.name.clone(),
         app_uuid: request.app.uuid.clone(),
+        role: request.app.role(false),
         width,
         height,
         fps,

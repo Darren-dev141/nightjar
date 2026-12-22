@@ -3015,3 +3015,4 @@
 ["Could not quit the previous session. End it on the PC and try again.", "Não foi possível encerrar a sessão anterior. Encerre-a no PC e tente novamente."]
 ["Another device owns this session. End it on that device or on the PC, then try again.", "Outro dispositivo é dono desta sessão. Encerre-a nesse dispositivo ou no PC e tente novamente."]
 ["The app is minimized. Restore it on the PC, or quit the session and start it again.", "O app está minimizado. Restaure-o no PC ou encerre a sessão e inicie-a novamente."]
+["The TV isn’t playing the stream’s sound. Choose Reconnect to start the stream again. The game keeps running on the PC.", "A TV não está reproduzindo o som da transmissão. Escolha Reconectar para iniciar a transmissão de novo. O jogo continua em execução no PC."]

@@ -8,14 +8,14 @@ use nightjar_desktop_config::strings::{tr, trf};
 use nightjar_desktop_ui::session_page::HostExit;
 use nightjar_desktop_ui::stream_menu::{self, Chosen, Leave};
 use nightjar_desktop_ui::ui::{ConnectingView, Dialog, Failure, settings_line};
-use nightjar_policy::http::Feature;
+use nightjar_policy::http::{AppRole, Feature};
 use rubylight_native_api::session::ActionId;
 
 use crate::logf;
 use crate::stream;
 
 use super::command::Recovery;
-use super::overlay::MenuPage;
+use super::overlay::{DECODER_BUSY, MenuPage};
 use super::{App, Event, LaunchSpec, send_event};
 
 impl<'a> App<'a> {
@@ -122,6 +122,79 @@ impl<'a> App<'a> {
                 send_event(&tx, Event::Guests { session_id, answer });
             });
         });
+    }
+
+    /// Whether this stream's PC tells what it knows of the stream (`GET /stream/doctor`).
+    fn doctor_offered(&self) -> bool {
+        self.running
+            .as_ref()
+            .and_then(|running| self.id_of(&running.uuid))
+            .and_then(|id| self.model.get(id)?.info.as_ref())
+            .is_some_and(|info| info.capabilities.has(Feature::StreamDoctorV2))
+    }
+
+    /// Reads what the PC knows of the stream when due, on a worker: only while the Control
+    /// Center's cards or the Stream Doctor are open.
+    pub(super) fn poll_doctor(&mut self) {
+        let every = match self.overlay.page {
+            _ if !self.overlay.open => return,
+            MenuPage::Grid => crate::doctor::PROBLEMS_EVERY,
+            MenuPage::Doctor => crate::doctor::CARD_EVERY,
+            _ => return,
+        };
+        if !self.doctor_offered() || !self.overlay.doctor.start_read(every, Instant::now()) {
+            return;
+        }
+        self.ask_doctor(crate::doctor::read);
+    }
+
+    /// The PC tries its lower bitrate for this stream, or takes the trial `undo` back.
+    pub(super) fn doctor_step(&mut self, undo: Option<String>) {
+        if self.running.is_none() || !self.overlay.doctor.start_step() {
+            return;
+        }
+        self.overlay.bitrate_by_hand = false;
+        self.ask_doctor(move |client| crate::doctor::step(client, undo));
+    }
+
+    fn ask_doctor(
+        &self,
+        ask: impl FnOnce(&nightjar_core::http::HostClient) -> crate::doctor::DoctorAnswer
+        + Send
+        + 'static,
+    ) {
+        let Some(running) = &self.running else {
+            return;
+        };
+        let (session_id, client) = (running.session_id, running.client.detached());
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let answer = ask(&client);
+            send_event(&tx, Event::Doctor { session_id, answer });
+        });
+    }
+
+    /// What the TV and the PC know is wrong with the stream now, for the Control Center.
+    pub(super) fn stream_problems(&self) -> crate::doctor::Problems {
+        let Some(running) = &self.running else {
+            return crate::doctor::Problems::default();
+        };
+        let controllers = self.pads.count() > 0;
+        let shows = running.role != AppRole::InputOnly;
+        let uses = nightjar_policy::stream_problems::Uses {
+            picture: shows,
+            sound: shows,
+            input: running.role != AppRole::RemoteMonitor,
+            controller: controllers && self.pads.sends(),
+        };
+        crate::doctor::problems(
+            crate::doctor::Here {
+                picture: self.overlay.stalled.then(|| tr(DECODER_BUSY)),
+                sound_refused: running.media.sound_refused(),
+                controllers_off: self.stream_controllers_off.clone().filter(|_| controllers),
+            },
+            &self.overlay.doctor.problems(uses, Instant::now()),
+        )
     }
 
     /// Sends one guest action, or keeps it until the read or action out answers.

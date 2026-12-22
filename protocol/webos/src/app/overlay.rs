@@ -98,6 +98,8 @@ pub(super) struct Overlay {
     /// Controller settings was chosen once: the page says the stream ends before it leaves for them.
     pub(super) settings_asked: bool,
     pub(super) guests: crate::guests::Guests,
+    /// What the PC knows of this stream.
+    pub(super) doctor: crate::doctor::Doctor,
     /// A join request came in: the Guests page opens on the next frame.
     pub(super) select_guests: bool,
 }
@@ -137,6 +139,7 @@ impl Default for Overlay {
             host_audio: crate::extras::HostAudio::default(),
             settings_asked: false,
             guests: crate::guests::Guests::default(),
+            doctor: crate::doctor::Doctor::default(),
             select_guests: false,
         }
     }
@@ -205,7 +208,12 @@ impl<'a> App<'a> {
                 },
             );
         }
-        if self.overlay.stalled {
+        let problems = self.stream_problems();
+        let problems_shown = self.overlay.open
+            && self.overlay.page == MenuPage::Grid
+            && self.overlay.center.tab == center::DrawerTab::Quick;
+        // The Control Center's first page says it itself, with Reconnect.
+        if self.overlay.stalled && !problems_shown {
             stream_hud::toast(ctx, tr(DECODER_BUSY));
         } else if should_show_poor_connection_toast(
             self.overlay.poor,
@@ -296,13 +304,17 @@ impl<'a> App<'a> {
                 wifi_keepawake_active: false,
             };
             let can = nightjar_policy::doctor_v2::Abilities {
-                bitrate: runtime_bitrate,
-                live_kbps: self.overlay.bitrate_kbps,
+                bitrate: self.overlay.doctor.lowers_bitrate(runtime_bitrate),
+                live_kbps: match self.overlay.doctor.live_kbps() {
+                    0 => self.overlay.bitrate_kbps,
+                    kbps => kbps,
+                },
                 resize: false,
                 wifi_keepawake: false,
             };
+            let host = self.overlay.doctor.snapshot();
             let diagnosis =
-                nightjar_policy::doctor_v2::diagnose(&report, None, &facts, &device, &can);
+                nightjar_policy::doctor_v2::diagnose(&report, host, &facts, &device, &can);
             let technical = self
                 .overlay
                 .stats
@@ -314,8 +326,9 @@ impl<'a> App<'a> {
         } else {
             (None, String::new())
         };
-        let doctor_busy = self.overlay.bitrate_busy;
-        let undo_bitrate = self.overlay.doctor_undo_kbps.is_some();
+        let doctor = &self.overlay.doctor;
+        let doctor_busy = self.overlay.bitrate_busy || doctor.applying();
+        let undo_bitrate = doctor.undo().is_some() || self.overlay.doctor_undo_kbps.is_some();
         let mut doctor_action = None;
         let frame = center::Frame {
             title: &heading,
@@ -385,6 +398,20 @@ impl<'a> App<'a> {
                 nightjar_desktop_ui::gui::follow_focus(ui, menu_focus);
                 match page {
                     MenuPage::Grid => {
+                        if tab == center::DrawerTab::Quick {
+                            for line in &problems.lines {
+                                cards::notice_row(ui, line);
+                                ui.add_space(cards::GAP);
+                            }
+                            if problems.reconnect {
+                                if menu_style::action(ui, Icon::Reconnect, tr("Reconnect"), None)
+                                    .clicked()
+                                {
+                                    row_chosen = Some("reconnect");
+                                }
+                                ui.add_space(cards::GAP);
+                            }
+                        }
                         chosen =
                             stream_menu::tab_cards(ui, &dock, tab, shortcuts, None, focus_first);
                         let pages = || tab.modules().iter().filter_map(|m| dock.page(*m));
@@ -554,14 +581,14 @@ impl<'a> App<'a> {
                                 ui,
                                 &nightjar_desktop_ui::ui::doctor_card::View {
                                     diagnosis,
-                                    host: None,
-                                    owner: true,
+                                    host: doctor.snapshot(),
+                                    owner: doctor.owner(),
                                     upscaler: nightjar_policy::doctor_v2::ActiveUpscaler::Off,
                                     busy: doctor_busy,
                                     undo_bitrate,
                                     undo_wifi_keepawake: false,
                                     undo_resolution: false,
-                                    replaced: false,
+                                    replaced: doctor.replaced(),
                                     technical: &technical,
                                     extra_advice: &[],
                                 },
@@ -679,6 +706,9 @@ impl<'a> App<'a> {
         }
         match doctor_action {
             Some(nightjar_desktop_ui::ui::doctor_card::Action::Apply(
+                nightjar_policy::doctor_v2::Remedy::BitrateStepdown { on_host: true, .. },
+            )) => self.doctor_step(None),
+            Some(nightjar_desktop_ui::ui::doctor_card::Action::Apply(
                 nightjar_policy::doctor_v2::Remedy::BitrateStepdown { target_kbps, .. },
             )) => {
                 self.overlay.doctor_undo_kbps = Some(self.overlay.bitrate_kbps);
@@ -686,7 +716,9 @@ impl<'a> App<'a> {
                 self.set_bitrate(target_kbps);
             }
             Some(nightjar_desktop_ui::ui::doctor_card::Action::UndoBitrate) => {
-                if let Some(kbps) = self.overlay.doctor_undo_kbps.take() {
+                if let Some(trial) = self.overlay.doctor.undo().map(str::to_owned) {
+                    self.doctor_step(Some(trial));
+                } else if let Some(kbps) = self.overlay.doctor_undo_kbps.take() {
                     self.overlay.bitrate_by_hand = false;
                     self.set_bitrate(kbps);
                 }
@@ -770,7 +802,7 @@ impl<'a> App<'a> {
 }
 
 /// Shown for as long as the TV takes no frames (`MediaShared::stalled`).
-const DECODER_BUSY: &str = en(
+pub(super) const DECODER_BUSY: &str = en(
     "The TV isn’t taking the picture. Another app may be using its video decoder. Nightjar keeps trying; Reconnect in the Control Center starts the stream anew.",
 );
 

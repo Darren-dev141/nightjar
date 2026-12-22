@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use nightjar_core::session::Interrupt;
 use nightjar_core::wol::{WakeStep, WakeWait};
+use nightjar_desktop_config::app_types::{ControllersFrom, controllers_notice};
 use nightjar_desktop_config::config::{
     HostRecord, Settings, StartBitrateLayer, keep_start_bitrate,
 };
@@ -39,6 +40,21 @@ fn start_settings(launcher: &Launcher, pc: &HostRecord, uuid: &str, id: i32) -> 
     let settings = pc.settings(&launcher.profiles.settings(&launcher.settings, network));
     pc.app_settings(uuid, id)
         .map_or_else(|| settings.clone(), |own| own.apply(&settings))
+}
+
+/// What a player whose controller does nothing is told when Controllers is Off for the stream, by
+/// the layer that holds the choice, as the desktop says it.
+fn controllers_off(launcher: &Launcher, pc: &HostRecord, uuid: &str, id: i32) -> Option<String> {
+    let settings = start_settings(launcher, pc, uuid, id);
+    let network = launcher.network.kind(&launcher.profiles.home_wifi);
+    let from = ControllersFrom::of_layers(
+        !settings.controllers,
+        launcher.profiles.profile(network),
+        pc.settings.as_ref(),
+        pc.app_settings(uuid, id),
+        false,
+    );
+    controllers_notice(&settings, &from, 1)
 }
 
 /// How often a PC being woken is asked whether it is there.
@@ -790,6 +806,7 @@ impl<'a> App<'a> {
         self.stream_mouse_mode = settings.mouse_mode;
         self.stream_mouse_speed = crate::input::MouseSpeed::new(settings.mouse_speed);
         self.stream_mouse_nav_buttons = settings.mouse_nav_buttons;
+        self.stream_controllers_off = controllers_off(&self.launcher, &h.record, &app.uuid, app.id);
         self.stream_capture_system_keys = settings.capture_system_keys;
         self.stream_auto_reconnect = settings.auto_reconnect;
         logf!(

@@ -87,6 +87,9 @@ impl Timing {
 /// How long the TV may refuse every frame before Nightjar says so and loads the decoder again,
 /// and how long it then waits before it does that once more.
 const LOAD_AGAIN_US: u64 = 5_000_000;
+
+/// So many packets of sound refused in a row are no hiccup: a second of 5 ms packets.
+const SOUND_REFUSED_PACKETS: u32 = 200;
 /// How often the decoder is loaded again for a stream the TV has not taken one frame of. Then it
 /// cannot play it, and waiting would show black for good.
 const LOADS_WITHOUT_A_FRAME: u32 = 2;
@@ -135,6 +138,8 @@ pub struct MediaShared {
     /// The TV has taken no frame for [`LOAD_AGAIN_US`]; the stream goes on.
     stalled: AtomicBool,
     pub audio_errors: AtomicU64,
+    /// Packets of sound the TV refused in a row.
+    sound_refusals: AtomicU32,
     /// NDL's render buffer after the last frame, and the most since the statistics last read it;
     /// -1 while unknown.
     render_now: AtomicI32,
@@ -163,10 +168,25 @@ impl MediaShared {
             due_without_a_frame: AtomicU32::new(0),
             stalled: AtomicBool::new(false),
             audio_errors: AtomicU64::new(0),
+            sound_refusals: AtomicU32::new(0),
             render_now: AtomicI32::new(-1),
             render_max: AtomicI32::new(-1),
             timing: Mutex::new(Timing::default()),
         })
+    }
+
+    /// The TV took a packet of sound, or refused it.
+    fn sound_packet(&self, taken: bool) {
+        if taken {
+            self.sound_refusals.store(0, Ordering::Relaxed);
+        } else {
+            self.sound_refusals.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// The TV has refused every packet of sound for a second or more: the stream is silent.
+    pub fn sound_refused(&self) -> bool {
+        self.sound_refusals.load(Ordering::Relaxed) >= SOUND_REFUSED_PACKETS
     }
 
     /// The TV cannot show the stream: what the player can do about it, with NDL's own words.
@@ -787,6 +807,7 @@ impl AudioRenderer for NdlAudio {
                 }
             }
         };
+        self.shared.sound_packet(result.is_ok());
         if let Err(e) = result
             && self.shared.audio_errors.fetch_add(1, Ordering::Relaxed) < 10
         {
@@ -1137,8 +1158,10 @@ impl AudioRenderer for SdlAudio {
             let bytes = std::mem::size_of_val(self.stereo.as_slice()) as u32;
             if (out.queue)(out.device, self.stereo.as_ptr().cast(), bytes) != 0 {
                 self.shared.audio_errors.fetch_add(1, Ordering::Relaxed);
+                self.shared.sound_packet(false);
                 return;
             }
+            self.shared.sound_packet(true);
             if !self.started && (out.queued)(out.device) >= prime {
                 (out.pause)(out.device, 0);
                 self.started = true;
@@ -1419,6 +1442,24 @@ mod tests {
         }
         assert!(!refused_after(3));
         assert_eq!(shared.take_error(), NEVER_TAKEN);
+    }
+
+    #[test]
+    fn sound_the_tv_keeps_refusing_is_told_and_a_hiccup_is_not() {
+        let shared = MediaShared::new(AudioConfiguration::STEREO, false);
+        for _ in 1..SOUND_REFUSED_PACKETS {
+            shared.sound_packet(false);
+        }
+        assert!(!shared.sound_refused());
+        shared.sound_packet(true);
+        shared.sound_packet(false);
+        assert!(!shared.sound_refused(), "only packets in a row count");
+        for _ in 1..SOUND_REFUSED_PACKETS {
+            shared.sound_packet(false);
+        }
+        assert!(shared.sound_refused());
+        shared.sound_packet(true);
+        assert!(!shared.sound_refused());
     }
 
     #[test]
