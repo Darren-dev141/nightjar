@@ -1261,7 +1261,8 @@ fn every_way_to_pair_uses_the_key_that_is_saved() {
         ..invite_link("Den")
     };
     // None of them names a PC of the list: the key is looked at first.
-    let ways: [(&str, &dyn Fn(&mut Hosts)); 4] = [
+    type Pair<'a> = &'a dyn Fn(&mut Hosts);
+    let ways: [(&str, Pair); 4] = [
         ("PIN", &|hosts| hosts.pair(999, "1234".into(), None)),
         ("one-time PIN", &|hosts| {
             hosts.pair(999, "1234".into(), Some("hunter2".into()));

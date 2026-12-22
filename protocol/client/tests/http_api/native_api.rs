@@ -27,12 +27,13 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../native-api/tests/fixtures");
-const NAMES: [&str; 40] = [
+const NAMES: [&str; 41] = [
     "capabilities",
     "library",
     "library_update",
     "session",
     "session_launcher",
+    "session_launch_step",
     "radeon",
     "settings_write",
     "error",
@@ -101,6 +102,7 @@ fn the_hosts_fixtures_parse_and_write_back() {
         (State::Suspended, Owner::You)
     );
     assert_eq!(session.actions.len(), 4);
+    let _: Session = round_trip("session_launch_step");
     let radeon: Radeon = round_trip("radeon");
     assert!(radeon.host_control && radeon.writable_now);
     let write: SettingsWrite = round_trip("settings_write");
