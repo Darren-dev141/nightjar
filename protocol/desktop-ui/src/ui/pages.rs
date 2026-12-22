@@ -597,12 +597,7 @@ impl Launcher {
             match &state {
                 None => {}
                 Some(CheckState::Running) => {
-                    ui.horizontal(|ui| {
-                        spinner(ui, 10.0);
-                        ui.label(
-                            RichText::new(tr("Checking your paired PC…")).color(ON_SURFACE_VARIANT),
-                        );
-                    });
+                    waiting_row(ui, tr("Checking your paired PC…"));
                 }
                 Some(CheckState::Cancelled) => {
                     ui.label(
@@ -733,15 +728,12 @@ impl Launcher {
             close = text_button(ui, "Close").clicked();
         });
         if open.loading || open.joining.is_some() {
-            ui.horizontal(|ui| {
-                spinner(ui, 10.0);
-                let doing = if open.joining.is_some() {
-                    tr("Joining…")
-                } else {
-                    tr("Loading…")
-                };
-                ui.label(RichText::new(doing).color(ON_SURFACE_VARIANT));
-            });
+            let doing = if open.joining.is_some() {
+                tr("Joining…")
+            } else {
+                tr("Loading…")
+            };
+            waiting_row(ui, doing);
         }
         if let Some(error) = &open.error {
             ui.label(RichText::new(error).color(ERROR));
@@ -768,40 +760,43 @@ impl Launcher {
                 ui.label(RichText::new(tr("No co-op session is running. Start one with “<game> (Co-op)” in the library.")).color(ON_SURFACE_VARIANT));
             }
             for session in &coop.sessions {
-                let line = folder_line(ui, &session.title, &phase_text(session), |ui| {
-                    if session.joinable {
-                        ui.add_enabled_ui(open.joining.is_none(), |ui| {
-                            primary_button(ui, join_label(session))
-                        })
-                        .inner
-                    } else {
-                        ui.label(String::new())
+                let facts = format!(
+                    "{} · {}",
+                    phase_text(session),
+                    trf("Free slots: {}", &[&session.free_slots])
+                );
+                let players = |ui: &mut Ui| {
+                    for player in &session.players {
+                        let who = player.name.as_deref();
+                        let words = slot_text(player.slot, who, player.you, player.away);
+                        let ink = if player.you {
+                            ON_SURFACE
+                        } else {
+                            ON_SURFACE_VARIANT
+                        };
+                        let words = RichText::new(words).font(regular(text::LABEL)).color(ink);
+                        ui.label(words);
                     }
+                    if let Some(why) = session.refusal.as_deref().filter(|_| !session.joinable) {
+                        ui.label(RichText::new(why).color(ERROR));
+                    }
+                };
+                let quiet = *ON_SURFACE_VARIANT;
+                let asked = item_row(ui, &session.title, &facts, quiet, players, |ui| {
+                    session.joinable
+                        && ui
+                            .add_enabled_ui(open.joining.is_none(), |ui| {
+                                primary_button(ui, join_label(session))
+                            })
+                            .inner
+                            .clicked()
                 });
-                if session.joinable && line.clicked() {
+                if asked {
                     join = Some(session.id);
                 }
-                ui.label(
-                    RichText::new(trf("Free slots: {}", &[&session.free_slots]))
-                        .font(regular(text::CAPTION))
-                        .color(OUTLINE),
-                );
-                for player in &session.players {
-                    let text =
-                        slot_text(player.slot, player.name.as_deref(), player.you, player.away);
-                    let color = if player.you {
-                        ON_SURFACE
-                    } else {
-                        ON_SURFACE_VARIANT
-                    };
-                    ui.label(RichText::new(text).color(color));
-                }
-                if let Some(refusal) = session.refusal.as_deref().filter(|_| !session.joinable) {
-                    ui.label(RichText::new(refusal).color(ERROR));
-                }
-                ui.add_space(6.0);
             }
             if !coop.games.is_empty() {
+                ui.add_space(space::M);
                 ui.label(
                     RichText::new(tr("Co-op games on this PC"))
                         .font(semibold(text::BODY))
@@ -821,7 +816,7 @@ impl Launcher {
                     "Co-op streams take controllers only: keyboard and mouse stay on the PC.",
                 ))
                 .font(regular(text::CAPTION))
-                .color(OUTLINE),
+                .color(ON_SURFACE_VARIANT),
             );
         }
         if refresh {
@@ -889,10 +884,7 @@ impl Launcher {
             close = text_button(ui, "Close").clicked();
         });
         if open.loading {
-            ui.horizontal(|ui| {
-                spinner(ui, 10.0);
-                ui.label(RichText::new(tr("Loading…")).color(ON_SURFACE_VARIANT));
-            });
+            waiting_row(ui, tr("Loading…"));
         }
         if let Some(transfer) = &open.transfer {
             let (done, total) = transfer.progress.get();
@@ -925,7 +917,7 @@ impl Launcher {
             ui.label(
                 RichText::new(tr("Leaving this page cancels the transfer."))
                     .font(regular(text::CAPTION))
-                    .color(OUTLINE),
+                    .color(ON_SURFACE_VARIANT),
             );
         }
         if let Some(error) = &open.transfer_error {
@@ -1079,10 +1071,7 @@ impl Launcher {
             }
         });
         if open.loading {
-            ui.horizontal(|ui| {
-                spinner(ui, 10.0);
-                ui.label(RichText::new(tr("Loading…")).color(ON_SURFACE_VARIANT));
-            });
+            waiting_row(ui, tr("Loading…"));
         }
         if let Some(dl) = &open.downloading {
             let (done, total) = dl.progress.get();
@@ -1204,36 +1193,56 @@ pub(super) fn folder_line(
     info: &str,
     control: impl FnOnce(&mut Ui) -> Response,
 ) -> Response {
-    if safe_area::duo_narrow(ui.ctx()) {
-        ui.label(
-            RichText::new(name)
-                .font(semibold(text::BODY))
-                .color(ON_SURFACE),
-        );
-        ui.label(
-            RichText::new(info)
-                .font(regular(text::CAPTION))
-                .color(ON_SURFACE_VARIANT),
-        );
-        let response = control(ui);
-        ui.add_space(space::S);
-        return response;
-    }
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(name)
-                .font(semibold(text::BODY))
-                .color(ON_SURFACE),
-        );
-        ui.label(
-            RichText::new(info)
-                .font(regular(text::CAPTION))
-                .color(ON_SURFACE_VARIANT),
-        );
-        ui.with_layout(Layout::right_to_left(Align::Center), control)
-            .inner
-    })
-    .inner
+    item_row(ui, name, info, *ON_SURFACE_VARIANT, |_| {}, control)
+}
+
+/// A row for something of the user's own (a file, a clip, a session): its name, which is never
+/// translated, a line about it in `ink` with whatever goes `under` that, and its `control`. Rows one
+/// after another share a surface, as settings do.
+pub(super) fn item_row<R>(
+    ui: &mut Ui,
+    name: &str,
+    line: &str,
+    ink: Color32,
+    under: impl FnOnce(&mut Ui),
+    control: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let words = |ui: &mut Ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        let name = RichText::new(name)
+            .font(semibold(text::BODY))
+            .color(ON_SURFACE);
+        ui.add(egui::Label::new(name).wrap());
+        if !line.is_empty() {
+            let line = RichText::new(line).font(regular(text::LABEL)).color(ink);
+            ui.add(egui::Label::new(line).wrap());
+        }
+        under(ui);
+    };
+    let mut out = None;
+    group_row(ui, |ui| {
+        if safe_area::duo_narrow(ui.ctx()) {
+            ui.vertical(words);
+            ui.horizontal(|ui| out = Some(control(ui)));
+            return;
+        }
+        // The control keeps the width it took last time; the words get the rest.
+        let kept = ui.scope_id().with(("item-control", name));
+        let taken = ui.data(|d| d.get_temp::<f32>(kept)).unwrap_or(180.0);
+        ui.horizontal(|ui| {
+            let room = (ui.available_width() - taken - space::L).max(120.0);
+            ui.vertical(|ui| {
+                ui.set_width(room);
+                words(ui);
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let held = ui.horizontal(|ui| out = Some(control(ui)));
+                let width = held.response.rect.width();
+                ui.data_mut(|d| d.insert_temp(kept, width));
+            });
+        });
+    });
+    out.expect("a row draws what it holds")
 }
 
 /// What the remote access check found; an error as it came.
@@ -1272,6 +1281,6 @@ pub(super) fn remote_report(ui: &mut Ui, report: &crate::host_page::Report) {
             "These are application-request measurements, not video packet loss or input latency.",
         ))
         .font(regular(text::CAPTION))
-        .color(OUTLINE),
+        .color(ON_SURFACE_VARIANT),
     );
 }

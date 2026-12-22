@@ -675,7 +675,7 @@ impl PinLock {
         glass_behind(
             &mut panel,
             glass::Material::Panel,
-            design_tokens::RADIUS_PANEL,
+            design_tokens::RADIUS_SHEET,
             DIALOG_MARGIN,
             |ui| {
                 ui.set_min_width(inner.width());
@@ -689,7 +689,7 @@ impl PinLock {
                         ui.add(
                             egui::Label::new(
                                 RichText::new(title)
-                                    .font(semibold(text::SECTION))
+                                    .font(bold(text::TITLE))
                                     .color(ON_SURFACE),
                             )
                             .truncate(),
