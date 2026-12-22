@@ -74,6 +74,14 @@ mod ffi {
         pub fn nj_ios_audio_route_generation() -> u64;
         pub fn nj_ios_audio_is_interrupted() -> bool;
         pub fn nj_ios_request_mic_permission();
+        pub fn nj_ios_set_trigger(
+            controller: *mut c_void,
+            left: bool,
+            mode: i32,
+            values: *const f32,
+            count: usize,
+            frequency: f32,
+        ) -> bool;
         pub fn nj_ios_haptics_set_rumble(low_freq: f32, high_freq: f32);
         pub fn nj_ios_haptics_stop();
         pub fn nj_ios_haptics_tap(style: i32);
@@ -849,6 +857,51 @@ pub fn share_file(ui_window: *mut c_void, path: &std::path::Path) -> bool {
     {
         let _ = (ui_window, path);
         false
+    }
+}
+
+/// Sets what a DualSense's trigger does. `gamepad` is an open one on the main thread; another
+/// controller, or one just unplugged, is left alone: false.
+#[cfg(any(target_os = "ios", target_os = "tvos"))]
+pub(crate) fn set_trigger(
+    gamepad: *mut sdl3_sys::everything::SDL_Gamepad,
+    left: bool,
+    trigger: crate::gamepad::trigger_modes::Trigger,
+) -> bool {
+    use crate::gamepad::trigger_modes::Trigger;
+    let weapon;
+    let (mode, values, frequency): (i32, &[f32], f32) = match &trigger {
+        Trigger::Off => (0, &[][..], 0.0),
+        Trigger::Feedback(strengths) => (1, &strengths[..], 0.0),
+        Trigger::Weapon {
+            start,
+            end,
+            strength,
+        } => {
+            weapon = [*start, *end, *strength];
+            (2, &weapon[..], 0.0)
+        }
+        Trigger::Vibration {
+            amplitudes,
+            frequency,
+        } => (3, &amplitudes[..], *frequency),
+    };
+    // SAFETY: the patched SDL keeps the framework's controller in this property while it is
+    // connected (patches/ios-dualsense-triggers.patch); the values outlive the call.
+    unsafe {
+        let controller = sdl3_sys::everything::SDL_GetPointerProperty(
+            sdl3_sys::everything::SDL_GetGamepadProperties(gamepad),
+            c"SDL.joystick.ios.gc_controller".as_ptr(),
+            std::ptr::null_mut(),
+        );
+        ffi::nj_ios_set_trigger(
+            controller,
+            left,
+            mode,
+            values.as_ptr(),
+            values.len(),
+            frequency,
+        )
     }
 }
 

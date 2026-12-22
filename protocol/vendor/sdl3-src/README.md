@@ -60,6 +60,10 @@ either (libsdl-org/SDL issue 10876; pull request 14157 adds no Vulkan path).
   `SDL.ios.main_callbacks.display_link`. SDL asks for two thirds of the screen's maximum at least,
   so a ProMotion screen stayed at 80 to 120 Hz on a still home screen. The view controller's second
   link, which calls nothing when the app uses SDL's main callbacks, is no longer made then.
+- `patches/ios-dualsense-triggers.patch` (Apple's GameController driver, iOS and tvOS only) keeps
+  the framework's controller in the joystick property `SDL.joystick.ios.gc_controller` while it is
+  connected. SDL sends no controller effects there, so Nightjar sets a DualSense's trigger effects
+  on the framework's own object (`desktop-media/src/ios_bridge.m`).
 - `patches/window-target.patch` (GPU renderer only) draws a frame straight into its swapchain
   image instead of the backbuffer, which SDL 3.4.20 blits to the swapchain at present. The image
   is acquired on the frame's first draw into the window's target (a clear before it is folded into

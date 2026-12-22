@@ -1049,6 +1049,10 @@ impl Gamepads {
 }
 
 // SDL's DS5EffectsState_t excludes the USB/Bluetooth report framing and CRC.
+#[cfg_attr(
+    all(any(target_os = "ios", target_os = "tvos"), not(test)),
+    allow(dead_code)
+)]
 pub(super) fn trigger_effect(
     flags: u8,
     type_left: u8,
@@ -1077,8 +1081,22 @@ fn send_trigger_effect(
     // SAFETY: an open gamepad.
     unsafe {
         if SDL_GetGamepadType(pad.handle) == SDL_GAMEPAD_TYPE_PS5 {
-            let effect = trigger_effect(flags, type_left, type_right, left, right);
-            SDL_SendGamepadEffect(pad.handle, effect.as_ptr().cast(), effect.len() as i32);
+            #[cfg(any(target_os = "ios", target_os = "tvos"))]
+            for (flag, is_left, mode, bytes) in [
+                (0x04, false, type_right, right),
+                (0x08, true, type_left, left),
+            ] {
+                if flags & flag != 0 {
+                    let trigger = super::trigger_modes::decode(mode, bytes);
+                    let set = crate::ios_bridge::set_trigger(pad.handle, is_left, trigger);
+                    super::trigger_modes::log_once(mode, set);
+                }
+            }
+            #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+            {
+                let effect = trigger_effect(flags, type_left, type_right, left, right);
+                SDL_SendGamepadEffect(pad.handle, effect.as_ptr().cast(), effect.len() as i32);
+            }
         }
     }
 }

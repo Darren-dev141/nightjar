@@ -16,6 +16,7 @@
 #import <CoreMotion/CoreMotion.h>
 #endif
 #import <Foundation/Foundation.h>
+#import <GameController/GameController.h>
 #import <Network/Network.h>
 #import <QuartzCore/QuartzCore.h>
 #import <Security/Security.h>
@@ -747,6 +748,46 @@ void nj_ios_request_mic_permission(void) {
 void nj_ios_request_mic_permission(void) {
 }
 #endif // !TARGET_OS_TV
+
+// ---------------------------------------------------------------------------
+// DualSense triggers
+// ---------------------------------------------------------------------------
+
+// `mode`: 0 off, 1 resistance at each position, 2 a weapon's pull (start, end, strength), 3 vibration
+// at each position (gamepad/trigger_modes.rs). `gc_controller` is SDL's GCController or NULL. False when
+// the framework has no DualSense there.
+bool nj_ios_set_trigger(
+    void *gc_controller, bool left, int32_t mode, const float *values, size_t count, float frequency) {
+    @autoreleasepool {
+        GCController *controller = (__bridge GCController *)gc_controller;
+        GCExtendedGamepad *gamepad = controller.extendedGamepad;
+        if (![gamepad isKindOfClass:[GCDualSenseGamepad class]]) {
+            return false;
+        }
+        GCDualSenseGamepad *dualsense = (GCDualSenseGamepad *)gamepad;
+        GCDualSenseAdaptiveTrigger *trigger = left ? dualsense.leftTrigger : dualsense.rightTrigger;
+        if (mode == 1) {
+            GCDualSenseAdaptiveTriggerPositionalResistiveStrengths strengths = {0};
+            if (count * sizeof(float) == sizeof(strengths.values)) {
+                memcpy(strengths.values, values, sizeof(strengths.values));
+                [trigger setModeFeedbackWithResistiveStrengths:strengths];
+                return true;
+            }
+        } else if (mode == 2 && count == 3) {
+            [trigger setModeWeaponWithStartPosition:values[0] endPosition:values[1] resistiveStrength:values[2]];
+            return true;
+        } else if (mode == 3) {
+            GCDualSenseAdaptiveTriggerPositionalAmplitudes amplitudes = {0};
+            if (count * sizeof(float) == sizeof(amplitudes.values)) {
+                memcpy(amplitudes.values, values, sizeof(amplitudes.values));
+                [trigger setModeVibrationWithAmplitudes:amplitudes frequency:frequency];
+                return true;
+            }
+        }
+        [trigger setModeOff];
+        return true;
+    }
+}
 
 // ---------------------------------------------------------------------------
 // CoreHaptics (Device Rumble + Audio-to-Haptics + On-Screen Control Taps)
