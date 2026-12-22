@@ -2927,3 +2927,8 @@
 ["This network lets streams out. If the stream still fails, check the firewall on the PC.", "Ce réseau laisse passer les streams. Si le stream échoue encore, vérifiez le pare-feu du PC."]
 ["The wake signal reached your home network, but {} did not answer within 45 seconds. Check that Wake-on-LAN is on in its firmware and its network adapter settings.", "Le signal de réveil a atteint votre réseau domestique, mais {} n’a pas répondu dans les 45 secondes. Vérifiez que Wake-on-LAN est activé dans son firmware et dans les paramètres de sa carte réseau."]
 ["{} can’t be woken from outside your home network yet. To wake it from away, open Nightjar on an always-on computer at home and turn on “Remote wake relay” in Settings › Streaming.", "{} ne peut pas encore être réveillé depuis l’extérieur de votre réseau domestique. Pour le réveiller à distance, ouvrez Nightjar sur un ordinateur toujours allumé chez vous et activez « Relais de réveil à distance » dans Paramètres › Streaming."]
+["Hold BACK on the remote, or Ctrl+Alt+Shift+Tab, opens the Control Center.", "Maintenir BACK sur la télécommande, ou Ctrl+Alt+Shift+Tab, ouvre le Centre de contrôle."]
+["Hold BACK on the remote, or Start + Back on the controller, opens the Control Center.", "Maintenir BACK sur la télécommande, ou Start + Back sur la manette, ouvre le Centre de contrôle."]
+["BACK on the remote opens the Control Center.", "BACK sur la télécommande ouvre le Centre de contrôle."]
+["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "BACK sur la télécommande, ou Start + Back sur la manette, ouvre le Centre de contrôle."]
+["In the game: {}", "En jeu : {}"]

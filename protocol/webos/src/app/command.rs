@@ -15,6 +15,7 @@ use crate::logf;
 use crate::settings::StreamOptions;
 use crate::stream::{self, LaunchIntent};
 
+use super::session::stream_controls_hint;
 use super::{App, Connecting, Event, LaunchSpec, Launcher, UiHosts, send_event};
 
 /// Check the same profile and selected PC override as the launcher's Wake up action.
@@ -603,6 +604,14 @@ impl<'a> App<'a> {
             options.bitrate_kbps,
             options.codec_name()
         );
+        // Until the Control Center was opened once on this TV, the connecting screen says how.
+        // Not on the way back into a stream.
+        let hint = (!self.launcher.settings.control_center_opened
+            && !intent.resume_only
+            && app.role(false) != nightjar_core::http::AppRole::InputOnly)
+            .then(|| {
+                stream_controls_hint(self.pads.count(), settings.capture_system_keys).to_owned()
+            });
         self.next_session_id += 1;
         let session_id = self.next_session_id;
         let interrupt = Interrupt::default();
@@ -615,6 +624,7 @@ impl<'a> App<'a> {
                 host_id: host,
                 app_id,
                 notice: None,
+                hint,
             },
             interrupt: interrupt.clone(),
             launch: LaunchSpec {

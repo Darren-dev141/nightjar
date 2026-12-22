@@ -9,6 +9,58 @@ pub(crate) use runtime::{PendingEnd, StreamDiskIo, TimerResolution};
 use runtime::{REASON_WAIT, StreamAgain, save_stream_settings};
 
 impl App {
+    fn connected_pad_style(&self) -> crate::glyphs::Style {
+        crate::glyphs::Style::of_brands(self.pads.pads.iter().map(gamepad::Pad::brand))
+    }
+
+    /// The connecting screen's line on how to open the Control Center with the input in hand: until
+    /// it was opened once on this device, and not for an input-only session, on the way back into a
+    /// stream (`kept`) nor on the second screen. None for a finger: iPhone and iPad show a button
+    /// over the stream.
+    pub(crate) fn connecting_hint(
+        &self,
+        settings: &config::Settings,
+        role: nightjar_core::http::AppRole,
+    ) -> Option<String> {
+        use nightjar_core::http::AppRole;
+        if self.launcher.settings.control_center_opened
+            || role == AppRole::InputOnly
+            || self.kept.menu.is_some()
+            || second_screen::this_process()
+        {
+            return None;
+        }
+        // The stream drops what a controller does with Controllers off and as a remote monitor.
+        let pads = settings.controllers && role != AppRole::RemoteMonitor;
+        let source = self.launcher.input_source;
+        let style = match source {
+            input_source::InputSource::Pad(style) => Some(style),
+            _ => handheld::gamescope().then(|| self.connected_pad_style()),
+        };
+        style
+            .filter(|_| pads)
+            .and_then(|style| {
+                styled_pad_menu_hint(
+                    style,
+                    settings.gamepad_menu_combo,
+                    settings.gamepad_quit_combo,
+                )
+            })
+            .or_else(|| {
+                (cfg!(target_os = "tvos") && source == input_source::InputSource::Remote)
+                    .then(|| tr("Play/Pause on the remote opens the Control Center").to_owned())
+            })
+            .or_else(|| {
+                // A finger on iOS reads as no source, which elsewhere is a mouse beside a keyboard.
+                let keys = source.names_keys()
+                    && (!cfg!(target_os = "ios") || source == input_source::InputSource::Keyboard);
+                let chord = keys
+                    .then(|| shortcuts::chord_for(Scope::Stream, Action::StreamControls))
+                    .flatten()?;
+                Some(trf("{} opens the Control Center", &[&chord.text()]))
+            })
+    }
+
     pub(crate) fn begin_stream(
         &mut self,
         connecting: Connecting,
@@ -343,16 +395,10 @@ impl App {
         let pad = (handheld::gamescope()
             || (cfg!(target_os = "tvos") && matches!(source, input_source::InputSource::Pad(_))))
         .then(|| {
-            let style =
-                crate::glyphs::Style::of_brands(self.pads.pads.iter().map(gamepad::Pad::brand));
-            // Start+Back as a PlayStation or Switch controller names them (Options+Share).
-            let start_back = (style != crate::glyphs::Style::Xbox)
-                .then(|| style.chord(&[style.start(), style.select()]));
-            pad_menu_hint(
+            styled_pad_menu_hint(
+                self.connected_pad_style(),
                 self.pads.menu_combo(),
                 self.pads.quit_combo(),
-                start_back,
-                |combo| style.quit_combo(combo),
             )
         })
         .flatten()
@@ -4151,6 +4197,24 @@ pub(crate) fn start_toast(
     }
 }
 
+/// [`pad_menu_hint`] in the names of a controller of `style`.
+fn styled_pad_menu_hint(
+    style: crate::glyphs::Style,
+    menu: crate::config::GamepadMenuCombo,
+    quit: crate::config::GamepadQuitCombo,
+) -> Option<String> {
+    // Start+Back as a PlayStation or Switch controller names them (Options+Share).
+    let start_back = (style != crate::glyphs::Style::Xbox)
+        .then(|| style.chord(&[style.start(), style.select()]));
+    pad_menu_hint(menu, quit, start_back, |combo| style.quit_combo(combo))
+}
+
+/// The stream hotkey that opens the controls, as it is bound.
+fn controls_key_hint() -> Option<String> {
+    shortcuts::chord_for(Scope::Stream, Action::StreamControls)
+        .map(|chord| trf("{} opens controls", &[&chord.text()]))
+}
+
 /// Under gamescope, where the controller is the input and Steam keeps the Guide button, the
 /// start toast names the chosen "Buttons to show/hide the Control Center" (`name`, as the controller
 /// names its buttons; `start_back`, Start+Back in the names of a controller that is no Xbox's);
@@ -4178,7 +4242,7 @@ fn controls_hint() -> String {
     use shortcuts::{Chord, chord_for};
     let keys = |action| chord_for(Scope::Stream, action).map(Chord::text);
     let parts = [
-        keys(Action::StreamControls).map(|k| trf("{} opens controls", &[&k])),
+        controls_key_hint(),
         keys(Action::Disconnect).map(|k| trf("{} disconnects", &[&k])),
         keys(Action::Capture).map(|k| trf("{} releases input", &[&k])),
     ];

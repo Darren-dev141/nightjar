@@ -2927,3 +2927,8 @@
 ["This network lets streams out. If the stream still fails, check the firewall on the PC.", "此網路允許串流通過。如果串流仍然失敗，請檢查電腦上的防火牆。"]
 ["The wake signal reached your home network, but {} did not answer within 45 seconds. Check that Wake-on-LAN is on in its firmware and its network adapter settings.", "喚醒訊號已到達你的家用網路，但 {} 在 45 秒內沒有回應。請檢查其韌體和網路介面卡設定中是否開啟了網路喚醒（Wake-on-LAN）。"]
 ["{} can’t be woken from outside your home network yet. To wake it from away, open Nightjar on an always-on computer at home and turn on “Remote wake relay” in Settings › Streaming.", "目前還無法從家用網路外喚醒 {}。若要從外部喚醒它，請在家中一台持續開機的電腦上開啟 Nightjar，並在「設定 › 串流」中開啟「遠端喚醒中繼」。"]
+["Hold BACK on the remote, or Ctrl+Alt+Shift+Tab, opens the Control Center.", "長按遙控器上的 BACK 鍵或按 Ctrl+Alt+Shift+Tab 可開啟控制中心。"]
+["Hold BACK on the remote, or Start + Back on the controller, opens the Control Center.", "長按遙控器上的 BACK 鍵或按控制器上的 Start + Back 可開啟控制中心。"]
+["BACK on the remote opens the Control Center.", "按遙控器上的 BACK 鍵可開啟控制中心。"]
+["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "按遙控器上的 BACK 鍵或控制器上的 Start + Back 可開啟控制中心。"]
+["In the game: {}", "遊戲中：{}"]

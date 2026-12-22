@@ -697,6 +697,8 @@ pub struct ConnectingView {
     pub app_id: i32,
     /// Optional non-blocking pre-launch warning (such as Steam Performance Overlay off with VRR).
     pub notice: Option<String>,
+    /// How to open the Control Center, until it was opened once on this device.
+    pub hint: Option<String>,
 }
 
 /// The launcher's local Wake action needs both a usable address and permission

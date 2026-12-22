@@ -318,6 +318,16 @@ public final class ConnectingScreen {
         });
     }
 
+    /** How to open the Control Center, under the status line; a failure or the launch curtain's card hides it. */
+    public void showMenuHint(CharSequence text) {
+        if (dismissed || failed) return;
+        TextView hint = dialog.findViewById(R.id.conn_menu_hint);
+        hint.setText(text);
+        boolean asking = dialog.findViewById(R.id.conn_attention).getVisibility() == View.VISIBLE;
+        hint.setVisibility(asking || TextUtils.isEmpty(text) ? View.GONE : View.VISIBLE);
+        fit();
+    }
+
     /** The stage has moved on: the word changes and the small line has nothing left to add. */
     public void setStage(String text) {
         setWord(text);
@@ -348,6 +358,8 @@ public final class ConnectingScreen {
         boolean cardToggled = (attention != null) != (card.getVisibility() == View.VISIBLE);
         boolean cardChanged = cardToggled;
         card.setVisibility(attention == null ? View.GONE : View.VISIBLE);
+        TextView hint = dialog.findViewById(R.id.conn_menu_hint);
+        hint.setVisibility(attention != null || hint.getText().length() == 0 ? View.GONE : View.VISIBLE);
         if (attention != null) {
             // The host's heartbeat repeats a state: unchanged words are not set again, so TalkBack says them once.
             cardChanged |= setIfChanged(dialog.findViewById(R.id.conn_attention_line), attention);

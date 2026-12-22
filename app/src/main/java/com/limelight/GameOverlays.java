@@ -156,6 +156,14 @@ final class GameOverlays {
         if (game.prefConfig.enablePerfOverlay) togglePerformanceOverlay();
     }
 
+    // How to open the stream menu with the inputs in hand and the chosen button combination.
+    String streamMenuHintText() {
+        boolean controller = com.limelight.ui.StreamMenuHint.hasGamepad() ||
+                (game.controllerHandler != null && game.controllerHandler.hasUsbControllers());
+        return com.limelight.ui.StreamMenuHint.text(game, controller,
+                game.prefConfig.gamepadMenuCombo, game.prefConfig.gamepadQuitCombo);
+    }
+
     // Once, on the first stream: how to open the stream menu with this device's own inputs.
     void showStreamMenuHint() {
         if ((game.prefConfig != null && game.prefConfig.disableWarnings)
@@ -163,10 +171,7 @@ final class GameOverlays {
                 game.isHidingOverlays || com.limelight.ui.StreamMenuHint.seen(game)) {
             return;
         }
-        boolean controller = com.limelight.ui.StreamMenuHint.hasGamepad() ||
-                (game.controllerHandler != null && game.controllerHandler.hasUsbControllers());
-        String text = com.limelight.ui.StreamMenuHint.text(game, controller,
-                game.prefConfig.gamepadMenuCombo, game.prefConfig.gamepadQuitCombo);
+        String text = streamMenuHintText();
         game.streamMenuHint.setText(text);
         game.streamMenuHint.setContentDescription(text + " " + game.getString(R.string.stream_menu_hint_close));
         game.streamMenuHint.setOnClickListener(view -> dismissStreamMenuHint(true));

@@ -493,6 +493,15 @@ impl Launcher {
             .as_deref()
             .filter(|s| !s.is_empty())
             .map(|text| lay(text, regular(text::LABEL), *WARN, 4));
+        let hint_words = launch
+            .hint
+            .as_deref()
+            .filter(|s| !s.is_empty() && !reconnecting);
+        // Here the same press cancels the start: the line says where it is for.
+        let hint_words = hint_words.map(|words| trf("In the game: {}", &[&tr(words)]));
+        let hint = hint_words
+            .as_deref()
+            .map(|words| lay(words, regular(text::LABEL), *ON_SURFACE_VARIANT, 3));
         let (pc_h, stage_gap, notice_h, button_gap) = (
             pc.as_ref().map_or(0.0, |g| space::S + g.size().y),
             if short { space::M } else { space::XL },
@@ -508,6 +517,11 @@ impl Launcher {
             + notice_h
             + button_gap
             + ACTION_SIZE.height;
+        // A short window has no room to spare: the line on the Control Center goes first.
+        let hint =
+            hint.filter(|g| height + space::M + g.size().y <= screen.height() - 2.0 * space::L);
+        let hint_words = hint_words.filter(|_| hint.is_some());
+        let height = height + hint.as_ref().map_or(0.0, |g| space::M + g.size().y);
         let mut y = cover.center().y - height / 2.0;
         let words_top = y;
         let painter = ui.painter();
@@ -534,6 +548,12 @@ impl Launcher {
             painter.galley(pos2(middle, y), notice, *WARN);
             y += h;
         }
+        if let Some(hint) = hint {
+            y += space::M;
+            let h = hint.size().y;
+            painter.galley(pos2(middle, y), hint, *ON_SURFACE_VARIANT);
+            y += h;
+        }
         // A screen reader hears the words as one line.
         let words =
             Rect::from_x_y_ranges(middle - width / 2.0..=middle + width / 2.0, words_top..=y);
@@ -551,6 +571,7 @@ impl Launcher {
             },
             stage_words,
             launch.notice.as_deref().unwrap_or(""),
+            hint_words.as_deref().unwrap_or(""),
         ]
         .into_iter()
         .filter(|s| !s.is_empty())

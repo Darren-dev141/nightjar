@@ -2927,3 +2927,8 @@
 ["This network lets streams out. If the stream still fails, check the firewall on the PC.", "Эта сеть пропускает трансляции. Если трансляция всё равно не работает, проверьте брандмауэр на ПК."]
 ["The wake signal reached your home network, but {} did not answer within 45 seconds. Check that Wake-on-LAN is on in its firmware and its network adapter settings.", "Сигнал пробуждения дошёл до домашней сети, но ПК {} не ответил за 45 секунд. Проверьте, что Wake-on-LAN включён в прошивке и настройках сетевого адаптера."]
 ["{} can’t be woken from outside your home network yet. To wake it from away, open Nightjar on an always-on computer at home and turn on “Remote wake relay” in Settings › Streaming.", "{} пока нельзя разбудить из-за пределов домашней сети. Чтобы будить его удалённо, откройте Nightjar на постоянно включённом компьютере дома и включите «Ретранслятор удалённого пробуждения» в разделе «Настройки › Трансляция»."]
+["Hold BACK on the remote, or Ctrl+Alt+Shift+Tab, opens the Control Center.", "Удерживание BACK на пульте или Ctrl+Alt+Shift+Tab открывает Центр управления."]
+["Hold BACK on the remote, or Start + Back on the controller, opens the Control Center.", "Удерживание BACK на пульте или Start + Back на контроллере открывает Центр управления."]
+["BACK on the remote opens the Control Center.", "BACK на пульте открывает Центр управления."]
+["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "BACK на пульте или Start + Back на контроллере открывает Центр управления."]
+["In the game: {}", "В игре: {}"]

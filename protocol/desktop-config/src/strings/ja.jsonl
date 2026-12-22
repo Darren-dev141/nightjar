@@ -2927,3 +2927,8 @@
 ["This network lets streams out. If the stream still fails, check the firewall on the PC.", "このネットワークはストリームを通します。それでも失敗する場合は、PC のファイアウォールを確認してください。"]
 ["The wake signal reached your home network, but {} did not answer within 45 seconds. Check that Wake-on-LAN is on in its firmware and its network adapter settings.", "ウェイク信号はホームネットワークに届きましたが、{} が 45 秒以内に応答しませんでした。ファームウェアとネットワークアダプターの設定でWake-on-LANが有効か確認してください。"]
 ["{} can’t be woken from outside your home network yet. To wake it from away, open Nightjar on an always-on computer at home and turn on “Remote wake relay” in Settings › Streaming.", "{} はまだホームネットワークの外からウェイクできません。外出先からウェイクするには、自宅の常時オンのコンピューターで Nightjar を開き、設定 › ストリーミングの「リモートウェイク中継」をオンにしてください。"]
+["Hold BACK on the remote, or Ctrl+Alt+Shift+Tab, opens the Control Center.", "リモコンの BACK を長押しするか、Ctrl+Alt+Shift+Tab を押すとコントロールセンターが開きます。"]
+["Hold BACK on the remote, or Start + Back on the controller, opens the Control Center.", "リモコンの BACK を長押しするか、コントローラーの Start + Back を押すとコントロールセンターが開きます。"]
+["BACK on the remote opens the Control Center.", "リモコンの BACK でコントロールセンターが開きます。"]
+["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "リモコンの BACK、またはコントローラーの Start + Back でコントロールセンターが開きます。"]
+["In the game: {}", "ゲーム中：{}"]

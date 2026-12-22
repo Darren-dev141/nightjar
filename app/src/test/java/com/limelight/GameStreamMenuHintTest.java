@@ -78,7 +78,7 @@ public class GameStreamMenuHintTest {
         Game game = streamingGame();
         show(game);
         assertEquals(View.VISIBLE, hint(game).getVisibility());
-        assertTrue(hint(game).getText().toString().startsWith("To open the Control Center, "));
+        assertTrue(hint(game).getText().toString().startsWith("In the game: To open the Control Center, "));
         assertTrue(hint(game).getContentDescription().toString().endsWith("Tap to close"));
         hint(game).performClick();
         assertEquals(View.GONE, hint(game).getVisibility());
@@ -120,6 +120,39 @@ public class GameStreamMenuHintTest {
         Game next = streamingGame();
         show(next);
         assertEquals(View.VISIBLE, hint(next).getVisibility());
+    }
+
+    private static TextView connectingHint(Game game) {
+        game.spinner = game.streamConnection.showConnecting("Connecting");
+        game.streamConnection.showMenuHint(game.spinner);
+        return game.spinner.dialog().findViewById(R.id.conn_menu_hint);
+    }
+
+    @Test
+    public void theConnectingScreenSaysHowToOpenTheMenuUntilItWasOpenedOnce() {
+        // The in-stream hint being off, as it is by default, keeps nothing from the connecting screen.
+        Game game = streamingGame(true);
+        TextView line = connectingHint(game);
+        assertEquals(View.VISIBLE, line.getVisibility());
+        assertTrue(line.getText().toString().startsWith("In the game: To open the Control Center, "));
+        // It steps aside while the launch curtain asks the player something.
+        game.spinner.showCurtain(null, "Windows is asking something on the PC", null, null);
+        assertEquals(View.GONE, line.getVisibility());
+        game.spinner.showCurtain(null, null, null, null);
+        assertEquals(View.VISIBLE, line.getVisibility());
+        assertFalse("shown is not opened", StreamMenuHint.seen(game));
+
+        Game reconnected = streamingGame(true);
+        reconnected.setIntent(new android.content.Intent().putExtra("Reconnect", true));
+        assertEquals("not on a reconnect", View.GONE, connectingHint(reconnected).getVisibility());
+        Game retried = streamingGame(true);
+        retried.setIntent(new android.content.Intent().putExtra("RecoveryAttempts", 1));
+        assertEquals("nor on an automatic attempt", View.GONE, connectingHint(retried).getVisibility());
+
+        game.spinner.dismiss();
+        game.showStreamMenu();
+        ReflectionHelpers.<android.app.Dialog>getField(game, "streamMenu").dismiss();
+        assertEquals("never again once opened", View.GONE, connectingHint(streamingGame(true)).getVisibility());
     }
 
     private static int topMargin(TextView hint) {

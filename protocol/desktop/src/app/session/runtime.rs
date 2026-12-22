@@ -490,6 +490,11 @@ pub(super) fn save_stream_settings(
         discrete_changed = true;
     }
     discrete_changed |= streaming.keep_menu_changes(settings);
+    // Opened once, by whatever way: the connecting screen stops saying how.
+    if streaming.menu_visible && !settings.control_center_opened {
+        settings.control_center_opened = true;
+        discrete_changed = true;
+    }
     let opacity = streaming.take_overlay_opacity_change();
     // Keep my bitrate turned on or off in the stream menu: Lower bitrate's choice in the main
     // settings, stored as Settings stores Never or The PC decides.

@@ -143,4 +143,5 @@
     <string name="dvr_clips_downloading_progress">Pobieranie %1$s… %2$d%% (%3$s / %4$s)</string>
     <string name="dvr_clips_cancelling">Anulowanie…</string>
     <string name="dvr_clips_download_cancelled">Pobieranie anulowane</string>
+    <string name="stream_menu_hint_connecting">W grze: %1$s</string>
 </resources>
