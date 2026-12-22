@@ -179,6 +179,8 @@ class SettingsReferenceTest(unittest.TestCase):
         text = text[text.index("## Nightjar for Windows and Linux"):]
         defaults = {s["key"]: s for s in catalog()["desktop_setting"]}
         ios_only = set(list_of(SETTINGS_UI / "settings/ios.rs", "IOS_ONLY_KEYS"))
+        # A computer with a touch screen has these two of an iPhone's rows.
+        ios_only -= set(list_of(SETTINGS_UI / "settings/finger_tap_rows.rs", "KEYS"))
         for section, rows in rows_by_section().items():
             part = text[text.index(f"\n### {section}\n"):]
             part = part[: part.index("\n### ", 5)]

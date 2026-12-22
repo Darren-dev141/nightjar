@@ -44,8 +44,9 @@ import java.util.List;
  */
 public class TvChannelHelper {
 
-    private static final int ASPECT_RATIO_MOVIE_POSTER = 5;
-    private static final int TYPE_GAME = 12;
+    // Not in the SDK: androidx.tvprovider's TvContractCompat has them.
+    static final int ASPECT_RATIO_MOVIE_POSTER = 5;
+    static final int TYPE_GAME = 12;
     private static final int INTERNAL_PROVIDER_ID_INDEX = 1;
     private static final int PROGRAM_BROWSABLE_INDEX = 2;
     private static final int POSTER_ART_URI_INDEX = 3;
