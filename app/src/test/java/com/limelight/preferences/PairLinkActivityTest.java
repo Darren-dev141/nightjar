@@ -327,9 +327,12 @@ public class PairLinkActivityTest {
 
     @Test
     public void aQuestionComesBackAfterAConfigurationChangeAndOnlyWhileUnanswered() {
-        try (var controller = Robolectric.buildActivity(PairLinkActivity.class, opening(LINK)).setup()) {
+        Intent opened = opening(LINK);
+        try (var controller = Robolectric.buildActivity(PairLinkActivity.class, opened).setup()) {
             AlertDialog first = shownDialog();
             String question = message(first);
+            // Android hands the new screen the emptied intent of the old one. Robolectric hands it the first one.
+            opened.setAction(null).setData(null);
             controller.recreate();
             AlertDialog again = shownDialog();
             assertFalse(first.isShowing());
