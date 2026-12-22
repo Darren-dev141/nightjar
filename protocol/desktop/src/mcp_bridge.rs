@@ -202,6 +202,7 @@ struct BridgeShared {
     capture_seq: AtomicU64,
     pending_capture_count: Arc<AtomicUsize>,
     last_human_epoch: AtomicU64,
+    last_press_epoch: AtomicU64,
     last_idle_overhead_us: AtomicU64,
     cmd_tx: SyncSender<QueuedCommand>,
     wake: Waker,
@@ -920,6 +921,7 @@ impl McpBridge {
             capture_seq: AtomicU64::new(0),
             pending_capture_count: Arc::new(AtomicUsize::new(0)),
             last_human_epoch: AtomicU64::new(0),
+            last_press_epoch: AtomicU64::new(0),
             last_idle_overhead_us: AtomicU64::new(0),
             cmd_tx,
             wake,
@@ -992,6 +994,7 @@ impl McpBridge {
             capture_seq: AtomicU64::new(0),
             pending_capture_count: Arc::new(AtomicUsize::new(0)),
             last_human_epoch: AtomicU64::new(0),
+            last_press_epoch: AtomicU64::new(0),
             last_idle_overhead_us: AtomicU64::new(0),
             cmd_tx,
             wake,
@@ -1071,6 +1074,22 @@ impl McpBridge {
         self.shared
             .last_idle_overhead_us
             .store(us, Ordering::Relaxed);
+    }
+
+    /// Call before [`Self::sync_human_input_epoch`]. Skips what the human did since the last
+    /// poll if it was only mouse movement and still belongs to their click on Approve.
+    pub fn skip_settling_motion(&self, epoch: u64, press_epoch: u64) {
+        if epoch == self.shared.last_human_epoch.load(Ordering::Acquire) {
+            return;
+        }
+        let pressed = self
+            .shared
+            .last_press_epoch
+            .swap(press_epoch, Ordering::AcqRel)
+            != press_epoch;
+        if !pressed && self.shared.lock_guard().is_settling(now_ms()) {
+            self.shared.last_human_epoch.store(epoch, Ordering::Release);
+        }
     }
 
     /// Checks whether the physical human-input epoch advanced since the last poll.
@@ -2451,6 +2470,30 @@ mod tests {
         // 8. Local UI reset_killed() succeeds -> Idle.
         bridge.reset_killed();
         assert_eq!(bridge.hud_snapshot().state, AgentState::Idle);
+    }
+
+    #[test]
+    fn only_movement_right_after_the_approval_leaves_the_session_alone() {
+        for (press_epoch, state) in [(3, AgentState::Active), (4, AgentState::HumanPaused)] {
+            let (_woken, wake) = test_waker();
+            let bridge = McpBridge::new_for_test(
+                AgentGuardConfig {
+                    enabled: true,
+                    require_session_approval: true,
+                    ..AgentGuardConfig::default()
+                },
+                wake,
+            );
+            let poll = |epoch, press_epoch| {
+                bridge.skip_settling_motion(epoch, press_epoch);
+                let _ = bridge.sync_human_input_epoch(epoch);
+            };
+            poll(7, 3);
+            let _ = bridge.shared.lock_guard().request_control(now_ms(), None);
+            bridge.approve_session().unwrap();
+            poll(9, press_epoch);
+            assert_eq!(bridge.hud_snapshot().state, state);
+        }
     }
 
     #[test]

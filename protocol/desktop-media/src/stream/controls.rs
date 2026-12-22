@@ -797,6 +797,11 @@ impl Streaming {
         self.direct_motion.human_input_epoch()
     }
 
+    /// The part of [`Self::human_input_epoch`] that wasn't mouse movement. Read it second.
+    pub fn human_press_epoch(&self) -> u64 {
+        self.direct_motion.human_press_epoch()
+    }
+
     /// Returns whether the physical `Ctrl+Alt+Esc` panic kill-switch was triggered (without clearing).
     pub fn panic_kill_triggered(&self) -> bool {
         self.direct_motion.panic_kill_triggered()

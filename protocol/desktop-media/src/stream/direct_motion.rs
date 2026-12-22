@@ -562,6 +562,8 @@ struct Shared<I = InputHandle> {
     last_pad_activity_us: Arc<AtomicU64>,
     /// Lock-free epoch bumped with `Release` ordering whenever real physical human input arrives.
     human_input_epoch: AtomicU64,
+    /// The part of `human_input_epoch` that wasn't mouse movement, counted before it.
+    human_press_epoch: AtomicU64,
     /// Latch set when the human presses the physical `Ctrl+Alt+Esc` panic kill-switch chord.
     panic_kill_triggered: AtomicBool,
     pad_activity: Mutex<PadActivity>,
@@ -589,6 +591,12 @@ impl<I> Shared<I> {
         if now_us.saturating_sub(last) >= POLL_ACTIVE_HOLD_US / 2 && held() {
             self.last_pad_activity_us.store(now_us, Ordering::Relaxed);
         }
+    }
+
+    /// Counts a key, click, wheel turn or controller event of the human.
+    fn note_human_press(&self) {
+        self.human_press_epoch.fetch_add(1, Ordering::Release);
+        self.human_input_epoch.fetch_add(1, Ordering::Release);
     }
 
     /// Runs `send` with what the main loop lent for its present; None while it lends nothing or
@@ -813,7 +821,7 @@ unsafe fn route_with_now<I: InputSink>(
                 Some(())
             });
             if sent.is_some() {
-                shared.human_input_epoch.fetch_add(1, Ordering::Release);
+                shared.note_human_press();
                 shared.sent_input.fetch_add(1, Ordering::Relaxed);
                 let stamp = SENT;
                 #[cfg(any(target_os = "ios", test))]
@@ -831,7 +839,7 @@ unsafe fn route_with_now<I: InputSink>(
         match kind {
             SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP if event.key.repeat => mark(event, 0, None),
             SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP => {
-                shared.human_input_epoch.fetch_add(1, Ordering::Release);
+                shared.note_human_press();
                 let k = event.key;
                 let sent = shared.direct(|rules, _| {
                     // Leave remote buttons, including Play/Pause, for the Control Center.
@@ -855,7 +863,7 @@ unsafe fn route_with_now<I: InputSink>(
             }
             kind if applies_to_pads(kind) => {
                 if lock(&shared.pad_activity).is_active(event) {
-                    shared.human_input_epoch.fetch_add(1, Ordering::Release);
+                    shared.note_human_press();
                     shared
                         .last_pad_activity_us
                         .store(nightjar_core::session::now_us(), Ordering::Relaxed);
@@ -1479,6 +1487,7 @@ impl DirectMotion {
             sent_input: AtomicU64::new(0),
             last_pad_activity_us: Arc::new(AtomicU64::new(0)),
             human_input_epoch: AtomicU64::new(0),
+            human_press_epoch: AtomicU64::new(0),
             panic_kill_triggered: AtomicBool::new(false),
             pad_activity: Mutex::new(PadActivity::default()),
             sc26_pending_warps: Arc::new(Sc26PendingWarps::new()),
@@ -1699,8 +1708,18 @@ impl DirectMotion {
         self.shared.human_input_epoch.load(Ordering::Acquire)
     }
 
-    /// Records physical human input from the main event loop (single lock-free atomic add).
+    /// The part of [`Self::human_input_epoch`] that wasn't mouse movement. Read it second.
+    pub fn human_press_epoch(&self) -> u64 {
+        self.shared.human_press_epoch.load(Ordering::Acquire)
+    }
+
+    /// Records physical human input from the main event loop.
     pub fn note_human_input(&self) {
+        self.shared.note_human_press();
+    }
+
+    /// Records mouse movement from the main event loop (single lock-free atomic add).
+    pub fn note_human_motion(&self) {
         self.shared
             .human_input_epoch
             .fetch_add(1, Ordering::Release);
@@ -1709,9 +1728,7 @@ impl DirectMotion {
     /// Records a physical gamepad event only when it exceeds the `PadActivity` deadzone/jitter filter.
     pub fn note_pad_human_input(&self, event: &SDL_Event) {
         if lock(&self.shared.pad_activity).is_active(event) {
-            self.shared
-                .human_input_epoch
-                .fetch_add(1, Ordering::Release);
+            self.shared.note_human_press();
         }
     }
 
@@ -1878,6 +1895,7 @@ mod sc26_warp_echo_tests {
             sent_input: AtomicU64::new(0),
             last_pad_activity_us: Arc::new(AtomicU64::new(0)),
             human_input_epoch: AtomicU64::new(0),
+            human_press_epoch: AtomicU64::new(0),
             panic_kill_triggered: AtomicBool::new(false),
             pad_activity: Mutex::new(PadActivity::default()),
             sc26_pending_warps: Arc::new(Sc26PendingWarps::new()),
@@ -2007,6 +2025,7 @@ mod sc26_warp_echo_tests {
         );
         assert_eq!(shared.sent_direct.load(Ordering::Relaxed), 1);
         assert_eq!(shared.human_input_epoch.load(Ordering::Acquire), 1);
+        assert_eq!(shared.human_press_epoch.load(Ordering::Acquire), 0);
 
         // 5. Shared single-consume: if main-loop path consumes the echo first (e.g. filter
         //    disabled via NIGHTJAR_DIRECT_MOTION=0), DirectMotion forwards the next real motion.

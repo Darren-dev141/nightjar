@@ -448,7 +448,7 @@ impl Streaming {
                         if self.drop_warp_echo(m.x, m.y) {
                             return;
                         }
-                        self.direct_motion.note_human_input();
+                        self.direct_motion.note_human_motion();
                         // The PC hid, locked or keeps re-centring its cursor: relative input
                         // starts before this motion goes, and it goes as relative motion, with
                         // what SDL had queued (relative mode flushes that).
@@ -463,7 +463,7 @@ impl Streaming {
                         }
                         self.send_absolute_position(map.reference(m.x, m.y));
                     } else {
-                        self.direct_motion.note_human_input();
+                        self.direct_motion.note_human_motion();
                         self.direct_motion
                             .send(m.xrel, m.yrel, self.settings.mouse_speed);
                     }

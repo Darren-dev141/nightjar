@@ -1756,6 +1756,7 @@ impl App {
         let panic_kill = streaming.take_panic_kill_triggered();
         let pending_action = self.overlay.pending_agent_action.take();
         let human_epoch = streaming.human_input_epoch();
+        bridge.skip_settling_motion(human_epoch, streaming.human_press_epoch());
         let outcome = apply_mcp_bridge_controls(bridge, panic_kill, pending_action, human_epoch);
         for held in outcome.releases {
             streaming.release_agent_held(&held);

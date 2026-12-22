@@ -27,6 +27,9 @@ const RATE_LIMIT_WINDOW_MS: u64 = 1_000;
 /// How long a request for control waits for the human. Nobody should approve a request
 /// they no longer remember, so the agent has to ask again after that.
 pub const APPROVAL_REQUEST_TIMEOUT_MS: u64 = 5 * 60 * 1_000;
+/// The hand that clicked Approve still moves the mouse. For this long, and only until the
+/// agent does something, movement doesn't end the session it just approved.
+const APPROVAL_SETTLE_MS: u64 = 2_000;
 /// A time this much older than the last one means that the PC's clock was set back.
 /// Less is a slow request, which still carries the time it arrived.
 const CLOCK_SET_BACK_MS: u64 = 30_000;
@@ -102,6 +105,8 @@ pub struct AgentGuard {
     awaiting_since_ms: u64,
     /// The human said no: the agent can't ask again before this time.
     denied_until_ms: Option<u64>,
+    /// Set by an approval and cleared by the agent's first action.
+    settling_until_ms: Option<u64>,
     held_keys: BTreeMap<String, u64>,
     held_buttons: BTreeMap<MouseButton, u64>,
     action_timestamps_ms: VecDeque<u64>,
@@ -127,6 +132,7 @@ impl AgentGuard {
             latest_ms: 0,
             awaiting_since_ms: 0,
             denied_until_ms: None,
+            settling_until_ms: None,
             held_keys: BTreeMap::new(),
             held_buttons: BTreeMap::new(),
             action_timestamps_ms: VecDeque::new(),
@@ -308,6 +314,7 @@ impl AgentGuard {
                     Ok(AgentState::AwaitingApproval)
                 } else {
                     self.state = AgentState::Active;
+                    self.settling_until_ms = None;
                     self.last_activity_ms = now_ms;
                     self.push_audit(
                         now_ms,
@@ -351,6 +358,7 @@ impl AgentGuard {
         match self.state {
             AgentState::AwaitingApproval => {
                 self.state = AgentState::Active;
+                self.settling_until_ms = Some(now_ms.saturating_add(APPROVAL_SETTLE_MS));
                 self.last_activity_ms = now_ms;
                 self.push_audit(
                     now_ms,
@@ -422,6 +430,13 @@ impl AgentGuard {
             AgentActionOutcome::Allowed,
         );
         self.release_all_held()
+    }
+
+    /// Returns `true` right after an approval while the agent has done nothing yet. Mouse
+    /// movement and the release of a key or button are then still part of the approval, and
+    /// callers don't report them to [`Self::note_human_input`]. A press always counts.
+    pub fn is_settling(&self, now_ms: u64) -> bool {
+        self.state == AgentState::Active && self.settling_until_ms.is_some_and(|end| now_ms < end)
     }
 
     /// Records local human input.
@@ -603,6 +618,7 @@ impl AgentGuard {
             ));
         }
 
+        self.settling_until_ms = None;
         self.action_timestamps_ms.push_back(now_ms);
         self.last_activity_ms = now_ms;
         self.push_audit(now_ms, tool, audit_summary, AgentActionOutcome::Allowed);
@@ -774,6 +790,7 @@ impl AgentGuard {
             .into_iter()
             .chain(self.resume_after_ms.as_mut())
             .chain(self.denied_until_ms.as_mut())
+            .chain(self.settling_until_ms.as_mut())
             .chain(self.held_keys.values_mut())
             .chain(self.held_buttons.values_mut())
             .chain(self.action_timestamps_ms.iter_mut());
@@ -1027,6 +1044,25 @@ mod tests {
         guard.request_control(100, None).unwrap();
         let _ = guard.revoke_session(200);
         assert!(guard.request_control(201, None).is_ok());
+    }
+
+    #[test]
+    fn an_approval_settles_until_the_agent_acts_or_two_seconds_pass() {
+        let mut guard = AgentGuard::new(enabled_config(true));
+        guard.request_control(100, None).unwrap();
+        assert!(!guard.is_settling(100));
+        guard.approve_session(1_000).unwrap();
+        assert!(guard.is_settling(1_000) && guard.is_settling(2_999));
+        assert!(!guard.is_settling(3_000));
+        guard
+            .authorize_action(1_500, "screen_capture", "frame")
+            .unwrap();
+        assert!(!guard.is_settling(1_500));
+
+        // Without an approval nobody has clicked anything.
+        let mut guard = AgentGuard::new(enabled_config(false));
+        guard.request_control(100, None).unwrap();
+        assert!(!guard.is_settling(100));
     }
 
     #[test]
