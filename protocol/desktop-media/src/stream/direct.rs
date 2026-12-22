@@ -1073,6 +1073,7 @@ impl Direct {
     ///
     /// # Safety
     /// `renderer` is the live D3D11 renderer of this thread, whose device made this pass.
+    #[allow(clippy::too_many_arguments)] // `draw_cut`'s arguments with SDL's renderer as the target
     pub unsafe fn present(
         &mut self,
         renderer: *mut sdl3_sys::everything::SDL_Renderer,
