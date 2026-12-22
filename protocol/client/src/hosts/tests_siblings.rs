@@ -1270,6 +1270,41 @@ fn a_poll_ends_a_pairing_for_a_refusal_but_not_for_the_web_uis_401() {
 }
 
 #[test]
+fn a_typed_address_tells_a_refusing_saved_pc_from_no_answer() {
+    let dir = temp_dir("typed-refusal");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (a, mut typed) = service();
+    // The PC is saved under another port, so its refusal cannot be told from a second service's.
+    let (_, mut saved) = service();
+    saved.shared.unique_id = "pc".into();
+    saved.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+    mgr.upsert_tuple(saved);
+    let before = mgr.snapshots();
+    typed.manual_endpoint = typed.local_endpoint.take();
+    typed.shared.manual = true;
+    typed.sync_shared_from_slots();
+    let (port, tls) = tls_bodies(fixture_other(), [Some("pc")], "200 OK", |_, _| {
+        REFUSAL.into()
+    });
+    let discovery = serve(&a, xml("pc", "PC", port));
+    let fallback = serve(&a, xml("pc", "PC", port));
+    assert_eq!(
+        mgr.add_typed_computer(typed.clone()),
+        Err(LinkAddOutcome::CertificateMismatch)
+    );
+    for thread in [discovery, fallback, tls] {
+        thread.join().unwrap();
+    }
+    drop(a);
+    assert_eq!(
+        mgr.add_typed_computer(typed),
+        Err(LinkAddOutcome::Unreachable)
+    );
+    assert_eq!(mgr.snapshots(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_poll_that_finds_the_pc_while_a_refusal_is_checked_keeps_the_pairing() {
     let dir = temp_dir("found-meanwhile");
     let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
@@ -1296,7 +1331,7 @@ fn a_poll_that_finds_the_pc_while_a_refusal_is_checked_keeps_the_pairing() {
     let discovery = serve(&a, xml("pc", "Copy", port));
     let adding = {
         let mgr = mgr.clone();
-        std::thread::spawn(move || mgr.add_computer_blocking(copy))
+        std::thread::spawn(move || mgr.add_typed_computer(copy))
     };
     discovery.join().unwrap();
     // The refused add now waits for its HTTP fallback. It gets it after the poll.
@@ -1307,7 +1342,10 @@ fn a_poll_that_finds_the_pc_while_a_refusal_is_checked_keeps_the_pairing() {
     let found = mgr.get_snapshot("pc").unwrap();
     assert!(found.paired && found.state == HostReachState::Online);
     reply_http_xml(&mut fallback, &xml("pc", "Copy", port));
-    assert_eq!(adding.join().unwrap(), None);
+    assert_eq!(
+        adding.join().unwrap(),
+        Err(LinkAddOutcome::CertificateMismatch)
+    );
     tls.join().unwrap();
     assert_eq!(mgr.get_snapshot("pc").unwrap(), found);
     std::fs::remove_dir_all(dir).unwrap();

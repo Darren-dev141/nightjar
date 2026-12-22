@@ -54,6 +54,12 @@ impl HostManager {
         self.add_computer(candidate, None, false).ok()
     }
 
+    /// Like [`Self::add_computer_blocking`] for an address somebody typed, who has to know whether
+    /// nothing answered or a saved PC cannot be matched with the answer.
+    pub fn add_typed_computer(&self, candidate: HostEntry) -> Result<HostSnapshot, LinkAddOutcome> {
+        self.add_computer(candidate, None, false)
+    }
+
     /// Like [`Self::add_computer_blocking`] for an announcement on the network. A PC with two
     /// adapters announces both, in any order: while it answers on one, the other is only kept
     /// for the polls that find the first one gone.

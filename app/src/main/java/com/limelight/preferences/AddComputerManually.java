@@ -477,6 +477,7 @@ public class AddComputerManually extends NightjarActivity {
         boolean wrongSiteLocal = false;
         boolean invalidInput = false;
         boolean pinnedElsewhere = false;
+        boolean anotherAnswers = false;
         PairingLink link = PairingLink.parse(rawUserInput);
         boolean invalidLink = link == null && PairingLink.looksLikeLink(rawUserInput);
         ComputerDetails details = new ComputerDetails();
@@ -511,8 +512,10 @@ public class AddComputerManually extends NightjarActivity {
                 }
 
                 details.manualAddress = new ComputerDetails.AddressTuple(host, port);
-                success = binder.addComputerBlocking(details);
-                if (!success){
+                ComputerManagerService.LinkAdd added = binder.addTypedComputer(details);
+                anotherAnswers = added == ComputerManagerService.LinkAdd.CERTIFICATE_MISMATCH;
+                success = added == ComputerManagerService.LinkAdd.ADDED;
+                if (added == ComputerManagerService.LinkAdd.UNREACHABLE) {
                     wrongSiteLocal = isWrongSubnetSiteLocalAddress(host);
                 }
             } else {
@@ -538,7 +541,7 @@ public class AddComputerManually extends NightjarActivity {
         }
 
         // Keep the SpinnerDialog open while testing connectivity
-        if (!success && !wrongSiteLocal && !invalidInput && !pinnedElsewhere
+        if (!success && !wrongSiteLocal && !invalidInput && !pinnedElsewhere && !anotherAnswers
                 && PreferenceReader.conntestAuto(this)) {
             // Run the test before dismissing the spinner because it can take a few seconds.
             portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443,
@@ -559,6 +562,9 @@ public class AddComputerManually extends NightjarActivity {
         }
         else if (pinnedElsewhere) {
             forAttempt(attempt, () -> addFailed(getString(R.string.pair_pairing_title), getString(R.string.pair_qr_cert_mismatch)));
+        }
+        else if (anotherAnswers) {
+            forAttempt(attempt, () -> Dialog.displayDialog(this, getResources().getString(R.string.conn_error_title), getResources().getString(R.string.pc_another_answers), false));
         }
         else if (invalidInput) {
             forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), getString(R.string.addpc_unknown_host)));

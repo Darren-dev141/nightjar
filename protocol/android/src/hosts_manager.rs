@@ -382,12 +382,19 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostMana
     let Some(sha_vec) = jbytes(&env, &link_cert_sha256) else {
         return new_jstring(&env, UNREACHABLE);
     };
-    let Ok(sha) = <[u8; 32]>::try_from(sha_vec) else {
-        return new_jstring(&env, UNREACHABLE);
+    let (outcome, snap) = if sha_vec.is_empty() {
+        match bridge.manager.add_typed_computer(input_to_entry(dto)) {
+            Ok(snap) => (LinkAddOutcome::Added, Some(snap)),
+            Err(outcome) => (outcome, None),
+        }
+    } else {
+        let Ok(sha) = <[u8; 32]>::try_from(sha_vec) else {
+            return new_jstring(&env, UNREACHABLE);
+        };
+        bridge
+            .manager
+            .add_computer_for_link(input_to_entry(dto), sha)
     };
-    let (outcome, snap) = bridge
-        .manager
-        .add_computer_for_link(input_to_entry(dto), sha);
     let code = match outcome {
         LinkAddOutcome::Added => 0,
         LinkAddOutcome::Unreachable => 1,

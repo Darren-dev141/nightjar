@@ -66,7 +66,7 @@ public final class DemoComputerManagerService extends ComputerManagerService {
                 @Override public void pollNow() { }
             };
         }
-        @Override public boolean addComputerBlocking(ComputerDetails computer) { return false; }
+        @Override public LinkAdd addTypedComputer(ComputerDetails computer) { return LinkAdd.UNREACHABLE; }
         @Override public void removeComputer(ComputerDetails computer) { }
         @Override public void invalidateStateForComputer(String uuid) { }
     }

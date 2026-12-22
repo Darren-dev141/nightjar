@@ -504,6 +504,39 @@ public class AddComputerInputTest {
         }
     }
 
+    /** The saved PC answers there but cannot be matched, so neither the firewall nor the network is to blame. */
+    @Test public void aTypedAddressThatNoLongerMatchesTheSavedPcSaysToRemoveIt() throws Exception {
+        com.limelight.computers.ComputerManagerService manager = new com.limelight.computers.ComputerManagerService();
+        try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
+            Screen activity = controller.get();
+            java.util.concurrent.CountDownLatch asked = new java.util.concurrent.CountDownLatch(1);
+            ReflectionHelpers.setField(activity, "managerBinder", manager.new ComputerManagerBinder() {
+                @Override public com.limelight.computers.ComputerManagerService.LinkAdd addTypedComputer(
+                        com.limelight.nvstream.http.ComputerDetails details) {
+                    asked.countDown();
+                    return com.limelight.computers.ComputerManagerService.LinkAdd.CERTIFICATE_MISMATCH;
+                }
+            });
+            ReflectionHelpers.callInstanceMethod(activity, "startAddThread");
+            activity.<TextView>findViewById(R.id.hostTextView).setText("pc.local");
+            activity.findViewById(R.id.addPcButton).performClick();
+            assertTrue(asked.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            TextView message = null;
+            for (int i = 0; i < 100 && message == null; i++) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+                TextView shown = dialog == null || !dialog.isShowing() ? null : dialog.findViewById(android.R.id.message);
+                if (shown != null && activity.getString(R.string.pc_another_answers).contentEquals(shown.getText())) {
+                    message = shown;
+                } else {
+                    Thread.sleep(20);
+                }
+            }
+            assertNotNull("says what answered", message);
+            assertFalse(activity.isFinishing());
+        }
+    }
+
     /**
      * Back on "Connecting to the PC" stops the attempt and keeps the screen with its address. A late answer from the
      * attempt, even one that swallowed the interrupt, neither closes the screen nor reports the PC added.
@@ -516,7 +549,8 @@ public class AddComputerInputTest {
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
             Screen activity = controller.get();
             ReflectionHelpers.setField(activity, "managerBinder", manager.new ComputerManagerBinder() {
-                @Override public boolean addComputerBlocking(com.limelight.nvstream.http.ComputerDetails details) {
+                @Override public com.limelight.computers.ComputerManagerService.LinkAdd addTypedComputer(
+                        com.limelight.nvstream.http.ComputerDetails details) {
                     asked.countDown();
                     // An answer that comes anyway: the interrupt is swallowed.
                     while (true) {
@@ -527,7 +561,7 @@ public class AddComputerInputTest {
                         }
                     }
                     details.state = com.limelight.nvstream.http.ComputerDetails.State.ONLINE;
-                    return true;
+                    return com.limelight.computers.ComputerManagerService.LinkAdd.ADDED;
                 }
             });
             ReflectionHelpers.callInstanceMethod(activity, "startAddThread");

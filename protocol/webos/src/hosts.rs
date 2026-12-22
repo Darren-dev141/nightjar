@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use nightjar_core::connect::launch::is_retryable_http_error;
-use nightjar_core::hosts::manager::{HostManager, HostSnapshot};
+use nightjar_core::hosts::manager::{HostManager, HostSnapshot, LinkAddOutcome};
 use nightjar_core::hosts::pairing::{PairSecret, execute_pair_for_entry};
 use nightjar_core::hosts::{EndpointSlot, HostEntry};
 use nightjar_core::http::{Error as HttpError, HostClient};
@@ -551,6 +551,16 @@ fn reserve_add(
         .then_some(endpoint)
 }
 
+/// A typed address that a saved PC cannot be matched with still answered.
+fn add_failure_text(why: LinkAddOutcome) -> String {
+    match why {
+        LinkAddOutcome::CertificateMismatch => tr(words::ANOTHER_PC_ANSWERS).to_owned(),
+        LinkAddOutcome::Added | LinkAddOutcome::Unreachable => {
+            failure_text::no_pc_there_text().to_owned()
+        }
+    }
+}
+
 fn add_in_background(
     manager: &HostManager,
     adding: &Arc<Mutex<HashSet<EndpointSlot>>>,
@@ -578,9 +588,11 @@ fn add_in_background(
         entry.shared.http_port = endpoint.port;
         entry.shared.manual = manual;
         let added = if manual {
-            manager.add_computer_blocking(entry)
+            manager.add_typed_computer(entry)
         } else {
-            manager.discover_computer(entry)
+            manager
+                .discover_computer(entry)
+                .ok_or(LinkAddOutcome::Unreachable)
         };
         adding
             .lock()
@@ -588,10 +600,10 @@ fn add_in_background(
             .remove(&endpoint);
         logf!(
             "add {address}: {}",
-            if added.is_some() {
-                "found"
-            } else {
-                "no answer"
+            match &added {
+                Ok(_) => "found",
+                Err(LinkAddOutcome::CertificateMismatch) => "answers as another PC",
+                Err(_) => "no answer",
             }
         );
         if manual {
@@ -600,7 +612,7 @@ fn add_in_background(
                     uuid: s.entry.shared.unique_id,
                     name: s.entry.shared.name,
                 })
-                .ok_or_else(|| failure_text::no_pc_there_text().to_owned());
+                .map_err(add_failure_text);
             let address = typed_address(&endpoint);
             send_event(&events, Event::Added { address, result });
         }
@@ -904,6 +916,18 @@ fn local_broadcasts() -> std::collections::BTreeSet<Ipv4Addr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_typed_address_of_a_pc_that_no_longer_matches_does_not_read_as_no_answer() {
+        assert_eq!(
+            add_failure_text(LinkAddOutcome::CertificateMismatch),
+            tr(words::ANOTHER_PC_ANSWERS)
+        );
+        assert_eq!(
+            add_failure_text(LinkAddOutcome::Unreachable),
+            failure_text::no_pc_there_text()
+        );
+    }
 
     #[test]
     fn apps_and_launch_require_the_exact_server_id_and_pair_status() {
