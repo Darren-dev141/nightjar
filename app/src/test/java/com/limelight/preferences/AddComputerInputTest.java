@@ -181,6 +181,21 @@ public class AddComputerInputTest {
         LinkGate.reset();
     }
 
+    /** Confirming another link brings this screen back, made again: the PC the player just chose is the one to pair. */
+    @Test public void aNewlyConfirmedLinkReplacesTheOneOnItsWay() {
+        LinkGate.reset();
+        LinkGate.confirm(LINK);
+        String newer = LINK.replaceFirst("host=[^&]+", "host=10.0.0.3");
+        try (var controller = Robolectric.buildActivity(Screen.class, fromLink()).setup()) {
+            assertEquals(LINK, queue(controller.get()).peek());
+            LinkGate.confirm(newer);
+            controller.recreate();
+            assertEquals(1, queue(controller.get()).size());
+            assertEquals(newer, queue(controller.get()).peek());
+        }
+        LinkGate.reset();
+    }
+
     /** A pairing that failed starts again only when the player says so. */
     @Test public void aFailedPairingIsNotTriedAgainByARecreatedScreen() {
         LinkGate.reset();

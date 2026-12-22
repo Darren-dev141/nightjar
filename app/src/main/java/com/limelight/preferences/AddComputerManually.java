@@ -719,6 +719,8 @@ public class AddComputerManually extends NightjarActivity {
     private void goOn(Bundle state) {
         String link = kept.text;
         kept.text = null;
+        // The link just confirmed brought this screen back: onResume takes it, and one request runs at a time.
+        if (openedFromLink && LinkGate.hasConfirmed()) return;
         if (link != null) {
             submit(link);
         } else if (state.getBoolean("adding")) {
