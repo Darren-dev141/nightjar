@@ -36,6 +36,7 @@ pub const RETRY_AFTER: Duration = Duration::from_secs(60);
 struct Entry {
     tunnel: ClientTunnel,
     started: Instant,
+    retired: bool,
 }
 
 static TUNNELS: LazyLock<Mutex<HashMap<String, Entry>>> =
@@ -86,13 +87,13 @@ const INTERNET_PLAY_OFF: &str = "Play over the internet is off in Nightjar's set
 
 /// The tunnel to `host_id`, started from `info` unless one is already up or on its way.
 pub fn tunnel(host_id: &str, info: &InternetPlay) -> Result<ClientTunnel, String> {
-    tunnel_with(host_id, info, ClientTunnel::start)
+    tunnel_with(host_id, info, std::convert::identity)
 }
 
 fn tunnel_with(
     host_id: &str,
     info: &InternetPlay,
-    start: impl FnOnce(ClientConfig) -> ClientTunnel,
+    configure: impl FnOnce(ClientConfig) -> ClientConfig,
 ) -> Result<ClientTunnel, String> {
     let secret = info.secret.ok_or_else(|| {
         "connect once on the PC's network with Play over the internet on".to_owned()
@@ -100,9 +101,14 @@ fn tunnel_with(
     if !enabled() {
         return Err(INTERNET_PLAY_OFF.into());
     }
-    let expired = {
+    // Publish before a worker can bind ports. A simultaneous renewal can
+    // then retire this attempt even if its caller is delayed during launch.
+    let (tunnel, launch, expired) = {
         let mut tunnels = TUNNELS.lock().unwrap();
-        if let Some(entry) = tunnels.get(host_id) {
+        if !enabled() {
+            return Err(INTERNET_PLAY_OFF.into());
+        }
+        if let Some(entry) = tunnels.get(host_id).filter(|entry| !entry.retired) {
             if entry.tunnel.is_active() {
                 return Ok(entry.tunnel.clone());
             }
@@ -114,33 +120,25 @@ fn tunnel_with(
                 });
             }
         }
-        tunnels.remove(host_id)
+        let (tunnel, launch) = ClientTunnel::prepare();
+        let expired = tunnels.insert(
+            host_id.to_owned(),
+            Entry {
+                tunnel: tunnel.clone(),
+                started: Instant::now(),
+                retired: false,
+            },
+        );
+        (tunnel, launch, expired)
     };
     if let Some(entry) = expired {
         entry.tunnel.stop();
     }
-    let tunnel = start(config(host_id, info, secret));
-    let mut tunnels = TUNNELS.lock().unwrap();
+    launch(configure(config(host_id, info, secret)));
     if !enabled() {
-        drop(tunnels);
         tunnel.stop();
         return Err(INTERNET_PLAY_OFF.into());
     }
-    if let Some(entry) = tunnels.get(host_id)
-        && entry.tunnel.is_active()
-    {
-        let existing = entry.tunnel.clone();
-        drop(tunnels);
-        tunnel.stop();
-        return Ok(existing);
-    }
-    tunnels.insert(
-        host_id.to_owned(),
-        Entry {
-            tunnel: tunnel.clone(),
-            started: Instant::now(),
-        },
-    );
     Ok(tunnel)
 }
 
@@ -160,33 +158,14 @@ fn config(host_id: &str, info: &InternetPlay, secret: [u8; 32]) -> ClientConfig 
     }
 }
 
-/// Publish the accepted device path before polling. A poll already in flight
-/// must neither reinstall an old tunnel nor carry its failure cooldown over.
-pub fn activate_invite(host_id: &str, info: &InternetPlay) {
-    activate_invite_with(host_id, info, ClientTunnel::start_replacing);
-}
-
-fn activate_invite_with(
-    host_id: &str,
-    info: &InternetPlay,
-    start: impl FnOnce(ClientConfig, Option<ClientTunnel>) -> ClientTunnel,
-) {
-    let Some(secret) = info.secret.filter(|_| info.enabled) else {
-        return;
-    };
+/// A verified renewal invalidates the old connection and its retry cooldown,
+/// even on LAN. Only the next poll that needs a tunnel starts one. The caller
+/// can stop this exact handle off the UI thread, never a later replacement.
+pub fn retire_for_invite(host_id: &str) -> Option<ClientTunnel> {
     let mut tunnels = TUNNELS.lock().unwrap();
-    if !enabled() {
-        return;
-    }
-    let previous = tunnels.remove(host_id).map(|entry| entry.tunnel);
-    let tunnel = start(config(host_id, info, secret), previous);
-    tunnels.insert(
-        host_id.to_owned(),
-        Entry {
-            tunnel,
-            started: Instant::now(),
-        },
-    );
+    let entry = tunnels.get_mut(host_id)?;
+    entry.retired = true;
+    Some(entry.tunnel.clone())
 }
 
 /// Whether a tunnel to `host_id` is up or on its way: [`tunnel`] hands that one out instead of
@@ -196,7 +175,7 @@ pub fn active(host_id: &str) -> bool {
         .lock()
         .unwrap()
         .get(host_id)
-        .is_some_and(|entry| entry.tunnel.is_active())
+        .is_some_and(|entry| !entry.retired && entry.tunnel.is_active())
 }
 
 /// Waits up to `wait` for `tunnel` to come through: the loopback address that reaches the host.
@@ -230,7 +209,14 @@ pub fn wait_while(
 
 /// The loopback address of `host_id`'s tunnel while it is through.
 pub fn connected(host_id: &str) -> Option<IpAddr> {
-    match TUNNELS.lock().unwrap().get(host_id)?.tunnel.status() {
+    match TUNNELS
+        .lock()
+        .unwrap()
+        .get(host_id)
+        .filter(|e| !e.retired)?
+        .tunnel
+        .status()
+    {
         Status::Connected { address, .. } => Some(address),
         _ => None,
     }
@@ -327,7 +313,7 @@ pub fn reach(
         info,
         punch,
         probe,
-        ClientTunnel::start,
+        std::convert::identity,
         PUNCH_WAIT,
     )
 }
@@ -338,7 +324,7 @@ fn reach_with(
     info: Option<&InternetPlay>,
     punch: bool,
     mut probe: impl FnMut(SocketAddr) -> bool,
-    mut start: impl FnMut(ClientConfig) -> ClientTunnel,
+    mut configure: impl FnMut(ClientConfig) -> ClientConfig,
     timeout: Duration,
 ) -> Result<(Path, SocketAddr), String> {
     let known = match info {
@@ -352,7 +338,7 @@ fn reach_with(
     path::first_working(&known, |path, address| match (path, address) {
         (Path::Punched, _) => {
             let info = info.ok_or(Outcome::Unknown)?;
-            let tunnel = tunnel_with(slot, info, &mut start).map_err(Outcome::Failed)?;
+            let tunnel = tunnel_with(slot, info, &mut configure).map_err(Outcome::Failed)?;
             let ip = wait(&tunnel, timeout).map_err(Outcome::Failed)?;
             let at = SocketAddr::new(ip, info.ports.http);
             if probe(at) {
@@ -714,7 +700,7 @@ mod tests {
         let mut started_calls = 0usize;
         let err = tunnel_with("disabled-before-start", &info, |cfg| {
             started_calls += 1;
-            ClientTunnel::start(cfg)
+            cfg
         })
         .err()
         .expect("disabled tunnel must error");
@@ -722,17 +708,16 @@ mod tests {
         assert_eq!(started_calls, 0);
         assert!(!active("disabled-before-start"));
 
-        // Disabled concurrently while `ClientTunnel::start` runs (TOCTOU): the newly started
-        // tunnel must be stopped and never inserted into `TUNNELS`.
+        // Disabling after registration but before the worker starts must
+        // stop the reserved handle and prevent it from being installed again.
         set_enabled(true);
         let mut leaked_check: Option<ClientTunnel> = None;
         let err = tunnel_with("disabled-mid-start", &info, |mut cfg| {
             cfg.stun_servers.clear();
             cfg.bootstrap.clear();
-            let started = ClientTunnel::start(cfg);
-            leaked_check = Some(started.clone());
+            leaked_check = Some(TUNNELS.lock().unwrap()["disabled-mid-start"].tunnel.clone());
             set_enabled(false);
-            started
+            cfg
         })
         .err()
         .expect("mid-start disable must error");
@@ -782,7 +767,7 @@ mod tests {
         let id = "pending-readded";
         let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let info = loopback_info(id, &peer);
-        let start = |cfg| ClientTunnel::start(offline(cfg));
+        let start = offline;
         let (attempt, device) = with_invite_slot(id, |slot| {
             let local = |name| {
                 rubylight_traverse::tunnel::bindable_loopback(ClientConfig::loopback_for(name))
@@ -830,7 +815,7 @@ mod tests {
         let id = "accepted-invite";
         let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let mut info = loopback_info(id, &peer);
-        let mut current = tunnel_with(id, &info, |cfg| ClientTunnel::start(offline(cfg))).unwrap();
+        let mut current = tunnel_with(id, &info, offline).unwrap();
         assert_bound(&current);
         for cooldown in [false, true] {
             if cooldown {
@@ -838,17 +823,52 @@ mod tests {
                 assert!(tunnel_with(id, &info, |_| panic!("expected cooldown")).is_err());
             }
             info.secret = Some([if cooldown { 2 } else { 1 }; 32]);
-            activate_invite_with(id, &info, |cfg, previous| {
+            let old = retire_for_invite(id).unwrap();
+            assert!(!active(id));
+            // A LAN renewal alone must not start another network connection.
+            let next = tunnel_with(id, &info, |cfg| {
                 assert!(Some(cfg.secret) == info.secret);
                 assert_eq!(cfg.known, Some(info.host_info()));
-                ClientTunnel::start_replacing(offline(cfg), previous)
-            });
-            let next = tunnel_with(id, &info, |_| panic!("missing accepted path")).unwrap();
+                offline(cfg)
+            })
+            .unwrap();
+            old.stop();
             assert_bound(&next);
             assert_eq!(current.status(), Status::Stopped);
             current = next;
         }
         stop(id);
+    }
+
+    #[test]
+    fn a_poll_delayed_at_launch_cannot_overwrite_a_renewed_tunnel_or_its_failure() {
+        let _restore = test_lock_enabled(true);
+        let id = "delayed-start";
+        let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut info = loopback_info(id, &peer);
+        for failed in [false, true] {
+            let old = tunnel_with(id, &info.clone(), |cfg| {
+                let retired = retire_for_invite(id).unwrap();
+                info.secret = Some([5; 32]);
+                let renewed = tunnel_with(id, &info, offline).unwrap();
+                assert_bound(&renewed);
+                if failed {
+                    renewed.stop();
+                }
+                retired.stop();
+                offline(cfg)
+            })
+            .unwrap();
+            assert_eq!(old.status(), Status::Stopped);
+            assert_eq!(active(id), !failed);
+            let current = tunnel_with(id, &info, |_| panic!("lost the newer attempt"));
+            if failed {
+                assert_eq!(current.err().as_deref(), Some("stopped"));
+            } else {
+                assert_eq!(current.unwrap().status(), Status::Punching);
+            }
+            stop(id);
+        }
     }
 
     #[test]
@@ -860,11 +880,7 @@ mod tests {
         let mut info = InternetPlay::parse(REPLY).unwrap();
         info.secret = Some([0x77; 32]);
 
-        let start_offline = |mut cfg: ClientConfig| {
-            cfg.stun_servers.clear();
-            cfg.bootstrap.clear();
-            ClientTunnel::start(cfg)
-        };
+        let start_offline = offline;
 
         // Start tunnel 1 and detach it under lock via `take()`, without stopping yet.
         let t1 = tunnel_with(host_id, &info, start_offline).expect("tunnel 1 started");
@@ -905,11 +921,7 @@ mod tests {
         stop(host_id);
         let mut info = InternetPlay::parse(REPLY).unwrap();
         info.secret = Some([0x33; 32]);
-        let start_offline = |mut cfg: ClientConfig| {
-            cfg.stun_servers.clear();
-            cfg.bootstrap.clear();
-            ClientTunnel::start(cfg)
-        };
+        let start_offline = offline;
         let t = tunnel_with(host_id, &info, start_offline).expect("tunnel started");
         assert!(active(host_id));
         let mut checks = 0;
