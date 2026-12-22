@@ -721,9 +721,13 @@ final class GameTouchInput {
                     TouchMode.isRelative(touchMode()) && fingerTouch.isInTrackpadArea(view, event);
             float offsetX = GameNativeTouchSender.getStreamViewOffsetX(game, view);
             float offsetY = GameNativeTouchSender.getStreamViewOffsetY(game, view);
+            game.desktopGestures.holdPicture(fingerTouch.fingerTapPossible(event));
             boolean handled = game.desktopGestures.onTouch(event, offsetX, offsetY,
                     allowRightClick, !game.desktopGestures.enabled());
             if (handled) {
+                if (game.desktopGestures.enabled()) {
+                    fingerTouch.handleFingerTapInZoomMode(view, event, touchMode());
+                }
                 if (game.trackpadPointer != null) game.trackpadPointer.syncCursor();
                 return true;
             }
