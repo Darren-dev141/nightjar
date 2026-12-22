@@ -74,6 +74,9 @@ public class BackupSyncActivity extends NightjarActivity {
     private MaterialButton restoreFolderButton;
     private MaterialButton clearFolderButton;
     private boolean updatingFolderUi;
+    private boolean started;
+    /** What needs the screen in front: the next one to open, or a short message nobody would see. */
+    private Runnable onReturn;
 
     public static void open(Activity from) {
         from.startActivity(new Intent(from, BackupSyncActivity.class));
@@ -209,12 +212,26 @@ public class BackupSyncActivity extends NightjarActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+        if (transfer != null) transfer.resume();
+        Runnable next = onReturn;
+        onReturn = null;
+        if (next != null) next.run();
+    }
+
+    // The screen going dark ends neither a prompt nor a transfer: only the search for PCs waits.
+    @Override
     protected void onStop() {
-        presetGeneration++;
-        if (presetDialog != null) presetDialog.dismiss();
-        presetDialog = null;
-        if (transfer != null) transfer.close();
+        started = false;
+        if (transfer != null) transfer.pause();
         super.onStop();
+    }
+
+    void whenStarted(Runnable next) {
+        if (started) next.run();
+        else onReturn = next;
     }
 
     @Override
@@ -360,10 +377,12 @@ public class BackupSyncActivity extends NightjarActivity {
                         if (isFinishing() || isDestroyed() || generation != presetGeneration) {
                             document.discard();
                         } else if (toPc) {
-                            startTransfer(document, bytes);
+                            whenStarted(() -> startTransfer(document, bytes));
                         } else {
-                            pendingPresetExport = document;
-                            launchExportPicker(REQ_EXPORT_PRESETS);
+                            whenStarted(() -> {
+                                pendingPresetExport = document;
+                                launchExportPicker(REQ_EXPORT_PRESETS);
+                            });
                         }
                     });
                 } catch (Exception e) {

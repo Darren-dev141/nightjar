@@ -346,21 +346,35 @@ public class PresetPcTransferTest {
         idle();
     }
 
-    private void stopAndReplayPositive() throws Exception {
+    /** The screen goes dark and comes back: the dialog is still there. */
+    private AlertDialog darkAndBack() {
+        AlertDialog open = dialog();
+        screen.pause().stop();
+        idle();
+        assertTrue(open.isShowing());
+        screen.restart().resume();
+        idle();
+        assertTrue(open.isShowing());
+        assertSame(open, dialog());
+        return open;
+    }
+
+    /** A click still queued when its dialog closes does nothing. */
+    private void cancelAndReplayPositive() throws Exception {
         AlertDialog stale = dialog();
         var positive = stale.getButton(DialogInterface.BUTTON_POSITIVE);
-        screen.pause().stop();
+        stale.cancel();
+        idle();
         assertFalse(stale.isShowing());
-        screen.restart().start().resume();
         positive.performClick();
         idle();
         drainIo();
         assertSame(stale, dialog());
     }
 
-    @Test public void dismissedPresetPromptsDoNotShowPasswordErrorsOnResume() throws Exception {
+    @Test public void dismissedPresetPromptsIgnoreALateClick() throws Exception {
         activity.unlockPresets("unused");
-        stopAndReplayPositive();
+        cancelAndReplayPositive();
         PadNamedPresets.create(PadNamedPresets.store(activity), "Alpha", true, new PadLayout());
         var export = new java.util.ArrayList<View>();
         activity.getWindow().getDecorView().findViewsWithText(export,
@@ -368,20 +382,86 @@ public class PresetPcTransferTest {
         assertEquals(1, export.size());
         export.get(0).performClick();
         password(dialog().getWindow().getDecorView()).setText("no match");
-        stopAndReplayPositive();
+        cancelAndReplayPositive();
     }
 
-    @Test public void stopInvalidatesUnlockAndPreviewEvenIfAnOldClickArrivesOnResume() throws Exception {
+    @Test public void aDarkScreenKeepsTheUnlockPromptAndThePreview() throws Exception {
         var store = PadNamedPresets.store(activity);
         PadNamedPresets.create(store, "Alpha", true, new PadLayout());
         String encrypted = TouchPresetTransfer.export(store, "password".toCharArray());
         store.edit().clear().commit();
         activity.unlockPresets(encrypted);
         password(dialog().getWindow().getDecorView()).setText("password");
-        stopAndReplayPositive();
+        AlertDialog unlock = darkAndBack();
+        assertEquals("password", password(unlock.getWindow().getDecorView()).getText().toString());
+        confirm();
+        drainIo();
+        assertNotSame(unlock, dialog());
+        darkAndBack();
+        cancelAndReplayPositive();
+        assertTrue("an old click imports nothing", store.getAll().isEmpty());
         activity.showPresetPreview(TouchPresetTransfer.prepare(store, encrypted, "password".toCharArray()));
-        stopAndReplayPositive();
-        assertTrue(store.getAll().isEmpty());
+        darkAndBack();
+        confirm();
+        drainIo();
+        assertFalse(store.getAll().isEmpty());
+    }
+
+    @Test public void aDarkScreenLetsADownloadFinishAndAsksForItsPassword() throws Exception {
+        choose();
+        confirm();
+        ReflectionHelpers.setField(activity, "transfer", attempt);
+        AlertDialog progress = dialog();
+        screen.pause().stop();
+        idle();
+        assertTrue(progress.isShowing());
+        assertEquals(0, files.destroyed);
+        document.write("bytes");
+        attempt.onTransfersChanged(files.terminal(7, false, "done"));
+        idle();
+        screen.restart().resume();
+        idle();
+        assertFalse(progress.isShowing());
+        assertTrue(dialog().isShowing());
+        assertNotNull(password(dialog().getWindow().getDecorView()));
+    }
+
+    @Test public void anUploadThatEndsOnADarkScreenIsToldAboutAfterwards() throws Exception {
+        upload = true;
+        select(document.write("bytes"));
+        ReflectionHelpers.setField(activity, "transfer", attempt);
+        ShadowToast.reset();
+        screen.pause().stop();
+        attempt.onTransfersChanged(files.terminal(7, true, "done"));
+        idle();
+        assertNull(ShadowToast.getLatestToast());
+        screen.restart().resume();
+        assertEquals(activity.getString(R.string.files_sent_as, "nightjar-touch (1).njpresets"),
+                ShadowToast.getTextOfLatestToast());
+    }
+
+    /** PCs are looked for only while their list can be seen, and another screen's search is never stopped. */
+    @Test public void thePcSearchWaitsWithTheScreen() {
+        List<String> calls = new java.util.ArrayList<>();
+        var service = new com.limelight.computers.ComputerManagerService();
+        var binder = service.new ComputerManagerBinder() {
+            @Override public boolean waitForReady() { return true; }
+            @Override public void startPolling(com.limelight.computers.ComputerManagerListener listener) { calls.add("start"); }
+            @Override public void stopPolling() { calls.add("stop"); }
+        };
+        var picker = new com.limelight.files.FilePcPicker(activity, Runnable::run, () -> {});
+        picker.show(R.string.touch_presets_from_pc, chosen -> {});
+        picker.onServiceConnected(null, binder);
+        assertEquals(List.of("start"), calls);
+        picker.pause();
+        picker.pause();
+        assertEquals(List.of("start", "stop"), calls);
+        picker.resume();
+        assertEquals(List.of("start", "stop", "start"), calls);
+        picker.pause();
+        picker.close();
+        picker.resume();
+        assertEquals(List.of("start", "stop", "start", "stop"), calls);
     }
 
     private static EditText password(View view) {

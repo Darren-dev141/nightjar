@@ -55,7 +55,7 @@ Open **Settings → App → More settings → Backup and sync** on Android. Use 
 2. On the receiving device, choose **Import touch presets from PC** and select the same PC. Choose the `.njpresets` file from its file-transfer folder and confirm **Download**.
 3. Enter the password and review the names. Choose **Add** to import copies. Matching names get a number. Cancel to leave everything unchanged.
 
-Stay on the backup screen during transfer. If you leave or Android recreates the screen, start the action again. If Files is busy, finish those transfers first. The encrypted file can be up to 8 MiB.
+The transfer goes on while the screen is off or another app is in front. If you close the backup screen, or Android recreates it for a new theme, font size or language, start the action again. If Files is busy, finish those transfers first. The encrypted file can be up to 8 MiB.
 
 To use the Android document picker instead, choose **Export saved touch presets** and save the encrypted file. Move it with **Files** or another storage provider, then select it under **Import touch presets**. Both routes use the same password and preview.
 
