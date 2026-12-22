@@ -165,6 +165,29 @@ fn transient_ring_is_sized_slots_plus_two() {
 }
 
 #[test]
+fn transient_ring_has_an_output_for_every_picture_the_pacer_holds() {
+    // An H.264 or HEVC session with one reference starts with four outputs. Pacing by the PC's
+    // frame times holds 50 ms of pictures after a network hiccup, and the queue takes eight more
+    // (`pipeline::pool_waiting` at 60, 120, 240 and 360 FPS).
+    for waiting in [13, 16, 22, 28] {
+        assert_eq!(
+            transient_output_limit(2, waiting),
+            waiting + crate::media::HELD_BEYOND_WAITING
+        );
+    }
+    assert_eq!(
+        transient_output_limit(2, usize::MAX),
+        MAX_TRANSIENT_OUTPUTS,
+        "bounded by what the presenter caches"
+    );
+    assert_eq!(
+        transient_output_limit(17, 3),
+        transient_output_count(17),
+        "never below what the session opens with"
+    );
+}
+
+#[test]
 fn transient_pick_skips_leased_takes_returned_and_reports_full() {
     use std::sync::atomic::Ordering as AtomicOrdering;
     // Two DPB-slot counters in front of a 3-entry transient ring (base 2).

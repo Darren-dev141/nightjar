@@ -2256,6 +2256,22 @@ fn transient_output_count(dpb_slots: usize) -> usize {
     dpb_slots + 2
 }
 
+/// The most transient outputs a session makes, as many as the D3D11VA bridge's shared
+/// textures. The presenter caches this many opened ones.
+#[cfg(any(windows, test))]
+pub(crate) const MAX_TRANSIENT_OUTPUTS: usize = 32;
+
+/// How far the transient ring may grow for `waiting` pictures waiting to be shown
+/// (`pipeline::pool_waiting`), plus the ones held beyond them. Pacing by the PC's frame times
+/// holds every picture for up to 50 ms, more than the ring starts with at 60 FPS and up. Pure.
+#[cfg(any(windows, test))]
+fn transient_output_limit(dpb_slots: usize, waiting: usize) -> usize {
+    waiting
+        .saturating_add(crate::media::HELD_BEYOND_WAITING)
+        .min(MAX_TRANSIENT_OUTPUTS)
+        .max(transient_output_count(dpb_slots))
+}
+
 /// First unleased transient-ring entry at or after `next` (lease counters live beside the
 /// DPB resources in `counters[base..base + count]`), or `None` when every transient is
 /// leased — the `PipelineFull` decision, made before any DPB state is touched. Pure
@@ -2927,7 +2943,7 @@ mod session_impl {
         /// Codec-specific DPB + open-time parameter identity (see [`SessionState`]).
         state: SessionState,
         /// DPB slot resources first (`state.capacity()`), then the transient ring
-        /// (`transient_count` entries, [`transient_output_count`]).
+        /// (`transient_count` entries, from [`transient_output_count`] up to `transient_limit`).
         resources: Vec<ID3D12Resource>,
         /// Whether the probed configuration requires reference-only allocations
         /// (flag `0x4`): reference surfaces are the `ref_only` shadows below, never
@@ -2945,6 +2961,9 @@ mod session_impl {
         presenter_fences: Vec<ID3D12Fence>,
         presenter_signals: Vec<Arc<PresenterSignal>>,
         transient_count: usize,
+        /// What `transient_count` may grow to before a picture is dropped for want of an
+        /// output ([`Session::keep_waiting`]).
+        transient_limit: usize,
         next_transient: usize,
         /// The staging bitstream ring (`STAGING_RING_DEPTH` mapped upload
         /// buffers, round-robin): a buffer is overwritten only after its own
@@ -2993,6 +3012,32 @@ mod session_impl {
             CreationNodeMask: 0,
             VisibleNodeMask: 0,
         }
+    }
+
+    /// One transient output, resting in COMMON and shared so its lease can export a handle.
+    fn transient_texture(
+        device: &ID3D12Device,
+        width: u32,
+        height: u32,
+        format: DXGI_FORMAT,
+    ) -> Result<ID3D12Resource> {
+        let mut resource: Option<ID3D12Resource> = None;
+        win(
+            unsafe {
+                device.CreateCommittedResource(
+                    &default_heap(),
+                    D3D12_HEAP_FLAG_SHARED,
+                    &texture_desc(width, height, format),
+                    D3D12_RESOURCE_STATE_COMMON,
+                    None,
+                    &mut resource,
+                )
+            },
+            "CreateCommittedResource(transient texture)",
+        )?;
+        resource.ok_or_else(|| {
+            D3d12DecodeError::Windows("transient texture creation returned no resource".into())
+        })
     }
 
     /// A D3D12 device on adapter 0: the ignored GPU gates' and measurements' open path.
@@ -3311,25 +3356,7 @@ mod session_impl {
                 })?);
             }
             for _ in 0..transient_count {
-                let mut resource: Option<ID3D12Resource> = None;
-                win(
-                    unsafe {
-                        device.CreateCommittedResource(
-                            &default_heap(),
-                            D3D12_HEAP_FLAG_SHARED,
-                            &texture_desc(width, height, format),
-                            D3D12_RESOURCE_STATE_COMMON,
-                            None,
-                            &mut resource,
-                        )
-                    },
-                    "CreateCommittedResource(transient texture)",
-                )?;
-                resources.push(resource.ok_or_else(|| {
-                    D3d12DecodeError::Windows(
-                        "transient texture creation returned no resource".into(),
-                    )
-                })?);
+                resources.push(transient_texture(&device, width, height, format)?);
             }
             // Reference-only shadows (reference-only mode only): one individually
             // allocated texture per DPB slot, created in COMMON on a non-shared
@@ -3472,6 +3499,7 @@ mod session_impl {
                 resources,
                 state,
                 transient_count,
+                transient_limit: transient_count,
                 next_transient: 0,
                 bitstreams,
                 next_bitstream: 0,
@@ -3561,13 +3589,50 @@ mod session_impl {
             })
         }
 
-        fn pick_transient(&self) -> Option<usize> {
-            pick_transient_from(
+        /// Lets the transient ring grow for `waiting` pictures waiting to be shown.
+        pub fn keep_waiting(&mut self, waiting: usize) {
+            self.transient_limit = transient_output_limit(self.state.capacity(), waiting);
+        }
+
+        /// A free transient, a new one while the ring may still grow, or `None`, the
+        /// `PipelineFull` decision.
+        fn pick_transient(&mut self) -> Option<usize> {
+            let free = pick_transient_from(
                 &self.counters,
                 self.state.capacity(),
                 self.transient_count,
                 self.next_transient,
-            )
+            );
+            if free.is_some() || self.transient_count >= self.transient_limit {
+                return free;
+            }
+            let made = transient_texture(&self.device, self.width, self.height, self.format)
+                .and_then(|texture| {
+                    let fence: ID3D12Fence = win(
+                        unsafe { self.device.CreateFence(0, D3D12_FENCE_FLAG_SHARED) },
+                        "CreateFence(presenter)",
+                    )?;
+                    Ok((texture, fence))
+                });
+            match made {
+                Ok((texture, fence)) => {
+                    self.resources.push(texture);
+                    self.counters.push(Arc::new(AtomicUsize::new(0)));
+                    self.presenter_fences.push(fence);
+                    self.presenter_signals
+                        .push(Arc::new(PresenterSignal::default()));
+                    self.transient_count += 1;
+                    Some(self.resources.len() - 1)
+                }
+                Err(error) => {
+                    eprintln!(
+                        "nightjar: native D3D12VA keeps {} output pictures, no more could be made: {error}",
+                        self.transient_count
+                    );
+                    self.transient_limit = self.transient_count;
+                    None
+                }
+            }
         }
 
         /// Non-blocking health poll (submit entry): reads both fences’

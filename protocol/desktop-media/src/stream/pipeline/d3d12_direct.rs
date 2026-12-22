@@ -47,9 +47,11 @@ use super::native_common::{
     sync_confirmed_decoded,
 };
 use super::{Decoded, Shared, lock};
-use crate::media::{D3d12Meta, Picture};
+use crate::media::{D3d12Meta, HELD_BEYOND_WAITING, Picture};
 use crate::native_decode::Codec;
-use crate::native_decode::d3d12_decode::{D3d12DecodeError, OutputLease, Session};
+use crate::native_decode::d3d12_decode::{
+    D3d12DecodeError, MAX_TRANSIENT_OUTPUTS, OutputLease, Session,
+};
 
 /// Whether the presenter can show native D3D12VA pictures: `upload_d3d12` in the
 /// presenter waits the lease's fence, opens its shared handle on the presenter D3D11
@@ -89,6 +91,13 @@ pub(super) fn rung_eligible(
         && ((!chroma444 && chroma_packing == 0) || packed444)
         && !refused
         && presenter_ready
+}
+
+/// How many pictures may wait for the presenter: what the pacer and the queue can hold
+/// ([`super::pool_waiting`]), within the outputs one session makes.
+fn output_waiting(host_times: bool, queue_limit: usize, fps: i32) -> usize {
+    super::pool_waiting(host_times, queue_limit, fps.max(1) as u32)
+        .min(MAX_TRANSIENT_OUTPUTS - HELD_BEYOND_WAITING)
 }
 
 /// The `D3d12Meta.format_name` for a picture's leased-resource format: the packed
@@ -165,6 +174,8 @@ pub(super) struct D3d12Direct {
     /// counted for the log line, deliberately uncapped — see
     /// `pipeline::rebuild_decision`.
     rebuilds: u64,
+    /// Pictures that may wait for the presenter, as for FFmpeg's pool ([`output_waiting`]).
+    waiting: usize,
     // Validate every shape before submitting the first picture of this AU.
     shapes: Vec<(u32, u32, u32, u32, bool, bool)>,
 }
@@ -172,6 +183,11 @@ pub(super) struct D3d12Direct {
 impl D3d12Direct {
     pub(super) fn new(setup: VideoSetup, shared: Arc<Shared>, d3d11: *mut c_void) -> Self {
         let codec = native_codec_of(&setup);
+        let waiting = output_waiting(
+            shared.host_times.load(Ordering::Relaxed),
+            shared.queue_limit,
+            setup.fps,
+        );
         Self {
             setup,
             shared,
@@ -184,6 +200,7 @@ impl D3d12Direct {
             said_full: false,
             awaiting_idr: false,
             rebuilds: 0,
+            waiting,
             shapes: Vec::new(),
         }
     }
@@ -375,8 +392,9 @@ impl D3d12Direct {
                         ),
                         _ => return Err("native D3D12VA parsed codec mismatch".to_owned()),
                     };
-                    let session = session
+                    let mut session = session
                         .map_err(|error| format!("native D3D12VA session refused: {error}"))?;
+                    session.keep_waiting(self.waiting);
                     eprintln!("nightjar: video decoder {label}");
                     *lock(&self.shared.decoder_name) = label.to_owned();
                     arm_stall_since(&mut self.stall_since_us, started);
@@ -433,7 +451,7 @@ impl D3d12Direct {
                             hdr10_plus_peak: sei.hdr10_plus_peak,
                             dolby_vision: sei.dolby_vision,
                         };
-                        self.shared.queue(Decoded {
+                        let decoded = Decoded {
                             picture: Picture::D3d12Video { lease, meta },
                             setup,
                             rtp: frame.rtp_timestamp,
@@ -447,7 +465,8 @@ impl D3d12Direct {
                             early: 0,
                             first_block_us: 0,
                             visible,
-                        });
+                        };
+                        self.shared.queue_pooled(decoded, self.waiting);
                     }
                     Ok(None) => {
                         // HEVC/AV1 decoded-but-not-for-output (an AV1 hidden
@@ -699,6 +718,20 @@ mod tests {
             !rung_eligible(base.0, base.1, base.2, base.3, base.4, base.5, false),
             "presenter cannot show its pictures yet"
         );
+    }
+
+    #[test]
+    fn as_many_pictures_may_wait_as_the_pacer_holds() {
+        for (fps, waiting) in [(60, 13), (120, 16), (240, 22), (360, 28)] {
+            assert_eq!(output_waiting(true, 8, fps), waiting, "{fps} FPS");
+        }
+        assert_eq!(
+            output_waiting(true, 8, 1000) + HELD_BEYOND_WAITING,
+            MAX_TRANSIENT_OUTPUTS,
+            "within what one session makes"
+        );
+        assert_eq!(output_waiting(false, 2, 240), 3, "other pacing holds few");
+        assert_eq!(output_waiting(true, 8, 0), output_waiting(true, 8, 1));
     }
 
     #[test]

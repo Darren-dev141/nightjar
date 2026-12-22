@@ -2461,7 +2461,7 @@ impl OpenedD3d12Lease {
 }
 
 #[cfg(windows)]
-const MAX_D3D12_CACHE_SLOTS: usize = 24;
+const MAX_D3D12_CACHE_SLOTS: usize = crate::native_decode::d3d12_decode::MAX_TRANSIENT_OUTPUTS;
 
 #[cfg(windows)]
 const D3D12_FENCE_WATCHDOG_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
