@@ -467,9 +467,10 @@ impl Stage<'_> {
             .map(|line| line_galley(ui, line, width))
             .collect();
         let (over_title, over_facts, over_actions) = plan.gaps;
-        let mut height = title.size().y + over_actions + Size::STAGE.height;
+        // The title keeps the air over it where no line stands there.
+        let mut height = over_title + title.size().y + over_actions + Size::STAGE.height;
         if let Some(status) = &status {
-            height += status.size().y + over_title;
+            height += status.size().y;
         }
         for line in &lines {
             height += line.size().y + over_facts;
@@ -513,8 +514,9 @@ impl Stage<'_> {
             let h = galley.size().y;
             let id = self.id.with("status");
             say_line(ui, id, pos2(page.left(), y), line, galley);
-            y += h + over_title;
+            y += h;
         }
+        y += over_title;
         let title_rect = Rect::from_min_size(pos2(page.left(), y), title.size());
         ui.painter().galley(title_rect.min, title, *ON_SURFACE);
         y = title_rect.bottom();
