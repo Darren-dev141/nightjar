@@ -543,8 +543,9 @@ fn the_page_uses_the_whole_content_area() {
         page.shapes
             .iter()
             .for_each(|clipped| right_edge(&clipped.shape, &mut right));
+        // Text stands on whole pixels, so it may reach into the area's last one.
         assert!(
-            right > end - 60.0 && right <= end,
+            right > end - 60.0 && right <= end.ceil(),
             "{width}: the page's text ends at {right}, its area at {end}"
         );
     }

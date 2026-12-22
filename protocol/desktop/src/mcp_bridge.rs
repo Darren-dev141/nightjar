@@ -2992,13 +2992,14 @@ mod tests {
             assert!(!sock.exists(), "off from the start opens nothing");
             assert_eq!(follow(&on, &cli), McpBridgeStatus::Ready);
             let mut client = UnixStream::connect(&sock).unwrap();
+            // Now: a Mac refuses it once the other end is closed.
+            client
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
             assert_eq!(follow(&off, &cli), McpBridgeStatus::Stopped);
             assert!(!sock.exists());
             assert!(UnixStream::connect(&sock).is_err());
             // Whoever was connected is not any more.
-            client
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
             match client.read(&mut [0; 1]) {
                 Ok(read) => assert_eq!(read, 0),
                 Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset),
