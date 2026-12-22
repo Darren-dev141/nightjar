@@ -880,7 +880,8 @@ impl<'a> App<'a> {
             && !intent.resume_only
             && app.role(false) != nightjar_core::http::AppRole::InputOnly)
             .then(|| {
-                stream_controls_hint(self.pads.count(), settings.capture_system_keys).to_owned()
+                stream_controls_hint(self.pads.start_back_count(), settings.capture_system_keys)
+                    .to_owned()
             });
         let names_other_device = h.info.as_ref().is_some_and(|info| {
             info.capabilities

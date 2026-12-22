@@ -2,7 +2,7 @@
 //! (`desktop-media/src/gamepad.rs`, which drives SDL3; this is SDL2's controller API): each
 //! controller's state goes through its saved mapping and the Controller settings
 //! (`nightjar_desktop_config::gamepad_types`) on its way to the PC. Holding Guide or pressing Back
-//! (as the settings choose) opens the Control Center, Start+Back opens it too, the quit combo
+//! (as the settings choose) opens the Control Center, its button combo opens it too, the quit combo
 //! leaves the stream, holding Start switches the controller mouse, and the PC's rumble is shaped by
 //! the Vibration setting. Motion and the touchpad reach the PC where SDL reports them.
 
@@ -12,15 +12,17 @@ use std::time::{Duration, Instant};
 
 use nightjar_core::input::InputQueue;
 use nightjar_core::input::packets::{button, capability, motion_type, mouse_button, touch_event};
-use nightjar_desktop_config::config::{AnalogScrolling, Settings};
+use nightjar_desktop_config::config::{AnalogScrolling, GamepadMenuCombo, Settings};
 use nightjar_desktop_config::gamepad_types::{
     CTYPE_NINTENDO, CTYPE_PS, CTYPE_UNKNOWN, CTYPE_XBOX, MAX_PADS, Mapping, PadSettings, Report,
-    arrival_capabilities_for, clickpad, drops_motion_and_touchpad_for, host_buttons, quit_mask,
+    arrival_capabilities_for, clickpad, drops_motion_and_touchpad_for, host_buttons,
+    menu_combo_mask, quit_mask,
 };
 use nightjar_desktop_config::pads_view::{PadBrand, PadEntry, PadsView};
 use nightjar_desktop_config::strings::{tr, trf};
 use nightjar_desktop_ui::nav_repeat;
 use nightjar_policy::controller::resolve_emulated_controller;
+use nightjar_policy::controller::state_machine::clamp_mouse_sensitivity_percent;
 use nightjar_policy::controllers::Controllers;
 use nightjar_policy::rumble::{self, RumbleFeel};
 
@@ -68,9 +70,10 @@ struct Mouse {
     step: u8,
 }
 
-fn movement(stick: (i16, i16)) -> (i16, i16) {
+/// How far a stick moves or scrolls in one tick, at `percent` of the usual speed.
+fn movement(stick: (i16, i16), percent: i32) -> (i16, i16) {
     let (x, y) = (f32::from(stick.0) * 4.0 / 32766.0, f32::from(stick.1) * 4.0 / 32766.0);
-    let speed = x * x + y * y;
+    let speed = (x * x + y * y) * percent as f32 / 100.0;
     ((x * speed) as i16, (y * speed) as i16)
 }
 
@@ -137,7 +140,15 @@ impl Mouse {
         changed
     }
 
-    fn tick(&mut self, report: Report, scrolling: AnalogScrolling, precision: bool, now: Instant, queue: &mut InputQueue) {
+    fn tick(
+        &mut self,
+        report: Report,
+        scrolling: AnalogScrolling,
+        precision: bool,
+        sensitivity: i32,
+        now: Instant,
+        queue: &mut InputQueue,
+    ) {
         if !self.active || self.last_tick.is_some_and(|at| now.duration_since(at) < Duration::from_millis(50)) {
             return;
         }
@@ -156,7 +167,7 @@ impl Mouse {
             .into_iter()
             .flatten()
         {
-            let (mut x, mut y) = movement(stick);
+            let (mut x, mut y) = movement(stick, sensitivity);
             if step != 0 {
                 x = x.signum() * step;
                 y = y.signum() * step;
@@ -166,7 +177,7 @@ impl Mouse {
             }
         }
         if let Some(stick) = scroll {
-            let (x, y) = movement(stick);
+            let (x, y) = movement(stick, 100);
             if x != 0 {
                 let _ = queue.send_high_res_hscroll(x);
             }
@@ -371,11 +382,16 @@ pub struct Pads {
     settings: PadSettings,
     controllers: Controllers,
     quit: u32,
+    /// The buttons that open the Control Center together; 0 for none.
+    menu: u32,
+    menu_combo: GamepadMenuCombo,
     back_opens_menu: bool,
     guide_hold: Option<Duration>,
     mouse_emulation: bool,
     analog_scrolling: AnalogScrolling,
     precision: bool,
+    /// "Controller mouse sensitivity" in percent.
+    mouse_sensitivity: i32,
     touchpad_as_mouse: bool,
     motion: bool,
     disable_rumble: bool,
@@ -392,11 +408,14 @@ impl Default for Pads {
             settings: PadSettings::default(),
             controllers: Controllers::PlayerEach,
             quit: 0,
+            menu: menu_combo_mask(GamepadMenuCombo::default(), Default::default()),
+            menu_combo: GamepadMenuCombo::default(),
             back_opens_menu: false,
             guide_hold: None,
             mouse_emulation: true,
             analog_scrolling: AnalogScrolling::default(),
             precision: false,
+            mouse_sensitivity: 100,
             touchpad_as_mouse: false,
             motion: false,
             disable_rumble: false,
@@ -412,11 +431,14 @@ impl Pads {
         self.settings = PadSettings::from(settings);
         self.controllers = Controllers::from_saved(settings.controllers, settings.multi_controller);
         self.quit = quit_mask(settings.gamepad_quit_combo);
+        self.menu = menu_combo_mask(settings.gamepad_menu_combo, settings.gamepad_quit_combo);
+        self.menu_combo = settings.gamepad_menu_combo;
         self.back_opens_menu = settings.back_opens_menu;
         self.guide_hold = (settings.guide_hold_ms > 0).then(|| Duration::from_millis(u64::from(settings.guide_hold_ms)));
         self.mouse_emulation = settings.controller_mouse;
         self.analog_scrolling = settings.analog_scrolling;
         self.precision = settings.mouse_fixed_step;
+        self.mouse_sensitivity = clamp_mouse_sensitivity_percent(settings.mouse_emulation_sensitivity as i32);
         self.touchpad_as_mouse = settings.gamepad_touchpad_as_mouse;
         self.motion = settings.controller_motion;
         self.disable_rumble = settings.disable_rumble;
@@ -572,6 +594,12 @@ impl Pads {
 
     pub fn count(&self) -> usize {
         self.pads.len()
+    }
+
+    /// The controllers whose Start and Back open the Control Center, for the hints that say so:
+    /// none where another combo or no combo is chosen.
+    pub fn start_back_count(&self) -> usize {
+        if self.menu_combo == GamepadMenuCombo::StartSelect { self.count() } else { 0 }
     }
 
     /// Whether the currently configured controller settings swap the south/east face buttons.
@@ -761,8 +789,7 @@ impl Pads {
     pub fn button(&mut self, queue: &mut InputQueue, instance_id: i32, b: u8, down: bool) -> Option<Action> {
         let (settings, mask, sends) = (self.settings, self.mask(), self.sends());
         let (guide_hold, quit, back_opens_menu) = (self.guide_hold, self.quit, self.back_opens_menu);
-        let (mouse_emulation, precision) = (self.mouse_emulation, self.precision);
-        let menu = nightjar_desktop_config::shortcuts::stream_controls_mask();
+        let (mouse_emulation, precision, menu) = (self.mouse_emulation, self.precision, self.menu);
         let pad = self.pads.get_mut(&instance_id)?;
         if b >= 21 {
             return None;
@@ -1007,9 +1034,9 @@ impl Pads {
 
     /// Every 50 ms while the controller mouse is on: the sticks move and scroll.
     pub fn mouse_tick(&mut self, queue: &mut InputQueue, now: Instant) {
-        let (scrolling, precision) = (self.analog_scrolling, self.precision);
+        let (scrolling, precision, sensitivity) = (self.analog_scrolling, self.precision, self.mouse_sensitivity);
         for pad in self.pads.values_mut() {
-            pad.mouse.tick(pad.report, scrolling, precision, now, queue);
+            pad.mouse.tick(pad.report, scrolling, precision, sensitivity, now, queue);
         }
     }
 
@@ -1281,6 +1308,40 @@ mod tests {
         pads.button(&mut queue, 2, pad::B, true);
         let reports = drain_controller_reports(&mut queue);
         assert_eq!(reports.last().map(|r| r.2), Some(button::B as u16));
+    }
+
+    #[test]
+    fn the_chosen_buttons_open_the_control_center_and_only_those() {
+        let press = |settings: &Settings, buttons: &[u8]| {
+            let mut pads = Pads::default();
+            pads.pads.insert(2, test_pad(2, 0, 0));
+            pads.configure(settings);
+            let mut queue = InputQueue::new(&HostCapabilities::default());
+            let mut last = None;
+            for &b in buttons {
+                last = pads.button(&mut queue, 2, b, true);
+            }
+            (last, pads.start_back_count())
+        };
+        let start_back = [pad::START, pad::BACK];
+        let shoulders = [pad::LEFTSHOULDER, pad::RIGHTSHOULDER, pad::A, pad::B];
+        let chosen = Settings { gamepad_menu_combo: GamepadMenuCombo::LbRbAB, ..Settings::default() };
+        assert_eq!(press(&Settings::default(), &start_back), (Some(Action::Menu), 1));
+        assert_eq!(press(&chosen, &start_back), (None, 0));
+        assert_eq!(press(&chosen, &shoulders), (Some(Action::Menu), 0));
+        let unset = Settings { gamepad_menu_combo: GamepadMenuCombo::Unset, ..Settings::default() };
+        assert_eq!(press(&unset, &start_back), (None, 0));
+    }
+
+    #[test]
+    fn controller_mouse_sensitivity_scales_the_pointer() {
+        let full = (32_766, 0);
+        assert_eq!(movement(full, 100), (64, 0));
+        assert_eq!(movement(full, 50), (32, 0));
+        assert_eq!(movement(full, 200), (128, 0));
+        let mut pads = Pads::default();
+        pads.configure(&Settings { mouse_emulation_sensitivity: 150, ..Settings::default() });
+        assert_eq!(pads.mouse_sensitivity, 150);
     }
 
     #[test]

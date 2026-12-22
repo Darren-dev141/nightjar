@@ -442,7 +442,7 @@ impl<'a> App<'a> {
                 nightjar_desktop_ui::theme::set_over_video(&self.egui, true);
                 if let Some(hint) = stream_start_controls_toast(
                     self.launcher.settings.hide_connection_warnings,
-                    self.pads.count(),
+                    self.pads.start_back_count(),
                     self.stream_capture_system_keys,
                 ) {
                     self.overlay.toast = Some((hint, Instant::now()));
