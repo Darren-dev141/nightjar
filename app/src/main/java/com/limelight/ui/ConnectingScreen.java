@@ -151,6 +151,7 @@ public final class ConnectingScreen {
         cancel.setOnClickListener(v -> dialog.cancel());
         DpadEchoFilter echoes = new DpadEchoFilter();
         boolean[] touchShowArmed = {false};
+        int[] backPressed = {KeyEvent.KEYCODE_UNKNOWN};
         dialog.setOnKeyListener((target, key, event) -> {
             if (echoes.drop(event)) return true;
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
@@ -160,7 +161,15 @@ public final class ConnectingScreen {
             if (!event.hasNoModifiers()) return false;
             if (key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_ESCAPE) {
                 touchShowArmed[0] = false;
-                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) dialog.onBackPressed();
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    if (event.getRepeatCount() == 0) backPressed[0] = key;
+                    return true;
+                }
+                // Only a press that began here, as for Back: Android sends this screen the release of a
+                // button the player held in the game as the connection dropped.
+                boolean pressedHere = backPressed[0] == key;
+                backPressed[0] = KeyEvent.KEYCODE_UNKNOWN;
+                if (pressedHere && !event.isCanceled()) dialog.onBackPressed();
                 return true;
             }
             if (onMenu != null && (key == KeyEvent.KEYCODE_BUTTON_MODE || key == KeyEvent.KEYCODE_MENU)) {
