@@ -300,7 +300,11 @@ pub fn menu_with_danger(
     }
     if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown)) {
         let next = (cur_idx + 1) % item_ids.len();
-        ctx.memory_mut(|m| m.request_focus(item_ids[next]));
+        // The list moves the focus itself: egui's own move on the same key would go one further.
+        ctx.memory_mut(|m| {
+            m.request_focus(item_ids[next]);
+            m.move_focus(egui::FocusDirection::None);
+        });
         feedback_hook::report(ctx, nightjar_policy::ui_feedback_contract::Event::FocusTick);
     } else if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp)) {
         let prev = if cur_idx == 0 {
@@ -308,7 +312,10 @@ pub fn menu_with_danger(
         } else {
             cur_idx - 1
         };
-        ctx.memory_mut(|m| m.request_focus(item_ids[prev]));
+        ctx.memory_mut(|m| {
+            m.request_focus(item_ids[prev]);
+            m.move_focus(egui::FocusDirection::None);
+        });
         feedback_hook::report(ctx, nightjar_policy::ui_feedback_contract::Event::FocusTick);
     }
 

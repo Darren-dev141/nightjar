@@ -569,16 +569,17 @@ impl Host<'_> {
                     ui,
                     &mut s.bitrate_kbps,
                     ceiling,
-                    !s.adaptive_bitrate && !s.bitrate_busy,
+                    // Usable while the PC answers: greyed out, it would drop the focus and blink at each step.
+                    !s.adaptive_bitrate,
                 )
             {
                 s.set_bitrate();
             }
             if let Some(rates) = s.rate_change.as_mut().filter(|_| rate_change) {
-                let (busy, locked) = (rates.menu_busy(), rates.bitrate_locked());
+                let locked = rates.bitrate_locked();
                 let ceiling = slider_ceiling(ui.ctx(), max_kbps, rates.menu_kbps);
                 apply |=
-                    bitrate_slider_bar_for(ui, &mut rates.menu_kbps, ceiling, !busy && !locked);
+                    bitrate_slider_bar_for(ui, &mut rates.menu_kbps, ceiling, !locked);
             }
         });
         // The row stays once pressed and says what it did, so the focus keeps its place.

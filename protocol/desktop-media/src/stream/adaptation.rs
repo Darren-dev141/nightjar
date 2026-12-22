@@ -285,9 +285,14 @@ impl Streaming {
     }
 
     pub fn set_bitrate(&mut self) {
-        if !self.facts.runtime_bitrate || self.bitrate_busy {
+        if !self.facts.runtime_bitrate {
             return;
         }
+        if self.bitrate_busy {
+            self.bitrate_again = true;
+            return;
+        }
+        self.bitrate_again = false;
         let client = lock(&self.shared.host_client)
             .clone()
             .expect("connected HTTP client");

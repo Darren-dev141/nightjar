@@ -304,18 +304,13 @@ impl Streaming {
                     "nightjar: bitrate slider: the PC has not said what it counts the stream's bitrate as, {} kbps not sent",
                     rates.menu_kbps
                 );
-            } else if rates.menu_busy() {
-                eprintln!(
-                    "nightjar: bitrate slider: the PC is still answering, {} kbps not sent",
-                    rates.menu_kbps
-                );
             } else {
                 self.change_rates();
             }
         } else if self.facts.runtime_bitrate && controls.http_bitrate {
-            if self.adaptive_bitrate || self.bitrate_busy {
+            if self.adaptive_bitrate {
                 eprintln!(
-                    "nightjar: bitrate slider: automatic bitrate or a change in flight, {} kbps not sent",
+                    "nightjar: bitrate slider: automatic bitrate, {} kbps not sent",
                     self.bitrate_kbps
                 );
             } else {

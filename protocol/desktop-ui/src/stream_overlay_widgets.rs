@@ -139,7 +139,8 @@ pub fn bitrate_label(kbps: u32) -> String {
         return format!("{kbps} kbps");
     }
     let mbps = f64::from(kbps) / 1000.0;
-    if kbps.is_multiple_of(1000) {
+    // 349,999 kbps, a PC's rounding, is 350 Mbps and not 350.0.
+    if ((kbps + 50) / 100).is_multiple_of(10) {
         format!("{mbps:.0} Mbps")
     } else {
         format!("{mbps:.1} Mbps")
@@ -220,8 +221,19 @@ fn bitrate_slider_inner(
     show_label: bool,
 ) -> bool {
     let ceiling = ceiling_for(max_kbps);
-    let mut at = position_for(*value, ceiling);
-    let before = at;
+    // A bitrate between two steps (the PC's own rounding, a typed one) stands on the nearest: the
+    // slider would move it there itself, which looked like the player's change and was sent again and
+    // again. It keeps its own number until it is moved.
+    let held = *value;
+    let before = position_for(held, ceiling).round();
+    let mut at = before;
+    let label = move |at: f64| {
+        bitrate_label(if at == before {
+            held
+        } else {
+            kbps_for(at, ceiling)
+        })
+    };
     let response = ui
         .horizontal(|ui| {
             if show_label {
@@ -234,12 +246,12 @@ fn bitrate_slider_inner(
                     &mut at,
                     0.0..=f64::from(positions_for(ceiling)),
                     1.0,
-                    |at| bitrate_label(kbps_for(at, ceiling)),
+                    label,
                     |rail| rail.step_by(1.0),
                     |field| {
                         field
                             .speed(0.25)
-                            .custom_formatter(move |at, _| bitrate_label(kbps_for(at, ceiling)))
+                            .custom_formatter(move |at, _| label(at))
                             .custom_parser(move |text| {
                                 parse_bitrate_for(text, ceiling).map(|k| position_for(k, ceiling))
                             })
@@ -784,6 +796,46 @@ mod tests {
             slider_ceiling(&ctx, PYROWAVE_MAX_KBPS, 80_000),
             PYROWAVE_MAX_KBPS
         );
+    }
+
+    /// The PC answered 350 Mbps with 349,999 kbps: the slider's rounding was sent as a new change every
+    /// half second, for as long as the Control Center was open.
+    #[test]
+    fn a_bitrate_between_two_steps_is_not_changed_by_showing_it() {
+        assert_eq!(bitrate_label(349_999), "350 Mbps");
+        for held in [349_999, 12_500, 20_000] {
+            let ctx = egui::Context::default();
+            let mut value = held;
+            let mut frame = |events: Vec<egui::Event>| {
+                let mut sent = false;
+                ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        sent = bitrate_slider_bar_for(ui, &mut value, PYROWAVE_MAX_KBPS, true);
+                    },
+                )
+                .textures_delta
+                .clear();
+                (value, sent)
+            };
+            for _ in 0..3 {
+                assert_eq!(frame(Vec::new()), (held, false));
+            }
+            let key = |key| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            };
+            frame(vec![key(egui::Key::Tab)]);
+            let (moved, _) = frame(vec![key(egui::Key::ArrowRight)]);
+            assert!(moved > held, "a step still moves it: {moved}");
+            assert!(take_pending_bitrate_slider(&ctx));
+        }
     }
 
     #[test]

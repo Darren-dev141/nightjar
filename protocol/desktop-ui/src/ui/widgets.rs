@@ -964,9 +964,12 @@ impl<'a> Combo<'a> {
                 });
                 if let Some(option) = focused {
                     focus_ring_inside(ui.painter(), option.rect, radius::CONTROL);
-                    // Space also picks an option. Close only when it was pressed inside the list,
-                    // so Space on the button can still open it.
-                    if ui.input(|i| i.key_pressed(Key::Space)) && option.clicked() {
+                    // egui closes the list only on the pointer's click. Enter (a controller's A) and
+                    // Space pick an option too. Close only when it was pressed inside the list, so
+                    // the same key on the button can still open it.
+                    if ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Space))
+                        && option.clicked()
+                    {
                         ui.close();
                     }
                 }

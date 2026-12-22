@@ -114,6 +114,8 @@ pub struct RateChange {
     fps_millihz: u32,
     /// The menu's fields.
     pub menu_kbps: u32,
+    /// The menu's last request: an answer to it moves the slider only if it still stands there.
+    asked_kbps: u32,
     pub menu_fps: f64,
 }
 
@@ -148,6 +150,7 @@ impl RateChange {
             bitrate_kbps,
             fps_millihz,
             menu_kbps: bitrate_kbps,
+            asked_kbps: bitrate_kbps,
             menu_fps: f64::from(fps_millihz) / 1000.0,
         }
     }
@@ -396,6 +399,7 @@ impl RateChange {
         if !request.valid() {
             return Err(tr("This stream cannot use the requested size or frame rate.").to_owned());
         }
+        self.asked_kbps = self.menu_kbps;
         Ok(self.request(Origin::Menu, bitrate, fps, now_ms))
     }
 
@@ -525,7 +529,9 @@ impl RateChange {
         if result.bitrate_kbps > 0 && newest {
             self.bitrate_serial = result.serial;
             self.bitrate_kbps = result.bitrate_kbps;
-            self.menu_kbps = result.bitrate_kbps;
+            if origin != Origin::Menu || self.menu_kbps == self.asked_kbps {
+                self.menu_kbps = result.bitrate_kbps;
+            }
             answer.bitrate_kbps = Some(result.bitrate_kbps);
         }
         if result.fps_millihz > 0 && result.fps_millihz != self.fps_millihz {
