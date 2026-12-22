@@ -22,6 +22,7 @@ import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.TextView;
 
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -223,6 +224,25 @@ public class AllGamesScreenTest {
         View head = grid.findViewById(R.id.all_games_header);
         assertTrue("the first row is under the head",
                 at(list(grid).getFocusedChild())[1] >= at(head)[1] + head.getHeight());
+    }
+
+    /** The cover that has the keys can say its name while the page is being laid out: the number stays beside the title. */
+    @Test
+    public void theCountStandsOnTheTitlesLineWhenTheNameComesDuringALayout() {
+        tower(DOOM, HADES, PORTAL);
+        Grid grid = open(null);
+        com.limelight.ui.PageHead head = grid.findViewById(R.id.all_games_header);
+        TextView title = grid.findViewById(R.id.page_title), count = grid.findViewById(R.id.page_count);
+        for (boolean named : new boolean[] {false, true, false, true}) {
+            View.OnLayoutChangeListener during = (v, l, t, r, b, ol, ot, or, ob) -> head.setNamed(named);
+            head.addOnLayoutChangeListener(during);
+            head.requestLayout();
+            settle();
+            head.removeOnLayoutChangeListener(during);
+            assertEquals(named, grid.findViewById(R.id.page_name).getVisibility() == View.VISIBLE);
+            assertTrue(count.getBaseline() > 0);
+            assertEquals("one line, named " + named, title.getTop() + title.getBaseline(), count.getTop() + count.getBaseline());
+        }
     }
 
     /** Walking down and back up, the row in focus stands whole between the head and the keys' line. */

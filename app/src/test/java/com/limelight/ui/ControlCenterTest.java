@@ -300,6 +300,35 @@ public class ControlCenterTest {
         }
     }
 
+    /**
+     * A small phone with the largest type: sections and three ways out under each other left the page one row of tiles. The ways
+     * out scroll with it there, and the facts take a second line; with type at its usual size both stay as everywhere.
+     */
+    @Test @Config(qualifiers = "de-w360dp-h640dp-port-xhdpi")
+    public void aSmallPhonesWaysOutScrollWithThePageInTheLargestType() throws Exception {
+        for (float type : new float[] {1f, 2f}) {
+            org.robolectric.RuntimeEnvironment.setFontScale(type);
+            try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
+                Activity activity = controller.get();
+                StreamMenu.Options state = everything(NvApp.Role.STREAM);
+                state.streamWidth = 2560; state.streamHeight = 1440; state.streamFps = 120; state.hdr = true;
+                StreamMenu menu = open(activity, state, new ArrayList<>(), null);
+                layOut(activity, menu);
+                ControlCenterDock dock = menu.sheet();
+                View scroll = dock.page().scroll();
+                boolean inPage = false;
+                for (android.view.ViewParent at = dock.primary().getParent(); at != null; at = at.getParent()) inPage |= at == scroll;
+                assertEquals("type at " + type, type > 1f, inPage);
+                assertTrue(dock.primary().isShown());
+                float density = activity.getResources().getDisplayMetrics().density;
+                assertTrue("the page has room, " + scroll.getHeight() / density + "dp at " + type, scroll.getHeight() >= 200 * density);
+                android.text.Layout facts = dock.subtitle().getLayout();
+                for (int line = 0; line < facts.getLineCount(); line++) assertEquals("the facts are whole", 0, facts.getEllipsisCount(line));
+                menu.sheet().dismiss();
+            }
+        }
+    }
+
     @Test @Config(qualifiers = PHONE_UPRIGHT)
     public void anUprightPhoneGetsTheSheetFromTheBottomWithTheRailAcrossItsTop() throws Exception {
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
@@ -360,14 +389,15 @@ public class ControlCenterTest {
             layOut(activity, menu);
             ControlCenterDock dock = menu.sheet();
             Resources res = dock.getContext().getResources();
-            int margin = res.getDimensionPixelSize(R.dimen.control_center_margin);
+            // Inside the overscan, as everything else on a TV.
+            int side = res.getDimensionPixelSize(R.dimen.shell_overscan_horizontal), ends = res.getDimensionPixelSize(R.dimen.shell_overscan_vertical);
             assertEquals(ControlCenterModel.DOCK, dock.placement());
             assertFalse(dock.frame().sheet());
             View frame = dock.frame(), panel = dock.panel();
             assertEquals(res.getDimensionPixelSize(R.dimen.nj_size_control_center_width_compact), panel.getWidth());
-            assertEquals("at the end edge, the game around it", frame.getWidth() - margin, panel.getRight());
-            assertEquals(margin, panel.getTop());
-            assertEquals(frame.getHeight() - margin, panel.getBottom());
+            assertEquals("at the end edge, the game around it", frame.getWidth() - side, panel.getRight());
+            assertEquals(ends, panel.getTop());
+            assertEquals(frame.getHeight() - ends, panel.getBottom());
 
             List<String> tabs = menu.modules();
             assertEquals(allButClips(), tabs);

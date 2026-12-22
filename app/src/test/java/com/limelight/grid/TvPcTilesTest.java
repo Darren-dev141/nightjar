@@ -161,7 +161,7 @@ public class TvPcTilesTest {
         ImageView backdrop = playing.findViewById(R.id.grid_backdrop);
         assertTrue(backdrop.getDrawable() instanceof BitmapDrawable);
         layOutTile(playing, screen);
-        Bitmap shown = assertFillsSquare(backdrop, 60, 90);
+        Bitmap shown = assertFillsSquare(backdrop, 60);
         assertEquals("the cover's own colour, not darkened", 0xFFCC4422, shown.getPixel(shown.getWidth() / 2, shown.getHeight() / 2));
         TextView status = playing.findViewById(R.id.grid_status);
         assertNotNull("the dot", status.getCompoundDrawablesRelative()[0]);
@@ -185,13 +185,14 @@ public class TvPcTilesTest {
         View tile = bind(screen, adapter, 0);
         ShadowLooper.idleMainLooper();
         layOutTile(tile, screen);
-        assertFillsSquare(tile.findViewById(R.id.grid_backdrop), 160, 90);
+        assertFillsSquare(tile.findViewById(R.id.grid_backdrop), 90);
     }
 
-    private static Bitmap assertFillsSquare(ImageView backdrop, int width, int height) {
+    /** The picture is cut to a square of its short side before it is kept (TileBackdrops), and stretched by nothing. */
+    private static Bitmap assertFillsSquare(ImageView backdrop, int side) {
         Bitmap shown = ((BitmapDrawable) backdrop.getDrawable()).getBitmap();
-        assertEquals(width, shown.getWidth());
-        assertEquals(height, shown.getHeight());
+        assertEquals(side, shown.getWidth());
+        assertEquals(side, shown.getHeight());
         assertEquals("the middle of the cover, undistorted", ImageView.ScaleType.CENTER_CROP, backdrop.getScaleType());
         assertEquals("a square", backdrop.getWidth(), backdrop.getHeight());
         RectF art = new RectF(backdrop.getDrawable().getBounds());

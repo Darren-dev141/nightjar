@@ -410,7 +410,8 @@ public class WorkViewsTest {
                      Robolectric.buildActivity(TestScreen.class).setup().visible()) {
             View[] actions = new View[3];
             for (int i = 0; i < 3; i++) {
-                actions[i] = new View(controller.get());
+                // As a button does, a Space takes what it needs of the width it may have; a plain View would take all of it.
+                actions[i] = new android.widget.Space(controller.get());
                 actions[i].setMinimumWidth(100);
                 actions[i].setMinimumHeight(50);
             }
@@ -1562,8 +1563,8 @@ public class WorkViewsTest {
             args.clear();
             WorkSubViews views = new WorkSubViews(activity, state);
             try {
-                views.selectTab(WorkSubViews.TAB_APPLICATIONS);
-                click(views.appsPage(), "Full desktop");
+                views.selectTab(WorkSubViews.TAB_OVERVIEW);
+                click(views.overviewView(), "Full desktop");
                 AlertDialog confirm = latestDialog();
                 String singularMsg = dialogMessage(confirm);
                 assertTrue("Singular viewer copy must be properly pluralized",
@@ -1577,7 +1578,7 @@ public class WorkViewsTest {
 
                 // Delayed host confirmation keeps APPS selected until host Ticket { scope: "desktop" }.
                 manualWorker[0] = true;
-                click(views.appsPage(), "Full desktop");
+                click(views.overviewView(), "Full desktop");
                 latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
                 idle();
                 assertEquals("Must stay in Apps while atomic switch is still in flight",
@@ -1596,7 +1597,7 @@ public class WorkViewsTest {
                 state.setPresentationKind(WorkHostState.PresentationKind.APPS);
                 state.applyStatusJson(Json.parseObject(STATUS_JSON.replace("\"displays\":2",
                         "\"capabilities\":{\"desktop_presentation\":true},\"displays\":2")));
-                click(views.appsPage(), "Full desktop");
+                click(views.overviewView(), "Full desktop");
                 AlertDialog staleDialog = latestDialog();
                 state.markTransportLost();
                 state.start(); // attachment B
@@ -1609,7 +1610,7 @@ public class WorkViewsTest {
 
                 // Host Refused(revision_conflict) aborts cleanly, stays in APPS, and refreshes viewers.
                 switchBehavior[0] = "concurrent_join";
-                click(views.appsPage(), "Full desktop");
+                click(views.overviewView(), "Full desktop");
                 latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
                 idle();
                 assertEquals(WorkHostState.PresentationKind.APPS, state.presentationKind());
@@ -1617,7 +1618,7 @@ public class WorkViewsTest {
 
                 // Now with 2 viewers, pluralized message says "2 viewers are currently watching".
                 switchBehavior[0] = "fail";
-                click(views.appsPage(), "Full desktop");
+                click(views.overviewView(), "Full desktop");
                 AlertDialog pluralDialog = latestDialog();
                 assertTrue(dialogMessage(pluralDialog).contains("2 viewers are currently watching"));
                 pluralDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
@@ -1629,14 +1630,14 @@ public class WorkViewsTest {
                         .replace("\"control\":true", "\"control\":false")
                         .replace("\"displays\":2",
                                 "\"capabilities\":{\"desktop_presentation\":true},\"displays\":2")));
-                views.selectTab(WorkSubViews.TAB_APPLICATIONS);
+                views.selectTab(WorkSubViews.TAB_OVERVIEW);
                 assertFalse(button(views.overviewView(), "Full desktop").isEnabled());
 
                 // Without the host capability the control stays visible but disabled and honest.
                 state.applyStatusJson(Json.parseObject(STATUS_JSON));
-                views.selectTab(WorkSubViews.TAB_APPLICATIONS);
+                views.selectTab(WorkSubViews.TAB_OVERVIEW);
                 assertFalse(button(views.overviewView(), "Full desktop").isEnabled());
-                assertTrue(texts(views.appsPage()).stream()
+                assertTrue(texts(views.overviewView()).stream()
                         .anyMatch(t -> t.contains("not advertised")));
             } finally {
                 views.dispose();
@@ -1933,8 +1934,10 @@ public class WorkViewsTest {
                 // Verify Files page heading and localized "finishing" transfer state.
                 views.selectTab(WorkSubViews.TAB_FILES);
                 List<String> filesTexts = texts(views.filesPage());
-                assertTrue("Files heading must be localized in German",
-                        filesTexts.contains("Dateien"));
+                // The tab names the page; its parts have headings of their own.
+                for (String heading : new String[] {"Freigegebene Ordner", "Dateiangebote", "Freigaben & Laufwerke", "Übertragungen"}) {
+                    assertTrue(heading + " must be localized in German: " + filesTexts, filesTexts.contains(heading));
+                }
                 assertTrue("Finishing transfer state must render German label",
                         filesTexts.stream().anyMatch(t -> t.contains("Wird abgeschlossen")));
 

@@ -109,17 +109,16 @@ public class ConsoleLowFixesTest {
 
             JSONObject rich = new JSONObject()
                     .put("summary", "Think with portals.")
-                    .put("rating", 92.0)
+                    .put("rating", 92)
                     .put("rating_count", 1500)
                     .put("release_year", 2007)
                     .put("publisher", "Valve")
                     .put("genres", new JSONArray().put("Puzzle"))
                     .put("themes", new JSONArray().put("Sci-fi"))
-                    .put("time_to_beat", new JSONObject()
-                            .put("length", "short")
-                            .put("hastily", "3")
-                            .put("normally", "4")
-                            .put("completely", "8"));
+                    // As a lookup keeps them: seconds.
+                    .put("hastily", 3 * 3600)
+                    .put("normally", 4 * 3600)
+                    .put("completely", 8 * 3600);
             GameInfoModel.Details details = GameInfoModel.details(rich);
             assertNotNull(details);
 
@@ -134,7 +133,10 @@ public class ConsoleLowFixesTest {
             assertEquals("2007", facts.get(activity.getString(R.string.game_info_released)));
             assertEquals("Puzzle", facts.get(activity.getString(R.string.game_info_genres)));
             assertEquals("Sci-fi", facts.get(activity.getString(R.string.game_info_themes)));
-            assertTrue(facts.get(activity.getString(R.string.game_info_time_to_beat)).contains("8"));
+            String times = facts.get(activity.getString(R.string.game_info_time_to_beat));
+            for (String hours : new String[] {"3", "4", "8"}) {
+                assertTrue(times, times.contains(activity.getString(R.string.game_info_hours, hours)));
+            }
 
             activity.bindFactsForTest(null);
             assertEquals("nothing known, nothing shown", View.GONE, activity.findViewById(R.id.detail_about).getVisibility());

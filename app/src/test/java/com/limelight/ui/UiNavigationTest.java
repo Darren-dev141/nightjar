@@ -47,10 +47,14 @@ public class UiNavigationTest {
     }
 
     private static void layout(AppCompatActivity activity) {
+        layout(activity, 1000, 800);
+    }
+
+    private static void layout(AppCompatActivity activity, int width, int height) {
         View root = activity.findViewById(android.R.id.content);
-        root.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, 1000, 800);
+        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, width, height);
     }
 
     @Test
@@ -154,8 +158,14 @@ public class UiNavigationTest {
             grid.setAdapter(new ArrayAdapter<>(screen, android.R.layout.simple_list_item_1,
                     new String[] {"One", "Two", "Three"}));
             layout(screen);
-            View back = screen.findViewById(R.id.library_back);
-            assertSame(grid, back.focusSearch(View.FOCUS_DOWN));
+            // The page puts the grid under its head (AppViewChrome.place); the way there is by place, with no ids to name it.
+            View header = screen.findViewById(R.id.library_games_header);
+            assertTrue(header.getHeight() > 0);
+            ((ViewGroup.MarginLayoutParams) container.getLayoutParams()).topMargin = header.getHeight();
+            container.requestLayout();
+            layout(screen);
+            assertSame(grid, screen.findViewById(R.id.library_refresh).focusSearch(View.FOCUS_DOWN));
+            assertSame(grid, screen.findViewById(R.id.library_options).focusSearch(View.FOCUS_DOWN));
         } finally {
             controller.pause().stop().destroy();
         }
@@ -581,12 +591,12 @@ public class UiNavigationTest {
             Screen screen = controller.get();
             screen.setContentView(R.layout.activity_pc_view);
             AdaptiveGridView grid = computerGrid(screen, new AtomicInteger());
-            layout(screen);
-            grid.setNumColumns(2);
-            layout(screen);
+            // The grid finds its columns itself: two PCs stand side by side across a TV.
+            layout(screen, 1920, 1080);
+            assertEquals(2, grid.getNumColumns());
             grid.requestFocus();
             grid.setSelection(0);
-            layout(screen);
+            layout(screen, 1920, 1080);
             press(grid, KeyEvent.KEYCODE_DPAD_RIGHT);
             assertFalse("a card with a neighbour does not stop on its options", grid.isActionMarked());
             assertEquals(1, grid.getSelectedItemPosition());

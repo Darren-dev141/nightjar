@@ -190,7 +190,8 @@ public class GameDetailLayoutTest {
             View check = page.findViewById(R.id.detail_check);
             assertEquals(page.getString(R.string.files_refresh), check.getContentDescription().toString());
             assertTrue("beside Play or under it, never on it", check.getLeft() >= play.getRight() || check.getTop() >= play.getBottom());
-            // A remote reaches it from Play and comes back.
+            // A remote reaches it from Play and comes back. Its first key ends touch mode, in which nothing but text takes the focus.
+            com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(page);
             boolean under = check.getTop() >= play.getBottom();
             assertEquals(check, play.focusSearch(under ? View.FOCUS_DOWN : View.FOCUS_RIGHT));
             assertEquals(play, check.focusSearch(under ? View.FOCUS_UP : View.FOCUS_LEFT));

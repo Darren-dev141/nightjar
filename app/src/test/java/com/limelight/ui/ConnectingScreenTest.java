@@ -593,6 +593,27 @@ public class ConnectingScreenTest {
         }
     }
 
+    /** A TV may cut off its edge: Back, which takes focus, stands inside what every set shows. */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    public void onATvTheFailurePagesBackIsOutOfTheOverscan() {
+        try (var controller = Robolectric.buildActivity(Stream.class).setup().visible()) {
+            ConnectingScreen screen = ConnectingScreen.failure(controller.get(), "Racing Game", "PC", null, "Connection Error", "No.",
+                    new ConnectingScreen.Failure() {
+                        @Override public void onTryAgain() { }
+                        @Override public CharSequence testNetwork() { return "Fine"; }
+                        @Override public void onBack() { }
+                    });
+            screen.showFailure();
+            ShadowLooper.idleMainLooper();
+            View back = screen.dialog().findViewById(R.id.conn_back);
+            int[] at = new int[2];
+            back.getLocationInWindow(at);
+            assertTrue("Back starts at " + at[1], at[1] >= back.getResources().getDimensionPixelSize(R.dimen.shell_overscan_vertical));
+            screen.dismiss();
+        }
+    }
+
     /** A game's wide art fills the window; a cover stands sharp beside the words, over its own colours, and never over them. */
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

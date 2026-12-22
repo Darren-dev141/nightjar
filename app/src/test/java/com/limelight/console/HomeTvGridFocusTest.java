@@ -101,6 +101,9 @@ public class HomeTvGridFocusTest {
     /** Home on a 1080p TV showing the model, after its own first loads have settled. */
     private static HomeShellTest.Home open(ActivityController<HomeShellTest.Home> controller, HomeModel model) {
         HomeShellTest.Home home = controller.get();
+        // With a PC service Home waits for its PCs; without one it hides the list behind its error after a while.
+        ReflectionHelpers.setField(ReflectionHelpers.getField(home, "feed"), "binder",
+                HomeShellCase.binder(new ArrayList<>(), new ArrayList<>()));
         // Past the settle and the wait for the PCs, so Home's own reload does not replace the model below.
         ShadowLooper.idleMainLooper(12, TimeUnit.SECONDS);
         ConsoleHomeListAdapter adapter = ReflectionHelpers.getField(home, "adapter");
@@ -108,6 +111,9 @@ public class HomeTvGridFocusTest {
         layOut(home);
         ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS);
         layOut(home);
+        // As after the first key: these tests move the focus themselves, and the page no longer places its start on the stage's Play.
+        ReflectionHelpers.setField(home, "atStart", false);
+        ReflectionHelpers.setField(home, "focusPending", false);
         return home;
     }
 

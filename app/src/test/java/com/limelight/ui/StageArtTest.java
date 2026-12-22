@@ -182,6 +182,9 @@ public class StageArtTest {
             int x = stage.getWidth() * 9 / 10, y = 170;
             show(stage, plain(Color.RED), false);
             assertTrue(Color.red(drawn(stage).getPixel(x, y)) > 180);
+            // Frames come with the clock, not all at once: the fade is seen on its way.
+            org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16));
+            org.robolectric.shadows.ShadowChoreographer.setPaused(true);
             show(stage, plain(Color.BLUE), true);
             assertTrue("the old picture is still there as the fade starts", Color.red(drawn(stage).getPixel(x, y)) > 60);
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));

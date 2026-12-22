@@ -340,6 +340,7 @@ public class AppViewGridUiTest {
             assertTrue("Up from the grid reaches the page's head: " + up, up == refresh || up == options || inTabs);
             assertSame(options, refresh.focusSearch(View.FOCUS_RIGHT));
             assertSame(refresh, options.focusSearch(View.FOCUS_LEFT));
+            assertSame("Down goes back to the covers", grid, refresh.focusSearch(View.FOCUS_DOWN));
         } finally {
             controller.pause().stop().destroy();
         }

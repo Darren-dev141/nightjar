@@ -97,6 +97,11 @@ public class FocusVisibilityTest {
         settle(view);
         // Glass tabs draw the ring around a tab themselves, over all of them.
         View painter = view.getParent() instanceof GlassTabs ? (View) view.getParent() : view;
+        // A search hands the focus to the text in it, and the surface around both draws the ring.
+        if (view instanceof androidx.appcompat.widget.SearchView && view.getParent() instanceof GlassSurface) {
+            painter = (View) view.getParent();
+            view = view.findViewById(androidx.appcompat.R.id.search_src_text);
+        }
         Bitmap before = draw(painter);
         // A D-pad walk is out of touch mode; the test does not enter it, so the view may take focus in it.
         view.setFocusableInTouchMode(true);
@@ -104,7 +109,7 @@ public class FocusVisibilityTest {
         settle(view);
         Bitmap after = draw(painter);
         int ring = ringPixels(before, after, surfaceOf(view));
-        if (ring >= Math.max(view.getWidth(), view.getHeight())) return null;
+        if (ring >= Math.max(painter instanceof GlassSurface ? painter.getWidth() : view.getWidth(), view.getHeight())) return null;
         // Robolectric does not draw a RippleDrawable's content layer; a ring inside one is checked as a selector.
         if (view.getBackground() instanceof android.graphics.drawable.RippleDrawable) {
             android.graphics.drawable.RippleDrawable ripple = (android.graphics.drawable.RippleDrawable) view.getBackground();

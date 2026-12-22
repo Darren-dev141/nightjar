@@ -255,7 +255,7 @@ public class TvTransitionsTest {
         assertEquals("vertical", tvSearch.getAttribute("android:requiresFadingEdge"));
 
         Element appView = parse("src/main/res/layout/activity_app_view.xml");
-        NodeList layouts = appView.getElementsByTagName("LinearLayout");
+        NodeList layouts = appView.getElementsByTagName("*");
         int checked = 0;
         for (int i = 0; i < layouts.getLength(); i++) {
             Element el = (Element) layouts.item(i);

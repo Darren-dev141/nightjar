@@ -43,6 +43,8 @@ import java.io.File;
 @Config(sdk = 28, application = Application.class, shadows = PcViewLifecycleTest.NoNativeMoonBridge.class,
         instrumentedPackages = "com.limelight.nvstream.jni")
 public class HomeSetupCardTest {
+    @org.junit.Rule public org.junit.rules.TemporaryFolder temporary = new org.junit.rules.TemporaryFolder();
+
     private Context context;
 
     @Before
@@ -379,20 +381,25 @@ public class HomeSetupCardTest {
      * From the first game up to the top and down again, the keys stop at each part of the page once and in the order they stand in,
      * the card's close button too. Without the card's own rule Up went from Play to the button under it and back, and never to the tabs.
      */
-    private void theKeysPassEachPartInItsOrder(String... fromTheTop) {
+    private void theKeysPassEachPartInItsOrder(String... fromTheTop) throws Exception {
         SetupCard.offer(context, "tower", 0);
         ActivityController<HomeShellTest.Home> controller = home();
         try {
             HomeShellTest.Home home = controller.get();
             View card = cardAfter(home, nativeHost("tower", "Tower", true));
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+            showGames(home);
             assertEquals(View.VISIBLE, card.getVisibility());
             android.view.ViewGroup list = home.findViewById(R.id.console_list);
-            View game = null;
-            for (View stop : list.getFocusables(View.FOCUS_DOWN)) {
-                if (game == null && stop.findViewById(R.id.console_cover_frame) != null) game = stop;
+            com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(home);
+            View game = firstGame(list);
+            if (game == null) {
+                // A low window shows the stage and the card alone.
+                androidx.recyclerview.widget.RecyclerView rows = (androidx.recyclerview.widget.RecyclerView) list;
+                rows.scrollToPosition(rows.getAdapter().getItemCount() - 1);
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600));
+                game = firstGame(list);
             }
-            assertTrue("a game to start from", game != null && game.requestFocus());
+            assertTrue("a game to start from, among " + list.getFocusables(View.FOCUS_DOWN), game != null && game.requestFocus());
             java.util.ArrayList<String> up = new java.util.ArrayList<>(), down = new java.util.ArrayList<>();
             up.add("games");
             for (int i = 0; i < 8; i++) {
@@ -424,6 +431,31 @@ public class HomeSetupCardTest {
         }
     }
 
+    /** A game to go on with on the stage and a library under it, as the PC would list them. */
+    private void showGames(HomeShellTest.Home home) throws Exception {
+        // Without a PC service Home shows its error instead of the games.
+        ReflectionHelpers.setField(ReflectionHelpers.getField(home, "feed"), "binder",
+                HomeShellCase.binder(new java.util.ArrayList<>(), new java.util.ArrayList<>()));
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+        ConsoleRig rig = new ConsoleRig(temporary.newFolder());
+        try {
+            rig.seedTower();
+            rig.recents.add(new com.limelight.nativeapi.RecentsStore.Recent("tower", "Tower", 11, "Portal", 20));
+            HomeModel model = rig.towerModel();
+            ReflectionHelpers.setField(home, "model", model);
+            ConsoleHomeAdapter shelves = ReflectionHelpers.getField(home, "shelves");
+            shelves.submit(model);
+        } finally {
+            rig.close();
+        }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+    }
+
+    private static View firstGame(android.view.ViewGroup list) {
+        for (View stop : list.getFocusables(View.FOCUS_DOWN)) if (stop.findViewById(R.id.console_cover_frame) != null) return stop;
+        return null;
+    }
+
     private static int[] onScreen(View view) {
         int[] at = new int[2];
         view.getLocationInWindow(at);
@@ -438,19 +470,19 @@ public class HomeSetupCardTest {
     }
 
     @Test
-    public void onAPhoneTheKeysPassPlayThenTheCloseButton() {
+    public void onAPhoneTheKeysPassPlayThenTheCloseButton() throws Exception {
         theKeysPassEachPartInItsOrder("top row", "stage", "close", "games");
     }
 
     @Test
     @Config(qualifiers = "w800dp-h400dp-land-xhdpi")
-    public void onAHandheldTheKeysPassPlayThenTheCloseButton() {
+    public void onAHandheldTheKeysPassPlayThenTheCloseButton() throws Exception {
         theKeysPassEachPartInItsOrder("tab", "stage", "close", "games");
     }
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
-    public void onATvTheKeysPassTheCloseButtonThenPlay() {
+    public void onATvTheKeysPassTheCloseButtonThenPlay() throws Exception {
         theKeysPassEachPartInItsOrder("tab", "close", "stage", "games");
     }
 

@@ -245,7 +245,9 @@ public class GlassFilterPopoverTest {
         return !looks[0].sameAs(looks[1]);
     }
 
+    // The ring is compared as it is painted, which needs real drawing.
     @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     public void dropdownTriggersMeet48dpFloorAndExposeFocusStates() throws Exception {
         AllGamesScreenTest.Grid grid = openPhoneLibrary();
         int touchTarget = grid.getResources().getDimensionPixelSize(R.dimen.touch_target);
@@ -267,7 +269,6 @@ public class GlassFilterPopoverTest {
         View overlay = grid.findViewById(R.id.glass_filter_popover_overlay);
         View allRow = overlay.findViewWithTag(HomeModel.FILTER_ALL);
         assertNotNull(allRow);
-        assertTrue("popover row uses stateful RippleDrawable with focused ring state",
-                allRow.getBackground() instanceof android.graphics.drawable.RippleDrawable);
+        assertTrue("a popover's row rings when the keys reach it", drawsForFocus(allRow));
     }
 }

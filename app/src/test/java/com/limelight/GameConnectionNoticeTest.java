@@ -36,6 +36,8 @@ public class GameConnectionNoticeTest {
         ReflectionHelpers.setField(game, "prefConfig", new PreferenceConfiguration());
         ReflectionHelpers.setField(game, "connected", true);
         ReflectionHelpers.setField(game, "notificationOverlayView", game.findViewById(R.id.notificationOverlay));
+        // As GameStreamUiSetup dresses it.
+        com.limelight.ui.StreamGlass.dressHud(game.notificationOverlayView);
         return game;
     }
 
@@ -90,7 +92,7 @@ public class GameConnectionNoticeTest {
             if (Color.alpha(pixel) == 255 && (pixel & 0xffffff) == (warn & 0xffffff)) { drawsWarn = true; break; }
         }
         assertTrue("triangle in status_warn", drawsWarn);
-        assertNotNull("sits on the stream scrim", notice.getBackground());
+        assertTrue("sits on the stream's glass", notice.getBackground() instanceof com.limelight.ui.GlassPanelDrawable);
 
         game.connectionStatusUpdate(MoonBridge.CONN_STATUS_OKAY);
         assertEquals(View.GONE, notice.getVisibility());

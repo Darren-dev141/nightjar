@@ -91,12 +91,23 @@ public class SettingsPanesTest {
         return false;
     }
 
+    /** One pane starts on the list of sections. */
+    private static void assertShowsTheList(StreamSettings screen) {
+        assertTrue("the list of sections", screen.getFragmentManager().findFragmentById(R.id.stream_settings) instanceof StreamSettings.RootFragment);
+        assertNull(screen.section);
+        assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
+    }
+
     @Test
     public void aPhoneKeepsOnePane() {
         ActivityController<StreamSettings> controller = open();
         try {
-            assertNull(controller.get().findViewById(R.id.settings_sections));
-            assertEquals("essentials", shownSection(controller.get()));
+            StreamSettings screen = controller.get();
+            assertNull(screen.findViewById(R.id.settings_sections));
+            assertShowsTheList(screen);
+            screen.showSection("essentials");
+            settle(screen);
+            assertEquals("a section takes the list's place", "essentials", shownSection(screen));
         } finally { controller.pause().stop().destroy(); }
     }
 
@@ -459,7 +470,7 @@ public class SettingsPanesTest {
     }
 
     @Test @Config(qualifiers = WIDE)
-    public void narrowingTheScreenKeepsEssentialsWhenNoSectionWasPicked() {
+    public void narrowingTheScreenShowsTheListWhenNoSectionWasPicked() {
         ActivityController<StreamSettings> wide = open();
         assertEquals("essentials", shownSection(wide.get()));
         ActivityController<StreamSettings> phone = restore(PHONE, save(wide));
@@ -467,8 +478,7 @@ public class SettingsPanesTest {
             StreamSettings screen = phone.get();
             assertNull("one pane", screen.findViewById(R.id.settings_sections));
             assertNull("the pane of the wide layout is gone", screen.getFragmentManager().findFragmentById(R.id.settings_sections));
-            assertEquals("essentials", shownSection(screen));
-            assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
+            assertShowsTheList(screen);
         } finally { phone.pause().stop().destroy(); }
     }
 

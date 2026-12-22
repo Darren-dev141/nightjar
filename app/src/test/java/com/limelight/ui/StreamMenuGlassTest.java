@@ -218,14 +218,12 @@ public class StreamMenuGlassTest {
                     return kbps;
                 };
             });
-            assertNotNull("the live Bitrate slider sits directly on Quick", menu.bitrateSlider());
             assertEquals(ControlCenterModel.QUICK, menu.module());
-            StepSlider quickSlider = menu.bitrateSlider();
+            assertNull("the bitrate has one place, on Picture, as in the desktop app", menu.bitrateSlider());
             assertNotNull(menu.reveal(BITRATE));
             assertEquals(ControlCenterModel.PICTURE, menu.module());
             StepSlider slider = menu.bitrateSlider();
-            assertNotNull(slider);
-            assertNotSame(quickSlider, slider);
+            assertNotNull("the live Bitrate slider stands on its page", slider);
             assertTrue("nothing goes out before the slider moves", sent.isEmpty());
             int at = slider.getPosition();
             long now = android.os.SystemClock.uptimeMillis();
@@ -254,6 +252,7 @@ public class StreamMenuGlassTest {
                     text[0] = "The next stream starts with 30 Mbps";
                 };
             });
+            menu.select(ControlCenterModel.PICTURE);
             View tile = menu.startBitrateTile();
             assertEquals("nothing set yet", View.GONE, tile.getVisibility());
             text[0] = "Start with this bitrate from now on";

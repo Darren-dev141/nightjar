@@ -483,7 +483,9 @@ public class WorkDestinationTest extends HomeShellCase {
             View stale = panelButton(view, R.string.ws_refresh);
             assertTrue(stale.requestFocus());
             HomeDestinationsTest.capabilities(pc, true, false);
-            assertTrue("The keys stay on the page, current focus is " + screen.getCurrentFocus(), view.refreshButton().hasFocus());
+            // Work is gone from the bar with its page: the keys stand on the page that shows instead, not nowhere.
+            assertFalse(destinations.available());
+            assertTrue("The keys are on " + screen.getCurrentFocus(), screen.findViewById(R.id.shell_home).hasFocus());
             stale.performClick();
             destinations.workspaceChanged(pc.uuid, 17);
             assertEquals(5, calls.size());
