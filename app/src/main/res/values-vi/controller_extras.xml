@@ -55,4 +55,13 @@
     <string name="usb_switch_pro_denied">Không có quyền truy cập USB; Switch Pro Controller vẫn dùng đầu vào của Android.\nHãy cắm lại cáp để thử lại.</string>
     <string name="title_seekbar_mouse_emulation_sensitivity">Độ nhạy chuột bằng tay cầm</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Tốc độ con trỏ trong chế độ chuột bằng tay cầm. Giá trị thấp giúp trỏ chính xác hơn.</string>
+    <string name="controller_test_rumble_try">Thử rung</string>
+    <string name="controller_test_rumble_try_note">Nightjar chưa biết cách rung của tay cầm này. Khi thử, tay cầm rung nhẹ trong nửa giây. Sau đó Nightjar hỏi bạn có cảm nhận được không.</string>
+    <string name="controller_test_rumble_try_question">Tay cầm có rung không?</string>
+    <string name="controller_test_rumble_try_message">Nếu chọn “Có”, tay cầm thuộc mẫu này cũng sẽ rung khi stream. Bạn có thể tắt lại trên trang này.</string>
+    <string name="controller_test_rumble_try_no">Không</string>
+    <string name="controller_test_rumble_try_refused">Nightjar cần quyền truy cập USB của Android để thử rung tay cầm này.</string>
+    <string name="controller_test_rumble_try_failed">Nightjar không tìm được cách làm tay cầm này rung. Tính năng rung của tay cầm vẫn tắt.</string>
+    <string name="controller_test_rumble_try_not_felt">Tính năng rung của tay cầm này vẫn tắt. Nếu độ rung đặt trên chính tay cầm là 0, hãy tăng lên rồi thử lại.</string>
+    <string name="controller_test_rumble_forget">Tắt rung trở lại</string>
 </resources>

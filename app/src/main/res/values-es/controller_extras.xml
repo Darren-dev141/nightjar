@@ -55,4 +55,13 @@
     <string name="usb_switch_pro_denied">Sin acceso USB; el Switch Pro Controller sigue usando la entrada de Android.\nVuelve a conectar el cable para reintentarlo.</string>
     <string name="title_seekbar_mouse_emulation_sensitivity">Sensibilidad del ratón con mando</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Velocidad del cursor en el modo ratón del mando. Valores bajos facilitan apuntar con precisión.</string>
+    <string name="controller_test_rumble_try">Probar la vibración</string>
+    <string name="controller_test_rumble_try_note">Nightjar aún no conoce la vibración de este mando. Si la pruebas, el mando vibra suavemente durante medio segundo. Después, Nightjar pregunta si lo has notado.</string>
+    <string name="controller_test_rumble_try_question">¿Ha vibrado el mando?</string>
+    <string name="controller_test_rumble_try_message">Si eliges «Sí», los mandos de este modelo también vibrarán en las transmisiones. Puedes volver a desactivarlo en esta página.</string>
+    <string name="controller_test_rumble_try_no">No</string>
+    <string name="controller_test_rumble_try_refused">Nightjar necesita el acceso USB de Android para probar la vibración de este mando.</string>
+    <string name="controller_test_rumble_try_failed">Nightjar no ha encontrado la forma de hacer vibrar este mando. Su vibración sigue desactivada.</string>
+    <string name="controller_test_rumble_try_not_felt">La vibración de este mando sigue desactivada. Si la intensidad de vibración del propio mando está en 0, súbela y vuelve a intentarlo.</string>
+    <string name="controller_test_rumble_forget">Volver a desactivar la vibración</string>
 </resources>

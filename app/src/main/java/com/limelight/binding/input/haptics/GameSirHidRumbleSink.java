@@ -1,6 +1,7 @@
 /**
  * Output-only USB vendor HID rumble sink for the GameSir G8+ MFi controller in Android mode
- * (USB VID {@code 0x3537}, PID {@code 0x0112}, vendor HID usage page {@code 0xFF7A}).
+ * (USB VID {@code 0x3537}, PID {@code 0x0112}, vendor HID usage page {@code 0xFF7A}), and for GameSir's other
+ * controllers with that interface once their owner has tried it ({@link GameSirRumbleChoice}).
  */
 package com.limelight.binding.input.haptics;
 
@@ -27,6 +28,12 @@ import java.util.concurrent.TimeUnit;
  * interface) to verify Usage Page {@code 0xFF7A} without Generic Desktop ({@code 0x01}), releasing
  * any non-matching interface. Drives 64-byte rumble output reports ({@code report[0] = 0x04}) on
  * a coalescing daemon thread with a 1000 ms keepalive while sustained rumble is active.
+ *
+ * <p>GameSir's other controllers ({@link #openTried}) take the same command, {@code 04 <left> <time> <right> <time>} with
+ * times in 250 ms steps, followed by the same four bytes for trigger motors. Published by owners who ran it: Legion G9 2026
+ * {@code 3537:1136} (h0cheung/tb322fc-linux), Legion G9 {@code 3537:1134} (sudo-diego/Consolize), Nova 2 Lite
+ * {@code 3537:100f} (Magniswerfer/padsquire) and the G8+ MFi itself (s1mptom/g8-lab). They get the shortest time, renewed
+ * well before it runs out, so the motors stop by themselves when Nightjar can no longer send anything.
  */
 public final class GameSirHidRumbleSink implements UsbRumbleSink {
     public static final int VENDOR_ID = 0x3537;
@@ -40,10 +47,17 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
     private static final int DESCRIPTOR_TIMEOUT_MS = 500;
     private static final int TRANSFER_TIMEOUT_MS = 200;
     private static final long KEEPALIVE_INTERVAL_NS = TimeUnit.MILLISECONDS.toNanos(1000L);
+    /** One time step of the command: the controller stops a motor 250 ms after the last one it got. */
+    static final byte TIMED_STEPS = 1;
+    static final int TIMED_REPORT_SIZE = 9;
+    private static final long TIMED_KEEPALIVE_INTERVAL_NS = TimeUnit.MILLISECONDS.toNanos(100L);
 
     private final UsbDeviceConnection connection;
     private final UsbInterface vendorInterface;
     private final UsbEndpoint outEndpoint;
+    /** A controller other than the G8+ MFi: commands that run out by themselves. */
+    private final boolean timed;
+    private final long keepaliveNs;
     private final Object lock = new Object();
     private final CountDownLatch shutdownLatch = new CountDownLatch(1);
     private final Thread worker;
@@ -61,10 +75,13 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
     private GameSirHidRumbleSink(
             UsbDeviceConnection connection,
             UsbInterface vendorInterface,
-            UsbEndpoint outEndpoint) {
+            UsbEndpoint outEndpoint,
+            boolean timed) {
         this.connection = connection;
         this.vendorInterface = vendorInterface;
         this.outEndpoint = outEndpoint;
+        this.timed = timed;
+        this.keepaliveNs = timed ? TIMED_KEEPALIVE_INTERVAL_NS : KEEPALIVE_INTERVAL_NS;
         this.worker = new Thread(this::runOutput, "GameSir HID rumble");
         this.worker.setDaemon(true);
         this.worker.start();
@@ -81,6 +98,36 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
     }
 
     /**
+     * Whether {@code device} is a GameSir controller Nightjar doesn't know, with an interface that could be the rumble
+     * one: a second HID interface it can write to. Reads only what Android already knows, nothing from the controller.
+     */
+    public static boolean mayTry(UsbDevice device) {
+        if (device == null || device.getVendorId() != VENDOR_ID || matches(device)) {
+            return false;
+        }
+        for (int i = 0; i < device.getInterfaceCount(); i++) {
+            if (isWritableSecondHid(device, device.getInterface(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The gamepad is the first HID interface, behind the audio ones when headphones are plugged in; it is never touched. */
+    private static boolean isWritableSecondHid(UsbDevice device, UsbInterface iface) {
+        if (!isHidAltZero(iface) || findInterruptOutEndpoint(iface) == null) {
+            return false;
+        }
+        for (int i = 0; i < device.getInterfaceCount(); i++) {
+            UsbInterface other = device.getInterface(i);
+            if (isHidAltZero(other) && other.getId() < iface.getId()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Parses a USB HID Report Descriptor and reports whether it declares a Global Usage Page
      * item equal to {@code targetUsagePage}. Properly walks short items (0/1/2/4-byte payloads)
      * and skips long items ({@code 0xFE}) so payload bytes cannot false-match.
@@ -90,6 +137,12 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
     }
 
     static boolean hasUsagePage(byte[] descriptor, int length, int targetUsagePage) {
+        // Global (type == 1) Usage Page (tag == 0)
+        return hasItem(descriptor, length, 1, 0, targetUsagePage);
+    }
+
+    /** Whether the descriptor has an item of this type and tag, with {@code wanted} as its value or, for -1, with any. */
+    private static boolean hasItem(byte[] descriptor, int length, int type, int tag, int wanted) {
         if (descriptor == null || length <= 0) {
             return false;
         }
@@ -117,13 +170,12 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
             if (i + 1 + dataSize > limit) {
                 break;
             }
-            // Global (type == 1) Usage Page (tag == 0)
-            if (itemType == 1 && itemTag == 0) {
+            if (itemType == type && itemTag == tag) {
                 int value = 0;
                 for (int b = 0; b < dataSize; b++) {
                     value |= (descriptor[i + 1 + b] & 0xFF) << (b * 8);
                 }
-                if (value == targetUsagePage) {
+                if (wanted == -1 || value == wanted) {
                     return true;
                 }
             }
@@ -139,6 +191,29 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
     static boolean isVendorRumbleDescriptor(byte[] descriptor, int length) {
         return hasUsagePage(descriptor, length, VENDOR_USAGE_PAGE)
                 && !hasUsagePage(descriptor, length, GENERIC_DESKTOP_USAGE_PAGE);
+    }
+
+    /**
+     * What a controller Nightjar doesn't know must declare: the same vendor page, an output report (main item, tag 9), and
+     * no report ID (global item, tag 8), which would turn the command's first byte into something else.
+     */
+    static boolean isTriedDescriptor(byte[] descriptor, int length) {
+        return isVendorRumbleDescriptor(descriptor, length)
+                && hasItem(descriptor, length, 0, 9, -1)
+                && !hasItem(descriptor, length, 1, 8, -1);
+    }
+
+    /** The command for GameSir's other controllers: both grip motors for one time step, the trigger motors off. */
+    static byte[] buildTimedReport(short lowFreqMotor, short highFreqMotor) {
+        byte left = (byte) (lowFreqMotor >>> 8);
+        byte right = (byte) (highFreqMotor >>> 8);
+        byte[] report = new byte[TIMED_REPORT_SIZE];
+        report[0] = REPORT_ID_RUMBLE;
+        report[1] = left;
+        report[2] = left == 0 ? 0 : TIMED_STEPS;
+        report[3] = right;
+        report[4] = right == 0 ? 0 : TIMED_STEPS;
+        return report;
     }
 
     /**
@@ -172,7 +247,19 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
      * absent, or claiming the interface fails.
      */
     public static GameSirHidRumbleSink open(UsbManager usbManager, UsbDevice device) {
-        if (usbManager == null || !matches(device)) {
+        return matches(device) ? open(usbManager, device, false) : null;
+    }
+
+    /**
+     * The same for a controller Nightjar doesn't know ({@link #mayTry}). Only for a person who just asked for it in
+     * Controller test, or who felt this model vibrate there before ({@link GameSirRumbleChoice}).
+     */
+    public static GameSirHidRumbleSink openTried(UsbManager usbManager, UsbDevice device) {
+        return mayTry(device) ? open(usbManager, device, true) : null;
+    }
+
+    private static GameSirHidRumbleSink open(UsbManager usbManager, UsbDevice device, boolean tried) {
+        if (usbManager == null) {
             return null;
         }
         if (!usbManager.hasPermission(device)) {
@@ -183,7 +270,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
             LimeLog.warning("GameSir HID rumble: openDevice returned null");
             return null;
         }
-        ProbedInterface probed = findVendorInterface(device, conn);
+        ProbedInterface probed = findVendorInterface(device, conn, tried);
         if (probed == null) {
             conn.close();
             return null;
@@ -195,12 +282,14 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
             return null;
         }
         UsbEndpoint outEndpoint = findInterruptOutEndpoint(vendorIface);
-        LimeLog.info("GameSir HID rumble companion ready on interface " + vendorIface.getId()
+        LimeLog.info("GameSir HID rumble companion ready for "
+                + GameSirRumbleChoice.key(device.getVendorId(), device.getProductId())
+                + " on interface " + vendorIface.getId()
                 + (outEndpoint != null ? " (interrupt OUT)" : " (HID SET_REPORT fallback)"));
-        return new GameSirHidRumbleSink(conn, vendorIface, outEndpoint);
+        return new GameSirHidRumbleSink(conn, vendorIface, outEndpoint, tried);
     }
 
-    private static ProbedInterface findVendorInterface(UsbDevice device, UsbDeviceConnection conn) {
+    private static ProbedInterface findVendorInterface(UsbDevice device, UsbDeviceConnection conn, boolean tried) {
         byte[] descBuf = new byte[DESCRIPTOR_BUFFER_BYTES];
         List<UsbInterface> pass2Candidates = null;
         StringBuilder probeDiagnostics = null;
@@ -211,7 +300,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
         // when the kernel allows unclaimed reads (including vendor interfaces without Interrupt OUT).
         for (int i = 0; i < device.getInterfaceCount(); i++) {
             UsbInterface iface = device.getInterface(i);
-            if (!isHidAltZero(iface)) {
+            if (!isHidAltZero(iface) || (tried && !isWritableSecondHid(device, iface))) {
                 continue;
             }
             if (iface.getId() < minHidIfaceId) {
@@ -227,7 +316,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
                 continue;
             }
             if (len > 0) {
-                if (isVendorRumbleDescriptor(descBuf, len)) {
+                if (tried ? isTriedDescriptor(descBuf, len) : isVendorRumbleDescriptor(descBuf, len)) {
                     return new ProbedInterface(iface, false);
                 }
                 continue;
@@ -240,7 +329,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
             // HID on interface 3) or any IN-only HID interface, because Android's
             // releaseInterface() does not reattach kernel usbhid to the gamepad input interface.
             if (findInterruptOutEndpoint(iface) != null
-                    && !(multiInterface && (iface.getId() == 0 || iface.getId() == minHidIfaceId))) {
+                    && (tried || !(multiInterface && (iface.getId() == 0 || iface.getId() == minHidIfaceId)))) {
                 if (pass2Candidates == null) {
                     pass2Candidates = new ArrayList<>();
                 }
@@ -253,7 +342,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
         // whose Pass 1 read failed, verify the 0xFF7A descriptor, and release any non-match.
         if (pass2Candidates != null) {
             for (UsbInterface iface : pass2Candidates) {
-                if (multiInterface && (iface.getId() == 0 || iface.getId() == minHidIfaceId)) {
+                if (!tried && multiInterface && (iface.getId() == 0 || iface.getId() == minHidIfaceId)) {
                     continue;
                 }
                 boolean claimed;
@@ -279,7 +368,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
                     releaseInterfaceQuietly(conn, iface);
                     continue;
                 }
-                if (len > 0 && isVendorRumbleDescriptor(descBuf, len)) {
+                if (len > 0 && (tried ? isTriedDescriptor(descBuf, len) : isVendorRumbleDescriptor(descBuf, len))) {
                     return new ProbedInterface(iface, true);
                 }
                 if (len <= 0) {
@@ -380,7 +469,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
                     while (!stopped && !dirty) {
                         if (activeNonZero) {
                             long elapsedNs = System.nanoTime() - lastSendNs;
-                            long remainingNs = KEEPALIVE_INTERVAL_NS - elapsedNs;
+                            long remainingNs = keepaliveNs - elapsedNs;
                             if (remainingNs <= 0L) {
                                 break;
                             }
@@ -405,7 +494,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
                         sendLow = pendingLow;
                         sendHigh = pendingHigh;
                         dirty = false;
-                    } else if (activeNonZero && (System.nanoTime() - lastSendNs) >= KEEPALIVE_INTERVAL_NS) {
+                    } else if (activeNonZero && (System.nanoTime() - lastSendNs) >= keepaliveNs) {
                         sendLow = activeLow;
                         sendHigh = activeHigh;
                     } else {
@@ -413,8 +502,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
                     }
                 }
 
-                byte[] report = buildRumbleReport(sendLow, sendHigh);
-                if (!sendReport(report)) {
+                if (!sendReport(buildReport(sendLow, sendHigh))) {
                     operational = false;
                     failed = true;
                     break;
@@ -431,9 +519,8 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
         } finally {
             // Clear interrupt status from stop()/stopAsync() so the clean motor-off report sends.
             Thread.interrupted();
-            if (!failed) {
-                sendReport(buildRumbleReport((short) 0, (short) 0));
-            }
+            // After a failed write too: the controller may still be there, with its motors running.
+            sendReport(buildReport((short) 0, (short) 0));
             operational = false;
             releaseQuietly(connection, vendorInterface);
             shutdownLatch.countDown();
@@ -444,6 +531,10 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
                 }
             }
         }
+    }
+
+    private byte[] buildReport(short lowFreqMotor, short highFreqMotor) {
+        return timed ? buildTimedReport(lowFreqMotor, highFreqMotor) : buildRumbleReport(lowFreqMotor, highFreqMotor);
     }
 
     private boolean sendReport(byte[] report) {

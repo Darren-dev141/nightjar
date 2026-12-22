@@ -1,6 +1,6 @@
 /**
  * Passive output-only USB rumble companion coordinator for Android-owned gamepads whose rumble
- * motors live on a separate vendor HID interface (starting with GameSir G8+ MFi Android mode).
+ * motors live on a separate vendor HID interface (GameSir G8+ MFi Android mode, and what {@link GameSirRumbleChoice} adds).
  */
 package com.limelight.binding.input.haptics;
 
@@ -404,7 +404,7 @@ public final class UsbRumbleCompanion {
             if (stopped) {
                 return;
             }
-            if (!GameSirHidRumbleSink.matches(dev)) {
+            if (!GameSirRumbleChoice.supports(appContext, dev)) {
                 continue;
             }
             String key = dev.getDeviceName();
@@ -498,7 +498,7 @@ public final class UsbRumbleCompanion {
             }
 
             try {
-                GameSirHidRumbleSink sink = GameSirHidRumbleSink.open(usbManager, dev);
+                GameSirHidRumbleSink sink = GameSirRumbleChoice.open(appContext, usbManager, dev);
                 if (sink == null) {
                     synchronized (stateLock) {
                         if (!stopped && generation == openGen && !forwardedDeviceKeys.contains(key)) {

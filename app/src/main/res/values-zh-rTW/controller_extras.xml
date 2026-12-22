@@ -55,4 +55,13 @@
     <string name="usb_switch_pro_denied">沒有 USB 存取權；Switch Pro Controller 繼續使用 Android 輸入。\n請重新連接傳輸線以重試。</string>
     <string name="title_seekbar_mouse_emulation_sensitivity">控制器滑鼠靈敏度</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">控制器滑鼠模式下的游標速度。調低可讓精細瞄準更容易。</string>
+    <string name="controller_test_rumble_try">試試震動</string>
+    <string name="controller_test_rumble_try_note">Nightjar 還不了解此控制器的震動方式。嘗試時，控制器會輕微震動半秒，接著 Nightjar 會詢問你是否感覺到了。</string>
+    <string name="controller_test_rumble_try_question">控制器震動了嗎？</string>
+    <string name="controller_test_rumble_try_message">選擇「是」後，此型號的控制器在串流時也會震動。你可以在此頁面重新關閉。</string>
+    <string name="controller_test_rumble_try_no">否</string>
+    <string name="controller_test_rumble_try_refused">Nightjar 需要 Android 的 USB 存取權限才能嘗試此控制器的震動。</string>
+    <string name="controller_test_rumble_try_failed">Nightjar 找不到讓此控制器震動的方法。它的震動維持關閉。</string>
+    <string name="controller_test_rumble_try_not_felt">此控制器的震動維持關閉。如果控制器本身的震動強度設為 0，請調高後再試一次。</string>
+    <string name="controller_test_rumble_forget">重新關閉震動</string>
 </resources>

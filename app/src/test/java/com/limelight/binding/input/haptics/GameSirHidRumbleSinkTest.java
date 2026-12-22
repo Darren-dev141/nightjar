@@ -103,6 +103,8 @@ public class GameSirHidRumbleSinkTest {
         static final List<Boolean> claimForceFlags = new CopyOnWriteArrayList<>();
         static final List<Integer> releasedInterfaces = new CopyOnWriteArrayList<>();
         static final List<byte[]> bulkOutputs = new CopyOnWriteArrayList<>();
+        /** Every write tried, the failed ones too. */
+        static final List<byte[]> attempts = new CopyOnWriteArrayList<>();
         static final List<SetReportCall> setReports = new CopyOnWriteArrayList<>();
         static final AtomicInteger closes = new AtomicInteger();
         static final AtomicBoolean claimSucceeds = new AtomicBoolean(true);
@@ -116,6 +118,7 @@ public class GameSirHidRumbleSinkTest {
             claimForceFlags.clear();
             releasedInterfaces.clear();
             bulkOutputs.clear();
+            attempts.clear();
             setReports.clear();
             closes.set(0);
             claimSucceeds.set(true);
@@ -169,6 +172,7 @@ public class GameSirHidRumbleSinkTest {
 
         @Implementation
         protected int bulkTransfer(UsbEndpoint endpoint, byte[] buffer, int offset, int length, int timeout) {
+            attempts.add(Arrays.copyOfRange(buffer, offset, offset + length));
             if (failWrites.get()) {
                 return -1;
             }
@@ -396,6 +400,9 @@ public class GameSirHidRumbleSinkTest {
 
         sink.rumble((short) 0x8000, (short) 0x4000);
         assertTrue("Failure listener should fire after USB write error", failedLatch.await(3, TimeUnit.SECONDS));
+        // A write can fail with the controller still there and its motors running.
+        assertArrayEquals("the last thing tried is a stop", GameSirHidRumbleSink.buildRumbleReport((short) 0, (short) 0),
+                FakeUsbConnectionShadow.attempts.get(FakeUsbConnectionShadow.attempts.size() - 1));
         assertFalse(sink.isOperational());
         assertEquals(Arrays.asList(1), FakeUsbConnectionShadow.releasedInterfaces);
         assertEquals(1, FakeUsbConnectionShadow.closes.get());
@@ -639,7 +646,7 @@ public class GameSirHidRumbleSinkTest {
         }
     }
 
-    private static UsbEndpoint endpoint(int address, int maxPacketSize) {
+    static UsbEndpoint endpoint(int address, int maxPacketSize) {
         return ReflectionHelpers.callConstructor(UsbEndpoint.class,
                 from(int.class, address),
                 from(int.class, UsbConstants.USB_ENDPOINT_XFER_INT),
@@ -647,7 +654,7 @@ public class GameSirHidRumbleSinkTest {
                 from(int.class, 1));
     }
 
-    private static UsbInterface usbInterface(int id, int usbClass, UsbEndpoint... endpoints) {
+    static UsbInterface usbInterface(int id, int usbClass, UsbEndpoint... endpoints) {
         UsbInterface iface = ReflectionHelpers.callConstructor(UsbInterface.class,
                 from(int.class, id),
                 from(int.class, 0),
@@ -659,7 +666,7 @@ public class GameSirHidRumbleSinkTest {
         return iface;
     }
 
-    private static UsbDevice usbDevice(String name, int vendorId, int productId, UsbInterface... interfaces) {
+    static UsbDevice usbDevice(String name, int vendorId, int productId, UsbInterface... interfaces) {
         UsbDevice device = Shadow.newInstanceOf(UsbDevice.class);
         ReflectionHelpers.setField(device, "mName", name);
         ReflectionHelpers.setField(device, "mVendorId", vendorId);

@@ -55,4 +55,13 @@
     <string name="usb_switch_pro_denied">USB erişimi yok; Switch Pro Controller Android girişini kullanmaya devam ediyor.\nTekrar denemek için kabloyu yeniden takın.</string>
     <string name="title_seekbar_mouse_emulation_sensitivity">Kumanda faresi hassasiyeti</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Kumanda faresi modunda imleç hızı. Düşük değerler hassas nişan almayı kolaylaştırır.</string>
+    <string name="controller_test_rumble_try">Titreşimi dene</string>
+    <string name="controller_test_rumble_try_note">Nightjar bu kumandanın titreşimini henüz tanımıyor. Denersen kumanda yarım saniye hafifçe titrer. Ardından Nightjar bunu hissedip hissetmediğini sorar.</string>
+    <string name="controller_test_rumble_try_question">Kumanda titredi mi?</string>
+    <string name="controller_test_rumble_try_message">“Evet”i seçersen bu modeldeki kumandalar yayınlarda da titrer. Bunu bu sayfadan yeniden kapatabilirsin.</string>
+    <string name="controller_test_rumble_try_no">Hayır</string>
+    <string name="controller_test_rumble_try_refused">Bu kumandanın titreşimini denemek için Nightjar’ın Android’in USB erişimine ihtiyacı var.</string>
+    <string name="controller_test_rumble_try_failed">Nightjar bu kumandayı titretmenin bir yolunu bulamadı. Titreşimi kapalı kalıyor.</string>
+    <string name="controller_test_rumble_try_not_felt">Bu kumandanın titreşimi kapalı kalıyor. Kumandanın kendi titreşim gücü 0 ise artırıp yeniden dene.</string>
+    <string name="controller_test_rumble_forget">Titreşimi yeniden kapat</string>
 </resources>
