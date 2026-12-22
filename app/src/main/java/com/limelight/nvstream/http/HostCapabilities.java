@@ -119,6 +119,7 @@ public final class HostCapabilities {
         MONITOR_SWITCH(0),
         DVR_DOWNLOAD(0),
         WORKSTATION_AGENT(0),
+        GAME_UPDATES(0),
         /** ScreenChangeVersion 1: the PC's virtual display takes a foldable's other screen's size too. */
         SCREEN_CHANGE(0);
 

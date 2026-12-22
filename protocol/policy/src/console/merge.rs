@@ -1,6 +1,7 @@
 //! Cross-host library merging (`merge_library`, `merge_rich_library`), classic-list
 //! synthesis, and merged `Entry` / `Copy` models.
 
+use super::update::{UpdateLine, update_line};
 use super::{ClassicApps, Favourite};
 use crate::http::GameExtra;
 use crate::http::native_api::library::{Artwork, Game, Library, Store};
@@ -87,6 +88,7 @@ pub fn classic_library(apps: &ClassicApps, running: Option<(i32, Option<&str>)>)
                 last_played: None,
                 playtime_minutes: None,
                 collections: Vec::new(),
+                update: None,
             }
         })
         .collect();
@@ -128,6 +130,9 @@ pub struct Copy {
     pub last_played: Option<u64>,
     pub playtime_minutes: Option<u64>,
     pub collections: Vec<String>,
+    /// The update its store still has to finish, while the PC is online.
+    #[serde(default)]
+    pub update: Option<UpdateLine>,
 }
 
 impl PartialEq for Copy {
@@ -158,6 +163,7 @@ impl PartialEq for Copy {
             && self.last_played == other.last_played
             && self.playtime_minutes == other.playtime_minutes
             && self.collections == other.collections
+            && self.update == other.update
     }
 }
 
@@ -211,6 +217,11 @@ impl Entry {
 
     pub fn playtime_minutes(&self) -> Option<u64> {
         self.copies.iter().filter_map(|c| c.playtime_minutes).max()
+    }
+
+    /// The update line of the copy the entry opens. A running game has none to show.
+    pub fn update(&self) -> Option<UpdateLine> {
+        self.best().update.filter(|_| !self.running())
     }
 
     pub fn store(&self) -> Option<&str> {
@@ -479,6 +490,7 @@ pub fn merge_rich_library(sources: &[RichSource<'_>]) -> Vec<Entry> {
                 last_played,
                 playtime_minutes,
                 collections,
+                update: update_line(source, game),
             };
 
             match by_key.entry(key) {

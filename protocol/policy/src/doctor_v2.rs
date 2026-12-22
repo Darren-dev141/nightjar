@@ -166,7 +166,8 @@ pub enum UpscalerVerdict {
 }
 
 /// The client platform, for upscaler choices and platform advice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Platform {
     Android,
     Windows,
@@ -203,6 +204,11 @@ pub enum Advice {
     WiredOrQuieterWifi,
     /// Stalls on a beat of `period_ms`: background Wi-Fi scans.
     PeriodicScans { period_ms: u64, stalls: u32 },
+    /// The access point leaves its Wi-Fi channel every `returns_ms`, for about `pause_ms` at a time
+    /// (`crate::channel_scan`): a fixed channel in its settings may stop that.
+    RouterScan { returns_ms: u32, pause_ms: u32 },
+    /// What makes this device look for other networks less often.
+    StopScans { platform: Platform },
     /// Turn on Keep Wi-Fi awake in Settings if aggressive Wi-Fi power saving batches frames.
     WifiKeepAwake,
     /// Raise the system's receive buffer limit; Linux gets the command.
@@ -579,8 +585,10 @@ pub fn diagnose(
             }
         }
         RootCause::NetworkJitter => {
-            let keepawake = (stage == Stage::Network && device.wireless && can.wifi_keepawake)
-                .then_some(Remedy::WifiKeepAwake);
+            // Keeping this device's Wi-Fi awake does not stop a router that leaves its channel.
+            let asleep =
+                stage == Stage::Network && device.wireless && report.channel_scan.is_none();
+            let keepawake = (asleep && can.wifi_keepawake).then_some(Remedy::WifiKeepAwake);
             // When frames arrive bunched on Wi-Fi, offer Keep Wi-Fi awake first: lowering bitrate
             // does not stop Wi-Fi radio sleep batching and can worsen low-bitrate bursts.
             if has(Finding::Bursts) {
@@ -590,14 +598,24 @@ pub fn diagnose(
                 remedies.extend(bitrate);
                 remedies.extend(keepawake);
             }
+            if let Some(beat) = report.channel_scan {
+                advice.push(Advice::RouterScan {
+                    returns_ms: beat.returns_ms,
+                    pause_ms: beat.pause_ms,
+                });
+            }
             if report.stall_period_ms > 0 {
                 advice.push(Advice::PeriodicScans {
                     period_ms: report.stall_period_ms,
                     stalls: report.stalls as u32,
                 });
+                if device.wireless {
+                    advice.push(Advice::StopScans {
+                        platform: device.platform,
+                    });
+                }
             }
-            if stage == Stage::Network
-                && device.wireless
+            if asleep
                 && has(Finding::Bursts)
                 && !device.wifi_keepawake_active
                 && !can.wifi_keepawake

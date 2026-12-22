@@ -457,7 +457,8 @@ final class MediaCodecTelemetry {
                 jitterMs, r.getDecodeTimeMs(), hostP95Ms,
                 timing[2][0] > 0 ? (float) timing[2][2] : -1, rates[0], rates[1], rates[2], r.getThermalLevel(),
                 hostReports, r.lateFrames.tick(lateFramesNowUs(nowNs)),
-                timing[FrameLatencyStats.SCREEN_STAGE][0] > 0 ? (float) timing[FrameLatencyStats.SCREEN_STAGE][2] : -1);
+                timing[FrameLatencyStats.SCREEN_STAGE][0] > 0 ? (float) timing[FrameLatencyStats.SCREEN_STAGE][2] : -1,
+                r.lateFrames.channelScan());
     }
 
     void skipHealthSample() {

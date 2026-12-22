@@ -340,11 +340,11 @@ impl Streaming {
                 .observe_decode_queue(self.session.decode_queue_len());
         }
         for mut decoded in frames.drain(..) {
-            let coded = decoded.picture.coded_size().filter(|_| {
+            let decoded_size = decoded.picture.size().filter(|_| {
                 decoded.setup.chroma_packing == 0
                     && decoded.setup.format & VIDEO_FORMAT_MASK_PYROWAVE == 0
             });
-            if let Some(coded) = coded {
+            if let Some(decoded_size) = decoded_size {
                 // The size without an encoder's alignment padding, worked out once on arrival: the
                 // presenter shows that part of this picture whatever was asked for since.
                 let pending = self
@@ -352,7 +352,7 @@ impl Streaming {
                     .map(|(mode, at)| ((i32::from(mode.width), i32::from(mode.height)), at));
                 let ((width, height), confirmed, late) =
                     self.stream_sizes
-                        .arrive_mode(coded, pending, Instant::now());
+                        .arrive_mode(decoded_size, pending, Instant::now());
                 decoded.visible = Some((width, height));
                 if (self.facts.width, self.facts.height) != (width, height)
                     && crate::ios_bridge::known_foldable()

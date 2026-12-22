@@ -51,8 +51,6 @@ public class AndroidAudioRenderer implements AudioRenderer {
     private volatile boolean stopRequested;
     // The AudioTrack buffer, or the AAudio device buffer (hardware xruns; its starvation means fallback).
     AudioBufferPolicy bufferPolicy;
-    // How full a surround AudioTrack stays; null for every other output.
-    AudioBufferPolicy.TrackFill trackFill;
     // AAudio only: the jitter reserve in the ring ahead of the stream (network starvation, never fallback).
     AudioBufferPolicy reservePolicy;
     AudioBufferPolicy.StallWatch stallWatch;
@@ -533,9 +531,8 @@ public class AndroidAudioRenderer implements AudioRenderer {
         int queuedFrames = outputQueuedFrames();
         if (!AudioBufferPolicy.dropLateForTrack(pendingMs, queuedFrames, reserveFrames, sampleRate)) {
             int trimQueued = Math.min(Math.max(0, queuedFrames), Math.max(0, reserveFrames));
-            if (channels > 0 && (driftTrim.trim(pendingFrames, trimQueued,
-                    reserveFrames, length / channels, sampleRate) ||
-                    trackFill != null && trackFill.leaveOut(queuedFrames, length / channels, uptimeMillis()))) {
+            if (channels > 0 && driftTrim.trim(pendingFrames, trimQueued,
+                    reserveFrames, length / channels, sampleRate)) {
                 keepTrimHead(audioData, length);
                 onDriftTrimmed(pendingMs, trimQueued);
                 return;

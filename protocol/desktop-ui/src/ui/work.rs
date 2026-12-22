@@ -35,7 +35,7 @@ use crate::ui::widgets::{Size, Tone, button_at_least, focus_ring};
 
 pub use dialogs::{WorkDialog, WorkDialogState};
 pub use model::*;
-pub use toolbar::{WorkToolbar, WorkToolbarState};
+pub use toolbar::{NO_WINDOW_OPEN, WorkToolbar, WorkToolbarState};
 pub use webauthn::{WebAuthnBannerAction, show_banner as show_webauthn_banner};
 
 /// Persistent UI state for the 8.0 Work destination page.

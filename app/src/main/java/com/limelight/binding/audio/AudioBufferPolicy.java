@@ -296,63 +296,6 @@ final class AudioBufferPolicy {
     }
 
     /**
-     * How full a surround {@link android.media.AudioTrack} stays (below Android 12L, where AAudio takes no
-     * surround). It starts only once its whole buffer is filled, and before Android 12 a buffer made smaller
-     * after that never starts on a direct HDMI output, so the size stays. But it need not stay full: what is
-     * left just before the device takes its next period, the lowest fill seen, is all that covers a late
-     * packet. While that is more than {@link #KEEP_MS} for {@link #WINDOW_MS}, one packet goes, faded out by
-     * the renderer. An underrun means this network or device needs more: the rest of the stream keeps more.
-     */
-    static final class TrackFill {
-        // Two host periods and a packet of jitter, and 5 ms to spare.
-        static final int KEEP_MS = 30;
-        static final int WIDEN_MS = 10;
-        static final long WINDOW_MS = 2000;
-        // A start, or the refill after an underrun, is left alone.
-        static final long SETTLE_MS = 10000;
-        private final int grantedFrames, sampleRate;
-        private int keepMs = KEEP_MS, lastUnderruns, lowest = Integer.MAX_VALUE;
-        private long settledAtMs, windowStartMs;
-
-        TrackFill(int grantedFrames, int sampleRate, int underruns, long nowMs) {
-            this.grantedFrames = grantedFrames;
-            this.sampleRate = sampleRate;
-            lastUnderruns = underruns;
-            settledAtMs = nowMs + SETTLE_MS;
-        }
-
-        /** The track's underrun count, read about once a second. */
-        void underruns(int underruns, long nowMs) {
-            if (underruns > lastUnderruns) {
-                keepMs += WIDEN_MS;
-                settledAtMs = nowMs + SETTLE_MS;
-            }
-            lastUnderruns = underruns;
-        }
-
-        /** Whether the packet about to be written, with queuedFrames before it, is one too many. */
-        boolean leaveOut(int queuedFrames, int packetFrames, long nowMs) {
-            // A playback head that does not move yet, or lags while an AVR locks on, says nothing.
-            boolean known = queuedFrames > 0 && queuedFrames <= grantedFrames;
-            if (packetFrames <= 0 || sampleRate <= 0 || nowMs < settledAtMs || !known) {
-                windowStartMs = nowMs;
-                lowest = Integer.MAX_VALUE;
-                return false;
-            }
-            lowest = Math.min(lowest, queuedFrames);
-            if (nowMs - windowStartMs < WINDOW_MS) return false;
-            boolean spare = lowest >= (long)sampleRate * keepMs / 1000 + packetFrames;
-            windowStartMs = nowMs;
-            lowest = Integer.MAX_VALUE;
-            return spare;
-        }
-
-        int keepMs() {
-            return keepMs;
-        }
-    }
-
-    /**
      * After a route change disconnected AAudio: reopen it on the new route, unless the last reopen came
      * less than REOPEN_SETTLE_MS before and MAX_QUICK_REOPENS of them did so in a row, an output that
      * keeps dying, which AudioTrack takes over.

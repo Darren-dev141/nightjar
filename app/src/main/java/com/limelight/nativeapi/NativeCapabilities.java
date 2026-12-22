@@ -13,6 +13,8 @@ public final class NativeCapabilities {
     public static final String LIBRARY_UNADDED = "library.unadded";
     /** POST /library/add adds one of those games. */
     public static final String LIBRARY_ADD = "library.add";
+    /** GET /library says which games have an update to finish, and POST /library/update asks a game's store for it. */
+    public static final String LIBRARY_UPDATES = "library.updates";
     /** POST /session/couch-menu opens the menu the host draws into this device's stream. */
     public static final String COUCH_MENU = "session.couch_menu";
     /** POST /session/continue-here moves the running game's stream here; GET /session carries playing_on and moved_to. */

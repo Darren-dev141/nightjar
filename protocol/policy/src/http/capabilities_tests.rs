@@ -1331,6 +1331,34 @@ fn privacy_curtain_monitor_switch_and_dvr_download_are_capability_gated_with_vie
 }
 
 #[test]
+fn game_updates_are_capability_gated_with_launch() {
+    let xml =
+        include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");
+    let native = |features: &str, launch: bool| -> NativeCapabilities {
+        serde_json::from_str(&format!(
+            r#"{{"api_version":1,"host":{{"name":"RL","version":"8.0.2","unique_id":"rl"}},"features":[{features}],"permissions":{{"list":true,"view":true,"launch":{launch},"host_control":false}}}}"#
+        ))
+        .unwrap()
+    };
+    let host = HostCapabilities::from_server_info_xml(xml).unwrap();
+    assert_eq!(
+        host.availability(Feature::GameUpdates),
+        Availability::Unknown
+    );
+    let offered = host.with_native(&native(r#""library.updates""#, true));
+    assert!(offered.has(Feature::GameUpdates));
+    let cached = HostCapabilities::from_versioned_json(&offered.to_versioned_json().unwrap());
+    assert_eq!(cached, offered);
+    for (features, launch) in [(r#""library.updates""#, false), (r#""library""#, true)] {
+        assert_eq!(
+            host.with_native(&native(features, launch))
+                .availability(Feature::GameUpdates),
+            Availability::NEVER
+        );
+    }
+}
+
+#[test]
 fn workstation_agent_is_capability_gated_with_view_launch_or_host_control() {
     let xml =
         include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");

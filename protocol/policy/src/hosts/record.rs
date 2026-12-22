@@ -10,11 +10,20 @@ use crate::full_chroma;
 pub const ALIAS_MAX_CHARS: usize = 40;
 
 /// Persisted client pairing identity (`identity.json`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IdentityFile {
     pub unique_id: String,
     pub certificate_pem: String,
     pub private_key_pem: String,
+}
+
+/// Without the key, so no log line can carry it.
+impl std::fmt::Debug for IdentityFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IdentityFile")
+            .field("unique_id", &self.unique_id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Alias policy matching Android `HostNames` and Desktop `HostRecord::set_alias`.

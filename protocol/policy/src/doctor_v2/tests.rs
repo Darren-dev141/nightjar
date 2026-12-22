@@ -15,6 +15,7 @@ fn report(findings: &[Finding]) -> Report {
         stall_period_ms: 0,
         host_includes_send: true,
         late_samples: 0,
+        channel_scan: None,
     }
 }
 
@@ -77,6 +78,7 @@ fn host(stage: HostStage, late: u64, step_down: bool) -> DoctorSnapshot {
             id: RemedyId::BitrateStepdown,
             configurable: step_down,
             target_kbps: step_down.then_some(36_000),
+            display: None,
             reason: None,
             message: None,
         }],
@@ -283,6 +285,53 @@ fn wifi_bursts_and_scans_name_the_network_with_their_numbers() {
         (RootCause::NetworkJitter, Stage::HostSend)
     );
     assert_eq!(sending.advice, [Advice::EaseThePc]);
+}
+
+#[test]
+fn a_router_that_leaves_its_channel_gets_its_own_advice() {
+    let router = Report {
+        late_samples: 9,
+        channel_scan: Some(crate::channel_scan::Beat {
+            apart_ms: 225,
+            returns_ms: 5_000,
+            pause_ms: 28,
+        }),
+        ..report(&[Finding::Bursts, Finding::Periodic])
+    };
+    let wifi = DeviceFacts {
+        wireless: true,
+        ..device(Platform::Linux)
+    };
+    let can = Abilities {
+        wifi_keepawake: true,
+        ..CAN
+    };
+    let named = Advice::RouterScan {
+        returns_ms: 5_000,
+        pause_ms: 28,
+    };
+    let d = diagnose(&router, None, &stream(), &wifi, &can);
+    assert_eq!(d.cause, RootCause::NetworkJitter);
+    // This device's Wi-Fi is not what sleeps, and no setting of it helps.
+    assert!(!d.remedies.contains(&Remedy::WifiKeepAwake));
+    assert_eq!(d.advice, [named, Advice::WiredOrQuieterWifi]);
+    // This device's own rhythm, beside the router's: its settings, only on Wi-Fi.
+    let both = Report {
+        stalls: 6,
+        stall_period_ms: 120_000,
+        ..router
+    };
+    let scans = Advice::PeriodicScans {
+        period_ms: 120_000,
+        stalls: 6,
+    };
+    let stop = Advice::StopScans {
+        platform: Platform::Linux,
+    };
+    let d = diagnose(&both, None, &stream(), &wifi, &can);
+    assert_eq!(d.advice, [named, scans, stop, Advice::WiredOrQuieterWifi]);
+    let d = diagnose(&both, None, &stream(), &device(Platform::Linux), &can);
+    assert_eq!(d.advice, [named, scans, Advice::WiredOrQuieterWifi]);
 }
 
 #[test]

@@ -75,4 +75,6 @@
     <string name="doctor_remedy_wifi_keepawake">Keep Wi-Fi awake (this stream)</string>
     <string name="doctor_undo_wifi_keepawake">Undo keep Wi-Fi awake</string>
     <string name="doctor_advice_wifi_keepawake">Turn on Keep Wi-Fi awake in Settings if Wi-Fi power saving keeps batching frames.</string>
+    <string name="doctor_advice_router_scan">About every %1$d s the Wi-Fi pauses several times, for about %2$d ms each time. That is usually the router looking at other channels. A fixed Wi-Fi channel in its settings may stop this.</string>
+    <string name="doctor_advice_stop_scans">On this device: under Settings → Location → Location services, turn off Wi-Fi scanning and Bluetooth scanning.</string>
 </resources>

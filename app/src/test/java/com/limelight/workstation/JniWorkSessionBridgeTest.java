@@ -1228,6 +1228,30 @@ public class JniWorkSessionBridgeTest {
         assertFalse(bridge.takeWindowFailing());
     }
 
+    @Test public void aRefusedLayoutKeepsTheVideoAndTellsThatNoWindowIsOpen() throws Exception {
+        RecordingNative nativeBridge = new RecordingNative();
+        nativeBridge.surfacesReply = "{\"ok\":" + SNAPSHOT_WITH_SURFACES + "}";
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
+        assertTrue(bridge.attach(ticket(), new byte[]{1}));
+        nativeBridge.pollReply = "{\"ok\":{\"event\":\"video_bound\",\"service\":\"video\"}}";
+        bridge.pollTransportEvent();
+        assertTrue(bridge.isVideoLive());
+        assertFalse(bridge.isNoWindowOpen());
+
+        assertTrue(bridge.beginVideo(false));
+        nativeBridge.pollReply = "{\"ok\":{\"event\":\"video_waiting\",\"service\":\"video\","
+                + "\"no_window\":true}}";
+        bridge.pollTransportEvent();
+        assertFalse(bridge.isNegotiationInFlight());
+        assertTrue(bridge.isConnected());
+        assertTrue(bridge.isVideoLive());
+        assertTrue(bridge.isNoWindowOpen());
+
+        nativeBridge.pollReply = "{\"ok\":{\"event\":\"none\"}}";
+        bridge.pollTransportEvent();
+        assertFalse(bridge.isNoWindowOpen());
+    }
+
     @Test public void wheelPenCapabilitiesClipboardImageMicrophoneAndFilesForwardStrictly()
             throws Exception {
         RecordingNative nativeBridge = new RecordingNative();

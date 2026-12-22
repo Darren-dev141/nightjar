@@ -177,6 +177,11 @@ public final class WifiDiagnostics {
         return value == WifiFacts.UNKNOWN ? none : context.getString(R.string.wifi_mbps, value);
     }
 
+    /** That the router keeps leaving its channel, with the measured numbers and what may stop it. */
+    public static String routerScan(Context context, long returnsMs, long pauseMs) {
+        return context.getString(R.string.doctor_advice_router_scan, Math.round(returnsMs / 1000.0), pauseMs);
+    }
+
     /** "45 s" below 90 seconds, otherwise minutes to the nearest half. */
     public static String period(Context context, long periodMs) {
         long seconds = Math.round(periodMs / 1000.0);

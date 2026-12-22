@@ -50,6 +50,10 @@ jobs:
     # 24.04 for its glslang-tools 15.1.0, which rebuilds the PQ pass's SPIR-V byte for byte.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      # The dev profile aborts on a panic as the release does, but tests always unwind: with a program in the same
+      # command Cargo would compile all of its 190 dependencies twice.
+      CARGO_PROFILE_DEV_PANIC: unwind
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

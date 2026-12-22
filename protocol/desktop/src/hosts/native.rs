@@ -682,6 +682,41 @@ impl Hosts {
         });
     }
 
+    /// Asks the game's store on the PC to update it. No stream starts.
+    pub fn update_game(&self, id: u64, app_id: u32) {
+        let Some(identity) = self.identity.clone() else {
+            return;
+        };
+        let Some(host) = self.get(id) else { return };
+        let Some(game) = host
+            .native
+            .library
+            .as_ref()
+            .and_then(|library| library.games.iter().find(|game| game.app_id == app_id))
+        else {
+            return;
+        };
+        let install_id = game.install_id.clone();
+        let title = game.title.clone();
+        let store = game
+            .store
+            .as_ref()
+            .map(|store| nightjar_policy::console::store_name(&store.source, &store.name))
+            .unwrap_or_default();
+        let record = host.connect_record();
+        self.spawn("game-update", move || {
+            let result = client_for(&identity, &record, &record.address)
+                .and_then(|client| client.update_game(&install_id).map_err(|e| describe(&e)))
+                .map(|reply| reply.asked);
+            Some(Event::GameUpdate {
+                id,
+                store,
+                title,
+                result,
+            })
+        });
+    }
+
     /// Puts back the libraries saved by earlier runs, for PCs not reached yet.
     pub fn load_cached_libraries(&mut self, store: &Store) {
         for host in &mut self.list {

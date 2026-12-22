@@ -1,0 +1,24 @@
+--- a/src/render/SDL_render.c
++++ b/src/render/SDL_render.c
+@@ -569,6 +569,12 @@
+     SDL_BlendMode blendMode;
+ 
+     if (texture) {
++        /* Nightjar: a video texture follows the headroom the app gives each picture
++           (vendor/sdl3-src/README.md, texture-headroom.patch). */
++        if (texture->HDR_headroom > 0.0f && texture->colorspace != SDL_COLORSPACE_SRGB) {
++            texture->HDR_headroom = SDL_GetFloatProperty(texture->props, SDL_PROP_TEXTURE_HDR_HEADROOM_FLOAT, texture->HDR_headroom);
++        }
++
+         color = &texture->color;
+         blendMode = texture->blendMode;
+     } else {
+@@ -866,6 +872,8 @@
+     if (!renderer_props) {
+         return;
+     }
++    /* Nightjar: tells the app that draws read a texture's current headroom (PrepQueueCmdDraw). */
++    SDL_SetBooleanProperty(renderer_props, "SDL.renderer.texture_headroom_follows", true);
+ 
+     if (renderer->output_colorspace == SDL_COLORSPACE_SRGB_LINEAR) {
+         renderer->SDR_white_point = SDL_GetFloatProperty(window_props, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0f);

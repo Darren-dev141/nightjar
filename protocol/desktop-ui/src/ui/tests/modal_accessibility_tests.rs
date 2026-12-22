@@ -117,6 +117,22 @@ fn a_reader_hears_the_name_of_the_number_pad_the_profile_conflict_and_the_lut_di
             },
             "Profile changed on another device",
         ),
+        (backup_save(""), "Save a backup"),
+        (
+            Dialog::BackupOpen {
+                password: String::new(),
+                error: None,
+            },
+            "Restore a backup",
+        ),
+        (
+            Dialog::BackupReview {
+                pcs: 2,
+                has_pairings: true,
+                pairings: false,
+            },
+            "Restore this backup?",
+        ),
     ] {
         f.l.ask(dialog);
         f.settle();
@@ -124,6 +140,51 @@ fn a_reader_hears_the_name_of_the_number_pad_the_profile_conflict_and_the_lut_di
         f.l.close_dialog();
         f.settle();
     }
+}
+
+fn backup_save(password: &str) -> Dialog {
+    Dialog::BackupSave {
+        password: password.to_owned(),
+        pairings: false,
+        error: None,
+    }
+}
+
+#[test]
+fn a_backup_wants_a_long_password_and_a_restore_starts_on_cancel() {
+    let mut f = Frames::new(record("uid", true, false), Reach::Online);
+    f.ctx.enable_accesskit();
+    f.settle();
+    f.l.ask(backup_save("short"));
+    f.settle();
+    assert!(f.press(Key::Enter).is_empty());
+    assert!(shows(&f, "Use at least 8 characters."));
+
+    f.l.close_dialog();
+    f.settle();
+    f.l.ask(backup_save("long enough"));
+    f.settle();
+    assert!(matches!(
+        f.press(Key::Enter).as_slice(),
+        [Command::SaveBackup { password, pairings: false }] if password == "long enough"
+    ));
+    assert!(f.no_dialog());
+
+    f.l.ask(Dialog::BackupReview {
+        pcs: 2,
+        has_pairings: false,
+        pairings: false,
+    });
+    f.settle();
+    assert!(shows(&f, "PCs in the backup: 2"));
+    assert!(!shows(&f, "Include the pairings"));
+    let shown = exposed(&f);
+    assert_eq!(
+        shown[&f.access.as_ref().unwrap().focus].label(),
+        Some("Cancel")
+    );
+    assert!(f.press(Key::Enter).is_empty(), "nothing is restored");
+    assert!(f.no_dialog());
 }
 
 #[test]

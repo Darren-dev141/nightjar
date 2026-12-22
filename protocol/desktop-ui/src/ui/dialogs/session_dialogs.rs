@@ -427,6 +427,7 @@ impl Launcher {
                         ui.label(RichText::new(e.as_str()).color(ERROR));
                     }
                     let separate_paste = can_paste && pairing_panel::separate_paste(ui);
+                    let from_moonlight = self.from_moonlight.is_some();
                     if keys_on_screen {
                         ui.memory_mut(|m| {
                             m.set_focus_lock_filter(edit.id, egui::EventFilter::default())
@@ -437,7 +438,9 @@ impl Launcher {
                             ui,
                             text,
                             None,
-                            1 + usize::from(separate_paste) + usize::from(self.ios),
+                            1 + usize::from(separate_paste)
+                                + usize::from(self.ios)
+                                + usize::from(from_moonlight),
                             focus_first,
                         );
                         if text.len() != before {
@@ -459,6 +462,12 @@ impl Launcher {
                     if separate_paste && pairing_panel::paste_row(ui).clicked() {
                         self.typed_address = text.clone();
                         commands.push(Command::AddFromClipboard);
+                        close = true;
+                    }
+                    if from_moonlight
+                        && pairing_panel::wide_row(ui, tr("From Moonlight")).clicked()
+                    {
+                        flow.next = Some(Dialog::FromMoonlight);
                         close = true;
                     }
                     pairing_panel::form_actions(ui, |ui| {

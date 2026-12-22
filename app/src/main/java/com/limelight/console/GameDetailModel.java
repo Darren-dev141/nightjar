@@ -5,6 +5,8 @@ import androidx.annotation.StringRes;
 import com.limelight.R;
 import com.limelight.computers.GameAction;
 import com.limelight.nativeapi.ConsoleSnapshot;
+import com.limelight.nativeapi.GameUpdate;
+import com.limelight.nativeapi.NativeCapabilities;
 import com.limelight.nativeapi.NativeSession;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
@@ -48,6 +50,8 @@ public final class GameDetailModel {
     public final boolean sessionUnread;
     /** The game runs on the host for another device: Play and Quit game act on it, but there is nothing to resume here. */
     final boolean runsForOtherDevice;
+    /** The host takes Update now ({@link NativeCapabilities#LIBRARY_UPDATES}). */
+    private boolean asksStore;
 
     private GameDetailModel(String hostUuid, String hostName, String title, int appId, ConsoleSnapshot.Source source,
                             State state, boolean hostOnline, EndAction endAction, String otherRunningTitle,
@@ -93,6 +97,18 @@ public final class GameDetailModel {
     int quitProblem(NvApp expected, ComputerDetails pc) {
         if (!libraryRead) return R.string.applist_load_failed;
         return stillRunning(expected, pc) ? 0 : R.string.library_replace_changed;
+    }
+
+    /** The update the game's store still has to finish; null for none, and while a game runs that is this one. */
+    public GameUpdate update() {
+        return source == null || !hostOnline || source.running || state != State.IDLE || blocked() != Blocked.NONE
+                ? null : source.update;
+    }
+
+    /** Whether Update now has a store to ask. Play stays as it is: the store then updates the game first. */
+    public boolean offersUpdate() {
+        GameUpdate update = update();
+        return asksStore && update != null && update.canStart() && source.installId != null;
     }
 
     /** Why a host that answers cannot start the game: its library says it is not installed, or not startable. */
@@ -212,12 +228,14 @@ public final class GameDetailModel {
         }
         EndAction end = (state == State.IDLE && !runsForOtherDevice) ? EndAction.NONE
                 : nativeHost && hostControl ? EndAction.CLOSE_GAME : EndAction.QUIT;
-        return new GameDetailModel(hostUuid, host != null ? host.name : fallbackHostName,
+        GameDetailModel model = new GameDetailModel(hostUuid, host != null ? host.name : fallbackHostName,
                 source != null ? source.title : fallbackTitle, appId, source, state, hostOnline, end, otherRunning,
                 otherRunning == null ? 0 : otherRunningId, otherRunning == null ? null : otherRunningSource,
                 host != null && (host.status == ConsoleSnapshot.Status.LIVE || host.status == ConsoleSnapshot.Status.CLASSIC),
                 hostOnline && session != null && session.heldByOtherDevice(),
                 hostOnline && nativeHost && session == null && (host == null || host.status != ConsoleSnapshot.Status.CLASSIC),
                 runsForOtherDevice);
+        model.asksStore = host != null && host.has(NativeCapabilities.LIBRARY_UPDATES);
+        return model;
     }
 }

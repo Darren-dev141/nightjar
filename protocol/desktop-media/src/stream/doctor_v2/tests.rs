@@ -1,7 +1,7 @@
 //! The doctor's reads of the host only while it is open and offered, where each pick goes, and
 //! the undos: the host's by its trial, the resolution's for this stream only.
 use super::*;
-use rubylight_native_api::doctor::{ActiveTrial, EligibleRemedy, EncoderFacts};
+use rubylight_native_api::doctor::{ActiveTrial, EligibleRemedy, EncoderFacts, HostProblem};
 use rubylight_native_api::error::{ApiError, ErrorCode};
 
 const MODE: Reconfigure = Reconfigure {
@@ -32,6 +32,7 @@ fn snapshot(configurable: bool, trials: Vec<ActiveTrial>) -> DoctorSnapshot {
             id: RemedyId::BitrateStepdown,
             configurable,
             target_kbps: configurable.then_some(36_000),
+            display: None,
             reason: (!configurable).then(|| "trial_active".into()),
             message: None,
         }],
@@ -172,6 +173,7 @@ fn wifi_keepawake_trial_offers_apply_and_undo_independently_of_bitrate() {
         id: RemedyId::WifiKeepAwake,
         configurable: true,
         target_kbps: None,
+        display: None,
         reason: None,
         message: None,
     });
@@ -198,6 +200,7 @@ fn wifi_keepawake_trial_offers_apply_and_undo_independently_of_bitrate() {
         id: RemedyId::WifiKeepAwake,
         configurable: false,
         target_kbps: None,
+        display: None,
         reason: Some("already_active".into()),
         message: None,
     });
@@ -437,27 +440,163 @@ const PLAYS: Uses = Uses {
 fn the_pcs_problems_show_until_it_reports_them_gone_and_never_from_an_old_answer() {
     let mut doctor = DoctorV2::default();
     let start = Instant::now();
-    assert!(doctor.problems(PLAYS, start).is_empty(), "nothing heard");
+    assert_eq!(
+        doctor.problems(PLAYS, start),
+        Page::default(),
+        "nothing heard"
+    );
     let broken = DoctorSnapshot {
         problems: vec![HostProblem::SoundStopped, HostProblem::ControllerDriver],
         ..snapshot(true, Vec::new())
     };
     doctor.hear(broken.clone(), start);
     assert_eq!(
-        doctor.problems(PLAYS, start + PROBLEMS_EVERY),
+        doctor.problems(PLAYS, start + PROBLEMS_EVERY).problems,
         [HostProblem::SoundStopped],
         "no controller here: its driver is not this player's problem"
     );
     // The page closed, or the reads fail: what was wrong then may be fixed.
     let late = start + Duration::from_millis(stream_problems::FRESH_MS);
-    assert!(doctor.problems(PLAYS, late).is_empty());
+    assert_eq!(doctor.problems(PLAYS, late), Page::default());
     doctor.hear(broken, late);
-    assert!(!doctor.problems(PLAYS, late).is_empty());
+    assert!(!doctor.problems(PLAYS, late).problems.is_empty());
     doctor.hear(snapshot(true, Vec::new()), late + PROBLEMS_EVERY);
-    assert!(
-        doctor.problems(PLAYS, late + PROBLEMS_EVERY).is_empty(),
+    assert_eq!(
+        doctor.problems(PLAYS, late + PROBLEMS_EVERY),
+        Page::default(),
         "gone with the first answer without it"
     );
+}
+
+/// The PC's answer while `problem` stands, with `remedy` on offer or in force.
+fn colours(problem: HostProblem, remedy: RemedyId, trying: bool) -> DoctorSnapshot {
+    DoctorSnapshot {
+        active_trials: if trying {
+            vec![ActiveTrial {
+                trial_id: "t-9".into(),
+                remedy,
+                applied_value: 1,
+                previous_value: 0,
+                can_undo: true,
+            }]
+        } else {
+            Vec::new()
+        },
+        eligible_remedies: if trying {
+            Vec::new()
+        } else {
+            vec![EligibleRemedy {
+                id: remedy,
+                configurable: true,
+                target_kbps: None,
+                display: (remedy == RemedyId::HdrDisplay).then(|| "Living room TV".into()),
+                reason: None,
+                message: None,
+            }]
+        },
+        problems: vec![problem],
+        ..snapshot(false, Vec::new())
+    }
+}
+
+#[test]
+fn a_colour_remedy_is_applied_and_undone_from_the_pcs_own_answers() {
+    for (problem, remedy) in [
+        (HostProblem::HdrPictureUnlabelled, RemedyId::Hdr10Picture),
+        (HostProblem::HdrNeedsRealDisplay, RemedyId::HdrDisplay),
+    ] {
+        let now = Instant::now();
+        let mut doctor = DoctorV2::default();
+        doctor.hear(colours(problem, remedy, false), now);
+        let page = doctor.problems(PLAYS, now);
+        assert!(!page.reconnect, "a new stream shows the same colours");
+        let apply = page.colour[0].press().expect("a button at the text");
+        assert_eq!(
+            apply,
+            Press {
+                remedy,
+                undo: false
+            }
+        );
+        assert_eq!(
+            doctor.step(Pick::Colour(apply), MODE, TrialOffer::None),
+            Some(Step::HostApply(remedy))
+        );
+        // The answer to the step says so at once, without another read.
+        doctor.hear(colours(problem, remedy, true), now);
+        let undo = doctor.problems(PLAYS, now).colour[0]
+            .press()
+            .expect("its undo");
+        assert_eq!(undo, Press { remedy, undo: true });
+        assert_eq!(
+            doctor.step(Pick::Colour(undo), MODE, TrialOffer::None),
+            Some(Step::HostUndo(remedy, "t-9".into()))
+        );
+        assert_eq!(
+            doctor.step(Pick::Colour(apply), MODE, TrialOffer::None),
+            None,
+            "not offered twice"
+        );
+        doctor.hear(colours(problem, remedy, false), now);
+        assert_eq!(
+            doctor.step(Pick::Colour(undo), MODE, TrialOffer::None),
+            None,
+            "undone: the trial is gone"
+        );
+    }
+}
+
+#[test]
+fn a_guest_or_a_pc_without_the_remedy_gets_no_step() {
+    let press = Press {
+        remedy: RemedyId::Hdr10Picture,
+        undo: false,
+    };
+    let offered = colours(
+        HostProblem::HdrPictureUnlabelled,
+        RemedyId::Hdr10Picture,
+        false,
+    );
+    let guest = DoctorSnapshot {
+        caller_is_owner: false,
+        ..offered.clone()
+    };
+    let without = DoctorSnapshot {
+        eligible_remedies: Vec::new(),
+        ..offered
+    };
+    let now = Instant::now();
+    for answer in [guest, without] {
+        let mut doctor = DoctorV2::default();
+        doctor.hear(answer, now);
+        assert_eq!(
+            doctor.problems(PLAYS, now).colour,
+            [Colour::Plain(HostProblem::HdrPictureUnlabelled)]
+        );
+        assert_eq!(
+            doctor.step(Pick::Colour(press), MODE, TrialOffer::None),
+            None
+        );
+    }
+    let silent = DoctorV2::default();
+    assert_eq!(
+        silent.step(Pick::Colour(press), MODE, TrialOffer::None),
+        None
+    );
+}
+
+#[test]
+fn a_read_from_before_a_remedy_does_not_replace_its_answer() {
+    let mut poll = Poll::default();
+    let start = Instant::now();
+    assert!(poll.read(true, start, || {}));
+    poll.overtaken();
+    assert!(!poll.answered(), "read before the remedy went through");
+    assert!(poll.read(true, start + POLL_EVERY, || {}));
+    assert!(poll.answered(), "the next one counts");
+    poll.overtaken();
+    assert!(poll.read(true, start + 2 * POLL_EVERY, || {}));
+    assert!(poll.answered(), "nothing was on its way");
 }
 
 #[test]

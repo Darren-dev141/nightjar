@@ -13,4 +13,14 @@
     <string name="stream_problem_sound_off">Âm thanh của luồng đang tắt trên thiết bị này. Hãy bật lại trong “Âm thanh”.</string>
     <string name="stream_problem_device_volume">Âm lượng của thiết bị này đang ở mức 0. Hãy tăng lên để nghe luồng.</string>
     <string name="pc_problem_xbox_controllers_full">Windows chỉ cho trò chơi thấy tối đa bốn tay cầm Xbox, và bốn tay cầm đã được dùng. Vì vậy, một tay cầm của bạn hoạt động như DualShock 4. Nhiều trò chơi cũng nhận ra loại này, nhưng không phải tất cả.</string>
+    <string name="pc_problem_hdr_picture_unlabelled">Hình ảnh của trò chơi này trông giống HDR10, nhưng Windows không báo như vậy. Nếu màu bị nhạt, hãy tắt HDR trong trò chơi.</string>
+    <string name="pc_problem_hdr_needs_real_display">Trò chơi này chỉ hỗ trợ HDR trên màn hình HDR thật. Hãy kết nối màn hình hoặc TV HDR, hoặc đầu cắm giả lập báo có HDR, với card đồ họa của PC.</string>
+    <string name="pc_colour_looks_like_hdr10">Hình ảnh của trò chơi này trông giống HDR10, nhưng Windows không báo như vậy. Nếu màu bị nhạt, hãy đọc hình ảnh dưới dạng HDR10. Nếu sau đó màu bị sai, hãy hoàn tác.</string>
+    <string name="pc_colour_read_as_hdr10">PC đọc hình ảnh của trò chơi này dưới dạng HDR10 trong luồng này. Nếu bây giờ màu bị sai, hãy hoàn tác.</string>
+    <string name="pc_colour_can_play_on">Trò chơi này chỉ hỗ trợ HDR trên màn hình HDR thật, không phải trên màn hình ảo bạn đang thấy. Từ lần khởi động tiếp theo, PC có thể hiển thị trò chơi trên %1$s.</string>
+    <string name="pc_colour_play_on_needs_host_control">Trò chơi này chỉ hỗ trợ HDR trên màn hình HDR thật, không phải trên màn hình ảo bạn đang thấy. Để chơi trên %1$s, hãy bật điều khiển máy chủ cho thiết bị này trong giao diện web của PC.</string>
+    <string name="pc_colour_play_on_is_the_owners">Trò chơi này chỉ hỗ trợ HDR trên màn hình HDR thật, không phải trên màn hình ảo bạn đang thấy. Thiết bị đã bắt đầu luồng có thể chọn để PC hiển thị trò chơi trên %1$s từ lần khởi động tiếp theo.</string>
+    <string name="pc_colour_plays_on_hdr_display">Từ lần khởi động tiếp theo, PC hiển thị trò chơi này trên màn hình HDR của PC. Lựa chọn này được lưu cho trò chơi.</string>
+    <string name="pc_colour_button_read_as_hdr10">Đọc dưới dạng HDR10</string>
+    <string name="pc_colour_button_play_on">Lần sau chơi trên %1$s</string>
 </resources>

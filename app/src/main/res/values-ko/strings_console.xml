@@ -67,4 +67,13 @@
     <string name="console_pc_off_body">PC가 절전 모드가 아니고 네트워크에 연결되어 있으며 스트리밍 앱이 실행 중인지 확인하세요.</string>
     <string name="console_pc_off_title">PC에 연결할 수 없음</string>
     <string name="console_host_cached_games">저장된 게임: %1$d</string>
+    <string name="game_update_waiting">업데이트 대기 중</string>
+    <string name="game_update_waiting_size">업데이트 대기 중, %1$s</string>
+    <string name="game_update_running_percent">업데이트 중, %1$d%%</string>
+    <string name="game_update_running">업데이트 중…</string>
+    <string name="game_update_paused">업데이트 일시 중지됨</string>
+    <string name="game_update_paused_percent">업데이트 일시 중지됨, %1$d%%</string>
+    <string name="game_update_now">지금 업데이트</string>
+    <string name="game_update_asked">%1$s에 %2$s 업데이트를 요청했습니다</string>
+    <string name="game_update_failed">%1$s을(를) 업데이트할 수 없습니다</string>
 </resources>

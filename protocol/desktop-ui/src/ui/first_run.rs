@@ -125,7 +125,14 @@ impl SearchActions {
 }
 
 /// Keep painted progress and instructions available to screen readers.
-fn message(ui: &Ui, key: &str, role: egui::Role, at: Pos2, text: Arc<egui::Galley>, ink: Color32) {
+pub(super) fn message(
+    ui: &Ui,
+    key: &str,
+    role: egui::Role,
+    at: Pos2,
+    text: Arc<egui::Galley>,
+    ink: Color32,
+) {
     let rect = Rect::from_min_size(at - vec2(text.size().x / 2.0, 0.0), text.size());
     ui.interact(rect, Id::unique(key), Sense::hover())
         .widget_info(|| egui::WidgetInfo::labeled(role, ui.is_enabled(), text.text()));
@@ -477,7 +484,12 @@ impl Launcher {
             !searching && self.identity_ready && self.identity_error.is_none(),
             crate::device::HAS_APP_SETTINGS && words == tr(help::LOCAL_NETWORK_IOS),
         );
-        let under = head_h + hint_h + WORDS_TO_ADD + actions.height() + LINK_GAP + LINK_H;
+        let moonlight = from_moonlight::Card::of(ui, self);
+        let moonlight_h = moonlight
+            .as_ref()
+            .map_or(0.0, |card| card.height() + WORDS_TO_ADD);
+        let under =
+            head_h + hint_h + WORDS_TO_ADD + moonlight_h + actions.height() + LINK_GAP + LINK_H;
         let (center, radius) = pulse_place(content_room(&ctx), under);
         ctx.data_mut(|d| d.insert_temp(pulse_stood(), (center, radius)));
         let mut rings = Vec::new();
@@ -527,6 +539,10 @@ impl Launcher {
             y += h;
         }
         y += WORDS_TO_ADD;
+        if let Some(card) = moonlight {
+            self.moonlight_card(ui, card, pos2(middle, y), commands);
+            y += moonlight_h;
+        }
         self.first_run_actions(ui, actions, y, commands)
     }
 
@@ -611,7 +627,12 @@ impl Launcher {
             0.0
         };
         let under = CARDS_TO_LINE + line_h + actions.height() + LINK_GAP + LINK_H;
-        let mut y = block_top(content_room(&ctx), before + cards_h + under) + dy;
+        // Over the PCs found: it can save them the PIN.
+        let moonlight = from_moonlight::Card::of(ui, self);
+        let moonlight_h = moonlight
+            .as_ref()
+            .map_or(0.0, |card| card.height() + card::GAP);
+        let mut y = block_top(content_room(&ctx), before + moonlight_h + cards_h + under) + dy;
         let hint_at = pos2(middle, y + title.size().y + space::S);
         message(
             ui,
@@ -630,6 +651,10 @@ impl Launcher {
             *ON_SURFACE_VARIANT,
         );
         y += before;
+        if let Some(card) = moonlight {
+            self.moonlight_card(ui, card, pos2(middle, y), commands);
+            y += moonlight_h;
+        }
         for (n, host) in list.iter().enumerate() {
             let slot = Rect::from_min_size(pos2(middle - card_w / 2.0, y), vec2(card_w, card_h));
             self.found_card(ui, host, slot, action_w, n == 0, commands);

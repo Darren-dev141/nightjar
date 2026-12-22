@@ -354,6 +354,10 @@ fn decode(
         let tried = first_that_decodes(attempt_order.clone(), try_prime, |order, planes| {
             let mut decoder =
                 media::VideoDecoder::open_stream(codec, pictures, order, true, planes, |_, _| {})?;
+            #[cfg(target_os = "linux")]
+            if let Some(why) = vaapi_picture_wrong(&mut decoder, codec, pictures, data) {
+                return Ok((Attempt::of(&decoder), Err(why)));
+            }
             // When running on the Vulkan GPU renderer, verify VAAPI -> Vulkan image mapping
             // for ordinary NV12/P010 as well as 4:4:4 surfaces so the probe exercises the same
             // hand-off path the stream uses (on OpenGL `map_to_vulkan` is a no-op).
@@ -405,6 +409,34 @@ fn decode(
             Err(reason) => return Err(reason),
         }
     }
+}
+
+/// Why the picture VA-API makes of the 4:2:0 fixture `data` is a wrong one, for which the decoder
+/// is left out from then on (`media::picture_check`); none when it is right or cannot be read.
+/// `NIGHTJAR_FORCE_VAAPI=1` keeps VA-API whatever it shows. The decoder is as new afterwards.
+#[cfg(target_os = "linux")]
+fn vaapi_picture_wrong(
+    decoder: &mut media::VideoDecoder,
+    codec: media::Codec,
+    pictures: media::Pictures,
+    data: &[u8],
+) -> Option<String> {
+    let forced = super::env_flag(crate::linux_video::FORCE_VAAPI_ENVIRONMENT) == Some(true);
+    if decoder.hardware != media::Hardware::Vaapi || pictures.chroma444 || forced {
+        return None;
+    }
+    // Before a map or an export is set up, VA-API's pictures come out in memory.
+    let wrong = match (decoder.send(data, 0), decoder.receive()) {
+        // SAFETY: the picture is alive, and so is the memory it is mapped to.
+        (0, media::Received::Frame(picture)) if !decoder.refused() => unsafe {
+            media::picture_check::wrong(&picture.info())
+        },
+        _ => None,
+    };
+    decoder.flush();
+    let why = format!("it decoded {}", wrong?);
+    media::picture_check::leave_out(codec, pictures);
+    Some(why)
 }
 
 /// Whether FFmpeg's V4L2 M2M backend can decode `codec` (AV1 has no V4L2 M2M decoder in our

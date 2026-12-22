@@ -45,6 +45,7 @@ pub mod party_audio;
 pub mod pen;
 pub mod phase_lock;
 pub mod pipeline_rates;
+pub mod play_uri;
 pub mod present_clock;
 pub mod ps_speaker_pcm;
 pub mod pyrowave;

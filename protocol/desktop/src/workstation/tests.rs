@@ -2851,7 +2851,7 @@ fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejectio
         let settled = coord
             .runtime
             .as_mut()
-            .is_some_and(|rt| !rt.has_in_flight_rwbn() && rt.video_negotiation_error().is_some());
+            .is_some_and(|rt| !rt.has_in_flight_rwbn() && rt.no_window_open());
         if settled {
             break;
         }
