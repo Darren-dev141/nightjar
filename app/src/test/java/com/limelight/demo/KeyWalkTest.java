@@ -220,6 +220,10 @@ public class KeyWalkTest {
         Canvas canvas = new Canvas(drawn);
         canvas.translate(-crop.left, -crop.top);
         canvas.clipRect(0, 0, width, height);
+        // What rests is judged, not the first frame after a change: drawn in software, a heading that is back at full alpha goes through a
+        // layer of its own size once more (View's PFLAG3_VIEW_IS_ANIMATING_ALPHA), which cut a ring in it. The screen's own drawing does not.
+        screen.getWindow().getDecorView().draw(canvas);
+        drawn.eraseColor(Color.TRANSPARENT);
         screen.getWindow().getDecorView().draw(canvas);
         int ring = MaterialColors.getColor(stop, R.attr.glassRing, Color.WHITE);
         for (View shape : shapes) {
