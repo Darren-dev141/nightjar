@@ -7,6 +7,7 @@ package com.limelight.update;
 import android.app.Activity;
 import android.app.Application;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Build;
@@ -100,6 +101,40 @@ public class UpdateFlowSafetyTest {
             assertEquals(activity.getString(R.string.update_action_update),
                     offer.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
         }
+    }
+
+    /** Android 11 and later can end the app when the install permission is given: the next start offers the update again. */
+    @Test
+    public void anUpdateComesBackWhenGivingTheInstallPermissionEndedTheApp() {
+        try (ActivityController<SettingsScreen> controller =
+                     Robolectric.buildActivity(SettingsScreen.class).setup()) {
+            SettingsScreen activity = controller.get();
+            Context app = activity.getApplicationContext();
+            UpdatePrefs prefs = new UpdatePrefs(app);
+            assertFalse("nothing was started", UpdateFlow.resumesUpdate(app, prefs));
+
+            openInstallPermission(activity);
+            Shadows.shadowOf(app.getPackageManager()).setCanRequestPackageInstalls(true);
+            assertFalse("the offer still waits behind the settings", UpdateFlow.resumesUpdate(app, prefs));
+
+            openInstallPermission(activity);
+            ReflectionHelpers.setStaticField(UpdateFlow.class, "offerWaits", false);
+            assertFalse("the permission was not given", UpdateFlow.resumesUpdate(app, prefs));
+
+            openInstallPermission(activity);
+            ReflectionHelpers.setStaticField(UpdateFlow.class, "offerWaits", false);
+            Shadows.shadowOf(app.getPackageManager()).setCanRequestPackageInstalls(true);
+            assertTrue(UpdateFlow.resumesUpdate(app, prefs));
+            assertFalse("only once", UpdateFlow.resumesUpdate(app, prefs));
+        }
+    }
+
+    private static void openInstallPermission(SettingsScreen activity) {
+        Shadows.shadowOf(activity.getApplicationContext().getPackageManager()).setCanRequestPackageInstalls(false);
+        UpdateFlow.showOffer(activity, RELEASE);
+        latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
     }
 
     /** A new download can fix a broken one. A release that lacks this device's file or its checksum stays as it is. */
