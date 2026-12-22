@@ -53,13 +53,13 @@ public final class UpdatePrefs {
         state.edit().putBoolean(AWAITING_PERMISSION, true).apply();
     }
 
-    /** Whether one waits, once. */
-    public boolean takeAwaitedPermission() {
-        boolean awaited = state.getBoolean(AWAITING_PERMISSION, false);
-        if (awaited) {
-            state.edit().remove(AWAITING_PERMISSION).apply();
-        }
-        return awaited;
+    public boolean awaitsInstallPermission() {
+        return state.getBoolean(AWAITING_PERMISSION, false);
+    }
+
+    /** The user has its offer again, or there is nothing to offer. */
+    public void clearAwaitedPermission() {
+        state.edit().remove(AWAITING_PERMISSION).apply();
     }
 
     public String skippedVersion() {
