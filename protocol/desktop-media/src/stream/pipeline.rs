@@ -135,6 +135,16 @@ pub(super) fn native_decoders_enabled(setting: bool) -> bool {
     resolve_native_decoders(native_env_override_cached(), setting)
 }
 
+/// Checks native decoding on `hardware`'s device in the background while a launch connects, so that
+/// the stream need not wait for it.
+#[cfg(target_os = "linux")]
+pub fn check_native_ahead(setting: bool, hardware: Hardware) {
+    if native_decoders_enabled(setting) && matches!(hardware, Hardware::Auto(..) | Hardware::Vaapi)
+    {
+        vaapi_direct::check_ahead(media::vaapi_node(hardware).minor());
+    }
+}
+
 /// How a native rung's decode failure relates to the stream's parameter identity,
 /// classified by the driver that owns the session (each session only exposes
 /// `BadParams(&'static str)` for these refusals, so the mapping is per codec in
@@ -1271,11 +1281,7 @@ impl Decoder {
         {
             let codec = native_common::native_codec_of(setup);
             let node = media::vaapi_node(self.hardware).minor();
-            if !vaapi_direct::device_decodes(node, codec) {
-                eprintln!(
-                    "nightjar: native VA-API: the device has no VA driver that decodes {codec:?}"
-                );
-            } else if vaapi_direct::device_decodes_right(node, codec).is_ok() {
+            if vaapi_direct::device_decodes_right(node, codec).is_ok() {
                 self.install_native(vaapi_direct::decoder_name(codec));
                 self.vaapi_direct = Some(vaapi_direct::VaapiDirect::new(
                     *setup,

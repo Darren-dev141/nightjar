@@ -1,13 +1,19 @@
 //! Decodes the first pictures of a bundled clip with a native decoder before a stream relies on
 //! it, once for each device and codec. A driver can accept a codec and still get it wrong, and
-//! then the user would be the first to see it; such a device stays with FFmpeg.
+//! then the user would be the first to see it; such a device stays with FFmpeg. The check runs on
+//! a thread of its own, which a launch starts while it connects.
 
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex, MutexGuard};
+use std::time::Duration;
 
 use nightjar_core::session;
 
 use crate::latency_bench::{AV1_CLIP, H264_CLIP, HEVC_CLIP};
 use crate::native_decode::Codec;
+
+/// How long a stream's start waits for the answer, which takes about a tenth of a second. A driver
+/// that hangs in the check must not keep the stream from starting: FFmpeg takes it then.
+const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 60 } else { 2 });
 
 /// A key frame and pictures that each predict from the one before, so the last one is right only
 /// if all are.
@@ -32,22 +38,76 @@ fn hash(bytes: &[u8]) -> u64 {
     })
 }
 
-/// Whether the native decoder `label` gets `codec` right on `device`, or why not. `decode` takes
-/// the clip's first access units and returns the last picture's [`SIZE`] as tight NV12. Asked
-/// once: the streams after the first get the same answer.
+/// A native decoder by its name, the render node it decodes on and the codec.
+pub(super) type Key = (&'static str, Option<u32>, Codec);
+
+/// The answers so far, none for a check that is still running.
+type Answers = Vec<(Key, Option<Result<(), String>>)>;
+
+static ANSWERS: Mutex<Answers> = Mutex::new(Vec::new());
+static ANSWERED: Condvar = Condvar::new();
+
+fn answers() -> MutexGuard<'static, Answers> {
+    ANSWERS.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+fn settle(key: Key, answer: Result<(), String>) {
+    if let Some((_, open)) = answers().iter_mut().find(|(asked, _)| *asked == key) {
+        *open = Some(answer);
+    }
+    ANSWERED.notify_all();
+}
+
+/// Starts the check of `key`'s decoder in the background, unless it has been started before.
+/// `decode` takes the clip's first access units and returns the last picture's [`SIZE`] as tight
+/// NV12.
+pub(super) fn start(
+    key: Key,
+    decode: impl FnOnce(&[Vec<u8>]) -> Result<Vec<u8>, String> + Send + 'static,
+) {
+    {
+        let mut answers = answers();
+        if answers.iter().any(|(asked, _)| *asked == key) {
+            return;
+        }
+        answers.push((key, None));
+    }
+    let thread = std::thread::Builder::new().name("decoder-check".into());
+    if let Err(error) = thread.spawn(move || settle(key, check(key, decode))) {
+        settle(key, Err(format!("no thread for the check: {error}")));
+    }
+}
+
+/// Whether `key`'s decoder gets the clip right, or why not. Waits `patience` for a check that is
+/// running.
+fn answer(key: Key, patience: Duration) -> Result<(), String> {
+    let known = |answers: &Answers| {
+        let known = answers.iter().find(|(asked, _)| *asked == key);
+        known.and_then(|(_, answer)| answer.clone())
+    };
+    let (answers, _) = ANSWERED
+        .wait_timeout_while(answers(), patience, |answers| known(answers).is_none())
+        .unwrap_or_else(|error| error.into_inner());
+    known(&answers).unwrap_or_else(|| {
+        let (label, _, codec) = key;
+        eprintln!("nightjar: {label}: FFmpeg decodes {codec:?} here, the check has not ended yet");
+        Err("the driver has not answered yet".into())
+    })
+}
+
+/// [`start`] and its answer. Streams after the first get the same one.
 pub(super) fn passed(
-    label: &'static str,
-    device: Option<u32>,
-    codec: Codec,
+    key: Key,
+    decode: impl FnOnce(&[Vec<u8>]) -> Result<Vec<u8>, String> + Send + 'static,
+) -> Result<(), String> {
+    start(key, decode);
+    answer(key, PATIENCE)
+}
+
+fn check(
+    (label, _, codec): Key,
     decode: impl FnOnce(&[Vec<u8>]) -> Result<Vec<u8>, String>,
 ) -> Result<(), String> {
-    type Known = Vec<((&'static str, Option<u32>, Codec), Result<(), String>)>;
-    static KNOWN: Mutex<Known> = Mutex::new(Vec::new());
-    let mut known = KNOWN.lock().unwrap_or_else(|error| error.into_inner());
-    let key = (label, device, codec);
-    if let Some((_, outcome)) = known.iter().find(|(asked, _)| *asked == key) {
-        return outcome.clone();
-    }
     let started = session::now_us();
     let (clip, expected) = clip_of(codec);
     let outcome = crate::mp4::read(clip)
@@ -68,7 +128,6 @@ pub(super) fn passed(
             eprintln!("nightjar: {label}: FFmpeg decodes {codec:?} here, the check failed: {why}");
         }
     }
-    known.push((key, outcome.clone()));
     outcome
 }
 
@@ -116,19 +175,35 @@ mod tests {
             (Codec::Hevc, media::Codec::Hevc),
             (Codec::Av1, media::Codec::Av1),
         ] {
-            let right = |samples: &[Vec<u8>]| Ok(software(ffmpeg, samples));
-            assert_eq!(passed("software", None, codec, right), Ok(()), "{codec:?}");
-            let wrong = |samples: &[Vec<u8>]| {
+            let right = move |samples: &[Vec<u8>]| Ok(software(ffmpeg, samples));
+            let key = ("software", None, codec);
+            assert_eq!(passed(key, right), Ok(()), "{codec:?}");
+            let wrong = move |samples: &[Vec<u8>]| {
                 let mut picture = software(ffmpeg, samples);
                 picture[0] ^= 1;
                 Ok(picture)
             };
-            assert!(passed("one wrong sample", None, codec, wrong).is_err());
-            let none = passed("none", None, codec, |_| Err("no device".into()));
-            assert_eq!(none, Err("no device".into()));
+            let key = ("one wrong sample", None, codec);
+            assert!(passed(key, wrong).is_err());
             // The first answer stands.
-            let right = |samples: &[Vec<u8>]| Ok(software(ffmpeg, samples));
-            assert!(passed("one wrong sample", None, codec, right).is_err());
+            assert!(passed(key, right).is_err());
+            let none = passed(("none", None, codec), |_| Err("no device".into()));
+            assert_eq!(none, Err("no device".into()));
         }
+    }
+
+    #[test]
+    fn a_stream_does_not_wait_for_a_driver_that_hangs() {
+        let key = ("slow", None, Codec::H264);
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        start(key, move |_| {
+            wait.recv().unwrap();
+            Err("an answer after all".into())
+        });
+        let early = answer(key, Duration::from_millis(10));
+        assert_eq!(early, Err("the driver has not answered yet".into()));
+        go.send(()).unwrap();
+        let late = answer(key, PATIENCE);
+        assert_eq!(late, Err("an answer after all".into()));
     }
 }
