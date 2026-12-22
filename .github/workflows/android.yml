@@ -270,7 +270,8 @@ jobs:
           TAG: ${{ inputs.prerelease_tag }}
           NOTES: ${{ inputs.release_notes }}
         run: |
-          zip -qj smoke-screenshots.zip docs/screenshots/*.png
+          # The release build's pictures lie in a folder below, under the same names.
+          python3 -m zipfile -c smoke-screenshots.zip docs/screenshots/ui-v2
           gh release create "$TAG" nightjar-arm64-debug.apk smoke-screenshots.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "$TAG" \
             --notes "${NOTES:-Debug-signed arm64 test build from $GITHUB_SHA. Uninstall builds signed by another CI run first.}"
