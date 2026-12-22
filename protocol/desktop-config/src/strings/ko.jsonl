@@ -1388,7 +1388,6 @@
 ["OLED black", "OLED 블랙"]
 ["One-tap sets of resolution, frame rate and bitrate.", "해상도, 프레임 속도, 비트레이트를 한 번에 설정합니다."]
 ["Presets", "사전 설정"]
-["Export the latest latency benchmark results as a CSV file.", "최근 지연 벤치마크 결과를 CSV 파일로 내보냅니다."]
 ["Source and licenses", "소스 및 라이선스"]
 ["System", "시스템"]
 ["Choose app appearance: System matches your OS, Light stays bright, Dark uses dark surfaces, and OLED black uses pure black.", "앱 테마를 선택합니다. 시스템은 OS 설정을 따르고, 밝게는 밝은 화면, 어둡게는 어두운 화면, OLED 블랙은 순수 검정을 사용합니다."]
@@ -3024,3 +3023,4 @@
 ["Shows live stream stats, such as frame rate, ping and lost frames, over the game.", "프레임 속도, 핑, 손실된 프레임 등 스트림 상태를 게임 위에 실시간으로 표시합니다."]
 ["Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.", "캡처는 마우스나 리모컨이 움직인 거리를 전달하며 게임에 알맞습니다. 데스크톱 포인터는 가리킨 곳에 PC 포인터를 놓으며 바탕 화면과 메뉴에 알맞습니다."]
 ["Choose what opens at launch: Home with your games, or the list of your PCs.", "시작할 때 열리는 화면을 선택합니다. 게임이 있는 홈 또는 PC 목록입니다."]
+["Save the last stream’s timings as a CSV file.", "마지막 스트림의 시간 측정값을 CSV 파일로 저장합니다."]

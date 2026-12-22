@@ -1388,7 +1388,6 @@
 ["OLED black", "Đen OLED"]
 ["One-tap sets of resolution, frame rate and bitrate.", "Độ phân giải, tốc độ khung hình và bitrate chỉ với một chạm."]
 ["Presets", "Cấu hình sẵn"]
-["Export the latest latency benchmark results as a CSV file.", "Xuất kết quả đo độ trễ gần nhất thành tệp CSV."]
 ["Source and licenses", "Mã nguồn và giấy phép"]
 ["System", "Hệ thống"]
 ["Choose app appearance: System matches your OS, Light stays bright, Dark uses dark surfaces, and OLED black uses pure black.", "Chọn giao diện ứng dụng: Hệ thống theo máy, Sáng giữ nền sáng, Tối dùng bề mặt tối và Đen OLED dùng màu đen thuần."]
@@ -3024,3 +3023,4 @@
 ["Shows live stream stats, such as frame rate, ping and lost frames, over the game.", "Hiển thị số liệu stream trực tiếp như tốc độ khung hình, ping và khung hình bị mất trên trò chơi."]
 ["Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.", "Đã chiếm gửi quãng di chuyển của chuột hoặc điều khiển từ xa, đúng như trò chơi cần. Con trỏ máy tính đặt con trỏ của PC vào nơi bạn chỉ, dành cho màn hình nền và menu."]
 ["Choose what opens at launch: Home with your games, or the list of your PCs.", "Chọn màn hình mở ra khi khởi động: Trang chủ với các trò chơi hoặc danh sách PC của bạn."]
+["Save the last stream’s timings as a CSV file.", "Lưu số liệu thời gian của stream gần nhất thành tệp CSV."]

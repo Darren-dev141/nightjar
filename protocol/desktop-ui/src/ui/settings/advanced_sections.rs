@@ -467,7 +467,7 @@ pub(super) fn draw_advanced_sections(
             rows,
             &[],
             "Export latency CSV",
-            "Export the latest latency benchmark results as a CSV file.",
+            "Save the last stream’s timings as a CSV file.",
             |ui, _| {
                 let button = quiet_button(ui, "Export");
                 if button.clicked() {

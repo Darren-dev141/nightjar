@@ -1388,7 +1388,6 @@
 ["OLED black", "Чорний OLED"]
 ["One-tap sets of resolution, frame rate and bitrate.", "Роздільність, частота кадрів і бітрейт одним дотиком."]
 ["Presets", "Пресети"]
-["Export the latest latency benchmark results as a CSV file.", "Експортувати останні результати тесту затримки як файл CSV."]
 ["Source and licenses", "Вихідний код і ліцензії"]
 ["System", "Системна"]
 ["Choose app appearance: System matches your OS, Light stays bright, Dark uses dark surfaces, and OLED black uses pure black.", "Зовнішній вигляд застосунку: Системна відповідає ОС, Світла — світла, Темна — темна, а Чорний OLED — чисто чорна."]
@@ -3024,3 +3023,4 @@
 ["Shows live stream stats, such as frame rate, ping and lost frames, over the game.", "Показує поверх гри дані трансляції наживо: частоту кадрів, пінг, втрачені кадри."]
 ["Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.", "«Захоплено» передає, наскільки зсунулася миша чи пульт, як очікують ігри. «Вказівник робочого столу» ставить вказівник ПК туди, куди ви вказуєте, — для робочого столу й меню."]
 ["Choose what opens at launch: Home with your games, or the list of your PCs.", "Виберіть, що відкривається під час запуску: головна з іграми чи список ваших ПК."]
+["Save the last stream’s timings as a CSV file.", "Зберігає заміри часу останньої трансляції у файл CSV."]

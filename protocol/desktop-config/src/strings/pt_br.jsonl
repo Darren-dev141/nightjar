@@ -1388,7 +1388,6 @@
 ["OLED black", "Preto OLED"]
 ["One-tap sets of resolution, frame rate and bitrate.", "Resolução, taxa de quadros e taxa de bits com um toque."]
 ["Presets", "Predefinições"]
-["Export the latest latency benchmark results as a CSV file.", "Exporta os resultados mais recentes do teste de latência como arquivo CSV."]
 ["Source and licenses", "Código-fonte e licenças"]
 ["System", "Sistema"]
 ["Choose app appearance: System matches your OS, Light stays bright, Dark uses dark surfaces, and OLED black uses pure black.", "Escolha a aparência do app: Sistema acompanha o sistema, Claro mantém tudo claro, Escuro usa superfícies escuras e Preto OLED usa preto puro."]
@@ -3024,3 +3023,4 @@
 ["Shows live stream stats, such as frame rate, ping and lost frames, over the game.", "Mostra sobre o jogo dados da transmissão ao vivo, como taxa de quadros, ping e quadros perdidos."]
 ["Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.", "Capturado transmite quanto o mouse ou o controle remoto se move, como os jogos esperam. Ponteiro da área de trabalho coloca o ponteiro do PC onde você aponta, para a área de trabalho e os menus."]
 ["Choose what opens at launch: Home with your games, or the list of your PCs.", "Escolha o que abre ao iniciar: o Início com seus jogos ou a lista dos seus PCs."]
+["Save the last stream’s timings as a CSV file.", "Salva os tempos da última transmissão em um arquivo CSV."]

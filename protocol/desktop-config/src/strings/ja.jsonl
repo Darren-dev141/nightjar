@@ -1388,7 +1388,6 @@
 ["OLED black", "OLEDブラック"]
 ["One-tap sets of resolution, frame rate and bitrate.", "解像度、フレームレート、ビットレートをワンタップで設定します。"]
 ["Presets", "プリセット"]
-["Export the latest latency benchmark results as a CSV file.", "最新の遅延ベンチマーク結果を CSV ファイルとしてエクスポートします。"]
 ["Source and licenses", "ソースとライセンス"]
 ["System", "システム"]
 ["Choose app appearance: System matches your OS, Light stays bright, Dark uses dark surfaces, and OLED black uses pure black.", "アプリの外観を選択します。システムは OS に合わせ、ライトは明るく、ダークは暗め、OLEDブラックは完全な黒を使用します。"]
@@ -3024,3 +3023,4 @@
 ["Shows live stream stats, such as frame rate, ping and lost frames, over the game.", "フレームレート、ping、失われたフレームなど、ストリームの状態をゲームの上にリアルタイムで表示します。"]
 ["Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.", "「キャプチャ」はマウスやリモコンの移動量を送ります。ゲーム向きです。「デスクトップポインター」は指した位置に PC のポインターを置きます。デスクトップやメニュー向きです。"]
 ["Choose what opens at launch: Home with your games, or the list of your PCs.", "起動時に開く画面を選びます。ゲームが並ぶホーム、または PC の一覧です。"]
+["Save the last stream’s timings as a CSV file.", "直前のストリームの時間計測を CSV ファイルに保存します。"]
