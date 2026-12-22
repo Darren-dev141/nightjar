@@ -638,6 +638,20 @@ fn tab_bar(
     }
 }
 
+/// Where its parts are in the window `ctx` draws.
+fn placed(ctx: &Context) -> Geometry {
+    let screen = ctx.content_rect();
+    let safe = super::safe_area::safe_area(ctx);
+    super::safe_area::duo(ctx)
+        .and_then(|duo| duo_geometry(screen, safe, duo))
+        .unwrap_or_else(|| geometry_for(screen, super::safe_area::form_factor(ctx), safe))
+}
+
+/// What the open Control Center covers, in points; the stream shows beside it.
+pub fn panel(ctx: &Context) -> Rect {
+    placed(ctx).panel
+}
+
 /// One frame of the open Control Center: scrim over video, restrained Smoked Obsidian panel,
 /// compact live telemetry header, 4-pill top tab bar, scrollable tab page, and pinned footer.
 pub fn show(
@@ -649,10 +663,7 @@ pub fn show(
     footer: impl FnOnce(&mut Ui),
 ) -> Shown {
     let screen = ctx.content_rect();
-    let safe = super::safe_area::safe_area(ctx);
-    let g = super::safe_area::duo(ctx)
-        .and_then(|duo| duo_geometry(screen, safe, duo))
-        .unwrap_or_else(|| geometry_for(screen, super::safe_area::form_factor(ctx), safe));
+    let g = placed(ctx);
     if !state.open {
         state.open = true;
         if let Some(id) = state.focus {

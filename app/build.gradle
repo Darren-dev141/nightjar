@@ -757,6 +757,7 @@ android {
         debug {
             // -PdebugIdSuffix=.n5 installs a side-by-side debug copy; the default stays ".debug".
             applicationIdSuffix project.findProperty("debugIdSuffix") ?: ".debug"
+            resValue "string", "game_search_authority", "games.com.butterpollo.client${project.findProperty("debugIdSuffix") ?: ".debug"}"
             // -PdebugNotDebuggable keeps the debug sources (the demo) but runs at a user's speed, for frame-time A/Bs.
             debuggable !project.hasProperty("debugNotDebuggable")
             if (project.hasProperty("debugNotDebuggable")) {
@@ -771,6 +772,7 @@ android {
         }
         release {
             resValue "string", "app_label", brandName
+            resValue "string", "game_search_authority", "games.com.butterpollo.client"
 
             minifyEnabled true
             // Leaves out what Material and AppCompat bring for widgets this app doesn't have.

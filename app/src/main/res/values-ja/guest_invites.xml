@@ -12,7 +12,7 @@
     <string name="invite_connecting">インターネット経由で %1$s に接続しています…</string>
     <string name="invite_connecting_hint">最大 1 分ほどかかることがあります。</string>
     <string name="invite_accepted_title">招待を受け入れました</string>
-    <string name="invite_accepted">%1$s が一覧に追加されました。そこで誰かがプレイしているゲームに参加すると、その人が許可します。</string>
+    <string name="invite_accepted">%1$s が一覧に追加されました。その PC で誰かがプレイしているゲームに参加できます。参加には相手の許可が必要です。</string>
     <string name="invite_title">インターネット経由で友達を招待</string>
     <string name="invite_made">この招待は 1 人だけに送ってください。相手の Nightjar をゲストとして 1 回だけペアリングし、1 日有効です。</string>
     <string name="invite_copy">招待をコピー</string>

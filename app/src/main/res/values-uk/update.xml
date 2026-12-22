@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="host_update_available">Доступне оновлення Rubylight %1$s</string>
-    <string name="host_update_stream_notice">Доступний Rubylight %1$s. Оновіть його у вебінтерфейсі ПК, у розділі «Settings».</string>
+    <string name="host_update_stream_notice">Доступна версія Rubylight %1$s. Оновіть у вебінтерфейсі ПК, у розділі «Налаштування».</string>
     <string name="update_stream_notice">Доступний Nightjar %1$s. Відкрийте налаштування Nightjar для оновлення.</string>
     <string name="title_check_updates">Автоматично перевіряти оновлення</string>
     <string name="summary_check_updates">Автоматично перевіряти оновлення під час запуску без самостійного встановлення.</string>
@@ -29,10 +29,10 @@
     <string name="update_error_install_start">Не вдалося почати оновлення.</string>
     <string name="update_error_install">Не вдалося встановити оновлення: %1$s</string>
     <string name="update_error_install_blocked">Android не відкрив екран встановлення. Повторіть оновлення.</string>
-    <string name="host_update_pill">Оновити %1$s</string>
-    <string name="host_update_pill_a11y">Оновити програму на %1$s до %2$s</string>
+    <string name="host_update_pill">Оновити до %1$s</string>
+    <string name="host_update_pill_a11y">Оновити застосунок для трансляції на %1$s до %2$s</string>
     <string name="host_update_stream_notice_in_app">Доступна версія Rubylight %1$s. Оновіть через Центр керування або картку ПК.</string>
     <string name="host_update_stream_action">Оновити хост до %1$s</string>
-    <string name="host_update_stream_detail">Завершує трансляцію та перезапускає програму на ПК</string>
-    <string name="host_update_stream_confirm">Це завершить трансляцію та перезапустить програму на ПК для встановлення версії %1$s.</string>
+    <string name="host_update_stream_detail">Завершує трансляцію та перезапускає застосунок для трансляції на ПК</string>
+    <string name="host_update_stream_confirm">Щоб установити версію %1$s, трансляція завершиться, а застосунок для трансляції на ПК перезапуститься.</string>
 </resources>

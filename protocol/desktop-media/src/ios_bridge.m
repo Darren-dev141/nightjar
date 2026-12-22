@@ -14,6 +14,7 @@
 #import <CoreHaptics/CoreHaptics.h>
 #if !TARGET_OS_TV
 #import <CoreMotion/CoreMotion.h>
+#import <CoreSpotlight/CoreSpotlight.h>
 #endif
 #import <Foundation/Foundation.h>
 #import <GameController/GameController.h>
@@ -1573,6 +1574,157 @@ void nj_ios_pick_files(const char *extension, bool many, NJIosFilesPicked done, 
         }
     });
 }
+
+// ---------------------------------------------------------------------------
+// Games in the device's own search (Spotlight)
+// ---------------------------------------------------------------------------
+
+#if TARGET_OS_TV
+void nj_ios_search_show(const char *games) {
+    (void)games;
+}
+
+size_t nj_ios_search_take_press(char *buf, size_t cap) {
+    (void)buf;
+    (void)cap;
+    return 0;
+}
+#else
+static NSString *const kNJSearchDomain = @"games";
+// Which list is the newest: deleting the one of before ends later, on a queue of the system's.
+static _Atomic uint64_t g_search_turn = 0;
+
+static os_unfair_lock g_search_lock = OS_UNFAIR_LOCK_INIT;
+static NSString *g_search_press = nil;
+
+static CSSearchableIndex *nj_ios_search_index(void) {
+    static CSSearchableIndex *index = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // Readable once the device was unlocked after its start, as the search itself is.
+        index = [[CSSearchableIndex alloc]
+                 initWithName:@"nightjar-games"
+              protectionClass:NSFileProtectionCompleteUntilFirstUserAuthentication];
+    });
+    return index;
+}
+
+// `games`: a JSON array of {"link", "title", "pc"}, in place of what the search holds.
+void nj_ios_search_show(const char *games) {
+    @autoreleasepool {
+        if (!games || !CSSearchableIndex.isIndexingAvailable) {
+            return;
+        }
+        id parsed = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:games length:strlen(games)]
+                                                    options:0
+                                                      error:NULL];
+        NSMutableArray<CSSearchableItem *> *items = [NSMutableArray array];
+        if ([parsed isKindOfClass:NSArray.class]) {
+            for (NSDictionary *game in (NSArray *)parsed) {
+                CSSearchableItemAttributeSet *shown =
+                    [[CSSearchableItemAttributeSet alloc] initWithContentType:UTTypeItem];
+                shown.title = game[@"title"];
+                shown.contentDescription = game[@"pc"];
+                CSSearchableItem *item = [[CSSearchableItem alloc] initWithUniqueIdentifier:game[@"link"]
+                                                                           domainIdentifier:kNJSearchDomain
+                                                                               attributeSet:shown];
+                // The app takes its games away itself; without this they go after a month.
+                item.expirationDate = NSDate.distantFuture;
+                [items addObject:item];
+            }
+        }
+        uint64_t mine = atomic_fetch_add(&g_search_turn, 1) + 1;
+        CSSearchableIndex *index = nj_ios_search_index();
+        [index deleteSearchableItemsWithDomainIdentifiers:@[ kNJSearchDomain ]
+                                        completionHandler:^(NSError *error) {
+            if (error || items.count == 0 || atomic_load(&g_search_turn) != mine) {
+                return;
+            }
+            [index indexSearchableItems:items completionHandler:nil];
+        }];
+    }
+}
+
+static bool nj_ios_keep_search_press(NSUserActivity *activity) {
+    if (![activity.activityType isEqualToString:CSSearchableItemActionType]) {
+        return false;
+    }
+    id link = activity.userInfo[CSSearchableItemActivityIdentifier];
+    if (![link isKindOfClass:NSString.class]) {
+        return false;
+    }
+    os_unfair_lock_lock(&g_search_lock);
+    g_search_press = [link copy];
+    os_unfair_lock_unlock(&g_search_lock);
+    return true;
+}
+
+size_t nj_ios_search_take_press(char *buf, size_t cap) {
+    if (!buf || cap == 0) {
+        return 0;
+    }
+    os_unfair_lock_lock(&g_search_lock);
+    NSString *link = g_search_press;
+    g_search_press = nil;
+    os_unfair_lock_unlock(&g_search_lock);
+    const char *text = link.UTF8String;
+    size_t len = text ? strlen(text) : 0;
+    // Half a link is none.
+    if (len == 0 || len >= cap) {
+        return 0;
+    }
+    memcpy(buf, text, len + 1);
+    return len;
+}
+
+static BOOL nj_ios_app_continue(id self, SEL selector, UIApplication *app, NSUserActivity *activity,
+                                void (^restore)(NSArray *)) {
+    (void)self;
+    (void)selector;
+    (void)app;
+    (void)restore;
+    return nj_ios_keep_search_press(activity);
+}
+
+static void nj_ios_scene_continue(id self, SEL selector, UIScene *scene, NSUserActivity *activity) {
+    (void)self;
+    (void)selector;
+    (void)scene;
+    nj_ios_keep_search_press(activity);
+}
+
+typedef void (*NJSceneConnect)(id, SEL, UIScene *, UISceneSession *, UISceneConnectionOptions *);
+static NJSceneConnect g_scene_connect = NULL;
+
+static void nj_ios_scene_connect(id self, SEL selector, UIScene *scene, UISceneSession *session,
+                                 UISceneConnectionOptions *options) {
+    // A press that starts the app comes along here, and not in scene:continueUserActivity:.
+    for (NSUserActivity *activity in options.userActivities) {
+        nj_ios_keep_search_press(activity);
+    }
+    g_scene_connect(self, selector, scene, session, options);
+}
+
+// SDL's delegates pass on links and files, but no search press. This runs before main, because
+// UIKit asks its delegate what it can do when it gets it. A later SDL that takes them itself keeps
+// its own methods: class_addMethod replaces none.
+__attribute__((constructor)) static void nj_ios_follow_search(void) {
+    Class app = objc_getClass("SDLUIKitDelegate");
+    if (app) {
+        class_addMethod(app, @selector(application:continueUserActivity:restorationHandler:),
+                        (IMP)nj_ios_app_continue, "B@:@@@?");
+    }
+    Class scene = objc_getClass("SDLUIKitSceneDelegate");
+    if (scene) {
+        class_addMethod(scene, @selector(scene:continueUserActivity:), (IMP)nj_ios_scene_continue, "v@:@@");
+        Method connect = class_getInstanceMethod(scene, @selector(scene:willConnectToSession:options:));
+        if (connect) {
+            g_scene_connect = (NJSceneConnect)method_getImplementation(connect);
+            method_setImplementation(connect, (IMP)nj_ios_scene_connect);
+        }
+    }
+}
+#endif
 
 // ---------------------------------------------------------------------------
 // Apple Pencil Double-Tap Interaction

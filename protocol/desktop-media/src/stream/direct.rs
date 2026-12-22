@@ -366,6 +366,8 @@ pub struct Direct {
     histogram_failure_notice: Option<String>,
     /// Frame Warp's HUD mask (`t2`).
     mask: super::frame_warp::D3d11Mask,
+    /// Cuts at the scissor rectangle, for the magnifier; made when that is first open.
+    scissored: Option<ID3D11RasterizerState>,
 }
 
 /// Counts one histogram read-back failure against `failures`, tripping `disabled` at
@@ -543,6 +545,7 @@ impl Direct {
                 compute: compute.unwrap(),
                 sampler: [sampler],
                 constants: [constants],
+                scissored: None,
                 uploaded: None,
                 #[cfg(test)]
                 constant_writes: 0,
@@ -808,6 +811,27 @@ impl Direct {
         output: Output,
         tone: Tone,
         warp: &super::frame_warp::WarpDraw,
+        lock: impl FnMut(&mut dyn FnMut()),
+    ) -> Result<(), String> {
+        // SAFETY: the caller's contract.
+        unsafe { self.draw_cut(target, viewport, picture, output, tone, warp, None, lock) }
+    }
+
+    /// `draw_warped`, with `clip` only the pixels inside it (left, top, right, bottom): the same
+    /// picture once more, which measures nothing and takes no newer peak than its first draw.
+    ///
+    /// # Safety
+    /// As `draw`.
+    #[allow(clippy::too_many_arguments)] // `draw_warped`'s arguments plus the clip
+    unsafe fn draw_cut(
+        &mut self,
+        target: &ID3D11RenderTargetView,
+        viewport: [f32; 4],
+        picture: &Picture,
+        output: Output,
+        tone: Tone,
+        warp: &super::frame_warp::WarpDraw,
+        clip: Option<[i32; 4]>,
         mut lock: impl FnMut(&mut dyn FnMut()),
     ) -> Result<(), String> {
         // SAFETY: caller guarantees `target` and `picture.texture` belong to `self.device` on this thread.
@@ -818,9 +842,12 @@ impl Direct {
                 .of(ID3D11Texture2D::from_raw_borrowed(&picture.texture)
                     .ok_or("no picture texture")?);
             let texture_size = (desc.Width, desc.Height);
-            self.collect();
+            if clip.is_none() {
+                self.collect();
+            }
             let pq = picture.transfer == Transfer::Pq;
             let measure = pq
+                && clip.is_none()
                 && tone.dolby_vision.is_none()
                 && tone.hdr10_plus.is_none()
                 && tone
@@ -870,6 +897,9 @@ impl Direct {
                 warp_lens: warp.lens_row(),
                 warp_v2: warp.v2_row(),
             };
+            if clip.is_some() {
+                self.make_scissored()?;
+            }
             let c = &self.deferred;
             c.ClearState();
             // ClearState drops bindings, not buffer contents. Rebind every draw,
@@ -913,6 +943,15 @@ impl Direct {
                 MinDepth: 0.0,
                 MaxDepth: 1.0,
             }]));
+            if let Some([left, top, right, bottom]) = clip {
+                c.RSSetState(self.scissored.as_ref());
+                c.RSSetScissorRects(Some(&[windows::Win32::Foundation::RECT {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                }]));
+            }
             c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             c.VSSetShader(&self.vertex, None);
             c.VSSetConstantBuffers(0, Some(&self.constants));
@@ -950,11 +989,33 @@ impl Direct {
         }
     }
 
-    /// Draws `picture` into SDL's back buffer at `destination` (pixels). Call after SDL's clear
-    /// and before the overlay.
+    /// Makes the rasterizer state that cuts at the scissor rectangle. Everything else in it is as
+    /// Direct3D draws without a state.
+    fn make_scissored(&mut self) -> Result<(), String> {
+        if self.scissored.is_some() {
+            return Ok(());
+        }
+        let state = D3D11_RASTERIZER_DESC {
+            FillMode: D3D11_FILL_SOLID,
+            CullMode: D3D11_CULL_BACK,
+            DepthClipEnable: true.into(),
+            ScissorEnable: true.into(),
+            ..Default::default()
+        };
+        // SAFETY: a live device and an owned output.
+        unsafe {
+            self.device
+                .CreateRasterizerState(&state, Some(&mut self.scissored))
+                .map_err(|e| format!("CreateRasterizerState: {e}"))
+        }
+    }
+
+    /// Draws `picture` into SDL's back buffer at `destination` (pixels), with `clip` only what is
+    /// inside it. Call after SDL's clear and before the overlay.
     ///
     /// # Safety
     /// `renderer` is the live D3D11 renderer of this thread, whose device made this pass.
+    #[allow(clippy::too_many_arguments)] // `draw_cut`'s arguments with SDL's renderer as the target
     pub unsafe fn present(
         &mut self,
         renderer: *mut sdl3_sys::everything::SDL_Renderer,
@@ -962,6 +1023,7 @@ impl Direct {
         picture: &Picture,
         tone: Tone,
         warp: &super::frame_warp::WarpDraw,
+        clip: Option<sdl3_sys::everything::SDL_Rect>,
         lock: impl FnMut(&mut dyn FnMut()),
     ) -> Result<(), String> {
         use sdl3_sys::everything::*;
@@ -1025,7 +1087,8 @@ impl Direct {
                 ),
             };
             let viewport = [destination.x, destination.y, destination.w, destination.h];
-            self.draw_warped(&target, viewport, picture, output, tone, warp, lock)
+            let clip = clip.map(|c| [c.x, c.y, c.x + c.w, c.y + c.h]);
+            self.draw_cut(&target, viewport, picture, output, tone, warp, clip, lock)
         }
     }
 }

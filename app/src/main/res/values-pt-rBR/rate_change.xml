@@ -25,5 +25,5 @@
     <string name="stream_rate_change_auto_not_sent">A taxa de bits baseada em perdas parou nesta transmissão: não foi possível enviar uma alteração ao PC.</string>
     <string name="stream_rate_change_no_answer">O PC não respondeu à alteração.</string>
     <string name="stream_rate_change_auto_no_answer">A taxa de bits baseada em perdas parou nesta transmissão: o PC não respondeu a uma alteração.</string>
-    <string name="summary_rate_change_bitrate">Reduz a taxa de bits assim que quadros caem e aumenta quando a rede normaliza, substituindo Taxa de bits adaptativa. Requer suporte do PC.</string>
+    <string name="summary_rate_change_bitrate">Reduz a taxa de bits assim que quadros são perdidos e a aumenta quando a rede normaliza, no lugar da Taxa de bits adaptativa. Requer suporte do PC.</string>
 </resources>

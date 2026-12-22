@@ -10,10 +10,10 @@
     <string name="quality_motion">Préserver la fluidité</string>
     <string name="quality_detail">Préserver les détails</string>
     <string name="quality_battery">Prolonger l’autonomie</string>
-    <string name="quality_use_settings">Utiliser les paramètres de l’appli</string>
+    <string name="quality_use_settings">Utiliser les paramètres de l’application</string>
     <string name="quality_about">Fonctionnement</string>
-    <string name="quality_stream_help">Enregistré pour ce PC. Fluidité baisse d’abord la résolution ; Détails baisse d’abord les FPS. Batterie limite progressivement la charge à 60 FPS maximum et à un côté court de 1080 pixels, dans le respect de vos limites minimales. Le codec, le HDR et le choix d’affichage restent ceux négociés.</string>
-    <string name="quality_unavailable">Qualité adaptative désactivée : ce PC ou cet appareil ne peut pas modifier la résolution et la fréquence d’images en cours de flux.</string>
+    <string name="quality_stream_help">Enregistré pour ce PC. « Préserver la fluidité » baisse d’abord la résolution ; « Préserver les détails » baisse d’abord les FPS. « Prolonger l’autonomie » limite progressivement la charge à 60 FPS maximum et à un petit côté de 1080 pixels, dans le respect de vos limites minimales. Le codec, le HDR et le choix d’affichage restent ceux négociés.</string>
+    <string name="quality_unavailable">Qualité adaptative désactivée : ce PC ou cet appareil ne peut pas modifier la résolution et la fréquence d’images en cours de stream.</string>
     <string name="quality_request_failed">Qualité adaptative arrêtée : le PC n’a pas pu appliquer la nouvelle résolution. Choisissez un autre mode dans le Centre de contrôle.</string>
     <string name="quality_status">Qualité adaptative : %1$s · %2$d × %3$d · cible %4$d FPS</string>
 </resources>

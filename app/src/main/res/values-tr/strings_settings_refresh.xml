@@ -13,4 +13,5 @@
     <string name="settings_profile_unsaved_context">Bu bilgisayar için kaydedilmemiş değişiklikler</string>
     <string name="settings_profile_reset_message">Tüm bilgisayarlar için varsayılanları kullanın. Bu değişikliği bu bilgisayara uygulamak için kaydedin.</string>
     <string name="settings_profile_display_immediate">Ekran modu kendi iletişim kutusunda ayrıca kaydedilir.</string>
+    <string name="settings_search_also">Ayrıca: %1$s</string>
 </resources>

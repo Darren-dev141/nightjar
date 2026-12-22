@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="host_display_menu">Tryb wyświetlania komputera</string>
+    <string name="host_display_menu">Tryb ekranu komputera</string>
     <string name="host_display_controls_virtual">Zależy od trybu ekranu komputera: %1$s</string>
     <string name="host_display_title">Ekran na %1$s</string>
     <string name="host_display_default">Użyj ustawienia komputera</string>

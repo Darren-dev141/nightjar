@@ -308,6 +308,7 @@ void Renderer::presentLoop() {
         int index = -1;
         int64_t redrawVsyncNs = 0;
         bool lutPendingOnly = false;
+        bool lensRedraw = false;
         {
             std::unique_lock<std::mutex> lock(slotMutex);
             const auto woken = [this] {
@@ -321,7 +322,7 @@ void Renderer::presentLoop() {
                 // Display times of shown frames arrive a little after their present; keep
                 // asking for them while the stream is still (as during the latency test),
                 // once per refresh: a time exists only after the display showed the frame.
-                while (!pendingPresents.empty() && !woken()) {
+                while (!pendingPresents.empty() && !woken() && !lensPending()) {
                     const int64_t waitNs = presentPoll.waitNs(nowNs(), driverRefreshPeriodNs);
                     if (waitNs > 0 &&
                         slotReady.wait_for(lock, std::chrono::nanoseconds(waitNs), woken)) break;
@@ -329,7 +330,14 @@ void Renderer::presentLoop() {
                     pollRenderedFrames();
                     lock.lock();
                 }
-                slotReady.wait(lock, woken);
+                slotReady.wait(lock, [this, &woken] { return woken() || lensPending(); });
+                // The lens moved over a picture that may be standing still: it is drawn again once
+                // no new one came for a while, which would have brought the change along
+                while (!woken() && lensPending() && !lensRedraw) {
+                    const int64_t waitNs = lensRedrawInNs();
+                    if (waitNs <= 0) lensRedraw = true;
+                    else slotReady.wait_for(lock, std::chrono::nanoseconds(waitNs), woken);
+                }
             }
             if (stopPresenter || failed) return;
             if (redrawVsyncNs != 0) {
@@ -338,6 +346,10 @@ void Renderer::presentLoop() {
                 index = schedule.beginPresent();
             } else if (pendingLut.hasUpdate) {
                 lutPendingOnly = true;
+            } else if (lensRedraw) {
+                lensTriedNs = nowNs();
+                if (schedule.held() < 0) schedule.hold(shownSlot);
+                index = schedule.beginRedraw();
             }
             if (index < 0 && !lutPendingOnly) continue;
         }
@@ -345,7 +357,8 @@ void Renderer::presentLoop() {
             applyPendingLut();
             continue;
         }
-        const bool ok = redrawVsyncNs != 0 ? redrawSlot(index, redrawVsyncNs) : presentSlot(index);
+        const bool ok = redrawVsyncNs != 0 ? redrawSlot(index, redrawVsyncNs)
+                : lensRedraw ? presentAgain(index, warpApi.load(std::memory_order_acquire)) : presentSlot(index);
         {
             std::lock_guard<std::mutex> lock(slotMutex);
             schedule.finishPresent();
@@ -516,7 +529,11 @@ bool Renderer::presentSlot(int index) {
         if (shown) warpShown(index, warpOut, warpCode, warpSeq, timing.paced ? timing.targetNs : 0, true);
     }
     pushRelease(ptsUs, shown ? releasedNs : 0, shown);
-    if (shown) checkHlgWindow();
+    if (shown) {
+        shownSlot = index;
+        shownPictureNs = nowNs();
+        checkHlgWindow();
+    }
     uint64_t frameEnd = nowUs();
     if (displayTimingSupported && shown) {
         if (pendingPresents.size() == 8192) pendingPresents.pop_front();
@@ -646,8 +663,44 @@ bool Renderer::recordDraw(int index, uint32_t imageIndex, const FrameWarpApi *wa
                                  lutSetIndex, 1, &lutSet, 0, nullptr);
     }
     vk.CmdDraw(cmd, 3, 1, 0, 0);
+    // The magnifier: the same draw once more, enlarged and cut to the lens
+    LensDraw shownLens;
+    const uint32_t lensVersion = lens.take(&shownLens);
+    LensPass pass;
+    if (shownLens.zoom > 0.0f && !frontBuffer &&
+        lensPass(shownLens, {output.x, output.y, output.width, output.height}, swapchainExtent.width,
+                 swapchainExtent.height, rotationQuarterTurns, maxViewport, &pass)) {
+        const VkViewport enlarged = {pass.viewport.x, pass.viewport.y, pass.viewport.width, pass.viewport.height,
+                                     0.0f, 1.0f};
+        const VkRect2D cut = {{pass.scissorX, pass.scissorY}, {pass.scissorWidth, pass.scissorHeight}};
+        vk.CmdSetViewport(cmd, 0, 1, &enlarged);
+        vk.CmdSetScissor(cmd, 0, 1, &cut);
+        vk.CmdDraw(cmd, 3, 1, 0, 0);
+    }
+    lensDrawn = lensVersion;
     vk.CmdEndRenderPass(cmd);
     return check(vk.EndCommandBuffer(cmd), "vkEndCommandBuffer");
+}
+
+void Renderer::setLens(const LensDraw &value) {
+    {
+        // Under the mutex the present thread checks lensPending() with, so its wait sees it
+        std::lock_guard<std::mutex> lock(slotMutex);
+        lens.set(value);
+    }
+    slotReady.notify_one();
+}
+
+// The picture on screen shows the lens as it was. Nothing is drawn for it into a front buffer.
+bool Renderer::lensPending() const {
+    return shownSlot >= 0 && !frontBuffer && lens.changed(lensDrawn);
+}
+
+// How long until the picture on screen may be drawn again for the lens: not while a new one can
+// be expected, and once a refresh.
+int64_t Renderer::lensRedrawInNs() const {
+    const int64_t period = presentTiming.periodNs() > 0 ? presentTiming.periodNs() : 16'666'667;
+    return std::max(shownPictureNs + kLensStillNs, lensTriedNs + period) - nowNs();
 }
 
 // Frame Warp needs a redraw between the host's pictures to be replaceable by the next new

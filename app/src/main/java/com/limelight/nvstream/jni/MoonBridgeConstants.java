@@ -233,6 +233,11 @@ public interface MoonBridgeConstants {
     int CONTROL_MESSAGE_STREAM_DVR = 0x554A;
     // Couch Party Audio (7.0): per-listener game/voice mix, spatial pan, and owner couch-speaker mirror.
     int CONTROL_MESSAGE_PARTY_AUDIO = 0x554C;
+    // Screen change: the PC's virtual display takes the size of the foldable's screen in use
+    // (protocol/core/src/screen_change.rs), on a stream that named both screens at launch.
+    int CONTROL_MESSAGE_SCREEN_CHANGE = 0x555E;
+    // Its "no screen": a request taken back, or a PC that does not know its display's size.
+    int SCREEN_CHANGE_NO_PANEL = 255;
 
     // Microphone state for this session.
     int MIC_STATE_OFF = 0;

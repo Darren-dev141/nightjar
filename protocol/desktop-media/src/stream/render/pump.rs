@@ -294,7 +294,8 @@ impl Streaming {
             self.overlay_visible,
             now_instant,
             &mut self.overlay_redraw_at,
-        ) {
+        ) || self.lens.take_due(now_instant)
+        {
             self.needs_redraw = true;
         }
         if self
@@ -548,6 +549,7 @@ impl Streaming {
             self.shortcut_release_in(now),
             self.curtain_wake_in(now),
             overlay_wake,
+            self.lens.due_in(now).filter(|_| late_commit.is_none()),
             controller_mouse_wake,
             self.mouse_update_in(),
         ]

@@ -4,11 +4,15 @@
 use super::*;
 
 mod flip;
+mod lens;
 mod monitor;
 mod pacing;
 mod pump;
 mod unseen;
 
+pub(super) use lens::Lens;
+pub use lens::LensSupport;
+use lens::Way;
 pub(super) use monitor::MonitorOutput;
 pub use monitor::display_of_monitor;
 #[cfg(test)]
@@ -33,7 +37,7 @@ const PYROWAVE_UNSHOWN: &str = en(
 /// automatic quality stops only where it was on for the stream.
 fn unconfirmed_mode_toast(quality_on: bool) -> &'static str {
     if quality_on {
-        tr("The PC did not confirm the requested size. Automatic quality stopped.")
+        tr("The PC did not confirm the requested size. Adaptive quality stopped.")
     } else {
         tr("The PC did not apply the new size or frame rate.")
     }
@@ -200,16 +204,8 @@ impl Streaming {
     }
 
     /// Draws the texture and the cursor into the renderer's target. `fresh` is a whole newly decoded
-    /// picture (for MetalFX reuse).
-    fn draw_picture(
-        &mut self,
-        renderer: *mut SDL_Renderer,
-        #[cfg_attr(
-            not(any(target_os = "macos", target_os = "ios", target_os = "tvos")),
-            allow(unused_variables)
-        )]
-        fresh: bool,
-    ) {
+    /// picture (for MetalFX reuse and the magnifier).
+    fn draw_picture(&mut self, renderer: *mut SDL_Renderer, fresh: bool) {
         // SAFETY: drawing on a live renderer.
         unsafe {
             let (mut w, mut h) = (0, 0);
@@ -288,7 +284,8 @@ impl Streaming {
             #[cfg(not(any(windows, target_os = "linux")))]
             let skip_clear = false;
             // The plane pass draws only a picture the display places one texel to one pixel.
-            let unscaled_draw = unscaled && present::draws_one_to_one(&dst, input);
+            let unscaled_draw =
+                unscaled && !self.lens_reads_texture() && present::draws_one_to_one(&dst, input);
             #[cfg(target_os = "linux")]
             self.clear_window(
                 renderer,
@@ -307,6 +304,7 @@ impl Streaming {
             }
             if !self.texture.texture.is_null() {
                 let mut texture = self.texture.texture;
+                let mut way = Way::Sdl;
                 if ai {
                     self.upscaler = None;
                     if let Some(enhanced) = self.enhanced(renderer, output) {
@@ -503,7 +501,9 @@ impl Streaming {
                     if let Some(toast) = self.lut.take_draw_failure_toast() {
                         self.add_toast(toast);
                     }
-                    if !lut_drawn {
+                    if lut_drawn {
+                        way = Way::Lut;
+                    } else {
                         let src_ptr = source.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
                         SDL_RenderTextureRotated(
                             renderer,
@@ -591,7 +591,11 @@ impl Streaming {
                     if let Some(toast) = self.lut.take_draw_failure_toast() {
                         self.add_toast(toast);
                     }
-                    if !lut_drawn && !self.draw_direct_fallback(renderer, &dst, texture) {
+                    if lut_drawn {
+                        way = Way::Lut;
+                    } else if self.draw_direct_fallback(renderer, &dst, texture) {
+                        way = Way::Direct;
+                    } else {
                         if texture == self.texture.texture {
                             texture = self.texture.sdl_texture(renderer);
                         }
@@ -605,7 +609,9 @@ impl Streaming {
                             &mut self.texture.warp_mesh,
                         );
                     }
-                } else if !self.draw_direct(renderer, &dst, texture) {
+                } else if self.draw_direct(renderer, &dst, texture) {
+                    way = Way::Direct;
+                } else {
                     if texture == self.texture.texture {
                         texture = self.texture.sdl_texture(renderer);
                     }
@@ -620,6 +626,7 @@ impl Streaming {
                         &mut self.texture.warp_mesh,
                     );
                 }
+                self.draw_lens(renderer, &dst, (w, h), texture, way, fresh);
             } else if !self.texture.draw(renderer, &dst) {
                 eprintln!("nightjar: packed full-chroma presentation failed");
                 self.exit = Some(Exit::Ended(Some(tr(PACKED_UNSHOWN).to_owned())));

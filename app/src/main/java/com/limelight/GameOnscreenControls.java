@@ -128,6 +128,7 @@ final class GameOnscreenControls {
         // orientation's layout back with the controls, as onConfigurationChanged would have.
         game.modernController.onOrientationChanged();
         game.modernController.show();
+        game.magnifier.raise();
         // The controls came back: the microphone and menu buttons follow the top row again, as after hiding.
         game.touchInput.updateMicButton();
         game.touchInput.updateMenuButton();

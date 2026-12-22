@@ -199,6 +199,12 @@ fn available_now(
         pc_keyboard: accepts_keyboard || overlay.pc_keyboard.visible,
         touch_mode: is_ios,
         zoom_reset: s.mobile.zoom_scale > 1.01,
+        // Nothing points at a TV's picture, or at one on a connected monitor.
+        magnifier: (s.facts.role != nightjar_core::http::AppRole::InputOnly
+            && !s.on_monitor()
+            && !s.mic_only()
+            && !cfg!(target_os = "tvos"))
+        .then_some(overlay.magnifier.is_open()),
         onscreen_controls: is_ios.then_some(s.settings.show_onscreen_controls),
         controls_layout: is_ios,
         flip_screen: is_ios.then_some(s.settings.flip_screen),
@@ -433,6 +439,7 @@ pub(crate) fn show(
         install_host_update: &mut overlay.install_host_update,
         osc_editor: &mut overlay.osc_editor,
         pc_keyboard: &mut overlay.pc_keyboard,
+        magnifier: &mut overlay.magnifier,
         open_soft_keyboard: &mut overlay.open_soft_keyboard,
         privacy_curtain: &mut overlay.privacy_curtain,
         monitor_switch: &mut overlay.monitor_switch,

@@ -43,6 +43,11 @@ const HIDDEN: &[&str] = &[
     "renderer",
     "display_output",
     "steamos_dock_vrr_recovery",
+    // An agent's program would run on this device beside Nightjar, where no app can reach another's.
+    "mcp_computer_use_enabled",
+    "mcp_require_session_approval",
+    "mcp_human_takeover_cooldown_ms",
+    "mcp_max_actions_per_sec",
     // Debug: PyroWave GPU SDK and desktop latency benchmark tools.
     "pyrowave_decoder",
     "latency_benchmark",
@@ -75,6 +80,7 @@ pub(super) const IOS_ONLY_KEYS: &[&str] = &[
     "audio_haptics_target",
     "audio_haptics_intensity",
     "mic_allow_bluetooth",
+    "games_outside",
     "duo_rail_right",
 ];
 
@@ -158,6 +164,7 @@ mod tests {
         assert!(!hides("check_updates") && !hides("check_updates_now"));
         assert!(!hides("touch_mode"));
         assert!(is_ios_only("touch_mode"));
+        assert!(is_ios_only("games_outside"));
         assert!(is_ios_only("show_onscreen_controls"));
         assert!(!is_ios_only("hdr"));
     }

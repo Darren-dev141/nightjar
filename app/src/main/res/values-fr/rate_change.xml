@@ -7,9 +7,9 @@
     <string name="stream_rate_change_nothing">Modifiez d’abord le débit ou la fréquence d’images</string>
     <string name="stream_rate_change_not_sent">La modification n’a pas pu être envoyée au PC.</string>
     <string name="stream_rate_change_stream_ended">Le stream s’est terminé avant l’envoi de la modification. Rien n’a été modifié.</string>
-    <string name="stream_rate_change_bitrate_applied">Débit : %1$.1f Mbps</string>
-    <string name="stream_rate_change_bitrate_clamped">Débit : %1$.1f Mbps, moins que demandé. %2$s</string>
-    <string name="stream_rate_change_bitrate_refused">Débit inchangé, toujours %1$.1f Mbps. %2$s</string>
+    <string name="stream_rate_change_bitrate_applied">Débit : %1$.1f Mbit/s</string>
+    <string name="stream_rate_change_bitrate_clamped">Débit : %1$.1f Mbit/s, moins que demandé. %2$s</string>
+    <string name="stream_rate_change_bitrate_refused">Débit inchangé, toujours %1$.1f Mbit/s. %2$s</string>
     <string name="stream_rate_change_fps_applied">Fréquence d’images : %1$s fps</string>
     <string name="stream_rate_change_fps_clamped">Fréquence d’images : %1$s fps, moins que demandé. %2$s</string>
     <string name="stream_rate_change_fps_refused">Fréquence d’images inchangée, toujours %1$s fps. %2$s</string>
@@ -25,5 +25,5 @@
     <string name="stream_rate_change_auto_not_sent">Débit selon les pertes arrêté pour ce stream : une modification n’a pas pu être envoyée au PC.</string>
     <string name="stream_rate_change_no_answer">Le PC n’a pas répondu à la modification.</string>
     <string name="stream_rate_change_auto_no_answer">Débit selon les pertes arrêté pour ce stream : le PC n’a pas répondu à une modification.</string>
-    <string name="summary_rate_change_bitrate">Réduit le débit dès que des images sont perdues et le relève quand le réseau redevient fluide, à la place de Débit adaptatif. Nécessite la prise en charge du PC.</string>
+    <string name="summary_rate_change_bitrate">Réduit le débit dès que des images sont perdues et le relève quand le réseau redevient fluide, à la place de Débit adaptatif. Nécessite un PC compatible.</string>
 </resources>

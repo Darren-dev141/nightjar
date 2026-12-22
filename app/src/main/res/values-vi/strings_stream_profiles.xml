@@ -27,9 +27,9 @@
     <string name="profiles_delete">Xóa</string>
     <string name="profiles_copy_name">Bản sao của %1$s</string>
     <string name="profiles_delete_title">Xóa %1$s?</string>
-    <string name="profiles_delete_message">Các stream từng dùng hồ sơ này sẽ dùng cài đặt chính thay thế. Không thể hoàn tác thao tác này.</string>
+    <string name="profiles_delete_message">Các stream đang dùng hồ sơ này sẽ chuyển sang cài đặt chính. Không thể hoàn tác thao tác này.</string>
     <string name="profiles_in_use">Hồ sơ đang dùng</string>
-    <string name="profiles_none">Không có (cài đặt chính)</string>
+    <string name="profiles_none">Không (cài đặt chính)</string>
     <string name="profiles_main_settings">cài đặt chính</string>
     <string name="profiles_auto">Chọn theo mạng</string>
     <string name="profiles_auto_summary_on">Bật: khi stream bắt đầu, mạng sẽ quyết định hồ sơ bên dưới. Ethernet và các mạng chưa chọn hồ sơ sẽ dùng hồ sơ đang dùng.</string>
@@ -58,9 +58,9 @@
     <string name="profiles_location_message">Android chỉ hiển thị tên Wi-Fi cho ứng dụng có quyền truy cập vị trí. Quyền này chỉ dùng cho một việc: phân biệt Wi-Fi gia đình với Wi-Fi khác khi stream bắt đầu. Không có vị trí nào được đọc, và tên Wi-Fi chỉ lưu trên thiết bị này: không bao giờ được gửi đi hay ghi vào nhật ký. Nếu không có quyền, mọi Wi-Fi đều được tính là Wi-Fi khác.</string>
     <string name="profiles_location_continue">Tiếp tục</string>
     <string name="profiles_location_denied">Không có quyền truy cập vị trí: mọi Wi-Fi đều được tính là Wi-Fi khác. Bạn có thể cho phép sau trong phần cài đặt ứng dụng của Android.</string>
-    <string name="profiles_wifi_unreadable">Không đọc được tên Wi-Fi. Hãy kiểm tra thiết bị này đang kết nối Wi-Fi và vị trí đang bật, hoặc nhập tên.</string>
+    <string name="profiles_wifi_unreadable">Không đọc được tên Wi-Fi. Hãy kiểm tra xem thiết bị này có kết nối Wi-Fi và đã bật vị trí chưa, hoặc nhập tên.</string>
     <string name="profiles_order">Thứ tự áp dụng cài đặt: game, PC, hồ sơ, rồi cài đặt chính. Khi dùng dữ liệu di động, Giới hạn tốc độ bit dữ liệu di động sẽ giới hạn tốc độ bit. Thay đổi áp dụng ở luồng tiếp theo.</string>
-    <string name="profiles_order_no_mobile">Khi stream bắt đầu, mỗi giá trị được lấy từ nguồn đầu tiên đặt giá trị đó: trò chơi này, PC này, hồ sơ, rồi đến cài đặt chính. Thay đổi không bao giờ áp dụng cho stream đang chạy.</string>
+    <string name="profiles_order_no_mobile">Khi stream bắt đầu, mỗi giá trị được lấy từ nơi đầu tiên có đặt giá trị đó, theo thứ tự: trò chơi này, PC này, hồ sơ, rồi đến cài đặt chính. Thay đổi không bao giờ áp dụng cho stream đang chạy.</string>
     <string name="profiles_privacy">Tên Wi-Fi gia đình chỉ lưu trên thiết bị này và không bao giờ được gửi đi hay ghi vào nhật ký.</string>
 
     <!-- Bitrate on mobile data (Settings → Video) -->
@@ -108,13 +108,13 @@
     <string name="layers_problem_game_invalid">Không đọc được cài đặt stream của trò chơi này, nên chúng bị bỏ qua. Hãy mở chúng từ menu của trò chơi để sửa.</string>
     <string name="layers_problem_home_wifi_unknown">Không thể nhận ra Wi-Fi gia đình nếu không có quyền truy cập vị trí, nên Wi-Fi này được tính là Wi-Fi khác.</string>
     <!-- Presets for one game's stream settings -->
-    <string name="game_preset_title">Cấu hình có sẵn</string>
+    <string name="game_preset_title">Cấu hình sẵn</string>
     <string name="game_preset_competitive">Thi đấu</string>
     <string name="game_preset_competitive_summary">Đặt frame pacing ở độ trễ thấp nhất. Không có gì khác thay đổi.</string>
     <string name="game_preset_smoothness">Mượt mà</string>
-    <string name="game_preset_smoothness_summary">Đặt frame pacing mượt nhất, giữ lại khung hình và tăng độ trễ, đồng thời tắt tần số quét thích ứng cho trò chơi này. Bitrate không đổi.</string>
+    <string name="game_preset_smoothness_summary">Đặt nhịp độ khung hình mượt nhất, giữ lại khung hình và tăng độ trễ, đồng thời tắt tần số quét thích ứng cho trò chơi này. Tốc độ bit không đổi.</string>
     <string name="game_preset_quality">Chất lượng</string>
-    <string name="game_preset_quality_summary" formatted="false">Đặt bitrate bằng 150% bitrate của PC, hoặc của cài đặt chính nếu PC không có, tối đa đến giới hạn của PC. Frame pacing và tần số quét thích ứng không đổi; khi kết nối yếu, các khung hình lớn hơn có thể làm tăng độ trễ.</string>
+    <string name="game_preset_quality_summary" formatted="false">Đặt tốc độ bit bằng 150% tốc độ bit của PC, hoặc của cài đặt chính nếu PC không có, tối đa đến giới hạn của PC. Nhịp độ khung hình và tần số quét biến thiên không đổi; khi kết nối yếu, các khung hình lớn hơn có thể làm tăng độ trễ.</string>
     <string name="game_preset_custom">Tùy chỉnh</string>
     <string name="game_preset_custom_summary">Các giá trị riêng của bạn, đặt bên dưới.</string>
     <string name="profiles_screen">Hồ sơ cho màn hình này</string>

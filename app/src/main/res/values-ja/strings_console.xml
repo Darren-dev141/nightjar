@@ -23,7 +23,7 @@
     <string name="console_host_no_library">ゲームはまだ読み込まれていません</string>
     <string name="console_empty_title">PC がありません</string>
     <string name="console_empty_body">Nightjar を PC とペアリングすると、ここにゲームが表示されます。</string>
-    <string name="console_empty_open_hosts">PC へ移動</string>
+    <string name="console_empty_open_hosts">PC 一覧へ</string>
     <string name="console_detail_profile">ストリーム設定</string>
     <string name="console_detail_replaces">%1$s が実行中です。このゲームを開始すると終了します。</string>
     <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
@@ -56,7 +56,7 @@
     <string name="console_detail_installed">インストール済み</string>
     <string name="console_wake_and_play">PC をウェイクしてプレイ</string>
     <string name="console_wake_waiting">%1$s のウェイクを待っています…</string>
-    <string name="console_wake_timeout">%1$s が時間内にウェイクしませんでした。Wake-on-LAN が設定されているか確認して、もう一度お試しください。</string>
+    <string name="console_wake_timeout">%1$s が時間内に起動しませんでした。Wake-on-LAN が設定されているか確認して、もう一度お試しください。</string>
     <string name="console_choose_pc">どの PC でプレイしますか？</string>
     <string name="pc_status_online">オンライン</string>
     <string name="pc_status_not_paired">未ペアリング</string>
@@ -64,7 +64,7 @@
     <string name="console_filter_only_pc">ホームにこの PC だけを表示</string>
     <string name="console_filter_all_pcs">ホームにすべての PC を表示</string>
     <string name="console_empty_wake_pc">ウェイク</string>
-    <string name="console_pc_off_body">PC がスリープ状態でなく、ネットワークに接続され、配信アプリが起動していることを確認してください。</string>
+    <string name="console_pc_off_body">PC がスリープ状態でなく、ネットワークに接続され、ストリーミングアプリが起動していることを確認してください。</string>
     <string name="console_pc_off_title">PC に接続できません</string>
     <string name="console_host_cached_games">保存済みのゲーム：%1$d</string>
     <string name="game_update_waiting">更新待ち</string>

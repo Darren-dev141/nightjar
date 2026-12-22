@@ -132,6 +132,8 @@ mod ffi {
         pub fn nj_ios_share_file(ui_window: *mut c_void, path: *const c_char) -> bool;
         pub fn nj_ios_install_pencil_interaction(ui_window: *mut c_void);
         pub fn nj_ios_take_pencil_taps() -> u32;
+        pub fn nj_ios_search_show(games: *const c_char);
+        pub fn nj_ios_search_take_press(buf: *mut c_char, cap: usize) -> usize;
         pub fn nj_ios_qr_scan_start(cancel: *const c_char) -> bool;
         pub fn nj_ios_qr_scan_problem() -> i32;
         pub fn nj_ios_qr_scan_take(buf: *mut c_char, cap: usize) -> usize;
@@ -1044,6 +1046,41 @@ pub fn take_pencil_taps() -> u32 {
     #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
     {
         0
+    }
+}
+
+/// Whether this device has a search of its own that shows the app's games: iPhone and iPad.
+pub const fn has_device_search() -> bool {
+    cfg!(target_os = "ios")
+}
+
+/// Puts `games` into the device's own search in place of those of before: a JSON array of
+/// `{"link", "title", "pc"}`. The index stays on the device.
+pub fn show_in_search(games: &str) {
+    #[cfg(any(target_os = "ios", target_os = "tvos"))]
+    if let Ok(games) = std::ffi::CString::new(games) {
+        // SAFETY: a NUL-terminated string the call reads before it returns.
+        unsafe { ffi::nj_ios_search_show(games.as_ptr()) }
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+    {
+        let _ = games;
+    }
+}
+
+/// Takes the link of the game that was pressed in the device's search, if one was since the last call.
+pub fn take_search_press() -> Option<String> {
+    #[cfg(any(target_os = "ios", target_os = "tvos"))]
+    {
+        // Longer than any link this app makes.
+        let mut buf = [0u8; 4096];
+        // SAFETY: `buf` is valid writable memory of length `buf.len()`.
+        let len = unsafe { ffi::nj_ios_search_take_press(buf.as_mut_ptr().cast(), buf.len()) };
+        (len > 0).then(|| String::from_utf8_lossy(&buf[..len]).into_owned())
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+    {
+        None
     }
 }
 

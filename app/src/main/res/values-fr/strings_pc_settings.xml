@@ -7,7 +7,7 @@
     <string name="pc_settings_needs_online">Disponible quand le PC est en ligne</string>
     <string name="pc_settings_test_speed">Ping, gigue, perte et vitesse de téléchargement</string>
     <string name="pc_settings_test_delay">Ping, gigue et perte</string>
-    <string name="pc_settings_remote_summary">Configurer le streaming via Internet</string>
+    <string name="pc_settings_remote_summary">Configurer le streaming par internet</string>
     <string name="pc_settings_wake">Wake-on-LAN</string>
     <string name="pc_settings_wake_ready">Cet appareil peut réveiller le PC depuis son menu</string>
     <string name="pc_settings_wake_unknown">Associez le PC pendant qu’il est allumé, puis activez Wake-on-LAN sur le PC</string>

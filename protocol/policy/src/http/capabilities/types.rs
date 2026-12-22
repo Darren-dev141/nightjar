@@ -207,10 +207,14 @@ pub enum Feature {
     /// says it, and `POST /library/update` asks the store to start it. Known only after
     /// [`super::HostCapabilities::with_native`], and only with Launch.
     GameUpdates,
+    /// A foldable's other screen (`ScreenChangeVersion` 1, `rlScreenChange=1`, control message
+    /// 0x555E): the host's virtual display takes the size of the screen the device is used on.
+    /// Only Android asks for it.
+    ScreenChange,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 82] = [
+    pub const ALL: [Feature; 83] = [
         Feature::Permissions,
         Feature::OtpPairing,
         Feature::Clipboard,
@@ -293,6 +297,7 @@ impl Feature {
         Feature::DvrDownload,
         Feature::WorkstationAgent,
         Feature::GameUpdates,
+        Feature::ScreenChange,
     ];
 }
 
@@ -523,4 +528,6 @@ pub struct Evidence {
     pub workstation_agent_offered: bool,
     /// `library.updates` in native features, with Launch.
     pub game_updates_offered: bool,
+    /// -1 without `ScreenChangeVersion`: the host's virtual display keeps the size it started with.
+    pub screen_change_version: i32,
 }

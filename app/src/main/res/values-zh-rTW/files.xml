@@ -27,9 +27,9 @@
     <string name="files_upload_name">%1$s → %2$s</string>
     <string name="files_checking">正在詢問電腦…</string>
     <string name="files_check_failed">無法詢問電腦：%1$s</string>
-    <string name="files_no_upload_permission">本裝置不能傳送檔案到這台電腦。請在電腦上開啟網頁 UI 的「Devices」頁面，為本裝置允許「Upload files」。</string>
-    <string name="files_no_download_permission">本裝置不能下載這台電腦的檔案。請在電腦上開啟網頁 UI 的「Devices」頁面，為本裝置允許「Download files」。</string>
-    <string name="files_off">這台電腦已關閉檔案傳輸。請在電腦的網頁 UI 中「File transfer」下開啟。</string>
+    <string name="files_no_upload_permission">本裝置不能傳送檔案到這台電腦。請在電腦的網頁 UI 開啟「裝置」頁面，為本裝置允許「上傳檔案」。</string>
+    <string name="files_no_download_permission">本裝置不能下載這台電腦的檔案。請在電腦的網頁 UI 開啟「裝置」頁面，為本裝置允許「下載檔案」。</string>
+    <string name="files_off">這台電腦已關閉檔案傳輸。請在電腦網頁 UI 的「檔案傳輸」下開啟。</string>
     <string name="files_unavailable">這台電腦的串流應用程式不支援檔案傳輸。</string>
     <string name="files_no_library">此版本的 Nightjar 無法傳輸檔案。</string>
     <string name="files_offline">電腦不在線上。</string>
@@ -40,7 +40,7 @@
         <item quantity="other">%1$d 個分享項目未傳送：只能傳送其他應用程式的檔案。</item>
     </plurals>
     <string name="files_size_unknown">%1$s 未傳送：大小不明。</string>
-    <string name="files_problem_no_permission">本裝置缺少權限；請在電腦的網頁 UI「Devices」下允許。</string>
+    <string name="files_problem_no_permission">本裝置缺少權限；請在電腦網頁 UI 的「裝置」下允許。</string>
     <string name="files_problem_transfer_off">電腦已關閉檔案傳輸；請在其網頁 UI 中開啟。</string>
     <string name="files_problem_invalid_name">電腦拒絕了該檔案名稱。</string>
     <string name="files_problem_interrupted">上傳在完成前中斷了。</string>

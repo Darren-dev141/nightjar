@@ -4,7 +4,7 @@
     <string name="hdr_calibration_summary">Rubylight HDR için bu ekranın siyah seviyesini, tepe parlaklığını ve tam ekran parlaklığını ölçün</string>
     <string name="hdr_calibration_not_calibrated">Kalibre edilmedi</string>
     <string name="hdr_calibration_step_badge">Adım %1$d / 3</string>
-    <string name="hdr_calibration_step_min_title">Minimum parlaklık (siyah seviyesi)</string>
+    <string name="hdr_calibration_step_min_title">En düşük parlaklık (siyah seviyesi)</string>
     <string name="hdr_calibration_step_min_hint">İçteki kare siyah alanda neredeyse kaybolana kadar azaltın.</string>
     <string name="hdr_calibration_step_peak_title">Tepe parlaklık (%10 pencere)</string>
     <string name="hdr_calibration_step_peak_hint">İçteki kare parlak alanda neredeyse kaybolana kadar artırın.</string>

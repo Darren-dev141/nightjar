@@ -11,8 +11,8 @@
     <string name="title_list_mic_echo_cancel">Cancelamento de eco</string>
     <string name="summary_list_mic_echo_cancel">Evita que o áudio da transmissão volte com eco pelo microfone. Automático desativa com fones; escolha Ativado se o eco continuar.</string>
     <string name="mic_echo_auto">Automático</string>
-    <string name="mic_echo_on">Ligado</string>
-    <string name="mic_echo_off">Desligado</string>
+    <string name="mic_echo_on">Ativado</string>
+    <string name="mic_echo_off">Desativado</string>
     <string name="title_checkbox_mic_noise_suppression">Supressão de ruído</string>
     <string name="summary_checkbox_mic_noise_suppression">Reduz ruídos contínuos de fundo, como ventoinhas, no microfone.</string>
     <string name="title_checkbox_mic_auto_gain">Ganho automático</string>

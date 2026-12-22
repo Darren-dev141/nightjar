@@ -90,6 +90,8 @@ pub struct Available {
     pub touch_mode: bool,
     /// Pinch zoom is currently zoomed in (> 1.0x) and can be reset to 1.0x.
     pub zoom_reset: bool,
+    /// The magnifier, and whether it is open.
+    pub magnifier: Option<bool>,
     /// Virtual on-screen touch gamepad toggle (`Some(visible)` on touch devices).
     pub onscreen_controls: Option<bool>,
     /// Interactive in-stream On-Screen Controls Layout Editor trigger.
@@ -152,6 +154,9 @@ pub fn offers(a: &Available) -> Vec<Offer> {
     }
     if a.zoom_reset {
         offers.push(Offer::action("zoom_reset"));
+    }
+    if let Some(open) = a.magnifier {
+        offers.push(Offer::switch("magnifier", open));
     }
     if let Some(on) = a.onscreen_controls {
         offers.push(Offer::switch("onscreen_controls", on));
@@ -266,13 +271,14 @@ fn leave(id: &str) -> Option<Leave> {
 /// What the desktop's stream menu can give a controller button, for its setting: the ids and how
 /// they read. A desktop has no OS touch controls, so those are left out; the built-in PC keyboard
 /// is offered on every desktop stream.
-pub const ASSIGNABLE: [(&str, &str); 12] = [
+pub const ASSIGNABLE: [(&str, &str); 13] = [
     ("pc_keyboard", en("PC keyboard")),
     ("controller_mouse", en("Mouse")),
     ("overlay", en("Overlay")),
     ("shortcuts", en("Shortcuts")),
     ("microphone", en("Microphone")),
     ("bitrate", en("Quality")),
+    ("magnifier", en("Magnifier")),
     ("clipboard_send", en("Send clipboard")),
     ("clipboard_receive", en("Get clipboard")),
     ("server_commands", en("PC commands")),
@@ -288,6 +294,7 @@ pub fn label(id: &str) -> &'static str {
         "pc_keyboard" => tr("PC keyboard"),
         "touch_mode" => tr("Touch mode"),
         "zoom_reset" => tr("Reset zoom"),
+        "magnifier" => tr("Magnifier"),
         "onscreen_controls" => tr("On-screen controls"),
         "controls_layout" => tr("Controls layout"),
         "flip_screen" => tr("Flip screen"),
@@ -316,6 +323,7 @@ pub fn icon(id: &str) -> Icon {
         "keyboard" | "pc_keyboard" => Icon::Keyboard,
         "touch_mode" | "controller_mouse" => Icon::Mouse,
         "zoom_reset" | "flip_screen" | "video_output" => Icon::Screen,
+        "magnifier" => Icon::Magnifier,
         "onscreen_controls" | "controls_layout" => Icon::Controller,
         "audio_haptics" => Icon::Pulse,
         "overlay" => Icon::Overlay,

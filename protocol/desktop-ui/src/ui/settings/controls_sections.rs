@@ -72,68 +72,9 @@ pub(super) fn draw_controls_sections(
                     .response
             },
         );
-        setting_row(
-            ui,
-            s,
-            rows,
-            &["three_finger_tap"],
-            "Three-finger tap",
-            "Action triggered by tapping the stream with three fingers.",
-            |ui, s| {
-                use nightjar_policy::touch_modes::FingerTapAction as A;
-                Combo::from_id_salt("three-finger-tap")
-                    .selected_text(tr(super::ios::finger_tap_name(s.three_finger_tap)))
-                    .show_ui(ui, |ui| {
-                        for act in [
-                            A::ControlCenter,
-                            A::Keyboard,
-                            A::PcKeyboard,
-                            A::OnScreenControls,
-                            A::RightClick,
-                            A::Escape,
-                            A::None,
-                        ] {
-                            ui.selectable_value(
-                                &mut s.three_finger_tap,
-                                act,
-                                tr(super::ios::finger_tap_name(act)),
-                            );
-                        }
-                    })
-                    .response
-            },
-        );
-        setting_row(
-            ui,
-            s,
-            rows,
-            &["four_finger_tap"],
-            "Four-finger tap",
-            "Action triggered by tapping the stream with four fingers.",
-            |ui, s| {
-                use nightjar_policy::touch_modes::FingerTapAction as A;
-                Combo::from_id_salt("four-finger-tap")
-                    .selected_text(tr(super::ios::finger_tap_name(s.four_finger_tap)))
-                    .show_ui(ui, |ui| {
-                        for act in [
-                            A::ControlCenter,
-                            A::Keyboard,
-                            A::PcKeyboard,
-                            A::OnScreenControls,
-                            A::RightClick,
-                            A::Escape,
-                            A::None,
-                        ] {
-                            ui.selectable_value(
-                                &mut s.four_finger_tap,
-                                act,
-                                tr(super::ios::finger_tap_name(act)),
-                            );
-                        }
-                    })
-                    .response
-            },
-        );
+    }
+    super::finger_tap_rows::draw(ui, s, rows, ctx.taps_kept);
+    if rows.ios {
         setting_row(
             ui,
             s,
@@ -151,7 +92,16 @@ pub(super) fn draw_controls_sections(
         rows,
         &["mouse_mode"],
         "Mouse mode",
-        "Automatic captures the mouse when a game takes it and gives you a desktop pointer drawn by this device when the PC shows its pointer; on PCs that can’t report their pointer it stays Captured. Pick Captured or Desktop pointer to keep one mode for every game.",
+        // The TV's app offers no Automatic.
+        if tv {
+            en(
+                "Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.",
+            )
+        } else {
+            en(
+                "Automatic captures the mouse when a game takes it and gives you a desktop pointer drawn by this device when the PC shows its pointer; on PCs that can’t report their pointer it stays Captured. Pick Captured or Desktop pointer to keep one mode for every game.",
+            )
+        },
         |ui, s| {
             // On a TV (webOS), Automatic falls back to Captured at runtime: show Captured or Desktop pointer only.
             let current = super::tv::effective_tv_mouse_mode(tv, s.mouse_mode);
@@ -312,7 +262,7 @@ pub(super) fn draw_controls_sections(
             )
         } else if cfg!(any(target_os = "ios", target_os = "tvos")) {
             en(
-                "Send system shortcuts like Command+Tab and the Command key to the PC instead of this device. In full screen only captures them when full screen. macOS keeps some system shortcuts (such as Command+Tab) on this device; those cannot be captured.",
+                "Send system shortcuts like Command+W and the Command key to the PC instead of this device. In full screen only captures them when full screen. iOS keeps some system shortcuts (such as Command+Tab) on this device; those cannot be captured.",
             )
         } else if video_driver() == "wayland" {
             en(
@@ -471,15 +421,23 @@ pub(super) fn draw_controls_sections(
         "Audio channels",
         "Choose Stereo for headphones or two speakers, or 5.1/7.1/7.1.4 surround if your speakers and PC support it.",
         |ui, s| {
+            let current = super::tv::audio_channels(tv, s.audio);
             Combo::from_id_salt("audio")
-                .selected_text(audio_name(s.audio))
+                .selected_text(audio_name(current))
                 .show_ui(ui, |ui| {
                     for channels in [
                         AudioChannels::Stereo,
                         AudioChannels::Surround51,
                         AudioChannels::Surround71,
                     ] {
-                        ui.selectable_value(&mut s.audio, channels, audio_name(channels));
+                        // More than the TV plays is not on its list.
+                        if super::tv::audio_channels(tv, channels) == channels
+                            && ui
+                                .selectable_label(current == channels, audio_name(channels))
+                                .clicked()
+                        {
+                            s.audio = channels;
+                        }
                     }
                     if (crate::platform_hooks::hooks().offers_714)() {
                         ui.selectable_value(
@@ -763,16 +721,24 @@ pub(super) fn draw_controls_sections(
     );
 
     rows.section(ui, en("Streaming"));
+    let modes = super::tv::overlay_modes(tv);
     setting_row(
         ui,
         s,
         rows,
         &["overlay", "overlay_mode"],
         "Performance overlay",
-        "Displays live stream stats. Compact shows one line (FPS, ping, loss); Statistics and Debug show full diagnostics.",
+        if modes.len() > 1 {
+            en(
+                "Displays live stream stats. Compact shows one line (FPS, ping, loss); Statistics and Debug show full diagnostics.",
+            )
+        } else {
+            en("Shows live stream stats, such as frame rate, ping and lost frames, over the game.")
+        },
         |ui, s| {
+            let current = super::tv::overlay_mode(tv, s.overlay_mode);
             let shown = if s.overlay {
-                tr(s.overlay_mode.label())
+                tr(current.label())
             } else {
                 tr("Off")
             };
@@ -782,9 +748,9 @@ pub(super) fn draw_controls_sections(
                     if ui.selectable_label(!s.overlay, tr("Off")).clicked() {
                         s.overlay = false;
                     }
-                    for mode in crate::config::OverlayMode::ALL {
+                    for &mode in modes {
                         if ui
-                            .selectable_label(s.overlay && s.overlay_mode == mode, tr(mode.label()))
+                            .selectable_label(s.overlay && current == mode, tr(mode.label()))
                             .clicked()
                         {
                             (s.overlay, s.overlay_mode) = (true, mode);
@@ -987,7 +953,7 @@ pub(super) fn draw_controls_sections(
         rows,
         &["hide_connection_warnings"],
         "Hide connection warnings",
-        "Hides in-stream poor connection banners once your network is already tuned.",
+        "Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.",
         |ui, s| toggle(ui, &mut s.hide_connection_warnings),
     );
     rows.group("");
@@ -1117,7 +1083,13 @@ pub(super) fn draw_controls_sections(
             rows,
             &["open_on_start", "console_home"],
             "Startup screen",
-            "Choose what opens at launch: Home, PC list, or a cancelable 3-second countdown to launch your last or favorite game.",
+            if super::tv::starts_games(tv) {
+                en(
+                    "Choose what opens at launch: Home, PC list, or a cancelable 3-second countdown to launch your last or favorite game.",
+                )
+            } else {
+                en("Choose what opens at launch: Home with your games, or the list of your PCs.")
+            },
             |ui, s| {
                 let current = start_screen(s);
                 let mut choice = current;
@@ -1126,10 +1098,13 @@ pub(super) fn draw_controls_sections(
                     .selected_text(name(current))
                     .show_ui(ui, |ui| {
                         // A chosen game is on the list once a game was chosen.
-                        for each in StartScreen::ALL.into_iter().filter(|each| {
-                            *each != StartScreen::Chosen
-                                || open_game.is_some()
-                                || current == StartScreen::Chosen
+                        for each in StartScreen::ALL.into_iter().filter(|each| match each {
+                            StartScreen::Home | StartScreen::Pcs => true,
+                            _ if !super::tv::starts_games(tv) => false,
+                            StartScreen::Last => true,
+                            StartScreen::Chosen => {
+                                open_game.is_some() || current == StartScreen::Chosen
+                            }
                         }) {
                             ui.selectable_value(&mut choice, each, name(each));
                         }
@@ -1356,6 +1331,15 @@ pub(super) fn draw_controls_sections(
             "Home artwork",
             "Show featured game artwork behind Home. Turn it off for a plain background; tile covers and game pages stay unchanged.",
             |ui, s| toggle(ui, &mut s.home_artwork),
+        );
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["games_outside"],
+            "Show games outside Nightjar",
+            "Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.",
+            |ui, s| toggle(ui, &mut s.games_outside),
         );
         // iPhone Duo only: folded, the bar fills the strip beside the camera and has no choice of side.
         if crate::ui::safe_area::duo(ui.ctx()).is_some() {

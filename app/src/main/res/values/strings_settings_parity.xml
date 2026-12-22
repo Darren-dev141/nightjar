@@ -39,7 +39,7 @@
     <string name="hint_trackpad_speed">Pointer and camera speed in Trackpad touch modes and the on-screen touchpad. Higher moves faster with less fine precision.</string>
     <string name="hint_local_cursor_speed">Pointer speed in Local cursor touch mode. Default matches finger movement 1:1.</string>
     <string name="hint_pc_keyboard_size">Height of the on-screen PC keyboard. Larger gives bigger keys; smaller shows more of the game.</string>
-    <string name="hint_pc_keyboard_opacity">Transparency of the on-screen PC keyboard. Lower values let more of the game show through.</string>
+    <string name="hint_pc_keyboard_opacity">Opacity of the on-screen PC keyboard. Lower values let more of the game show through.</string>
     <string name="hint_vibrate_osc">Vibrate on touch button presses (if system touch feedback is enabled) and for game rumble when no physical controller is connected.</string>
     <string name="hint_show_guide_button">Add a Guide (Home/PS) button to the on-screen gamepad.</string>
     <string name="hint_host_audio">Keep game audio playing on the PC\'s speakers as well as this device.</string>

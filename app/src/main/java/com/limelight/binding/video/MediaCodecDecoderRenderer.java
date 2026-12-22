@@ -163,6 +163,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     final CodecRecoverySteps.Codec recoveryCodec = recovery.createRecoveryCodec();
     final ScheduledRelease scheduledRelease = new ScheduledRelease(presentScheduler, inFlight, vsyncPacer.createReleasePort());
     final MediaCodecColorLut colorLut = new MediaCodecColorLut(this);
+    final StreamMagnifier magnifier = new StreamMagnifier(this);
 
     public MediaCodecDecoderRenderer(Activity activity, PreferenceConfiguration prefs,
                                      CrashListener crashListener, int consecutiveCrashCount,
@@ -187,6 +188,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public interface StreamSizeListener {
         void onStreamSizeChanged(int width, int height);
         default void onDecodedSize(int decodedWidth, int decodedHeight, int shownWidth, int shownHeight) {}
+    }
+
+    /** A size whose pictures are really on the screen, told on the codec's callback thread. */
+    public interface ShownFrameListener {
+        void onFrameShown(int width, int height);
     }
 
     public interface PackedFailureListener {
@@ -243,6 +249,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public boolean takeHeatNotice() { return telemetry.powerMonitor != null && telemetry.powerMonitor.takeHeatNotice(); }
     public void setHeatEffects(boolean holdsBitrate, boolean easesLoad) { heatHoldsBitrate = holdsBitrate; heatEasesLoad = easesLoad; }
     public void onOutputDisplayChanged(Display display) { colorLut.onOutputDisplayChanged(display); }
+    public StreamMagnifier getMagnifier() { return magnifier; }
     public boolean canToggleColorLut() { return colorLut.canToggleInStream(); }
     public boolean isColorLutSessionEnabled() { return colorLut.isSessionEnabled(); }
     public boolean toggleColorLutSession() { return colorLut.toggleSessionEnabled(); }
@@ -260,6 +267,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     MediaCodecInfo decoderFor(int format) { return codecSelector.decoderFor(format); }
     public void setStreamSizeListener(StreamSizeListener listener) { reconfigure.streamSizeListener = listener; }
     public void setPackedFailureListener(PackedFailureListener listener) { reconfigure.packedFailureListener = listener; }
+    /**
+     * From now on tells {@code listener} each size once the first frame of it was shown, starting with
+     * the one shown now; null stops. Silent where the codec does not draw to the screen itself.
+     */
+    public void watchShownFrames(ShownFrameListener listener) { reconfigure.watchShownFrames(listener); }
     public int[] getStreamSize() { return reconfigure.getStreamSize(); }
     public int[] getReconfigureLimits() { return reconfigure.getReconfigureLimits(); }
     public boolean reconfigureLimitsPending() { return reconfigure.reconfigureLimitsPending(); }
@@ -542,6 +554,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 if (result == 0) pyroWaveRenderer.setTransfer(getStreamTransfer() == MediaFormat.COLOR_TRANSFER_HLG);
                 if (result == 0 && currentHdrMode != null) pyroWaveRenderer.setHdrMode(currentHdrMode, currentHdrMetadata);
                 if (result == 0) colorLut.applyToActivePresenter();
+                if (result == 0) magnifier.onPresenterReady();
                 if (result == 0) telemetry.updateDecoderDiagnostics();
             } else {
                 pyroWaveRenderer.cleanup();

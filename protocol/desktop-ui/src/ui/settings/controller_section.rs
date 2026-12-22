@@ -212,7 +212,7 @@ pub(super) fn draw_controller_section(
             rows,
             &["osc_opacity"],
             "On-screen controls opacity",
-            "Transparency of the virtual touch gamepad overlay.",
+            "Opacity of the virtual touch gamepad overlay.",
             |ui, s| {
                 slider(
                     ui,
@@ -236,7 +236,7 @@ pub(super) fn draw_controller_section(
                 slider(
                     ui,
                     &mut s.osc_scale,
-                    50..=180,
+                    nightjar_policy::onscreen_pad::PAD_SIZES,
                     5.0,
                     percent,
                     |rail| rail.step_by(5.0),
@@ -402,8 +402,8 @@ pub(super) fn draw_controller_section(
             Combo::from_id_salt("gamepad-quit-combo")
                 .selected_text(style.quit_combo(s.gamepad_quit_combo))
                 .show_ui(ui, |ui| {
-                    for combo in crate::config::GamepadQuitCombo::ALL
-                        .into_iter()
+                    for combo in std::iter::once(crate::config::GamepadQuitCombo::Off)
+                        .chain(crate::config::GamepadQuitCombo::ALL)
                         .filter(|&combo| Some(combo) != menu.quit())
                     {
                         ui.selectable_value(
@@ -416,7 +416,7 @@ pub(super) fn draw_controller_section(
                 .response
         },
     );
-    // Reset (or a file) can give the exit shortcut the Control Center's combo; that one goes back to its
+    // A file can give the exit shortcut the Control Center's combo; that one goes back to its
     // default, Start+Select, which no exit shortcut is.
     resolve_combo_conflict(s, rows);
     setting_row(

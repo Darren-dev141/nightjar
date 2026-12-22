@@ -131,6 +131,13 @@ public final class ConsoleRepository {
                 new WakeTargets(app), cert, key, uniqueId, cert != null && key != null);
     }
 
+    /** The saved games of {@code computers}, for a reader that talks to no PC. */
+    public static ConsoleSnapshot saved(Context context, List<ComputerDetails> computers) {
+        Context app = context.getApplicationContext();
+        return new ConsoleRepository(openAndMigrate(app), null, null, new CachedAppListSource(app.getCacheDir()),
+                System::currentTimeMillis, null, null, null, "", false).cached(computers);
+    }
+
     private static byte[] derCert(com.limelight.nvstream.http.LimelightCryptoProvider crypto) {
         try {
             return crypto.getClientCertificate().getEncoded();

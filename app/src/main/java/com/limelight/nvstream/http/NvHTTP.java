@@ -521,6 +521,10 @@ public class NvHTTP implements AutoCloseable {
         return NvHttpLaunch.asksLaunchCurtain(context);
     }
 
+    public static boolean asksScreenChange(ConnectionContext context) {
+        return NvHttpLaunch.asksScreenChange(context);
+    }
+
     static String getLaunchQuery(ConnectionContext context, int appId, boolean enableHdr) {
         return NvHttpLaunch.getLaunchQuery(context, appId, enableHdr);
     }

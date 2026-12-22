@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_main_title">基本設定</string>
+    <string name="settings_main_title">メイン設定</string>
     <string name="settings_using_main">基本設定を使用中</string>
     <string name="settings_scope_game">ここでの変更はこのゲームにのみ適用されます。</string>
     <string name="settings_scope_pc">ここでの変更はこの PC にのみ適用されます。</string>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the system's search needs to ask GameSearchProvider; the authority is the manifest's (build.gradle). -->
+<searchable xmlns:android="http://schemas.android.com/apk/res/android"
+    android:label="@string/app_label"
+    android:hint="@string/games_outside_search"
+    android:searchSettingsDescription="@string/games_outside_search"
+    android:includeInGlobalSearch="true"
+    android:searchSuggestAuthority="@string/game_search_authority"
+    android:searchSuggestIntentAction="android.intent.action.VIEW"
+    android:searchSuggestThreshold="2" />

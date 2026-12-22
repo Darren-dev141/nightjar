@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="stream_rate_change">Cambiar tasa de bits / velocidad de fotogramas</string>
+    <string name="stream_rate_change">Cambiar tasa de bits / de fotogramas</string>
     <string name="stream_rate_change_help">La tasa de bits y la de fotogramas solo valen para esta sesión. Un valor que no cambies se mantiene.</string>
-    <string name="stream_rate_change_fps">Velocidad de fotogramas (fps)</string>
-    <string name="stream_rate_change_fps_invalid">Introduce una velocidad de fotogramas de 10 a 500 fps</string>
-    <string name="stream_rate_change_nothing">Cambia primero la tasa de bits o la velocidad de fotogramas</string>
+    <string name="stream_rate_change_fps">Tasa de fotogramas (fps)</string>
+    <string name="stream_rate_change_fps_invalid">Introduce una tasa de fotogramas de 10 a 500 fps</string>
+    <string name="stream_rate_change_nothing">Cambia primero la tasa de bits o la tasa de fotogramas</string>
     <string name="stream_rate_change_not_sent">No se ha podido enviar el cambio al PC.</string>
     <string name="stream_rate_change_stream_ended">La transmisión ha terminado antes de enviar el cambio. No se ha cambiado nada.</string>
     <string name="stream_rate_change_bitrate_applied">Tasa de bits: %1$.1f Mbps</string>
     <string name="stream_rate_change_bitrate_clamped">Tasa de bits: %1$.1f Mbps, menos de lo solicitado. %2$s</string>
     <string name="stream_rate_change_bitrate_refused">Tasa de bits sin cambios, sigue en %1$.1f Mbps. %2$s</string>
-    <string name="stream_rate_change_fps_applied">Velocidad de fotogramas: %1$s fps</string>
-    <string name="stream_rate_change_fps_clamped">Velocidad de fotogramas: %1$s fps, menos de lo solicitado. %2$s</string>
-    <string name="stream_rate_change_fps_refused">Velocidad de fotogramas sin cambios, sigue en %1$s fps. %2$s</string>
+    <string name="stream_rate_change_fps_applied">Tasa de fotogramas: %1$s fps</string>
+    <string name="stream_rate_change_fps_clamped">Tasa de fotogramas: %1$s fps, menos de lo solicitado. %2$s</string>
+    <string name="stream_rate_change_fps_refused">Tasa de fotogramas sin cambios, sigue en %1$s fps. %2$s</string>
     <string name="stream_rate_change_reason_invalid">El PC no ha aceptado el valor.</string>
     <string name="stream_rate_change_reason_disabled">El PC tiene estos cambios desactivados.</string>
     <string name="stream_rate_change_reason_codec">El formato de vídeo de esta transmisión no permite cambiarlo durante la transmisión.</string>

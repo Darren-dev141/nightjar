@@ -135,6 +135,9 @@ final class StreamMenuCatalog {
                 if (o.zoomEnabled || o.zoomed) {
                     entries.add(action(Section.DISPLAY, Item.ZOOM_RESET, R.string.desktop_zoom_reset, R.drawable.ic_zoom_out));
                 }
+                // Also where this stream cannot show it: the tile then says which setting to change.
+                entries.add(entry(Section.DISPLAY, Item.MAGNIFIER, R.string.stream_tile_magnifier,
+                        R.drawable.ic_magnifier, o.magnifierOpen));
             }
             entries.add(action(Section.DISPLAY, Item.OVERLAY_PAGE, R.string.stream_overlay_page, R.drawable.ic_chart));
             if (o.pictureInPicture && o.localOutput) {
@@ -313,7 +316,7 @@ final class StreamMenuCatalog {
     /** What only a touch screen can use: a television's Control Center leaves it out. */
     static final java.util.Set<Item> TOUCH_ONLY = Collections.unmodifiableSet(java.util.EnumSet.of(Item.TOUCH_MODE,
             Item.ONSCREEN_CONTROLS, Item.CONTROLS_LAYOUT, Item.MIC_BUTTON, Item.MENU_BUTTON, Item.GAME_CONTROLS,
-            Item.ZOOM, Item.ZOOM_RESET));
+            Item.ZOOM, Item.ZOOM_RESET, Item.MAGNIFIER));
 
     static boolean television(Context context) {
         return (context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
@@ -388,6 +391,7 @@ final class StreamMenuCatalog {
             case "quality": return R.string.stream_tile_quality;
             case "video_output": return R.string.stream_tile_video_output;
             case "zoom": return R.string.stream_tile_zoom;
+            case "magnifier": return R.string.stream_tile_magnifier;
             case "send_clipboard": return R.string.stream_tile_send_clipboard;
             case "get_clipboard": return R.string.stream_tile_get_clipboard;
             case "pc_commands": return R.string.stream_tile_pc_commands;

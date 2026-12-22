@@ -5,11 +5,11 @@
     <string name="hdr_calibration_not_calibrated">未キャリブレーション</string>
     <string name="hdr_calibration_step_badge">ステップ %1$d / 3</string>
     <string name="hdr_calibration_step_min_title">最小輝度（黒レベル）</string>
-    <string name="hdr_calibration_step_min_hint">内側の四角が黒い領域にほとんど溶け込むまで下げてください。</string>
+    <string name="hdr_calibration_step_min_hint">内側の四角が黒い部分に溶け込み、ちょうど見えなくなるまで下げてください。</string>
     <string name="hdr_calibration_step_peak_title">ピーク輝度（10% ウィンドウ）</string>
-    <string name="hdr_calibration_step_peak_hint">内側の四角が明るい領域にほとんど溶け込むまで上げてください。</string>
+    <string name="hdr_calibration_step_peak_hint">内側の四角が明るい部分に溶け込み、ちょうど見えなくなるまで上げてください。</string>
     <string name="hdr_calibration_step_fall_title">全画面持続輝度</string>
-    <string name="hdr_calibration_step_fall_hint">内側の四角が全画面の白い領域にほとんど溶け込むまで上げてください。</string>
+    <string name="hdr_calibration_step_fall_hint">内側の四角が画面全体の明るい部分に溶け込み、ちょうど見えなくなるまで上げてください。</string>
     <string name="hdr_calibration_sdr_preview">SDR プレビューモード — 正確に調整するにはこのディスプレイで HDR を有効にしてください。</string>
     <string name="hdr_calibration_nits_fine">%1$.3f ニト</string>
     <string name="hdr_calibration_nits_int">%1$d ニト</string>
