@@ -335,10 +335,8 @@ public class ClientBackupTest {
         context.getSharedPreferences("osc_modern", 0).edit().putString("layout",
                 "x".repeat(ClientBackupManager.MAX_BACKUP_FILE_BYTES * 3 / 4)).commit();
         char[] password = "pass".toCharArray();
-        File file = new File(context.getCacheDir(), "existing.njbackup");
-        Files.writeString(file.toPath(), "existing");
-        assertThrows(JSONException.class, () -> manager.writeEncryptedToUri(Uri.fromFile(file), password, false));
-        assertEquals("existing", Files.readString(file.toPath()));
+        // Refused before a document is picked for it.
+        assertThrows(JSONException.class, () -> manager.exportEncrypted(password, false));
 
         ClientBackupManager sync = new ClientBackupManager(context, null, (uri, encrypted) -> {
             throw new AssertionError("Folder writer must not run");
@@ -347,6 +345,47 @@ public class ClientBackupTest {
         assertThrows(JSONException.class, () -> sync.syncBackupToConfiguredFolder(password, false));
         assertNotNull(sync.getFolderSyncState().lastSyncError);
         assertEquals(0, sync.getFolderSyncState().lastSyncAtMs);
+    }
+
+    /** Just enough of a document provider: a document is a file in the cache. */
+    public static final class Documents extends android.provider.DocumentsProvider {
+        private File file(String id) { return new File(getContext().getCacheDir(), id); }
+        @Override public boolean onCreate() { return true; }
+        @Override public android.database.Cursor queryRoots(String[] projection) { return null; }
+        @Override public android.database.Cursor queryChildDocuments(String parent, String[] projection, String order) { return null; }
+        @Override public android.database.Cursor queryDocument(String id, String[] projection) {
+            android.database.MatrixCursor row = new android.database.MatrixCursor(new String[] {"_size"});
+            row.addRow(new Object[] {file(id).length()});
+            return row;
+        }
+        @Override public void deleteDocument(String id) { assertTrue(file(id).delete()); }
+        @Override public android.os.ParcelFileDescriptor openDocument(String id, String mode,
+                android.os.CancellationSignal signal) throws java.io.FileNotFoundException {
+            return android.os.ParcelFileDescriptor.open(file(id), android.os.ParcelFileDescriptor.parseMode(mode));
+        }
+    }
+
+    /** An export that cannot be written leaves nothing that looks like a backup, and never deletes an older one. */
+    @Test
+    public void aFailedExportRemovesOnlyTheDocumentMadeForIt() throws Exception {
+        Documents provider = new Documents();
+        android.content.pm.ProviderInfo info = new android.content.pm.ProviderInfo();
+        info.authority = "backup.documents";
+        info.exported = true;
+        info.grantUriPermissions = true;
+        info.readPermission = "android.permission.MANAGE_DOCUMENTS";
+        info.writePermission = "android.permission.MANAGE_DOCUMENTS";
+        provider.attachInfo(context, info);
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(info.authority, provider);
+        for (String before : new String[] {"", "older backup"}) {
+            File file = new File(context.getCacheDir(), "export.njbackup");
+            Files.writeString(file.toPath(), before);
+            Uri uri = android.provider.DocumentsContract.buildDocumentUri(info.authority, file.getName());
+            // Android cleared the cache while the document was picked.
+            assertThrows(java.io.IOException.class, () -> manager.writeExport(uri, PresetDocument.create(context)));
+            assertEquals(!before.isEmpty(), file.exists());
+            if (file.exists()) assertEquals(before, Files.readString(file.toPath()));
+        }
     }
 
     @Test

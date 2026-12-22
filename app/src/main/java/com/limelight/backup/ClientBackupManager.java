@@ -24,6 +24,7 @@ import com.limelight.BuildConfig;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.GamepadStickCalibration;
+import com.limelight.files.FileShareIntents;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -420,11 +421,24 @@ public final class ClientBackupManager {
         return applyPayload(payload, applyPairingIdentity);
     }
 
-    /** Writes an encrypted backup directly to a user-selected document URI ({@code ACTION_CREATE_DOCUMENT}). */
-    public void writeEncryptedToUri(Uri documentUri, char[] password, boolean includePairingIdentity)
-            throws IOException, GeneralSecurityException, JSONException {
-        String encrypted = exportEncrypted(password, includePairingIdentity);
-        writeUtf8ToUri(documentUri, encrypted);
+    /**
+     * Moves an encrypted export to the document the user picked for it ({@code ACTION_CREATE_DOCUMENT}). A new one is
+     * deleted when that fails: empty or cut off, it would look like a backup.
+     */
+    void writeExport(Uri documentUri, PresetDocument export) throws IOException {
+        boolean existed = FileShareIntents.documentHasExistingContent(context.getContentResolver(), documentUri);
+        try {
+            writeUtf8ToUri(documentUri, export.consume(0));
+        } catch (IOException | RuntimeException e) {
+            if (!existed) {
+                try {
+                    DocumentsContract.deleteDocument(context.getContentResolver(), documentUri);
+                } catch (IOException | RuntimeException left) {
+                    LimeLog.warning("Backup: the unfinished document stays: " + left.getMessage());
+                }
+            }
+            throw e;
+        }
     }
 
     /** Reads an encrypted backup string from a user-selected document URI ({@code ACTION_OPEN_DOCUMENT}). */

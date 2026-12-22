@@ -62,7 +62,8 @@ public class BackupSyncActivity extends NightjarActivity {
 
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private ClientBackupManager manager;
-    private PresetDocument pendingPresetExport;
+    /** The encrypted presets or backup a document is being picked for. */
+    private PresetDocument pendingExport;
     private PresetPcTransfer transfer;
     private int presetGeneration;
     private Dialog presetDialog;
@@ -88,7 +89,7 @@ public class BackupSyncActivity extends NightjarActivity {
         super.onCreate(savedInstanceState);
         manager = new ClientBackupManager(this);
         if (savedInstanceState != null) {
-            pendingPresetExport = PresetDocument.restore(this, savedInstanceState.getString(PENDING_PRESET));
+            pendingExport = PresetDocument.restore(this, savedInstanceState.getString(PENDING_PRESET));
         }
         ioExecutor.execute(() -> PresetDocument.prune(this));
 
@@ -112,7 +113,7 @@ public class BackupSyncActivity extends NightjarActivity {
 
         MaterialButton exportBtn = new MaterialButton(this);
         exportBtn.setText(R.string.backup_export_button);
-        exportBtn.setOnClickListener(v -> launchExportPicker(REQ_EXPORT_FILE));
+        exportBtn.setOnClickListener(v -> promptExportPassword(exportBtn));
         column.addView(exportBtn, matchWrap(gap));
 
         MaterialButton restoreBtn = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
@@ -208,7 +209,7 @@ public class BackupSyncActivity extends NightjarActivity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        if (pendingPresetExport != null) state.putString(PENDING_PRESET, pendingPresetExport.token);
+        if (pendingExport != null) state.putString(PENDING_PRESET, pendingExport.token);
     }
 
     @Override
@@ -296,7 +297,7 @@ public class BackupSyncActivity extends NightjarActivity {
         try {
             startActivityForResult(intent, requestCode);
         } catch (ActivityNotFoundException | SecurityException e) {
-            if (requestCode == REQ_EXPORT_PRESETS) discardPendingExport();
+            if (requestCode == REQ_EXPORT_PRESETS || requestCode == REQ_EXPORT_FILE) discardPendingExport();
             Toast.makeText(this, R.string.folders_no_picker, Toast.LENGTH_LONG).show();
         }
     }
@@ -328,11 +329,11 @@ public class BackupSyncActivity extends NightjarActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_EXPORT_PRESETS) {
+        if (requestCode == REQ_EXPORT_PRESETS || requestCode == REQ_EXPORT_FILE) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                PresetDocument document = pendingPresetExport;
-                pendingPresetExport = null;
-                writePresets(data.getData(), document);
+                PresetDocument document = pendingExport;
+                pendingExport = null;
+                writeExport(data.getData(), document, requestCode == REQ_EXPORT_PRESETS);
             } else {
                 discardPendingExport();
             }
@@ -342,9 +343,7 @@ public class BackupSyncActivity extends NightjarActivity {
             return;
         }
         Uri uri = data.getData();
-        if (requestCode == REQ_EXPORT_FILE) {
-            promptExportPassword(uri);
-        } else if (requestCode == REQ_RESTORE_FILE) {
+        if (requestCode == REQ_RESTORE_FILE) {
             promptRestorePasswordForFile(uri);
         } else if (requestCode == REQ_IMPORT_PRESETS) {
             promptPresetUnlock(() -> manager.readEncryptedFromUri(uri));
@@ -379,10 +378,7 @@ public class BackupSyncActivity extends NightjarActivity {
                         } else if (toPc) {
                             whenStarted(() -> startTransfer(document, bytes));
                         } else {
-                            whenStarted(() -> {
-                                pendingPresetExport = document;
-                                launchExportPicker(REQ_EXPORT_PRESETS);
-                            });
+                            pickExport(document, REQ_EXPORT_PRESETS);
                         }
                     });
                 } catch (Exception e) {
@@ -392,6 +388,13 @@ public class BackupSyncActivity extends NightjarActivity {
                     runOnUiThread(() -> button.setEnabled(true));
                 }
             }, () -> Arrays.fill(password, '\0'));
+        });
+    }
+
+    private void pickExport(PresetDocument document, int request) {
+        whenStarted(() -> {
+            pendingExport = document;
+            launchExportPicker(request);
         });
     }
 
@@ -408,20 +411,25 @@ public class BackupSyncActivity extends NightjarActivity {
     }
 
     private void discardPendingExport() {
-        if (pendingPresetExport != null) ioExecutor.execute(pendingPresetExport::discard);
-        pendingPresetExport = null;
+        if (pendingExport != null) ioExecutor.execute(pendingExport::discard);
+        pendingExport = null;
     }
 
-    private void writePresets(Uri uri, PresetDocument document) {
+    private void writeExport(Uri uri, PresetDocument document, boolean presets) {
         if (document == null) {
             showError(getString(R.string.backup_export_failed_generic));
             return;
         }
         runIo(() -> {
             try {
-                manager.writeUtf8ToUri(uri, document.consume(0));
-                runOnUiThread(() -> Toast.makeText(this, R.string.backup_export_success, Toast.LENGTH_LONG).show());
+                manager.writeExport(uri, document);
+                runOnUiThread(() -> {
+                    // No screen change follows a backup: the folder status line says it wrote.
+                    if (presets) Toast.makeText(this, R.string.backup_export_success, Toast.LENGTH_LONG).show();
+                    else folderStatusText.setText(R.string.backup_export_success);
+                });
             } catch (Exception e) {
+                LimeLog.warning("Export failed: " + e);
                 runOnUiThread(() -> showError(getString(R.string.backup_export_failed_generic)));
             }
         }, document::discard);
@@ -495,20 +503,27 @@ public class BackupSyncActivity extends NightjarActivity {
                 .create());
     }
 
-    private void promptExportPassword(Uri targetUri) {
-        promptSavePasswordDialog(R.string.backup_export_dialog_title, true, (password, includeKeys) ->
-                runIo(() -> {
-                    try {
-                        manager.writeEncryptedToUri(targetUri, password, includeKeys);
-                        // No screen change follows an export: the folder status line says it wrote.
-                        runOnUiThread(() -> folderStatusText.setText(R.string.backup_export_success));
-                    } catch (Exception e) {
-                        LimeLog.warning("Backup export failed: " + e);
-                        runOnUiThread(() -> showError(getString(R.string.backup_export_failed_generic)));
-                    } finally {
-                        Arrays.fill(password, '\0');
-                    }
-                }, () -> Arrays.fill(password, '\0')));
+    // The document comes last, as for presets: choosing it creates it, and Cancel here would leave it empty.
+    private void promptExportPassword(MaterialButton button) {
+        promptSavePasswordDialog(R.string.backup_export_dialog_title, true, (password, includeKeys) -> {
+            button.setEnabled(false);
+            runIo(() -> {
+                try {
+                    PresetDocument document = PresetDocument.create(this);
+                    document.write(manager.exportEncrypted(password, includeKeys));
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) document.discard();
+                        else pickExport(document, REQ_EXPORT_FILE);
+                    });
+                } catch (Exception e) {
+                    LimeLog.warning("Backup export failed: " + e);
+                    runOnUiThread(() -> showError(getString(R.string.backup_export_failed_generic)));
+                } finally {
+                    Arrays.fill(password, '\0');
+                    runOnUiThread(() -> button.setEnabled(true));
+                }
+            }, () -> Arrays.fill(password, '\0'));
+        });
     }
 
     private void promptPasswordToEnableAutoSync() {

@@ -323,10 +323,10 @@ public class PresetPcTransferTest {
             document = PresetDocument.create(activity);
             String encrypted = "ciphertext";
             document.write(encrypted);
-            ReflectionHelpers.setField(activity, "pendingPresetExport", document);
+            ReflectionHelpers.setField(activity, "pendingExport", document);
             screen.recreate();
             activity = screen.get();
-            PresetDocument restored = ReflectionHelpers.getField(activity, "pendingPresetExport");
+            PresetDocument restored = ReflectionHelpers.getField(activity, "pendingExport");
             assertNotSame(document, restored);
             assertEquals(document.token, restored.token);
             File destination = File.createTempFile("export", ".njpresets", activity.getCacheDir());
@@ -556,6 +556,42 @@ public class PresetPcTransferTest {
         assertTrue(((TextView) dialog().findViewById(android.R.id.message)).getText().toString().contains("Alpha"));
     }
 
+    private void pressBackup() {
+        var backup = new java.util.ArrayList<View>();
+        activity.getWindow().getDecorView().findViewsWithText(backup,
+                activity.getString(R.string.backup_export_button), View.FIND_VIEWS_WITH_TEXT);
+        assertEquals(1, backup.size());
+        backup.get(0).performClick();
+        idle();
+    }
+
+    /** Choosing the document creates it, so the password comes first: Cancel leaves no empty file behind. */
+    @Test public void aBackupIsLockedBeforeItsDocumentIsMade() throws Exception {
+        pressBackup();
+        dialog().cancel();
+        idle();
+        drainIo();
+        assertNull(shadowOf(activity).getNextStartedActivityForResult());
+
+        pressBackup();
+        EditText first = password(dialog().getWindow().getDecorView());
+        first.setText("password");
+        ((EditText) ((ViewGroup) first.getParent()).getChildAt(1)).setText("password");
+        screen.pause().stop();
+        confirm();
+        drainIo();
+        assertNull("nothing opens over the app in front", shadowOf(activity).getNextStartedActivityForResult());
+        screen.restart().resume();
+        var picker = shadowOf(activity).getNextStartedActivityForResult();
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, picker.intent.getAction());
+        File destination = File.createTempFile("backup", ".njbackup", activity.getCacheDir());
+        activity.onActivityResult(picker.requestCode, Activity.RESULT_OK, new Intent().setData(Uri.fromFile(destination)));
+        drainIo();
+        new ClientBackupManager(activity).prepareRestore(java.nio.file.Files.readString(destination.toPath()),
+                "password".toCharArray()).clear();
+        assertTrue(destination.delete());
+    }
+
     private static boolean scrolls(View view) {
         for (android.view.ViewParent at = view.getParent(); at != null; at = at.getParent()) {
             if (at instanceof android.widget.ScrollView) return true;
@@ -565,9 +601,7 @@ public class PresetPcTransferTest {
 
     /** Held sideways or with a large font the backup dialogs are taller than the screen. */
     @Test public void theLastRowOfABackupDialogCanBeReached() throws Exception {
-        ReflectionHelpers.callInstanceMethod(activity, "promptExportPassword",
-                ReflectionHelpers.ClassParameter.from(Uri.class, Uri.parse("content://example/backup")));
-        idle();
+        pressBackup();
         assertTrue(scrolls(password(dialog().getWindow().getDecorView())));
         dialog().cancel();
 
