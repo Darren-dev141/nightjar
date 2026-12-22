@@ -70,6 +70,7 @@ pub(super) struct Overlay {
     /// The shortcut the Editor page writes.
     pub(super) draft: stream_menu::Draft,
     pub(super) health_drops: u64,
+    pub(super) health_loss: nightjar_policy::stats::LossWindow,
     /// The launch curtain while it is down: the PC's desktop stays hidden until the game is in front.
     pub(super) curtain: Option<nightjar_policy::launch_curtain::Curtain>,
     /// The host lifts its own curtain when told (`dismiss_launch_curtain`).
@@ -109,6 +110,7 @@ impl Default for Overlay {
             doctor_undo_kbps: None,
             draft: stream_menu::Draft::default(),
             health_drops: 0,
+            health_loss: nightjar_policy::stats::LossWindow::default(),
             curtain: None,
             curtain_native: false,
             suspend: crate::extras::QuickSuspend::default(),

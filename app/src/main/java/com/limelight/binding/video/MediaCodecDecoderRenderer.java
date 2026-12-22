@@ -213,7 +213,18 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public static String formatLatencyOverlay(Context context, double[][] summary, float decodeAverageMs) { return formatLatencyOverlay(context, summary, decodeAverageMs, false); }
     static String formatLatencyOverlay(Context context, double[][] summary, float decodeAverageMs, boolean pyroWave) { return MediaCodecTelemetry.formatLatencyOverlay(context, summary, decodeAverageMs, pyroWave); }
     public boolean hasReceivedVideo() { return lastVideoFrameTimeMs != 0; }
-    public boolean hasRecentVideoFrames(long nowMs) { return lastVideoFrameTimeMs != 0 && nowMs - lastVideoFrameTimeMs < 2000; }
+    /**
+     * Video came within two seconds, and enough of it to judge its loss. A PC may send a picture that stands still
+     * only twice a second. One frame lost there reads as 33 to 67 % loss, so a window of fewer than 10 frames that
+     * lost some, but fewer than 5, counts as no recent video. The desktop decides this in the shared LossWindow,
+     * which needs frame counts that the policies' JNI calls do not carry.
+     */
+    public boolean hasRecentVideoFrames(long nowMs) {
+        if (lastVideoFrameTimeMs == 0 || nowMs - lastVideoFrameTimeMs >= 2000) return false;
+        VideoStats window = telemetry.lastWindowVideoStats;
+        return window == null || window.totalFrames >= 10 || window.framesLost >= 5
+                || telemetry.getPyroWaveLossPercent() <= 0;
+    }
     public float getNetworkFrameLossPercent() { return telemetry.networkFrameLossPercent; }
     public float getPyroWaveLossPercent() { return telemetry.getPyroWaveLossPercent(); }
     public float getPyroWaveQueueDelayMs() { return telemetry.getPyroWaveQueueDelayMs(); }

@@ -210,7 +210,7 @@ use nightjar_core::session::{
 };
 use nightjar_policy::health::TrialOffer;
 use nightjar_policy::overlay::{HardwareAnswer, HardwarePoll};
-use nightjar_policy::stats::Stats;
+use nightjar_policy::stats::{LossWindow, Stats};
 use rubylight_protocol::capture_latency::{CaptureClockTracker, CaptureLatencyTracker};
 use rubylight_protocol::control::{
     CLOCK_SYNC_MESSAGE_TYPE, HOST_TIMING_MESSAGE_TYPE, HostTimingRequest, LINK_NOTICE_MESSAGE_TYPE,
@@ -677,6 +677,9 @@ pub struct Streaming {
     /// Early frames and fallbacks at the last overlay update.
     last_early: (u64, u64),
     last_video: (u64, u64, u64),
+    /// What may be judged of the frames lost, and of PyroWave's with the records lost within them.
+    loss_window: LossWindow,
+    pyrowave_loss_window: LossWindow,
     /// Frames PyroWave's decoder passed over at the last overlay update, the seconds in a row it
     /// has been behind, and whether the stream has said so (`stats::fell_behind`).
     last_skipped: u64,

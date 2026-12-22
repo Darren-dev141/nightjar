@@ -23,7 +23,8 @@ pub struct Stats {
     /// The stream's frame rate, 0 when unknown. Only the stream doctor reads it; the controllers
     /// keep the rate they were given.
     pub fps: u32,
-    /// Frames lost after FEC, in percent.
+    /// Frames lost after FEC, in percent. `None` also while too few frames came to judge the loss
+    /// ([`LossWindow`]).
     pub loss_percent: Option<f32>,
     pub decode_ms: Option<f32>,
     pub jitter_ms: Option<f32>,
@@ -42,6 +43,89 @@ pub struct Stats {
     pub thermal_level: u32,
     /// Frames of this tick that arrived late against the host's clock ([`LateFrames`]).
     pub late_frames: Option<u32>,
+}
+
+/// Frames the host must have sent before a share of them that was lost is judged.
+pub const LOSS_MIN_FRAMES: u64 = 30;
+/// Lost frames that are judged however few the host sent.
+pub const LOSS_MIN_LOST: u64 = 5;
+/// A tick with fewer frames than this shows a picture that stands still, not a running game.
+pub const RUNNING_FRAMES: u64 = 10;
+
+/// Which loss may be judged, for [`Stats::loss_percent`] and the overlay's mark. A host may send a
+/// picture that stands still only twice a second. One frame lost there reads as 33 to 100 % loss,
+/// but says nothing about the network.
+///
+/// A share is judged over at least [`LOSS_MIN_FRAMES`] frames or [`LOSS_MIN_LOST`] lost ones. A
+/// tick with as many is judged by its own share. One with fewer, as from a game below 30 fps, is
+/// judged together with the tick before, or the two before. A still picture (fewer than
+/// [`RUNNING_FRAMES`]) is never judged by the frames of the game it follows.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LossWindow {
+    newest_frame: u32,
+    completed: u64,
+    /// The two ticks before, newest first.
+    before: [TickLoss; 2],
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct TickLoss {
+    /// Frames the host sent, by their numbers: every one of a gap counts.
+    sent: u64,
+    /// Those of them that did not arrive whole.
+    lost: u64,
+    percent: Option<f32>,
+}
+
+impl TickLoss {
+    /// This tick and one before it as one, each share weighing in by its frames.
+    fn with(self, before: Self) -> Self {
+        let sent = self.sent + before.sent;
+        let sum = |tick: Self| f64::from(tick.percent.unwrap_or(0.0)) * tick.sent as f64;
+        Self {
+            sent,
+            lost: self.lost + before.lost,
+            percent: Some(((sum(self) + sum(before)) / sent.max(1) as f64) as f32),
+        }
+    }
+}
+
+impl LossWindow {
+    /// The loss to judge at this tick in percent, `None` while too few frames came to say. Call it
+    /// at every tick with the video receiver's newest frame number and its count of completed
+    /// frames, and the tick's own share of lost frames (`None` without a frame). A tick that lost
+    /// nothing is clean however few frames it has.
+    pub fn judge(
+        &mut self,
+        newest_frame: u32,
+        frames_completed: u64,
+        percent: Option<f32>,
+    ) -> Option<f32> {
+        let sent = u64::from(newest_frame.wrapping_sub(self.newest_frame));
+        let completed = frames_completed.saturating_sub(self.completed);
+        let now = TickLoss {
+            sent,
+            lost: sent.saturating_sub(completed),
+            percent,
+        };
+        let [last, older] = self.before;
+        *self = Self {
+            newest_frame,
+            completed: frames_completed,
+            before: [now, last],
+        };
+        if percent? <= 0.0 {
+            return percent;
+        }
+        let two = now.with(last);
+        [now, two, two.with(older)]
+            .into_iter()
+            .find(|over| {
+                over.lost >= LOSS_MIN_LOST
+                    || (now.sent >= RUNNING_FRAMES && over.sent >= LOSS_MIN_FRAMES)
+            })?
+            .percent
+    }
 }
 
 /// Frames that arrived at least [`late_threshold_us`] later than the host's timestamps put them
@@ -324,6 +408,105 @@ mod tests {
         assert_eq!(p95.tick(), Some(20.0));
         assert!(!p95.has_samples());
         assert_eq!(p95.tick(), None);
+    }
+
+    /// Feeds ticks of (frames sent, completed, own share) and returns what may be judged.
+    fn judged(ticks: &[(u32, u64, f32)]) -> Vec<Option<f32>> {
+        let mut window = LossWindow::default();
+        // The counters run for the life of the stream, the frame number even past its 32 bits.
+        let (mut newest, mut completed) = (u32::MAX - 40, 7);
+        // Those frames were long ago: the ticks before the first one here had none.
+        for _ in 0..3 {
+            window.judge(newest, completed, None);
+        }
+        ticks
+            .iter()
+            .map(|&(sent, whole, percent)| {
+                newest = newest.wrapping_add(sent);
+                completed += whole;
+                window.judge(newest, completed, Some(percent))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_running_games_loss_is_judged_by_its_own_share() {
+        // One frame lost, a stall of 800 ms (a gap that the share counts once), heavy loss.
+        for (sent, whole, percent) in [(60, 58, 3.3), (60, 10, 16.7), (30, 28, 6.7), (240, 9, 71.4)]
+        {
+            assert_eq!(judged(&[(sent, whole, percent)]), [Some(percent)]);
+            // Whatever came before.
+            assert_eq!(
+                judged(&[(2, 0, 100.0), (60, 60, 0.0), (sent, whole, percent)])[2],
+                Some(percent)
+            );
+        }
+    }
+
+    #[test]
+    fn one_or_two_frames_lost_from_a_still_picture_are_not_judged() {
+        // The game stops: 23, 5 and 4 frames in the next three seconds, then 2 a second. In each
+        // of them in turn a frame is lost, and the one after it, which needs it, does not count.
+        let stop = [(60, 60), (23, 23), (5, 5), (4, 4), (2, 2), (2, 2), (2, 2)];
+        for lossy in 2..stop.len() {
+            let ticks: Vec<_> = stop
+                .iter()
+                .enumerate()
+                .map(|(i, &(sent, whole))| {
+                    if i == lossy {
+                        (sent, whole - 2, 200.0 / sent as f32)
+                    } else {
+                        (sent, whole, 0.0)
+                    }
+                })
+                .collect();
+            let got = judged(&ticks);
+            for (i, loss) in got.iter().enumerate() {
+                let expected = if i == lossy { None } else { Some(0.0) };
+                assert_eq!(*loss, expected, "lost in tick {lossy}, read in tick {i}");
+            }
+        }
+        // In the first second after the stop the game's frames still count.
+        let share = judged(&[(60, 60, 0.0), (23, 21, 8.7)])[1].unwrap();
+        assert!((share - 8.7 * 23.0 / 83.0).abs() < 0.01, "{share}");
+        // When it moves again there is nothing to judge until enough frames came.
+        assert_eq!(judged(&[(2, 2, 0.0), (17, 15, 11.8)])[1], None);
+    }
+
+    #[test]
+    fn five_lost_frames_are_judged_even_on_a_still_picture() {
+        // Three seconds without a frame: the next one shows a gap of six.
+        assert_eq!(judged(&[(2, 2, 0.0), (7, 0, 100.0)])[1], Some(100.0));
+        // Loss that goes on: two of two, again and again.
+        assert_eq!(
+            judged(&[(2, 0, 100.0), (2, 0, 100.0), (2, 0, 100.0)]),
+            [None, None, Some(100.0)]
+        );
+    }
+
+    #[test]
+    fn a_slow_games_loss_is_judged_over_two_or_three_ticks() {
+        let mean = |got: Option<f32>, want: f32| {
+            let got = got.unwrap();
+            assert!((got - want).abs() < 0.01, "{got} instead of {want}");
+        };
+        // 24 fps: over two ticks. Loss that goes on has the same share as in one.
+        let got = judged(&[(24, 24, 0.0), (24, 22, 8.0), (24, 22, 8.0), (24, 24, 0.0)]);
+        mean(got[1], 4.0);
+        mean(got[2], 8.0);
+        assert_eq!(got[3], Some(0.0), "a tick that lost nothing is clean");
+        // 12 fps: over three.
+        let got = judged(&[(12, 12, 0.0), (12, 12, 0.0), (12, 10, 18.0)]);
+        mean(got[2], 6.0);
+        assert_eq!(judged(&[(12, 12, 0.0), (12, 10, 18.0)])[1], None);
+    }
+
+    #[test]
+    fn a_tick_without_frames_has_no_loss() {
+        let mut window = LossWindow::default();
+        assert_eq!(window.judge(0, 0, None), None);
+        assert_eq!(window.judge(60, 60, Some(0.0)), Some(0.0));
+        assert_eq!(window.judge(60, 60, None), None);
     }
 
     // Regression (nightjar#80): one startup spike in the two-tick window gave two HOST votes.

@@ -529,6 +529,8 @@ impl Streaming {
             host_average: HostAverage::default(),
             last_early: (0, 0),
             last_video: (0, 0, 0),
+            loss_window: LossWindow::default(),
+            pyrowave_loss_window: LossWindow::default(),
             last_skipped: 0,
             behind: stats::Behind::default(),
             started: Instant::now(),

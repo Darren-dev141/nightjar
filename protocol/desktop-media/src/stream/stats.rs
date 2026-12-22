@@ -348,6 +348,13 @@ impl Streaming {
         } else {
             0.0
         };
+        let measured_loss = (completed + drops > 0).then_some(loss as f32);
+        // The text shows the measured loss, the mark, the doctor and the controllers the judged one.
+        let judged_loss = self.loss_window.judge(
+            stats.video.newest_frame,
+            stats.video.frames_completed,
+            measured_loss,
+        );
         let mut w = std::mem::take(&mut self.window);
         (w.host_latency, w.host_latency_n) = self.host_average.update(
             c.host_latency_total.load(Ordering::Relaxed),
@@ -626,7 +633,8 @@ impl Streaming {
             wire_mbps: (wire_bytes > self.last_wire_bytes)
                 .then(|| overlay::video_mbps(wire_bytes - self.last_wire_bytes, secs))
                 .flatten(),
-            loss_percent: (completed + drops > 0).then_some(loss as f32),
+            loss_percent: measured_loss,
+            judged_loss_percent: judged_loss,
             network_ms: stats
                 .rtt
                 .map(|(rtt, _)| (rtt.as_secs_f64() * 1000.0) as f32),
@@ -698,7 +706,7 @@ impl Streaming {
             poor_connection: stats.connection_status
                 == Some(nightjar_core::control::ConnectionStatus::Poor),
             fps: self.facts.fps.max(0) as u32,
-            loss_percent: (completed + drops > 0).then_some(loss as f32),
+            loss_percent: judged_loss,
             jitter_ms: (self.jitter_ms >= 0.0).then_some(self.jitter_ms as f32),
             received_fps: Some((received as f64 / secs) as f32),
             released_fps: Some((decoded as f64 / secs) as f32),
@@ -706,6 +714,22 @@ impl Streaming {
             ..decoder_stats(&timing, (decode_samples > 0).then_some(decode_ms as f32))
         };
         self.doctor.timings(&mut tick, now_us);
+        // PyroWave also loses records within frames, which both bitrate controllers count.
+        let controller_loss = if self.facts.format & VIDEO_FORMAT_MASK_PYROWAVE != 0 {
+            let record_loss = (timing.record_samples > 0).then(|| {
+                (timing.record_loss_milli as f64 / f64::from(timing.record_samples) / 1000.0) as f32
+            });
+            self.pyrowave_loss_window.judge(
+                stats.video.newest_frame,
+                stats.video.frames_completed,
+                match (measured_loss, record_loss) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                },
+            )
+        } else {
+            judged_loss
+        };
         let client = self
             .host_abr
             .is_some()
@@ -797,24 +821,10 @@ impl Streaming {
             if self.menu_visible || !self.focused {
                 policy.suspend();
             } else {
-                let target = if self.facts.format & VIDEO_FORMAT_MASK_PYROWAVE != 0 {
-                    // PyroWave also loses frames that are recovered without their records.
-                    let record_loss = (timing.record_samples > 0).then(|| {
-                        (timing.record_loss_milli as f64
-                            / f64::from(timing.record_samples)
-                            / 1000.0) as f32
-                    });
-                    let loss_percent = match (tick.loss_percent, record_loss) {
-                        (Some(a), Some(b)) => Some(a.max(b)),
-                        (a, b) => a.or(b),
-                    };
-                    policy.sample(&Stats {
-                        loss_percent,
-                        ..tick
-                    })
-                } else {
-                    policy.sample(&tick)
-                };
+                let target = policy.sample(&Stats {
+                    loss_percent: controller_loss,
+                    ..tick
+                });
                 if let Some(target) = target {
                     self.bitrate_kbps = target;
                     self.set_bitrate();
@@ -849,22 +859,11 @@ impl Streaming {
             && self.focused
             && let Some(rates) = &mut self.rate_change
         {
-            // PyroWave also loses records within frames, as for the PC's adaptive bitrate.
-            let record_loss = (self.facts.format & VIDEO_FORMAT_MASK_PYROWAVE != 0
-                && timing.record_samples > 0)
-                .then(|| {
-                    (timing.record_loss_milli as f64 / f64::from(timing.record_samples) / 1000.0)
-                        as f32
-                });
-            let loss_percent = match (tick.loss_percent, record_loss) {
-                (Some(a), Some(b)) => Some(a.max(b)),
-                (a, b) => a.or(b),
-            };
             let request = rates.tick(&Stats {
                 now_ms: tick.now_ms,
                 recent_video: tick.recent_video,
                 poor_connection: tick.poor_connection,
-                loss_percent,
+                loss_percent: controller_loss,
                 queue_ms: tick.queue_ms,
                 thermal_level: tick.thermal_level,
                 ..Default::default()

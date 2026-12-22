@@ -809,6 +809,7 @@ impl RtpQueue {
             }
 
             self.current_frame = frame;
+            io.stats.newest_frame = frame;
             io.sink.signal(VideoSignal::FrameSeen { frame });
 
             self.buffer_first_recv_time_us = packet.receive_time_us;

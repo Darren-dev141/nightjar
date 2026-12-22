@@ -61,7 +61,7 @@ Nightjar reads these values every five seconds on a low-priority thread while a 
 
 ## Stalls every few minutes
 
-A "lag spike every two minutes" is often a background Wi-Fi scan: the radio leaves the channel for a moment to look for other networks. Nightjar keeps the start time of each network stall (frame loss of at least 2% or round-trip variation above a frame interval) for 35 minutes. When at least four stalls fall on a steady beat between 30 seconds and 10 minutes apart, allowing one missed beat and a few unrelated stalls, the report adds **Repeating stalls** with the period, and the Debug overlay shows **Stall rhythm**. A rhythm needs a few minutes of streaming to show, so it appears even when the last 30 seconds were clean.
+A "lag spike every two minutes" is often a background Wi-Fi scan: the radio leaves the channel for a moment to look for other networks. Nightjar keeps the start time of each network stall (frame loss of at least 2% or round-trip variation above a frame interval) for 35 minutes. One or two frames lost while the picture stands still are no stall, since the PC may then send only two a second. When at least four stalls fall on a steady beat between 30 seconds and 10 minutes apart, allowing one missed beat and a few unrelated stalls, the report adds **Repeating stalls** with the period, and the Debug overlay shows **Stall rhythm**. A rhythm needs a few minutes of streaming to show, so it appears even when the last 30 seconds were clean.
 
 To reduce scans:
 

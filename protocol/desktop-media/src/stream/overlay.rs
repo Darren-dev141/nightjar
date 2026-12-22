@@ -20,7 +20,11 @@ pub struct Measures {
     /// Every video and audio datagram received, FEC parity included, in Mbit/s: the stream's
     /// bandwidth on the wire.
     pub wire_mbps: Option<f32>,
+    /// Video frames lost on the way, as measured: what the text says.
     pub loss_percent: Option<f32>,
+    /// The loss the mark goes by, `None` while too few frames came to judge it
+    /// ([`nightjar_policy::stats::LossWindow`]).
+    pub judged_loss_percent: Option<f32>,
     pub network_ms: Option<f32>,
     pub variance_ms: Option<f32>,
     /// The video header's processing time, the number Artemis and Moonlight show.
@@ -179,7 +183,7 @@ pub fn compact(m: &Measures) -> Compact {
             m.received_fps,
             m.refresh_hz,
             m.network_ms,
-            m.loss_percent,
+            m.judged_loss_percent,
             m.decode_ms,
         ),
         text: values.join(" · "),
@@ -210,7 +214,7 @@ pub fn micro(m: &Measures) -> Compact {
             m.received_fps,
             m.refresh_hz,
             m.network_ms,
-            m.loss_percent,
+            m.judged_loss_percent,
             m.decode_ms,
         ),
         text: values.join(" · "),
@@ -511,6 +515,7 @@ mod tests {
             video_mbps: Some(48.24),
             wire_mbps: None,
             loss_percent: Some(0.12),
+            judged_loss_percent: Some(0.12),
             network_ms: Some(7.6),
             variance_ms: Some(1.2),
             host_ms: Some(3.24),
@@ -633,6 +638,7 @@ mod tests {
             received_fps: Some(120.0),
             network_ms: Some(8.0),
             loss_percent: Some(0.0),
+            judged_loss_percent: Some(0.0),
             decode_ms: Some(4.6),
             ..Measures::default()
         };
@@ -645,6 +651,7 @@ mod tests {
         );
         let little = Measures {
             loss_percent: Some(0.4),
+            judged_loss_percent: Some(0.4),
             ..m
         };
         assert_eq!(
@@ -654,6 +661,7 @@ mod tests {
         );
         let lossy = Measures {
             loss_percent: Some(2.4),
+            judged_loss_percent: Some(2.4),
             ..m
         };
         assert_eq!(
@@ -661,6 +669,31 @@ mod tests {
             ("120 · 8ms · 2%", Health::Fair)
         );
         assert_eq!(micro(&Measures::default()), Compact::default());
+    }
+
+    #[test]
+    fn a_loss_of_too_few_frames_to_judge_shows_but_does_not_mark() {
+        // A still picture, two frames a second, one of them lost.
+        let still = Measures {
+            rendered_fps: Some(1.0),
+            received_fps: Some(1.0),
+            loss_percent: Some(66.7),
+            judged_loss_percent: None,
+            ..measured()
+        };
+        assert_eq!(
+            compact(&still),
+            Compact {
+                health: Health::Good,
+                text: "1.0 FPS · 8 ms RTT · 66.7% loss".into()
+            }
+        );
+        assert_eq!(micro(&still).health, Health::Good);
+        let judged = Measures {
+            judged_loss_percent: Some(66.7),
+            ..still
+        };
+        assert_eq!(compact(&judged).health, Health::Poor);
     }
 
     #[test]
@@ -688,6 +721,7 @@ mod tests {
         );
         let lossy = compact(&Measures {
             loss_percent: Some(6.0),
+            judged_loss_percent: Some(6.0),
             ..measured()
         });
         assert_eq!(lossy.health, Health::Poor);

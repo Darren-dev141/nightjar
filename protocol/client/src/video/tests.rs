@@ -1536,6 +1536,7 @@ fn gf16_clean_gap_invalidates_immediately_and_emits_fec_status() {
         )),
         "clean GF(2^16) gap 1 -> 3 must emit InvalidateFrames immediately: {events:?}"
     );
+    assert_eq!(rx.stats().newest_frame, 3, "the lost frame counts as sent");
 
     // Complete frame 3 via recovery with duplicate shard 0 (drop data shard 1, replay data shard 0, send parity).
     events.clear();
@@ -1796,3 +1797,4 @@ pub(crate) mod early_chunks;
 mod multi_block;
 mod sei;
 mod slice_delivery;
+mod still_picture;

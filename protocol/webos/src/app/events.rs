@@ -744,6 +744,13 @@ impl<'a> App<'a> {
         self.overlay.sample = Some((now, received, decoded));
         let drops = stats.video.frame_drops;
         let frames = (rx_fps + 0.5) as u64;
+        let loss_percent = if frames > 0 {
+            (drops.saturating_sub(self.overlay.health_drops) as f32 * 100.0 / frames as f32)
+                .min(100.0)
+        } else {
+            0.0
+        };
+        self.overlay.health_drops = drops;
         // Pictures waiting inside the TV (NDL's render buffer), beside the ones in Nightjar's queue.
         let frame_ms = 1000.0 / running.fps.max(1) as f32;
         let tv_buffer = running.media.take_render_buffer();
@@ -758,12 +765,11 @@ impl<'a> App<'a> {
             recent_video: rx_fps > 0.5,
             poor_connection: self.overlay.poor,
             fps: running.fps,
-            loss_percent: Some(if frames > 0 {
-                (drops.saturating_sub(self.overlay.health_drops) as f32 * 100.0 / frames as f32)
-                    .min(100.0)
-            } else {
-                0.0
-            }),
+            loss_percent: self.overlay.health_loss.judge(
+                stats.video.newest_frame,
+                received,
+                Some(loss_percent),
+            ),
             jitter_ms: stats.rtt.map(|(_, var)| var.as_secs_f32() * 1000.0),
             queue_ms: Some(waiting * frame_ms),
             received_fps: Some(rx_fps as f32),
@@ -771,9 +777,7 @@ impl<'a> App<'a> {
             host_p95_ms: summary.as_ref().and_then(|t| t.host.map(|(_, p95)| p95)),
             ..Default::default()
         };
-        self.overlay.health_drops = drops;
         self.overlay.health.add(&sample);
-        let loss_percent = sample.loss_percent.unwrap_or(0.0);
         let queue_ms = sample.queue_ms.unwrap_or(0.0);
         let submit_avg_ms = summary.as_ref().map(|t| t.submit_avg_ms);
         if !self.overlay.decoder_behind_warned {
