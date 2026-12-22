@@ -109,7 +109,6 @@ public final class ConnectingScreen {
     private volatile boolean dismissed;
     /** The stream was lost under a player who may go on pressing: until a quiet second has passed, buttons are the game's. */
     private boolean forTheGame;
-    private boolean pressedForTheGame;
     private final Runnable offerCancel = this::offerCancel;
 
     public void setOnMenuListener(Runnable onMenu) {
@@ -300,15 +299,9 @@ public final class ConnectingScreen {
         boolean pad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK);
         // A remote's or a phone's Back is never a button of the game.
         if (key == KeyEvent.KEYCODE_BACK && !pad) return false;
-        boolean earlier = pressedForTheGame;
         boolean fresh = event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0;
-        if (key == KeyEvent.KEYCODE_ESCAPE && !pad && !earlier) {
-            // A keyboard's first Escape here is a wish to leave; one among other keys is the game's.
-            if (fresh || event.getAction() == KeyEvent.ACTION_UP) return false;
-        }
         // A stick comes as D-pad presses Android made up: one that drifts must not shut the way out for good.
         if (fresh && !(DpadEchoFilter.isDpadKey(key) && (event.getFlags() & KeyEvent.FLAG_FALLBACK) != 0)) {
-            pressedForTheGame = true;
             waitForQuiet();
         }
         return switch (key) {
