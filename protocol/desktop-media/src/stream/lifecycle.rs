@@ -746,15 +746,16 @@ impl Streaming {
             self.facts.width.clamp(1, i32::from(i16::MAX)) as i16,
             self.facts.height.clamp(1, i32::from(i16::MAX)) as i16,
         );
-        let physical_pad_has_gyro = pads.pads.iter().any(|p| {
-            // SAFETY: open SDL gamepad handle on the UI thread.
-            unsafe { SDL_GamepadHasSensor(p.handle, SDL_SENSOR_GYRO) }
-        });
+        let physical_pad_has_gyro = pads.has_gyro();
+        let onscreen_motion = crate::gamepad::device_motion(&self.settings)
+            && !physical_pad_has_gyro
+            && self.onscreen_pad_shown(pads);
         let host_touch = self.facts.touch;
         let rumble_allowed = self.rumble_allowed();
         let settings = &self.settings;
         let mobile = &mut self.mobile;
         self.session.input(|q| {
+            mobile.announce_onscreen_motion(onscreen_motion, pads, q);
             mobile.tick(
                 now_ms,
                 settings,
