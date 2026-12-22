@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_hotkeys_title">ストリームのショートカットキー</string>
-    <string name="stream_hotkeys_summary">配信中の Nightjar ローカルショートカット（コントロールセンターを開くなど）です。ゲームと競合するキーは変更してください。</string>
+    <string name="stream_hotkeys_summary">ストリーミング中に Nightjar を操作するショートカットです（コントロールセンターを開くなど）。ゲームと競合するものは変更してください。</string>
     <string name="stream_hotkey_change">変更</string>
     <string name="stream_hotkey_off">オフ</string>
     <string name="stream_hotkey_reset">リセット</string>

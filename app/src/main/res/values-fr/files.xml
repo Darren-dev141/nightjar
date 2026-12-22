@@ -27,9 +27,9 @@
     <string name="files_upload_name">%1$s → %2$s</string>
     <string name="files_checking">Interrogation du PC…</string>
     <string name="files_check_failed">Impossible d’interroger le PC : %1$s</string>
-    <string name="files_no_upload_permission">Cet appareil n’a pas le droit d’envoyer des fichiers à ce PC. Sur le PC, ouvrez la page « Devices » de l’interface Web et autorisez-lui « Upload files ».</string>
-    <string name="files_no_download_permission">Cet appareil n’a pas le droit de télécharger les fichiers de ce PC. Sur le PC, ouvrez la page « Devices » de l’interface Web et autorisez-lui « Download files ».</string>
-    <string name="files_off">Le transfert de fichiers est désactivé sur ce PC. Activez-le dans l’interface Web du PC, sous « File transfer ».</string>
+    <string name="files_no_upload_permission">Cet appareil n’a pas le droit d’envoyer des fichiers à ce PC. Sur le PC, ouvrez la page « Appareils » de l’interface Web et autorisez-lui « Envoyer des fichiers ».</string>
+    <string name="files_no_download_permission">Cet appareil n’a pas le droit de télécharger les fichiers de ce PC. Sur le PC, ouvrez la page « Appareils » de l’interface Web et autorisez-lui « Télécharger des fichiers ».</string>
+    <string name="files_off">Le transfert de fichiers est désactivé sur ce PC. Activez-le dans l’interface Web du PC, sous « Transfert de fichiers ».</string>
     <string name="files_unavailable">L’application de streaming de ce PC n’a pas de transfert de fichiers.</string>
     <string name="files_no_library">Cette version de Nightjar ne peut pas transférer de fichiers.</string>
     <string name="files_offline">Le PC n’est pas en ligne.</string>
@@ -42,7 +42,7 @@
         <item quantity="other">%1$d éléments partagés n’ont pas été envoyés : seuls les fichiers d’une autre app peuvent être envoyés.</item>
     </plurals>
     <string name="files_size_unknown">%1$s n’a pas été envoyé : sa taille est inconnue.</string>
-    <string name="files_problem_no_permission">Cet appareil n’a pas l’autorisation ; accordez-la dans l’interface Web du PC, sous « Devices ».</string>
+    <string name="files_problem_no_permission">Cet appareil n’a pas l’autorisation ; accordez-la dans l’interface Web du PC, sous « Appareils ».</string>
     <string name="files_problem_transfer_off">Le transfert de fichiers est désactivé sur le PC ; activez-le dans son interface Web.</string>
     <string name="files_problem_invalid_name">Le PC a refusé le nom du fichier.</string>
     <string name="files_problem_interrupted">L’envoi s’est arrêté avant la fin.</string>

@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_checkbox_audio_haptics">Аудіо-вібрація</string>
-    <string name="summary_checkbox_audio_haptics">Перетворює звук потоку на вібрацію в реальному часі на цьому пристрої або підключених контролерах. Працює з будь-яким хостом; справжня ігрова вібрація завжди має пріоритет.</string>
+    <string name="summary_checkbox_audio_haptics">Перетворює звук трансляції на вібрацію цього пристрою або підключених контролерів у реальному часі. Працює тут, незалежно від аудіовібрації самого хоста; справжня ігрова вібрація завжди має пріоритет.</string>
     <string name="title_list_audio_haptics_scene">Режим аудіо-вібрації</string>
     <string name="summary_list_audio_haptics_scene">Гра акцентує глибокий бас і удари, Музика виділяє ритмічні біти, а Автовизначення плавно адаптується між обома.</string>
     <string name="audio_haptics_scene_auto">Автовизначення</string>
     <string name="audio_haptics_scene_game">Гра</string>
     <string name="audio_haptics_scene_music">Музика</string>
     <string name="title_list_audio_haptics_target">Вивід аудіо-вібрації</string>
-    <string name="summary_list_audio_haptics_target">Виберіть, що має вібрувати: цей пристрій, підключені контролери або обидва одночасно.</string>
+    <string name="summary_list_audio_haptics_target">Виберіть, що вібруватиме: цей пристрій, підключені контролери чи все разом. На контролері ігрова вібрація та хвильова віддача хоста мають пріоритет.</string>
     <string name="audio_haptics_target_device">Вібромотор пристрою</string>
     <string name="audio_haptics_target_controller">Контролер</string>
     <string name="audio_haptics_target_both">Обидва</string>
@@ -26,14 +26,14 @@
     <string name="audio_haptics_sheet_noise_gate">Поріг шуму</string>
     <string name="audio_haptics_sheet_priority_note">Ігрова вібрація та апаратна хвильова тактильна віддача завжди мають пріоритет над аудіо-вібрацією.</string>
     <string name="title_waveform_rumble_fallback">Перетворення хвильової віддачі на вібрацію</string>
-    <string name="summary_waveform_rumble_fallback">Перетворює вхідну хвильову віддачу DualSense на плавну стандартну вібрацію на контролерах без апаратної підтримки.</string>
+    <string name="summary_waveform_rumble_fallback">Перетворює хвильову віддачу DualSense на плавну звичайну вібрацію для контролерів, які її не підтримують. Також відтворює аудіовібрацію хоста; на контролері вона має пріоритет над аудіовібрацією цього пристрою.</string>
     <string name="stream_waveform_haptics_menu">Хвильова віддача</string>
     <string name="waveform_haptics_sheet_routes">USB-контролери з хвильовою віддачею</string>
     <string name="waveform_haptics_sheet_none">USB-контролери DualSense або Razer Kishi Sensa HD не виявлено. Підключіть через USB для апаратної хвильової віддачі.</string>
     <string name="waveform_haptics_status_ready">Готово</string>
     <string name="waveform_haptics_status_active">Відтворення хвилі</string>
     <string name="waveform_haptics_status_initializing">Ініціалізація</string>
-    <string name="waveform_haptics_status_permission">Потрібен дозвіл USB</string>
+    <string name="waveform_haptics_status_permission">Потрібен дозвіл на USB</string>
     <string name="waveform_haptics_status_association">Очікування слота контролера</string>
     <string name="waveform_haptics_status_busy">Зайнято перенаправленням USB</string>
     <string name="waveform_haptics_status_unsupported">Непідтримувана конфігурація USB або версія Android</string>
@@ -43,5 +43,5 @@
     <string name="waveform_haptics_test_pulse">Тестовий імпульс (Л → П)</string>
     <string name="waveform_haptics_stop_test">Зупинити тест</string>
     <string name="waveform_haptics_fallback_section">Запасна стандартна вібрація</string>
-    <string name="waveform_haptics_fallback_note">Перетворює хвильові пакети DualSense на плавну вібрацію двох моторів на контролерах без апаратної підтримки. Перепідключіться, якщо хвильову віддачу не було узгоджено під час запуску.</string>
+    <string name="waveform_haptics_fallback_note">Перетворює пакети хвильової віддачі DualSense на плавну вібрацію двома моторами для контролерів, які її не підтримують. Також відтворює аудіовібрацію хоста; на контролері вона має пріоритет над аудіовібрацією цього пристрою. Якщо на початку трансляції хвильову віддачу не було узгоджено, підключіться знову.</string>
 </resources>

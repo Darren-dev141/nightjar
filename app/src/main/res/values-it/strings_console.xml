@@ -25,7 +25,7 @@
     <string name="console_empty_body">Associa Nightjar a un PC per vedere qui i suoi giochi.</string>
     <string name="console_empty_open_hosts">Vai ai PC</string>
     <string name="console_detail_profile">Impostazioni dello stream</string>
-    <string name="console_detail_replaces">%1$s è in esecuzione. Avviare questo gioco lo chiude.</string>
+    <string name="console_detail_replaces">%1$s è in esecuzione e verrà chiuso se avvii questo gioco.</string>
     <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <string name="console_profile_main">Impostazioni principali</string>
     <!-- tv-redesign-4 -->

@@ -3,7 +3,7 @@
     <string name="report_problem">Повідомити про проблему</string>
     <string name="report_problem_summary">Поділитися діагностичним звітом без особистих даних.</string>
     <string name="report_problem_details">Поділіться звітом без особистих даних.\nВи самі вибираєте, куди його надіслати.</string>
-    <string name="report_problem_share">Поділитися звітом</string>
+    <string name="report_problem_share">Поділитися звітом про проблему</string>
     <string name="report_problem_failed">Не вдалося поділитися звітом.\nПеревірте сховище й установіть застосунок для обміну файлами.</string>
     <string name="crash_report_title">Роботу %1$s неочікувано завершено</string>
     <string name="crash_report_details">Поділитися даними про збій, щоб допомогти знайти причину?\nНічого не надсилається автоматично.</string>
@@ -12,7 +12,7 @@
     <string name="stream_restore_help">Трансляцію перервано.\nВідкрийте список застосунків ПК, щоб продовжити.</string>
     <string name="stream_presets">Пресети</string>
     <string name="stream_presets_help">Рідна: роздільна здатність і частота оновлення екрана з мінімальною затримкою.\nПлавний ТБ: роздільна здатність і частота оновлення екрана з найплавнішим темпом руху.\nWi-Fi / Поза домом: 2/3 роздільної здатності при 60 FPS для слабших мереж.\nЕкономія заряду: 2/3 роздільної здатності при 30 FPS.\nІндивідуальні налаштування ПК усе одно мають пріоритет.</string>
-    <string name="summary_frame_pacing">Найменша затримка показує кадри одразу. Збалансовано та Максимально плавно чекають оновлення екрана для рівнішого руху за трохи вищої затримки.</string>
+    <string name="summary_frame_pacing">«Найменша затримка» показує кадри одразу. «Збалансовано» та «Максимально плавно» чекають оновлення екрана: рух рівніший, але затримка трохи вища.</string>
     <string name="summary_language">Мова інтерфейсу меню Nightjar.</string>
     <string name="overlay_mode_help">«Вимкнено» приховує оверлей. «Компактний» показує один рядок: відрендерений FPS, час двобічної передачі мережею (RTT) і втрати кадрів, поруч із крапкою, що стає жовтою або червоною, коли трансляція має проблеми. «Мікро» показує ті самі три значення без підписів і дрібнішим шрифтом — для оверлея, що завжди ввімкнений. «Статистика» показує поточні вимірювання трансляції. «Налагодження» додає процентилі таймінгів і діагностику декодера; прокрутіть, щоб побачити все. Це можна змінити й у Центрі керування.</string>
     <string name="overlay_statistics">Статистика</string>
@@ -24,9 +24,9 @@
     <string name="overlay_network">Мережа</string>
     <string name="overlay_decode">Декодування</string>
     <string name="overlay_host">Хост</string>
-    <string name="perf_overlay_onscreenfps">Передано на вивід: %1$s</string>
+    <string name="perf_overlay_onscreenfps">Показано: %1$s</string>
     <string name="perf_overlay_shownfps">Відрендерено: %1$s</string>
-    <string name="perf_overlay_presentdrops">Орієнтовно пропущено кадрів на дисплеї: %1$s (вікно 2 с до 5 с тому)</string>
+    <string name="perf_overlay_presentdrops">Приблизно пропущено екраном: %1$s (за 2 с, 5 с тому)</string>
     <string name="perf_overlay_frame_pacing">Темп кадрів: %1$s мс · джитер %2$s мс · ривки %3$s%%</string>
     <string name="perf_overlay_frame_pacing_release">Темп кадрів (час видачі): %1$s мс · джитер %2$s мс · ривки %3$s%%</string>
     <string name="perf_overlay_frame_pacing_fast">Темп кадрів: %1$s мс · джитер %2$s мс · ривки не вимірюються: потік швидший за екран</string>

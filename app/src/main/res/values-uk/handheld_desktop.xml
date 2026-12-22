@@ -8,7 +8,7 @@
     <string name="touch_layout_save">Зберегти розкладку і грати</string>
     <string name="touch_layout_move_help">Перетягуйте кнопки, щоб розмістити їх. Під час переміщення сенсорне введення призупинено. Коли закінчите, поверніться сюди й виберіть «Зберегти розкладку і грати».</string>
     <string name="touch_layout_import">Імпортувати розкладку</string>
-    <string name="touch_layout_export">Експортувати або поділитися розкладкою</string>
+    <string name="touch_layout_export">Експортувати розкладку або поділитися нею</string>
     <string name="touch_layout_import_help">Вставте розкладку Nightjar, якою з вами поділилися, або розкладку клавіатури чи файл власних клавіш Artemis. «Замінити» змінює лише цю гру на цьому ПК. Недійсні розкладки не змінюють ваших елементів керування.</string>
     <string name="touch_layout_paste">Вставити JSON розкладки</string>
     <string name="touch_layout_copy">Копіювати JSON</string>
@@ -21,10 +21,10 @@
     <string name="touch_layout_width">Ширина (% поверхні керування, 4–80)</string>
     <string name="touch_layout_height">Висота (% поверхні керування, 4–80)</string>
     <string name="touch_layout_toggle">Торкніться, щоб утримувати; ще раз, щоб відпустити</string>
-    <string name="touch_layout_hold">Утримувати під час натискання</string>
+    <string name="touch_layout_hold">Утримувати, поки натиснуто</string>
     <string name="touch_layout_pressed">Утримується</string>
     <string name="touch_layout_released">Відпущено</string>
-    <string name="touch_layout_invalid">Перевірте назву, клавіші або кнопку та чи числа в допустимих межах.</string>
+    <string name="touch_layout_invalid">Перевірте назву, клавіші чи кнопку, а також чи числа в допустимих межах.</string>
     <string name="desktop_zoom_enable">Увімкнути масштабування й панорамування</string>
     <string name="desktop_zoom_disable">Вимкнути масштабування й панорамування</string>
     <string name="desktop_zoom_reset">Скинути масштаб</string>
@@ -36,7 +36,7 @@
     <string name="desktop_display_unavailable">Жоден зовнішній дисплей не може показати трансляцію, тому вона залишається на цьому пристрої.</string>
     <string name="controller_axes_title">Стіки, тригери та D-pad</string>
     <string name="controller_axes_configured">Власне призначення осей або D-pad; діє з наступної трансляції</string>
-    <string name="controller_axes_source">Введення для %1$s</string>
+    <string name="controller_axes_source">Що керує: %1$s</string>
     <string name="controller_axes_inverted">%1$s (інвертовано)</string>
     <string-array name="controller_axes">
         <item>Лівий стік по горизонталі</item>

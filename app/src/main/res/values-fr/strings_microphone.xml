@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_checkbox_enable_mic">Redirection du microphone</string>
-    <string name="summary_checkbox_enable_mic">Envoie le micro de cet appareil vers le PC pour le chat vocal. Coupez-le depuis le Centre de contrôle ; nécessite la prise en charge du PC.</string>
+    <string name="summary_checkbox_enable_mic">Envoie le micro de cet appareil vers le PC pour le chat vocal. Coupez-le depuis le Centre de contrôle ; nécessite un PC compatible.</string>
     <string name="mic_permission_denied">L’accès au micro n’a pas été autorisé : le micro reste désactivé. Autorisez-le dans les paramètres Android pour parler via le PC.</string>
     <string name="mic_status_sending">Micro : envoi en cours</string>
     <string name="mic_status_muted">Micro : coupé</string>
@@ -9,7 +9,7 @@
     <string name="mic_status_unavailable">Micro : indisponible</string>
     <string name="mic_status_no_permission">Micro : autorisation requise</string>
     <string name="title_list_mic_echo_cancel">Annulation d\'écho</string>
-    <string name="summary_list_mic_echo_cancel">Empêche le son du flux de créer un écho dans votre micro. Automatique se coupe avec un casque ; choisissez Activé si l’écho persiste.</string>
+    <string name="summary_list_mic_echo_cancel">Empêche le son du stream de créer un écho dans votre micro. Automatique la désactive avec un casque ; choisissez « Activée » si l’écho persiste.</string>
     <string name="mic_echo_auto">Automatique</string>
     <string name="mic_echo_on">Activée</string>
     <string name="mic_echo_off">Désactivée</string>
@@ -36,7 +36,7 @@
     <string name="mic_input_usb">Microphone USB</string>
     <string name="mic_input_bluetooth">Casque Bluetooth</string>
     <string name="title_checkbox_mic_allow_bluetooth">Autoriser le micro du casque Bluetooth</string>
-    <string name="summary_checkbox_mic_allow_bluetooth">Capture depuis les casques Bluetooth classiques (HFP/SCO). Tant qu\'actif, l\'audio Bluetooth classique passe de stéréo à mono mains libres ; les casques LE Audio restent en stéréo.</string>
+    <string name="summary_checkbox_mic_allow_bluetooth">Capture le son des casques Bluetooth classiques (HFP/SCO). Pendant ce temps, l’audio du jeu en Bluetooth classique passe de la stéréo à une qualité mains libres mono ; les casques LE Audio restent en stéréo.</string>
     <string name="stream_mic_input_menu">Entrée microphone</string>
     <string name="mic_input_sheet_active">Entrée active : %1$s</string>
     <string name="mic_input_sheet_not_connected">Non connecté</string>

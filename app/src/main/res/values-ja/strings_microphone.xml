@@ -14,13 +14,13 @@
     <string name="mic_echo_on">オン</string>
     <string name="mic_echo_off">オフ</string>
     <string name="title_checkbox_mic_noise_suppression">ノイズ抑制</string>
-    <string name="summary_checkbox_mic_noise_suppression">マイクからファン音などの定常的な背景ノイズを低減します。</string>
+    <string name="summary_checkbox_mic_noise_suppression">マイクに入るファンの音などの一定の背景ノイズを抑えます。</string>
     <string name="title_checkbox_mic_auto_gain">自動ゲイン</string>
     <string name="summary_checkbox_mic_auto_gain">声が小さすぎたり大きすぎたりする場合にマイク音量を自動で均一化します。</string>
     <string name="title_seekbar_mic_gain">マイクゲイン</string>
     <string name="summary_seekbar_mic_gain">PC へ送信する前のマイク音量を調整します。</string>
     <string name="title_checkbox_mic_button">マイクボタン</string>
-    <string name="summary_checkbox_mic_button">ワンタップでマイクのミュートを切り替えられる、ドラッグ可能なフローティングボタンを配信画面に表示します。</string>
+    <string name="summary_checkbox_mic_button">マイクのミュートをワンタップで切り替えられるフローティングボタンを、ストリーム画面に表示します。ボタンはドラッグで移動できます。</string>
     <string name="mic_button_mute">マイクをミュート</string>
     <string name="mic_button_unmute">マイクのミュートを解除</string>
     <string name="stream_mic_button_show">マイクボタンを表示</string>

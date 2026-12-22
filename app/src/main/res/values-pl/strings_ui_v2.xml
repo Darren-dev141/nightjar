@@ -11,7 +11,7 @@
     <string name="settings_source">Kod źródłowy i licencje</string>
     <string name="settings_support_development">Wesprzyj rozwój</string>
     <string name="settings_csv_summary">Zapisuje pomiary czasu ostatniego strumienia jako plik CSV.</string>
-    <string name="host_profile_footer">Zapisz ustawienia strumienia przed wyjściem. Tryb wyświetlania zapisuje się osobno przyciskiem Zapisz tryb wyświetlania w jego oknie. Zmiany obowiązują od następnego strumienia.</string>
+    <string name="host_profile_footer">Zapisz ustawienia strumienia przed wyjściem. Tryb ekranu zapisuje się osobno przyciskiem „Zapisz tryb ekranu” w swoim oknie. Zmiany obowiązują od następnego strumienia.</string>
     <string name="stream_overlay_menu">Nakładka</string>
     <string name="stream_bitrate_manual">Ustaw szybkość transmisji</string>
     <string-array name="stream_preset_names">

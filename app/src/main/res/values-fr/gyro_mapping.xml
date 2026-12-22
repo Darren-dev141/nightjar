@@ -2,7 +2,7 @@
 <resources>
     <!-- Réglages › Commandes › Attribution du gyroscope (GyroProfileEditor) -->
     <string name="title_gyro_mapping">Attribution du gyroscope</string>
-    <string name="summary_gyro_mapping">Ajuste les axes et la sensibilité de visée par mouvement par manette. Laissez sur Standard sauf si la visée est inversée, trop rapide ou trop lente.</string>
+    <string name="summary_gyro_mapping">Ajuste, pour chaque manette, les axes et la sensibilité de la visée par mouvement. Laissez sur Standard, sauf si la visée part dans le mauvais sens ou est trop rapide ou trop lente.</string>
     <string name="gyro_mapping_device_row">%1$s : %2$s</string>
     <string name="gyro_mapping_choice_title">Gyroscope de %1$s</string>
     <string name="gyro_choice_standard">Standard</string>
@@ -26,7 +26,7 @@
     <string name="gyro_profile_axis_x">Haut et bas (X)</string>
     <string name="gyro_profile_axis_y">Gauche et droite (Y)</string>
     <string name="gyro_profile_axis_z">Inclinaison (Z)</string>
-    <string name="gyro_profile_source_axis">%1$s avec %2$s</string>
+    <string name="gyro_profile_source_axis">%1$s depuis %2$s</string>
     <string name="gyro_profile_invert">Inverser</string>
     <string name="gyro_profile_horizontal">Sensibilité gauche et droite</string>
     <string name="gyro_profile_vertical">Sensibilité haut et bas</string>

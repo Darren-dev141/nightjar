@@ -20,7 +20,7 @@
     <string name="controller_button_touchpad">觸控板按下</string>
     <string name="controller_button_misc">分享 / 擷取</string>
     <string name="controller_button_paddle">背鍵 %1$d</string>
-    <string name="controller_connect_as">連線為</string>
+    <string name="controller_connect_as">模擬為</string>
     <string name="controller_connect_as_automatic">自動</string>
     <string name="controller_connect_as_xbox_summary">Xbox（無體感與觸控板）</string>
     <string name="controller_button_scan">額外按鍵 %1$s</string>

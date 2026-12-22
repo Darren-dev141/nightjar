@@ -3,7 +3,7 @@
      opens, group names, row hints and notices. -->
 <resources>
     <string name="title_sharp_color">Colore completo 4:4:4</string>
-    <string name="summary_sharp_color">Usa dettagli colore completi 4:4:4 per mantenere nitidi testi colorati e linee sottili dell’interfaccia. Richiede più potenza di decodifica e supporto sul PC.</string>
+    <string name="summary_sharp_color">Usa dettagli colore completi 4:4:4 per mantenere nitidi testi colorati e linee sottili dell’interfaccia. Richiede più potenza di decodifica e il supporto del PC.</string>
     <string-array name="sharp_color_names">
         <item>Disattivato</item>
         <item>Attivo</item>
@@ -26,7 +26,7 @@
         <item>Riprendi l’ultimo gioco</item>
         <item>Un gioco scelto</item>
     </string-array>
-    <string name="summary_pace_calibration_row">Misura e salva il ritmo pacchetti PyroWave più veloce e sicuro per la tua rete (utile con dock USB Ethernet). Richiede 1-3 minuti.</string>
+    <string name="summary_pace_calibration_row">Misura e salva il ritmo dei pacchetti PyroWave più veloce tra quelli sicuri per la tua rete (utile con dock USB Ethernet). Richiede 1-3 minuti.</string>
     <string name="summary_network_tests">Misura latenza di rete, jitter, perdita di pacchetti e velocità di download verso il PC.</string>
     <string name="settings_category_touch_mouse">Touch e mouse</string>
     <string name="settings_category_connection">Connessione</string>

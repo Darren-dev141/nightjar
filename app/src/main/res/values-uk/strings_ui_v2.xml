@@ -15,7 +15,7 @@
     <string name="stream_overlay_menu">Оверлей</string>
     <string name="stream_bitrate_manual">Задати бітрейт</string>
     <string-array name="stream_preset_names">
-        <item>Рідна (рекомендовано)</item>
+        <item>Нативний (рекомендовано)</item>
         <item>Ентузіаст</item>
         <item>Плавний ТБ</item>
         <item>Wi-Fi / Поза домом</item>

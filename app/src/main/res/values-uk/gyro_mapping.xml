@@ -2,7 +2,7 @@
 <resources>
     <!-- Налаштування › Керування › Призначення гіроскопа (GyroProfileEditor) -->
     <string name="title_gyro_mapping">Призначення гіроскопа</string>
-    <string name="summary_gyro_mapping">Налаштуйте осі та чутливість прицілювання рухом для кожного контролера. Залиште Стандартна, якщо приціл рухається правильно й зі зручною швидкістю.</string>
+    <string name="summary_gyro_mapping">Змініть осі й чутливість прицілювання рухом для кожного контролера. Залиште «Стандарт», якщо приціл не рухається не туди, надто швидко чи надто повільно.</string>
     <string name="gyro_mapping_device_row">%1$s: %2$s</string>
     <string name="gyro_mapping_choice_title">Гіроскоп %1$s</string>
     <string name="gyro_choice_standard">Стандарт</string>
@@ -26,8 +26,8 @@
     <string name="gyro_profile_axis_x">Вгору й вниз (X)</string>
     <string name="gyro_profile_axis_y">Вліво й вправо (Y)</string>
     <string name="gyro_profile_axis_z">Нахил (Z)</string>
-    <string name="gyro_profile_source_axis">%1$s з віссю %2$s</string>
-    <string name="gyro_profile_invert">Перевернути</string>
+    <string name="gyro_profile_source_axis">%1$s: вісь %2$s</string>
+    <string name="gyro_profile_invert">Інвертувати</string>
     <string name="gyro_profile_horizontal">Чутливість вліво-вправо</string>
     <string name="gyro_profile_vertical">Чутливість вгору-вниз</string>
 
@@ -47,5 +47,5 @@
     <string name="gyro_diag_share_title">Поділитися показаннями руху</string>
     <string name="gyro_diag_hide">Сховати</string>
     <string name="gyro_diag_show">Показати</string>
-    <string name="gyro_diag_cap_reached">Запис зупинено на %1$d рядках.</string>
+    <string name="gyro_diag_cap_reached">Запис зупинено. Рядків: %1$d.</string>
 </resources>

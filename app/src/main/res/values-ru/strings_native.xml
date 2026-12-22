@@ -40,7 +40,7 @@
     <string name="native_error_driver_rejected">Графический драйвер отклонил это изменение.</string>
     <string name="native_error_host_control">Включите управление хостом для этого устройства в веб-интерфейсе ПК.</string>
     <string name="native_error_no_session">Начните или возобновите сеанс, чтобы менять настройки.</string>
-    <string name="native_error_busy">ПК занят. Повторите попытку через минуту.</string>
+    <string name="native_error_busy">ПК занят. Повторите попытку чуть позже.</string>
     <string name="native_error_unreachable">Не удаётся связаться с ПК.</string>
     <string name="native_error_generic">Не удалось применить изменение.</string>
     <string name="native_group_anti_lag">Radeon Anti-Lag</string>

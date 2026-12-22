@@ -16,7 +16,7 @@
     <string name="host_sleep_asking">Bilgisayara soruluyor…</string>
     <string name="host_sleep_accepted">Bilgisayar uyku moduna geçiyor</string>
     <string name="host_sleep_unsupported">Bu bilgisayar uyku moduna geçemiyor.</string>
-    <string name="host_sleep_permission_help">İzin vermek için bilgisayarın web arayüzünde, bu cihazın ayarlarında Bilgisayarı uyut seçeneğini açın.</string>
+    <string name="host_sleep_permission_help">İzin vermek için bilgisayarın web arayüzünde, bu cihazın ayarlarında “Bilgisayarı uyutma” iznini verin.</string>
     <string name="host_sleep_busy">Bilgisayar şu anda uyku moduna geçemiyor. Üzerindeki oyunları ve yayınları kapatıp yeniden deneyin.</string>
     <string name="host_sleep_refused">Bilgisayar uyku modunu reddetti (HTTP %1$d).</string>
     <string name="host_sleep_failed">Bilgisayara ulaşılamadı.</string>
@@ -34,7 +34,7 @@
     <string name="pairing_pin_erase">Rakamı sil</string>
     <string name="pairing_waiting_for">%1$s bekleniyor…</string>
     <string name="pairing_approved">%1$s eşlendi</string>
-    <string name="pairing_none_waiting">Yeni cihazda Nightjar veya Moonlight’ta %1$s seçin.</string>
+    <string name="pairing_none_waiting">Yeni cihazda Nightjar veya Moonlight’ta %1$s bilgisayarını seçin.</string>
     <string name="host_restart_title">%1$s yeniden başlatılsın mı?</string>
     <string name="host_shutdown_title">%1$s kapatılsın mı?</string>
     <string name="host_power_message">PC’de kaydedilmemiş işi olan uygulamalar bunu engelleyebilir.</string>
@@ -73,7 +73,7 @@
     <string name="reduce_motion_full">Tam</string>
     <!-- tv-mode-toggle -->
     <string name="title_ui_mode">Arayüz düzeni</string>
-    <string name="summary_ui_mode">Otomatik cihazınıza uyar. Harici ekranlarda kumanda dostu büyük satırlar için TV, dokunmatik düzen için El konsolu seçin.</string>
+    <string name="summary_ui_mode">Otomatik, cihazınıza uyar. Harici ekranlarda kumandaya uygun büyük satırlar için “TV”yi, dokunmatik düzen için “El cihazı”nı seçin.</string>
     <string name="ui_mode_auto">Otomatik</string>
     <string name="ui_mode_tv">TV</string>
     <string name="ui_mode_handheld">El cihazı</string>

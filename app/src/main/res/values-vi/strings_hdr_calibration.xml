@@ -6,7 +6,7 @@
     <string name="hdr_calibration_step_badge">Bước %1$d / 3</string>
     <string name="hdr_calibration_step_min_title">Độ sáng tối thiểu (mức đen)</string>
     <string name="hdr_calibration_step_min_hint">Giảm cho đến khi ô vuông bên trong vừa biến mất vào vùng đen.</string>
-    <string name="hdr_calibration_step_peak_title">Độ sáng đỉnh (cửa sổ 10%)</string>
+    <string name="hdr_calibration_step_peak_title">Độ sáng đỉnh (vùng sáng 10%)</string>
     <string name="hdr_calibration_step_peak_hint">Tăng cho đến khi ô vuông bên trong vừa biến mất vào vùng sáng.</string>
     <string name="hdr_calibration_step_fall_title">Độ sáng duy trì toàn khung hình</string>
     <string name="hdr_calibration_step_fall_hint">Tăng cho đến khi ô vuông bên trong vừa biến mất vào nền toàn màn hình.</string>

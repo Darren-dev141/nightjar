@@ -9,7 +9,7 @@
     <string name="mic_status_unavailable">Мікрофон: недоступний</string>
     <string name="mic_status_no_permission">Мікрофон: потрібен дозвіл</string>
     <string name="title_list_mic_echo_cancel">Придушення луни</string>
-    <string name="summary_list_mic_echo_cancel">Запобігає луні звуку потоку у вашому мікрофоні. Автоматично вимикається для навушників; виберіть Увімкнено, якщо луна не зникає.</string>
+    <string name="summary_list_mic_echo_cancel">Не дає звуку трансляції повертатися луною у ваш мікрофон. «Автоматично» вимикає придушення з навушниками; виберіть «Увімкнено», якщо луна не зникає.</string>
     <string name="mic_echo_auto">Автоматично</string>
     <string name="mic_echo_on">Увімк.</string>
     <string name="mic_echo_off">Вимк.</string>

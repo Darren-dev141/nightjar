@@ -15,7 +15,7 @@
     <string name="stream_overlay_menu">Superposition</string>
     <string name="stream_bitrate_manual">Régler le débit</string>
     <string-array name="stream_preset_names">
-        <item>Native (recommandé)</item>
+        <item>Natif (recommandé)</item>
         <item>Enthousiaste</item>
         <item>TV fluide</item>
         <item>Wi-Fi / En déplacement</item>

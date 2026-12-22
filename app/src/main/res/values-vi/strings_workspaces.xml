@@ -32,13 +32,13 @@
     <string name="ws_confirm_autosave">Lưu các thay đổi bố cục tiếp theo vào không gian làm việc này trên thiết bị này cho đến khi ngắt kết nối?</string>
     <string name="ws_no_active_session">Không có phiên làm việc nào đang hoạt động</string>
     <string name="ws_session_connected">Đã kết nối với phiên làm việc</string>
-    <string name="ws_check_device">Trên %1$s, mở mục “Workstations → Device access” và kiểm tra quyền truy cập của thiết bị này.</string>
+    <string name="ws_check_device">Trên %1$s, mở “Máy trạm → Quyền của thiết bị” và kiểm tra quyền của thiết bị này.</string>
     <string name="ws_cannot_start">Phiên bản Nightjar này chưa thể bắt đầu phiên làm việc.</string>
     <string name="title_work_shortcut_mode">Định tuyến phím tắt làm việc</string>
-    <string name="summary_work_shortcut_mode">Thông minh gửi phím tắt như Ctrl+C và Alt+Tab tới PC nhưng giữ phím tắt cửa sổ và Nightjar ở máy này. Chọn Từ xa để gửi gần như tất cả tới PC, hoặc Cục bộ để giữ lại trên thiết bị.</string>
+    <string name="summary_work_shortcut_mode">“Thông minh” gửi phím tắt như Ctrl+C và Alt+Tab tới PC nhưng giữ phím tắt cửa sổ và phím tắt Nightjar trên thiết bị này. “PC từ xa” gửi gần như tất cả tới PC, “Thiết bị này” giữ phím tắt hệ thống trên thiết bị này.</string>
     <string name="work_shortcut_mode_smart">Thông minh</string>
-    <string name="work_shortcut_mode_local">Cục bộ</string>
-    <string name="work_shortcut_mode_remote">Từ xa</string>
+    <string name="work_shortcut_mode_local">Thiết bị này</string>
+    <string name="work_shortcut_mode_remote">PC từ xa</string>
     <string name="ws_toolbar_agent_active">TÁC TỬ AI ĐANG CHẠY</string>
     <string name="ws_toolbar_agent_active_hotkey">TÁC TỬ AI ĐANG CHẠY · %1$s</string>
     <string name="ws_toolbar_agent_paused">TÁC TỬ AI TẠM DỪNG</string>

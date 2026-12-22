@@ -10,7 +10,7 @@
         <item>Media</item>
         <item>Fuerte</item>
     </string-array>
-    <string name="title_trackpad_momentum">Inercia al deslizar en trackpad</string>
+    <string name="title_trackpad_momentum">Inercia al deslizar en el trackpad</string>
     <string name="summary_trackpad_momentum">Deja que el cursor siga deslizándose brevemente tras un gesto rápido; vuelve a tocar para frenarlo al instante. Se aplica a Trackpad y Cursor local.</string>
     <string-array name="trackpad_momentum_glide_names">
         <item>@string/settings_choice_off</item>

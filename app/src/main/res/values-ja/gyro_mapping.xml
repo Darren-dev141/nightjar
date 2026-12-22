@@ -2,7 +2,7 @@
 <resources>
     <!-- 設定 › コントロール › ジャイロの割り当て (GyroProfileEditor) -->
     <string name="title_gyro_mapping">ジャイロの割り当て</string>
-    <string name="summary_gyro_mapping">コントローラーごとにモーションエイムの軸と感度を調整します。向きが逆だったり速すぎ・遅すぎなければ「標準」のままにしてください。</string>
+    <string name="summary_gyro_mapping">コントローラーごとにモーションエイムの軸と感度を調整します。照準が逆に動く場合や速すぎたり遅すぎたりする場合を除き、「標準」のままにしてください。</string>
     <string name="gyro_mapping_device_row">%1$s: %2$s</string>
     <string name="gyro_mapping_choice_title">%1$s のジャイロ</string>
     <string name="gyro_choice_standard">標準</string>

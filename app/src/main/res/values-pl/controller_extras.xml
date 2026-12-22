@@ -2,14 +2,14 @@
 <resources>
     <!-- Controller and keyboard options -->
     <string name="title_checkbox_mouse_emulation_fixed_step">Skokowy tryb myszy kontrolera</string>
-    <string name="summary_checkbox_mouse_emulation_fixed_step">W trybie myszy kontrolera przytrzymaj X, aby przesuwać kursor stałymi skokami pikseli do małych elementów. Naciśnij Y, aby zmieniać krok (1-128 px).</string>
+    <string name="summary_checkbox_mouse_emulation_fixed_step">W trybie myszy kontrolera przytrzymaj X, aby przesuwać kursor o stałą liczbę pikseli i trafiać w małe elementy. Naciśnij Y, aby zmieniać krok (1-128 px).</string>
     <string name="title_checkbox_capture_system_keys">Wysyłaj klawisze systemowe</string>
     <string name="title_checkbox_back_as_meta">Wstecz na klawiaturze jako klawisz Windows</string>
     <string name="summary_checkbox_back_as_meta">Przypisz klawisz Wstecz fizycznej klawiatury do klawisza Windows zamiast Esc. Gest Wstecz systemu Android i skrót Centrum sterowania nadal działają.</string>
     <string name="title_checkbox_right_alt_as_meta">Prawy Alt jako klawisz Windows</string>
     <string name="summary_checkbox_right_alt_as_meta">Przypisz prawy Alt do klawisza Windows/Command. Zostaw wyłączone, jeśli potrzebujesz AltGr do wpisywania znaków specjalnych.</string>
     <string name="title_checkbox_keyboard_follows_text_fields">Automatyczna klawiatura w polach tekstowych</string>
-    <string name="summary_checkbox_keyboard_follows_text_fields">Automatycznie otwiera klawiaturę ekranową po zaznaczeniu pola tekstowego na komputerze i zamyka ją po zakończeniu. Wymaga wsparcia komputera.</string>
+    <string name="summary_checkbox_keyboard_follows_text_fields">Automatycznie otwiera klawiaturę ekranową po zaznaczeniu pola tekstowego na komputerze i zamyka ją po zakończeniu. Wymaga obsługi przez komputer.</string>
 
     <!-- Controller test page -->
     <string name="controller_test_title">Test kontrolera</string>
@@ -51,7 +51,7 @@
 
     <!-- USB Switch Pro driver -->
     <string name="title_usb_switch_pro">Sterownik Switch Pro USB</string>
-    <string name="summary_usb_switch_pro">Używaj sterownika USB Nightjar dla żyroskopu, wibracji oraz przycisków Home i Capture w przewodowym Switch Pro. Bluetooth korzysta ze standardowej obsługi Android.</string>
+    <string name="summary_usb_switch_pro">Używaj sterownika USB Nightjar dla żyroskopu, wibracji oraz przycisków Home i Capture w przewodowym Switch Pro. Bluetooth korzysta ze standardowej obsługi systemu Android.</string>
     <string name="usb_switch_pro_denied">Brak dostępu do USB; Switch Pro Controller nadal używa wejścia Androida.\nPodłącz kabel ponownie, aby spróbować jeszcze raz.</string>
     <string name="title_seekbar_mouse_emulation_sensitivity">Czułość myszy kontrolera</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Szybkość kursora w trybie myszy kontrolera. Niższe wartości ułatwiają precyzyjne celowanie.</string>

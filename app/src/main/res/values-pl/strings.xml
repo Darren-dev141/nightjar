@@ -2,7 +2,7 @@
 <resources>
     <string name="title_packed_444">Pełna chrominancja</string>
     <string name="title_frame_warp">Frame Warp</string>
-    <string name="summary_frame_warp">Przesuwa najnowszą klatkę podczas obracania kamery myszą lub prawym drążkiem dla natychmiastowej reakcji obrazu. Wymaga wsparcia komputera (używa HDR10 na ekranach Dolby Vision).</string>
+    <string name="summary_frame_warp">Przesuwa najnowszą klatkę podczas obracania kamery myszą lub prawym drążkiem dla natychmiastowej reakcji obrazu. Wymaga obsługi przez komputer (używa HDR10 na ekranach Dolby Vision).</string>
     <string name="title_motion_cover">Wygładzaj utracone klatki</string>
     <string name="summary_motion_cover">Gdy klatki giną, ostatnia nadal porusza się z kamerą, zamiast zastygać. Postacie zachowują pozę, a krawędzie mogą się rozmyć. Wymaga wsparcia komputera.</string>
     <string name="motion_cover_unavailable">Opcja „Wygładzaj utracone klatki” jest wyłączona w tym strumieniu: %1$s</string>
@@ -144,7 +144,7 @@
     <string name="title_usb_dualsense_haptics">Dźwięk i haptyka DualSense przez USB</string>
     <string name="summary_usb_dualsense_haptics">Włącza haptykę fali dźwiękowej, głośnik, słuchawki i mikrofon w przewodowym kontrolerze DualSense. Wymaga wsparcia komputera.</string>
     <string name="title_usb_dualsense">Sterownik DualSense USB</string>
-    <string name="summary_usb_dualsense">Używaj sterownika USB Nightjar dla adaptacyjnych spustów, wibracji i paska świetlnego w przewodowym DualSense. Bluetooth korzysta ze standardowej obsługi Android.</string>
+    <string name="summary_usb_dualsense">Używaj sterownika USB Nightjar dla adaptacyjnych spustów, wibracji i paska świetlnego w przewodowym DualSense. Bluetooth korzysta ze standardowej obsługi systemu Android.</string>
     <string name="usb_dualsense_permission_info">Zezwól na dostęp do USB przy uruchamianiu strumienia.\nBez tego adaptacyjne spusty pozostaną wyłączone.</string>
     <string name="usb_dualsense_enable">Włącz sterownik USB</string>
     <string name="usb_dualsense_denied">Brak dostępu do USB; adaptacyjne spusty są wyłączone.\nPodłącz kabel ponownie, aby spróbować jeszcze raz.</string>
@@ -171,8 +171,8 @@
     <string name="title_trackpad_swap_axis">Zamień X i Y touchpada</string>
     <string name="summary_trackpad_swap_axis">Zamień oś poziomą i pionową na fizycznym touchpadzie. Włącz tylko, jeśli przesunięcia działają w złym kierunku.</string>
     <string name="title_native_touchpad">Natywne gesty touchpada</string>
-    <string name="summary_native_touchpad">Wysyłaj wielopalcowe gesty touchpada bezpośrednio do Windows (przewijanie i przesunięcia 3/4 palcami). W razie braku wsparcia przełącza się na ruch myszy.</string>
-    <string name="stream_native_touchpad_fallback">Ten stream nie przyjmuje palców touchpada, więc touchpad porusza myszą.</string>
+    <string name="summary_native_touchpad">Wysyłaj wielopalcowe gesty touchpada bezpośrednio do Windows (przewijanie i przesunięcia 3 lub 4 palcami). Jeśli nie są obsługiwane, touchpad porusza myszą.</string>
+    <string name="stream_native_touchpad_fallback">Ten strumień nie obsługuje dotyku na touchpadzie, więc touchpad porusza myszą.</string>
     <string name="title_checkbox_absolute_mouse_mode">Tryb myszy</string>
     <string name="summary_checkbox_absolute_mouse_mode">„Automatycznie” przechwytuje mysz, gdy gra ją przejmuje, i daje wskaźnik pulpitu rysowany przez to urządzenie, gdy komputer pokazuje swój wskaźnik; na komputerach, które nie potrafią zgłosić wskaźnika, pozostaje „Przechwytywanie”. Wybierz „Przechwytywanie” lub „Wskaźnik pulpitu”, aby zachować jeden tryb we wszystkich grach.</string>
     <string name="title_checkbox_mouse_nav_buttons">Przyciski myszy wstecz/dalej</string>
@@ -186,13 +186,13 @@
     <string name="title_show_touchpad_button">Pokaż przycisk Touchpad</string>
     <string name="summary_show_touchpad_button">Dodaj przycisk kliknięcia touchpada PlayStation do sterowania ekranowego. Powoduje emulację kontrolera PlayStation dla Gracza 1.</string>
     <string name="title_osc_steam_controls">Sterowanie Steam Controller</string>
-    <string name="summary_osc_steam_controls">Dodaj ekranowe gładziki, tylne łopatki (L4/R4/L5/R5) i dotyk uchwytów dla komputerów ze wsparciem Steam Controller.</string>
+    <string name="summary_osc_steam_controls">Dodaj ekranowe touchpady, tylne łopatki (L4/R4/L5/R5) i dotyk uchwytów dla komputerów z obsługą Steam Controller.</string>
     <string name="title_reset_osc">Resetuj układ sterowania</string>
     <string name="dialog_title_reset_osc">Resetuj układ</string>
     <string name="dialog_text_reset_osc">Przywrócić domyślne rozmiary i położenie wszystkich przycisków ekranowych? Resetuje to także układy przypisane do gier.</string>
     <string name="toast_reset_osc_success">Przywrócono domyślne sterowanie ekranowe</string>
     <string name="title_osc_opacity">Nieprzezroczystość</string>
-    <string name="summary_osc_opacity">Przezroczystość sterowania ekranowego. Niższe wartości odsłaniają więcej gry pod spodem.</string>
+    <string name="summary_osc_opacity">Krycie sterowania ekranowego. Niższe wartości odsłaniają więcej gry.</string>
     <string name="suffix_osc_opacity">%</string>
     <string name="title_checkbox_enable_pip">Obraz w obrazie</string>
     <string name="summary_checkbox_enable_pip">Kontynuuj odtwarzanie strumienia w małym pływającym oknie po opuszczeniu aplikacji. Gdy wyłączone, opuszczenie aplikacji rozłącza sesję.</string>
@@ -283,9 +283,9 @@
     <string name="latency_csv_failed">Nie udało się zapisać CSV opóźnień.</string>
     <string name="latency_csv_lost">Wiersze CSV utracone przez zaległości: %1$d</string>
     <string name="title_phone_performance_hints">Wskazówki wydajności telefonu</string>
-    <string name="summary_phone_performance_hints">Zgłaszaj czasy dekodowania do Android, aby przyspieszać CPU, gdy dekodowanie nie nadąża. Domyślnie wyłączone; włącz, aby przetestować, czy dekodowanie nie nadąża.</string>
+    <string name="summary_phone_performance_hints">Zgłaszaj czasy dekodowania systemowi Android, aby przyspieszał CPU, gdy dekodowanie nie nadąża. Domyślnie wyłączone; wypróbuj, jeśli dekodowanie nie nadąża.</string>
     <string name="title_fractional_vsync">Ułamkowy V-Sync</string>
-    <string name="summary_fractional_vsync">Na ekranach ze stałym odświeżaniem 2x-4x wyższym niż FPS strumienia (np. 60 FPS na 120 Hz) równomiernie utrzymuje każdą klatkę, redukując zacięcia kosztem lekkiego opóźnienia. Nie ma żadnego efektu ani opóźnienia na ekranach 1:1, niewiększościowych ani z VRR.</string>
+    <string name="summary_fractional_vsync">Na ekranach ze stałym odświeżaniem 2–4 razy wyższym niż FPS strumienia (np. 60 FPS na 120 Hz) wyświetla każdą klatkę równie długo, co zmniejsza zacięcia kosztem niewielkiego opóźnienia. Nie działa i nie dodaje opóźnienia, gdy odświeżanie jest równe FPS lub nie jest jego wielokrotnością, ani na ekranach z VRR.</string>
     <string name="stream_menu">Strumień</string>
     <string name="stream_disconnect">Rozłącz</string>
     <string name="stream_clipboard_send">Wyślij schowek do komputera</string>
@@ -293,7 +293,7 @@
     <string name="stream_clipboard_empty">Schowek nie zawiera zwykłego tekstu</string>
     <string name="stream_clipboard_sent">Tekst ze schowka wysłany do komputera</string>
     <string name="stream_clipboard_received">Tekst z komputera skopiowany do schowka</string>
-    <string name="stream_server_commands">Polecenia serwera</string>
+    <string name="stream_server_commands">Polecenia PC</string>
     <string name="stream_command_confirm">Uruchomić to polecenie na komputerze?\nMoże zmienić komputer lub zakończyć sesję.</string>
     <string name="stream_command_run">Uruchom polecenie</string>
     <string name="stream_command_sent">Polecenie wysłane; wynik nieznany.</string>
@@ -337,7 +337,7 @@
     <string name="addpc_button">Dodaj</string>
     <string name="title_about">Informacje</string>
     <string name="role_view_only">Podgląd</string>
-    <string name="role_input_only">Sterowanie</string>
+    <string name="role_input_only">Tylko sterowanie</string>
     <string name="stream_monitor_title">Zdalny monitor</string>
     <string name="stream_input_title">Tylko sterowanie</string>
     <string name="stream_input_only_help">Tylko sterowanie\nUżywaj dotyku, klawiszy lub kontrolera.\nWstecz otwiera Centrum sterowania.</string>
@@ -410,16 +410,16 @@
     <string name="keyboard_shortcuts_exported">Skróty wyeksportowane.</string>
     <string name="keyboard_shortcuts_file_error">Nie udało się odczytać ani zapisać pliku skrótów. Sprawdź dostęp do plików i użyj prawidłowego eksportu skrótów zawierającego maksymalnie 32 skróty.</string>
     <string name="title_oled_black">Czerń OLED</string>
-    <string name="continue_here_playing_on">%1$s jest uruchomione na %2$s</string>
+    <string name="continue_here_playing_on">%1$s działa teraz na %2$s</string>
     <string name="continue_here_action">Kontynuuj tutaj</string>
-    <string name="continue_here_stream_too">Przesyłaj także tutaj</string>
+    <string name="continue_here_stream_too">Strumieniuj także tutaj</string>
     <string name="continue_here_now_playing">Teraz gra na %1$s</string>
     <string name="continue_here_now_playing_elsewhere">Teraz gra na innym urządzeniu</string>
     <string name="continue_here_failed">Nie udało się kontynuować tutaj</string>
     <string name="continue_here_came_back">Gra wróciła na to urządzenie</string>
     <string name="continue_here_did_not_move">Gra nie została przeniesiona na drugie urządzenie</string>
     <string name="title_onscreen_own_player">Osobny gracz dla sterowania ekranowego</string>
-    <string name="summary_onscreen_own_player">Przypisz ekranowego gamepada do Gracza 1, a fizyczne kontrolery do Gracza 2+. Zostaw wyłączone, aby współdzielić Gracza 1.</string>
+    <string name="summary_onscreen_own_player">Przypisz ekranowy gamepad do Gracza 1, a fizyczne kontrolery do kolejnych graczy. Zostaw wyłączone, aby sterowanie ekranowe i kontroler wspólnie obsługiwały Gracza 1.</string>
     <string name="keyboard_shortcuts_reorder">Przeciągnij albo wybierz i naciśnij w górę lub w dół, aby zmienić kolejność</string>
     <string name="keyboard_shortcuts_move_up">Przenieś w górę</string>
     <string name="keyboard_shortcuts_move_down">Przenieś w dół</string>
@@ -436,9 +436,9 @@
     <string-array name="lower_refresh_choice_names">
         <item>Wył.</item>
         <item>Wł.</item>
-        <item>Wł., dopasowana do gry</item>
+        <item>Wł., dopasowane do gry</item>
     </string-array>
-    <string name="tag_unused_refresh">Nie używane przy %1$d Hz tego ekranu: to nie jest 2–4 razy liczba klatek na sekundę</string>
+    <string name="tag_unused_refresh">Nieużywane przy %1$d Hz tego ekranu: to nie jest 2–4-krotność liczby klatek na sekundę</string>
     <string name="tag_unused_refresh_switched">Nie używane przy %1$d Hz, na które strumienie przełączają ten ekran: to nie jest 2–4 razy liczba klatek na sekundę</string>
     <string name="tag_unused_with">Nie używane z %1$s</string>
     <string name="scut_outdated_title">Nieaktualny skrót</string>
@@ -457,7 +457,7 @@
     <string name="applist_quit_other_device">Tę grę uruchomiło inne urządzenie, więc można ją zamknąć tylko z tamtego urządzenia lub na komputerze.</string>
     <string name="title_jumbo_frames">Ramki jumbo (9000 bajtów)</string>
     <string name="summary_jumbo_frames">Używa większych pakietów 9000 bajtów w sieciach przewodowych skonfigurowanych pod ramki jumbo. Dodaje krótki test na starcie; wraca automatycznie w razie braku wsparcia.</string>
-    <string name="jumbo_frames_fallback">Ramki jumbo nie przeszły testu sieci; używanie standardowych pakietów.</string>
+    <string name="jumbo_frames_fallback">Ramki jumbo nie przeszły testu sieci; używane są standardowe pakiety.</string>
     <string name="jumbo_untested_no_video">Ramki jumbo przeszły tu już wcześniej test sieci, więc przy tym uruchomieniu go pominięto. Uruchom strumień ponownie, a Nightjar najpierw sprawdzi sieć.</string>
     <string name="game_info_category">Okładki i informacje o grach</string>
     <string name="game_info_sgdb_title">Klucz API SteamGridDB</string>
@@ -534,11 +534,11 @@
     <string name="stream_dvr_saving">Zapisywanie klipu…</string>
     <string name="stream_dvr_clip_saved">Klip zapisany (%1$d s, %2$s)</string>
     <string name="stream_dvr_recording_saved">Nagranie zapisane (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">Natychmiastowa powtórka jest wyłączona na komputerze hosta. Włącz „Instant replay &amp; clips” w ustawieniach komputera hosta, aby zapisywać klipy.</string>
-    <string name="stream_dvr_reason_pyrowave">Podczas streamowania z PyroWave nie można zapisywać klipów. Przełącz na H.264, HEVC lub AV1, aby używać „Instant replay &amp; clips”.</string>
+    <string name="stream_dvr_reason_disabled">Natychmiastowa powtórka jest wyłączona na komputerze. Aby zapisywać klipy, włącz „Natychmiastowa powtórka i klipy” w ustawieniach komputera.</string>
+    <string name="stream_dvr_reason_pyrowave">Podczas strumieniowania z PyroWave nie można zapisywać klipów. Przełącz na H.264, HEVC lub AV1, aby używać opcji „Natychmiastowa powtórka i klipy”.</string>
     <string name="stream_dvr_reason_disk">Na komputerze hosta brakuje wolnego miejsca na dysku, aby zapisać ten klip. Zwolnij miejsce lub usuń starsze klipy.</string>
     <string name="stream_dvr_reason_no_keyframe">Oczekiwanie, aż stream przechwyci pełną klatkę. Spróbuj zapisać ponownie za chwilę.</string>
-    <string name="stream_dvr_reason_audio">Klipy wymagają dźwięku Opus. Zmień kodek audio z passthrough na Opus, aby nagrywać klipy.</string>
+    <string name="stream_dvr_reason_audio">Klipy wymagają dźwięku Opus. Aby nagrywać klipy, wyłącz przekazywanie dźwięku bez zmian.</string>
     <string name="stream_dvr_reason_busy">Komputer hosta nadal zapisuje ostatni klip. Spróbuj ponownie za chwilę.</string>
     <string name="stream_dvr_reason_permission">Tylko urządzenie, które uruchomiło ten stream, może zapisywać klipy.</string>
     <string name="stream_dvr_reason_io">Komputer hosta nie mógł zapisać klipu na dysku.</string>
@@ -549,7 +549,7 @@
     <string name="wake_relay_sent">Wysłano sygnał wybudzenia. Czekanie na uruchomienie: %1$s…</string>
     <string name="wake_relay_awake">Wybudzono: %1$s.</string>
     <string name="wake_relay_sent_no_answer">Sygnał wybudzenia dotarł do sieci domowej, ale przekaźnik wybudzania przestał odpowiadać. %1$s może się jeszcze uruchamiać, sprawdź ponownie za minutę.</string>
-    <string name="wake_relay_timed_out">Sygnał wybudzenia dotarł do sieci domowej, ale komputer %1$s nie odpowiedział w ciągu 45 sekund. Sprawdź, czy Wake-on-LAN jest włączony w jego oprogramowaniu układowym i ustawieniach karty sieciowej.</string>
+    <string name="wake_relay_timed_out">Sygnał wybudzenia dotarł do sieci domowej, ale komputer %1$s nie odpowiedział w ciągu 45 sekund. Sprawdź, czy Wake-on-LAN jest włączone w jego oprogramowaniu układowym i ustawieniach karty sieciowej.</string>
     <string name="wake_relay_rate_limited">Ostatnio było zbyt wiele próśb o wybudzenie: %1$s. Spróbuj ponownie za %2$d s.</string>
     <string name="wake_relay_refused">Przekaźnik wybudzania odrzucił prośbę. Sprawdź, czy zegar tego urządzenia jest prawidłowy, albo połącz się raz w sieci domowej, aby odświeżyć dostęp do wybudzania.</string>
     <string name="wake_relay_offline">Przekaźnik wybudzania (%1$s) jest offline, więc nie udało się zdalnie wybudzić: %2$s. Włącz przekaźnik albo wybudź %2$s z sieci domowej.</string>
@@ -565,7 +565,7 @@
     <string name="controller_studio_touchpad">Touchpad</string>
     <string name="controller_studio_deadzone_readout">%1$d%% · Spust %2$d%%</string>
     <string name="controller_studio_a11y_summary">Studio kontrolera: układ przycisków %1$s, martwa strefa drążka %2$d%%, martwa strefa spustów %3$d%%</string>
-    <string name="hevc_low_latency_auto_disabled_notice">Flagi niskich opóźnień HEVC zostały automatycznie wyłączone dla tego dekodera, aby zapobiec zawieszaniu. Zmień w Ustawienia → Zaawansowane.</string>
+    <string name="hevc_low_latency_auto_disabled_notice">Flagi niskiego opóźnienia HEVC zostały automatycznie wyłączone dla tego dekodera, aby zapobiec zawieszaniu. Możesz to zmienić w Ustawieniach → Zaawansowane.</string>
     <string name="hub_sync_sheet_title">Zsynchronizowane profile i nadpisania PC</string>
     <string name="hub_sync_sheet_summary">Profile, układy kontrolera i nadpisania zsynchronizowane z tym PC</string>
     <string name="hub_sync_revision">Zsynchronizowano z PC (wersja %1$d)</string>
@@ -573,9 +573,9 @@
     <string name="hub_sync_conflict_title">Profil zmieniono na innym urządzeniu</string>
     <string name="hub_sync_conflict_body">Ten profil został zmieniony na innym urządzeniu. Wybierz wersję do zachowania.</string>
     <string name="hub_sync_keep_mine">Zachowaj moje</string>
-    <string name="hub_sync_use_pc">Użyj z PC</string>
+    <string name="hub_sync_use_pc">Użyj wersji z komputera</string>
     <string name="hub_sync_save_copy">Zapisz jako nowy</string>
-    <string name="hub_sync_permission_denied">To urządzenie może przeglądać profile tego PC, ale do zapisania zmian potrzebuje uprawnienia Uruchamianie w konsoli hosta.</string>
+    <string name="hub_sync_permission_denied">To urządzenie może przeglądać profile tego komputera, ale do zapisania zmian potrzebuje uprawnienia „Uruchamianie aplikacji” w interfejsie WWW komputera.</string>
     <string name="hub_sync_offline_saved">PC jest offline. Zmiany są zapisane na tym urządzeniu i zostaną automatycznie zsynchronizowane po ponownym połączeniu.</string>
     <string name="hub_override_badge">Nadpisano na PC dla tej gry</string>
     <string name="hub_override_explain">Nadpisania hosta działają w kolejności: gra na tym urządzeniu, gra, urządzenie, domyślne ustawienia PC (%1$s).</string>
@@ -586,7 +586,7 @@
     <string name="party_audio_waiting">Oczekiwanie na PC…</string>
     <string name="party_audio_game_volume">Głośność gry</string>
     <string name="party_audio_voice_volume">Głośność głosu</string>
-    <string name="party_audio_ducking">Wyciszanie tła przy mowie</string>
+    <string name="party_audio_ducking">Ściszanie gry podczas mowy</string>
     <string name="party_audio_ducking_off">Wył.</string>
     <string name="party_audio_ducking_subtle">Delikatne (-6 dB)</string>
     <string name="party_audio_ducking_clear">Wyraźne (-12 dB)</string>
@@ -602,7 +602,7 @@
     <string name="party_audio_play_pc_speakers">Odtwarzaj na głośnikach PC</string>
     <string name="party_audio_owner_only_note">Tylko urządzenie hostujące tę sesję może zmienić wyjście głośników PC.</string>
     <string name="party_audio_pc_speakers_unavailable">Nie udało się odtworzyć na głośnikach PC podczas strumieniowania (urządzenie zajęte lub odłączone). Słuchawki i urządzenia zdalne działają normalnie.</string>
-    <string name="party_audio_bt_a2dp_notice">Używany jest wbudowany mikrofon, aby utrzymać dźwięk stereo w słuchawkach Bluetooth.</string>
+    <string name="party_audio_bt_a2dp_notice">Używany jest wbudowany mikrofon urządzenia, aby zachować dźwięk stereo w słuchawkach Bluetooth.</string>
     <string name="title_seekbar_stick_outer_deadzone">Zewnętrzna martwa strefa drążka</string>
     <string name="summary_seekbar_stick_outer_deadzone" formatted="false">Osiąga 100% wychylenia drążka przed dotarciem do krawędzi. Zwiększ tylko wtedy, gdy zużyty drążek nie osiąga pełnego zakresu.</string>
     <string name="controller_studio_deadzone_readout_outer">%1$d%% · Zewn. %2$d%% · Spust %3$d%%</string>
@@ -610,7 +610,7 @@
     <string name="summary_checkbox_local_mouse_cursor">Rysuj kursor myszy lub touchpada lokalnie z odświeżaniem ekranu dla zerowego opóźnienia. Gry ukrywające kursor nadal otrzymują surowy ruch.</string>
     <string name="title_checkbox_report_device_battery">Zgłaszaj baterię urządzenia</string>
     <string name="summary_checkbox_report_device_battery">Zgłaszaj stan baterii tego urządzenia dla wbudowanego sterowania, uchwytów USB-C i sterowania dotykowego, aby Windows i Steam go pokazywały.</string>
-    <string name="title_audio_output_device">Urządzenie wyjścia dźwięku</string>
+    <string name="title_audio_output_device">Urządzenie wyjściowe dźwięku</string>
     <string name="summary_audio_output_device">Wybierz wyjście odtwarzające dźwięk strumienia. Automatycznie podąża za Androidem, unikając dźwięku USB kontrolerów, gdy dostępne są TV/HDMI lub głośniki.</string>
     <string name="audio_output_auto">Automatycznie</string>
     <string name="audio_output_hdmi">TV / HDMI</string>
@@ -660,14 +660,14 @@
     <string name="backup_export_success">Zapisano zaszyfrowaną kopię</string>
     <string name="backup_wrong_password">Nieprawidłowe hasło lub uszkodzony plik kopii.</string>
     <string name="backup_preview_title">Przejrzyj zmiany przed przywróceniem</string>
-    <string name="backup_preview_section_line">%1$s: %2$d pozycji (+%3$d dodanych, ~%4$d zmienionych, -%5$d usuniętych)</string>
+    <string name="backup_preview_section_line">%1$s: %2$d poz. (dodane: +%3$d, zmienione: ~%4$d, usunięte: -%5$d)</string>
     <string name="backup_section_preferences">Ustawienia</string>
-    <string name="backup_section_profiles">Profile PC i gier</string>
+    <string name="backup_section_profiles">Profile komputerów i gier</string>
     <string name="backup_section_touch_layouts">Układy dotykowe</string>
     <string name="backup_preview_pairing_warning">Uwaga: ta kopia zawiera prywatne klucze parowania TLS. Przywracaj je tylko na oryginalnym urządzeniu.</string>
     <string name="backup_restore_include_keys_opt_in">Przywróć także prywatne klucze parowania</string>
     <string name="backup_apply_restore_button">Przywróć</string>
-    <string name="backup_restore_success">Przywrócono %1$d pozycji</string>
+    <string name="backup_restore_success">Przywrócone pozycje: %1$d</string>
     <string name="backup_password_hint">Hasło kopii zapasowej</string>
     <string name="backup_password_confirm_hint">Potwierdź hasło</string>
     <string name="backup_include_keys_checkbox">Dołącz prywatne klucze parowania TLS (zaawansowane)</string>
@@ -737,7 +737,7 @@
     <string name="summary_vulkan_front_buffer">W trybie „Najniższe opóźnienie” PyroWave lub „Renderowanie przez Vulkan” pozwalają rysować bezpośrednio na wyświetlanym obrazie. Wyłącz, jeśli obraz się rozrywa lub używasz nakładki do generowania klatek.</string>
     <string name="vulkan_front_buffer_unavailable">Przedni bufor jest niedostępny dla tego strumienia. Vulkan używa standardowej prezentacji.</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">Sterownik GPU utrzymał kompresję bufora ramki. Wyłącz Przedni bufor Vulkan, jeśli na linii rozdarcia pojawią się artefakty.</string>
-    <string name="title_phase_lock">Blokada fazy ekranu</string>
+    <string name="title_phase_lock">Synchronizacja z fazą ekranu</string>
     <string name="summary_phase_lock">Przekazuje zgodnemu komputerowi taktowanie odświeżania ekranu, aby klatki trafiały tuż przed wyświetleniem, zmniejszając opóźnienie i zacięcia bez dodatkowego opóźnienia. Pozostaw włączone, chyba że taktowanie ekranu jest niestabilne.</string>
     <string name="title_wifi_keepawake">Utrzymuj Wi-Fi aktywne</string>
     <string name="summary_wifi_keepawake">Zapobiega grupowaniu klatek wideo przez oszczędzanie energii Wi-Fi i przycięciom, wypełniając ciche przerwy malutkimi pakietami. Nieznacznie zwiększa zużycie baterii przez Wi-Fi; wymaga wsparcia PC.</string>
@@ -792,7 +792,7 @@
     <string name="ws_err_files_grant_required">Do przeglądania udostępnionych folderów wymagane jest uprawnienie do plików.</string>
     <string name="ws_err_files_read_denied">Odczyt plików nie jest dozwolony na hoście.</string>
     <string name="ws_err_files_write_denied">Zapis plików nie jest dozwolony na hoście.</string>
-    <string name="ws_err_full_desktop_controller_only">Tylko kontroler stacji roboczej może przełączyć się na pełny pulpit.</string>
+    <string name="ws_err_full_desktop_controller_only">Tylko urządzenie, które ma kontrolę, może przełączyć stację roboczą na pełny pulpit.</string>
     <string name="ws_err_full_desktop_in_progress">Przełączanie na pełny pulpit jest już w toku.</string>
     <string name="ws_err_full_desktop_not_advertised">Ten host nie udostępnia prezentacji pełnego pulpitu.</string>
     <string name="ws_err_full_desktop_refused">Prezentacja hosta nie mogła przełączyć się na pełny pulpit.</string>
@@ -849,7 +849,7 @@
     <string name="ws_toolbar_restart">Uruchom stację ponownie</string>
     <string name="ws_toolbar_end">Zakończ stację roboczą</string>
     <string name="ws_files_entry_folder">%1$s · folder</string>
-    <string name="ws_files_entry_bytes">%1$s · %2$d bajtów</string>
+    <string name="ws_files_entry_bytes">%1$s · %2$d B</string>
     <string name="ws_files_clipboard_upload">Wyślij plik przez schowek</string>
     <string name="ws_files_offers_title">Oferty plików</string>
     <string name="ws_files_no_offers">Brak ofert plików.</string>
@@ -859,11 +859,11 @@
     <string name="ws_files_no_mounts">Brak udostępnionych folderów ani zamontowanych dysków.</string>
     <string name="ws_files_transfers_title">Przesyłania</string>
     <string name="ws_files_no_transfers">Brak aktywnych lub możliwych do wznowienia przesyłań.</string>
-    <string name="ws_files_transfer_progress">%1$d / %2$d bajtów</string>
+    <string name="ws_files_transfer_progress">%1$d / %2$d B</string>
     <string name="ws_files_resume">Wznów</string>
     <string name="ws_dialog_cancel">Anuluj</string>
     <string name="ws_apps_multi_app_suffix"> · Wiele aplikacji</string>
-    <string name="ws_presentation_controller_only">Tylko kontroler stacji roboczej może zmienić tryb prezentacji.</string>
+    <string name="ws_presentation_controller_only">Tylko urządzenie, które ma kontrolę, może zmienić widok.</string>
     <string name="ws_tablet_unavailable">Ten host nie udostępnia obsługi rysika.</string>
     <string name="ws_err_display_refresh_required">Odśwież ekrany przed zastosowaniem układu wyświetlania.</string>
     <string name="ws_displays_none_loaded">Nie wczytano układu ekranów. Odśwież ekrany, aby odczytać topologię stacji roboczej.</string>
@@ -910,7 +910,7 @@
     <string name="ws_dialog_continue">Kontynuuj</string>
     <string name="ws_dialog_transfer_action">Przenieś</string>
     <string name="ws_dialog_restart_title">Uruchomić ponownie stację roboczą?</string>
-    <string name="ws_dialog_restart_message_intro">Ponowne uruchomienie zatrzymuje i wznawia aplikacje stacji roboczej. Sam komputer nie jest uruchamiany ponownie.</string>
+    <string name="ws_dialog_restart_message_intro">Ponowne uruchomienie zatrzymuje aplikacje stacji roboczej i uruchamia je od nowa. Sam komputer nie jest uruchamiany ponownie.</string>
     <string name="ws_dialog_restart_affected_apps">Dotyczy aplikacji: %1$s</string>
     <string name="ws_dialog_restart_no_apps">Nie zgłoszono działających aplikacji; aplikacje stacji roboczej zostaną uruchomione ponownie.</string>
     <string name="ws_dialog_end_title">Zakończyć stację roboczą?</string>
@@ -937,8 +937,8 @@
     <string name="ws_overview_readiness_blocked">Zablokowana — wymagana ponowna weryfikacja</string>
     <string name="ws_overview_readiness_ended">Brak uruchomionej stacji roboczej</string>
     <string name="ws_overview_readiness_phase">Etap: %1$s</string>
-    <string name="ws_overview_controller_none">Kontroler: brak</string>
-    <string name="ws_overview_controller_format">Kontroler: %1$s</string>
+    <string name="ws_overview_controller_none">Kontrolę ma: nikt</string>
+    <string name="ws_overview_controller_format">Kontrolę ma: %1$s</string>
     <string name="ws_overview_viewers_format">Widzowie: %1$s</string>
     <string name="ws_overview_none">brak</string>
     <string name="ws_overview_unknown_device">Nieznane urządzenie</string>
@@ -964,7 +964,7 @@
     <string name="ws_apps_transfer">Przenieś…</string>
     <string name="ws_apps_none_loaded">Nie załadowano stanu aplikacji. Odśwież aplikacje, aby wyświetlić zatwierdzone aplikacje stacji roboczej.</string>
     <string name="ws_apps_no_match">Żadne aplikacje nie pasują do tego wyszukiwania.</string>
-    <string name="ws_apps_reported_by_host">Aplikacje stacji roboczej (%1$d zgłoszonych przez hosta)</string>
+    <string name="ws_apps_reported_by_host">Aplikacje stacji roboczej (zgłoszone przez komputer: %1$d)</string>
     <string name="ws_task_manager_title">Menedżer zadań (tylko stacja robocza)</string>
     <string name="ws_task_manager_refresh">Odśwież Menedżer zadań</string>
     <string name="ws_task_manager_empty">Nie załadowano procesów stacji roboczej. Odśwież, aby wyświetlić procesy tej stacji roboczej.</string>
@@ -987,8 +987,8 @@
     <string name="ws_displays_no_external">Nie wykryto zewnętrznego ekranu.</string>
     <string name="ws_displays_external_format">Ekran zewnętrzny: %1$s (%2$d×%3$d)</string>
     <string name="ws_displays_external_mapped">Nightjar Work — zmapowany ekran stacji roboczej</string>
-    <string name="ws_displays_work_label">Ekran Work %1$d · %2$d×%3$d · %4$d%% · %5$s</string>
-    <string name="ws_displays_work_label_primary">Ekran Work %1$d (główny) · %2$d×%3$d · %4$d%% · %5$s</string>
+    <string name="ws_displays_work_label">Ekran stacji roboczej %1$d · %2$d×%3$d · %4$d%% · %5$s</string>
+    <string name="ws_displays_work_label_primary">Ekran stacji roboczej %1$d (główny) · %2$d×%3$d · %4$d%% · %5$s</string>
     <string name="ws_devices_hint">Klasy urządzeń peryferyjnych są włączone tylko wtedy, gdy mają uprawnienia na hoście.</string>
     <string name="ws_devices_refresh">Odśwież urządzenia</string>
     <string name="ws_devices_clipboard_notifications">Schowek i powiadomienia</string>
@@ -1007,7 +1007,7 @@
     <string name="ws_perf_lossless_badge">Oznaczenie zgodności · Bezstratny pulpit wymaga zgodnego kodera, przestrzeni kolorów i ekranu. Dokładne próbki dekodowania nie są dostępne w każdej konfiguracji.</string>
     <string name="ws_perf_resource_profile">Profil zasobów</string>
     <string name="ws_profile_balanced">Zrównoważony</string>
-    <string name="ws_profile_protect_local_gaming">Chroń granie lokalne</string>
+    <string name="ws_profile_protect_local_gaming">Chroń lokalną rozgrywkę</string>
     <string name="ws_profile_workstation_priority">Priorytet stacji roboczej</string>
     <string name="ws_profile_custom">Własny</string>
     <string name="ws_perf_custom_hint">Oferowane są tylko opcje, które dostawca stacji roboczej może egzekwować.</string>
@@ -1032,7 +1032,7 @@
     <string name="ws_msg_terminal_opened">Otwarto terminal na stacji roboczej.</string>
     <string name="ws_msg_process_terminated">Zakończono proces %1$d.</string>
     <string name="ws_msg_peripheral_updated">Zaktualizowano urządzenie peryferyjne.</string>
-    <string name="ws_err_peripheral_not_granted">Klasa urządzeń peryferyjnych %1$s nie jest przyznana.</string>
+    <string name="ws_err_peripheral_not_granted">Komputer nie zezwolił na używanie urządzenia: %1$s.</string>
     <string name="ws_msg_browser_grant_issued">Kod do przeglądarki jest gotowy.</string>
     <string name="ws_msg_browser_grant_revoked">Zakończono dostęp z przeglądarki.</string>
     <string name="ws_err_action_failed">Operacja stacji roboczej nie powiodła się.</string>
@@ -1097,7 +1097,7 @@
     <string name="ws_viewers_invite_a11y">Zaproś %1$s</string>
     <string name="ws_viewers_invited_a11y">%1$s zaproszono; oczekiwanie na „Oglądaj”.</string>
     <string name="ws_viewers_remove_a11y">Usuń %1$s</string>
-    <string name="ws_err_viewers_controller_only">Tylko aktywny kontroler może zarządzać widzami.</string>
+    <string name="ws_err_viewers_controller_only">Tylko urządzenie, które ma kontrolę, może zarządzać widzami.</string>
     <string name="ws_err_viewers_stale">Lista widzów się zmieniła. Odśwież i spróbuj ponownie.</string>
     <string name="ws_err_viewer_invited">Zaproszenie dla tego urządzenia jest już oczekujące.</string>
     <string name="ws_err_upload_publication_failed">Host nie mógł zapisać tego pliku. Sprawdź miejsce docelowe i wyślij plik ponownie.</string>
@@ -1106,17 +1106,17 @@
     <string name="controller_studio_rumble_test">Testuj wibracje</string>
     <string name="controller_studio_rumble_visual_only">Testuj wibracje (tylko wizualnie)</string>
     <string name="controller_studio_rumble_unsupported_a11y">Testuj wibracje. Podłączony kontroler nie obsługuje wibracji; odtwarzany jest tylko podgląd wizualny.</string>
-    <string name="full_range_vulkan_switched_mediatek">Dekoder pominął pełny zakres. Przełączono na Vulkan, co wyłącza klucze niskiego opóźnienia MediaTek i może zwiększyć opóźnienie; wyłącz Pełny zakres kolorów, aby zachować niskie opóźnienie.</string>
+    <string name="full_range_vulkan_switched_mediatek">Dekoder pominął pełny zakres kolorów. Przełączono na Vulkan, co wyłącza klucze niskiego opóźnienia MediaTek i może zwiększyć opóźnienie; wyłącz „Pełny zakres kolorów”, aby zachować niskie opóźnienie.</string>
     <string name="vendor_keys_dropped_after_hang_notice">Klucze niskiego opóźnienia wyłączono dla tego dekodera, ponieważ się z nimi zawiesił. Zresetuj je w Ustawienia &gt; Zaawansowane &gt; Zgodność, aby spróbować ponownie.</string>
-    <string name="title_reset_vendor_key_hangs">Ponów klucze niskiego opóźnienia dekodera</string>
+    <string name="title_reset_vendor_key_hangs">Wypróbuj ponownie klucze niskiego opóźnienia dekodera</string>
     <string name="summary_reset_vendor_key_hangs">Pominięte po wcześniejszym zawieszeniu: %1$s. Wybierz, aby wyczyścić i spróbować ponownie w następnym strumieniu.</string>
-    <string name="toast_vendor_key_hangs_reset">Klucze niskiego opóźnienia dekodera zostaną ponowione w następnym strumieniu</string>
+    <string name="toast_vendor_key_hangs_reset">Klucze niskiego opóźnienia dekodera zostaną ponownie wypróbowane w następnym strumieniu</string>
     <string name="title_mtk_low_latency_mode">Strojenie dekodera MediaTek</string>
     <string name="summary_mtk_low_latency_mode">Auto używa trybu niskiego opóźnienia Android z priorytetem czasu rzeczywistego na dekoderach MediaTek TV i zachowuje standardowy profil MediaTek na urządzeniach mobilnych. Boost dodaje dodatkowe klucze niskiego opóźnienia i priorytet 0, co może zmniejszyć opóźnienie lub zawiesić część dekoderów; Wył. pomija profil.</string>
     <string name="mtk_low_latency_auto">Auto</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Wył.</string>
-    <string name="title_low_latency_release_mode">Metoda wydawania klatek (najniższe opóźnienie)</string>
+    <string name="title_low_latency_release_mode">Metoda przekazywania klatek (najniższe opóźnienie)</string>
     <string name="summary_low_latency_release_mode">Dotyczy bezpośredniego wyjścia z najniższym opóźnieniem (bez VRR, Vulkan, PyroWave i skalowania). Zgodnie z taktowaniem PC planuje klatki według zegara hosta; Szybki V-Sync stabilizuje strumienie 1:1; Natychmiastowo pomija znaczniki V-Sync bez przesunięcia A/V Bluetooth.</string>
     <string name="low_latency_release_standard">Standardowa (Zalecana)</string>
     <string name="low_latency_release_host_timing">Zgodnie z taktowaniem PC</string>
@@ -1132,7 +1132,7 @@
     <string name="pair_pc_says">Komputer podaje: „%1$s”</string>
     <string name="continue_here_explains_too">„Kontynuuj tutaj” przenosi grę na to urządzenie i kończy strumień na %1$s. „Przesyłaj także tutaj” pokazuje ją na obu urządzeniach.</string>
     <string name="continue_here_explains_join">„Kontynuuj tutaj” przenosi grę na to urządzenie i kończy strumień na %1$s. „Dołącz” pokazuje ją na obu urządzeniach; najpierw może być potrzebna zgoda na %1$s.</string>
-    <string name="launch_confirm_played_elsewhere">%1$s jest uruchomione na %2$s. Tamten strumień się zakończy, a niezapisane postępy przepadną.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s działa teraz na %2$s. Tamten strumień się zakończy, a niezapisany postęp przepadnie.</string>
     <string name="title_av1_low_latency">Flagi niskich opóźnień AV1</string>
     <string name="summary_av1_low_latency">Steruje flagami niskiego opóźnienia dla dekoderów AV1. Automatycznie pomija je, gdy dekoder się z nimi zawiesił; wybierz Wył., jeśli AV1 ma dźwięk, ale nie ma obrazu.</string>
     <string name="applist_quit_screen_left">Ekran został opuszczony, zanim komputer odpowiedział, więc gra %1$s nie została zamknięta.</string>

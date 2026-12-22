@@ -39,7 +39,7 @@
     <string name="profiles_network_home_wifi">家用 Wi-Fi</string>
     <string name="profiles_network_wifi">其他 Wi-Fi</string>
     <string name="profiles_network_other">乙太網路或其他</string>
-    <string name="profiles_rule_mobile_summary">也包括 Android 標示為計量付費的 Wi-Fi，例如手機的無線基地台。</string>
+    <string name="profiles_rule_mobile_summary">也包括 Android 標示為計量付費的 Wi-Fi，例如手機的行動熱點。</string>
     <string name="profiles_rule_wifi_summary">任何不是家用 Wi-Fi 的 Wi-Fi；如果未設定家用 Wi-Fi，則為所有 Wi-Fi。</string>
     <string name="profiles_now">這個網路上的下一次串流</string>
     <string name="profiles_now_value">%1$s：%2$s</string>
@@ -65,7 +65,7 @@
 
     <!-- Bitrate on mobile data (Settings → Video) -->
     <string name="title_mobile_bitrate">行動數據位元速率上限</string>
-    <string name="summary_mobile_bitrate">在行動數據或計量熱點上限制最高位元速率以節省流量。關閉則在所有網路下使用一般位元速率。</string>
+    <string name="summary_mobile_bitrate">限制使用行動數據或計量付費熱點時的最高位元速率，以節省數據用量。「關閉」則在所有網路上都使用一般位元速率。</string>
     <string name="mobile_bitrate_off">關閉</string>
 
     <!-- Stream values of a profile or a game (the PC settings screen in another mode) -->
@@ -110,11 +110,11 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">預設組合</string>
     <string name="game_preset_competitive">競技</string>
-    <string name="game_preset_competitive_summary">將影格排程設為最低延遲，其他設定不變。</string>
+    <string name="game_preset_competitive_summary">將「影格節奏」設為最低延遲，其他設定不變。</string>
     <string name="game_preset_smoothness">流暢</string>
-    <string name="game_preset_smoothness_summary">將影格排程設為最流暢（會暫存影格並增加延遲），並為這個遊戲關閉自適應更新率。位元率不變。</string>
+    <string name="game_preset_smoothness_summary">將「影格節奏」設為最流暢，這會保留影格並增加延遲，並為這款遊戲關閉可變更新率。位元速率不變。</string>
     <string name="game_preset_quality">畫質</string>
-    <string name="game_preset_quality_summary" formatted="false">將位元率設為電腦位元率的 150%（電腦未設定時取主設定的位元率），上限為電腦的限制。影格排程和自適應更新率不變；連線較弱時，更大的影格可能增加延遲。</string>
+    <string name="game_preset_quality_summary" formatted="false">將位元速率設為電腦設定的 150%（電腦未設定時以主要設定為準），但不超過電腦的上限。「影格節奏」和可變更新率不變；連線較弱時，較大的影格可能增加延遲。</string>
     <string name="game_preset_custom">自訂</string>
     <string name="game_preset_custom_summary">你在下方設定的自訂值。</string>
     <string name="profiles_screen">此螢幕的設定檔</string>

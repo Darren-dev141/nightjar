@@ -92,7 +92,7 @@
     <string name="stream_diagnostics">Диагностика потока и устройства</string>
     <string name="diagnostics_copy">Копировать диагностику</string>
     <string name="diagnostics_copied">Диагностика скопирована</string>
-    <string name="stream_leave_and_quit">Выйти из игры</string>
+    <string name="stream_leave_and_quit">Выйти и закрыть игру</string>
     <string name="stream_leave_and_quit_confirm">Игра закроется при отключении. Несохранённый прогресс будет потерян.</string>
     <string name="stream_privacy_curtain">Шторка приватности</string>
     <string name="stream_privacy_curtain_off">Выкл.</string>

@@ -16,7 +16,7 @@
     <string name="host_sleep_asking">Запит до ПК…</string>
     <string name="host_sleep_accepted">ПК переходить у режим сну</string>
     <string name="host_sleep_unsupported">Цей ПК не підтримує режим сну.</string>
-    <string name="host_sleep_permission_help">Щоб дозволити, увімкніть режим сну ПК для цього пристрою у вебінтерфейсі ПК, у налаштуваннях пристрою.</string>
+    <string name="host_sleep_permission_help">Щоб дозволити це, увімкніть «Режим сну ПК» для цього пристрою у вебінтерфейсі ПК, у налаштуваннях пристрою.</string>
     <string name="host_sleep_busy">Зараз ПК не може перейти в режим сну. Закрийте на ньому ігри та трансляції й повторіть спробу.</string>
     <string name="host_sleep_refused">ПК відмовився перейти в режим сну (HTTP %1$d).</string>
     <string name="host_sleep_failed">Не вдалося зв’язатися з ПК.</string>
@@ -26,7 +26,7 @@
     <string name="host_menu_update">Оновити застосунок для трансляції на ПК</string>
     <string name="host_menu_pair_another">Під’єднати інший пристрій</string>
     <string name="pairing_wants_to_pair">%1$s запитує сполучення</string>
-    <string name="pairing_many_want_to_pair">Запитують сполучення: %1$d</string>
+    <string name="pairing_many_want_to_pair">Пристроїв, що просять сполучення: %1$d</string>
     <string name="pairing_approve">Дозволити</string>
     <string name="pairing_deny">Відхилити</string>
     <string name="pairing_pin_from">З %1$s, для %2$s</string>

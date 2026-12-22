@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="color_lut_title">Calibrazione colore (LUT 3D)</string>
-    <string name="color_lut_summary">Importa LUT 3D Adobe .cube per schermo per la calibrazione colore SDR e HDR10</string>
+    <string name="color_lut_summary">Importa LUT 3D Adobe .cube per ogni schermo, per calibrare i colori in SDR e HDR10</string>
     <string name="color_lut_off">Disattivato</string>
     <string name="color_lut_disabled">Disabilitato</string>
     <string name="color_lut_display_header">Schermo: %1$s</string>
-    <string name="color_lut_explanation">Importa file LUT 3D Adobe .cube separati (fino a 65×65×65) per SDR e HDR10 su questo schermo. Applicata dopo tone mapping, ridimensionamento e Frame Warp; gli overlay restano invariati.</string>
+    <string name="color_lut_explanation">Importa file LUT 3D Adobe .cube separati (fino a 65×65×65) per SDR e HDR10 su questo schermo. Vengono applicate dopo tone mapping, ridimensionamento e Frame Warp; gli overlay restano invariati.</string>
     <string name="color_lut_inherited_note">Viene usata la calibrazione generica dello schermo integrato finché non importi una LUT per questo schermo.</string>
     <string name="color_lut_sdr_title">LUT colore SDR</string>
     <string name="color_lut_hdr_title">LUT colore HDR10</string>

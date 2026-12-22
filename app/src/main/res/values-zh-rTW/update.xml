@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="host_update_available">Rubylight %1$s 更新可用</string>
-    <string name="host_update_stream_notice">Rubylight %1$s 已發布。請在電腦的 Web 介面的「Settings」中更新。</string>
+    <string name="host_update_stream_notice">Rubylight %1$s 已推出。請在電腦網頁 UI 的「設定」中更新。</string>
     <string name="update_stream_notice">Nightjar %1$s 已發布。請開啟 Nightjar 設定進行更新。</string>
     <string name="title_check_updates">自動檢查更新</string>
     <string name="summary_check_updates">啟動時自動檢查更新，不會自行安裝任何內容。</string>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="title_auto_reconnect">Автоперепід’єднання</string>
+    <string name="title_auto_reconnect">Автоматичне повторне підключення</string>
     <string name="summary_auto_reconnect">Автоматично перепід’єднується до запущеної гри при обриві зв’язку (до 5 спроб за хвилину).</string>
     <string name="stream_recovery_attempt">Повторне підключення · Спроба %1$d з %2$d</string>
     <string name="stream_recovery_session_changed">Попередній ігровий сеанс більше недоступний. Автоматичне відновлення зупинено, щоб не запустити й не замінити гру.</string>

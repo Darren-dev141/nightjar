@@ -52,15 +52,15 @@
     <string name="native_group_afmf">AMD Fluid Motion Frames</string>
     <string name="native_group_rsr">Radeon Super Resolution</string>
     <string name="native_group_vsync">垂直同步</string>
-    <string name="native_group_nvidia_low_latency">Low Latency Mode</string>
+    <string name="native_group_nvidia_low_latency">低延遲模式</string>
     <string name="native_group_nvidia_frame_rate_limit">最大畫面更新率</string>
     <string name="native_group_nvidia_power">電源管理模式</string>
-    <string name="native_group_nvidia_texture_filtering">材質過濾品質</string>
+    <string name="native_group_nvidia_texture_filtering">紋理過濾品質</string>
     <string name="native_group_nvidia_anisotropic_filtering">非等向性過濾</string>
     <string name="native_group_nvidia_smooth_motion">Smooth Motion</string>
     <string name="native_field_min_fps">最低 FPS</string>
     <string name="native_field_max_fps">最高 FPS</string>
-    <string name="native_field_fps">畫面更新率</string>
+    <string name="native_field_fps">影格率</string>
     <string name="native_field_min_resolution">最低解析度</string>
     <string name="native_field_sharpness">銳利度</string>
 </resources>

@@ -10,7 +10,7 @@
         <item>Orta</item>
         <item>Güçlü</item>
     </string-array>
-    <string name="title_trackpad_momentum">Trackpad hızlı kaydırma ivmesi</string>
+    <string name="title_trackpad_momentum">Trackpad’de imleç süzülmesi</string>
     <string name="summary_trackpad_momentum">Hızlı bir kaydırmadan sonra imlecin kısaca süzülmesini sağlar; anında durdurmak için yeniden dokunun. Trackpad ve Yerel imleç modlarında geçerlidir.</string>
     <string-array name="trackpad_momentum_glide_names">
         <item>@string/settings_choice_off</item>

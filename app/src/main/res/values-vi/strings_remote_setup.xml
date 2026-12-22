@@ -16,7 +16,7 @@
     <string name="remote_running">Đang kiểm tra PC đã ghép đôi…</string>
     <string name="remote_cancelled">Đã hủy kiểm tra. Không có cài đặt PC hay mạng nào bị thay đổi.</string>
     <string name="remote_failed">Không thể xác minh PC đã ghép đôi. Hãy kiểm tra PC đang thức, ứng dụng stream và VPN đang chạy, địa chỉ đã lưu và các cổng stream đều đúng. Nếu việc ghép đôi đã thay đổi, hãy ghép đôi lại ở nhà. Bài kiểm tra này không phân biệt được PC đang ngủ với tuyến mạng bị chặn.</string>
-    <string name="remote_verified">PC đã ghép đôi có phản hồi trên mạng này. Tiếp theo, hãy thử stream bình thường với tốc độ bit vừa phải; khả năng truy cập HTTPS không xác minh được cổng UDP video/âm thanh hay hiệu năng stream lâu dài.</string>
+    <string name="remote_verified">PC đã ghép đôi có phản hồi trên mạng này. Tiếp theo, hãy thử stream bình thường với tốc độ bit vừa phải; truy cập được qua HTTPS chưa có nghĩa là các cổng UDP cho video/âm thanh hay hiệu năng stream lâu dài đều ổn.</string>
     <string name="remote_direct">Tailscale báo kết nối này dùng đường trực tiếp. Đường trực tiếp thường cho thông lượng và độ trễ tốt nhất.</string>
     <string name="remote_relay">Tailscale báo đang dùng relay DERP. Relay này đảm bảo kết nối nhưng tốc độ stream có thể bị hạn chế. Hãy xem hướng dẫn kết nối của Tailscale hoặc cấu hình một peer relay phù hợp.</string>
     <string name="remote_peer_relay">Tailscale báo đang dùng peer relay. Hiệu năng phụ thuộc vào relay đó và cả hai đường mạng; hãy so sánh bằng một stream thực tế.</string>

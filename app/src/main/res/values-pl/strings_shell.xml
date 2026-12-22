@@ -13,7 +13,7 @@
     <string name="host_menu_sleep">Uśpij komputer</string>
     <string name="host_sleep_title">Uśpić %1$s?</string>
     <string name="host_sleep_message">Komputer usypia się tylko wtedy, gdy nie działa na nim żadna aplikacja ani transmisja. Wybudź go przyciskiem Wybudź.</string>
-    <string name="host_sleep_asking">Pytanie komputera…</string>
+    <string name="host_sleep_asking">Odpytywanie komputera…</string>
     <string name="host_sleep_accepted">Komputer przechodzi w stan uśpienia</string>
     <string name="host_sleep_unsupported">Ten komputer nie obsługuje uśpienia.</string>
     <string name="host_sleep_permission_help">Aby na to zezwolić, włącz usypianie komputera dla tego urządzenia w interfejsie WWW komputera, w ustawieniach urządzenia.</string>
@@ -50,7 +50,7 @@
     <string name="host_update_none">Aplikacja do strumieniowania nie ma aktualizacji do zainstalowania.</string>
     <string name="host_update_started_title">Aktualizowanie %1$s</string>
     <string name="host_update_started">Aplikacja do strumieniowania instaluje wersję %1$s i sama wraca.</string>
-    <string name="host_update_back_title">%1$s wrócił</string>
+    <string name="host_update_back_title">%1$s znów działa</string>
     <string name="host_update_back">Aplikacja do strumieniowania działa teraz w wersji %1$s.</string>
     <string name="host_update_failed_title">Nie udało się zaktualizować %1$s</string>
     <string name="host_update_timeout">PC nie wrócił na czas z wersją %1$s.</string>
@@ -73,12 +73,12 @@
     <string name="reduce_motion_full">Pełny</string>
     <!-- tv-mode-toggle -->
     <string name="title_ui_mode">Układ interfejsu</string>
-    <string name="summary_ui_mode">Automatycznie dopasowuje się do urządzenia. Wybierz TV dla dużych rzędów pod kontroler na ekranach zewnętrznych lub Konsola przenośna dla układu dotykowego.</string>
+    <string name="summary_ui_mode">„Automatyczny” dopasowuje się do urządzenia. Wybierz „TV”, aby mieć duże rzędy wygodne dla kontrolera na ekranach zewnętrznych, lub „Przenośny”, aby mieć układ dotykowy.</string>
     <string name="ui_mode_auto">Automatyczny</string>
     <string name="ui_mode_tv">TV</string>
     <string name="ui_mode_handheld">Przenośny</string>
     <string name="title_control_center_scale">Rozmiar Centrum sterowania</string>
-    <string name="summary_control_center_scale">Zmienia rozmiar Centrum sterowania w strumieniu bez skalowania obrazu gry. Automatycznie podąża za skalą interfejsu.</string>
+    <string name="summary_control_center_scale">Zmienia rozmiar Centrum sterowania w strumieniu bez skalowania obrazu gry. „Automatycznie” używa ustawienia „Skala interfejsu”.</string>
     <string name="host_menu_hibernate">Hibernuj PC</string>
     <string name="host_hibernate_title">Zahibernować %1$s?</string>
     <string name="host_hibernate_message">Komputer zapisze sesję na dysku i wyłączy zasilanie.</string>

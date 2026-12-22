@@ -26,13 +26,13 @@
     <string name="ws_confirm_delete">Видалити цей робочий простір на всіх пристроях?</string>
     <string name="ws_apps">Програми</string>
     <string name="ws_displays">Екрани</string>
-    <string name="ws_invalid_name">Введіть назву до 128 байтів у UTF-8 без керівних символів.</string>
+    <string name="ws_invalid_name">Введіть назву до 128 байт у UTF-8 без керівних символів.</string>
     <string name="ws_autosave">Автозбереження розташування</string>
     <string name="ws_autosave_stop">Зупинити автозбереження</string>
     <string name="ws_confirm_autosave">Зберігати подальші зміни розташування в цьому робочому просторі для цього пристрою до відключення?</string>
     <string name="ws_no_active_session">Немає активного робочого сеансу</string>
     <string name="ws_session_connected">Підключено до робочого сеансу</string>
-    <string name="ws_check_device">На комп’ютері %1$s відкрийте «Workstations → Device access» і перевірте права доступу цього пристрою.</string>
+    <string name="ws_check_device">На ПК %1$s відкрийте «Робочі станції › Доступ пристроїв» і перевірте доступ цього пристрою.</string>
     <string name="ws_cannot_start">У цій версії Nightjar не можна почати робочий сеанс.</string>
     <string name="title_work_shortcut_mode">Маршрутизація робочих клавіш</string>
     <string name="summary_work_shortcut_mode">Розумний режим надсилає Ctrl+C і Alt+Tab на ПК, залишаючи сполучення вікна та Nightjar локально. Оберіть Віддалений, щоб надсилати майже все на ПК, або Локальний, щоб залишити їх тут.</string>
@@ -49,6 +49,6 @@
     <string name="ws_toolbar_agent_feed_empty">Немає недавніх дій агента</string>
     <string name="ws_toolbar_agent_pause">Пауза</string>
     <string name="ws_toolbar_agent_awaiting_approval">ШІ-АГЕНТ ЗАПИТУЄ КЕРУВАННЯ</string>
-    <string name="ws_toolbar_agent_killed">ШІ-АГЕНТ ЗУПИНЕНИЙ — Аварійна зупинка активна</string>
+    <string name="ws_toolbar_agent_killed">ШІ-АГЕНТ ЗУПИНЕНИЙ — діє аварійна зупинка</string>
     <string name="ws_window_failing">ПК зараз не може показати одне з вікон. Nightjar продовжує спроби.</string>
 </resources>

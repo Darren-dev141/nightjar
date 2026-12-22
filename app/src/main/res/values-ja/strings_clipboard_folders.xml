@@ -39,7 +39,7 @@
     <string name="folders_local_failed">このデバイスでファイルを読み書きできませんでした: %1$s</string>
     <string name="folders_forbidden">このデバイスはこのフォルダーにアクセスできません。</string>
     <string name="folders_unreadable">PC はこのフォルダーを読み取れません。Windows がサインイン中のユーザーのアクセスを拒否しています。PC でフォルダーのアクセス許可を確認してください。</string>
-    <string name="folders_upload_forbidden">このデバイスはこのフォルダーからダウンロードのみできます。</string>
+    <string name="folders_upload_forbidden">このデバイスは、このフォルダーからのダウンロードだけができます。</string>
     <string name="folders_not_found">PC 上にもうありません。</string>
     <string name="folders_invalid_name">PC はこのファイル名を受け付けません。</string>
     <string name="folders_incomplete">ファイルが完全に届きませんでした。もう一度お試しください。</string>

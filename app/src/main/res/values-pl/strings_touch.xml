@@ -31,7 +31,7 @@
     <string name="summary_three_finger_tap">Akcja szybkiego stuknięcia trzema palcami: klawiatura Android, klawiatura PC (z F-klawiszami/Ctrl/Win), panel Klawiatura i mysz, Środkowy klik lub Wyłączone.</string>
     <string-array name="three_finger_tap_names">
         <item>@string/desktop_controls_system_keyboard</item>
-        <item>Kliknięcie środkowe</item>
+        <item>Środkowy klik</item>
         <item>@string/desktop_controls_open</item>
         <item>@string/stream_disabled</item>
         <item>@string/pc_keyboard_title</item>
@@ -43,6 +43,6 @@
     <string name="title_finger_tap_on_cancel">Odzyskuj anulowane stuknięcia wielopalcowe</string>
     <string name="summary_finger_tap_on_cancel">Wykonuj akcje stuknięcia trzema i czterema palcami nawet gdy Android wcześniej anuluje gest. Włącz tylko, jeśli stuknięcia wielopalcowe nie działają.</string>
     <string name="summary_multi_touch_finger_taps">Uruchamiaj skróty stuknięcia trzema i czterema palcami w trybie wielodotyku zamiast wysyłać te stuknięcia do komputera.</string>
-    <string name="title_pinch_to_zoom">Uszczypnij, aby powiększyć</string>
-    <string name="summary_pinch_to_zoom">Uszczypnij dwoma palcami, aby powiększać i przesuwać obraz w trybie dotykowym. Zostaw wyłączone, aby zarezerwować gest dwóch palców do przewijania.</string>
+    <string name="title_pinch_to_zoom">Powiększanie szczypnięciem</string>
+    <string name="summary_pinch_to_zoom">Rozsuwaj lub zsuwaj dwa palce, aby w dowolnej chwili powiększać i przesuwać obraz w trybie dotyku. Zostaw wyłączone, aby zarezerwować gest dwóch palców do przewijania.</string>
 </resources>

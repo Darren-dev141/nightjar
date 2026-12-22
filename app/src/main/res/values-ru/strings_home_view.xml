@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home_view">Вид</string>
-    <string name="home_view_layout">Раскладка</string>
+    <string name="home_view_layout">Расположение</string>
     <string name="home_view_layout_grid">Сетка</string>
     <string name="home_view_layout_rows">Ряды</string>
     <string name="home_view_layout_list">Список</string>

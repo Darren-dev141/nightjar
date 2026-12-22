@@ -32,7 +32,7 @@
     <string name="controller_test_rumble_left_trigger">왼쪽 트리거</string>
     <string name="controller_test_rumble_right_trigger">오른쪽 트리거</string>
     <string name="controller_test_rumble_stop">중지</string>
-    <string name="controller_test_rumble_disabled_note">진동 끄기가 켜져 있어 스트리밍 중에는 진동하지 않습니다. 이 테스트에서는 진동합니다.</string>
+    <string name="controller_test_rumble_disabled_note">‘진동’이 ‘사용 안함’으로 설정되어 스트리밍 중에는 진동하지 않습니다. 이 테스트에서는 진동합니다.</string>
     <string name="controller_test_lights">조명</string>
     <string name="controller_test_light_red">빨강</string>
     <string name="controller_test_light_green">초록</string>

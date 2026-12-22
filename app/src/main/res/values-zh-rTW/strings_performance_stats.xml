@@ -21,12 +21,12 @@
     <string name="hardware_gpu_clocks">使用率：%1$s%% · GPU 時脈：%2$s MHz · 記憶體時脈：%3$s MHz</string>
     <string name="hardware_gpu_temperatures">GPU：%1$s °C · 熱點：%2$s °C · 記憶體：%3$s °C</string>
     <string name="hardware_gpu_fan_voltage">電壓：%1$s mV · 風扇：%2$s RPM (%3$s%%)</string>
-    <string name="hardware_gpu_power">GPU 功耗：%1$s W · 板卡功耗：%2$s W</string>
+    <string name="hardware_gpu_power">GPU 功耗：%1$s W · 顯示卡功耗：%2$s W</string>
     <string name="hardware_gpu_memory">VRAM：%1$s MB (%2$s%%)</string>
     <string name="hardware_gpu_encoder_summary">編碼器 %1$s%%</string>
     <string name="hardware_gpu_encoder">視訊編碼器：%1$s%%</string>
     <string name="stats_capture_to_display">延遲：%1$s ms (±%2$s ms) 擷取到顯示</string>
     <string name="stats_capture_to_submit">延遲：%1$s ms (±%2$s ms) 擷取到提交</string>
-    <string name="stats_capture_to_display_short">顯示耗時 %1$.1f ms</string>
-    <string name="stats_capture_to_submit_short">提交耗時 %1$.1f ms</string>
+    <string name="stats_capture_to_display_short">擷取到顯示 %1$.1f ms</string>
+    <string name="stats_capture_to_submit_short">擷取到提交 %1$.1f ms</string>
 </resources>

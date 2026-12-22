@@ -2,7 +2,7 @@
 <resources>
     <!-- Impostazioni › Comandi › Mappatura del giroscopio (GyroProfileEditor) -->
     <string name="title_gyro_mapping">Mappatura del giroscopio</string>
-    <string name="summary_gyro_mapping">Regola assi e sensibilità della mira con movimento per ogni controller. Lascia su Standard salvo mira invertita, troppo veloce o lenta.</string>
+    <string name="summary_gyro_mapping">Regola assi e sensibilità della mira con sensore di movimento per ogni controller. Lascia Standard, a meno che la mira non si muova nel verso sbagliato o non sia troppo veloce o lenta.</string>
     <string name="gyro_mapping_device_row">%1$s: %2$s</string>
     <string name="gyro_mapping_choice_title">Giroscopio di %1$s</string>
     <string name="gyro_choice_standard">Standard</string>

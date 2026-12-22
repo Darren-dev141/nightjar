@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="controller_mapping_title">ボタン割り当て</string>
-    <string name="controller_mapping_summary">ボタンやスティックを再割り当てしたり、ゲームのボタン表示が違う場合に PC へ通知するコントローラー種別を変更します。</string>
+    <string name="controller_mapping_summary">ボタンやスティックの割り当てを変更します。ゲームに違うボタンアイコンが表示される場合は、PC に通知するコントローラーの種類も変更できます。</string>
     <string name="controller_mapping_intro">[ボタンを割り当て] をタップしてから、割り当て直すコントローラのボタンを押してください。\n変更は次回のストリームから適用されます。</string>
     <string name="controller_mapping_waiting">コントローラを接続してから [ボタンを割り当て] をタップしてください。</string>
     <string name="controller_mapping_unnamed">コントローラ</string>
@@ -18,7 +18,7 @@
     <string name="controller_button_guide">Guide</string>
     <string name="controller_button_number">ボタン %1$d</string>
     <string name="controller_button_touchpad">タッチパッドクリック</string>
-    <string name="controller_button_misc">シェア / キャプチャー</string>
+    <string name="controller_button_misc">Share / キャプチャー</string>
     <string name="controller_button_paddle">背面ボタン %1$d</string>
     <string name="controller_connect_as">接続時の種類</string>
     <string name="controller_connect_as_automatic">自動</string>

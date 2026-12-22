@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="host_update_available">Dostępna aktualizacja Rubylight %1$s</string>
-    <string name="host_update_stream_notice">Dostępny jest Rubylight %1$s. Zaktualizuj go w interfejsie webowym komputera, w sekcji „Settings”.</string>
+    <string name="host_update_stream_notice">Dostępny jest Rubylight %1$s. Zaktualizuj go w interfejsie WWW komputera, na stronie „Ustawienia”.</string>
     <string name="update_stream_notice">Dostępny jest Nightjar %1$s. Otwórz ustawienia Nightjar, aby go zaktualizować.</string>
     <string name="title_check_updates">Sprawdzaj aktualizacje automatycznie</string>
     <string name="summary_check_updates">Sprawdzaj aktualizacje automatycznie przy uruchomieniu bez samoczynnej instalacji.</string>
@@ -29,7 +29,7 @@
     <string name="update_error_install_start">Nie udało się rozpocząć aktualizacji.</string>
     <string name="update_error_install">Nie udało się zainstalować aktualizacji: %1$s</string>
     <string name="update_error_install_blocked">Android nie otworzył ekranu instalacji. Spróbuj ponownie.</string>
-    <string name="host_update_pill">Aktualizuj %1$s</string>
+    <string name="host_update_pill">Aktualizuj do %1$s</string>
     <string name="host_update_pill_a11y">Zaktualizuj aplikację do strumieniowania na %1$s do %2$s</string>
     <string name="host_update_stream_notice_in_app">Dostępna jest wersja Rubylight %1$s. Zaktualizuj w Centrum sterowania lub na karcie PC.</string>
     <string name="host_update_stream_action">Zaktualizuj hosta do %1$s</string>

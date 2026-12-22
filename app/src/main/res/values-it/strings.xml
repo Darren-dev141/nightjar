@@ -141,7 +141,7 @@
     <string name="summary_seekbar_trigger_deadzone" formatted="false">Ignora tocchi leggeri involontari sui grilletti. Aumenta se si attivano da soli.</string>
     <string name="title_checkbox_xb1_driver">Driver controller USB</string>
     <string name="summary_checkbox_xb1_driver">Usa il driver USB integrato di Nightjar per controller Xbox non supportati nativamente da Android. Android chiederà l’accesso USB quando necessario.</string>
-    <string name="title_usb_dualsense_haptics">Audio e feedback aptico DualSense USB</string>
+    <string name="title_usb_dualsense_haptics">Audio e feedback aptico del DualSense via USB</string>
     <string name="summary_usb_dualsense_haptics">Attiva aptica a forma d’onda, altoparlante, cuffie e microfono su un DualSense via cavo. Richiede supporto sul PC.</string>
     <string name="title_usb_dualsense">Driver DualSense USB</string>
     <string name="summary_usb_dualsense">Usa il driver USB di Nightjar per grilletti adattivi, vibrazione e barra luminosa su DualSense via cavo. Bluetooth usa l’input Android standard.</string>
@@ -157,7 +157,7 @@
     <string name="title_checkbox_gamepad_touchpad_as_mouse">Touchpad del controller come mouse</string>
     <string name="summary_checkbox_gamepad_touchpad_as_mouse">Usa il touchpad di DualSense o DualShock come mouse. Disattiva per i giochi con supporto nativo al touchpad.</string>
     <string name="title_checkbox_gamepad_motion_sensors">Controlli di movimento</string>
-    <string name="summary_checkbox_gamepad_motion_sensors">Invia giroscopio e accelerometro del controller per la mira con sensore di movimento. Disattiva se i giochi mostrano per errore i simboli PlayStation.</string>
+    <string name="summary_checkbox_gamepad_motion_sensors">Invia i dati di giroscopio e accelerometro del controller per la mira con sensore di movimento. Disattiva se i giochi mostrano per errore i simboli PlayStation.</string>
     <string name="title_checkbox_gamepad_motion_fallback">Usa sensori di movimento del dispositivo</string>
     <string name="summary_checkbox_gamepad_motion_fallback">Usa giroscopio e accelerometro di questo dispositivo per il Giocatore 1 quando il controller non ha sensori di movimento. Il PC può vederlo come controller PlayStation.</string>
     <string name="title_trackpad_speed">Velocità trackpad</string>
@@ -181,7 +181,7 @@
     <string name="title_checkbox_show_onscreen_controls">Controlli a schermo</string>
     <string name="title_checkbox_vibrate_osc">Vibra alla pressione</string>
     <string name="title_only_l3r3">Mostra solo L3 e R3</string>
-    <string name="summary_only_l3r3">Mostra a schermo solo i pulsanti clic degli stick L3 e R3. Utile per controller senza stick cliccabili.</string>
+    <string name="summary_only_l3r3">Mostra a schermo solo i pulsanti L3 e R3 (pressione degli stick). Utile per controller i cui stick non si possono premere.</string>
     <string name="title_show_guide_button">Mostra pulsante Guide</string>
     <string name="title_show_touchpad_button">Mostra pulsante Touchpad</string>
     <string name="summary_show_touchpad_button">Aggiunge un pulsante clic del touchpad PlayStation ai controlli a schermo. Fa emulare al Giocatore 1 un controller PlayStation.</string>
@@ -227,7 +227,7 @@
     <string name="title_enable_hdr">HDR</string>
     <string name="summary_enable_hdr">Attiva l’HDR per luci più intense e colori più ampi. Richiede un display HDR e l’HDR attivo sul PC.</string>
     <string name="title_full_range">Gamma colori completa</string>
-    <string name="summary_full_range">Richiede la gamma colori completa 0-255. Lascia disattivato salvo che PC e display usino entrambi la gamma completa, altrimenti neri e alte luci possono tagliarsi.</string>
+    <string name="summary_full_range">Richiede la gamma colori completa 0-255. Lascia disattivato salvo che PC e display usino entrambi la gamma completa, altrimenti i dettagli nei neri e nelle alte luci possono andare persi.</string>
     <string name="toast_controller_type_changed">I controlli di movimento potrebbero cambiare il tipo di controller.</string>
     <string name="resolution_360p">360p</string>
     <string name="resolution_480p">480p</string>
@@ -263,13 +263,13 @@
     <string name="latency_output_render">Attesa display</string>
     <string name="latency_receive_render">Latenza client</string>
     <string name="latency_host_processing">Elaborazione host</string>
-    <string name="latency_host_processing_send">Host verso la rete</string>
+    <string name="latency_host_processing_send">Dall’host alla rete</string>
     <string name="latency_host_split">Coda / codifica / invio host (media): %1$.2f / %2$.2f / %3$.2f</string>
-    <string name="yuv444_fallback">Colore completo 4:4:4 non è disponibile per questo stream.</string>
-    <string name="yuv444_fallback_hdr">Colore completo 4:4:4 non è disponibile con HDR. L’HDR ha la priorità.</string>
+    <string name="yuv444_fallback">Il colore completo 4:4:4 non è disponibile per questo stream.</string>
+    <string name="yuv444_fallback_hdr">Il colore completo 4:4:4 non è disponibile con l’HDR. L’HDR ha la priorità.</string>
     <string name="title_virtual_display">Display virtuale</string>
     <string name="title_vrr">Frequenza di aggiornamento variabile</string>
-    <string name="summary_vrr">Sincronizza display a frequenza adattiva ai fotogrammi in arrivo (sostituisce Frame pacing).</string>
+    <string name="summary_vrr">Sincronizza gli schermi a frequenza variabile con i fotogrammi in arrivo (sostituisce Frame pacing).</string>
     <string name="title_virtual_display_scale">Risoluzione di rendering del PC</string>
     <string name="summary_virtual_display_scale" formatted="false">Risoluzione di rendering sul PC in percentuale rispetto allo stream. Oltre il 100% migliora i dettagli con supersampling; sotto il 100% riduce il carico GPU.</string>
     <string name="title_virtual_display_dpi">Ridimensionamento dello schermo del PC</string>
@@ -285,7 +285,7 @@
     <string name="title_phone_performance_hints">Suggerimenti prestazioni del telefono</string>
     <string name="summary_phone_performance_hints">Invia i tempi di decodifica ad Android per aumentare il clock della CPU se resta indietro. Disattivo per impostazione predefinita; attiva per testare se la decodifica resta indietro.</string>
     <string name="title_fractional_vsync">V-Sync frazionario</string>
-    <string name="summary_fractional_vsync">Mantiene ogni fotogramma in modo uniforme sui display a frequenza fissa a 2x-4x gli FPS dello stream (es. 60 FPS su 120 Hz) per ridurre gli scatti con un lieve ritardo extra. Non ha effetto né ritardo su display 1:1, non multipli o VRR.</string>
+    <string name="summary_fractional_vsync">Mantiene ogni fotogramma in modo uniforme sui display a frequenza fissa da 2 a 4 volte gli FPS dello stream (es. 60 FPS su 120 Hz) per ridurre gli scatti con un lieve ritardo extra. Non ha effetto né ritardo su display 1:1, non multipli o VRR.</string>
     <string name="stream_menu">Stream</string>
     <string name="stream_disconnect">Disconnetti</string>
     <string name="stream_clipboard_send">Invia appunti al PC</string>
@@ -320,7 +320,7 @@
     <string name="stream_host_action_failed">Azione del PC non riuscita: %1$s</string>
     <string name="stream_quit_on_leave_failed">Impossibile chiudere %1$s sul PC, quindi è ancora in esecuzione. %2$s</string>
     <string name="host_launch_permission_denied">Questo dispositivo può solo unirsi a un gioco già in esecuzione su questo PC. Per avviare o chiudere giochi da qui, consentigli di avviare app nell’interfaccia web del PC.</string>
-    <string name="videoformat_pyrowave">PyroWave (richiede supporto del PC)</string>
+    <string name="videoformat_pyrowave">PyroWave (richiede il supporto del PC)</string>
     <string name="settings">Impostazioni</string>
     <string name="settings_navigate_up">Torna su</string>
     <string name="settings_section_video">Video</string>
@@ -410,7 +410,7 @@
     <string name="keyboard_shortcuts_exported">Scorciatoie esportate.</string>
     <string name="keyboard_shortcuts_file_error">Impossibile leggere o scrivere il file delle scorciatoie. Controlla l’accesso ai file e usa un’esportazione valida con al massimo 32 scorciatoie.</string>
     <string name="title_oled_black">Nero OLED</string>
-    <string name="continue_here_playing_on">%1$s è in gioco su %2$s</string>
+    <string name="continue_here_playing_on">%1$s è in corso su %2$s</string>
     <string name="continue_here_action">Continua qui</string>
     <string name="continue_here_stream_too">Trasmetti anche qui</string>
     <string name="continue_here_now_playing">Ora in gioco su %1$s</string>
@@ -432,14 +432,14 @@
     <string name="stream_menu_button_default">Predefinito</string>
     <string name="stream_menu_button_none">Disattivato</string>
     <string name="title_lower_refresh">Frequenza di aggiornamento risparmio batteria</string>
-    <string name="summary_lower_refresh">Abbassa gli Hz dello schermo per risparmiare batteria invece di restare al massimo. Allineata al gioco segue gli FPS del gioco (richiede supporto sul PC); Disattivato dà la minima latenza.</string>
+    <string name="summary_lower_refresh">Abbassa gli Hz dello schermo per risparmiare batteria invece di restare al massimo. «Attivo, adattato al gioco» segue gli FPS del gioco (richiede il supporto del PC); Disattivato dà la latenza minima.</string>
     <string-array name="lower_refresh_choice_names">
         <item>Disattivato</item>
         <item>Attivo</item>
         <item>Attivo, adattato al gioco</item>
     </string-array>
-    <string name="tag_unused_refresh">Non usato a %1$d Hz di questo schermo: non è da 2 a 4 volte la frequenza dei fotogrammi</string>
-    <string name="tag_unused_refresh_switched">Non usato ai %1$d Hz a cui gli stream portano questo schermo: non è da 2 a 4 volte la frequenza dei fotogrammi</string>
+    <string name="tag_unused_refresh">Non usato ai %1$d Hz di questo schermo: non sono da 2 a 4 volte la frequenza dei fotogrammi</string>
+    <string name="tag_unused_refresh_switched">Non usato ai %1$d Hz a cui gli stream portano questo schermo: non sono da 2 a 4 volte la frequenza dei fotogrammi</string>
     <string name="tag_unused_with">Non usato con %1$s</string>
     <string name="scut_outdated_title">Scorciatoia non aggiornata</string>
     <string name="scut_pc_gone">Il PC di questa scorciatoia non è più tra i tuoi PC. Aggiungilo di nuovo dai tuoi PC.</string>
@@ -534,8 +534,8 @@
     <string name="stream_dvr_saving">Salvataggio clip…</string>
     <string name="stream_dvr_clip_saved">Clip salvata (%1$d s, %2$s)</string>
     <string name="stream_dvr_recording_saved">Registrazione salvata (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">Il replay istantaneo è disattivato sul PC host. Attiva “Instant replay &amp; clips” nelle impostazioni del PC host per salvare le clip.</string>
-    <string name="stream_dvr_reason_pyrowave">Non è possibile salvare clip durante lo streaming con PyroWave. Passa a H.264, HEVC o AV1 per usare “Instant replay &amp; clips”.</string>
+    <string name="stream_dvr_reason_disabled">Il replay istantaneo è disattivato sul PC host. Attiva «Replay istantaneo e clip» nelle impostazioni del PC host per salvare le clip.</string>
+    <string name="stream_dvr_reason_pyrowave">Non è possibile salvare clip durante lo streaming con PyroWave. Passa a H.264, HEVC o AV1 per usare «Replay istantaneo e clip».</string>
     <string name="stream_dvr_reason_disk">Spazio libero su disco insufficiente sul PC host per salvare questa clip. Libera spazio o elimina le clip più vecchie.</string>
     <string name="stream_dvr_reason_no_keyframe">In attesa che lo stream acquisisca un fotogramma completo. Riprova a salvare tra un momento.</string>
     <string name="stream_dvr_reason_audio">Le clip richiedono l’audio Opus. Cambia il codec audio da passthrough a Opus per registrare clip.</string>
@@ -564,10 +564,10 @@
     <string name="controller_studio_gyro">Giroscopio</string>
     <string name="controller_studio_touchpad">Touchpad</string>
     <string name="controller_studio_deadzone_readout">%1$d%% · Grilletto %2$d%%</string>
-    <string name="controller_studio_a11y_summary">Studio controller: tasti %1$s, zona morta stick %2$d%%, zona morta grilletti %3$d%%</string>
+    <string name="controller_studio_a11y_summary">Studio controller: layout pulsanti %1$s, zona morta stick %2$d%%, zona morta grilletti %3$d%%</string>
     <string name="hevc_low_latency_auto_disabled_notice">Opzioni HEVC a bassa latenza disattivate automaticamente per questo decoder per evitare blocchi. Modificabile in Impostazioni → Avanzate.</string>
-    <string name="hub_sync_sheet_title">Profili sincronizzati e sovrascritture PC</string>
-    <string name="hub_sync_sheet_summary">Profili, layout controller e sovrascritture sincronizzati con questo PC</string>
+    <string name="hub_sync_sheet_title">Profili sincronizzati e personalizzazioni dei PC</string>
+    <string name="hub_sync_sheet_summary">Profili, layout dei controller e personalizzazioni sincronizzati con questo PC</string>
     <string name="hub_sync_revision">Sincronizzato con il PC (revisione %1$d)</string>
     <string name="hub_sync_not_loaded">Offline — in attesa del PC</string>
     <string name="hub_sync_conflict_title">Profilo modificato su un altro dispositivo</string>
@@ -575,10 +575,10 @@
     <string name="hub_sync_keep_mine">Tieni la mia</string>
     <string name="hub_sync_use_pc">Usa quella del PC</string>
     <string name="hub_sync_save_copy">Salva come nuovo</string>
-    <string name="hub_sync_permission_denied">Questo dispositivo può vedere i profili di questo PC, ma richiede il permesso Avvia nella console host per salvare le modifiche.</string>
+    <string name="hub_sync_permission_denied">Questo dispositivo può vedere i profili di questo PC, ma richiede l’autorizzazione «Avvio app» nella console host per salvare le modifiche.</string>
     <string name="hub_sync_offline_saved">Il PC è offline. Le modifiche sono salvate su questo dispositivo e verranno sincronizzate automaticamente alla riconnessione del PC.</string>
-    <string name="hub_override_badge">Sovrascritto sul PC per questo gioco</string>
-    <string name="hub_override_explain">Le sovrascritture dell’host hanno priorità in ordine: gioco su questo dispositivo, gioco, dispositivo, poi predefinite del PC (%1$s).</string>
+    <string name="hub_override_badge">Personalizzato sul PC per questo gioco</string>
+    <string name="hub_override_explain">Le personalizzazioni sull’host hanno la precedenza in quest’ordine: gioco su questo dispositivo, gioco, dispositivo, poi valori predefiniti del PC (%1$s).</string>
     <string name="hub_sync_profiles_section">Profili di streaming sincronizzati</string>
     <string name="hub_sync_no_profiles">Nessun profilo sincronizzato salvato su questo PC.</string>
     <string name="party_audio_title">Audio di gruppo</string>
@@ -586,13 +586,13 @@
     <string name="party_audio_waiting">In attesa del PC…</string>
     <string name="party_audio_game_volume">Volume gioco</string>
     <string name="party_audio_voice_volume">Volume voce</string>
-    <string name="party_audio_ducking">Attenuazione voce</string>
+    <string name="party_audio_ducking">Attenuazione con la voce</string>
     <string name="party_audio_ducking_off">Disattivato</string>
     <string name="party_audio_ducking_subtle">Leggera (-6 dB)</string>
     <string name="party_audio_ducking_clear">Netta (-12 dB)</string>
     <string name="party_audio_mute_voices">Silenzia voci del gruppo</string>
     <string name="party_audio_participants">Partecipanti</string>
-    <string name="party_audio_badge_host">Host</string>
+    <string name="party_audio_badge_host">Organizzatore</string>
     <string name="party_audio_badge_you">Tu</string>
     <string name="party_audio_speaking">Sta parlando</string>
     <string name="party_audio_no_mic">Nessun microfono attivo</string>
@@ -652,7 +652,7 @@
     <string name="backup_sync_now_button">Esegui backup nella cartella ora</string>
     <string name="backup_restore_folder_button">Ripristina dalla cartella</string>
     <string name="backup_clear_folder_button">Scollega cartella</string>
-    <string name="backup_folder_not_set">Nessuna cartella selezionata. Scegli una cartella locale o cloud.</string>
+    <string name="backup_folder_not_set">Nessuna cartella selezionata. Scegli una cartella locale o cloud tramite l’archiviazione di Android.</string>
     <string name="backup_folder_revoked">L\'accesso alla cartella è stato revocato. Seleziona di nuovo la cartella.</string>
     <string name="backup_folder_ready">Cartella di backup collegata e pronta.</string>
     <string name="backup_folder_last_synced">Ultimo backup: %1$s</string>
@@ -671,7 +671,7 @@
     <string name="backup_password_hint">Password del backup</string>
     <string name="backup_password_confirm_hint">Conferma password</string>
     <string name="backup_include_keys_checkbox">Includi chiavi private TLS di abbinamento (avanzato)</string>
-    <string name="backup_include_keys_warning">Non condividere mai un backup con le chiavi di abbinamento. Conservalo solo per questo dispositivo.</string>
+    <string name="backup_include_keys_warning">Non condividere mai un backup con le chiavi di accoppiamento. Conservalo solo per ripristinare questo dispositivo.</string>
     <string name="backup_password_empty">Inserisci una password per continuare.</string>
     <string name="backup_password_mismatch">Le password non coincidono.</string>
     <string name="backup_unlock_title">Inserisci password del backup</string>
@@ -695,7 +695,7 @@
     <string name="webui_open_in_browser">Apri nel browser</string>
     <string name="webui_unavailable">L\'indirizzo della console web dell\'host non è disponibile.</string>
     <string name="webui_ssl_blocked_title">Certificato non corrispondente bloccato</string>
-    <string name="webui_ssl_mismatch_blocked">L\'host ha presentato un certificato TLS che non corrisponde all\'impronta abbinata. Connessione bloccata per sicurezza.</string>
+    <string name="webui_ssl_mismatch_blocked">L’host ha presentato un certificato TLS che non corrisponde all’impronta salvata durante l’accoppiamento. Connessione bloccata per sicurezza.</string>
     <string name="webui_ssl_no_pinned_cert">Nessun certificato host abbinato disponibile per verificare questa connessione. Abbina di nuovo il PC o apri nel browser.</string>
     <string name="webui_auth_title">Accedi a %1$s</string>
     <string name="webui_auth_user_hint">Nome utente</string>
@@ -734,11 +734,11 @@
     <string name="decoder_cpu_warmup_strong">Forte</string>
     <string name="decoder_cpu_warmup_sustained">Continuo (consumo elevato)</string>
     <string name="title_vulkan_front_buffer">Buffer frontale Vulkan</string>
-    <string name="summary_vulkan_front_buffer">Con «Latenza minima», PyroWave o «Rendering tramite Vulkan» disegnano direttamente nell’immagine visibile. Disattiva se vedi strappi nell’immagine o usi un overlay per la generazione di fotogrammi.</string>
+    <string name="summary_vulkan_front_buffer">Con «Latenza minima», PyroWave o «Rendering tramite Vulkan» possono disegnare direttamente nell’immagine visibile. Disattiva se vedi tearing o usi un overlay di generazione dei fotogrammi.</string>
     <string name="vulkan_front_buffer_unavailable">Buffer frontale non disponibile per questo flusso. Vulkan usa la presentazione standard.</string>
-    <string name="vulkan_front_buffer_compression_unconfirmed">Il driver GPU ha mantenuto attiva la compressione del framebuffer. Disattiva Buffer frontale Vulkan se compaiono artefatti lungo la linea di tearing.</string>
-    <string name="title_phase_lock">Blocco fase display</string>
-    <string name="summary_phase_lock">Invia la temporizzazione di aggiornamento del display a un PC compatibile così i fotogrammi arrivano appena prima della scansione, riducendo latenza e scatti senza ritardo aggiuntivo. Lascia attivo a meno che il refresh del display sia instabile.</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">Il driver GPU ha mantenuto attiva la compressione del framebuffer. Disattiva «Buffer frontale Vulkan» se compare tearing.</string>
+    <string name="title_phase_lock">Aggancio di fase dello schermo</string>
+    <string name="summary_phase_lock">Invia la temporizzazione di aggiornamento del display a un PC compatibile così i fotogrammi arrivano appena prima della scansione, riducendo latenza e scatti senza ritardo aggiuntivo. Lascia attivo a meno che l’aggiornamento dello schermo non sia instabile.</string>
     <string name="title_wifi_keepawake">Mantieni il Wi-Fi attivo</string>
     <string name="summary_wifi_keepawake">Impedisce al risparmio energetico Wi-Fi di raggruppare i fotogrammi causando scatti, riempiendo le pause con pacchetti minuscoli. Aumenta leggermente il consumo della batteria Wi-Fi; richiede supporto del PC.</string>
     <string name="ws_files_shared_folders">Cartelle condivise</string>
@@ -779,12 +779,12 @@
     <string name="ws_err_connect_first">Connettiti prima alla workstation.</string>
     <string name="ws_err_display_bounds">Le dimensioni dello schermo devono essere tra 200 e 8192 con larghezza pari.</string>
     <string name="ws_err_display_hdr_unsupported">HDR non è supportato sul singolo schermo virtuale di Rubylight 8.0.</string>
-    <string name="ws_err_display_id_mismatch">L\'ID dello schermo virtuale deve corrispondere al monitor attivo.</string>
+    <string name="ws_err_display_id_mismatch">L’ID del display virtuale deve corrispondere al monitor attivo.</string>
     <string name="ws_err_display_orientation">L\'orientamento dello schermo non è valido.</string>
     <string name="ws_err_display_orientation_size">Larghezza e altezza dello schermo devono corrispondere all\'orientamento.</string>
     <string name="ws_err_display_primary_origin">Il monitor virtuale deve rimanere principale nella posizione (0, 0).</string>
     <string name="ws_err_display_refresh">La frequenza di aggiornamento deve essere positiva.</string>
-    <string name="ws_err_display_required">È richiesto almeno uno schermo virtuale.</string>
+    <string name="ws_err_display_required">È richiesto almeno un display virtuale.</string>
     <string name="ws_err_display_scale" formatted="false">La scala dello schermo deve essere compresa tra 100% e 500%.</string>
     <string name="ws_err_download_metadata_missing">L\'host non ha restituito i metadati di download per questo file.</string>
     <string name="ws_err_download_save_failed">Impossibile salvare il file scaricato.</string>
@@ -792,7 +792,7 @@
     <string name="ws_err_files_grant_required">È necessaria l\'autorizzazione ai file per sfogliare le cartelle condivise.</string>
     <string name="ws_err_files_read_denied">L\'accesso in lettura ai file non è concesso sull\'host.</string>
     <string name="ws_err_files_write_denied">L\'accesso in scrittura ai file non è concesso sull\'host.</string>
-    <string name="ws_err_full_desktop_controller_only">Solo il controller della workstation può passare al desktop completo.</string>
+    <string name="ws_err_full_desktop_controller_only">Solo chi controlla la postazione può passare al desktop completo.</string>
     <string name="ws_err_full_desktop_in_progress">Il passaggio al desktop completo è già in corso.</string>
     <string name="ws_err_full_desktop_not_advertised">Questo host non supporta la presentazione del desktop completo.</string>
     <string name="ws_err_full_desktop_refused">La presentazione dell\'host non è riuscita a passare al desktop completo.</string>
@@ -807,11 +807,11 @@
     <string name="ws_err_single_virtual_monitor">Rubylight 8.0 supporta un monitor virtuale; non sono disponibili monitor aggiuntivi.</string>
     <string name="ws_err_transfer_in_progress">Completa o annulla prima il trasferimento di file attivo.</string>
     <string name="ws_err_transfer_not_resumable">Questo trasferimento non può essere ripreso.</string>
-    <string name="ws_err_transport_not_attached">Il trasporto file di Work non è collegato.</string>
+    <string name="ws_err_transport_not_attached">Il trasporto file di Lavoro non è collegato.</string>
     <string name="ws_err_upload_reservation_missing">L\'host non ha riservato una destinazione di caricamento.</string>
     <string name="ws_msg_accepted_offer">%1$s accettato</string>
     <string name="ws_msg_connection_lost_resume">Connessione persa. Riprendi per riconnetterti.</string>
-    <string name="ws_msg_disconnected">Disconnesso; il lavoro continua in esecuzione.</string>
+    <string name="ws_msg_disconnected">Disconnesso; il lavoro continua.</string>
     <string name="ws_msg_display_applied">Layout dello schermo applicato.</string>
     <string name="ws_msg_display_matched">Adattato allo schermo del client.</string>
     <string name="ws_msg_download_saved">Download salvato.</string>
@@ -835,7 +835,7 @@
     <string name="ws_toolbar_recording_desc">Registrazione attiva</string>
     <string name="ws_toolbar_mic_off_desc">Microfono disattivato</string>
     <string name="ws_toolbar_sharing_count">Condivisione · %1$d</string>
-    <string name="ws_toolbar_not_sharing">Non condiviso</string>
+    <string name="ws_toolbar_not_sharing">Nessuna condivisione</string>
     <string name="ws_toolbar_audience_count">Pubblico %1$d</string>
     <string name="ws_toolbar_release_input">Rilascia input</string>
     <string name="ws_toolbar_release_input_desc">Rilascia subito l\'input locale</string>
@@ -863,7 +863,7 @@
     <string name="ws_files_resume">Riprendi</string>
     <string name="ws_dialog_cancel">Annulla</string>
     <string name="ws_apps_multi_app_suffix"> · Multi-app</string>
-    <string name="ws_presentation_controller_only">Solo il controller della workstation può cambiare la modalità di presentazione.</string>
+    <string name="ws_presentation_controller_only">Solo chi controlla la postazione può cambiare la modalità di presentazione.</string>
     <string name="ws_tablet_unavailable">L\'input penna non è supportato da questo host.</string>
     <string name="ws_err_display_refresh_required">Aggiorna gli schermi prima di applicare un layout di visualizzazione.</string>
     <string name="ws_displays_none_loaded">Nessun layout schermo caricato. Aggiorna gli schermi per leggere la topologia della workstation.</string>
@@ -933,8 +933,8 @@
     <string name="ws_overview_readiness_blocked">Bloccata — richiesta nuova verifica</string>
     <string name="ws_overview_readiness_ended">Nessuna workstation in esecuzione</string>
     <string name="ws_overview_readiness_phase">Fase: %1$s</string>
-    <string name="ws_overview_controller_none">Controller: nessuno</string>
-    <string name="ws_overview_controller_format">Controller: %1$s</string>
+    <string name="ws_overview_controller_none">Dispositivo di controllo: nessuno</string>
+    <string name="ws_overview_controller_format">Dispositivo di controllo: %1$s</string>
     <string name="ws_overview_viewers_format">Spettatori: %1$s</string>
     <string name="ws_overview_none">nessuno</string>
     <string name="ws_overview_unknown_device">Dispositivo sconosciuto</string>
@@ -953,7 +953,7 @@
     <string name="ws_apps_item_presentation">presentazione %1$d</string>
     <string name="ws_apps_pinned">Fissata</string>
     <string name="ws_apps_pin">Fissa</string>
-    <string name="ws_apps_unpin">Sblocca</string>
+    <string name="ws_apps_unpin">Non fissare più</string>
     <string name="ws_apps_launch">Avvia</string>
     <string name="ws_apps_open_in_window">Apri in finestra</string>
     <string name="ws_apps_close_window">Chiudi finestra</string>
@@ -983,8 +983,8 @@
     <string name="ws_displays_no_external">Nessuno schermo esterno rilevato.</string>
     <string name="ws_displays_external_format">Schermo esterno: %1$s (%2$d×%3$d)</string>
     <string name="ws_displays_external_mapped">Nightjar Work — schermo workstation associato</string>
-    <string name="ws_displays_work_label">Schermo Work %1$d · %2$d×%3$d · %4$d%% · %5$s</string>
-    <string name="ws_displays_work_label_primary">Schermo Work %1$d (principale) · %2$d×%3$d · %4$d%% · %5$s</string>
+    <string name="ws_displays_work_label">Schermo di Lavoro %1$d · %2$d×%3$d · %4$d%% · %5$s</string>
+    <string name="ws_displays_work_label_primary">Schermo di Lavoro %1$d (principale) · %2$d×%3$d · %4$d%% · %5$s</string>
     <string name="ws_devices_hint">Le classi di periferiche sono attive solo finché risultano concesse sull\'host.</string>
     <string name="ws_devices_refresh">Aggiorna dispositivi</string>
     <string name="ws_devices_clipboard_notifications">Appunti e notifiche</string>
@@ -1016,8 +1016,8 @@
     <string name="ws_perf_telemetry_empty">Nessuna telemetria ancora disponibile. Le misure riguardano solo questo flusso della workstation.</string>
     <string name="ws_perf_telemetry_row">Solo flusso workstation · Frequenza video: %1$s · Bitrate: %2$d kbps · Età campione: %3$d ms</string>
     <string name="ws_err_full_desktop_audience_changed">Gli spettatori sono cambiati prima della conferma; controlla il pubblico aggiornato e riprova.</string>
-    <string name="ws_msg_switching_desktop">Passaggio alla presentazione desktop completo…</string>
-    <string name="ws_msg_switching_apps">Passaggio alla presentazione applicazioni…</string>
+    <string name="ws_msg_switching_desktop">Passaggio alla vista desktop completo…</string>
+    <string name="ws_msg_switching_apps">Passaggio alla vista App…</string>
     <string name="ws_err_clipboard_read_denied">La lettura degli appunti non è concessa sull\'host.</string>
     <string name="ws_err_clipboard_write_denied">La scrittura negli appunti non è concessa sull\'host.</string>
     <string name="ws_err_notifications_denied">Le notifiche non sono concesse sull\'host.</string>
@@ -1043,7 +1043,7 @@
     <string name="ws_app_state_suspended">Sospesa</string>
     <string name="ws_app_state_closed">Chiusa</string>
     <string name="ws_app_state_preparing">Preparazione</string>
-    <string name="ws_app_state_uncertain">Incerto</string>
+    <string name="ws_app_state_uncertain">Stato incerto</string>
     <string name="ws_app_state_unknown">Sconosciuto</string>
     <string name="ws_orientation_landscape">Orizzontale</string>
     <string name="ws_orientation_portrait">Verticale</string>
@@ -1069,7 +1069,7 @@
     <string name="ws_err_resume_different_session">Il download non può riprendere in una sessione workstation diversa.</string>
     <string name="ws_err_transfer_resume_failed">Impossibile riprendere il trasferimento del file.</string>
     <string name="ws_browser_invite">Invita un browser</string>
-    <string name="ws_browser_time">Accesso da browser · %1$d min rimasti</string>
+    <string name="ws_browser_time">Accesso da browser · ancora %1$d min</string>
     <string name="ws_browser_hint">Apri questa pagina su un dispositivo fidato. Un codice monouso consente di vedere la tua sessione per un massimo di un’ora. Il controllo richiede l’approvazione sul PC.</string>
     <string name="ws_browser_create">Crea codice</string>
     <string name="ws_browser_copy">Copia codice</string>
@@ -1093,7 +1093,7 @@
     <string name="ws_viewers_invite_a11y">Invita %1$s</string>
     <string name="ws_viewers_invited_a11y">%1$s è invitato; in attesa di «Guarda».</string>
     <string name="ws_viewers_remove_a11y">Rimuovi %1$s</string>
-    <string name="ws_err_viewers_controller_only">Solo il controller attivo può gestire gli spettatori.</string>
+    <string name="ws_err_viewers_controller_only">Solo chi ha il controllo può gestire gli spettatori.</string>
     <string name="ws_err_viewers_stale">L’elenco degli spettatori è cambiato. Aggiorna e riprova.</string>
     <string name="ws_err_viewer_invited">C’è già un invito in attesa per questo dispositivo.</string>
     <string name="ws_err_upload_publication_failed">L’host non ha potuto salvare il file. Controlla la destinazione e invialo di nuovo.</string>
@@ -1113,7 +1113,7 @@
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Disattivato</string>
     <string name="title_low_latency_release_mode">Metodo di rilascio a latenza minima</string>
-    <string name="summary_low_latency_release_mode">Si applica all\'uscita diretta a latenza minima (senza VRR, Vulkan, PyroWave e upscaling). Segui tempi fotogrammi del PC pianifica i fotogrammi sull\'orologio dell\'host; V-Sync rapido sincronizza flussi 1:1; Immediato omette i timestamp V-Sync senza offset A/V Bluetooth.</string>
+    <string name="summary_low_latency_release_mode">Si applica all’output diretto con Latenza minima (senza VRR, Vulkan, PyroWave e upscaling). «Segui i tempi dei fotogrammi del PC» pianifica i fotogrammi in base all’orologio dell’host; «V-Sync rapido» sincronizza gli stream 1:1; «Immediato» salta i timestamp V-Sync quando l’offset A/V Bluetooth è disattivato.</string>
     <string name="low_latency_release_standard">Standard (Consigliato)</string>
     <string name="low_latency_release_host_timing">Segui tempi fotogrammi del PC</string>
     <string name="low_latency_release_fast_vsync">V-Sync rapido</string>
@@ -1122,13 +1122,13 @@
     <string name="stream_ended_by_pc_error">Il PC ha terminato lo stream con un errore (%1$s). Controlla lo schermo del PC e la sua app di streaming, poi riconnettiti.</string>
     <string name="library_unpaired">%1$s non riconosce più questo dispositivo. Accoppialo di nuovo per vedere i giochi.</string>
     <string name="backup_restore_not_saved">Non è stato possibile salvare alcune impostazioni su questo dispositivo, quindi il ripristino è incompleto. Libera spazio, poi ripristina di nuovo il backup.</string>
-    <string name="applist_quit_other_device_confirm">Un altro dispositivo ha questo gioco aperto.\nChiuderlo sul PC? I progressi non salvati vanno persi.</string>
+    <string name="applist_quit_other_device_confirm">Questo gioco è aperto su un altro dispositivo.\nChiuderlo sul PC? I progressi non salvati andranno persi.</string>
     <string name="stream_bitrate_keep">D’ora in poi avvia con questo bitrate</string>
     <string name="stream_bitrate_kept">Il prossimo stream si avvia con %1$s</string>
     <string name="pair_pc_says">Il PC dice: “%1$s”</string>
     <string name="continue_here_explains_too">“Continua qui” sposta il gioco su questo dispositivo e termina lo stream su %1$s. “Trasmetti anche qui” lo mostra su entrambi i dispositivi.</string>
     <string name="continue_here_explains_join">“Continua qui” sposta il gioco su questo dispositivo e termina lo stream su %1$s. “Unisciti” lo mostra su entrambi i dispositivi; potrebbe essere necessario farti entrare prima su %1$s.</string>
-    <string name="launch_confirm_played_elsewhere">%1$s è in gioco su %2$s. Quello stream terminerà e i progressi non salvati andranno persi.</string>
+    <string name="launch_confirm_played_elsewhere">Qualcuno sta giocando a %1$s su %2$s. Quello stream terminerà e i progressi non salvati andranno persi.</string>
     <string name="title_av1_low_latency">Opzioni AV1 a bassa latenza</string>
     <string name="summary_av1_low_latency">Controlla i flag a bassa latenza dei decoder AV1. Automatico li omette quando un decoder si è bloccato con essi; scegli Disattivato se AV1 ha l’audio ma non l’immagine.</string>
     <string name="applist_quit_screen_left">Hai lasciato la schermata prima della risposta del PC, quindi %1$s non è stato chiuso.</string>

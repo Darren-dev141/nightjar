@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="stream_touch_off_help">觸控已關閉。向後滑動或按返回鍵可開啟控制中心。</string>
+    <string name="stream_touch_off_help">觸控已關閉。以返回手勢滑動或按返回鍵可開啟控制中心。</string>
     <string name="title_local_cursor_speed">本機游標速度</string>
     <string name="title_trackpad_acceleration">觸控板加速</string>
-    <string name="summary_trackpad_acceleration">慢速滑動可精準瞄準，快速滑動則移動更遠。關閉即可使用 1:1 移動；下次串流生效。</string>
+    <string name="summary_trackpad_acceleration">慢速滑動可精準移動，快速滑動則移動更遠。關閉後以 1:1 移動；下次串流時生效。</string>
     <string-array name="trackpad_acceleration_curve_names">
         <item>@string/settings_choice_off</item>
         <item>輕</item>
@@ -42,7 +42,7 @@
     <string name="title_multi_touch_finger_taps">多點觸控模式下的多指輕點</string>
     <string name="title_finger_tap_on_cancel">復原遭取消的多指輕點</string>
     <string name="summary_finger_tap_on_cancel">當 Android 提早取消手勢時仍觸發三指與四指輕點動作。僅在多指輕點無法辨識時啟用。</string>
-    <string name="summary_multi_touch_finger_taps">在多點觸控模式下觸發三指與四指輕點快速鍵，而不是將這些點擊傳送給電腦。</string>
+    <string name="summary_multi_touch_finger_taps">在多點觸控模式下執行三指與四指輕觸的快速動作，而不將這些觸控傳送給電腦。</string>
     <string name="title_pinch_to_zoom">雙指捏合縮放</string>
     <string name="summary_pinch_to_zoom">在觸控模式下隨時以雙指縮放與平移串流畫面。若要保留雙指手勢供捲動使用，請保持關閉。</string>
 </resources>

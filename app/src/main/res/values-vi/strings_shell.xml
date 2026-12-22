@@ -8,7 +8,7 @@
     <string name="host_rename_save">Lưu</string>
     <string name="host_rename_title">Đổi tên PC</string>
     <string name="host_unpair_title">Hủy ghép đôi với %1$s?</string>
-    <string name="host_unpair_message">PC sẽ quên thiết bị này và thư viện đã lưu sẽ bị xóa ở đây. Bạn cần ghép đôi lại để phát trực tiếp. PC vẫn ở trong danh sách.</string>
+    <string name="host_unpair_message">PC sẽ quên thiết bị này và thư viện đã lưu ở đây sẽ bị xóa. Bạn phải ghép đôi lại để stream. PC vẫn ở trong danh sách.</string>
     <string name="host_wake_needs_pairing">Hãy ghép đôi PC một lần khi PC đang bật để dùng được “Đánh thức”.</string>
     <string name="host_menu_sleep">Cho PC ngủ</string>
     <string name="host_sleep_title">Cho %1$s vào chế độ ngủ?</string>
@@ -18,7 +18,7 @@
     <string name="host_sleep_unsupported">PC này không hỗ trợ chế độ ngủ.</string>
     <string name="host_sleep_permission_help">Để cho phép, hãy bật Cho PC ngủ cho thiết bị này trong giao diện web của PC, ở phần cài đặt thiết bị.</string>
     <string name="host_sleep_busy">PC hiện không thể ngủ. Hãy đóng trò chơi và luồng phát trên PC rồi thử lại.</string>
-    <string name="host_sleep_refused">PC đã từ chối chế độ ngủ (HTTP %1$d).</string>
+    <string name="host_sleep_refused">PC từ chối vào chế độ ngủ (HTTP %1$d).</string>
     <string name="host_sleep_failed">Không thể kết nối với PC.</string>
     <string name="host_sleep_error">Không thể hỏi PC: %1$s</string>
     <string name="host_menu_restart">Khởi động lại PC</string>
@@ -65,7 +65,7 @@
     <string name="title_ui_scale">Tỷ lệ giao diện</string>
     <string name="summary_ui_scale">Phóng to/thu nhỏ chữ và nút menu mà không ảnh hưởng video luồng.</string>
     <string name="title_high_contrast">Độ tương phản cao</string>
-    <string name="summary_high_contrast">Nền đen thuần, độ tương phản chữ cao hơn và viền chọn dày hơn.</string>
+    <string name="summary_high_contrast">Nền đen tuyền, độ tương phản chữ cao hơn và viền chọn dày hơn.</string>
     <string name="title_reduce_motion">Giảm chuyển động</string>
     <string name="summary_reduce_motion">Tắt hiệu ứng động và chuyển cảnh menu, hoặc làm theo cài đặt hệ thống.</string>
     <string name="reduce_motion_system">Theo hệ thống</string>

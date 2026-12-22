@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="startup_connection_failed">No se ha podido conectar con el PC. Comprueba que su aplicación de transmisión esté en ejecución, que ambos dispositivos puedan comunicarse y que el cortafuegos del PC permita la transmisión. Después, vuelve a intentarlo.</string>
-    <string name="startup_permission_denied">El PC ha denegado esta solicitud. En la interfaz web del PC, habilita este dispositivo y permite ver o abrir aplicaciones.</string>
+    <string name="startup_permission_denied">El PC ha denegado esta solicitud. En la interfaz web del PC, activa este dispositivo y permite ver o abrir aplicaciones.</string>
     <string name="startup_host_error">El PC no ha podido iniciar esta transmisión (error %1$d). Comprueba el estado en la interfaz web del PC, actualiza la lista de aplicaciones y vuelve a intentarlo.</string>
     <string name="startup_invalid_host">El PC ha devuelto una versión de servidor no válida. Actualiza o reinicia su aplicación de transmisión y vuelve a intentarlo.</string>
     <string name="startup_virtual_display_unavailable">Este PC no tiene pantalla virtual, así que transmite su propia pantalla.</string>
-    <string name="startup_not_paired">Este dispositivo ya no está vinculado. Vuelve a la lista de PCs y vincúlalo de nuevo.</string>
+    <string name="startup_not_paired">Este dispositivo ya no está vinculado. Vuelve a la lista de PC y vincúlalo de nuevo.</string>
     <string name="startup_app_missing">Esta aplicación ya no está en la biblioteca del PC. Actualiza la lista de aplicaciones y elige otra.</string>
     <string name="startup_resume_missing">Esta sesión ya no está disponible. Actualiza la lista de aplicaciones y elige una sesión.</string>
     <string name="startup_host_resolution_unsupported">El PC no admite resoluciones superiores a 4K. Elige 4K o menos en Ajustes de transmisión.</string>

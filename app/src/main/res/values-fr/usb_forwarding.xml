@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_usb_forwarding">Redirection USB</string>
-    <string name="summary_usb_forwarding">Transférez des périphériques USB branchés (tablettes graphiques, clés de sécurité…) vers le PC depuis le Centre de contrôle. Nécessite la prise en charge du PC.</string>
+    <string name="summary_usb_forwarding">Redirige vers le PC, depuis le Centre de contrôle, des périphériques USB branchés (tablettes graphiques, clés de sécurité…). Nécessite un PC compatible.</string>
     <string name="stream_usb_devices">Périphériques USB</string>
     <string name="usb_forwarding_pick_title">Rediriger un périphérique USB</string>
     <string name="usb_forwarding_auto_button">Automatique</string>

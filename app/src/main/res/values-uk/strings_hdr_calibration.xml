@@ -7,9 +7,9 @@
     <string name="hdr_calibration_step_min_title">Мінімальна яскравість (рівень чорного)</string>
     <string name="hdr_calibration_step_min_hint">Зменшуйте, доки внутрішній квадрат ледь не розчиниться в чорній ділянці.</string>
     <string name="hdr_calibration_step_peak_title">Пікова яскравість (вікно 10%)</string>
-    <string name="hdr_calibration_step_peak_hint">Підвищуйте, доки внутрішній квадрат ледь не розчиниться в яскравій ділянці.</string>
+    <string name="hdr_calibration_step_peak_hint">Збільшуйте, доки внутрішній квадрат не стане майже невидимим на яскравому.</string>
     <string name="hdr_calibration_step_fall_title">Тривала яскравість усього екрана</string>
-    <string name="hdr_calibration_step_fall_hint">Підвищуйте, доки внутрішній квадрат ледь не розчиниться на полі на весь екран.</string>
+    <string name="hdr_calibration_step_fall_hint">Збільшуйте, доки внутрішній квадрат не стане майже невидимим на тлі всього екрана.</string>
     <string name="hdr_calibration_sdr_preview">Режим SDR-перегляду — увімкніть HDR на цьому дисплеї для точного калібрування.</string>
     <string name="hdr_calibration_nits_fine">%1$.3f ніт</string>
     <string name="hdr_calibration_nits_int">%1$d ніт</string>

@@ -2,7 +2,7 @@
 <resources>
     <string name="title_packed_444">Sắc độ đầy đủ</string>
     <string name="title_frame_warp">Frame Warp</string>
-    <string name="summary_frame_warp">Dịch khung hình mới nhất khi xoay camera bằng chuột hoặc cần phải để phản hồi tức thì. Cần PC hỗ trợ (dùng HDR10 trên màn hình Dolby Vision).</string>
+    <string name="summary_frame_warp">Dịch khung hình mới nhất khi xoay camera bằng chuột hoặc cần analog phải để phản hồi tức thì. Cần PC hỗ trợ (dùng HDR10 trên màn hình Dolby Vision).</string>
     <string name="title_motion_cover">Bù khung hình bị mất</string>
     <string name="summary_motion_cover">Khi mất khung hình, khung hình cuối vẫn chuyển động theo camera thay vì đứng yên. Nhân vật giữ nguyên tư thế và phần rìa có thể bị mờ. Cần PC hỗ trợ.</string>
     <string name="motion_cover_unavailable">“Bù khung hình bị mất” đang tắt cho luồng này: %1$s</string>
@@ -16,7 +16,7 @@
     <string name="frame_warp_reason_hdr">thiết bị này chỉ hiển thị HDR trực tiếp từ bộ giải mã</string>
     <string name="frame_warp_reason_full_chroma">sắc độ đầy đủ đang bật</string>
     <string name="frame_warp_reason_renderer">đường xử lý GPU không khởi động được</string>
-    <string name="frame_warp_replaces_upscaling">Frame Warp vẽ hình ảnh mà không nâng tỷ lệ.</string>
+    <string name="frame_warp_replaces_upscaling">Frame Warp hiển thị hình ảnh mà không nâng độ phân giải.</string>
     <string name="scut_deleted_pc">Đã xóa PC</string>
     <string name="scut_not_paired">Chưa ghép đôi PC</string>
     <string name="help_loading_title">Trợ giúp</string>
@@ -37,7 +37,7 @@
     <string name="pair_pairing_title">Ghép đôi với PC</string>
     <string name="pair_pairing_help">Trên PC, mở giao diện web của ứng dụng phát trực tuyến rồi tìm yêu cầu ghép nối.</string>
     <string name="pair_incorrect_pin">Mã PIN bị từ chối. Hãy bắt đầu ghép nối lại và nhập mã PIN mới trên PC.</string>
-    <string name="pair_fail">PC đã kết thúc ghép đôi, ví dụ vì mã PIN không được nhập kịp lúc. Hãy bắt đầu ghép đôi lại và nhập mã PIN mới trên PC.</string>
+    <string name="pair_fail">PC đã kết thúc ghép đôi, chẳng hạn vì mã PIN không được nhập kịp. Hãy bắt đầu ghép đôi lại và nhập mã PIN mới trên PC.</string>
     <string name="pair_already_in_progress">Đang có một yêu cầu ghép nối khác. Hãy hoàn tất trên PC hoặc chờ yêu cầu hết hạn rồi thử lại.</string>
     <string name="wol_pc_online">Máy tính đang trực tuyến</string>
     <string name="wol_no_mac">Nightjar chưa thể đánh thức PC này. Hãy tự bật PC và để Nightjar kết nối một lần. Sau đó Nightjar có thể thử đánh thức PC.</string>
@@ -60,7 +60,7 @@
     <string name="no_video_received_error">PC đã trả lời nhưng không có video nào đến. Có thể tường lửa đang chặn stream.</string>
     <string name="no_frame_received_error">Video đã đến nhưng không có hình ảnh hoàn chỉnh nào. Hãy giảm tốc độ bit hoặc dùng mạng nhanh hơn rồi thử lại.</string>
     <string name="early_termination_error">PC đang hiển thị video được bảo vệ nên không thể stream. Hãy đóng video đó trên PC rồi bắt đầu lại stream.</string>
-    <string name="early_stop_error">PC đã kết thúc stream trước hình ảnh đầu tiên.\nCó thể trò chơi đã đóng. Hãy khởi động lại.</string>
+    <string name="early_stop_error">PC đã kết thúc stream trước khi có hình ảnh đầu tiên.\nCó thể trò chơi đã đóng. Hãy khởi động lại.</string>
     <string name="host_failure_reason">PC báo: %1$s</string>
     <string name="frame_conversion_error">Mã hóa video trên PC thất bại.\nHãy tắt HDR hoặc đổi độ phân giải.</string>
     <string name="check_ports_msg">Các cổng cần cho phép trong tường lửa của PC, và cần chuyển tiếp trên router nếu bạn chơi qua Internet:</string>
@@ -138,7 +138,7 @@
     <string name="summary_seekbar_deadzone">Bỏ qua chuyển động cần nhỏ quanh tâm. Tăng lên để khắc phục trôi cần; trò chơi vẫn có thể áp dụng vùng chết riêng.</string>
     <string name="suffix_seekbar_deadzone">%</string>
     <string name="title_seekbar_trigger_deadzone">Vùng chết của cò</string>
-    <string name="summary_seekbar_trigger_deadzone" formatted="false">Bỏ qua chạm nhẹ ngoài ý muốn vào cò. Tăng lên nếu cò tự kích hoạt.</string>
+    <string name="summary_seekbar_trigger_deadzone" formatted="false">Bỏ qua những lần chạm nhẹ vô ý vào cò. Tăng lên nếu cò tự kích hoạt.</string>
     <string name="title_checkbox_xb1_driver">Driver tay cầm điều khiển USB</string>
     <string name="summary_checkbox_xb1_driver">Dùng trình điều khiển USB tích hợp của Nightjar cho tay cầm Xbox mà Android không hỗ trợ sẵn. Android sẽ hỏi quyền truy cập USB khi cần.</string>
     <string name="title_usb_dualsense_haptics">Âm thanh và phản hồi xúc giác DualSense qua USB</string>
@@ -154,7 +154,7 @@
     <string name="summary_checkbox_mouse_emulation">Giữ Start để chuyển giữa chế độ tay cầm và chuột. Tắt nếu hay bấm nhầm; ô Chuột trong Trung tâm điều khiển vẫn hoạt động.</string>
     <string name="title_checkbox_flip_face_buttons">Bố cục nút Nintendo</string>
     <string name="summary_checkbox_flip_face_buttons">Hoán đổi A/B và X/Y để tay cầm Nintendo khớp với chữ in trên nút.</string>
-    <string name="title_checkbox_gamepad_touchpad_as_mouse">Touchpad tay cầm làm chuột</string>
+    <string name="title_checkbox_gamepad_touchpad_as_mouse">Dùng bàn di chuột tay cầm làm chuột</string>
     <string name="summary_checkbox_gamepad_touchpad_as_mouse">Dùng bàn di chuột trên DualSense hoặc DualShock làm chuột. Tắt với các trò chơi dùng bàn di chuột gốc.</string>
     <string name="title_checkbox_gamepad_motion_sensors">Điều khiển chuyển động</string>
     <string name="summary_checkbox_gamepad_motion_sensors">Gửi dữ liệu con quay hồi chuyển và gia tốc kế của tay cầm để ngắm bằng chuyển động. Tắt nếu trò chơi chuyển nhầm sang biểu tượng nút PlayStation.</string>
@@ -181,18 +181,18 @@
     <string name="title_checkbox_show_onscreen_controls">Điều khiển trên màn hình</string>
     <string name="title_checkbox_vibrate_osc">Rung khi nhấn</string>
     <string name="title_only_l3r3">Chỉ hiện L3 và R3</string>
-    <string name="summary_only_l3r3">Chỉ hiện hai nút bấm cần L3 và R3 trên màn hình. Hữu ích cho tay cầm không có cần bấm được.</string>
+    <string name="summary_only_l3r3">Chỉ hiện hai nút nhấn cần analog L3 và R3 trên màn hình. Hữu ích cho tay cầm có cần analog không nhấn được.</string>
     <string name="title_show_guide_button">Hiện nút Guide</string>
     <string name="title_show_touchpad_button">Hiện nút Bàn cảm ứng</string>
     <string name="summary_show_touchpad_button">Thêm nút bấm bàn di chuột PlayStation vào điều khiển trên màn hình. Khiến Người chơi 1 giả lập tay cầm PlayStation.</string>
     <string name="title_osc_steam_controls">Điều khiển Steam Controller</string>
-    <string name="summary_osc_steam_controls">Thêm bàn di chuột ảo, nút lưng (L4/R4/L5/R5) và cảm ứng báng cầm cho PC đã cấu hình hỗ trợ Steam Controller.</string>
+    <string name="summary_osc_steam_controls">Thêm bàn di chuột trên màn hình, nút lưng (L4/R4/L5/R5) và cảm biến chạm khi cầm cho PC đã cấu hình hỗ trợ Steam Controller.</string>
     <string name="title_reset_osc">Đặt lại bố cục điều khiển</string>
     <string name="dialog_title_reset_osc">Đặt lại bố cục</string>
     <string name="dialog_text_reset_osc">Đặt lại tất cả nút trên màn hình về kích cỡ và vị trí mặc định? Bố cục riêng của từng trò chơi cũng sẽ được đặt lại.</string>
     <string name="toast_reset_osc_success">Đã đặt lại điều khiển trên màn hình về mặc định</string>
     <string name="title_osc_opacity">Độ mờ đục</string>
-    <string name="summary_osc_opacity">Độ trong suốt của điều khiển trên màn hình. Giá trị thấp giúp nhìn rõ trò chơi bên dưới hơn.</string>
+    <string name="summary_osc_opacity">Độ mờ đục của điều khiển trên màn hình. Giá trị càng thấp càng nhìn rõ trò chơi bên dưới.</string>
     <string name="suffix_osc_opacity">%</string>
     <string name="title_checkbox_enable_pip">Hình trong hình</string>
     <string name="summary_checkbox_enable_pip">Tiếp tục phát luồng trong cửa sổ nổi nhỏ khi rời ứng dụng. Khi tắt, rời ứng dụng sẽ ngắt kết nối.</string>
@@ -227,7 +227,7 @@
     <string name="title_enable_hdr">HDR</string>
     <string name="summary_enable_hdr">Bật HDR cho vùng sáng nổi bật và dải màu rộng hơn. Cần màn hình HDR và bật HDR trên PC.</string>
     <string name="title_full_range">Dải màu đầy đủ</string>
-    <string name="summary_full_range">Yêu cầu dải màu đầy đủ 0-255. Hãy để tắt trừ khi cả PC và màn hình đều dùng dải đầy đủ, nếu không vùng tối và sáng có thể bị bệt.</string>
+    <string name="summary_full_range">Yêu cầu dải màu đầy đủ 0-255. Hãy để tắt trừ khi cả PC và màn hình đều dùng dải đầy đủ, nếu không vùng tối và vùng sáng có thể mất chi tiết.</string>
     <string name="toast_controller_type_changed">Điều khiển chuyển động có thể thay đổi loại tay cầm điều khiển.</string>
     <string name="resolution_360p">360p</string>
     <string name="resolution_480p">480p</string>
@@ -253,7 +253,7 @@
     <string name="pacing_balanced_alt">Cân bằng với giới hạn FPS</string>
     <string name="pacing_smoothness">Video mượt nhất (trễ hơn)</string>
     <string name="title_analog_scrolling">Cần cuộn ở chế độ chuột</string>
-    <string name="summary_analog_scrolling">Chọn cần dùng để cuộn khi ở chế độ chuột bằng tay cầm, cần còn lại di chuyển con trỏ.</string>
+    <string name="summary_analog_scrolling">Chọn cần analog dùng để cuộn trong chế độ chuột bằng tay cầm; cần analog còn lại di chuyển con trỏ.</string>
     <string name="analogscroll_none">Cả hai cần đều di chuyển chuột</string>
     <string name="analogscroll_right">Cần analog phải</string>
     <string name="analogscroll_left">Cần analog trái</string>
@@ -262,16 +262,16 @@
     <string name="latency_input_output">Thời gian giải mã</string>
     <string name="latency_output_render">Chờ hiển thị</string>
     <string name="latency_receive_render">Độ trễ trên thiết bị</string>
-    <string name="latency_host_processing">Xử lý trên máy chủ</string>
+    <string name="latency_host_processing">Xử lý trên PC</string>
     <string name="latency_host_processing_send">Máy chủ đến mạng</string>
-    <string name="latency_host_split">Hàng đợi / mã hóa / gửi của máy chủ (TB): %1$.2f / %2$.2f / %3$.2f</string>
+    <string name="latency_host_split">Hàng đợi / mã hóa / gửi của PC (TB): %1$.2f / %2$.2f / %3$.2f</string>
     <string name="yuv444_fallback">Màu đầy đủ 4:4:4 không khả dụng cho luồng này.</string>
     <string name="yuv444_fallback_hdr">Màu đầy đủ 4:4:4 không khả dụng cùng HDR. HDR được ưu tiên.</string>
     <string name="title_virtual_display">Màn hình ảo</string>
     <string name="title_vrr">Tần số quét biến thiên</string>
     <string name="summary_vrr">Đồng bộ màn hình tần số quét thích ứng với khung hình đến (thay thế Nhịp độ khung hình).</string>
     <string name="title_virtual_display_scale">Độ phân giải kết xuất trên PC</string>
-    <string name="summary_virtual_display_scale" formatted="false">Độ phân giải kết xuất trên PC theo phần trăm độ phân giải luồng. Trên 100% lấy mẫu siêu cấp cho hình nét hơn; dưới 100% giảm tải GPU.</string>
+    <string name="summary_virtual_display_scale" formatted="false">Độ phân giải kết xuất trên PC, tính theo phần trăm độ phân giải stream. Trên 100% kết xuất dư điểm ảnh để hình nét hơn; dưới 100% giảm tải GPU.</string>
     <string name="title_virtual_display_dpi">Tỷ lệ hiển thị trên PC</string>
     <string name="summary_virtual_display_dpi">Tỷ lệ chữ và giao diện Windows trên màn hình ảo của PC mà không đổi độ phân giải. Tăng lên nếu chữ quá nhỏ.</string>
     <string name="virtual_display_dpi_pc_own">Theo PC</string>
@@ -293,7 +293,7 @@
     <string name="stream_clipboard_empty">Bảng nhớ tạm không có văn bản thuần</string>
     <string name="stream_clipboard_sent">Đã gửi văn bản trong bảng nhớ tạm đến PC</string>
     <string name="stream_clipboard_received">Đã sao chép văn bản của PC vào bảng nhớ tạm</string>
-    <string name="stream_server_commands">Lệnh máy chủ</string>
+    <string name="stream_server_commands">Lệnh PC</string>
     <string name="stream_command_confirm">Chạy lệnh này trên PC?\nLệnh có thể thay đổi PC hoặc kết thúc phiên.</string>
     <string name="stream_command_run">Chạy lệnh</string>
     <string name="stream_command_sent">Đã gửi lệnh; chưa rõ kết quả.</string>
@@ -306,10 +306,10 @@
     <string name="stream_permissions_help">Thay đổi quyền trong giao diện web của PC.</string>
     <string name="stream_input_denied">PC chặn đầu vào từ thiết bị này. Hãy cho phép trong giao diện web của PC.</string>
     <string name="stream_bitrate">Tốc độ bit</string>
-    <string name="stream_bitrate_help">Đặt Mbps cho phiên này.\nTắt Tốc độ bit thích ứng.</string>
+    <string name="stream_bitrate_help">Đặt Mbps cho phiên này.\nThao tác này tắt Tốc độ bit thích ứng.</string>
     <string name="stream_bitrate_invalid">Nhập tốc độ bit từ 0,5 đến 2000 Mbps</string>
     <string name="stream_bitrate_applied">PC đã áp dụng %1$.1f Mbps</string>
-    <string name="summary_bitrate_pyrowave_below_minimum">Dưới mức mà các cảnh thử của dự án giữ được chi tiết cho PyroWave: từ %1$d Mbps trở lên ở %2$d×%3$d, %4$d fps. Chữ và họa tiết có thể mất chi tiết; hãy tăng bitrate hoặc dùng HEVC hay AV1.</string>
+    <string name="summary_bitrate_pyrowave_below_minimum">Thấp hơn mức mà các cảnh thử của dự án vẫn giữ được chi tiết với PyroWave: từ %1$d Mbps trở lên ở %2$d×%3$d, %4$d FPS. Chữ và họa tiết có thể mất chi tiết; hãy tăng tốc độ bit hoặc dùng HEVC hay AV1.</string>
     <string name="stream_enabled">Bật</string>
     <string name="stream_disabled">Tắt</string>
     <string name="stream_limiter_status">Giới hạn khung hình của PC: %1$s\nGiới hạn hiển thị tự động: %2$s\nMục tiêu: %3$s</string>
@@ -340,7 +340,7 @@
     <string name="role_input_only">Chỉ nhập</string>
     <string name="stream_monitor_title">Giám sát từ xa</string>
     <string name="stream_input_title">Chỉ đầu vào</string>
-    <string name="stream_input_only_help">Chỉ đầu vào\nDùng cảm ứng, phím hoặc tay cầm điều khiển.\nQuay lại sẽ mở Trung tâm điều khiển.</string>
+    <string name="stream_input_only_help">Chỉ đầu vào\nDùng cảm ứng, phím hoặc tay cầm.\nNút Quay lại mở Trung tâm điều khiển.</string>
     <string name="stream_end_monitor">Kết thúc phiên giám sát</string>
     <string name="stream_end_input">Kết thúc phiên đầu vào</string>
     <string name="launch_confirm_title">Xác nhận trên thiết bị này</string>
@@ -352,13 +352,13 @@
     <string name="settings_search_hint">Tìm trong cài đặt</string>
     <string name="settings_search_empty">Không có cài đặt phù hợp trên thiết bị này</string>
     <string name="pip_disconnect_description">Ngắt kết nối và giữ ứng dụng trên PC tiếp tục chạy</string>
-    <string name="title_upscaling">Nâng cấp độ phân giải</string>
+    <string name="title_upscaling">Nâng độ phân giải</string>
     <string name="upscaling_off">Tắt</string>
     <string name="upscaling_bilinear">Mượt</string>
     <string name="upscaling_fsr1">Sắc nét (FSR)</string>
     <string name="upscaling_sgsr1">Sắc nét, Snapdragon (SGSR)</string>
-    <string name="summary_upscaling">Cách phóng to luồng độ phân giải thấp hơn. FSR và SGSR làm sắc cạnh, tốn thêm một ít GPU (chỉ hỗ trợ SDR).</string>
-    <string name="title_upscaling_sharpness">Độ sắc nét khi nâng cấp</string>
+    <string name="summary_upscaling">Cách phóng to stream có độ phân giải thấp hơn màn hình. FSR và SGSR làm sắc cạnh và tốn thêm một ít GPU (chỉ SDR).</string>
+    <string name="title_upscaling_sharpness">Độ sắc nét khi nâng độ phân giải</string>
     <string name="summary_upscaling_sharpness" formatted="false">Mức độ sắc nét cho FSR hoặc SGSR. Hãy giảm nếu cạnh xuất hiện quầng sáng.</string>
     <string name="upscaling_sharpness_value">%1$d%%</string>
     <string name="upscaling_direct">Tắt (xuất trực tiếp)</string>
@@ -370,24 +370,24 @@
     <string name="vulkan_reason_unsupported">Thiết bị này không hỗ trợ.</string>
     <string name="vulkan_reason_packed">Video 4:4:4 không dùng nó.</string>
     <string name="vulkan_reason_start">Không thể khởi động bộ kết xuất.</string>
-    <string name="vulkan_overrides_upscaling">Kết xuất Vulkan đang bật nên không dùng nâng tỷ lệ.</string>
+    <string name="vulkan_overrides_upscaling">Kết xuất Vulkan đang bật nên không dùng nâng độ phân giải.</string>
     <string name="upscaling_vulkan_short">Tắt khi kết xuất qua Vulkan</string>
     <string name="vulkan_renderer_failed">Bộ kết xuất Vulkan đã ngừng hoạt động: %1$s\n\nHãy tắt “Kết xuất qua Vulkan” trong Cài đặt, Nâng cao rồi bắt đầu lại luồng.</string>
     <string name="stream_vulkan_behind">“Kết xuất qua Vulkan” không theo kịp trên màn hình này. Hãy tắt nó trong Cài đặt, Nâng cao để hình ảnh mượt.</string>
     <string name="vulkan_failure_unknown">lỗi không xác định</string>
     <string name="decoder_failed">Bộ giải mã video đã ngừng hoạt động: %1$s\n\nHãy bắt đầu lại luồng. Nếu vẫn xảy ra, hãy giảm độ phân giải trong cài đặt.</string>
     <string name="decoder_failed_vulkan">Bộ giải mã video đã ngừng hoạt động: %1$s\n\nHãy tắt “Kết xuất qua Vulkan” trong Cài đặt, Nâng cao hoặc giảm độ phân giải, rồi bắt đầu lại luồng.</string>
-    <string name="upscaling_fallback">Nâng cấp độ phân giải: xuất trực tiếp. %1$s</string>
+    <string name="upscaling_fallback">Nâng độ phân giải: xuất trực tiếp. %1$s</string>
     <string name="upscaling_hdr">HDR/10-bit giữ xuất trực tiếp để bảo toàn màu sắc và độ chính xác.</string>
     <string name="upscaling_pyrowave">Stream PyroWave dùng SGSR trên GPU cho cả FSR và SGSR.</string>
     <string name="upscaling_native">Stream đã lấp đầy độ phân giải đầu ra; không cần nâng cấp độ phân giải.</string>
-    <string name="upscaling_unsupported">Không có texture video GLES 3.0 hoặc định thời trình chiếu EGL.</string>
+    <string name="upscaling_unsupported">Không có texture video GLES 3.0 hoặc thông tin thời điểm hiển thị của EGL.</string>
     <string name="upscaling_gpu_error">Đường xử lý GPU hoặc bề mặt trình giải mã bị lỗi. Xuất trực tiếp sẽ được dùng cho đến khi kết nối lại.</string>
-    <string name="upscaling_slow">Thời gian xử lý thêm nhiều lần vượt quá một khung hình. Xuất trực tiếp sẽ được dùng cho đến khi kết nối lại.</string>
+    <string name="upscaling_slow">Phần xử lý thêm nhiều lần mất hơn một khung hình. Xuất trực tiếp sẽ được dùng cho đến khi kết nối lại.</string>
     <string name="upscaling_dropped">Đường xử lý GPU nhiều lần bị rớt khung hình. Xuất trực tiếp sẽ được dùng cho đến khi kết nối lại.</string>
     <string name="upscaling_size_changed">Kích thước video hoặc đầu ra đã thay đổi. Xuất trực tiếp sẽ được dùng cho đến khi kết nối lại.</string>
-    <string name="perf_overlay_upscaling">Nâng cấp độ phân giải: %1$s · thêm %2$s</string>
-    <string name="perf_overlay_upscaling_pyrowave">Nâng cấp độ phân giải: %1$s</string>
+    <string name="perf_overlay_upscaling">Nâng độ phân giải: %1$s · thêm %2$s</string>
+    <string name="perf_overlay_upscaling_pyrowave">Nâng độ phân giải: %1$s</string>
     <string name="perf_overlay_gpu_driver">GPU: %1$s</string>
     <string name="perf_overlay_streaming_engine">Công cụ phát trực tuyến: %1$s</string>
     <string name="video_format_measured">Thời gian giải mã đo trên điện thoại này: %1$s. Chế độ tự động bỏ qua các codec chậm hơn rõ rệt.</string>
@@ -395,7 +395,7 @@
     <string name="upscaling_last_timing">Ước tính gần nhất của đường xử lý GPU: %1$s</string>
     <string name="keyboard_shortcuts_title">Phím tắt</string>
     <string name="keyboard_shortcuts_summary">Tổ hợp phím tùy chỉnh (như Alt+F4) hiển thị thành ô bấm nhanh trong Trung tâm điều khiển.</string>
-    <string name="keyboard_shortcuts_help">Tạo tối đa 32 phím tắt cho Phím bàn phím bổ sung trong Trung tâm điều khiển. Nhập các phím cách nhau bằng +, ví dụ CTRL + SHIFT + ESC hoặc WIN + D. Mỗi nút sẽ nhấn các phím theo thứ tự và nhả theo thứ tự ngược lại.</string>
+    <string name="keyboard_shortcuts_help">Tạo tối đa 32 phím tắt cho mục Phím tắt trong Trung tâm điều khiển. Nhập các phím cách nhau bằng +, ví dụ CTRL + SHIFT + ESC hoặc WIN + D. Mỗi nút sẽ nhấn các phím theo thứ tự và nhả theo thứ tự ngược lại.</string>
     <string name="keyboard_shortcuts_add">Thêm phím tắt</string>
     <string name="keyboard_shortcuts_edit">Sửa phím tắt</string>
     <string name="keyboard_shortcuts_save">Lưu</string>
@@ -439,7 +439,7 @@
         <item>Bật, khớp với trò chơi</item>
     </string-array>
     <string name="tag_unused_refresh">Không dùng ở %1$d Hz của màn hình này: không gấp 2 đến 4 lần tốc độ khung hình</string>
-    <string name="tag_unused_refresh_switched">Không dùng ở %1$d Hz mà luồng phát chuyển màn hình này sang: không gấp 2 đến 4 lần tốc độ khung hình</string>
+    <string name="tag_unused_refresh_switched">Không dùng ở %1$d Hz, tần số mà stream chuyển màn hình này sang: không gấp 2 đến 4 lần tốc độ khung hình</string>
     <string name="tag_unused_with">Không dùng với %1$s</string>
     <string name="scut_outdated_title">Lối tắt đã lỗi thời</string>
     <string name="scut_pc_gone">PC của lối tắt này không còn trong danh sách PC của bạn. Hãy thêm lại từ mục PC.</string>
@@ -483,7 +483,7 @@
     <string name="game_info_length_very_long">Trên 40 giờ</string>
     <string name="game_info_credits">Ảnh bìa từ SteamGridDB. Thông tin game từ IGDB.com.</string>
     <string name="title_simple_smoothness">Độ mượt của luồng</string>
-    <string name="summary_simple_smoothness">Tự động dùng VRR khi có sẵn và giữ nhịp đều trên màn hình tần số quét cao hơn. Cân bằng giữ nhịp theo tốc độ luồng bằng khung hình mới nhất. Mượt nhất ưu tiên chuyển động đều với thêm độ trễ; Độ trễ thấp nhất tắt VRR và giữ khung hình để hiển thị ngay lập tức.</string>
+    <string name="summary_simple_smoothness">“Tự động” dùng VRR khi có và giữ nhịp đều trên màn hình có tần số quét cao hơn. “Cân bằng” đi theo tốc độ của stream với khung hình mới nhất. “Mượt nhất” ưu tiên chuyển động đều nhưng trễ hơn; “Độ trễ thấp nhất” tắt VRR và không giữ lại khung hình nào để hiển thị ngay.</string>
     <string name="simple_smoothest">Mượt nhất</string>
     <string name="simple_balanced">Cân bằng</string>
     <string name="simple_lowest_delay">Độ trễ thấp nhất</string>
@@ -509,9 +509,9 @@
     <string name="home_setup_codec_auto">codec được chọn khi bắt đầu truyền</string>
     <string name="home_setup_dismiss">Bỏ qua</string>
     <string name="help_loading_error">Không thể mở trợ giúp khi không có WebView hoặc trình duyệt.</string>
-    <string name="summary_hdr_shield_firmware_update">Cập nhật chương trình cơ sở trên NVIDIA SHIELD Android TV để bật HDR</string>
+    <string name="summary_hdr_shield_firmware_update">Cập nhật phần mềm hệ thống (firmware) của NVIDIA SHIELD Android TV để bật HDR</string>
     <string name="full_range_vulkan_switched">Bộ giải mã đã bỏ dải màu đầy đủ. Đã chuyển sang Vulkan để giữ đúng mức đen.</string>
-    <string name="full_range_vulkan_unavailable">Dải đầy đủ bị bỏ, không có Vulkan: màu đen có thể sai. Hãy tắt “Dải màu đầy đủ”.</string>
+    <string name="full_range_vulkan_unavailable">Bộ giải mã bỏ dải màu đầy đủ và không có Vulkan: màu đen có thể sai. Hãy tắt “Dải màu đầy đủ”.</string>
     <string name="launch_warning_virtual_display_unavailable">Màn hình ảo của PC không khả dụng, nên luồng này hiển thị màn hình vật lý.</string>
     <string name="launch_warning_virtual_display_disabled_by_client">Thiết bị này đã yêu cầu màn hình riêng của PC, nên luồng không dùng màn hình ảo.</string>
     <string name="frame_warp_update_host">Frame Warp đã tắt: cần phiên bản hiện tại của Nightjar và ứng dụng phát trực tuyến trên PC.</string>
@@ -534,11 +534,11 @@
     <string name="stream_dvr_saving">Đang lưu clip…</string>
     <string name="stream_dvr_clip_saved">Đã lưu clip (%1$d giây, %2$s)</string>
     <string name="stream_dvr_recording_saved">Đã lưu bản ghi (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">Phát lại tức thì đang tắt trên PC chủ. Bật “Instant replay &amp; clips” trong cài đặt của PC chủ để lưu clip.</string>
-    <string name="stream_dvr_reason_pyrowave">Không thể lưu clip khi đang stream bằng PyroWave. Chuyển sang H.264, HEVC hoặc AV1 để dùng “Instant replay &amp; clips”.</string>
+    <string name="stream_dvr_reason_disabled">Phát lại tức thì đang tắt trên PC. Bật “Phát lại tức thì &amp; clip” trong cài đặt của PC để lưu clip.</string>
+    <string name="stream_dvr_reason_pyrowave">Không thể lưu clip khi đang stream bằng PyroWave. Chuyển sang H.264, HEVC hoặc AV1 để dùng “Phát lại tức thì &amp; clip”.</string>
     <string name="stream_dvr_reason_disk">PC chủ không đủ dung lượng đĩa trống để lưu clip này. Hãy giải phóng dung lượng hoặc xóa các clip cũ.</string>
     <string name="stream_dvr_reason_no_keyframe">Đang chờ luồng chụp được một khung hình đầy đủ. Hãy thử lưu lại sau giây lát.</string>
-    <string name="stream_dvr_reason_audio">Clip cần âm thanh Opus. Hãy đổi codec âm thanh từ passthrough sang Opus để ghi clip.</string>
+    <string name="stream_dvr_reason_audio">Clip cần âm thanh Opus. Hãy đổi codec âm thanh từ truyền thẳng sang Opus để ghi clip.</string>
     <string name="stream_dvr_reason_busy">PC chủ vẫn đang lưu clip trước. Hãy thử lại sau giây lát.</string>
     <string name="stream_dvr_reason_permission">Chỉ thiết bị đã bắt đầu luồng này mới có thể lưu clip.</string>
     <string name="stream_dvr_reason_io">PC chủ không thể ghi clip vào ổ đĩa.</string>
@@ -547,7 +547,7 @@
     <string name="wake_relay_contacting">Đang liên hệ thiết bị chuyển tiếp đánh thức (%1$s)…</string>
     <string name="wake_relay_asking">Đang yêu cầu thiết bị chuyển tiếp đánh thức (%1$s) đánh thức %2$s…</string>
     <string name="wake_relay_sent">Đã gửi tín hiệu đánh thức. Đang chờ %1$s khởi động…</string>
-    <string name="wake_relay_awake">%1$s đã thức.</string>
+    <string name="wake_relay_awake">%1$s đã được đánh thức.</string>
     <string name="wake_relay_sent_no_answer">Tín hiệu đánh thức đã đến mạng gia đình của bạn, nhưng thiết bị chuyển tiếp đánh thức đã ngừng phản hồi. %1$s có thể vẫn đang khởi động, hãy kiểm tra lại sau một phút.</string>
     <string name="wake_relay_timed_out">Tín hiệu đánh thức đã đến mạng gia đình của bạn, nhưng %1$s không phản hồi trong vòng 45 giây. Hãy kiểm tra Wake-on-LAN đã bật trong firmware và cài đặt bộ điều hợp mạng của nó.</string>
     <string name="wake_relay_rate_limited">Gần đây có quá nhiều yêu cầu đánh thức %1$s. Hãy thử lại sau %2$d giây.</string>
@@ -561,7 +561,7 @@
     <string name="controller_editor_summary">Cần điều khiển, cò, rung, chuyển động và nút bấm</string>
     <string name="controller_settings_menu">Cài đặt tay cầm</string>
     <string name="controller_settings_stream_leaves">Mở cài đặt tay cầm sẽ rời khỏi luồng; trò chơi vẫn chạy trên PC.</string>
-    <string name="controller_studio_gyro">Con quay</string>
+    <string name="controller_studio_gyro">Con quay hồi chuyển</string>
     <string name="controller_studio_touchpad">Bàn di</string>
     <string name="controller_studio_deadzone_readout">%1$d%% · Cò %2$d%%</string>
     <string name="controller_studio_a11y_summary">Studio tay cầm: bố cục nút %1$s, vùng chết cần gạt %2$d%%, vùng chết cò %3$d%%</string>
@@ -575,7 +575,7 @@
     <string name="hub_sync_keep_mine">Giữ bản của tôi</string>
     <string name="hub_sync_use_pc">Dùng bản trên PC</string>
     <string name="hub_sync_save_copy">Lưu thành bản mới</string>
-    <string name="hub_sync_permission_denied">Thiết bị này có thể xem hồ sơ từ PC nhưng cần quyền Khởi chạy trong bảng điều khiển máy chủ để lưu thay đổi.</string>
+    <string name="hub_sync_permission_denied">Thiết bị này xem được hồ sơ từ PC nhưng cần quyền “Khởi chạy ứng dụng” trong giao diện web của PC để lưu thay đổi.</string>
     <string name="hub_sync_offline_saved">PC đang ngoại tuyến. Thay đổi được lưu trên thiết bị này và sẽ tự động đồng bộ khi PC kết nối lại.</string>
     <string name="hub_override_badge">Đã được ghi đè trên PC cho trò chơi này</string>
     <string name="hub_override_explain">Ghi đè của máy chủ ưu tiên theo thứ tự: trò chơi trên thiết bị này, trò chơi, thiết bị, rồi mặc định PC (%1$s).</string>
@@ -592,10 +592,10 @@
     <string name="party_audio_ducking_clear">Rõ (-12 dB)</string>
     <string name="party_audio_mute_voices">Tắt tiếng giọng nói nhóm</string>
     <string name="party_audio_participants">Người tham gia</string>
-    <string name="party_audio_badge_host">Chủ phòng</string>
+    <string name="party_audio_badge_host">Chủ phiên</string>
     <string name="party_audio_badge_you">Bạn</string>
     <string name="party_audio_speaking">Đang nói</string>
-    <string name="party_audio_no_mic">Không có micrô hoạt động</string>
+    <string name="party_audio_no_mic">Không có micrô nào hoạt động</string>
     <string name="party_audio_mute_for_me">Tắt tiếng đối với tôi</string>
     <string name="party_audio_stereo_pan">Cân bằng stereo</string>
     <string name="party_audio_pc_speakers">Đầu ra loa PC</string>
@@ -604,12 +604,12 @@
     <string name="party_audio_pc_speakers_unavailable">Không thể phát trên loa PC khi đang truyền phát (thiết bị bận hoặc ngắt kết nối). Tai nghe và các thiết bị từ xa vẫn hoạt động bình thường.</string>
     <string name="party_audio_bt_a2dp_notice">Đang dùng micrô tích hợp của thiết bị để giữ âm thanh stereo cho tai nghe Bluetooth.</string>
     <string name="title_seekbar_stick_outer_deadzone">Vùng chết ngoài của cần</string>
-    <string name="summary_seekbar_stick_outer_deadzone" formatted="false">Đạt 100% tín hiệu cần trước khi chạm vành ngoài. Chỉ tăng nếu cần bị mòn không đạt hết tốc độ ở mép.</string>
+    <string name="summary_seekbar_stick_outer_deadzone" formatted="false">Cần analog đạt 100% trước khi chạm vành ngoài. Chỉ tăng nếu cần analog bị mòn, đẩy hết cỡ vẫn không đạt tốc độ tối đa.</string>
     <string name="controller_studio_deadzone_readout_outer">%1$d%% · Ngoài %2$d%% · Cò %3$d%%</string>
     <string name="title_checkbox_local_mouse_cursor">Con trỏ chuột cục bộ</string>
     <string name="summary_checkbox_local_mouse_cursor">Vẽ con trỏ chuột hoặc bàn di chuột cục bộ ở tần số quét màn hình để không bị trễ. Trò chơi ẩn con trỏ vẫn nhận chuyển động thô.</string>
     <string name="title_checkbox_report_device_battery">Báo pin thiết bị</string>
-    <string name="summary_checkbox_report_device_battery">Báo mức pin của thiết bị này cho tay cầm máy chơi game cầm tay tích hợp, tay cầm USB-C và nút cảm ứng để Windows và Steam hiển thị.</string>
+    <string name="summary_checkbox_report_device_battery">Báo mức pin của thiết bị này cho nút điều khiển của máy chơi game cầm tay, tay cầm USB-C và điều khiển cảm ứng để Windows và Steam hiển thị.</string>
     <string name="title_audio_output_device">Thiết bị đầu ra âm thanh</string>
     <string name="summary_audio_output_device">Chọn đầu ra phát âm thanh luồng. Tự động theo Android nhưng tránh âm thanh USB của tay cầm khi có TV/HDMI hoặc loa.</string>
     <string name="audio_output_auto">Tự động</string>
@@ -622,7 +622,7 @@
     <string name="title_stylus_button_secondary">Nút phụ của bút cảm ứng</string>
     <string name="summary_stylus_button_secondary">Hành động cho nút thân phụ của bút. Mặc định gửi nút bút phụ hoặc nhấp chuột giữa.</string>
     <string name="title_stylus_button_tertiary">Nút thứ ba của bút cảm ứng</string>
-    <string name="summary_stylus_button_tertiary">Hành động cho nút thứ ba của bút (Android 14+). Mặc định gửi nút Quay lại của chuột.</string>
+    <string name="summary_stylus_button_tertiary">Thao tác của nút thứ ba trên bút (Android 14+). Mặc định gửi nút lùi của chuột.</string>
     <string name="title_stylus_button_tail">Nút đuôi bút cảm ứng</string>
     <string name="summary_stylus_button_tail">Hành động cho nút đuôi bút (Android 14+). Mặc định hoạt động như tẩy hoặc nhấp chuột phải.</string>
     <string name="tag_unused_no_stylus">Chưa kết nối bút cảm ứng</string>
@@ -639,20 +639,20 @@
     <string name="stylus_action_key_space">Giữ Phím cách</string>
     <string name="stylus_action_key_escape">Esc</string>
     <string name="stylus_action_control_center">Mở Trung tâm điều khiển</string>
-    <string name="diagnostics_copied_synced">Đã sao chép chẩn đoán và gửi tới khay nhớ tạm PC</string>
-    <string name="overlay_copied_synced">Đã sao chép thống kê hiệu năng và gửi tới khay nhớ tạm PC</string>
+    <string name="diagnostics_copied_synced">Đã sao chép thông tin chẩn đoán và gửi tới bảng nhớ tạm của PC</string>
+    <string name="overlay_copied_synced">Đã sao chép thống kê hiệu năng và gửi tới bảng nhớ tạm của PC</string>
     <string name="backup_sync_title">Sao lưu và đồng bộ</string>
     <string name="backup_sync_summary">Lưu hoặc khôi phục cài đặt, hồ sơ và bố cục cảm ứng đã mã hóa</string>
     <string name="backup_sync_intro">Bản sao lưu được mã hóa bằng AES-256-GCM với mật khẩu của bạn. Khóa ghép nối không được bao gồm trừ khi bạn chọn.</string>
     <string name="backup_export_button">Xuất bản sao lưu mã hóa</string>
     <string name="backup_restore_button">Khôi phục từ tệp sao lưu</string>
-    <string name="backup_folder_section_title">Đồng bộ thư mục đám mây hoặc cục bộ</string>
+    <string name="backup_folder_section_title">Đồng bộ với thư mục trên đám mây hoặc trong máy</string>
     <string name="backup_choose_folder_button">Chọn thư mục sao lưu</string>
     <string name="backup_auto_sync_toggle">Tự động đồng bộ sao lưu vào thư mục</string>
     <string name="backup_sync_now_button">Sao lưu vào thư mục ngay</string>
     <string name="backup_restore_folder_button">Khôi phục từ thư mục</string>
     <string name="backup_clear_folder_button">Ngắt kết nối thư mục</string>
-    <string name="backup_folder_not_set">Chưa chọn thư mục. Hãy chọn thư mục cục bộ hoặc đám mây.</string>
+    <string name="backup_folder_not_set">Chưa chọn thư mục. Hãy chọn thư mục trong máy hoặc trên đám mây qua bộ nhớ Android.</string>
     <string name="backup_folder_revoked">Quyền truy cập thư mục đã bị thu hồi. Hãy chọn lại thư mục sao lưu.</string>
     <string name="backup_folder_ready">Thư mục sao lưu đã kết nối và sẵn sàng.</string>
     <string name="backup_folder_last_synced">Sao lưu lần cuối: %1$s</string>
@@ -676,7 +676,7 @@
     <string name="backup_password_mismatch">Mật khẩu không khớp.</string>
     <string name="backup_unlock_title">Nhập mật khẩu sao lưu</string>
     <string name="widget_pc_label">PC Nightjar</string>
-    <string name="widget_pc_description">Ghim PC đã ghép nối với thao tác một chạm Đánh thức, Thư viện và Khởi chạy nhanh</string>
+    <string name="widget_pc_description">Ghim một PC đã ghép đôi với các nút Đánh thức, Thư viện và Khởi chạy nhanh</string>
     <string name="widget_tap_to_configure">Chạm để chọn PC đã ghép nối</string>
     <string name="widget_action_quick_launch">Khởi chạy</string>
     <string name="widget_action_library">Thư viện</string>
@@ -695,7 +695,7 @@
     <string name="webui_open_in_browser">Mở trong trình duyệt</string>
     <string name="webui_unavailable">Địa chỉ bảng điều khiển web của máy chủ không khả dụng.</string>
     <string name="webui_ssl_blocked_title">Đã chặn do chứng chỉ không khớp</string>
-    <string name="webui_ssl_mismatch_blocked">Máy chủ cung cấp chứng chỉ TLS không khớp với dấu vân tay đã ghép nối. Kết nối đã bị chặn vì lý do bảo mật.</string>
+    <string name="webui_ssl_mismatch_blocked">Chứng chỉ TLS của PC không khớp với dấu vân tay chứng chỉ lúc ghép đôi. Kết nối đã bị chặn vì lý do bảo mật.</string>
     <string name="webui_ssl_no_pinned_cert">Không có chứng chỉ máy chủ đã ghép nối để xác minh kết nối này. Hãy ghép nối lại PC hoặc mở trong trình duyệt.</string>
     <string name="webui_auth_title">Đăng nhập vào %1$s</string>
     <string name="webui_auth_user_hint">Tên người dùng</string>
@@ -711,11 +711,11 @@
     <string name="summary_list_emulated_controller">Chọn loại tay cầm mà trò chơi nhìn thấy trên PC. Tự động dùng cài đặt của PC và loại gốc của từng tay cầm.</string>
     <string name="emulated_controller_auto">Tự động</string>
     <string name="title_disable_hevc_low_latency">Cờ độ trễ thấp HEVC</string>
-    <string name="summary_disable_hevc_low_latency">Điều khiển cờ độ trễ thấp cho bộ giải mã HEVC. Tự động bỏ qua các bộ giải mã hay lỗi; chọn Tắt nếu HEVC bị giật hoặc đứng hình.</string>
+    <string name="summary_disable_hevc_low_latency">Các cờ độ trễ thấp cho bộ giải mã HEVC. “Tự động” bỏ qua các bộ giải mã đã biết là hay lỗi; chọn “Tắt” nếu HEVC bị giật hoặc đứng hình.</string>
     <string name="hevc_low_latency_auto">Tự động</string>
     <string name="hevc_low_latency_on">Bật</string>
     <string name="hevc_low_latency_off">Tắt</string>
-    <string name="backup_export_failed_generic">Không thể lưu bản sao lưu. Hãy kiểm tra đích đến và dung lượng trống, rồi thử lại.</string>
+    <string name="backup_export_failed_generic">Không thể lưu bản sao lưu. Hãy kiểm tra nơi lưu và dung lượng trống, rồi thử lại.</string>
     <string name="backup_file_open_failed">Không thể mở tệp sao lưu. Hãy chọn lại tệp hoặc thư mục, rồi thử lại.</string>
     <string name="backup_file_too_large">Tệp sao lưu quá lớn để khôi phục.</string>
     <string name="backup_folder_create_failed">Không thể tạo tệp sao lưu trong thư mục đã chọn. Hãy chọn lại thư mục, rồi thử lại.</string>
@@ -753,15 +753,15 @@
     <string name="ws_files_read_write">đọc/ghi</string>
     <string name="ws_files_no_shares">Chưa tải thư mục chia sẻ. Làm mới chia sẻ để duyệt các thư mục được phê duyệt.</string>
     <string name="ws_files_no_grant">Cần quyền tệp trước khi có thể liệt kê thư mục chia sẻ.</string>
-    <string name="ws_files_read_denied">Máy chủ chưa cấp quyền đọc tệp.</string>
-    <string name="ws_files_write_denied">Máy chủ chưa cấp quyền ghi tệp.</string>
+    <string name="ws_files_read_denied">PC chưa cấp quyền đọc tệp.</string>
+    <string name="ws_files_write_denied">PC chưa cấp quyền ghi tệp.</string>
     <string name="ws_files_empty">Thư mục này trống hoặc vẫn đang tải.</string>
     <string name="ws_files_no_downloads">Máy chủ này không hỗ trợ tải xuống từ thư mục chia sẻ.</string>
     <string name="ws_files_picker_unavailable">Trình chọn tài liệu không khả dụng trong cửa sổ này.</string>
     <string name="ws_files_read_only_hint">Thư mục chia sẻ này chỉ đọc.</string>
     <string name="ws_presentation_apps">Ứng dụng</string>
     <string name="ws_presentation_full_desktop">Toàn màn hình máy tính</string>
-    <string name="ws_presentation_unavailable">Máy chủ này không hỗ trợ trình bày toàn màn hình máy tính.</string>
+    <string name="ws_presentation_unavailable">PC này không hỗ trợ hiển thị toàn bộ màn hình.</string>
     <string name="ws_presentation_hint">Chuyển đổi giữa các cửa sổ ứng dụng được phê duyệt và toàn màn hình máy tính.</string>
     <string name="ws_microphone_unavailable">Máy chủ này không hỗ trợ ghi âm micrô cách ly; phát lại vẫn khả dụng.</string>
     <string name="ws_microphone_permission">Cần cấp quyền micrô trước khi quyền này có thể ghi âm thanh.</string>
@@ -788,15 +788,15 @@
     <string name="ws_err_display_scale" formatted="false">Tỷ lệ màn hình phải nằm trong khoảng 100% đến 500%.</string>
     <string name="ws_err_download_metadata_missing">Máy chủ không trả về siêu dữ liệu tải xuống cho tệp này.</string>
     <string name="ws_err_download_save_failed">Không thể lưu tệp đã tải xuống.</string>
-    <string name="ws_err_files_download_not_advertised">Máy chủ này không hỗ trợ tải xuống tệp.</string>
+    <string name="ws_err_files_download_not_advertised">PC này không hỗ trợ tải xuống tệp.</string>
     <string name="ws_err_files_grant_required">Cần quyền tệp để duyệt thư mục dùng chung.</string>
     <string name="ws_err_files_read_denied">Quyền đọc tệp chưa được cấp trên máy chủ.</string>
     <string name="ws_err_files_write_denied">Quyền ghi tệp chưa được cấp trên máy chủ.</string>
     <string name="ws_err_full_desktop_controller_only">Chỉ thiết bị điều khiển máy trạm mới có thể chuyển sang toàn bộ màn hình.</string>
     <string name="ws_err_full_desktop_in_progress">Quá trình chuyển sang toàn bộ màn hình đang diễn ra.</string>
-    <string name="ws_err_full_desktop_not_advertised">Máy chủ này không hỗ trợ hiển thị toàn bộ màn hình.</string>
-    <string name="ws_err_full_desktop_refused">Máy chủ không thể chuyển sang hiển thị toàn bộ màn hình.</string>
-    <string name="ws_err_full_desktop_remove_failed">Không thể xác nhận việc ngắt kết nối người xem trên máy chủ.</string>
+    <string name="ws_err_full_desktop_not_advertised">PC này không hỗ trợ hiển thị toàn bộ màn hình.</string>
+    <string name="ws_err_full_desktop_refused">PC không thể chuyển sang hiển thị toàn bộ màn hình.</string>
+    <string name="ws_err_full_desktop_remove_failed">Không thể xác nhận việc ngắt kết nối người xem trên PC.</string>
     <string name="ws_err_full_desktop_viewer_joined">Một người xem vừa tham gia trong lúc xác nhận. Hãy xác nhận lại trước khi chuyển sang toàn bộ màn hình.</string>
     <string name="ws_err_full_desktop_viewers_confirm">Hãy ngắt kết nối người xem trước khi chuyển sang toàn bộ màn hình.</string>
     <string name="ws_err_full_desktop_viewers_remain">Người xem vẫn đang kết nối; giữ nguyên chế độ Ứng dụng.</string>
@@ -810,7 +810,7 @@
     <string name="ws_err_transport_not_attached">Kênh truyền tệp Work chưa được kết nối.</string>
     <string name="ws_err_upload_reservation_missing">Máy chủ chưa đặt trước đích tải lên.</string>
     <string name="ws_msg_accepted_offer">Đã chấp nhận %1$s</string>
-    <string name="ws_msg_connection_lost_resume">Mất kết nối. Tiếp tục để kết nối lại.</string>
+    <string name="ws_msg_connection_lost_resume">Mất kết nối. Chọn Tiếp tục để kết nối lại.</string>
     <string name="ws_msg_disconnected">Đã ngắt kết nối; công việc vẫn tiếp tục chạy.</string>
     <string name="ws_msg_display_applied">Đã áp dụng bố cục màn hình.</string>
     <string name="ws_msg_display_matched">Đã khớp với màn hình thiết bị khách.</string>
@@ -853,7 +853,7 @@
     <string name="ws_files_clipboard_upload">Gửi tệp qua bảng tạm</string>
     <string name="ws_files_offers_title">Đề nghị tệp</string>
     <string name="ws_files_no_offers">Không có đề nghị tệp nào.</string>
-    <string name="ws_files_consent_entry_only">Chỉ cần đồng ý cho mục này.</string>
+    <string name="ws_files_consent_entry_only">Sự đồng ý chỉ áp dụng cho mục này.</string>
     <string name="ws_files_accept">Chấp nhận</string>
     <string name="ws_files_mounts_title">Ổ đĩa đã gắn</string>
     <string name="ws_files_no_mounts">Không có thư mục dùng chung hoặc ổ đĩa nào.</string>
@@ -864,10 +864,10 @@
     <string name="ws_dialog_cancel">Hủy</string>
     <string name="ws_apps_multi_app_suffix"> · Đa ứng dụng</string>
     <string name="ws_presentation_controller_only">Chỉ thiết bị điều khiển máy trạm mới có thể đổi chế độ hiển thị.</string>
-    <string name="ws_tablet_unavailable">Máy chủ này không hỗ trợ nhập bằng bút.</string>
+    <string name="ws_tablet_unavailable">PC này không hỗ trợ nhập bằng bút.</string>
     <string name="ws_err_display_refresh_required">Làm mới màn hình trước khi áp dụng bố cục hiển thị.</string>
     <string name="ws_displays_none_loaded">Chưa tải bố cục màn hình. Làm mới màn hình để đọc cấu trúc trạm làm việc.</string>
-    <string name="ws_peripheral_playback">Phát lại</string>
+    <string name="ws_peripheral_playback">Phát âm thanh</string>
     <string name="ws_peripheral_microphone">Micrô</string>
     <string name="ws_peripheral_webcam">Webcam</string>
     <string name="ws_peripheral_printer">Máy in</string>
@@ -876,10 +876,10 @@
     <string name="ws_peripheral_security_key">Khóa bảo mật</string>
     <string name="ws_files_direction_download">Tải xuống</string>
     <string name="ws_files_direction_upload">Tải lên</string>
-    <string name="ws_files_direction_incoming">Đến</string>
+    <string name="ws_files_direction_incoming">Nhận</string>
     <string name="ws_files_direction_outgoing">Đi</string>
     <string name="ws_files_size_bytes">%1$d byte</string>
-    <string name="ws_files_no_extra_mounts">Không có ổ đĩa gắn thêm nào.</string>
+    <string name="ws_files_no_extra_mounts">Không có ổ đĩa nào khác được gắn.</string>
     <string name="ws_files_state_negotiating">Đang thương lượng</string>
     <string name="ws_files_state_active">Đang hoạt động</string>
     <string name="ws_files_state_uploading">Đang tải lên</string>
@@ -936,7 +936,7 @@
     <string name="ws_overview_viewers_format">Người xem: %1$s</string>
     <string name="ws_overview_none">không có</string>
     <string name="ws_overview_unknown_device">Thiết bị không xác định</string>
-    <string name="ws_overview_notice_approval">Cần phê duyệt cục bộ trên PC trước khi kết nối. Thiết bị này cũng có thể yêu cầu xác nhận sinh trắc học hoặc mã PIN.</string>
+    <string name="ws_overview_notice_approval">Cần chấp thuận ngay trên PC trước khi kết nối. Thiết bị này cũng có thể yêu cầu xác nhận sinh trắc học hoặc mã PIN.</string>
     <string name="ws_overview_notice_biometric">Thiết bị này có thể yêu cầu xác nhận sinh trắc học hoặc mã PIN trước khi kết nối.</string>
     <string name="ws_overview_start">Bắt đầu</string>
     <string name="ws_overview_watch">Xem</string>
@@ -958,7 +958,7 @@
     <string name="ws_apps_transfer">Chuyển…</string>
     <string name="ws_apps_none_loaded">Chưa tải trạng thái ứng dụng nào. Làm mới ứng dụng để liệt kê các ứng dụng máy trạm được duyệt.</string>
     <string name="ws_apps_no_match">Không có ứng dụng nào khớp với tìm kiếm này.</string>
-    <string name="ws_apps_reported_by_host">Ứng dụng máy trạm (máy chủ báo cáo %1$d)</string>
+    <string name="ws_apps_reported_by_host">Ứng dụng máy trạm (PC báo cáo %1$d)</string>
     <string name="ws_task_manager_title">Trình quản lý tác vụ (chỉ máy trạm)</string>
     <string name="ws_task_manager_refresh">Làm mới Trình quản lý tác vụ</string>
     <string name="ws_task_manager_empty">Chưa tải tiến trình máy trạm nào. Làm mới để liệt kê các tiến trình thuộc máy trạm này.</string>
@@ -968,7 +968,7 @@
     <string name="ws_terminal_grant_required">Cần có quyền terminal trước khi mở terminal tích hợp.</string>
     <string name="ws_terminal_open">Mở Terminal</string>
     <string name="ws_terminal_running">Ứng dụng terminal %1$d · từ %2$d</string>
-    <string name="ws_displays_refresh">Làm mới màn hình</string>
+    <string name="ws_displays_refresh">Làm mới danh sách màn hình</string>
     <string name="ws_displays_match_client">Khớp màn hình thiết bị</string>
     <string name="ws_displays_map_external">Ánh xạ sang màn hình ngoài</string>
     <string name="ws_displays_item_title">Màn hình %1$d</string>
@@ -981,7 +981,7 @@
     <string name="ws_displays_no_external">Không phát hiện màn hình ngoài nào.</string>
     <string name="ws_displays_external_format">Màn hình ngoài: %1$s (%2$d×%3$d)</string>
     <string name="ws_displays_external_mapped">Nightjar Work — màn hình máy trạm đã ánh xạ</string>
-    <string name="ws_displays_work_label">Màn hình Work %1$d · %2$d×%3$d · %4$d%% · %5$s</string>
+    <string name="ws_displays_work_label">Màn hình làm việc %1$d · %2$d×%3$d · %4$d%% · %5$s</string>
     <string name="ws_displays_work_label_primary">Màn hình Work %1$d (chính) · %2$d×%3$d · %4$d%% · %5$s</string>
     <string name="ws_devices_hint">Các nhóm thiết bị ngoại vi chỉ được bật khi máy chủ đang cấp quyền.</string>
     <string name="ws_devices_refresh">Làm mới thiết bị</string>
@@ -1016,9 +1016,9 @@
     <string name="ws_err_full_desktop_audience_changed">Danh sách người xem đã thay đổi trước khi xác nhận; hãy kiểm tra lại và thử lại.</string>
     <string name="ws_msg_switching_desktop">Đang chuyển sang chế độ toàn bộ màn hình nền…</string>
     <string name="ws_msg_switching_apps">Đang chuyển sang chế độ ứng dụng…</string>
-    <string name="ws_err_clipboard_read_denied">Máy chủ chưa cấp quyền đọc bảng nhớ tạm.</string>
-    <string name="ws_err_clipboard_write_denied">Máy chủ chưa cấp quyền ghi bảng nhớ tạm.</string>
-    <string name="ws_err_notifications_denied">Máy chủ chưa cấp quyền thông báo.</string>
+    <string name="ws_err_clipboard_read_denied">PC chưa cấp quyền đọc bảng nhớ tạm.</string>
+    <string name="ws_err_clipboard_write_denied">PC chưa cấp quyền ghi bảng nhớ tạm.</string>
+    <string name="ws_err_notifications_denied">PC chưa cấp quyền thông báo.</string>
     <string name="ws_msg_app_launch_requested">Đã yêu cầu mở ứng dụng %1$d.</string>
     <string name="ws_msg_app_window_closed">Đã đóng cửa sổ của ứng dụng %1$d.</string>
     <string name="ws_msg_app_transfer_requested">Đã yêu cầu chuyển ứng dụng %1$d.</string>
@@ -1031,7 +1031,7 @@
     <string name="ws_msg_browser_grant_revoked">Đã ngừng truy cập qua trình duyệt.</string>
     <string name="ws_err_action_failed">Thao tác máy trạm thất bại.</string>
     <string name="ws_err_download_aborted">Quá trình tải xuống đã bị hủy trước khi lưu.</string>
-    <string name="ws_err_download_fd_unavailable">Không có tay cầm tải xuống gốc đã xác minh.</string>
+    <string name="ws_err_download_fd_unavailable">Không mở được tệp đích để tải xuống.</string>
     <string name="ws_err_download_destination_unauthorized">Chưa chọn vị trí đích được cấp quyền cho tệp tải xuống.</string>
     <string name="ws_app_state_available">Khả dụng</string>
     <string name="ws_app_state_ready">Sẵn sàng</string>
@@ -1048,13 +1048,13 @@
     <string name="ws_orientation_landscape_flipped">Ngang (lật)</string>
     <string name="ws_orientation_portrait_flipped">Dọc (lật)</string>
     <string name="ws_orientation_unknown">Hướng không xác định</string>
-    <string name="ws_err_presentation_rollback_failed">Không thể hoàn nguyên máy chủ về chế độ ứng dụng sau khi chuyển đổi video thất bại.</string>
+    <string name="ws_err_presentation_rollback_failed">Không thể hoàn nguyên PC về chế độ ứng dụng sau khi chuyển đổi video thất bại.</string>
     <string name="ws_err_attach_transport_failed">Không thể kết nối kênh truyền tải phiên Work.</string>
     <string name="ws_err_control_unavailable">Điều khiển Workstation không được công bố hoặc không khả dụng trên máy chủ này.</string>
     <string name="ws_err_download_needs_session">Tải xuống yêu cầu Workstation đã kết nối.</string>
     <string name="ws_err_download_choose_destination">Chọn tài liệu đích được cấp phép trước khi tải xuống.</string>
-    <string name="ws_err_download_integrity_missing">Máy chủ không trả về siêu dữ liệu toàn vẹn tệp.</string>
-    <string name="ws_err_direct_download_failed">Không thể bắt đầu tải tệp trực tiếp.</string>
+    <string name="ws_err_download_integrity_missing">PC không trả về siêu dữ liệu toàn vẹn tệp.</string>
+    <string name="ws_err_direct_download_failed">Không thể bắt đầu tải xuống trực tiếp.</string>
     <string name="ws_err_upload_needs_session">Tải lên yêu cầu Workstation đã kết nối.</string>
     <string name="ws_err_direct_upload_failed">Không thể bắt đầu tải tệp trực tiếp lên.</string>
     <string name="ws_err_clipboard_download_needs_session">Tải tệp từ bảng nhớ tạm yêu cầu Workstation đã kết nối.</string>
@@ -1068,7 +1068,7 @@
     <string name="ws_err_transfer_resume_failed">Không thể tiếp tục truyền tệp.</string>
     <string name="ws_browser_invite">Mời trình duyệt</string>
     <string name="ws_browser_time">Truy cập qua trình duyệt · còn %1$d phút</string>
-    <string name="ws_browser_hint">Mở trang này trên thiết bị đáng tin cậy. Mã dùng một lần cho phép thiết bị xem phiên của bạn trong tối đa một giờ. Cần phê duyệt trên PC để điều khiển.</string>
+    <string name="ws_browser_hint">Mở trang này trên thiết bị đáng tin cậy. Mã dùng một lần cho phép thiết bị xem phiên của bạn trong tối đa một giờ. Cần chấp thuận trên PC để điều khiển.</string>
     <string name="ws_browser_create">Tạo mã</string>
     <string name="ws_browser_copy">Sao chép mã</string>
     <string name="ws_browser_show">Hiện mã</string>
@@ -1094,25 +1094,25 @@
     <string name="ws_err_viewers_controller_only">Chỉ thiết bị điều khiển đang hoạt động mới có thể quản lý người xem.</string>
     <string name="ws_err_viewers_stale">Danh sách người xem đã thay đổi. Hãy làm mới và thử lại.</string>
     <string name="ws_err_viewer_invited">Đã có lời mời đang chờ cho thiết bị đó.</string>
-    <string name="ws_err_upload_publication_failed">Máy chủ không thể lưu tệp này. Kiểm tra nơi lưu rồi gửi lại tệp.</string>
+    <string name="ws_err_upload_publication_failed">PC không thể lưu tệp này. Kiểm tra nơi lưu rồi gửi lại tệp.</string>
     <string name="ws_state_expanded">Đã mở rộng</string>
     <string name="ws_state_collapsed">Đã thu gọn</string>
     <string name="controller_studio_rumble_test">Thử rung</string>
     <string name="controller_studio_rumble_visual_only">Thử rung (chỉ hiển thị)</string>
     <string name="controller_studio_rumble_unsupported_a11y">Thử rung. Tay cầm đang kết nối không hỗ trợ rung; chỉ phát hiệu ứng xem trước.</string>
-    <string name="full_range_vulkan_switched_mediatek">Bộ giải mã đã bỏ dải màu đầy đủ. Đã chuyển sang Vulkan, thao tác này tắt các khóa độ trễ thấp của MediaTek và có thể làm tăng độ trễ; hãy tắt Dải màu đầy đủ để giữ độ trễ thấp.</string>
+    <string name="full_range_vulkan_switched_mediatek">Bộ giải mã đã bỏ dải màu đầy đủ. Đã chuyển sang Vulkan, việc này tắt các khóa độ trễ thấp của MediaTek và có thể làm tăng độ trễ; hãy tắt “Dải màu đầy đủ” để giữ độ trễ thấp.</string>
     <string name="vendor_keys_dropped_after_hang_notice">Đã tắt các khóa độ trễ thấp cho bộ giải mã này vì nó bị treo khi dùng chúng. Đặt lại trong Cài đặt &gt; Nâng cao &gt; Tương thích để thử lại.</string>
     <string name="title_reset_vendor_key_hangs">Thử lại khóa độ trễ thấp của bộ giải mã</string>
     <string name="summary_reset_vendor_key_hangs">Đã bỏ qua sau lần treo trước: %1$s. Chọn để xóa và thử lại trong luồng tiếp theo.</string>
     <string name="toast_vendor_key_hangs_reset">Khóa độ trễ thấp của bộ giải mã sẽ được thử lại trong luồng tiếp theo</string>
     <string name="title_mtk_low_latency_mode">Tinh chỉnh bộ giải mã MediaTek</string>
-    <string name="summary_mtk_low_latency_mode">Tự động dùng chế độ độ trễ thấp Android với mức ưu tiên thời gian thực trên bộ giải mã TV MediaTek và giữ cài đặt MediaTek tiêu chuẩn trên thiết bị di động. Tăng cường thêm các khóa độ trễ thấp và mức ưu tiên 0, có thể giảm thêm độ trễ hoặc làm treo một số bộ giải mã; Tắt sẽ bỏ qua cài đặt này.</string>
+    <string name="summary_mtk_low_latency_mode">“Tự động” dùng chế độ độ trễ thấp của Android với mức ưu tiên thời gian thực trên bộ giải mã MediaTek của TV và giữ cấu hình MediaTek tiêu chuẩn trên thiết bị di động. “Tăng cường” dùng thêm các khóa độ trễ thấp và mức ưu tiên 0, có thể giảm thêm độ trễ hoặc làm treo một số bộ giải mã; “Tắt” bỏ qua cấu hình này.</string>
     <string name="mtk_low_latency_auto">Tự động</string>
     <string name="mtk_low_latency_boost">Tăng cường</string>
     <string name="mtk_low_latency_off">Tắt</string>
     <string name="title_low_latency_release_mode">Cách xuất khung hình độ trễ thấp nhất</string>
     <string name="summary_low_latency_release_mode">Áp dụng cho xuất trực tiếp ở chế độ Độ trễ thấp nhất (khi tắt VRR, Vulkan, PyroWave và nâng độ phân giải). Theo nhịp khung hình PC lập lịch theo đồng hồ máy chủ; V-Sync nhanh ổn định luồng 1:1; Xuất ngay bỏ qua mốc V-Sync khi không dùng bù trễ A/V Bluetooth.</string>
-    <string name="low_latency_release_standard">Chuẩn (Khuyên dùng)</string>
+    <string name="low_latency_release_standard">Tiêu chuẩn (đề xuất)</string>
     <string name="low_latency_release_host_timing">Theo nhịp khung hình PC</string>
     <string name="low_latency_release_fast_vsync">V-Sync nhanh</string>
     <string name="low_latency_release_immediate">Xuất ngay</string>

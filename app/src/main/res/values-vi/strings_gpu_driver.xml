@@ -2,7 +2,7 @@
 <resources>
     <string name="gpu_driver_title">Driver GPU tùy chỉnh</string>
     <string name="gpu_driver_system">Driver GPU hệ thống</string>
-    <string name="gpu_driver_explanation">Tải gói ZIP trình điều khiển Vulkan tùy chỉnh cho Adreno hoặc Mali (MediaTek) (gồm meta.json và thư viện arm64) cho PyroWave và kết xuất Vulkan. Chỉ dùng gói đáng tin cậy khớp với GPU và phiên bản Android của bạn. Áp dụng từ luồng tiếp theo chỉ cho Nightjar, và tự quay về trình điều khiển hệ thống sau lỗi tải hoặc sự cố.</string>
+    <string name="gpu_driver_explanation">Nạp tệp ZIP chứa trình điều khiển Vulkan tùy chỉnh cho Adreno hoặc Mali (MediaTek) (có meta.json và thư viện arm64) để dùng cho PyroWave và kết xuất Vulkan. Chỉ dùng gói bạn tin cậy, khớp với GPU và phiên bản Android của bạn. Chỉ áp dụng cho Nightjar, từ stream tiếp theo; nếu nạp lỗi hoặc gặp sự cố, trình điều khiển hệ thống sẽ được dùng lại.</string>
     <string name="gpu_driver_unsupported">Driver tùy chỉnh yêu cầu Android 10 trở lên, ứng dụng arm64 64 bit và GPU Adreno hoặc Mali (MediaTek). Thiết bị này dùng driver GPU hệ thống.</string>
     <string name="gpu_driver_system_fallback">Đang dùng driver GPU hệ thống sau khi driver tùy chỉnh gặp lỗi.</string>
     <string name="gpu_driver_import">Nhập tệp ZIP driver</string>

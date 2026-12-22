@@ -3,9 +3,9 @@
     <string name="title_adaptive_quality">Адаптивна якість</string>
     <string name="summary_adaptive_quality">Автоматично знижує роздільну здатність або FPS під час перевантаження мережі, повільного декодування чи нагрівання, а потім відновлює. Потрібна підтримка хоста; недоступно з PyroWave.</string>
     <string name="title_adaptive_quality_min_resolution">Мінімальна роздільна здатність</string>
-    <string name="summary_adaptive_quality_min_resolution">Найнижча роздільність, до якої опускатиметься Адаптивна якість.</string>
+    <string name="summary_adaptive_quality_min_resolution">Найнижча роздільність, до якої знижуватиме «Адаптивна якість».</string>
     <string name="title_adaptive_quality_min_fps">Мінімальна частота кадрів</string>
-    <string name="summary_adaptive_quality_min_fps">Найнижча частота кадрів, до якої опускатиметься Адаптивна якість.</string>
+    <string name="summary_adaptive_quality_min_fps">Найнижча частота кадрів, до якої знижуватиме «Адаптивна якість».</string>
     <string name="quality_off">Вимкнено</string>
     <string name="quality_motion">Плавність руху</string>
     <string name="quality_detail">Деталізація</string>

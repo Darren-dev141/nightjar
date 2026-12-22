@@ -25,5 +25,5 @@
     <string name="stream_rate_change_auto_not_sent">Débit selon les pertes arrêté pour ce stream : une modification n’a pas pu être envoyée au PC.</string>
     <string name="stream_rate_change_no_answer">Le PC n’a pas répondu à la modification.</string>
     <string name="stream_rate_change_auto_no_answer">Débit selon les pertes arrêté pour ce stream : le PC n’a pas répondu à une modification.</string>
-    <string name="summary_rate_change_bitrate">Réduit le débit dès que des images sont perdues et le relève quand le réseau redevient fluide, à la place de Débit adaptatif. Nécessite la prise en charge du PC.</string>
+    <string name="summary_rate_change_bitrate">Réduit le débit dès que des images sont perdues et le relève quand le réseau redevient fluide, à la place de Débit adaptatif. Nécessite un PC compatible.</string>
 </resources>

@@ -9,11 +9,11 @@
         <item>Bật</item>
     </string-array>
     <string name="title_controllers">Tay cầm điều khiển</string>
-    <string name="summary_controllers">Người chơi riêng biệt gán mỗi tay cầm một vị trí riêng. Một người chơi gộp mọi tay cầm vào Người chơi 1; Tắt sẽ vô hiệu hóa đầu vào tay cầm.</string>
+    <string name="summary_controllers">“Mỗi tay cầm một người chơi” gán cho mỗi tay cầm một chỗ riêng. “Một người chơi” gộp mọi tay cầm vào Người chơi 1; “Tắt” ngừng gửi đầu vào từ tay cầm.</string>
     <string-array name="controllers_names">
         <item>Tắt</item>
         <item>Một người chơi</item>
-        <item>Người chơi riêng biệt</item>
+        <item>Mỗi tay cầm một người chơi</item>
     </string-array>
     <string-array name="mouse_mode_names">
         <item>Bắt giữ</item>
@@ -39,7 +39,7 @@
     <string name="hint_trackpad_speed">Tốc độ con trỏ và camera trong chế độ cảm ứng Bàn di chuột và bàn di chuột trên màn hình. Cao hơn di chuyển nhanh hơn nhưng kém chi tiết hơn.</string>
     <string name="hint_local_cursor_speed">Tốc độ con trỏ trong chế độ cảm ứng Con trỏ cục bộ. Mặc định khớp chuyển động ngón tay theo tỷ lệ 1:1.</string>
     <string name="hint_pc_keyboard_size">Chiều cao bàn phím PC ảo. Lớn hơn cho phím to hơn; nhỏ hơn chừa nhiều không gian hơn cho trò chơi.</string>
-    <string name="hint_pc_keyboard_opacity">Độ trong suốt của bàn phím PC ảo. Giá trị thấp giúp nhìn xuyên thấy trò chơi rõ hơn.</string>
+    <string name="hint_pc_keyboard_opacity">Độ mờ đục của bàn phím PC ảo. Giá trị càng thấp càng nhìn rõ trò chơi phía sau.</string>
     <string name="hint_vibrate_osc">Rung khi bấm nút cảm ứng (nếu bật phản hồi chạm của hệ thống) và rung theo trò chơi khi không kết nối tay cầm thật.</string>
     <string name="hint_show_guide_button">Thêm nút Guide (Home/PS) vào tay cầm trên màn hình.</string>
     <string name="hint_host_audio">Vẫn phát âm thanh trò chơi trên loa của PC song song với thiết bị này.</string>

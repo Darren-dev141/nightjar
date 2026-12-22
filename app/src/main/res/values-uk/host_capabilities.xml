@@ -17,9 +17,9 @@
     <string name="host_feature_network_path">Перевірка мережевого маршруту</string>
     <string name="host_feature_frame_limiter">Стан обмежувача кадрів</string>
     <string name="host_feature_controller_preparation">Перепідключення контролерів</string>
-    <string name="host_feature_remote_sessions">Remote Monitor та Input-only</string>
+    <string name="host_feature_remote_sessions">Віддалений перегляд і «Лише введення»</string>
     <string name="host_feature_web_ui">Вебінтерфейс</string>
-    <string name="host_feature_reason_update">Оновіть застосунок для трансляції на ПК</string>
+    <string name="host_feature_reason_update">Щоб користуватися цим, оновіть застосунок для трансляції на ПК</string>
     <string name="host_feature_reason_pair">Спершу сполучіть цей ПК</string>
     <string name="host_feature_reason_view_permission">Дозвольте цьому пристрою перегляд трансляцій на ПК</string>
     <string name="host_feature_reason_clipboard_permission">Дозвольте цьому пристрою буфер обміну на ПК</string>
@@ -30,10 +30,10 @@
     <string name="host_feature_reason_hardware_metrics_off">Увімкніть показники обладнання у вебінтерфейсі ПК</string>
     <string name="host_feature_reason_sleep_permission">Цьому пристрою не дозволено переводити ПК у режим сну</string>
     <string name="host_feature_reason_restart_shutdown_permission">Цьому пристрою не можна перезавантажувати чи вимикати ПК</string>
-    <string name="host_feature_reason_pairing_approve_permission">Потрібно «Approve new devices» у Devices на ПК</string>
+    <string name="host_feature_reason_pairing_approve_permission">Потрібен дозвіл «Підтвердження нових пристроїв» на сторінці «Пристрої» ПК</string>
     <string name="host_feature_reason_file_permission">Немає доступу до файлів: дозвольте у вебінтерфейсі ПК</string>
     <string name="host_feature_reason_usb_permission">Немає доступу до USB: дозвольте у вебінтерфейсі ПК</string>
-    <string name="host_feature_reason_folder_permission">Немає спільних папок: дозвольте їх у вебінтерфейсі хоста</string>
+    <string name="host_feature_reason_folder_permission">Немає доступу до спільних папок: дозвольте його у вебінтерфейсі</string>
     <string name="host_feature_unknown">Діє, якщо ПК це підтримує</string>
     <string name="host_details_software_apollo">Застосунок для трансляції, сумісний з Apollo</string>
     <string name="host_details_software_vibepollo">Застосунок для трансляції, сумісний з Vibepollo</string>

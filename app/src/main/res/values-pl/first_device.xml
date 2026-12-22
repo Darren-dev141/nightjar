@@ -11,10 +11,10 @@
     <string name="crash_report_not_now">Nie teraz</string>
     <string name="stream_restore_help">Strumień przerwany.\nOtwórz listę aplikacji komputera, aby wznowić.</string>
     <string name="stream_presets">Profile</string>
-    <string name="stream_presets_help">Natywny: rozdzielczość i odświeżanie ekranu z ustawieniami niskiego opóźnienia.\nPłynny TV: rozdzielczość i odświeżanie ekranu z najpłynniejszym tempem ruchu.\nWi-Fi / Poza domem: 2/3 rozdzielczości przy 60 FPS dla słabszych sieci.\nOszczędzanie baterii: 2/3 rozdzielczości przy 30 FPS.\nNadpisania dla konkretnego komputera nadal mają pierwszeństwo.</string>
+    <string name="stream_presets_help">Natywny: rozdzielczość i odświeżanie ekranu z ustawieniami niskiego opóźnienia.\nPłynny TV: rozdzielczość i odświeżanie ekranu z najpłynniejszym tempem klatek.\nWi-Fi / Poza domem: 2/3 rozdzielczości przy 60 FPS dla słabszych sieci.\nOszczędzanie baterii: 2/3 rozdzielczości przy 30 FPS.\nUstawienia dla konkretnego komputera nadal mają pierwszeństwo.</string>
     <string name="summary_frame_pacing">Najniższe opóźnienie wyświetla klatki natychmiast. Zrównoważone i Najpłynniej czekają na odświeżenie ekranu, zapewniając równomierniejszy ruch przy nieco wyższym opóźnieniu.</string>
     <string name="summary_language">Język wyświetlania menu Nightjar.</string>
-    <string name="overlay_mode_help">Wyłączone ukrywa nakładkę. Kompaktowa pokazuje jedną linię: renderowane FPS, czas odpowiedzi sieci (RTT) i utratę klatek, za kropką, która zmienia kolor na bursztynowy lub czerwony, gdy strumień ma problemy. Mikro pokazuje te same trzy wartości bez etykiet, mniejszym tekstem, dla nakładki włączonej na stałe. Statystyki pokazują bieżące pomiary strumienia. Debugowanie dodaje percentyle czasów i diagnostykę dekodera; przewiń, aby zobaczyć wszystkie szczegóły. Możesz ją też zmienić w Centrum sterowania.</string>
+    <string name="overlay_mode_help">„Wyłączona” ukrywa nakładkę. „Kompaktowa” pokazuje jedną linię: renderowane FPS, czas odpowiedzi sieci (RTT) i utratę klatek, poprzedzone kropką, która zmienia kolor na bursztynowy lub czerwony, gdy strumień ma problemy. „Mikro” pokazuje te same trzy wartości bez etykiet, mniejszym tekstem, dla nakładki włączonej na stałe. „Statystyki” pokazują bieżące pomiary strumienia. „Debugowanie” dodaje percentyle czasów i diagnostykę dekodera; przewiń, aby zobaczyć wszystkie szczegóły. Możesz ją też zmienić w Centrum sterowania.</string>
     <string name="overlay_statistics">Statystyki</string>
     <string name="overlay_debug">Debugowanie</string>
     <string name="overlay_copy">Kopiuj statystyki</string>
@@ -23,7 +23,7 @@
     <string name="overlay_video">Wideo</string>
     <string name="overlay_network">Sieć</string>
     <string name="overlay_decode">Dekodowanie</string>
-    <string name="overlay_host">Host</string>
+    <string name="overlay_host">Komputer</string>
     <string name="perf_overlay_onscreenfps">Przekazane do wyświetlenia: %1$s</string>
     <string name="perf_overlay_shownfps">Renderowane: %1$s</string>
     <string name="perf_overlay_presentdrops">Szacowane pominięte klatki: %1$s (okno 2 s do 5 s temu)</string>
@@ -45,7 +45,7 @@
     <string name="perf_overlay_thermal_normal">normalna</string>
     <string name="perf_overlay_thermal_warm">podwyższona</string>
     <string name="perf_overlay_thermal_hot">wysoka</string>
-    <string name="perf_overlay_thermal_warm_holding">podwyższona, szybkość transmisji wstrzymana</string>
+    <string name="perf_overlay_thermal_warm_holding">podwyższona, bez zwiększania szybkości transmisji</string>
     <string name="perf_overlay_thermal_hot_easing">wysoka, zmniejszanie obciążenia</string>
     <string name="connection_test_title">Test połączenia</string>
     <string name="connection_test_intro">Przetestuj szybkość i opóźnienie do komputera.\nZużywa do 32 MiB, także z danych mobilnych.</string>

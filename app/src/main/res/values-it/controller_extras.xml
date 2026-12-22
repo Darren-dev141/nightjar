@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Controller and keyboard options -->
-    <string name="title_checkbox_mouse_emulation_fixed_step">Mouse da controller a passi</string>
+    <string name="title_checkbox_mouse_emulation_fixed_step">Mouse del controller a passi fissi</string>
     <string name="summary_checkbox_mouse_emulation_fixed_step">In modalità mouse da controller, tieni premuto X per spostare il cursore a passi fissi in pixel su elementi piccoli. Premi Y per cambiare passo (1-128 px).</string>
     <string name="title_checkbox_capture_system_keys">Invia i tasti di sistema</string>
-    <string name="title_checkbox_back_as_meta">Indietro della tastiera invia il tasto Windows</string>
+    <string name="title_checkbox_back_as_meta">Il tasto Indietro della tastiera invia il tasto Windows</string>
     <string name="summary_checkbox_back_as_meta">Mappa il tasto Indietro di una tastiera fisica sul tasto Windows invece di Esc. Il gesto Indietro di Android e la scorciatoia del Centro di controllo restano attivi.</string>
     <string name="title_checkbox_right_alt_as_meta">Alt destro come tasto Windows</string>
     <string name="summary_checkbox_right_alt_as_meta">Mappa Alt destro sul tasto Windows/Command. Lascia disattivato se usi AltGr per scrivere caratteri speciali.</string>
     <string name="title_checkbox_keyboard_follows_text_fields">Apri automaticamente la tastiera nei campi di testo</string>
-    <string name="summary_checkbox_keyboard_follows_text_fields">Apre automaticamente la tastiera a schermo quando un campo di testo è attivo sul PC e la chiude dopo. Richiede supporto sul PC.</string>
+    <string name="summary_checkbox_keyboard_follows_text_fields">Apre automaticamente la tastiera a schermo quando un campo di testo è attivo sul PC e la chiude dopo. Richiede il supporto del PC.</string>
 
     <!-- Controller test page -->
     <string name="controller_test_title">Test del controller</string>
@@ -45,7 +45,7 @@
     <string name="controller_test_touchpad">Touchpad</string>
     <string name="controller_test_touch_none">Tocca il touchpad per vedere dove.</string>
     <string name="controller_test_touch_at">Dito al %1$d%% in orizzontale e al %2$d%% in verticale</string>
-    <string name="controller_test_misc">Share</string>
+    <string name="controller_test_misc">Condividi</string>
     <string name="controller_test_not_available">Non disponibile su questo controller.</string>
     <string name="controller_test_needs_android_12">Richiede Android 12 o versioni successive.</string>
 

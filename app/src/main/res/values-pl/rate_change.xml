@@ -21,9 +21,9 @@
     <string name="stream_rate_change_reason_encoder_failed">Koder komputera nie mógł działać z tą wartością, więc strumień pozostał bez zmian.</string>
     <string name="stream_rate_change_reason_superseded">Nowsza zmiana ją zastąpiła.</string>
     <string name="stream_rate_change_reason_other">Komputer nie mógł tego zastosować.</string>
-    <string name="stream_rate_change_auto_stopped">Szybkość transmisji zależna od strat zatrzymana dla tego strumienia: komputer odrzucił zmianę. %1$s</string>
-    <string name="stream_rate_change_auto_not_sent">Szybkość transmisji zależna od strat zatrzymana dla tego strumienia: nie udało się wysłać zmiany do komputera.</string>
+    <string name="stream_rate_change_auto_stopped">W tym strumieniu zatrzymano dostosowywanie szybkości transmisji do utraty pakietów: komputer odrzucił zmianę. %1$s</string>
+    <string name="stream_rate_change_auto_not_sent">W tym strumieniu zatrzymano dostosowywanie szybkości transmisji do utraty pakietów: nie udało się wysłać zmiany do komputera.</string>
     <string name="stream_rate_change_no_answer">Komputer nie odpowiedział na zmianę.</string>
-    <string name="stream_rate_change_auto_no_answer">Szybkość transmisji zależna od strat zatrzymana dla tego strumienia: komputer nie odpowiedział na zmianę.</string>
+    <string name="stream_rate_change_auto_no_answer">W tym strumieniu zatrzymano dostosowywanie szybkości transmisji do utraty pakietów: komputer nie odpowiedział na zmianę.</string>
     <string name="summary_rate_change_bitrate">Obniża szybkość transmisji, gdy tylko giną klatki, i podnosi ją, gdy sieć się odciąży, zastępując opcję Adaptacyjna przepływność. Wymaga obsługi przez komputer.</string>
 </resources>

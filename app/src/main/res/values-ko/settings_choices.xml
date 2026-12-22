@@ -16,5 +16,5 @@
     <string name="summary_system_keys">Android가 허용하는 범위에서 Alt+Tab, Windows 키 같은 시스템 단축키를 PC로 보냅니다. 전체 화면에서만은 전체 화면일 때만 가로챕니다.</string>
     <string name="roaming_not_metered">모바일 데이터 제외</string>
     <string name="roaming_any_network">모든 네트워크</string>
-    <string name="summary_roaming">네트워크가 바뀔 때 연결을 끊지 않고 스트림을 유지합니다. 모든 네트워크는 모바일 데이터로도 전환됩니다. PC 지원이 필요합니다.</string>
+    <string name="summary_roaming">네트워크가 바뀔 때 연결을 끊지 않고 스트림을 유지합니다. ‘모든 네트워크’를 선택하면 모바일 데이터로도 전환됩니다. PC 지원이 필요합니다.</string>
 </resources>

@@ -26,7 +26,7 @@
     <string name="overlay_host">主機</string>
     <string name="perf_overlay_onscreenfps">已呈現：%1$s</string>
     <string name="perf_overlay_shownfps">已渲染：%1$s</string>
-    <string name="perf_overlay_presentdrops">估計顯示掉格：%1$s（截至 5 秒前的 2 秒）</string>
+    <string name="perf_overlay_presentdrops">估計顯示掉格：%1$s（5 秒前為止的 2 秒內）</string>
     <string name="perf_overlay_frame_pacing">影格節奏：%1$s ms · 抖動 %2$s ms · 卡頓 %3$s%%</string>
     <string name="perf_overlay_frame_pacing_release">影格節奏（釋放時間）：%1$s ms · 抖動 %2$s ms · 卡頓 %3$s%%</string>
     <string name="perf_overlay_frame_pacing_fast">影格節奏：%1$s ms · 抖動 %2$s ms · 卡頓 未測量：串流快於螢幕</string>
@@ -57,7 +57,7 @@
     <string name="pair_try_again">再試一次</string>
     <string name="discovery_help">配對說明</string>
     <string name="wol_help_title">設定 Wake-on-LAN</string>
-    <string name="wol_help_text">從這部裝置喚醒睡眠中的電腦。電腦需要開啟 Wake-on-LAN 並使用有線網路連線，且這部裝置必須曾在電腦喚醒時連線過一次。</string>
+    <string name="wol_help_text">從這部裝置喚醒睡眠中的電腦。電腦需要開啟 Wake-on-LAN 並使用有線網路連線，且這部裝置必須曾在電腦開機時與其連線過一次。</string>
     <string name="connection_test_cant_connect">無法連線到這台電腦</string>
     <string name="connection_test_cant_connect_step">請確認電腦已開機並連上這個網路，然後重試。</string>
     <string name="connection_test_stutters">串流會卡頓</string>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="host_display_menu">Chế độ màn hình PC</string>
-    <string name="host_display_controls_virtual">Do chế độ hiển thị của PC điều khiển: %1$s</string>
+    <string name="host_display_controls_virtual">Do “Chế độ hiển thị của PC” quyết định: %1$s</string>
     <string name="host_display_title">Hiển thị trên %1$s</string>
     <string name="host_display_default">Dùng cài đặt của PC</string>
     <string name="host_display_exclusive">Độc quyền — chỉ màn hình ảo (tắt màn hình PC)</string>

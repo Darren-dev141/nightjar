@@ -26,7 +26,7 @@
     <string name="native_notice_unavailable">Ustawienia są teraz niedostępne. Ponawiam próbę.</string>
     <string name="native_notice_adlx">Komputer nie mógł załadować interfejsu sterownika grafiki.</string>
     <string name="native_notice_external">Niektóre ustawienia wymagają jednorazowej konfiguracji w panelu sterowania sterownika grafiki na komputerze.</string>
-    <string name="native_notice_host_control">Aby zmienić te ustawienia, włącz w interfejsie WWW komputera sterowanie hostem dla tego urządzenia.</string>
+    <string name="native_notice_host_control">Aby zmienić te ustawienia, włącz dla tego urządzenia „Zarządzanie komputerem” w interfejsie WWW komputera.</string>
     <string name="native_notice_session">Te ustawienia możesz zmieniać, dopóki to urządzenie ma sesję.</string>
     <string name="native_row_unsupported">Nieobsługiwane przez ten procesor graficzny lub sterownik</string>
     <string name="native_row_unavailable">Teraz niedostępne</string>
@@ -38,7 +38,7 @@
     <string name="native_error_invalid_value">Komputer nie akceptuje tej wartości.</string>
     <string name="native_error_not_writable">Tego ustawienia nie można zmienić.</string>
     <string name="native_error_driver_rejected">Sterownik grafiki odrzucił tę zmianę.</string>
-    <string name="native_error_host_control">Włącz w interfejsie WWW komputera sterowanie hostem dla tego urządzenia.</string>
+    <string name="native_error_host_control">Włącz dla tego urządzenia „Zarządzanie komputerem” w interfejsie WWW komputera.</string>
     <string name="native_error_no_session">Rozpocznij lub wznów sesję, aby zmienić ustawienia.</string>
     <string name="native_error_busy">Komputer jest zajęty. Spróbuj ponownie za chwilę.</string>
     <string name="native_error_unreachable">Nie można połączyć się z komputerem.</string>

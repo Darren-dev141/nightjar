@@ -3,9 +3,9 @@
     <string name="title_adaptive_quality">Адаптивное качество</string>
     <string name="summary_adaptive_quality">Автоматически снижает разрешение или FPS при перегрузке сети, медленном декодировании или нагреве, затем восстанавливает. Требуется поддержка хоста; недоступно с PyroWave.</string>
     <string name="title_adaptive_quality_min_resolution">Минимальное разрешение</string>
-    <string name="summary_adaptive_quality_min_resolution">Минимальное разрешение, до которого снижается Адаптивное качество.</string>
+    <string name="summary_adaptive_quality_min_resolution">Ниже этого разрешения «Адаптивное качество» не опустится.</string>
     <string name="title_adaptive_quality_min_fps">Минимальная частота кадров</string>
-    <string name="summary_adaptive_quality_min_fps">Минимальная частота кадров, до которой снижается Адаптивное качество.</string>
+    <string name="summary_adaptive_quality_min_fps">Ниже этой частоты кадров «Адаптивное качество» не опустится.</string>
     <string name="quality_off">Выкл.</string>
     <string name="quality_motion">Сохранять плавность</string>
     <string name="quality_detail">Сохранять детализацию</string>

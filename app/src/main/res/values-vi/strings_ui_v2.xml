@@ -5,7 +5,7 @@
     <string name="settings_section_debug">Gỡ lỗi</string>
     <string name="settings_debug_summary">Khắc phục sự cố và chẩn đoán</string>
     <string name="settings_custom">Tùy chỉnh</string>
-    <string name="setting_help">Giới thiệu về %1$s</string>
+    <string name="setting_help">Về %1$s</string>
     <string name="stream_presets_help_title">Giới thiệu về cấu hình sẵn</string>
     <string name="settings_version">Phiên bản %1$s</string>
     <string name="settings_source">Mã nguồn và giấy phép</string>

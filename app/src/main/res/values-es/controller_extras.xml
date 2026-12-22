@@ -6,7 +6,7 @@
     <string name="title_checkbox_capture_system_keys">Enviar teclas del sistema</string>
     <string name="title_checkbox_back_as_meta">Atrás del teclado envía la tecla Windows</string>
     <string name="summary_checkbox_back_as_meta">Asigna la tecla Atrás de un teclado físico a la tecla Windows en lugar de Esc. El gesto Atrás de Android y el atajo del Centro de control siguen funcionando.</string>
-    <string name="title_checkbox_right_alt_as_meta">Alt derecha como tecla Windows</string>
+    <string name="title_checkbox_right_alt_as_meta">Alt derecho como tecla Windows</string>
     <string name="summary_checkbox_right_alt_as_meta">Asigna Alt derecho a la tecla Windows/Command. Déjalo desactivado si necesitas AltGr para escribir caracteres especiales.</string>
     <string name="title_checkbox_keyboard_follows_text_fields">Abrir teclado automáticamente en campos de texto</string>
     <string name="summary_checkbox_keyboard_follows_text_fields">Abre automáticamente el teclado en pantalla al enfocar un campo de texto en el PC y lo cierra después. Requiere soporte en el PC.</string>

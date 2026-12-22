@@ -17,7 +17,7 @@
     <string name="touch_layout_snap">Bám lưới: %1$s</string>
     <string name="touch_layout_snap_title">Bám lưới</string>
     <string name="touch_layout_error_json">Đây không phải bố cục Nightjar, bố cục bàn phím Artemis hay tệp Phím tùy chỉnh Artemis.</string>
-    <string name="touch_layout_error_version">Bố cục này là phiên bản %1$s. Phiên bản Nightjar này đọc bố cục phiên bản 1 và 2; hãy cập nhật Nightjar để nhập.</string>
+    <string name="touch_layout_error_version">Bố cục này thuộc phiên bản %1$s. Phiên bản Nightjar này chỉ đọc được bố cục phiên bản 1 và 2; hãy cập nhật Nightjar để nhập.</string>
     <string name="touch_layout_error_size">Bố cục giới hạn ở 32 điều khiển và 64 KiB.</string>
     <string name="touch_layout_error_duplicate">Hai điều khiển dùng chung ID %1$s. Mỗi điều khiển cần ID riêng.</string>
     <string name="touch_layout_error_control">Điều khiển %1$d (%2$s) có loại, phím, nút hoặc kích thước không được hỗ trợ.</string>

@@ -16,5 +16,5 @@
     <string name="summary_system_keys">Wysyłaj skróty systemowe jak Alt+Tab i klawisz Windows do komputera, gdy Android na to pozwala. Tylko na pełnym ekranie przechwytuje je wyłącznie w trybie pełnoekranowym.</string>
     <string name="roaming_not_metered">Oprócz danych komórkowych</string>
     <string name="roaming_any_network">Dowolna sieć</string>
-    <string name="summary_roaming">Utrzymuje strumień przy zmianie sieci zamiast go zrywać. Dowolna sieć przełącza również na dane komórkowe; wymaga wsparcia komputera.</string>
+    <string name="summary_roaming">Utrzymuje strumień przy zmianie sieci zamiast go zrywać. Dowolna sieć przełącza również na dane komórkowe; wymaga obsługi przez komputer.</string>
 </resources>

@@ -25,5 +25,5 @@
     <string name="stream_rate_change_auto_not_sent">このストリームでは損失に基づくビットレート調整を停止しました: 変更を PC に送信できませんでした。</string>
     <string name="stream_rate_change_no_answer">PC が変更に応答しませんでした。</string>
     <string name="stream_rate_change_auto_no_answer">このストリームでは損失に基づくビットレート調整を停止しました: PC が変更に応答しませんでした。</string>
-    <string name="summary_rate_change_bitrate">フレーム落ちが起きたら即座にビットレートを下げ、回線が回復したら上げます。適応ビットレートの代わりに使用され、PC 対応が必要です。</string>
+    <string name="summary_rate_change_bitrate">フレーム落ちが起きるとすぐにビットレートを下げ、回線が回復すると上げます。「適応ビットレート」の代わりに使われます。PC の対応が必要です。</string>
 </resources>

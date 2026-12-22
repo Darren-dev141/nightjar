@@ -45,7 +45,7 @@
     <string name="hint_host_audio">Oyun sesini bu cihazın yanı sıra bilgisayarın hoparlörlerinden de çalmaya devam eder.</string>
     <string name="hint_overlay_position">Performans katmanının ekran köşesi.</string>
     <string name="summary_reset_all">Tüm ayarları varsayılanlara sıfırlar. Eşleştirilmiş bilgisayarlar, oyunlar, profiller ve dil korunur.</string>
-    <string name="stream_controllers_off">Ayarlar’da Kumandalar Kapalı, bu yüzden PC’ye hiçbir kumanda ulaşmıyor.</string>
+    <string name="stream_controllers_off">Ayarlar’da “Kumandalar” kapalı, bu yüzden bilgisayara hiçbir kumanda ulaşmıyor.</string>
     <string name="title_compact_overlay_device_info">Kompakt katmanda pil ve saat</string>
     <string name="summary_compact_overlay_device_info">Kompakt performans katmanında pil yüzdesini ve yerel saati gösterir.</string>
 </resources>

@@ -4,7 +4,7 @@
     <string name="profiles_title">Profils</string>
     <string name="profiles_subtitle">Profil</string>
     <string name="profiles_summary_none">Aucun (paramètres principaux actifs)</string>
-    <string name="profiles_summary_in_use">Utilisé : %1$s</string>
+    <string name="profiles_summary_in_use">Actif : %1$s</string>
     <string name="profiles_summary_auto">Choisi selon le réseau au début du stream</string>
     <string name="profiles_section_list">Vos profils</string>
     <string name="profiles_section_choice">Profil utilisé par un stream</string>
@@ -20,7 +20,7 @@
         <item quantity="one">%d valeur définie</item>
         <item quantity="other">%d valeurs définies</item>
     </plurals>
-    <string name="profiles_marker_in_use">Utilisé</string>
+    <string name="profiles_marker_in_use">Actif</string>
     <string name="profiles_marker_rules">Choisi pour : %1$s</string>
     <string name="profiles_edit">Modifier les valeurs</string>
     <string name="profiles_rename">Renommer</string>
@@ -29,13 +29,13 @@
     <string name="profiles_copy_name">%1$s (copie)</string>
     <string name="profiles_delete_title">Supprimer %1$s ?</string>
     <string name="profiles_delete_message">Les streams qui utilisaient ce profil utiliseront les paramètres principaux. Cette action est irréversible.</string>
-    <string name="profiles_in_use">Profil utilisé</string>
+    <string name="profiles_in_use">Profil actif</string>
     <string name="profiles_none">Aucun (paramètres principaux)</string>
     <string name="profiles_main_settings">paramètres principaux</string>
     <string name="profiles_auto">Choisir selon le réseau</string>
     <string name="profiles_auto_summary_on">Activé : au début d’un stream, le réseau détermine le profil ci-dessous. L’Ethernet et les réseaux sans choix utilisent le profil utilisé.</string>
     <string name="profiles_auto_summary_off">Désactivé : chaque stream utilise le profil utilisé.</string>
-    <string name="profiles_rule_default">Profil utilisé</string>
+    <string name="profiles_rule_default">Profil actif</string>
     <string name="profiles_network_mobile">Données mobiles</string>
     <string name="profiles_network_home_wifi">Wi-Fi domestique</string>
     <string name="profiles_network_wifi">Autre Wi-Fi</string>
@@ -60,13 +60,13 @@
     <string name="profiles_location_continue">Continuer</string>
     <string name="profiles_location_denied">Pas d’accès à la position : tout Wi-Fi compte comme autre Wi-Fi. Vous pourrez l’autoriser plus tard dans les paramètres de l’appli Android.</string>
     <string name="profiles_wifi_unreadable">Impossible de lire le nom du Wi-Fi. Vérifiez que cet appareil est connecté au Wi-Fi et que la localisation est activée, ou saisissez le nom.</string>
-    <string name="profiles_order">Les paramètres s’appliquent dans cet ordre : jeu, PC, profil, puis paramètres principaux. Sur données mobiles, Plafond de débit sur données mobiles limite le débit. Les changements s’appliquent au prochain flux.</string>
+    <string name="profiles_order">Les paramètres s’appliquent dans cet ordre : jeu, PC, profil, puis paramètres principaux. Avec les données mobiles, « Plafond de débit sur données mobiles » limite le débit. Les changements s’appliquent au prochain stream.</string>
     <string name="profiles_order_no_mobile">Au début d’un stream, chaque valeur provient du premier élément qui la définit : ce jeu, ce PC, le profil, puis les paramètres principaux. Les modifications ne s’appliquent jamais à un stream déjà en cours.</string>
     <string name="profiles_privacy">Les noms des Wi-Fi domestiques restent sur cet appareil et ne sont jamais envoyés ni journalisés.</string>
 
     <!-- Bitrate on mobile data (Settings → Video) -->
     <string name="title_mobile_bitrate">Plafond de débit sur données mobiles</string>
-    <string name="summary_mobile_bitrate">Débit maximal sur données mobiles ou points d’accès limités pour économiser les données. Désactivé utilise votre débit normal partout.</string>
+    <string name="summary_mobile_bitrate">Débit maximal sur données mobiles ou partage de connexion facturé à l’usage, pour économiser les données. Désactivé utilise votre débit normal sur tous les réseaux.</string>
     <string name="mobile_bitrate_off">Désactivé</string>
 
     <!-- Stream values of a profile or a game (the PC settings screen in another mode) -->
@@ -114,14 +114,14 @@
     <string name="game_preset_competitive">Compétitif</string>
     <string name="game_preset_competitive_summary">Règle le frame pacing sur la latence la plus basse. Rien d’autre ne change.</string>
     <string name="game_preset_smoothness">Fluidité</string>
-    <string name="game_preset_smoothness_summary">Règle le frame pacing le plus fluide, qui retient les images et ajoute du délai, et désactive le rafraîchissement adaptatif pour ce jeu. Le débit ne change pas.</string>
+    <string name="game_preset_smoothness_summary">Règle le frame pacing le plus fluide, qui retient les images et ajoute du délai, et désactive le rafraîchissement variable pour ce jeu. Le débit ne change pas.</string>
     <string name="game_preset_quality">Qualité</string>
     <string name="game_preset_quality_summary" formatted="false">Règle le débit à 150 % de celui du PC, ou des réglages principaux si le PC n’en a pas, jusqu’à la limite du PC. Le frame pacing et le rafraîchissement adaptatif ne changent pas ; sur une connexion faible, les images plus lourdes peuvent ajouter du délai.</string>
     <string name="game_preset_custom">Personnalisé</string>
     <string name="game_preset_custom_summary">Vos propres valeurs, réglées ci-dessous.</string>
     <string name="profiles_screen">Profil pour cet écran</string>
     <string name="profiles_screen_none">Aucun profil pour cet écran</string>
-    <string name="profiles_screen_summary">Nightjar est sur %1$s. Un stream lancé ici utilise ce profil, avant le réseau et le profil utilisé.</string>
+    <string name="profiles_screen_summary">Nightjar est sur %1$s. Un stream lancé sur cet écran utilise ce profil, avant celui du réseau et le profil actif.</string>
     <string name="profiles_screen_built_in">Écran de cet appareil</string>
     <string name="profiles_marker_screen">Gardé pour %1$s</string>
     <string name="profiles_screen_forget">Oublier l’écran</string>

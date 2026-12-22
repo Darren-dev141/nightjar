@@ -5,7 +5,7 @@
     <string name="color_lut_off">Вимк.</string>
     <string name="color_lut_disabled">Вимкнено</string>
     <string name="color_lut_display_header">Екран: %1$s</string>
-    <string name="color_lut_explanation">Імпортуйте окремі файли 3D LUT Adobe .cube (до 65×65×65) для SDR і HDR10 на цьому екрані. Застосовується після тонального відображення, масштабування та Frame Warp; оверлеї залишаються без змін.</string>
+    <string name="color_lut_explanation">Імпортуйте окремі файли Adobe .cube 3D LUT (до 65×65×65) для SDR і HDR10 на цьому екрані. LUT діє після тонального відображення, масштабування та Frame Warp; оверлеї не змінюються.</string>
     <string name="color_lut_inherited_note">Використовується загальне калібрування вбудованого екрана, доки ви не імпортуєте LUT саме для цього екрана.</string>
     <string name="color_lut_sdr_title">Колірна LUT SDR</string>
     <string name="color_lut_hdr_title">Колірна LUT HDR10</string>

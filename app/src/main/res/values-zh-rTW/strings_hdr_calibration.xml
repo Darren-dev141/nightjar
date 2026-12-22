@@ -5,11 +5,11 @@
     <string name="hdr_calibration_not_calibrated">尚未校準</string>
     <string name="hdr_calibration_step_badge">步驟 %1$d / 3</string>
     <string name="hdr_calibration_step_min_title">最低亮度（黑階）</string>
-    <string name="hdr_calibration_step_min_hint">調低至內部方塊剛好融入黑色區域中。</string>
-    <string name="hdr_calibration_step_peak_title">峰值亮度（10% 視窗）</string>
-    <string name="hdr_calibration_step_peak_hint">調高至內部方塊剛好融入高亮區域中。</string>
+    <string name="hdr_calibration_step_min_hint">調低到內部方塊剛好融入黑色區域為止。</string>
+    <string name="hdr_calibration_step_peak_title">峰值亮度（10% 區域）</string>
+    <string name="hdr_calibration_step_peak_hint">調高到內部方塊剛好融入高亮區域為止。</string>
     <string name="hdr_calibration_step_fall_title">全螢幕持續亮度</string>
-    <string name="hdr_calibration_step_fall_hint">調高至內部方塊剛好融入全螢幕白色背景中。</string>
+    <string name="hdr_calibration_step_fall_hint">調高到內部方塊剛好融入全螢幕畫面為止。</string>
     <string name="hdr_calibration_sdr_preview">SDR 預覽模式 — 請在此顯示器上開啟 HDR 以進行準確校準。</string>
     <string name="hdr_calibration_nits_fine">%1$.3f 尼特</string>
     <string name="hdr_calibration_nits_int">%1$d 尼特</string>

@@ -9,7 +9,7 @@
     <string name="stream_host_abr_failed">PC không bật tốc độ bit tự động: %1$s</string>
     <string name="title_auto_bitrate">Tốc độ bit thích ứng</string>
     <string name="title_thermal_protection">Bảo vệ nhiệt</string>
-    <string name="dialog_thermal_protection">Giảm tốc độ bit và độ phân giải khi thiết bị nóng (cần Tốc độ bit thích ứng Tích cực hoặc Chất lượng thích ứng). Bật nếu thiết bị quá nhiệt.</string>
+    <string name="dialog_thermal_protection">Giảm tốc độ bit và độ phân giải khi thiết bị nóng (cần “Tốc độ bit thích ứng” ở mức “Tích cực” hoặc “Chất lượng thích ứng”). Bật nếu thiết bị hay quá nóng.</string>
     <string name="title_automatic_bitrate">Tốc độ bit tự động</string>
     <string name="dialog_automatic_bitrate">Tự động chọn tốc độ bit phù hợp với độ phân giải, tốc độ khung hình và bộ mã hóa. Tắt để tự đặt tốc độ bit.</string>
 </resources>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="stream_touch_off_help">Le tactile est désactivé. Balayez vers l’arrière ou appuyez sur Retour pour ouvrir le Centre de contrôle.</string>
+    <string name="stream_touch_off_help">Le tactile est désactivé. Faites le geste Retour ou appuyez sur Retour pour ouvrir le Centre de contrôle.</string>
     <string name="title_local_cursor_speed">Vitesse du curseur local</string>
     <string name="title_trackpad_acceleration">Accélération du pavé tactile</string>
     <string name="summary_trackpad_acceleration">Les glissements lents visent avec précision tandis que les glissements rapides vont plus loin. Désactivez pour un mouvement 1:1 ; appliqué au prochain flux.</string>
@@ -11,7 +11,7 @@
         <item>Forte</item>
     </string-array>
     <string name="title_trackpad_momentum">Inertie de glissement du pavé tactile</string>
-    <string name="summary_trackpad_momentum">Laisse le curseur glisser brièvement après un geste rapide ; retouchez l’écran pour l’arrêter net. S’applique à Pavé tactile et Curseur local.</string>
+    <string name="summary_trackpad_momentum">Laisse le curseur glisser brièvement après un geste rapide ; touchez à nouveau l’écran pour l’arrêter net. S’applique aux modes Pavé tactile et Curseur local.</string>
     <string-array name="trackpad_momentum_glide_names">
         <item>@string/settings_choice_off</item>
         <item>Courte</item>
@@ -40,7 +40,7 @@
     <string name="title_four_finger_tap">Appui à quatre doigts</string>
     <string name="summary_four_finger_tap">Action d’un appui rapide à quatre doigts : Clavier Android, Clavier PC (avec touches F/Ctrl/Win), Panneau clavier et souris, Clic central ou Désactivé.</string>
     <string name="title_multi_touch_finger_taps">Appuis multi-doigts en mode Multi-touch</string>
-    <string name="title_finger_tap_on_cancel">Récupérer les appuis multi-doigts annulés</string>
+    <string name="title_finger_tap_on_cancel">Récupérer les appuis à plusieurs doigts annulés</string>
     <string name="summary_finger_tap_on_cancel">Déclenche les actions à trois et quatre doigts même si Android annule le geste trop tôt. Activez uniquement si ces appuis ne répondent pas.</string>
     <string name="summary_multi_touch_finger_taps">Déclenche les raccourcis à trois et quatre doigts en mode Multi-touch au lieu d’envoyer ces appuis au PC.</string>
     <string name="title_pinch_to_zoom">Pincer pour zoomer</string>

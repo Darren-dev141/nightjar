@@ -38,14 +38,14 @@
     <string name="desktop_controls_navigation_visible">Pokaż klawisze nawigacyjne</string>
     <string name="desktop_controls_numpad_visible">Pokaż klawiaturę numeryczną</string>
     <string name="desktop_controls_shortcuts_visible">Pokaż skróty</string>
-    <string name="desktop_controls_edit_shortcuts">Edytuj skróty klawiaturowe</string>
+    <string name="desktop_controls_edit_shortcuts">Edytuj skróty klawiszowe</string>
     <string name="desktop_controls_shortcut_up">Przenieś wyżej</string>
     <string name="desktop_controls_shortcut_down">Przenieś niżej</string>
     <string name="desktop_controls_reset">Resetuj panel</string>
     <string name="desktop_controls_reset_title">Zresetować sterowanie pulpitem?</string>
-    <string name="desktop_controls_reset_message">Przywróć pierwotny rozmiar, wygląd i elementy sterowania panelu. Zapisane skróty klawiaturowe i ustawienia transmisji pozostaną bez zmian.</string>
+    <string name="desktop_controls_reset_message">Przywrócić pierwotny rozmiar, wygląd i elementy sterowania panelu? Zapisane skróty klawiszowe i ustawienia strumienia pozostaną bez zmian.</string>
     <string name="desktop_controls_apply">Zastosuj</string>
-    <string name="desktop_controls_no_shortcuts">Dodaj skrót poniżej. Zapisane skróty są współdzielone z ustawieniami skrótów klawiaturowych.</string>
+    <string name="desktop_controls_no_shortcuts">Dodaj skrót poniżej. Zapisane skróty są współdzielone z ustawieniami skrótów klawiszowych.</string>
     <string name="desktop_controls_space">Spacja</string>
     <string name="desktop_controls_shortcut_copy">Kopiuj</string>
     <string name="desktop_controls_shortcut_paste">Wklej</string>

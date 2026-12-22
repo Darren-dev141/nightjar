@@ -109,7 +109,7 @@
     <string name="stream_switch_display">디스플레이 전환</string>
     <string name="stream_switch_display_item">디스플레이 %1$d</string>
     <string name="stream_switch_display_item_res">디스플레이 %1$d · %2$d × %3$d</string>
-    <string name="stream_switch_display_primary">기본</string>
+    <string name="stream_switch_display_primary">주 디스플레이</string>
     <string name="stream_switch_display_active">활성</string>
     <string name="stream_switch_display_done">%1$s(으)로 전환했습니다</string>
     <string name="stream_switch_display_failed">디스플레이를 전환할 수 없습니다: %1$s</string>

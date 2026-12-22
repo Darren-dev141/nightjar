@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_usb_forwarding">Przekierowanie USB</string>
-    <string name="summary_usb_forwarding">Przekazuj podłączone urządzenia USB (np. tablety graficzne lub klucze bezpieczeństwa) do komputera z poziomu Centrum sterowania. Wymaga wsparcia komputera.</string>
+    <string name="summary_usb_forwarding">Przekazuj podłączone urządzenia USB (np. tablety graficzne lub klucze zabezpieczeń) do komputera z poziomu Centrum sterowania. Wymaga obsługi przez komputer.</string>
     <string name="stream_usb_devices">Urządzenia USB</string>
     <string name="usb_forwarding_pick_title">Przekaż urządzenie USB</string>
     <string name="usb_forwarding_auto_button">Automatycznie</string>
     <string name="usb_forwarding_auto_title">Przekazuj po każdym podłączeniu</string>
     <string name="usb_forwarding_none">Brak urządzeń USB do przekazania. Huby i kontrolery obsługiwane przez tę aplikację nie są wyświetlane.</string>
     <string name="usb_forwarding_detach">Odłącz %1$s</string>
-    <string name="usb_forwarding_asking">Proszenie PC o podłączenie %1$s…</string>
-    <string name="usb_forwarding_attached">%1$s jest podłączone do PC</string>
-    <string name="usb_forwarding_detached">%1$s jest odłączone od PC</string>
+    <string name="usb_forwarding_asking">Wysyłanie prośby o podłączenie: %1$s…</string>
+    <string name="usb_forwarding_attached">Podłączono do komputera: %1$s</string>
+    <string name="usb_forwarding_detached">Odłączono od komputera: %1$s</string>
     <string name="usb_forwarding_unplugged">%1$s wyjęto i jest odłączone od PC</string>
     <string name="usb_forwarding_refused">PC odrzucił %1$s: %2$s</string>
     <string name="usb_forwarding_failed">Nie udało się przekazać %1$s: %2$s</string>

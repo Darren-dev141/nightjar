@@ -127,9 +127,9 @@
     <string name="dvr_clips_saved">Đã lưu vào Movies/Nightjar: %1$s</string>
     <string name="dvr_clips_share_title">Chia sẻ clip</string>
     <string name="dvr_clips_delete">Xóa clip</string>
-    <string name="dvr_clips_delete_confirm">Xóa %1$s khỏi %2$s? Hành động này không thể hoàn tác.</string>
+    <string name="dvr_clips_delete_confirm">Xóa %1$s khỏi %2$s? Không thể hoàn tác thao tác này.</string>
     <string name="dvr_clips_deleted">Đã xóa clip</string>
-    <string name="dvr_clips_delete_permission">Bật điều khiển máy chủ cho thiết bị này trên PC để xóa clip.</string>
+    <string name="dvr_clips_delete_permission">Bật “Điều khiển PC” cho thiết bị này trên PC để xóa clip.</string>
     <string name="dvr_clips_load_more">Tải thêm</string>
     <string name="dvr_clips_kind_replay">Phát lại</string>
     <string name="dvr_clips_kind_manual">Bản ghi</string>

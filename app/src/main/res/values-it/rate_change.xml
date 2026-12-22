@@ -25,5 +25,5 @@
     <string name="stream_rate_change_auto_not_sent">Bitrate basato sulle perdite interrotto per questo stream: non è stato possibile inviare una modifica al PC.</string>
     <string name="stream_rate_change_no_answer">Il PC non ha risposto alla modifica.</string>
     <string name="stream_rate_change_auto_no_answer">Bitrate basato sulle perdite interrotto per questo stream: il PC non ha risposto a una modifica.</string>
-    <string name="summary_rate_change_bitrate">Abbassa il bitrate appena si perdono fotogrammi e lo rialza quando la rete si libera, al posto di Bitrate adattivo. Richiede supporto del PC.</string>
+    <string name="summary_rate_change_bitrate">Abbassa il bitrate appena si perdono fotogrammi e lo rialza quando la rete si libera, al posto di Bitrate adattivo. Richiede il supporto del PC.</string>
 </resources>

@@ -10,7 +10,7 @@
     <string name="guide_text">Instale e abra no PC um app de streaming compatível com Moonlight. Selecione o PC no Nightjar e digite o PIN no app do PC.</string>
     <string name="guide_done">Entendi</string>
     <string name="guide_troubleshooting">Ajuda</string>
-    <string name="pair_guide_devices">No PC, abra o console do aplicativo de streaming e selecione “Devices”.</string>
+    <string name="pair_guide_devices">No PC, abra a interface web do app de transmissão e selecione “Dispositivos”.</string>
     <string name="pair_guide_generic">No PC, abra o aplicativo de streaming e procure a solicitação de pareamento.</string>
     <string name="pair_guide_enter">Selecione este dispositivo e digite o PIN acima.</string>
     <string name="pair_success_named">Pareado com %1$s</string>

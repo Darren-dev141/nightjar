@@ -24,7 +24,7 @@
     <string name="touch_layout_hold">押している間だけ押下</string>
     <string name="touch_layout_pressed">押下中</string>
     <string name="touch_layout_released">解放</string>
-    <string name="touch_layout_invalid">名前、キーまたはボタン、数値が範囲内かを確認してください。</string>
+    <string name="touch_layout_invalid">名前、キーまたはボタンを確認し、数値が範囲内かどうかも確かめてください。</string>
     <string name="desktop_zoom_enable">ピンチズームとパンを有効にする</string>
     <string name="desktop_zoom_disable">ピンチズームとパンを無効にする</string>
     <string name="desktop_zoom_reset">ズームをリセット</string>

@@ -31,7 +31,7 @@
     <string name="folders_no_picker">На цьому пристрої немає відповідного засобу вибору файлів.</string>
     <string name="folders_downloading">Завантаження %1$s: %2$s з %3$s</string>
     <string name="folders_uploading">Вивантаження %1$s: %2$s з %3$s</string>
-    <string name="folders_downloaded">%1$s збережено в «Завантаження»</string>
+    <string name="folders_downloaded">%1$s збережено в папці «Завантаження»</string>
     <string name="folders_saved">%1$s збережено</string>
     <string name="folders_uploaded">Вивантажено як %1$s</string>
     <string name="folders_cancelled">Передавання скасовано.</string>

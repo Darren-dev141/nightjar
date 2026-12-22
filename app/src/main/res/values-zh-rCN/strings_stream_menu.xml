@@ -68,7 +68,7 @@
     <string name="stream_tile_shortcuts">快捷键</string>
     <string name="stream_tile_microphone">麦克风</string>
     <string name="stream_tile_touch_mode">触控模式</string>
-    <string name="stream_tile_onscreen_controls">屏幕按键</string>
+    <string name="stream_tile_onscreen_controls">虚拟手柄</string>
     <string name="stream_tile_quality">画质</string>
     <string name="stream_tile_video_output">视频输出</string>
     <string name="stream_tile_zoom">缩放</string>
@@ -122,7 +122,7 @@
     <string name="dvr_clips_loading">正在加载已保存的片段…</string>
     <string name="dvr_clips_empty">此电脑上尚未保存任何片段。</string>
     <string name="dvr_clips_downloading">正在下载 %1$s…</string>
-    <string name="dvr_clips_save">保存到影片</string>
+    <string name="dvr_clips_save">保存到 Movies</string>
     <string name="dvr_clips_save_and_share">保存并分享</string>
     <string name="dvr_clips_saved">已保存到 Movies/Nightjar：%1$s</string>
     <string name="dvr_clips_share_title">分享片段</string>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="title_packed_444">전체 크로마</string>
+    <string name="title_packed_444">풀 크로마</string>
     <string name="title_frame_warp">Frame Warp</string>
     <string name="summary_frame_warp">마우스나 오른쪽 스틱으로 시점을 돌릴 때 최신 프레임을 즉시 보정해 빠른 반응성을 제공합니다. PC 지원이 필요합니다(Dolby Vision 화면에서는 HDR10 사용).</string>
     <string name="title_motion_cover">손실된 프레임 보완</string>
@@ -14,7 +14,7 @@
     <string name="frame_warp_overlay_off">Frame Warp: 이 스트림에서 꺼짐</string>
     <string name="frame_warp_unavailable">이 스트림에서 Frame Warp가 꺼졌습니다: %1$s</string>
     <string name="frame_warp_reason_hdr">이 기기는 디코더에서 직접 출력할 때만 HDR을 표시합니다</string>
-    <string name="frame_warp_reason_full_chroma">전체 크로마가 켜져 있습니다</string>
+    <string name="frame_warp_reason_full_chroma">풀 크로마가 켜져 있습니다</string>
     <string name="frame_warp_reason_renderer">GPU 경로를 시작하지 못했습니다</string>
     <string name="frame_warp_replaces_upscaling">Frame Warp는 업스케일링 없이 화면을 그립니다.</string>
     <string name="scut_deleted_pc">PC 삭제됨</string>
@@ -35,7 +35,7 @@
     <string name="pair_pc_offline">PC를 절전 해제하고 스트리밍 앱을 실행하세요.\n같은 네트워크를 사용한 후 다시 시도하세요.</string>
     <string name="pair_pc_ingame">PC의 스트림을 중지한 후 다시 페어링하세요.</string>
     <string name="pair_pairing_title">PC와 페어링</string>
-    <string name="pair_pairing_help">PC에서 스트리밍 앱의 웹 인터페이스를 열고 페어링 요청을 찾으세요.</string>
+    <string name="pair_pairing_help">PC에서 스트리밍 앱의 웹 UI를 열고 페어링 요청을 찾으세요.</string>
     <string name="pair_incorrect_pin">PIN이 거부되었습니다. 페어링을 다시 시작하고 PC에 새 PIN을 입력하세요.</string>
     <string name="pair_fail">PIN을 제시간에 입력하지 않는 등의 이유로 PC가 페어링을 끝냈습니다. 페어링을 다시 시작하고 새 PIN을 PC에 입력하세요.</string>
     <string name="pair_already_in_progress">다른 페어링 요청이 대기 중입니다. PC에서 완료하거나 요청이 만료될 때까지 기다린 후 다시 시도하세요.</string>
@@ -52,11 +52,11 @@
     <string name="error_404">PC를 찾을 수 없습니다(404).\n스트리밍 앱을 실행하거나 업데이트한 후 다시 시도하세요.</string>
     <string name="title_decoding_error">비디오 디코더 오류</string>
     <string name="message_decoding_error">동영상 디코딩에 실패했습니다.\n다른 코덱이나 더 낮은 해상도를 사용해 보세요.</string>
-    <string name="title_decoding_reset">비디오 설정 초기화됨</string>
+    <string name="title_decoding_reset">영상 설정 초기화됨</string>
     <string name="message_decoding_reset">동영상 디코딩이 계속 실패했습니다.\n스트림 설정이 초기화되었습니다.</string>
     <string name="error_usb_prohibited">기기 관리자가 USB 접근을 차단했습니다.</string>
     <string name="unable_to_pin_shortcut">런처에서 바로가기를 추가할 수 없습니다.</string>
-    <string name="video_decoder_init_failed">이 기기에서 영상을 시작하지 못했습니다. 설정에서 해상도를 낮추거나 다른 동영상 코덱을 선택한 후 다시 시도하세요.</string>
+    <string name="video_decoder_init_failed">이 기기에서 영상을 시작하지 못했습니다. 설정에서 해상도를 낮추거나 다른 비디오 코덱을 선택한 후 다시 시도하세요.</string>
     <string name="no_video_received_error">PC가 응답했지만 영상이 도착하지 않았습니다. 방화벽이 스트림을 차단하고 있을 가능성이 큽니다.</string>
     <string name="no_frame_received_error">영상은 도착했지만 완전한 화면이 없습니다. 비트레이트를 낮추거나 더 빠른 네트워크를 사용한 후 다시 시도하세요.</string>
     <string name="early_termination_error">PC에 보호된 동영상이 표시되어 스트리밍할 수 없습니다. PC에서 해당 동영상을 닫은 후 스트림을 다시 시작하세요.</string>
@@ -118,7 +118,7 @@
     <string name="summary_fps_list">스트림 프레임 속도(FPS)입니다. 높을수록 부드럽지만 더 많은 대역폭과 디코딩 성능이 필요합니다.</string>
     <string name="title_seekbar_bitrate">비트레이트</string>
     <string name="suffix_seekbar_bitrate_mbps">Mbps</string>
-    <string name="dialog_seekbar_bitrate">초당 영상 대역폭입니다. 높을수록 선명하며, 스트림이 끊기거나 프레임이 드롭되면 낮추세요.</string>
+    <string name="dialog_seekbar_bitrate">초당 영상 대역폭입니다. 높을수록 선명하며, 스트림이 끊기거나 프레임이 누락되면 낮추세요.</string>
     <string name="seekbar_decrease">낮추기</string>
     <string name="seekbar_increase">높이기</string>
     <string name="seekbar_presets">사전 설정</string>
@@ -192,7 +192,7 @@
     <string name="dialog_text_reset_osc">모든 화면 버튼을 기본 크기와 위치로 되돌릴까요? 게임별 레이아웃도 함께 초기화됩니다.</string>
     <string name="toast_reset_osc_success">화면 컨트롤을 기본값으로 초기화했습니다</string>
     <string name="title_osc_opacity">불투명도</string>
-    <string name="summary_osc_opacity">화면 컨트롤의 투명도입니다. 낮출수록 아래 게임 화면이 더 잘 보입니다.</string>
+    <string name="summary_osc_opacity">화면 컨트롤의 불투명도입니다. 낮출수록 아래 게임 화면이 더 잘 보입니다.</string>
     <string name="suffix_osc_opacity">%</string>
     <string name="title_checkbox_enable_pip">PIP 모드</string>
     <string name="summary_checkbox_enable_pip">앱을 나가도 작은 플로팅 창에서 스트림을 계속 재생합니다. 끄면 앱을 나갈 때 연결이 종료됩니다.</string>
@@ -264,7 +264,7 @@
     <string name="latency_receive_render">클라이언트 지연 시간</string>
     <string name="latency_host_processing">호스트 처리</string>
     <string name="latency_host_processing_send">호스트에서 네트워크까지</string>
-    <string name="latency_host_split">호스트 대기 / 인코딩 / 전송 (평균): %1$.2f / %2$.2f / %3$.2f</string>
+    <string name="latency_host_split">호스트 평균(대기 / 인코딩 / 전송): %1$.2f / %2$.2f / %3$.2f</string>
     <string name="yuv444_fallback">이 스트림에서는 4:4:4 풀 컬러를 사용할 수 없습니다.</string>
     <string name="yuv444_fallback_hdr">HDR에서는 4:4:4 풀 컬러를 사용할 수 없습니다. HDR이 우선합니다.</string>
     <string name="title_virtual_display">가상 디스플레이</string>
@@ -293,7 +293,7 @@
     <string name="stream_clipboard_empty">클립보드에 일반 텍스트가 없습니다</string>
     <string name="stream_clipboard_sent">클립보드 텍스트를 PC로 보냈습니다</string>
     <string name="stream_clipboard_received">PC 텍스트를 클립보드에 복사했습니다</string>
-    <string name="stream_server_commands">서버 명령</string>
+    <string name="stream_server_commands">PC 명령</string>
     <string name="stream_command_confirm">이 명령을 PC에서 실행할까요?\nPC가 변경되거나 세션이 종료될 수 있습니다.</string>
     <string name="stream_command_run">명령 실행</string>
     <string name="stream_command_sent">명령을 보냈습니다. 결과는 알 수 없습니다.</string>
@@ -323,7 +323,7 @@
     <string name="videoformat_pyrowave">PyroWave(PC 지원 필요)</string>
     <string name="settings">설정</string>
     <string name="settings_navigate_up">위로 이동</string>
-    <string name="settings_section_video">동영상</string>
+    <string name="settings_section_video">영상</string>
     <string name="settings_section_video_summary">%1$s · %2$s · %3$s · %4$s</string>
     <string name="settings_section_input">터치 및 키보드</string>
     <string name="settings_section_input_summary">터치, 화면 컨트롤, 마우스, 키보드</string>
@@ -381,7 +381,7 @@
     <string name="upscaling_hdr">HDR/10비트는 색상과 정밀도를 유지하기 위해 직접 출력을 사용합니다.</string>
     <string name="upscaling_pyrowave">PyroWave 스트림은 FSR과 SGSR 모두 GPU에서 SGSR을 사용합니다.</string>
     <string name="upscaling_native">스트림이 이미 출력 해상도를 채우므로 업스케일링이 필요하지 않습니다.</string>
-    <string name="upscaling_unsupported">GLES 3.0 동영상 텍스처 또는 EGL 프레젠테이션 타이밍을 사용할 수 없습니다.</string>
+    <string name="upscaling_unsupported">GLES 3.0 비디오 텍스처 또는 EGL 프레젠테이션 타이밍을 사용할 수 없습니다.</string>
     <string name="upscaling_gpu_error">GPU 경로 또는 디코더 서피스에 오류가 발생했습니다. 다시 연결할 때까지 직접 출력이 유지됩니다.</string>
     <string name="upscaling_slow">추가 처리 시간이 반복적으로 1프레임을 초과했습니다. 다시 연결할 때까지 직접 출력이 유지됩니다.</string>
     <string name="upscaling_dropped">GPU 경로에서 프레임이 반복적으로 누락되었습니다. 다시 연결할 때까지 직접 출력이 유지됩니다.</string>
@@ -432,14 +432,14 @@
     <string name="stream_menu_button_default">기본값</string>
     <string name="stream_menu_button_none">끔</string>
     <string name="title_lower_refresh">배터리 절약 주사율</string>
-    <string name="summary_lower_refresh">최대 주사율을 유지하는 대신 디스플레이 Hz를 낮춰 배터리를 절약합니다. 게임에 맞추기는 게임 FPS를 따르며(PC 지원 필요), 끄기는 최저 지연을 제공합니다.</string>
+    <string name="summary_lower_refresh">최대 주사율을 유지하는 대신 디스플레이 Hz를 낮춰 배터리를 절약합니다. ‘사용, 게임에 맞춤’은 게임 FPS를 따르며(PC 지원 필요), ‘사용 안함’은 지연 시간이 가장 짧습니다.</string>
     <string-array name="lower_refresh_choice_names">
         <item>사용 안함</item>
         <item>사용</item>
         <item>사용, 게임에 맞춤</item>
     </string-array>
-    <string name="tag_unused_refresh">사용 안함: 이 화면의 %1$d Hz는 프레임 속도의 2~4배가 아닙니다</string>
-    <string name="tag_unused_refresh_switched">사용 안함: 스트림이 이 화면을 전환하는 %1$d Hz는 프레임 속도의 2~4배가 아닙니다</string>
+    <string name="tag_unused_refresh">사용되지 않음: 이 화면의 %1$d Hz는 프레임 속도의 2~4배가 아닙니다</string>
+    <string name="tag_unused_refresh_switched">사용되지 않음: 스트림이 이 화면을 전환하는 %1$d Hz는 프레임 속도의 2~4배가 아닙니다</string>
     <string name="tag_unused_with">%1$s에서는 사용할 수 없음</string>
     <string name="scut_outdated_title">오래된 바로가기</string>
     <string name="scut_pc_gone">이 바로가기의 PC가 더 이상 PC 목록에 없습니다. PC 목록에서 다시 추가하세요.</string>
@@ -456,7 +456,7 @@
     <string name="applist_quit_fail_check">%1$s을(를) 종료하지 못했습니다. PC가 켜져 있고 이 네트워크에 연결되어 있는지 확인한 다음 다시 시도하세요.</string>
     <string name="applist_quit_other_device">다른 기기에서 시작한 게임이므로 그 기기나 PC에서만 종료할 수 있습니다.</string>
     <string name="title_jumbo_frames">점보 프레임 (9000바이트)</string>
-    <string name="summary_jumbo_frames">점보 프레임이 설정된 유선 네트워크에서 더 큰 9000바이트 패킷을 사용합니다. 시작 시 짧은 확인이 추가되며, 미지원 시 자동 해제됩니다.</string>
+    <string name="summary_jumbo_frames">점보 프레임이 설정된 유선 네트워크에서 더 큰 9000바이트 패킷을 사용합니다. 시작할 때 짧은 확인이 추가되며, 지원되지 않으면 자동으로 일반 패킷을 사용합니다.</string>
     <string name="jumbo_frames_fallback">점보 프레임이 네트워크 확인에 실패해 표준 패킷을 사용합니다.</string>
     <string name="jumbo_untested_no_video">점보 프레임이 이전에 이 네트워크 확인을 통과해 이번 시작에서는 확인을 건너뛰었습니다. 스트림을 다시 시작하면 Nightjar가 먼저 네트워크를 확인합니다.</string>
     <string name="game_info_category">표지와 게임 정보</string>
@@ -493,7 +493,7 @@
     <string name="simple_picture_best">최고</string>
     <string name="simple_picture_save_data">데이터 절약</string>
     <string name="title_simple_screen">화면</string>
-    <string name="summary_simple_screen">이 화면의 기본 해상도와 주사율을 사용합니다. 스트림이 끊기면 영상에서 낮추세요.</string>
+    <string name="summary_simple_screen">이 화면의 기본 해상도와 주사율을 사용합니다. 스트림이 끊기면 ‘영상’ 설정에서 낮추세요.</string>
     <string name="simple_screen_value">%1$d×%2$d, %3$d Hz</string>
     <string name="title_simple_hdr">HDR</string>
     <string name="simple_hdr_auto">자동(추천)</string>
@@ -519,7 +519,7 @@
     <string name="frame_warp_overlay_confidence">%1$s, 신뢰도 %2$s%%</string>
     <string name="frame_warp_overlay_confidence_gyro">%1$s, 신뢰도 %2$s%%, 자이로 고정</string>
     <string name="title_hdr_format">HDR 형식</string>
-    <string name="summary_hdr_format">자동은 양쪽이 모두 지원하는 최상의 HDR 형식을 선택합니다. HDR 색상이 이상할 때만 Dolby Vision 제외 또는 HDR10으로 바꾸세요.</string>
+    <string name="summary_hdr_format">‘자동’은 양쪽이 모두 지원하는 최상의 HDR 형식을 선택합니다. HDR 색상이 이상할 때만 ‘Dolby Vision 제외’ 또는 ‘HDR10만’으로 바꾸세요.</string>
     <string name="hdr_format_auto">자동</string>
     <string name="hdr_format_no_dolby_vision">Dolby Vision 제외</string>
     <string name="hdr_format_hdr10">HDR10만</string>
@@ -534,8 +534,8 @@
     <string name="stream_dvr_saving">클립 저장 중…</string>
     <string name="stream_dvr_clip_saved">클립 저장됨(%1$d초, %2$s)</string>
     <string name="stream_dvr_recording_saved">녹화 저장됨(%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">호스트 PC에서 인스턴트 리플레이가 꺼져 있습니다. 클립을 저장하려면 호스트 PC 설정에서 “Instant replay &amp; clips”를 켜세요.</string>
-    <string name="stream_dvr_reason_pyrowave">PyroWave로 스트리밍하는 동안에는 클립을 저장할 수 없습니다. “Instant replay &amp; clips”를 사용하려면 H.264, HEVC 또는 AV1로 전환하세요.</string>
+    <string name="stream_dvr_reason_disabled">호스트 PC에서 인스턴트 리플레이가 꺼져 있습니다. 클립을 저장하려면 호스트 PC 설정에서 ‘인스턴트 리플레이 및 클립’을 켜세요.</string>
+    <string name="stream_dvr_reason_pyrowave">PyroWave로 스트리밍하는 동안에는 클립을 저장할 수 없습니다. ‘인스턴트 리플레이 및 클립’을 사용하려면 H.264, HEVC 또는 AV1으로 전환하세요.</string>
     <string name="stream_dvr_reason_disk">호스트 PC의 디스크 여유 공간이 부족해 이 클립을 저장할 수 없습니다. 공간을 확보하거나 오래된 클립을 삭제하세요.</string>
     <string name="stream_dvr_reason_no_keyframe">스트림이 전체 프레임을 캡처하기를 기다리는 중입니다. 잠시 후 다시 저장해 보세요.</string>
     <string name="stream_dvr_reason_audio">클립에는 Opus 오디오가 필요합니다. 클립을 녹화하려면 오디오 코덱을 패스스루에서 Opus로 바꾸세요.</string>
@@ -575,7 +575,7 @@
     <string name="hub_sync_keep_mine">내 변경 유지</string>
     <string name="hub_sync_use_pc">PC 버전 사용</string>
     <string name="hub_sync_save_copy">새로 저장</string>
-    <string name="hub_sync_permission_denied">이 기기에서 PC의 프로필을 볼 수 있지만, 변경 사항을 저장하려면 호스트 콘솔에서 실행 권한이 필요합니다.</string>
+    <string name="hub_sync_permission_denied">이 기기에서 이 PC의 프로필을 볼 수 있지만, 변경 사항을 저장하려면 PC 웹 UI에서 ‘앱 실행’ 권한을 허용해야 합니다.</string>
     <string name="hub_sync_offline_saved">PC가 오프라인입니다. 변경 사항이 이 기기에 저장되었으며 PC가 다시 연결되면 자동으로 동기화됩니다.</string>
     <string name="hub_override_badge">이 게임에 대해 PC에서 재정의됨</string>
     <string name="hub_override_explain">호스트 재정의는 이 기기의 게임, 게임, 기기, PC 기본값 순서로 우선 적용됩니다(%1$s).</string>
@@ -597,7 +597,7 @@
     <string name="party_audio_speaking">말하는 중</string>
     <string name="party_audio_no_mic">활성 마이크 없음</string>
     <string name="party_audio_mute_for_me">나에게만 음소거</string>
-    <string name="party_audio_stereo_pan">스테레오 팬</string>
+    <string name="party_audio_stereo_pan">스테레오 패닝</string>
     <string name="party_audio_pc_speakers">PC 스피커 출력</string>
     <string name="party_audio_play_pc_speakers">PC 스피커로 재생</string>
     <string name="party_audio_owner_only_note">이 세션을 호스팅하는 기기만 PC 스피커 출력을 변경할 수 있습니다.</string>
@@ -633,10 +633,10 @@
     <string name="stylus_action_mouse_x2">마우스 앞으로</string>
     <string name="stylus_action_key_ctrl_z">실행 취소 (Ctrl+Z)</string>
     <string name="stylus_action_key_ctrl_y">다시 실행 (Ctrl+Y)</string>
-    <string name="stylus_action_key_shift">Shift 길게 누르기</string>
-    <string name="stylus_action_key_ctrl">Ctrl 길게 누르기</string>
-    <string name="stylus_action_key_alt">Alt 길게 누르기</string>
-    <string name="stylus_action_key_space">Space 길게 누르기</string>
+    <string name="stylus_action_key_shift">Shift 누르고 있기</string>
+    <string name="stylus_action_key_ctrl">Ctrl 누르고 있기</string>
+    <string name="stylus_action_key_alt">Alt 누르고 있기</string>
+    <string name="stylus_action_key_space">Space 누르고 있기</string>
     <string name="stylus_action_key_escape">Esc</string>
     <string name="stylus_action_control_center">제어 센터 열기</string>
     <string name="diagnostics_copied_synced">진단 정보를 복사하여 PC 클립보드로 보냈습니다</string>
@@ -693,7 +693,7 @@
     <string name="webui_back">뒤로</string>
     <string name="webui_refresh">새로고침</string>
     <string name="webui_open_in_browser">브라우저에서 열기</string>
-    <string name="webui_unavailable">호스트 웹 콘솔 주소를 사용할 수 없습니다.</string>
+    <string name="webui_unavailable">PC 웹 UI 주소를 사용할 수 없습니다.</string>
     <string name="webui_ssl_blocked_title">인증서 불일치로 차단됨</string>
     <string name="webui_ssl_mismatch_blocked">호스트가 제시한 TLS 인증서가 페어링된 지문과 일치하지 않아 보안을 위해 연결을 차단했습니다.</string>
     <string name="webui_ssl_no_pinned_cert">이 연결을 검증할 페어링된 호스트 인증서가 없습니다. PC를 다시 페어링하거나 브라우저에서 여세요.</string>
@@ -711,7 +711,7 @@
     <string name="summary_list_emulated_controller">PC의 게임에 표시할 컨트롤러 유형을 선택합니다. 자동은 PC 설정과 각 컨트롤러의 기본 유형을 사용합니다.</string>
     <string name="emulated_controller_auto">자동</string>
     <string name="title_disable_hevc_low_latency">HEVC 저지연 플래그</string>
-    <string name="summary_disable_hevc_low_latency">HEVC 디코더의 저지연 플래그를 제어합니다. 자동은 알려진 문제 디코더를 건너뛰며, HEVC가 끊기거나 멈추면 끄기를 선택하세요.</string>
+    <string name="summary_disable_hevc_low_latency">HEVC 디코더의 저지연 플래그를 제어합니다. ‘자동’은 문제가 알려진 디코더를 건너뛰며, HEVC가 끊기거나 멈추면 ‘사용 안함’을 선택하세요.</string>
     <string name="hevc_low_latency_auto">자동</string>
     <string name="hevc_low_latency_on">켜기</string>
     <string name="hevc_low_latency_off">끄기</string>
@@ -740,7 +740,7 @@
     <string name="title_phase_lock">디스플레이 위상 고정</string>
     <string name="summary_phase_lock">호환 PC에 디스플레이 주사 타이밍을 전달해 스캔아웃 직전에 프레임이 도착하도록 하여 추가 지연 없이 지연 시간과 끊김을 줄입니다. 디스플레이 주사 타이밍이 불안정한 경우가 아니면 켜 두세요.</string>
     <string name="title_wifi_keepawake">Wi-Fi 절전 방지</string>
-    <string name="summary_wifi_keepawake">영상이 조용한 구간에 아주 작은 패킷을 채워 Wi-Fi 절전 기능이 프레임을 몰아서 보내며 끊기는 현상을 방지합니다. Wi-Fi 배터리 사용량이 약간 늘어나며 PC 지원이 필요합니다.</string>
+    <string name="summary_wifi_keepawake">전송이 없는 짧은 틈을 아주 작은 패킷으로 채워, Wi-Fi 절전 기능이 영상 프레임을 몰아서 보내 끊기는 현상을 막습니다. Wi-Fi 배터리 사용량이 약간 늘어나며 PC 지원이 필요합니다.</string>
     <string name="ws_files_shared_folders">공유 폴더</string>
     <string name="ws_files_refresh_shares">공유 새로 고침</string>
     <string name="ws_files_up">위로</string>
@@ -752,7 +752,7 @@
     <string name="ws_files_read_only">읽기 전용</string>
     <string name="ws_files_read_write">읽기/쓰기</string>
     <string name="ws_files_no_shares">로드된 공유 폴더가 없습니다. 공유를 새로 고쳐 승인된 폴더를 찾아보세요.</string>
-    <string name="ws_files_no_grant">공유 폴더를 나열하려면 파일 권한이 필요합니다.</string>
+    <string name="ws_files_no_grant">공유 폴더를 나열하려면 ‘파일 읽기’ 권한이 필요합니다.</string>
     <string name="ws_files_read_denied">호스트에서 파일 읽기 권한이 부여되지 않았습니다.</string>
     <string name="ws_files_write_denied">호스트에서 파일 쓰기 권한이 부여되지 않았습니다.</string>
     <string name="ws_files_empty">이 폴더는 비어 있거나 아직 로드 중입니다.</string>
@@ -764,7 +764,7 @@
     <string name="ws_presentation_unavailable">이 호스트는 전체 데스크톱 표시를 지원하지 않습니다.</string>
     <string name="ws_presentation_hint">승인된 앱 창과 전체 데스크톱 사이를 전환합니다.</string>
     <string name="ws_microphone_unavailable">이 호스트는 격리된 마이크 캡처를 지원하지 않습니다. 재생은 계속 가능합니다.</string>
-    <string name="ws_microphone_permission">이 권한으로 오디오를 캡처하려면 마이크 권한이 필요합니다.</string>
+    <string name="ws_microphone_permission">오디오를 캡처하려면 먼저 이 기기에서 마이크 권한을 허용해야 합니다.</string>
     <string name="ws_microphone_ready">마이크가 준비되었습니다. 오디오는 토글과 권한이 활성 상태일 때만 전달됩니다.</string>
     <string name="ws_microphone_not_granted">호스트가 마이크 주변기기 클래스를 허용하지 않았습니다.</string>
     <string name="ws_confirm_desktop_title">전체 데스크톱으로 전환할까요?</string>
@@ -789,7 +789,7 @@
     <string name="ws_err_download_metadata_missing">호스트가 이 파일의 다운로드 메타데이터를 반환하지 않았습니다.</string>
     <string name="ws_err_download_save_failed">다운로드한 파일을 저장할 수 없습니다.</string>
     <string name="ws_err_files_download_not_advertised">이 호스트는 파일 다운로드를 지원하지 않습니다.</string>
-    <string name="ws_err_files_grant_required">공유 폴더를 탐색하려면 파일 권한이 필요합니다.</string>
+    <string name="ws_err_files_grant_required">공유 폴더를 탐색하려면 ‘파일 읽기’ 권한이 필요합니다.</string>
     <string name="ws_err_files_read_denied">호스트에서 파일 읽기 권한이 부여되지 않았습니다.</string>
     <string name="ws_err_files_write_denied">호스트에서 파일 쓰기 권한이 부여되지 않았습니다.</string>
     <string name="ws_err_full_desktop_controller_only">워크스테이션 제어 장치만 전체 데스크톱으로 전환할 수 있습니다.</string>
@@ -965,14 +965,14 @@
     <string name="ws_task_manager_process_row">PID %1$d · 시작 %2$d · %3$s</string>
     <string name="ws_task_manager_end_process">프로세스 종료</string>
     <string name="ws_terminal_title">통합 터미널</string>
-    <string name="ws_terminal_grant_required">통합 터미널을 열려면 터미널 권한이 필요합니다.</string>
+    <string name="ws_terminal_grant_required">통합 터미널을 열려면 ‘통합 터미널’ 권한이 필요합니다.</string>
     <string name="ws_terminal_open">터미널 열기</string>
     <string name="ws_terminal_running">터미널 앱 %1$d · 시작 %2$d</string>
     <string name="ws_displays_refresh">디스플레이 새로고침</string>
     <string name="ws_displays_match_client">클라이언트 화면에 맞추기</string>
     <string name="ws_displays_map_external">외부 디스플레이에 매핑</string>
     <string name="ws_displays_item_title">디스플레이 %1$d</string>
-    <string name="ws_displays_item_primary">디스플레이 %1$d(기본)</string>
+    <string name="ws_displays_item_primary">디스플레이 %1$d(주 디스플레이)</string>
     <string name="ws_displays_item_details">%1$d×%2$d · 위치 (%3$d, %4$d) · 배율 %5$d%% · %6$s</string>
     <string name="ws_displays_scale_down">배율 -</string>
     <string name="ws_displays_scale_up">배율 +</string>
@@ -1010,8 +1010,8 @@
     <string name="ws_perf_framerate_limit">프레임 속도 제한</string>
     <string name="ws_perf_gpu_limit">GPU 제한</string>
     <string name="ws_perf_apply_custom">사용자 지정 제한 적용</string>
-    <string name="ws_perf_telemetry_title">범위 지정 텔레메트리</string>
-    <string name="ws_perf_telemetry_empty">아직 범위 지정 텔레메트리가 없습니다. 측정값은 이 워크스테이션 스트림만 포함합니다.</string>
+    <string name="ws_perf_telemetry_title">워크스테이션 측정값</string>
+    <string name="ws_perf_telemetry_empty">아직 워크스테이션 측정값이 없습니다. 이 워크스테이션 스트림만 측정합니다.</string>
     <string name="ws_perf_telemetry_row">워크스테이션 스트림 전용 · 비디오 속도: %1$s · 비트레이트: %2$d kbps · 샘플 경과: %3$d ms</string>
     <string name="ws_err_full_desktop_audience_changed">확인 전에 시청자가 변경되었습니다. 업데이트된 시청자 목록을 확인하고 다시 시도하세요.</string>
     <string name="ws_msg_switching_desktop">전체 데스크톱 표시로 전환하는 중…</string>
@@ -1022,7 +1022,7 @@
     <string name="ws_msg_app_launch_requested">앱 %1$d 실행을 요청했습니다.</string>
     <string name="ws_msg_app_window_closed">앱 %1$d의 창을 닫았습니다.</string>
     <string name="ws_msg_app_transfer_requested">앱 %1$d 이동을 요청했습니다.</string>
-    <string name="ws_err_terminal_grant_required">통합 터미널에는 터미널 권한이 필요합니다.</string>
+    <string name="ws_err_terminal_grant_required">통합 터미널에는 ‘통합 터미널’ 권한이 필요합니다.</string>
     <string name="ws_msg_terminal_opened">워크스테이션에서 터미널을 열었습니다.</string>
     <string name="ws_msg_process_terminated">프로세스 %1$d을(를) 종료했습니다.</string>
     <string name="ws_msg_peripheral_updated">주변 장치를 업데이트했습니다.</string>
@@ -1050,21 +1050,21 @@
     <string name="ws_orientation_unknown">알 수 없는 방향</string>
     <string name="ws_err_presentation_rollback_failed">비디오 전환 실패 후 호스트를 앱 보기로 되돌리지 못했습니다.</string>
     <string name="ws_err_attach_transport_failed">Work 세션 전송에 연결하지 못했습니다.</string>
-    <string name="ws_err_control_unavailable">이 호스트에서 Workstation 제어를 사용할 수 없습니다.</string>
-    <string name="ws_err_download_needs_session">다운로드하려면 연결된 Workstation이 필요합니다.</string>
+    <string name="ws_err_control_unavailable">이 호스트에서 워크스테이션 제어를 사용할 수 없습니다.</string>
+    <string name="ws_err_download_needs_session">다운로드하려면 연결된 워크스테이션이 필요합니다.</string>
     <string name="ws_err_download_choose_destination">다운로드하기 전에 승인된 대상 문서를 선택하세요.</string>
     <string name="ws_err_download_integrity_missing">호스트가 파일 무결성 메타데이터를 반환하지 않았습니다.</string>
     <string name="ws_err_direct_download_failed">직접 파일 다운로드를 시작하지 못했습니다.</string>
-    <string name="ws_err_upload_needs_session">업로드하려면 연결된 Workstation이 필요합니다.</string>
+    <string name="ws_err_upload_needs_session">업로드하려면 연결된 워크스테이션이 필요합니다.</string>
     <string name="ws_err_direct_upload_failed">직접 파일 업로드를 시작하지 못했습니다.</string>
-    <string name="ws_err_clipboard_download_needs_session">클립보드 파일 다운로드에는 연결된 Workstation이 필요합니다.</string>
+    <string name="ws_err_clipboard_download_needs_session">클립보드 파일 다운로드에는 연결된 워크스테이션이 필요합니다.</string>
     <string name="ws_err_clipboard_offer_metadata_missing">클립보드 파일 제안에 호스트 파일 메타데이터가 없습니다.</string>
-    <string name="ws_err_clipboard_upload_needs_session">클립보드 파일 업로드에는 연결된 Workstation이 필요합니다.</string>
+    <string name="ws_err_clipboard_upload_needs_session">클립보드 파일 업로드에는 연결된 워크스테이션이 필요합니다.</string>
     <string name="ws_err_clipboard_upload_announce_failed">클립보드 파일을 호스트에 알리지 못했습니다.</string>
     <string name="ws_err_clipboard_upload_start_failed">클립보드 파일 업로드를 시작하지 못했습니다.</string>
-    <string name="ws_err_resume_needs_session">재개하려면 연결된 Workstation이 필요합니다.</string>
+    <string name="ws_err_resume_needs_session">재개하려면 연결된 워크스테이션이 필요합니다.</string>
     <string name="ws_err_resume_missing_destination">로컬 대상 바인딩 없이는 다운로드를 재개할 수 없습니다.</string>
-    <string name="ws_err_resume_different_session">다른 Workstation 세션에서는 다운로드를 재개할 수 없습니다.</string>
+    <string name="ws_err_resume_different_session">다른 워크스테이션 세션에서는 다운로드를 재개할 수 없습니다.</string>
     <string name="ws_err_transfer_resume_failed">파일 전송을 재개하지 못했습니다.</string>
     <string name="ws_browser_invite">브라우저 초대</string>
     <string name="ws_browser_time">브라우저 액세스 · %1$d분 남음</string>
@@ -1091,7 +1091,7 @@
     <string name="ws_viewers_invite_a11y">%1$s 초대</string>
     <string name="ws_viewers_invited_a11y">%1$s 님이 초대되었습니다. 보기를 기다리는 중</string>
     <string name="ws_viewers_remove_a11y">%1$s 제거</string>
-    <string name="ws_err_viewers_controller_only">활성 컨트롤러만 시청자를 관리할 수 있습니다.</string>
+    <string name="ws_err_viewers_controller_only">현재 제어 중인 기기만 시청자를 관리할 수 있습니다.</string>
     <string name="ws_err_viewers_stale">시청자 목록이 변경되었습니다. 새로 고친 후 다시 시도하세요.</string>
     <string name="ws_err_viewer_invited">해당 기기에 대한 초대가 이미 대기 중입니다.</string>
     <string name="ws_err_upload_publication_failed">호스트에서 이 파일을 저장하지 못했습니다. 저장 위치를 확인하고 다시 보내세요.</string>
@@ -1106,12 +1106,12 @@
     <string name="summary_reset_vendor_key_hangs">이전 멈춤 후 건너뜀: %1$s. 선택하여 지우고 다음 스트림에서 다시 시도합니다.</string>
     <string name="toast_vendor_key_hangs_reset">다음 스트림에서 디코더 저지연 키를 다시 시도합니다</string>
     <string name="title_mtk_low_latency_mode">MediaTek 디코더 튜닝</string>
-    <string name="summary_mtk_low_latency_mode">자동은 MediaTek TV 디코더에서 실시간 우선순위의 Android 저지연 모드를 사용하고 모바일 기기에서는 기본 MediaTek 프리셋을 유지합니다. 부스트는 추가 저지연 별칭과 우선순위 0을 더해 지연을 줄일 수 있지만 일부 디코더가 멈출 수 있으며, 끄기는 프리셋을 건너뜁니다.</string>
+    <string name="summary_mtk_low_latency_mode">‘자동’은 MediaTek TV 디코더에서 실시간 우선순위의 Android 저지연 모드를 사용하고 모바일 기기에서는 기본 MediaTek 프리셋을 유지합니다. ‘부스트’는 추가 저지연 별칭과 우선순위 0을 더해 지연을 더 줄일 수 있지만 일부 디코더가 멈출 수 있으며, ‘사용 안함’은 프리셋을 건너뜁니다.</string>
     <string name="mtk_low_latency_auto">자동</string>
     <string name="mtk_low_latency_boost">부스트</string>
     <string name="mtk_low_latency_off">끄기</string>
     <string name="title_low_latency_release_mode">최소 지연 출력 방식</string>
-    <string name="summary_low_latency_release_mode">VRR, Vulkan, PyroWave, 업스케일링이 꺼진 최소 지연 직접 출력에 적용됩니다. PC 프레임 타이밍 따르기는 호스트 시계 기준으로 화면 주기에 맞추며, 빠른 V-Sync는 1:1 스트림을 협력 루프로 제어하고, 즉시는 블루투스 A/V 오프셋이 없을 때 V-Sync 타임스탬프를 생략합니다.</string>
+    <string name="summary_low_latency_release_mode">‘최저 지연 시간’의 직접 출력에 적용됩니다(VRR, Vulkan, PyroWave, 업스케일링 꺼짐). ‘PC 프레임 타이밍 따르기’는 호스트 시계를 기준으로 프레임을 화면 주기에 맞추고, ‘빠른 V-Sync’는 1:1 스트림을 협력 루프로 제어하며, ‘즉시’는 Bluetooth A/V 동기화 오프셋이 꺼져 있을 때 V-Sync 타임스탬프를 생략합니다.</string>
     <string name="low_latency_release_standard">표준(권장)</string>
     <string name="low_latency_release_host_timing">PC 프레임 타이밍 따르기</string>
     <string name="low_latency_release_fast_vsync">빠른 V-Sync</string>
@@ -1128,7 +1128,7 @@
     <string name="continue_here_explains_join">‘여기서 계속’을 선택하면 게임이 이 기기로 옮겨지고 %1$s의 스트림은 종료됩니다. ‘참가’를 선택하면 두 기기에 모두 표시되며, 먼저 %1$s에서 허용해야 할 수도 있습니다.</string>
     <string name="launch_confirm_played_elsewhere">%1$s: %2$s에서 플레이 중입니다. 해당 스트림이 종료되고 저장하지 않은 진행 상황은 사라집니다.</string>
     <string name="title_av1_low_latency">AV1 저지연 플래그</string>
-    <string name="summary_av1_low_latency">AV1 디코더의 저지연 플래그를 제어합니다. 자동은 플래그 때문에 멈춘 디코더에는 더 이상 사용하지 않습니다. AV1에서 소리만 나고 화면이 나오지 않으면 끄기를 선택하세요.</string>
+    <string name="summary_av1_low_latency">AV1 디코더의 저지연 플래그를 제어합니다. ‘자동’은 플래그 때문에 멈춘 적이 있는 디코더에는 플래그를 사용하지 않습니다. AV1에서 소리만 나고 화면이 나오지 않으면 ‘사용 안함’을 선택하세요.</string>
     <string name="applist_quit_screen_left">PC가 응답하기 전에 화면을 벗어나서 %1$s을(를) 종료하지 않았습니다.</string>
     <string name="away_ready_address_chosen">아직 준비되지 않았습니다. Nightjar는 이 PC에 대해 선택한 주소만 시도하는데, 그 주소는 집에서만 작동합니다. ‘연결 주소’를 ‘자동’으로 설정하세요.</string>
     <string name="conn_metered_cap">설정의 “%1$s”(으)로 사용량을 제한할 수 있습니다.</string>

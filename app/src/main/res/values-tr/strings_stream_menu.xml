@@ -72,7 +72,7 @@
     <string name="stream_tile_quality">Kalite</string>
     <string name="stream_tile_video_output">Video çıkışı</string>
     <string name="stream_tile_zoom">Yakınlaştırma</string>
-    <string name="stream_tile_send_clipboard">Pano gönder</string>
+    <string name="stream_tile_send_clipboard">Panoyu gönder</string>
     <string name="stream_tile_get_clipboard">Pano al</string>
     <string name="stream_tile_pc_commands">PC komutları</string>
     <string name="stream_tile_diagnostics">Tanılama</string>
@@ -129,7 +129,7 @@
     <string name="dvr_clips_delete">Klibi sil</string>
     <string name="dvr_clips_delete_confirm">%2$s üzerinden %1$s silinsin mi? Bu işlem geri alınamaz.</string>
     <string name="dvr_clips_deleted">Klip silindi</string>
-    <string name="dvr_clips_delete_permission">Klipleri silmek için bilgisayarda bu cihazın ana makine denetimini açın.</string>
+    <string name="dvr_clips_delete_permission">Klipleri silmek için bilgisayarda bu cihaza “Ana bilgisayar denetimi” iznini verin.</string>
     <string name="dvr_clips_load_more">Daha fazla yükle</string>
     <string name="dvr_clips_kind_replay">Tekrar</string>
     <string name="dvr_clips_kind_manual">Kayıt</string>

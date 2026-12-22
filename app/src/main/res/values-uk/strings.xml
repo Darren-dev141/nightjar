@@ -35,13 +35,13 @@
     <string name="pair_pc_offline">Розбудіть ПК і запустіть на ньому застосунок для трансляції.\nПідключіться до тієї самої мережі й спробуйте ще раз.</string>
     <string name="pair_pc_ingame">Зупиніть трансляцію на ПК, потім сполучіть знову.</string>
     <string name="pair_pairing_title">Сполучення з ПК</string>
-    <string name="pair_pairing_help">На ПК відкрийте вебінтерфейс застосунку для трансляції та знайдіть запит на створення пари.</string>
-    <string name="pair_incorrect_pin">PIN-код відхилено. Почніть створення пари знову та введіть новий PIN-код на ПК.</string>
+    <string name="pair_pairing_help">На ПК відкрийте вебінтерфейс застосунку для трансляції та знайдіть запит на сполучення.</string>
+    <string name="pair_incorrect_pin">PIN-код відхилено. Почніть сполучення знову та введіть новий PIN-код на ПК.</string>
     <string name="pair_fail">ПК перервав сполучення, наприклад тому, що PIN-код не було введено вчасно. Почніть сполучення знову й введіть новий PIN-код на ПК.</string>
-    <string name="pair_already_in_progress">Інший запит на створення пари очікує на відповідь. Завершіть дію на ПК або зачекайте, доки мине термін дії запиту, і повторіть спробу.</string>
+    <string name="pair_already_in_progress">Інший запит на сполучення ще чекає. Завершіть його на ПК або зачекайте, доки мине термін його дії, і повторіть спробу.</string>
     <string name="wol_pc_online">Комп’ютер у мережі</string>
     <string name="wol_no_mac">Nightjar поки не може розбудити цей ПК. Увімкніть його самостійно й дайте Nightjar один раз підключитися. Після цього Nightjar зможе спробувати його розбудити.</string>
-    <string name="wol_waking_pc">ПК прокидається…</string>
+    <string name="wol_waking_pc">Пробудження ПК…</string>
     <string name="wol_fail">Nightjar не вдалося надіслати сигнал пробудження. Перевірте, чи цей пристрій під’єднано до домашньої мережі, і спробуйте ще раз.</string>
     <string name="unpair_success">Сполучення скасовано</string>
     <string name="unpair_fail">Не вдалося скасувати сполучення</string>
@@ -89,7 +89,7 @@
     <string name="perf_overlay_decoder">Декодер: %1$s</string>
     <string name="perf_overlay_incomingfps">Отримано: %1$.2f FPS</string>
     <string name="perf_overlay_netdrops">Втрати кадрів у мережі: %1$.2f%%</string>
-    <string name="perf_overlay_decoder_drops">Скинуто декодером: %1$d кадрів, декодер не встигав</string>
+    <string name="perf_overlay_decoder_drops">Пропущено декодером кадрів: %1$d, декодер не встигав</string>
     <string name="perf_overlay_netlatency">Мережа: %1$d мс (±%2$d мс)</string>
     <string name="perf_overlay_dectime">Час декодування: %1$.2f мс</string>
     <string name="applist_connect_msg">Підключення до ПК…</string>
@@ -153,12 +153,12 @@
     <string name="title_checkbox_mouse_emulation">Режим миші з контролера</string>
     <string name="summary_checkbox_mouse_emulation">Утримуйте Start для перемикання між геймпадом і режимом миші. Вимкніть при випадкових спрацюваннях; плитка Миша в Центрі керування все одно працює.</string>
     <string name="title_checkbox_flip_face_buttons">Розкладка кнопок Nintendo</string>
-    <string name="summary_checkbox_flip_face_buttons">Міняє місцями A/B та X/Y, щоб контролери Nintendo відповідали літерам на кнопках.</string>
+    <string name="summary_checkbox_flip_face_buttons">Міняє місцями A/B та X/Y, щоб на контролерах Nintendo кнопки відповідали літерам на них.</string>
     <string name="title_checkbox_gamepad_touchpad_as_mouse">Тачпад контролера як миша</string>
     <string name="summary_checkbox_gamepad_touchpad_as_mouse">Використовувати сенсорну панель DualSense або DualShock як мишу. Вимкніть для ігор із рідним використанням сенсорної панелі.</string>
     <string name="title_checkbox_gamepad_motion_sensors">Керування рухом</string>
     <string name="summary_checkbox_gamepad_motion_sensors">Надсилає дані гіроскопа й акселерометра для прицілювання рухом. Вимкніть, якщо ігри перемикаються на неправильні підказки PlayStation.</string>
-    <string name="title_checkbox_gamepad_motion_fallback">Датчики руху пристрою</string>
+    <string name="title_checkbox_gamepad_motion_fallback">Використовувати датчики руху пристрою</string>
     <string name="summary_checkbox_gamepad_motion_fallback">Використовувати гіроскоп і акселерометр цього пристрою для Гравця 1, коли контролер не має датчиків руху. ПК може сприймати його як контролер PlayStation.</string>
     <string name="title_trackpad_speed">Швидкість трекпада</string>
     <string name="title_mouse_speed">Швидкість миші</string>
@@ -174,7 +174,7 @@
     <string name="summary_native_touchpad">Надсилати жести сенсорної панелі кількома пальцями прямо у Windows (прокручування та змахи 3/4 пальцями). За відсутності підтримки працює як миша.</string>
     <string name="stream_native_touchpad_fallback">Ця трансляція не приймає дотики тачпада, тому тачпад рухає мишу.</string>
     <string name="title_checkbox_absolute_mouse_mode">Режим миші</string>
-    <string name="summary_checkbox_absolute_mouse_mode">«Автоматично» захоплює мишу, коли її забирає гра, і дає вказівник робочого столу, який малює цей пристрій, коли ПК показує свій вказівник; на ПК, які не можуть повідомляти про свій вказівник, лишається «Захоплення». Виберіть «Захоплення» або «Вказівник робочого столу», щоб залишити один режим для всіх ігор.</string>
+    <string name="summary_checkbox_absolute_mouse_mode">«Автоматично» захоплює мишу, коли її забирає гра, а коли ПК показує свій вказівник, дає вказівник робочого столу, який малює цей пристрій. Якщо ПК не може повідомляти про свій вказівник, діє «Захоплення». Виберіть «Захоплення» або «Вказівник робочого столу», щоб мати один режим для всіх ігор.</string>
     <string name="title_checkbox_mouse_nav_buttons">Кнопки миші «назад»/«вперед»</string>
     <string name="summary_checkbox_mouse_nav_buttons">Передавати бічні кнопки миші «Назад» і «Вперед» на ПК. Залиште вимкненим, якщо правий клік викликає «Назад» на вашому пристрої.</string>
     <string name="category_on_screen_controls_settings">Екранні елементи керування</string>
@@ -192,7 +192,7 @@
     <string name="dialog_text_reset_osc">Скинути всі екранні кнопки до стандартних розмірів і позицій? Це також скине розкладки для окремих ігор.</string>
     <string name="toast_reset_osc_success">Екранні елементи керування скинуто до стандартних</string>
     <string name="title_osc_opacity">Непрозорість</string>
-    <string name="summary_osc_opacity">Прозорість екранного керування. Менші значення показують більше гри під кнопками.</string>
+    <string name="summary_osc_opacity">Непрозорість екранного керування. Що менше значення, то краще видно гру під кнопками.</string>
     <string name="suffix_osc_opacity">%</string>
     <string name="title_checkbox_enable_pip">Картинка в картинці</string>
     <string name="summary_checkbox_enable_pip">Залишати потік у маленькому плаваючому вікні при виході із застосунку. Якщо вимкнено, вихід із застосунку розриває з’єднання.</string>
@@ -201,9 +201,9 @@
     <string name="summary_checkbox_small_icon_mode">Показувати менші обкладинки, щоб на екрані вміщалося більше ігор.</string>
     <string name="title_quick_resume">Швидке продовження</string>
     <string name="summary_quick_resume">Одразу повертатися до запущеної гри при виборі ПК, минаючи список ігор. За потреби відкрийте бібліотеку з меню ПК.</string>
-    <string name="title_checkbox_host_audio">Залишати звук на ПК</string>
+    <string name="title_checkbox_host_audio">Не вимикати звук на ПК</string>
     <string name="title_unlock_fps">Показувати всі частоти кадрів</string>
-    <string name="title_checkbox_disable_warnings">Сховати попередження про з’єднання</string>
+    <string name="title_checkbox_disable_warnings">Приховувати попередження про з’єднання</string>
     <string name="summary_checkbox_disable_warnings">Приховує сповіщення під час трансляції, наприклад про погане з’єднання або налаштування, яке ця трансляція не змогла використати. Вимкніть, щоб бачити їх, якщо із зображенням чи звуком щось не так.</string>
     <string name="title_video_format">Відеокодек</string>
     <string name="summary_video_format">Формат стиснення відео. Залиште Автоматично, якщо відео не зависає; спробуйте H.264 для найширшої сумісності.</string>
@@ -263,13 +263,13 @@
     <string name="latency_output_render">Очікування показу</string>
     <string name="latency_receive_render">Затримка клієнта</string>
     <string name="latency_host_processing">Обробка на хості</string>
-    <string name="latency_host_processing_send">Хост до мережі</string>
+    <string name="latency_host_processing_send">Від хоста до мережі</string>
     <string name="latency_host_split">Черга / кодування / надсилання хоста (серед.): %1$.2f / %2$.2f / %3$.2f</string>
     <string name="yuv444_fallback">Повний колір 4:4:4 недоступний для цієї трансляції.</string>
     <string name="yuv444_fallback_hdr">Повний колір 4:4:4 недоступний з HDR. HDR має пріоритет.</string>
     <string name="title_virtual_display">Віртуальний дисплей</string>
     <string name="title_vrr">Змінна частота оновлення</string>
-    <string name="summary_vrr">Синхронізує екрани з адаптивним оновленням із вхідними кадрами (замінює Рівномірність кадрів).</string>
+    <string name="summary_vrr">Синхронізує екрани з адаптивною частотою з кадрами трансляції (замінює «Рівномірність кадрів»).</string>
     <string name="title_virtual_display_scale">Роздільність рендерингу на ПК</string>
     <string name="summary_virtual_display_scale" formatted="false">Роздільність рендера на ПК у відсотках від роздільності потоку. Понад 100% дає чіткішу деталізацію (суперсемплінг); нижче 100% зменшує навантаження на GPU.</string>
     <string name="title_virtual_display_dpi">Масштаб екрана ПК</string>
@@ -285,7 +285,7 @@
     <string name="title_phone_performance_hints">Підказки продуктивності телефона</string>
     <string name="summary_phone_performance_hints">Передавати час декодування в Android для підсилення частот CPU при відставанні декодера. Типово вимкнено; увімкніть для перевірки, якщо декодер не встигає.</string>
     <string name="title_fractional_vsync">Дробова V-Sync</string>
-    <string name="summary_fractional_vsync">На екранах із фіксованою частотою у 2x-4x вищою за FPS потоку (наприклад, 60 FPS на 120 Гц) рівномірно утримує кожен кадр, зменшуючи ривки з невеликою додатковою затримкою. Не має впливу й не додає затримки на екранах 1:1, некратних або з VRR.</string>
+    <string name="summary_fractional_vsync">На екранах із фіксованою частотою, у 2–4 рази вищою за FPS трансляції (наприклад, 60 FPS на 120 Гц), показує кожен кадр однаково довго: менше ривків, але трохи більша затримка. На екранах 1:1, із некратною частотою або VRR нічого не змінює й не додає затримки.</string>
     <string name="stream_menu">Трансляція</string>
     <string name="stream_disconnect">Відключитися</string>
     <string name="stream_clipboard_send">Надіслати буфер обміну на ПК</string>
@@ -300,7 +300,7 @@
     <string name="stream_command_failed">Не вдалося надіслати команду</string>
     <string name="stream_host_status">Дозволи та обмеження кадрів</string>
     <string name="stream_host_menu">Відкрити меню ПК</string>
-    <string name="stream_permissions_unknown">Цей ПК не повідомляє дозволи пристрою.</string>
+    <string name="stream_permissions_unknown">Цей ПК не повідомляє про дозволи пристрою.</string>
     <string name="stream_permission_allowed">Дозволено</string>
     <string name="stream_permission_denied">Заборонено</string>
     <string name="stream_permissions_help">Змініть дозволи у вебінтерфейсі ПК.</string>
@@ -319,7 +319,7 @@
     <string name="stream_android_max_refresh">ARR Android: недоступно в цій версії Android або на цьому екрані. Запитується найвища частота; кадри й далі чекають наступного оновлення.</string>
     <string name="stream_host_action_failed">Помилка дії на ПК: %1$s</string>
     <string name="stream_quit_on_leave_failed">Не вдалося закрити %1$s на ПК, тому гра досі працює. %2$s</string>
-    <string name="host_launch_permission_denied">Цей пристрій може лише приєднатися до гри, яка вже працює на цьому ПК. Щоб запускати або закривати ігри звідси, дозвольте йому запускати застосунки у вебінтерфейсі ПК.</string>
+    <string name="host_launch_permission_denied">Цей пристрій може лише приєднатися до гри, яку вже запущено на цьому ПК. Щоб запускати й закривати ігри звідси, надайте йому дозвіл «Запуск застосунків» у вебінтерфейсі ПК.</string>
     <string name="videoformat_pyrowave">PyroWave (потрібна підтримка ПК)</string>
     <string name="settings">Налаштування</string>
     <string name="settings_navigate_up">Перейти вгору</string>
@@ -337,9 +337,9 @@
     <string name="addpc_button">Додати</string>
     <string name="title_about">Про застосунок</string>
     <string name="role_view_only">Перегляд</string>
-    <string name="role_input_only">Введення</string>
+    <string name="role_input_only">Лише введення</string>
     <string name="stream_monitor_title">Remote Monitor</string>
-    <string name="stream_input_title">Input-only</string>
+    <string name="stream_input_title">Лише введення</string>
     <string name="stream_input_only_help">Лише введення\nВикористовуйте дотики, клавіші або контролер.\n«Назад» відкриває Центр керування.</string>
     <string name="stream_end_monitor">Завершити сеанс моніторингу</string>
     <string name="stream_end_input">Завершити сеанс введення</string>
@@ -378,7 +378,7 @@
     <string name="decoder_failed">Відеодекодер припинив працювати: %1$s\n\nЗапустіть трансляцію знову. Якщо це повториться, зменште роздільну здатність у налаштуваннях.</string>
     <string name="decoder_failed_vulkan">Відеодекодер припинив працювати: %1$s\n\nВимкніть «Рендеринг через Vulkan» у розділі Налаштування, Додатково або зменште роздільну здатність і запустіть трансляцію знову.</string>
     <string name="upscaling_fallback">Масштабування: прямий вивід. %1$s</string>
-    <string name="upscaling_hdr">HDR/10-біт використовує прямий вивід, щоб зберегти колір і точність.</string>
+    <string name="upscaling_hdr">Для HDR і 10 біт використовується прямий вивід, щоб зберегти колір і точність.</string>
     <string name="upscaling_pyrowave">Трансляції PyroWave використовують SGSR на GPU і для FSR, і для SGSR.</string>
     <string name="upscaling_native">Трансляція вже заповнює вихідну роздільну здатність; масштабування не потрібне.</string>
     <string name="upscaling_unsupported">Відеотекстури GLES 3.0 або таймінги показу EGL недоступні.</string>
@@ -408,7 +408,7 @@
     <string name="keyboard_shortcuts_replace">Замінити збережені комбінації комбінаціями з цього файлу (%1$d)?</string>
     <string name="keyboard_shortcuts_replace_button">Замінити</string>
     <string name="keyboard_shortcuts_exported">Комбінації експортовано.</string>
-    <string name="keyboard_shortcuts_file_error">Не вдалося прочитати або записати файл комбінацій. Перевірте доступ до файлів і використайте коректний експорт, що містить не більше 32 комбінацій.</string>
+    <string name="keyboard_shortcuts_file_error">Не вдалося прочитати або записати файл комбінацій. Перевірте доступ до файлу й виберіть правильний файл експорту, що містить не більше ніж 32 комбінації.</string>
     <string name="title_oled_black">Чорний OLED</string>
     <string name="continue_here_playing_on">%1$s запущено на %2$s</string>
     <string name="continue_here_action">Продовжити тут</string>
@@ -455,7 +455,7 @@
     <string name="conn_stage_input">Підключення введення</string>
     <string name="applist_quit_fail_check">Не вдалося закрити %1$s. Переконайтеся, що ПК увімкнений і перебуває в цій мережі, потім спробуйте ще раз.</string>
     <string name="applist_quit_other_device">Цю гру запустив інший пристрій, тому закрити її можна лише з того пристрою або на ПК.</string>
-    <string name="title_jumbo_frames">Jumbo-кадри (9000 байтів)</string>
+    <string name="title_jumbo_frames">Jumbo-кадри (9000 байт)</string>
     <string name="summary_jumbo_frames">Використовує збільшені пакети 9000 байтів у дротових мережах із підтримкою jumbo-кадрів. Додає коротку перевірку на старті та сам відкочується за відсутності підтримки.</string>
     <string name="jumbo_frames_fallback">Jumbo-кадри не пройшли перевірку мережі; використовуються стандартні пакети.</string>
     <string name="jumbo_untested_no_video">Jumbo-кадри вже проходили тут перевірку мережі, тому під час цього запуску її пропущено. Запустіть трансляцію знову, і Nightjar спершу перевірить мережу.</string>
@@ -494,13 +494,13 @@
     <string name="simple_picture_save_data">Економія даних</string>
     <string name="title_simple_screen">Екран</string>
     <string name="summary_simple_screen">Використовує рідну роздільність і частоту оновлення цього екрана. Знизьте їх у розділі Відео, якщо потік підгальмовує.</string>
-    <string name="simple_screen_value">%1$d×%2$d при %3$d Гц</string>
+    <string name="simple_screen_value">%1$d×%2$d, %3$d Гц</string>
     <string name="title_simple_hdr">HDR</string>
     <string name="simple_hdr_auto">Авто (рекомендовано)</string>
     <string name="title_simple_console">Режим консолі</string>
     <string name="summary_simple_console">Відкриває одразу повноекранний лаунчер ігор для контролерів і пультів. Вимкніть, щоб починати зі списку ПК.</string>
     <string name="simple_back_to_recommended">Скинути налаштування трансляції</string>
-    <string name="summary_simple_back_to_recommended">Відновити рекомендовані налаштування відео. Консольний режим не зміниться.</string>
+    <string name="summary_simple_back_to_recommended">Відновлює рекомендовані налаштування відео. «Режим консолі» не зміниться.</string>
     <string name="simple_profile_failed">Не вдалося прочитати рекомендовані налаштування на цьому пристрої</string>
     <string name="settings_section_simple">Рекомендовано</string>
     <string name="settings_section_simple_summary">Швидкі пресети плавності, якості та HDR.</string>
@@ -510,8 +510,8 @@
     <string name="home_setup_dismiss">Сховати</string>
     <string name="help_loading_error">Неможливо відкрити довідку без WebView або браузера.</string>
     <string name="summary_hdr_shield_firmware_update">Оновіть прошивку NVIDIA SHIELD Android TV, щоб увімкнути HDR</string>
-    <string name="full_range_vulkan_switched">Декодер відкинув повний діапазон. Увімкнено Vulkan, щоб чорний був правильним.</string>
-    <string name="full_range_vulkan_unavailable">Повний діапазон відкинуто, Vulkan нема: чорний може бути хибним. Вимкніть цей діапазон.</string>
+    <string name="full_range_vulkan_switched">Декодер відкинув повний діапазон кольорів. Увімкнено Vulkan, щоб чорний був правильним.</string>
+    <string name="full_range_vulkan_unavailable">Декодер відкинув повний діапазон, Vulkan немає: чорний може бути хибним. Вимкніть «Повний діапазон кольорів».</string>
     <string name="launch_warning_virtual_display_unavailable">Віртуальний дисплей ПК недоступний, тому ця трансляція показує його фізичний дисплей.</string>
     <string name="launch_warning_virtual_display_disabled_by_client">Цей пристрій запросив власний дисплей ПК, тому трансляція не використовує віртуальний дисплей.</string>
     <string name="frame_warp_update_host">Frame Warp вимкнено: потрібна поточна версія Nightjar і застосунку для трансляції на ПК.</string>
@@ -534,11 +534,11 @@
     <string name="stream_dvr_saving">Збереження кліпу…</string>
     <string name="stream_dvr_clip_saved">Кліп збережено (%1$d с, %2$s)</string>
     <string name="stream_dvr_recording_saved">Запис збережено (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">Миттєвий повтор вимкнено на хост-ПК. Увімкніть «Instant replay &amp; clips» у налаштуваннях хост-ПК, щоб зберігати кліпи.</string>
-    <string name="stream_dvr_reason_pyrowave">Під час стримінгу з PyroWave кліпи зберегти не можна. Перейдіть на H.264, HEVC або AV1, щоб користуватися «Instant replay &amp; clips».</string>
+    <string name="stream_dvr_reason_disabled">Миттєвий повтор на ПК вимкнено. Щоб зберігати кліпи, увімкніть «Миттєвий повтор і кліпи» у налаштуваннях ПК.</string>
+    <string name="stream_dvr_reason_pyrowave">Під час трансляції з PyroWave кліпи не зберігаються. Щоб користуватися «Миттєвий повтор і кліпи», перейдіть на H.264, HEVC або AV1.</string>
     <string name="stream_dvr_reason_disk">На диску хост-ПК недостатньо вільного місця, щоб зберегти цей кліп. Звільніть місце або видаліть старі кліпи.</string>
     <string name="stream_dvr_reason_no_keyframe">Очікування, поки потік захопить повний кадр. Спробуйте зберегти ще раз за мить.</string>
-    <string name="stream_dvr_reason_audio">Для кліпів потрібен звук Opus. Перемкніть аудіокодек з passthrough на Opus, щоб записувати кліпи.</string>
+    <string name="stream_dvr_reason_audio">Для кліпів потрібен звук Opus. Щоб записувати їх, вимкніть наскрізний вивід звуку.</string>
     <string name="stream_dvr_reason_busy">Хост-ПК ще зберігає попередній кліп. Спробуйте ще раз за мить.</string>
     <string name="stream_dvr_reason_permission">Зберігати кліпи може лише пристрій, який запустив цей потік.</string>
     <string name="stream_dvr_reason_io">Хост-ПК не зміг записати кліп на свій диск.</string>
@@ -549,7 +549,7 @@
     <string name="wake_relay_sent">Сигнал пробудження надіслано. Чекаємо запуску %1$s…</string>
     <string name="wake_relay_awake">ПК %1$s прокинувся.</string>
     <string name="wake_relay_sent_no_answer">Сигнал пробудження дійшов до домашньої мережі, але ретранслятор пробудження перестав відповідати. Можливо, %1$s ще запускається: перевірте знову за хвилину.</string>
-    <string name="wake_relay_timed_out">Сигнал пробудження дійшов до домашньої мережі, але ПК %1$s не відповів протягом 45 секунд. Перевірте, що Wake-on-LAN увімкнено в мікропрограмі та налаштуваннях мережевого адаптера.</string>
+    <string name="wake_relay_timed_out">Сигнал пробудження дійшов до домашньої мережі, але ПК %1$s не відповів протягом 45 секунд. Перевірте, чи Wake-on-LAN увімкнено в мікропрограмі та налаштуваннях мережевого адаптера.</string>
     <string name="wake_relay_rate_limited">Забагато запитів на пробудження %1$s останнім часом. Повторіть через %2$d с.</string>
     <string name="wake_relay_refused">Ретранслятор пробудження відхилив запит. Перевірте, чи правильно йде годинник цього пристрою, або підключіться один раз із домашньої мережі, щоб оновити доступ до пробудження.</string>
     <string name="wake_relay_offline">Ретранслятор пробудження (%1$s) не в мережі, тому розбудити %2$s віддалено не вдалося. Увімкніть ретранслятор або розбудіть %2$s із домашньої мережі.</string>
@@ -575,7 +575,7 @@
     <string name="hub_sync_keep_mine">Залишити мою</string>
     <string name="hub_sync_use_pc">Взяти з ПК</string>
     <string name="hub_sync_save_copy">Зберегти як новий</string>
-    <string name="hub_sync_permission_denied">Цей пристрій може переглядати профілі з цього ПК, але для збереження змін потрібен дозвіл «Запуск» у консолі хоста.</string>
+    <string name="hub_sync_permission_denied">Цей пристрій може переглядати профілі цього ПК, але для збереження змін йому потрібен дозвіл «Запуск застосунків» у вебінтерфейсі ПК.</string>
     <string name="hub_sync_offline_saved">ПК офлайн. Зміни збережено на цьому пристрої й буде автоматично синхронізовано після відновлення підключення.</string>
     <string name="hub_override_badge">Перевизначено на ПК для цієї гри</string>
     <string name="hub_override_explain">Перевизначення хоста застосовуються в порядку: гра на цьому пристрої, гра, пристрій, далі типові налаштування ПК (%1$s).</string>
@@ -586,9 +586,9 @@
     <string name="party_audio_waiting">Очікування ПК…</string>
     <string name="party_audio_game_volume">Гучність гри</string>
     <string name="party_audio_voice_volume">Гучність голосу</string>
-    <string name="party_audio_ducking">Приглушення гри під час мови</string>
+    <string name="party_audio_ducking">Приглушення гри під час розмови</string>
     <string name="party_audio_ducking_off">Вимк.</string>
-    <string name="party_audio_ducking_subtle">М’яко (-6 дБ)</string>
+    <string name="party_audio_ducking_subtle">Легке (-6 дБ)</string>
     <string name="party_audio_ducking_clear">Чітко (-12 дБ)</string>
     <string name="party_audio_mute_voices">Вимкнути голоси групи</string>
     <string name="party_audio_participants">Учасники</string>
@@ -604,11 +604,11 @@
     <string name="party_audio_pc_speakers_unavailable">Не вдалося відтворити на динаміках ПК під час трансляції (пристрій зайнятий або від’єднаний). Навушники та віддалені пристрої працюють як зазвичай.</string>
     <string name="party_audio_bt_a2dp_notice">Використовується вбудований мікрофон, щоб Bluetooth-навушники залишалися у стереорежимі.</string>
     <string name="title_seekbar_stick_outer_deadzone">Зовнішня мертва зона стіка</string>
-    <string name="summary_seekbar_stick_outer_deadzone" formatted="false">Досягає 100% відхилення стіка ще до краю. Збільшуйте, лише якщо зношений стік не доходить до максимуму.</string>
+    <string name="summary_seekbar_stick_outer_deadzone" formatted="false">Стік досягає 100% ще до краю. Збільшуйте, лише якщо зношений стік біля краю не дає повної швидкості.</string>
     <string name="controller_studio_deadzone_readout_outer">%1$d%% · Зовн. %2$d%% · Курок %3$d%%</string>
     <string name="title_checkbox_local_mouse_cursor">Локальний курсор миші</string>
     <string name="summary_checkbox_local_mouse_cursor">Малювати курсор миші або тачпада локально з частотою екрана для нульової затримки. Ігри, що ховають курсор, усе одно отримують сирий рух.</string>
-    <string name="title_checkbox_report_device_battery">Повідомляти заряд пристрою</string>
+    <string name="title_checkbox_report_device_battery">Повідомляти про заряд пристрою</string>
     <string name="summary_checkbox_report_device_battery">Передавати рівень батареї цього пристрою для вбудованого керування, USB-C грипів і сенсорного керування, щоб Windows і Steam його показували.</string>
     <string name="title_audio_output_device">Пристрій виведення звуку</string>
     <string name="summary_audio_output_device">Виберіть вихід для відтворення звуку потоку. «Авто» слідує за Android, уникаючи USB-аудіо геймпадів, коли доступні ТБ/HDMI або динаміки.</string>
@@ -618,16 +618,16 @@
     <string name="audio_output_bluetooth">Bluetooth</string>
     <string name="audio_output_usb">USB-аудіо</string>
     <string name="title_stylus_button_primary">Основна кнопка стилуса</string>
-    <string name="summary_stylus_button_primary">Дія для основної бічної кнопки стилуса. За замовчуванням надсилає кнопку пера або правий клік.</string>
+    <string name="summary_stylus_button_primary">Дія основної кнопки на корпусі стилуса. «За замовчуванням» надсилає кнопку пера або праву кнопку миші.</string>
     <string name="title_stylus_button_secondary">Друга кнопка стилуса</string>
     <string name="summary_stylus_button_secondary">Дія для другої бічної кнопки стилуса. За замовчуванням надсилає другу кнопку пера або середній клік.</string>
     <string name="title_stylus_button_tertiary">Третя кнопка стилуса</string>
     <string name="summary_stylus_button_tertiary">Дія для третьої кнопки стилуса (Android 14+). За замовчуванням надсилає «Назад» миші.</string>
     <string name="title_stylus_button_tail">Торцева кнопка стилуса</string>
-    <string name="summary_stylus_button_tail">Дія для торцевої кнопки стилуса (Android 14+). За замовчуванням діє як гумка або правий клік.</string>
+    <string name="summary_stylus_button_tail">Дія торцевої кнопки стилуса (Android 14+). «За замовчуванням» працює як гумка або права кнопка миші.</string>
     <string name="tag_unused_no_stylus">Стилус не підключено</string>
     <string name="stylus_action_default">За замовчуванням</string>
-    <string name="stylus_action_mouse_right">Правий клік</string>
+    <string name="stylus_action_mouse_right">Права кнопка миші</string>
     <string name="stylus_action_mouse_middle">Середній клік</string>
     <string name="stylus_action_mouse_x1">Назад (миша)</string>
     <string name="stylus_action_mouse_x2">Вперед (миша)</string>
@@ -652,7 +652,7 @@
     <string name="backup_sync_now_button">Зберегти копію в теку зараз</string>
     <string name="backup_restore_folder_button">Відновити з теки</string>
     <string name="backup_clear_folder_button">Відключити теку</string>
-    <string name="backup_folder_not_set">Теку не вибрано. Виберіть локальну або хмарну теку.</string>
+    <string name="backup_folder_not_set">Папку не вибрано. Виберіть будь-яку локальну або хмарну папку через сховище Android.</string>
     <string name="backup_folder_revoked">Доступ до теки відкликано. Виберіть теку для копій знову.</string>
     <string name="backup_folder_ready">Теку для копій підключено та готово.</string>
     <string name="backup_folder_last_synced">Остання копія: %1$s</string>
@@ -660,7 +660,7 @@
     <string name="backup_export_success">Зашифровану копію збережено</string>
     <string name="backup_wrong_password">Неправильний пароль або пошкоджений файл копії.</string>
     <string name="backup_preview_title">Перегляд змін перед відновленням</string>
-    <string name="backup_preview_section_line">%1$s: %2$d елементів (+%3$d додано, ~%4$d змінено, -%5$d видалено)</string>
+    <string name="backup_preview_section_line">%1$s: елементів %2$d (+%3$d додано, ~%4$d змінено, -%5$d видалено)</string>
     <string name="backup_section_preferences">Налаштування</string>
     <string name="backup_section_profiles">Профілі ПК та ігор</string>
     <string name="backup_section_touch_layouts">Сенсорні розкладки</string>
@@ -724,7 +724,7 @@
     <string name="backup_restore_failed_generic">Резервну копію не вдалося відновити. Перевірте файл резервної копії та пароль, а потім спробуйте ще раз.</string>
     <string name="backup_sync_failed_generic">Резервну копію не вдалося зберегти в теку. Перевірте, чи тека досі доступна, а потім спробуйте ще раз.</string>
     <string name="mic_only_notifications_hint">Запущено «Лише мікрофон», але його сповіщення вимкнено, тому його статус і кнопка «Зупинити» не відображатимуться.</string>
-    <string name="webui_load_failed_body">Перевірте, що ПК увімкнено, його застосунок для трансляції запущено і цей пристрій перебуває в тій самій мережі. Потім спробуйте ще раз.</string>
+    <string name="webui_load_failed_body">Перевірте, чи ввімкнено ПК, чи працює на ньому застосунок для трансляції та чи цей пристрій у тій самій мережі. Потім спробуйте ще раз.</string>
     <string name="webui_load_failed_title">Не вдалося завантажити вебінтерфейс ПК</string>
     <string name="title_decoder_cpu_warmup">Прогрів процесора для декодування</string>
     <string name="summary_decoder_cpu_warmup">Якщо під час простою процесора декодування сповільнюється, спробуйте режим «Легкий». На вищих рівнях пристрій сильніше нагрівається й швидше розряджається, тому за високої температури або в режимі енергозбереження прогрів призупиняється.</string>
@@ -732,13 +732,13 @@
     <string name="decoder_cpu_warmup_light">Легкий</string>
     <string name="decoder_cpu_warmup_balanced">Збалансований</string>
     <string name="decoder_cpu_warmup_strong">Сильний</string>
-    <string name="decoder_cpu_warmup_sustained">Постійно (швидкий розряд батареї)</string>
+    <string name="decoder_cpu_warmup_sustained">Постійний (швидко розряджає батарею)</string>
     <string name="title_vulkan_front_buffer">Передній буфер Vulkan</string>
-    <string name="summary_vulkan_front_buffer">У режимі «Найменша затримка» PyroWave або «Рендеринг через Vulkan» дають змогу малювати прямо на видимому зображенні. Вимкніть, якщо бачите розриви зображення або використовуєте накладку для генерації кадрів.</string>
+    <string name="summary_vulkan_front_buffer">З «Найменша затримка» PyroWave або «Рендеринг через Vulkan» можуть малювати прямо в зображення, що вже на екрані. Вимкніть, якщо бачите розриви зображення або користуєтеся оверлеєм для генерації кадрів.</string>
     <string name="vulkan_front_buffer_unavailable">Передній буфер недоступний для цього потоку. Використовується звичайне виведення Vulkan.</string>
-    <string name="vulkan_front_buffer_compression_unconfirmed">Драйвер ГП залишив стиснення буфера кадру активним. Вимкніть Передній буфер Vulkan, якщо на лінії розриву з’являться артефакти.</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">Драйвер GPU не вимкнув стиснення буфера кадру. Вимкніть «Передній буфер Vulkan», якщо на лінії розриву з’являться артефакти.</string>
     <string name="title_phase_lock">Фазова синхронізація екрана</string>
-    <string name="summary_phase_lock">Передає сумісному ПК таймінг оновлення екрана, щоб кадри надходили безпосередньо перед виведенням, зменшуючи затримку й ривки без додаткового буфера. Залиште увімкненою, якщо частота оновлення екрана стабільна.</string>
+    <string name="summary_phase_lock">Повідомляє сумісному ПК, коли оновлюється екран, щоб кадри надходили безпосередньо перед показом: менше затримки й ривків. Вимкніть, лише якщо частота оновлення екрана нестабільна.</string>
     <string name="title_wifi_keepawake">Не давати Wi-Fi засинати</string>
     <string name="summary_wifi_keepawake">Не дає енергозбереженню Wi-Fi групувати кадри відео в ривки, заповнюючи тихі паузи крихітними пакетами. Трохи збільшує витрати заряду Wi-Fi; потрібна підтримка ПК.</string>
     <string name="ws_files_shared_folders">Спільні папки</string>
@@ -747,7 +747,7 @@
     <string name="ws_files_refresh_folder">Оновити теку</string>
     <string name="ws_files_open">Відкрити</string>
     <string name="ws_files_download">Завантажити</string>
-    <string name="ws_files_upload">Завантажити файл</string>
+    <string name="ws_files_upload">Надіслати файл</string>
     <string name="ws_files_load_more">Завантажити ще</string>
     <string name="ws_files_read_only">лише читання</string>
     <string name="ws_files_read_write">читання/запис</string>
@@ -770,11 +770,11 @@
     <string name="ws_confirm_desktop_title">Перейти на повний робочий стіл?</string>
     <string name="ws_confirm_desktop_disconnect">Відключити глядачів</string>
     <string name="ws_files_preparing">Підготовка %1$s…</string>
-    <string name="ws_err_file_uri_not_allowed">Можна завантажувати лише документи Storage Access Framework.</string>
+    <string name="ws_err_file_uri_not_allowed">Надсилати можна лише документи зі Storage Access Framework.</string>
     <string name="ws_err_file_name_not_allowed">Вибране ім\'я файлу неприпустиме у Windows.</string>
     <string name="ws_err_file_too_large">Вибраний файл перевищує обмеження у 16 ГіБ.</string>
     <string name="ws_err_file_storage_unavailable">Локальне тимчасове сховище недоступне.</string>
-    <string name="ws_err_file_stage_failed">Не вдалося підготувати вибраний файл до завантаження.</string>
+    <string name="ws_err_file_stage_failed">Не вдалося підготувати вибраний файл до надсилання.</string>
     <string name="ws_err_clipboard_file_failed">Не вдалося розпочати передачу файлу з буфера обміну.</string>
     <string name="ws_err_connect_first">Спочатку підключіться до робочої станції.</string>
     <string name="ws_err_display_bounds">Розмір дисплея має бути в межах 200–8192 з парною шириною.</string>
@@ -783,7 +783,7 @@
     <string name="ws_err_display_orientation">Неприпустима орієнтація дисплея.</string>
     <string name="ws_err_display_orientation_size">Ширина та висота дисплея мають відповідати його орієнтації.</string>
     <string name="ws_err_display_primary_origin">Віртуальний монітор має залишатися основним у позиції (0, 0).</string>
-    <string name="ws_err_display_refresh">Частота оновлення має бути додатною.</string>
+    <string name="ws_err_display_refresh">Частота оновлення дисплея має бути більшою за нуль.</string>
     <string name="ws_err_display_required">Потрібен щонайменше один віртуальний дисплей.</string>
     <string name="ws_err_display_scale" formatted="false">Масштаб дисплея має бути від 100% до 500%.</string>
     <string name="ws_err_download_metadata_missing">Хост не повернув метадані завантаження для цього файлу.</string>
@@ -792,7 +792,7 @@
     <string name="ws_err_files_grant_required">Для перегляду спільних папок потрібен дозвіл на доступ до файлів.</string>
     <string name="ws_err_files_read_denied">На хості не надано доступ до читання файлів.</string>
     <string name="ws_err_files_write_denied">На хості не надано доступ до запису файлів.</string>
-    <string name="ws_err_full_desktop_controller_only">Лише контролер робочої станції може перемкнутися на повний робочий стіл.</string>
+    <string name="ws_err_full_desktop_controller_only">Перейти на весь робочий стіл може лише керівний пристрій робочої станції.</string>
     <string name="ws_err_full_desktop_in_progress">Перехід на повний робочий стіл уже виконується.</string>
     <string name="ws_err_full_desktop_not_advertised">Цей хост не підтримує показ повного робочого столу.</string>
     <string name="ws_err_full_desktop_refused">Хост не зміг перемкнутися на повний робочий стіл.</string>
@@ -808,7 +808,7 @@
     <string name="ws_err_transfer_in_progress">Спочатку завершіть або скасуйте поточну передачу файлу.</string>
     <string name="ws_err_transfer_not_resumable">Цю передачу неможливо відновити.</string>
     <string name="ws_err_transport_not_attached">Транспорт файлів Work не підключено.</string>
-    <string name="ws_err_upload_reservation_missing">Хост не зарезервував місце для завантаження.</string>
+    <string name="ws_err_upload_reservation_missing">Хост не підготував місця для надісланого файлу.</string>
     <string name="ws_msg_accepted_offer">Прийнято: %1$s</string>
     <string name="ws_msg_connection_lost_resume">З\'єднання втрачено. Відновіть для повторного підключення.</string>
     <string name="ws_msg_disconnected">Відключено; робота триває.</string>
@@ -853,7 +853,7 @@
     <string name="ws_files_clipboard_upload">Надіслати файл через буфер обміну</string>
     <string name="ws_files_offers_title">Пропозиції файлів</string>
     <string name="ws_files_no_offers">Немає пропозицій файлів.</string>
-    <string name="ws_files_consent_entry_only">Згода потрібна лише для цього запису.</string>
+    <string name="ws_files_consent_entry_only">Згода стосується лише цього файлу.</string>
     <string name="ws_files_accept">Прийняти</string>
     <string name="ws_files_mounts_title">Підключені диски</string>
     <string name="ws_files_no_mounts">Немає спільних папок або підключених дисків.</string>
@@ -863,7 +863,7 @@
     <string name="ws_files_resume">Відновити</string>
     <string name="ws_dialog_cancel">Скасувати</string>
     <string name="ws_apps_multi_app_suffix"> · Кілька програм</string>
-    <string name="ws_presentation_controller_only">Лише контролер робочої станції може змінювати режим показу.</string>
+    <string name="ws_presentation_controller_only">Змінювати режим показу може лише керівний пристрій робочої станції.</string>
     <string name="ws_tablet_unavailable">Цей хост не підтримує ввід пером.</string>
     <string name="ws_err_display_refresh_required">Оновіть список дисплеїв перед застосуванням розташування екранів.</string>
     <string name="ws_displays_none_loaded">Розташування дисплеїв не завантажено. Оновіть дисплеї, щоб зчитати топологію робочої станції.</string>
@@ -1067,10 +1067,10 @@
     <string name="ws_err_clipboard_offer_metadata_missing">У пропозиції файлу з буфера обміну відсутні метадані хоста.</string>
     <string name="ws_err_clipboard_upload_needs_session">Для надсилання файлів із буфера обміну потрібна підключена станція Workstation.</string>
     <string name="ws_err_clipboard_upload_announce_failed">Не вдалося оголосити файл буфера обміну хосту.</string>
-    <string name="ws_err_clipboard_upload_start_failed">Не вдалося розпочати надсилання файлу буфера обміну.</string>
+    <string name="ws_err_clipboard_upload_start_failed">Не вдалося розпочати надсилання файлу з буфера обміну.</string>
     <string name="ws_err_resume_needs_session">Для відновлення потрібна підключена станція Workstation.</string>
     <string name="ws_err_resume_missing_destination">Неможливо відновити завантаження без прив\'язки локального призначення.</string>
-    <string name="ws_err_resume_different_session">Неможливо відновити завантаження в іншому сеансі Workstation.</string>
+    <string name="ws_err_resume_different_session">Неможливо відновити завантаження в іншому сеансі робочої станції.</string>
     <string name="ws_err_transfer_resume_failed">Не вдалося відновити передачу файлу.</string>
     <string name="ws_browser_invite">Запросити браузер</string>
     <string name="ws_browser_time">Доступ із браузера · залишилося %1$d хв</string>
@@ -1095,7 +1095,7 @@
     <string name="ws_viewers_invited">Запрошено</string>
     <string name="ws_viewers_remove">Видалити</string>
     <string name="ws_viewers_invite_a11y">Запросити %1$s</string>
-    <string name="ws_viewers_invited_a11y">%1$s запрошено; очікування «Дивитися».</string>
+    <string name="ws_viewers_invited_a11y">%1$s: запрошено, очікується «Дивитися»</string>
     <string name="ws_viewers_remove_a11y">Видалити %1$s</string>
     <string name="ws_err_viewers_controller_only">Керувати глядачами може лише активний керуючий.</string>
     <string name="ws_err_viewers_stale">Список глядачів змінився. Оновіть і спробуйте ще раз.</string>
@@ -1106,7 +1106,7 @@
     <string name="controller_studio_rumble_test">Перевірити вібрацію</string>
     <string name="controller_studio_rumble_visual_only">Перевірити вібрацію (лише візуально)</string>
     <string name="controller_studio_rumble_unsupported_a11y">Перевірити вібрацію. Підключений контролер не підтримує вібрацію; відтворюється лише візуальний перегляд.</string>
-    <string name="full_range_vulkan_switched_mediatek">Декодер відкинув повний діапазон. Увімкнено Vulkan, який вимикає ключі низької затримки MediaTek і може додати затримку; вимкніть Повний колірний діапазон, щоб зберегти низьку затримку.</string>
+    <string name="full_range_vulkan_switched_mediatek">Декодер відкинув повний діапазон кольорів. Увімкнено Vulkan, який вимикає ключі низької затримки MediaTek і може збільшити затримку; щоб зберегти низьку затримку, вимкніть «Повний діапазон кольорів».</string>
     <string name="vendor_keys_dropped_after_hang_notice">Ключі низької затримки вимкнено для цього декодера, бо він із ними завис. Скиньте їх у Налаштування &gt; Додатково &gt; Сумісність, щоб спробувати знову.</string>
     <string name="title_reset_vendor_key_hangs">Повторити ключі низької затримки декодера</string>
     <string name="summary_reset_vendor_key_hangs">Пропущено після зависання: %1$s. Виберіть, щоб скинути і повторити під час наступного потоку.</string>

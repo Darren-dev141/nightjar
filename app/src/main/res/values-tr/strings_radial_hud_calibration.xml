@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="title_gamepad_radial_wheel">Start basılı tutma dairesel menüsü</string>
+    <string name="title_gamepad_radial_wheel">Start’ı basılı tutunca hızlı menü</string>
     <string name="summary_gamepad_radial_wheel">Denetim Merkezi, fare modu, klavye, performans göstergesi, ekran görüntüsü, klip kaydetme, mikrofonu sessize alma ve iptal edilebilir bağlantı kesme için 8 bölmeli hızlı menüyü açmak üzere Start tuşunu yaklaşık 0,4 saniye basılı tutun. Kısa basış oyuna gider, kapalıyken ek gecikme olmaz.</string>
     <string name="radial_wheel_control_center">Denetim\nMerkezi</string>
     <string name="radial_wheel_mouse">Fare</string>
@@ -37,7 +37,7 @@
     <string name="stick_calibration_summary">Çubuk kaymasını gidermek için kontrolcü başına bekleme merkezini ve tam daire dış aralığını ölçün</string>
     <string name="stick_calibration_waiting">Başlamak için bağlı bir kontrolcünün çubuğunu oynatın</string>
     <string name="stick_calibration_step_center_badge">Adım 1/2 · Bekleme merkezi</string>
-    <string name="stick_calibration_step_center_help">Her iki analog çubuğu da dokunmadan boşta bırakın, ardından Merkezi yakala\'yı seçin.</string>
+    <string name="stick_calibration_step_center_help">Her iki analog çubuğa da dokunmayın, ardından “Merkezi yakala”yı seçin.</string>
     <string name="stick_calibration_step_range_badge">Adım 2/2 · Dış aralık</string>
     <string name="stick_calibration_step_range_help">Her iki çubuğu da dış kenar boyunca tam daireler çizerek yavaşça döndürün, ardından Kalibrasyonu kaydet\'i seçin.</string>
     <string name="stick_calibration_capture_center">Merkezi yakala</string>

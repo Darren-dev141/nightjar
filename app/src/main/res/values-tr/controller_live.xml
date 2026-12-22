@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="controller_live_try">Tuşlara basın veya çubukları sürükleyin</string>
+    <string name="controller_live_try">Düğmelere basın veya çubukları sürükleyin</string>
     <string name="controller_live_edit">Yeniden atamak için bir kontrole dokunun</string>
     <string name="controller_live_start">Girişleri test et</string>
     <string name="controller_live_end">Testi bitir</string>

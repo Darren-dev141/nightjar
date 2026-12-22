@@ -4,7 +4,7 @@
     <string name="touch_layout_kind_gamepad">Oyun kumandası düğmesi</string>
     <string name="touch_layout_kind_stick">Analog çubuk</string>
     <string name="touch_layout_kind_trigger">Analog tetik</string>
-    <string name="touch_layout_kind_dpad">D-pad</string>
+    <string name="touch_layout_kind_dpad">Yön tuşları</string>
     <string name="touch_layout_kind_wasd">WASD çubuğu (tuş gönderir)</string>
     <string name="touch_layout_side">Taraf</string>
     <string name="touch_layout_side_left">Sol</string>

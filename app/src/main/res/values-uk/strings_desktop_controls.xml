@@ -14,11 +14,11 @@
     <string name="desktop_controls_numpad">Цифровий блок</string>
     <string name="desktop_controls_shortcuts">Сполучення</string>
     <string name="desktop_controls_system_keyboard">Системна клавіатура</string>
-    <string name="desktop_controls_pad_hint">Переміщення · Дотик для клацання\nДва пальці для прокручування або правого клацання</string>
+    <string name="desktop_controls_pad_hint">Рух — переміщення · Дотик — клацання\nДва пальці — прокручування або права кнопка</string>
     <string name="desktop_controls_pad_no_tap">Переміщення · Прокручування двома пальцями\nДля клацання використовуйте кнопки миші</string>
-    <string name="desktop_controls_pad_accessibility">Тачпад. Рухайте одним пальцем, щоб переміщувати вказівник. Рухайте двома пальцями, щоб прокручувати. Торкніться двома пальцями, щоб клацнути правою кнопкою.</string>
-    <string name="desktop_controls_left_button">Клацання лівою кнопкою</string>
-    <string name="desktop_controls_right_button">Клацання правою кнопкою</string>
+    <string name="desktop_controls_pad_accessibility">Трекпад. Рухайте одним пальцем, щоб переміщувати вказівник. Рухайте двома пальцями, щоб прокручувати. Торкніться двома пальцями, щоб натиснути праву кнопку миші.</string>
+    <string name="desktop_controls_left_button">Ліва кнопка</string>
+    <string name="desktop_controls_right_button">Права кнопка</string>
     <string name="desktop_controls_middle_button">Клацання середньою кнопкою</string>
     <string name="desktop_controls_back_button">Кнопка миші «Назад»</string>
     <string name="desktop_controls_forward_button">Кнопка миші «Вперед»</string>

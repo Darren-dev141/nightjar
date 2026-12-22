@@ -15,7 +15,7 @@
     <string name="coop_player_unnamed">デバイス</string>
     <string name="coop_player_you">%1$s (このデバイス)</string>
     <string name="coop_player_away">%1$s、離席中</string>
-    <string name="coop_end_ended">セッションは終了されました。</string>
+    <string name="coop_end_ended">セッションが終了されました。</string>
     <string name="coop_end_empty">全プレイヤーが退出しました。</string>
     <string name="coop_end_crashed">ゲームのインスタンスがクラッシュしました。</string>
     <string name="coop_end_failed">ゲームが起動しませんでした。</string>
@@ -30,7 +30,7 @@
     <string name="coop_refresh">再確認</string>
     <string name="coop_joining">%1$s に参加しています…</string>
     <string name="coop_unavailable_no_reason">PC は今 Co-op セッションを実行できません。</string>
-    <string name="coop_problem_permission">このデバイスでは「Can join co-op games」がオフです</string>
+    <string name="coop_problem_permission">このデバイスでは「協力プレイへの参加」がオフです</string>
     <string name="coop_problem_refused">%1$s が参加を拒否しました</string>
     <string name="coop_problem_gone">Co-op セッションはもうありません</string>
     <string name="coop_problem_busy">%1$s の Co-op は使用中です</string>

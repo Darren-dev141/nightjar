@@ -90,8 +90,8 @@
     <string name="stream_shortcut_no_keyboard">ショートカットを送信できません: このデバイスには PC へのキーボード入力の権限がありません。</string>
     <string name="stream_shortcut_not_sent">ショートカットを送信できません: ストリームは今入力を受け付けていません。</string>
     <string name="stream_diagnostics">ストリームとデバイスの診断</string>
-    <string name="diagnostics_copy">診断をコピー</string>
-    <string name="diagnostics_copied">診断をコピーしました</string>
+    <string name="diagnostics_copy">診断情報をコピー</string>
+    <string name="diagnostics_copied">診断情報をコピーしました</string>
     <string name="stream_leave_and_quit">切断して終了</string>
     <string name="stream_leave_and_quit_confirm">このゲームは切断時に終了する設定です。保存していない進行状況は失われます。</string>
     <string name="stream_privacy_curtain">プライバシー カーテン</string>
@@ -129,7 +129,7 @@
     <string name="dvr_clips_delete">クリップを削除</string>
     <string name="dvr_clips_delete_confirm">%2$s から %1$s を削除しますか？この操作は元に戻せません。</string>
     <string name="dvr_clips_deleted">クリップを削除しました</string>
-    <string name="dvr_clips_delete_permission">クリップを削除するには、PC でこの端末のホスト制御をオンにしてください。</string>
+    <string name="dvr_clips_delete_permission">クリップを削除するには、PC でこのデバイスの「ホストの管理」をオンにしてください。</string>
     <string name="dvr_clips_load_more">さらに読み込む</string>
     <string name="dvr_clips_kind_replay">リプレイ</string>
     <string name="dvr_clips_kind_manual">録画</string>

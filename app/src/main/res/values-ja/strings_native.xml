@@ -26,7 +26,7 @@
     <string name="native_notice_unavailable">設定は現在利用できません。再試行しています。</string>
     <string name="native_notice_adlx">PC がグラフィックス ドライバーのインターフェースを読み込めませんでした。</string>
     <string name="native_notice_external">一部の設定は、PC のグラフィックス ドライバーのコントロール パネルで一度だけ設定する必要があります。</string>
-    <string name="native_notice_host_control">これらの設定を変更するには、PC のウェブ UI でこの端末のホスト制御をオンにしてください。</string>
+    <string name="native_notice_host_control">これらの設定を変更するには、PC のウェブ UI でこのデバイスの「ホストの管理」をオンにしてください。</string>
     <string name="native_notice_session">この端末がセッションを持っている間は、これらの設定を変更できます。</string>
     <string name="native_row_unsupported">この GPU またはドライバーでは非対応</string>
     <string name="native_row_unavailable">現在利用できません</string>
@@ -38,7 +38,7 @@
     <string name="native_error_invalid_value">PC はこの値を受け付けません。</string>
     <string name="native_error_not_writable">この設定は変更できません。</string>
     <string name="native_error_driver_rejected">グラフィックス ドライバーがこの変更を拒否しました。</string>
-    <string name="native_error_host_control">PC のウェブ UI でこの端末のホスト制御をオンにしてください。</string>
+    <string name="native_error_host_control">PC のウェブ UI でこのデバイスの「ホストの管理」をオンにしてください。</string>
     <string name="native_error_no_session">設定を変更するには、セッションを開始または再開してください。</string>
     <string name="native_error_busy">PC が処理中です。しばらくしてからもう一度お試しください。</string>
     <string name="native_error_unreachable">PC に接続できません。</string>

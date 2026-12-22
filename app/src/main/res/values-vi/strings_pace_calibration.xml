@@ -4,7 +4,7 @@
     <string name="network_tests_title">Kiểm tra kết nối</string>
     <string name="pace_calibration_summary">PyroWave: tìm tốc độ cao nhất mà PC gửi trọn khung hình đến thiết bị này</string>
     <string name="pace_calibration_saved">Nhịp khung hình PyroWave: %1$d Mbps. Chạm để hiệu chỉnh lại.</string>
-    <string name="pace_calibration_intro">PC gửi khung hình thử ở nhiều tốc độ khác nhau, và Nightjar giữ tốc độ nhanh nhất mà khung hình đến trọn vẹn. Các luồng PyroWave sau đó sẽ dùng tốc độ này. Hãy dừng mọi luồng trên PC này trước. Mất từ một đến ba phút.</string>
+    <string name="pace_calibration_intro">PC gửi khung hình thử ở nhiều tốc độ khác nhau, và Nightjar giữ lại tốc độ cao nhất mà khung hình vẫn đến trọn vẹn. Các stream PyroWave sau đó sẽ dùng tốc độ này. Trước tiên hãy dừng mọi stream trên PC này. Việc này mất từ một đến ba phút.</string>
     <string name="pace_calibration_preparing">Đang chuẩn bị bài thử…</string>
     <string name="pace_calibration_running">Đang thử khung hình gửi ở %1$d Mbps…</string>
     <string name="pace_calibration_result">Nhịp khung hình: %1$d Mbps trên kết nối %2$d Mbps này. Đã lưu cho PC này.</string>

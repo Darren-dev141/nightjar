@@ -22,7 +22,7 @@
     <string name="console_host_offline">Çevrimdışı</string>
     <string name="console_host_no_library">Oyunlar henüz yüklenmedi</string>
     <string name="console_empty_title">Henüz bilgisayar yok</string>
-    <string name="console_empty_body">Oyunlarını burada görmek için Nightjar’ı bir bilgisayarla eşleştir.</string>
+    <string name="console_empty_body">Oyunlarını burada görmek için Nightjar’ı bir bilgisayarla eşleştirin.</string>
     <string name="console_empty_open_hosts">Bilgisayarlar’a git</string>
     <string name="console_detail_profile">Yayın ayarları</string>
     <string name="console_detail_replaces">%1$s çalışıyor. Bu oyunu başlatmak onu kapatır.</string>
@@ -31,7 +31,7 @@
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Son oynananlar</string>
     <string name="console_row_other">Diğer uygulamalar</string>
-    <string name="console_row_unadded">Bilgisayarlarında, eklenmemiş</string>
+    <string name="console_row_unadded">Bilgisayarlarınızda, eklenmemiş</string>
     <string name="console_chip_not_installed">Yüklü değil</string>
     <string name="console_chip_not_added">Eklenmedi</string>
     <string name="console_add_on_pc">Bilgisayarda ekle</string>

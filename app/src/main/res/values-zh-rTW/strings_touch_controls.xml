@@ -6,7 +6,7 @@
     <string name="touch_layout_kind_trigger">類比扳機鍵</string>
     <string name="touch_layout_kind_dpad">方向鍵</string>
     <string name="touch_layout_kind_wasd">WASD 搖桿 (傳送按鍵)</string>
-    <string name="touch_layout_side">側</string>
+    <string name="touch_layout_side">左右側</string>
     <string name="touch_layout_side_left">左</string>
     <string name="touch_layout_side_right">右</string>
     <string name="touch_layout_floating">浮動：以拇指落下的位置為中心</string>
@@ -40,6 +40,6 @@
     <string name="library_import_controls">匯入遊戲控制項</string>
     <string name="library_import_controls_note">Nightjar 版面配置，或 Artemis 鍵盤版面配置和自訂按鍵檔案</string>
     <string name="library_import_controls_title">%1$s 的控制項</string>
-    <string name="library_import_controls_replace">要取代這部電腦上這款遊戲的螢幕控制項嗎？</string>
+    <string name="library_import_controls_replace">要取代這部電腦上這款遊戲的虛擬控制項嗎？</string>
     <string name="library_import_controls_error">無法讀取檔案。</string>
 </resources>

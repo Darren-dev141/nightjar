@@ -19,7 +19,7 @@
     <string name="gyro_profile_delete_message">Tay cầm dùng %1$s sẽ quay lại Mặc định.</string>
     <string name="gyro_profile_create_title">Hồ sơ con quay mới</string>
     <string name="gyro_profile_edit_title">Sửa hồ sơ con quay</string>
-    <string name="gyro_profile_help">Với mỗi hướng mà trò chơi đọc, hãy chọn trục tay cầm điều khiển hướng đó và đảo lại nếu nó đi sai chiều. Dùng mỗi trục một lần. Các độ nhạy tăng hoặc giảm tốc độ ngắm bằng chuyển động.</string>
+    <string name="gyro_profile_help">Với mỗi hướng mà trò chơi đọc, hãy chọn trục của tay cầm dùng cho hướng đó và đảo chiều nếu bị ngược. Mỗi trục chỉ dùng một lần. Độ nhạy làm việc ngắm nhanh hơn hoặc chậm lại.</string>
     <string name="gyro_profile_name">Tên hồ sơ</string>
     <string name="gyro_profile_name_required">Nhập tên</string>
     <string name="gyro_profile_axes_unique">Dùng X, Y và Z mỗi trục một lần.</string>
