@@ -375,10 +375,14 @@ fn audio_packet_duration_rules() {
         generate(&params(&config, SUNSHINE, "10.0.0.1", VIDEO_FORMAT_H264)).audio_packet_duration_ms
     };
     assert_eq!(
-        duration(4000, CAPABILITY_SUPPORTS_ARBITRARY_AUDIO_DURATION),
+        duration(1999, CAPABILITY_SUPPORTS_ARBITRARY_AUDIO_DURATION),
         10
     );
-    assert_eq!(duration(4000, 0), 5);
+    assert_eq!(
+        duration(2000, CAPABILITY_SUPPORTS_ARBITRARY_AUDIO_DURATION),
+        5
+    );
+    assert_eq!(duration(1999, 0), 5);
     assert_eq!(duration(20000, CAPABILITY_SLOW_OPUS_DECODER), 10);
     assert_eq!(
         duration(20000, CAPABILITY_SUPPORTS_ARBITRARY_AUDIO_DURATION),
