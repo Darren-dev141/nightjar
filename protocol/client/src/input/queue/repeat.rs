@@ -238,14 +238,16 @@ impl InputQueue {
         // A press right after another goes along with that one's copies.
         let follows = repeat.sender.copies_follow();
         let due = follows && repeat.due().is_none_or(|due| now >= due);
-        if messages_left && !due && repeat.sender.left_in_messages() {
+        let left = messages_left && repeat.sender.left_in_messages();
+        if left && !due {
             // One that could not go out waits long; the new press tries again soon.
             if !follows || repeat.refused {
                 repeat.last = Some(now);
                 repeat.refused = false;
             }
-        } else if repeat.sender.pending()
-            && (repeat.sender.fresh() || repeat.due().is_none_or(|due| now >= due))
+        } else if due
+            || repeat.sender.pending()
+                && (repeat.sender.fresh() || repeat.due().is_none_or(|due| now >= due))
         {
             self.send_repeat(now);
         }

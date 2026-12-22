@@ -587,6 +587,15 @@ fn a_transitions_message_leaves_alone_and_two_copies_follow_soon() {
         assert_eq!(body[0], 1);
     }
     assert_eq!(waits, [FIRST_COPY_MS, FIRST_COPY_MS, 4]);
+    // A stick report right after the message counts as the first copy, not as both.
+    let mut other = Sender::default();
+    assert!(other.transition(KEYBOARD, &key_packet(65, true), &mut message));
+    assert!(other.left_in_messages());
+    assert!(other.state(GAMEPAD, &pad_packet(0, stick), true));
+    assert!(other.write(1, &mut body));
+    assert_eq!(other.repeat_after_ms(), Some(FIRST_COPY_MS));
+    assert!(other.write(2, &mut body));
+    assert_eq!(other.repeat_after_ms(), Some(4));
     // Another one, although the first is unconfirmed.
     assert!(sender.transition(KEYBOARD, &key_packet(66, true), &mut message));
     assert!(sender.left_in_messages());

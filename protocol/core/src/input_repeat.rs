@@ -528,14 +528,13 @@ impl Sender {
             }
         }
         self.states.retain(|state| !state.once);
+        // A stick report soon after a press brings one of its copies; the other still follows.
         if self.fresh {
             self.repeats = 0;
-            self.early = 0;
-        } else if self.early != 0 {
-            self.early -= 1;
-        } else {
+        } else if self.early == 0 {
             self.repeats = self.repeats.saturating_add(1);
         }
+        self.early = self.early.saturating_sub(1);
         self.fresh = false;
         true
     }
