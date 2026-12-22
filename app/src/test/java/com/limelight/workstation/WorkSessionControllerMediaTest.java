@@ -1065,19 +1065,27 @@ public class WorkSessionControllerMediaTest {
         String released = NativeApiFixtures.ok(HANDOFF_RELEASED_JSON);
         String lost = "Connection lost. Resume to reconnect.";
         String disconnected = "Disconnected; work keeps running.";
-        // What was asked, the PC's answer, whether it comes before the loss, whether Work was left, what is said.
+        String broken = "{\"error\":{\"kind\":\"malformed\",\"message\":\"not readable\"}}";
+        String named = NativeApiFixtures.ok(STATUS_ACTIVE);
+        // What was asked, what is said after the loss, whether Work was left, then the PC's answer and status for
+        // each time it was asked. Without a status the answer comes after the loss.
         Object[][] cases = {
-                {"disconnect", released, false, true, disconnected},
-                {"disconnect", none, false, true, disconnected},
-                {"disconnect", none, true, true, disconnected},
-                {"handoff", released, false, true, "Control handed off."},
-                {"end", released, false, true, lost},
-                {"disconnect", refused, true, false, lost},
-                {"disconnect, and Work went on", none, true, false, lost},
+                {"disconnect", disconnected, true, released, null},
+                {"disconnect", disconnected, true, none, null},
+                {"handoff", "Control handed off.", true, released, null},
+                {"end", lost, true, released, null},
+                {"disconnect", disconnected, true, none, none},
+                {"disconnect", disconnected, true, broken, none},
+                {"disconnect", disconnected, true, refused, none},
+                {"disconnect", disconnected, true, none, none, refused, none},
+                {"disconnect", lost, false, none, named},
+                {"disconnect", lost, false, broken, named},
+                {"disconnect", lost, false, refused, named},
+                {"disconnect", lost, false, none, none, refused, named},
         };
         bridge.reconnectSupported = true;
         for (Object[] c : cases) {
-            String name = c[0] + " " + c[1] + " " + c[2];
+            String name = java.util.Arrays.toString(c);
             List<Runnable> answers = new ArrayList<>();
             Runnable hear = () -> {
                 while (!answers.isEmpty()) answers.remove(0).run();
@@ -1092,25 +1100,29 @@ public class WorkSessionControllerMediaTest {
             fixture.controller.start();
             hear.run();
             assertTrue(name, fixture.controller.isConnected());
+            // The PC names this visit.
+            fixture.controller.refresh(true);
+            hear.run();
             int before = clipboard.clears;
-            transport.reply("pc", "workstation.session", (String) c[1]);
-            if ("handoff".equals(c[0])) state.handoff();
-            else if ("end".equals(c[0])) state.end(true);
-            else state.disconnect();
-            assertEquals(name, 1, answers.size());
-            if ((boolean) c[2]) hear.run();
-            if (((String) c[0]).endsWith("went on")) {
-                state.refreshStatus();
+            for (int i = 3; i < c.length; i += 2) {
+                transport.reply("pc", "workstation.session", (String) c[i]);
+                if (c[i + 1] != null) transport.reply("pc", "workstation.status", (String) c[i + 1]);
+                if ("handoff".equals(c[0])) state.handoff();
+                else if ("end".equals(c[0])) state.end(true);
+                else state.disconnect();
+                assertEquals(name, 1, answers.size());
+                if (c[i + 1] == null) continue;
                 hear.run();
+                assertNotNull("the reason stays readable: " + name, state.lastError());
             }
             assertTrue(name, fixture.controller.isConnected());
             assertEquals(name, before, clipboard.clears);
             bridge.connected = false;
             fixture.controller.pollLive();
             for (int i = 0; i < 2; i++) {
-                boolean left = (boolean) c[3];
+                boolean left = (boolean) c[2];
                 assertEquals(name, left, clipboard.clears > before);
-                assertEquals(name, c[4], state.lastMessage());
+                assertEquals(name, c[1], state.lastMessage());
                 assertTrue(name, state.isDetached());
                 assertEquals(name, !"handoff".equals(c[0]), state.hasRetainedResumeState());
                 // The answer comes late and changes nothing.

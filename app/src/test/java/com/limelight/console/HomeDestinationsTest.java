@@ -81,16 +81,20 @@ public class HomeDestinationsTest extends HomeShellCase {
     }
 
     /** Publish the feed and snapshot to the same entry point as a completed Home refresh. */
-    private HostFeed show(HomeShellTest.Home screen, ComputerDetails pc) throws Exception {
+    private HostFeed show(HomeShellTest.Home screen, ComputerDetails... pcs) throws Exception {
         HostFeed feed = ReflectionHelpers.getField(screen, "feed");
         ReflectionHelpers.setField(feed, "binder", binder(renamed, removed));
-        feed.update(pc);
+        for (ComputerDetails pc : pcs) feed.update(pc);
         ConsoleRig rig = new ConsoleRig(temporary.newFolder());
         try {
-            rig.transport.reply(pc.uuid, "library", ok(library("r", game("g", 1, "Orbit", null, false))));
-            rig.transport.reply(pc.uuid, "session", ok(NativeApiFixtures.IDLE));
-            ConsoleSnapshot snapshot = rig.repository.refresh(Collections.singletonList(pc));
-            HomeModel model = HomeModel.of(snapshot, Collections.singleton(pc.uuid));
+            java.util.Set<String> online = new java.util.HashSet<>();
+            for (ComputerDetails pc : pcs) {
+                rig.transport.reply(pc.uuid, "library", ok(library("r", game("g", 1, "Orbit", null, false))));
+                rig.transport.reply(pc.uuid, "session", ok(NativeApiFixtures.IDLE));
+                if (pcs.length == 1 || pc.state == ComputerDetails.State.ONLINE) online.add(pc.uuid);
+            }
+            ConsoleSnapshot snapshot = rig.repository.refresh(java.util.Arrays.asList(pcs));
+            HomeModel model = HomeModel.of(snapshot, online);
             int generation = ReflectionHelpers.getField(screen, "generation");
             ReflectionHelpers.callInstanceMethod(screen, "show", from(int.class, generation),
                     from(ConsoleSnapshot.class, snapshot), from(HomeModel.class, model),
@@ -743,7 +747,7 @@ public class HomeDestinationsTest extends HomeShellCase {
 
     /** The connection itself is lost too, and with two PCs Home names the other one by itself. */
     @Test public void workOffersToResumeUntilAnotherPcOrGamesIsChosen() throws Exception {
-        for (String end : new String[] {"another PC", "Games"}) {
+        for (String end : new String[] {"another PC", "Games", "the offer is over"}) {
             ComputerDetails pc = nativeHost("work-pc", "Work PC", true);
             ComputerDetails other = nativeHost("other-pc", "Other PC", true);
             agentCapabilities(pc, false, true, true);
@@ -756,10 +760,8 @@ public class HomeDestinationsTest extends HomeShellCase {
                 WorkspaceBindings.dropConnection(session, bridge);
                 assertFalse(session.state().hasAttachment());
                 assertTrue(session.state().hasRetainedResumeState());
-                HostFeed feed = ReflectionHelpers.getField(screen, "feed");
                 pc.state = ComputerDetails.State.OFFLINE;
-                feed.update(pc);
-                show(screen, other);
+                show(screen, other, pc);
                 assertSame(end, session, pages.sessionController());
                 assertTrue(end, session.state().hasRetainedResumeState());
                 assertEquals(pc.name, pages.workView().titleView().getText().toString());
@@ -770,21 +772,29 @@ public class HomeDestinationsTest extends HomeShellCase {
                 HostSheet choice = ReflectionHelpers.getField(capsule, "sheet");
                 assertTrue("another PC can be chosen meanwhile", choice != null && choice.isOpen());
                 choice.close();
+                assertFalse("other pages show no Work of a PC that is offline", ShellPc.offersWork());
                 pc.state = ComputerDetails.State.ONLINE;
-                feed.update(pc);
-                show(screen, other);
+                show(screen, other, pc);
                 assertSame("back, and Home still names the other PC", session, pages.sessionController());
+                assertTrue(ShellPc.offersWork());
                 pc.state = ComputerDetails.State.OFFLINE;
-                feed.update(pc);
+                show(screen, other, pc);
                 if (end.equals("Games")) {
                     pages.resume(true);
                     assertFalse(screen.findViewById(R.id.home_work_area).isShown());
+                } else if (end.equals("the offer is over")) {
+                    // The other PC remembers Work too, so the page stays and only its PC changes.
+                    context.getSharedPreferences("home_destinations", 0).edit().putBoolean(other.uuid, true).apply();
+                    session.state().discardRetainedResumeState();
+                    pages.refresh();
+                    assertEquals(other.name, pages.workView().titleView().getText().toString());
                 } else {
                     HomeHostFilter.set(screen, other.uuid);
-                    show(screen, other);
+                    show(screen, other, pc);
                 }
                 assertFalse(end, session.state().hasRetainedResumeState());
                 assertTrue(end, session != pages.sessionController());
+                assertEquals(end, other.name, named.getText().toString());
             } finally {
                 HomeHostFilter.set(context, null);
             }

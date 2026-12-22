@@ -102,6 +102,8 @@ public final class HomeDestinations {
     private SessionHost sessionHost = new SessionHost(this);
     private final KeptWorkSession kept;
     private String uuid;
+    /** The PC the page was last shown for. */
+    private String displayed;
     private boolean listening;
     private boolean available;
     private boolean showingWork;
@@ -510,6 +512,9 @@ public final class HomeDestinations {
                 if (!workspacesOffered(pc)) retirePanel();
                 bindWorkView(pc);
             }
+            // The page stays, but the selector above it has to name this PC.
+            if (selected && !Objects.equals(displayed, uuid)) changed.run();
+            displayed = uuid;
             return;
         }
         boolean switching = available && eligible && showingWork != selected;
@@ -518,6 +523,7 @@ public final class HomeDestinations {
         boolean usingController = !tabs.isInTouchMode();
         available = eligible;
         showingWork = selected;
+        displayed = uuid;
         // Move off the retiring Work controls before their removal can send focus to the shell.
         if (eligible && !selected && restoreFocus && usingController) games.requestFocus();
         if (!selected) {

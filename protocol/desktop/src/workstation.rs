@@ -467,7 +467,8 @@ struct Leaving {
     request_id: u64,
     /// Control was given away, so there is nothing to resume.
     handed_over: bool,
-    /// The question failed. The next status of the PC shows that the visit goes on.
+    /// The PC refused, or the question failed. It can have ended the visit all the same, so only
+    /// a status that still names the visit shows that it goes on.
     failed: bool,
 }
 
@@ -4018,7 +4019,6 @@ impl WorkCoordinator {
 
         match reply {
             WorkstationEvent::Status(Ok(status)) => {
-                self.leaving.take_if(|l| l.host_id == host_id && l.failed);
                 let known_before = self.known_status_revision(host_id, hosts);
                 if let Some((prev_gen, prev_rev)) = known_before
                     && status.generation == prev_gen
@@ -4043,6 +4043,9 @@ impl WorkCoordinator {
                 };
                 if status_is_newer {
                     entry.latest_status = Some((status.generation, status.revision));
+                }
+                if entry.own_visit.is_some() && status.controller == entry.own_visit {
+                    self.leaving.take_if(|l| l.host_id == host_id && l.failed);
                 }
                 // The first entry only: a later one can belong to somebody who took over.
                 if status_is_newer
@@ -4335,9 +4338,7 @@ impl WorkCoordinator {
                     if origin_req_id != 0 && request_id != origin_req_id {
                         return;
                     }
-                    // The PC refused, so nobody leaves.
-                    self.leaving
-                        .take_if(|l| (l.host_id, l.request_id) == (host_id, request_id));
+                    self.leaving_failed(host_id, request_id);
                     let pending = self
                         .hosts
                         .get_mut(&host_id)
