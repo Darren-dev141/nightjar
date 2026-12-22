@@ -1,7 +1,7 @@
 //! Source inventories for the desktop localization table tests (`SOURCES` and `MARKED_ONLY`).
 
 /// The UI sources, up to their test modules.
-pub(super) const SOURCES: [(&str, &str); 126] = [
+pub(super) const SOURCES: [(&str, &str); 128] = [
     ("strings.rs", include_str!("../../strings.rs")),
     ("app_types.rs", include_str!("../../app_types.rs")),
     ("clips.rs", include_str!("../../clips.rs")),
@@ -99,6 +99,14 @@ pub(super) const SOURCES: [(&str, &str); 126] = [
     (
         "ui/settings/advanced_sections.rs",
         include_str!("../../../../desktop-ui/src/ui/settings/advanced_sections.rs"),
+    ),
+    (
+        "ui/settings/assist_card.rs",
+        include_str!("../../../../desktop-ui/src/ui/settings/assist_card.rs"),
+    ),
+    (
+        "ui/types.rs",
+        include_str!("../../../../desktop-ui/src/ui/types.rs"),
     ),
     (
         "ui/settings/choices.rs",
@@ -473,7 +481,8 @@ pub(super) const SOURCES: [(&str, &str); 126] = [
 ];
 
 /// Read for its marked texts and its toasts only: the stream code keeps its own overlay lines.
-pub(super) const MARKED_ONLY: [(&str, &str); 65] = [
+pub(super) const MARKED_ONLY: [(&str, &str); 66] = [
+    ("assist.rs", include_str!("../../assist.rs")),
     (
         "app/launch_probe.rs",
         include_str!("../../../../desktop/src/app/launch_probe.rs"),

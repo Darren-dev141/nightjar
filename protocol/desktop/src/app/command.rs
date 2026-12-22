@@ -729,6 +729,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     self.latency_csv_file = Some(sdl::choose_csv_file(self.window));
                 }
             }
+            Command::Assist(click) => self.assist_click(&click),
             Command::RetryMcpBridge => {
                 self.retry_mcp_bridge();
             }

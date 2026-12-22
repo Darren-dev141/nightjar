@@ -113,6 +113,31 @@ pub(super) fn draw_advanced_sections(
     // Desktop-only MCP computer-use safety controls, disabled by default and never overridable
     // per PC, game, or profile.
     if !layered {
+        rows.group(en("AI troubleshooting"));
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["mcp_troubleshooting_enabled"],
+            en("Let an AI assistant find stream problems"),
+            en(
+                "An assistant on this device may ask to read stream measurements, settings, and the log without names or addresses. You allow each access for one hour, and settings change only when you apply a suggestion. Off by default.",
+            ),
+            |ui, s| toggle(ui, &mut s.mcp_troubleshooting_enabled),
+        );
+        let drew_assist_toggle = rows
+            .drawn
+            .iter()
+            .any(|(key, _)| *key == "mcp_troubleshooting_enabled");
+        if s.mcp_troubleshooting_enabled && drew_assist_toggle {
+            super::assist_card::draw(
+                ui,
+                ctx.assist,
+                ctx.mcp_bridge_status,
+                &mut ctx.toast,
+                commands,
+            );
+        }
         rows.group(en("MCP Computer Use"));
         if s.mcp_computer_use_enabled {
             rows.note(

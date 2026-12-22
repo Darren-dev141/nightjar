@@ -5546,6 +5546,13 @@ scope = "global"
 override_allowed = false
 
 [[desktop_setting]]
+key = "mcp_troubleshooting_enabled"
+rust_type = "bool"
+default_expr = "false"
+scope = "global"
+override_allowed = false
+
+[[desktop_setting]]
 key = "mcp_require_session_approval"
 rust_type = "bool"
 default_expr = "true"

@@ -1727,7 +1727,18 @@ impl App {
             if queued.is_expired_or_cancelled() {
                 continue;
             }
-            dispatch_idle_mcp_command(bridge, queued.cmd);
+            match queued.cmd {
+                mcp_bridge::BridgeCommand::Assist { call, reply } => {
+                    let _ = reply.send(assist::need(
+                        call,
+                        &self.launcher,
+                        &self.hosts.list,
+                        None,
+                        self.window,
+                    ));
+                }
+                cmd => dispatch_idle_mcp_command(bridge, cmd),
+            }
         }
         self.overlay.agent_hud = None;
         self.overlay.agent_banner_rect = None;
@@ -1785,7 +1796,9 @@ impl App {
                     let status = bridge.build_session_status(
                         true,
                         "stream",
-                        Some(streaming.facts.app_name.clone()),
+                        bridge
+                            .control_enabled()
+                            .then(|| streaming.facts.app_name.clone()),
                         geom,
                         streaming.mcp_held_counts(),
                     );
@@ -1916,6 +1929,15 @@ impl App {
                     let snap = streaming.mcp_telemetry(bridge.idle_overhead_us());
                     let _ = reply.send(OutgoingResponse::plain(
                         mcp_bridge::McpBridge::ok_telemetry(id, snap),
+                    ));
+                }
+                BridgeCommand::Assist { call, reply } => {
+                    let _ = reply.send(assist::need(
+                        call,
+                        &self.launcher,
+                        &self.hosts.list,
+                        Some(&mut *streaming),
+                        window,
                     ));
                 }
                 BridgeCommand::DevWatchdogs { id, reply } => {
@@ -4127,11 +4149,12 @@ fn pc_keyboard_repeat_key(action: ui::pc_keyboard::PcGamepadAction) -> Option<eg
     }
 }
 
+/// Every command but an assistant's, which [`App::poll_mcp_bridge_idle`] answers itself.
 fn dispatch_idle_mcp_command(bridge: &mcp_bridge::McpBridge, cmd: mcp_bridge::BridgeCommand) {
     use mcp_bridge::{BridgeCommand, OutgoingResponse};
     use nightjar_core::http::native_api::mcp_ipc::{McpErrorCode, McpIpcResponse, McpResult};
     match cmd {
-        BridgeCommand::ReleaseHeld(_) => {}
+        BridgeCommand::ReleaseHeld(_) | BridgeCommand::Assist { .. } => {}
         BridgeCommand::SessionStatus { id, reply } => {
             let status = bridge.build_session_status(
                 false,

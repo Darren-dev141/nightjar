@@ -249,6 +249,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["renderer"],
         &["display_output"],
         &["steamos_dock_vrr_recovery"],
+        &["mcp_troubleshooting_enabled"],
         &["mcp_computer_use_enabled"],
         &["mcp_require_session_approval"],
         &["mcp_human_takeover_cooldown_ms"],
@@ -324,6 +325,7 @@ const CONTROL_W: f32 = 240.0;
 const TEST_PC_W: f32 = 150.0;
 
 mod advanced_sections;
+mod assist_card;
 mod choices;
 pub(super) mod controller_section;
 mod controls_sections;
@@ -445,6 +447,7 @@ pub(super) struct SectionsCtx<'a, 'h> {
     pub(super) sign_in: Option<bool>,
     pub(super) wake_relay: &'a WakeRelayView,
     pub(super) mcp_bridge_status: &'a McpBridgeStatus,
+    pub(super) assist: &'a AssistView,
     pub(super) pad_rumble_support: &'a std::collections::BTreeMap<String, bool>,
     pub(super) update_status: &'a UpdateCheckStatus,
     pub(super) screen: Screen,
@@ -1345,12 +1348,14 @@ impl Launcher {
             before_windowed_launcher,
             before_wake_relay,
             before_mcp_enabled,
+            before_troubleshooting,
             before_sharp_color,
         ) = (
             s.window_mode,
             s.windowed_launcher,
             s.wake_relay,
             s.mcp_computer_use_enabled,
+            s.mcp_troubleshooting_enabled,
             sharp_color(s),
         );
         let before_digest = (!self.settings_dirty).then(|| s.digest());
@@ -1434,6 +1439,7 @@ impl Launcher {
                 sign_in: self.sign_in,
                 wake_relay: &self.wake_relay,
                 mcp_bridge_status: &self.mcp_bridge_status,
+                assist: &self.assist,
                 pad_rumble_support: &self.pad_rumble_support,
                 update_status: &self.update_status,
                 screen,
@@ -1486,7 +1492,8 @@ impl Launcher {
             && (s.window_mode != before_window_mode
                 || s.windowed_launcher != before_windowed_launcher
                 || s.wake_relay != before_wake_relay
-                || s.mcp_computer_use_enabled != before_mcp_enabled)
+                || s.mcp_computer_use_enabled != before_mcp_enabled
+                || s.mcp_troubleshooting_enabled != before_troubleshooting)
         {
             commands.push(Command::SaveSettings);
         }

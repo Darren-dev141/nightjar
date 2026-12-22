@@ -103,8 +103,8 @@ pub mod tv_stream {
 pub(crate) use icons::Icon;
 use navigation::{destination_icon, page_area};
 pub use types::{
-    Command, ConnectingView, DESTINATIONS, Dialog, GUIDES, HubConflictChoice, McpBridgeStatus,
-    Screen, UpdateCheckStatus, View, WakeAvailability, WakeRelayView, WakingView,
+    AssistClick, AssistView, Command, ConnectingView, DESTINATIONS, Dialog, GUIDES, HubConflictChoice, McpBridgeStatus,
+    Screen, UpdateCheckStatus, View, WakeAvailability, WakeRelayView, WakingView, assist_refusal,
 };
 
 pub struct Launcher {
@@ -326,6 +326,8 @@ pub struct Launcher {
     pub wake_relay: WakeRelayView,
     /// Live status of the local MCP IPC bridge, fed by `App`.
     pub mcp_bridge_status: McpBridgeStatus,
+    /// AI troubleshooting's access and proposals, fed by `App`.
+    pub assist: AssistView,
     /// Per-pad hardware rumble capability (`pad.key -> supported`), fed by `App` for Controller Studio.
     pub pad_rumble_support: std::collections::BTreeMap<String, bool>,
     /// Live status of manual/automatic update checks, fed by `App`.
@@ -496,6 +498,7 @@ impl Launcher {
             pin: None,
             wake_relay: WakeRelayView::default(),
             mcp_bridge_status: McpBridgeStatus::Stopped,
+            assist: AssistView::default(),
             pad_rumble_support: std::collections::BTreeMap::new(),
             update_status: UpdateCheckStatus::Idle,
         }

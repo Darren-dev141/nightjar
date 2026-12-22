@@ -135,6 +135,7 @@ impl App {
             s.mcp_human_takeover_cooldown_ms,
             s.mcp_max_actions_per_sec,
             s.mcp_spectator_virtual_display,
+            s.mcp_troubleshooting_enabled,
         );
         if sig == self.mcp_settings_sig {
             return;
@@ -153,7 +154,9 @@ impl App {
         if self.mcp_bridge_cli.allow_control {
             cfg.enabled = true;
         }
+        let troubleshooting = self.launcher.settings.mcp_troubleshooting_enabled;
         if let Some(bridge) = self.mcp_bridge.as_ref() {
+            bridge.assist().set_enabled(troubleshooting);
             let held = bridge.update_config(cfg);
             if !held.is_empty()
                 && let Some((streaming, _)) = self.streaming.as_mut()
@@ -164,6 +167,7 @@ impl App {
             }
             self.launcher.mcp_bridge_status = ui::McpBridgeStatus::Ready;
         } else if cfg.enabled
+            || troubleshooting
             || self.mcp_bridge_cli.enabled
             || self.mcp_bridge_cli.allow_control
             || self.mcp_bridge_cli.allow_dev
@@ -175,6 +179,7 @@ impl App {
                 self.waker.clone(),
             ) {
                 Ok(bridge) => {
+                    bridge.assist().set_enabled(troubleshooting);
                     self.mcp_bridge = Some(bridge);
                     self.launcher.mcp_bridge_status = ui::McpBridgeStatus::Ready;
                 }
@@ -185,6 +190,57 @@ impl App {
             }
         } else {
             self.launcher.mcp_bridge_status = ui::McpBridgeStatus::Stopped;
+        }
+    }
+
+    /// Keeps the AI troubleshooting card current and tells the player when an assistant waits
+    /// for an answer.
+    pub(crate) fn sync_assist(&mut self) {
+        let view = match self.mcp_bridge.as_ref() {
+            Some(bridge) => match bridge.assist().view(self.assist_viewed) {
+                Some(view) => view,
+                None => return,
+            },
+            None => return,
+        };
+        self.assist_viewed = Some(Instant::now());
+        let notice = view.new_since(&self.launcher.assist);
+        self.launcher.assist = view;
+        let Some(notice) = notice else {
+            return;
+        };
+        match self.streaming.as_mut() {
+            Some((streaming, _)) => streaming.add_toast(tr(notice)),
+            None => self.launcher.toast(tr(notice)),
+        }
+    }
+
+    /// The player's click on the AI troubleshooting card.
+    pub(crate) fn assist_click(&mut self, click: &ui::AssistClick) {
+        let Some(bridge) = self.mcp_bridge.as_ref() else {
+            return;
+        };
+        let store = &self.store;
+        let mut saved = None;
+        let done = bridge
+            .assist()
+            .click(click, &self.launcher.settings, |next| {
+                store.save_settings(&next).map_err(|e| e.to_string())?;
+                saved = Some(next);
+                Ok(())
+            });
+        if let Some(settings) = saved {
+            self.launcher.settings = settings;
+            // The rest of a save: what else follows the settings.
+            self.command(ui::Command::SaveSettings);
+        }
+        match done {
+            Ok(()) if matches!(click, ui::AssistClick::Apply(_) | ui::AssistClick::Undo(_)) => {
+                self.launcher
+                    .toast(tr("Saved. It counts from the next stream."));
+            }
+            Ok(()) => {}
+            Err(refusal) => self.launcher.toast(ui::assist_refusal(&refusal)),
         }
     }
 
