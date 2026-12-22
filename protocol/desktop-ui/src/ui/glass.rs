@@ -1,7 +1,6 @@
-//! Moonlit glass as meshes: rounded shapes with a feathered edge, rim gradients as ring meshes,
-//! sheen as vertex colours, blurred shadows and focus halos as baked nine-slices, and the backdrop
-//! sampled in screen space under the material's fill. Every shape here has circular corners and
-//! is built in points. No per-frame CPU blur: textures are baked once and reused.
+//! The design's shapes as meshes: rounded fills with a feathered edge, hairlines and focus rings as
+//! ring meshes, blurred shadows as baked nine-slices, and the art behind a page. Every shape here has
+//! circular corners and is built in points. No per-frame CPU blur: textures are baked once and reused.
 
 use std::sync::Arc;
 
@@ -15,144 +14,16 @@ pub use crate::live_glass::{Boundary, LIVE_BACKDROP, Tier, tier};
 
 use super::design_tokens as t;
 use super::spring;
-use crate::theme::{Look, high_contrast, look, obsidian_ruby as ob, shade};
+use crate::theme::{Look, high_contrast, look, shade};
 
-/// A glass material of the spec.
+/// What a shape is made of ([`surface`]): a control or a small label in one, or a panel or menu that
+/// floats over the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Material {
     Chrome,
     Panel,
     Menu,
     Chip,
-}
-
-/// One material on one tier: the layers from the backdrop's brightness up to the rim.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Recipe {
-    pub brightness: f32,
-    pub fill: Color32,
-    /// Subtle specular catchlight fading from the top edge down to transparent; transparent on
-    /// solid high-contrast and stream-time menus.
-    pub sheen_top: Color32,
-    pub rim_top: Color32,
-    pub rim_mid: Color32,
-    pub rim_bottom: Color32,
-    pub rim_width: f32,
-    pub shadow: Color32,
-    pub shadow_y: f32,
-    pub shadow_blur: f32,
-    /// The day glass's thin dark edge, where its light rim would vanish on a pale page; none at night.
-    pub hairline: Color32,
-}
-
-/// `material` on `tier`, in the look in use: Smoked Obsidian liquid glass at night and on OLED,
-/// Alabaster Mineral by day, solid black with 2 px rim in high contrast.
-pub fn recipe(material: Material, tier: Tier) -> Recipe {
-    if look() == Look::Day && tier != Tier::Solid {
-        return day_recipe(material, tier);
-    }
-    night_recipe(material, tier)
-}
-
-fn day_recipe(material: Material, tier: Tier) -> Recipe {
-    let (brightness, fill, shadow_y, shadow_blur) = match (material, tier) {
-        (Material::Chrome, Tier::Live) => (0.96, ob::GLASS_DAY_CHROME_LIVE_FILL, 6.0, 20.0),
-        (Material::Chrome, _) => (0.96, ob::GLASS_DAY_CHROME_BAKED_FILL, 6.0, 20.0),
-        (Material::Panel | Material::Menu, Tier::Live) => {
-            (0.92, ob::GLASS_DAY_PANEL_LIVE_FILL, 12.0, 32.0)
-        }
-        (Material::Panel | Material::Menu, _) => (0.94, ob::GLASS_DAY_PANEL_BAKED_FILL, 12.0, 32.0),
-        (Material::Chip, _) => (0.96, ob::GLASS_DAY_CHIP_FILL, 4.0, 14.0),
-    };
-    Recipe {
-        brightness,
-        fill,
-        sheen_top: ob::GLASS_DAY_SHEEN_TOP,
-        rim_top: ob::GLASS_DAY_RIM_TOP,
-        rim_mid: ob::GLASS_DAY_RIM_BODY,
-        rim_bottom: ob::GLASS_DAY_RIM_BODY,
-        rim_width: 1.0,
-        shadow: ob::GLASS_DAY_SHADOW,
-        shadow_y,
-        shadow_blur,
-        hairline: ob::GLASS_DAY_HAIRLINE,
-    }
-}
-
-fn night_recipe(material: Material, tier: Tier) -> Recipe {
-    if tier == Tier::Solid {
-        return Recipe {
-            brightness: 0.0,
-            fill: ob::GLASS_SOLID_FILL,
-            sheen_top: Color32::TRANSPARENT,
-            rim_top: ob::GLASS_SOLID_RIM,
-            rim_mid: ob::GLASS_SOLID_RIM,
-            rim_bottom: ob::GLASS_SOLID_RIM,
-            rim_width: 2.0,
-            shadow: Color32::TRANSPARENT,
-            shadow_y: 0.0,
-            shadow_blur: 0.0,
-            hairline: Color32::TRANSPARENT,
-        };
-    }
-    let (brightness, fill, sheen_top, shadow_y, shadow_blur) = match (material, tier) {
-        (Material::Chrome, Tier::Live) => (
-            0.48,
-            ob::GLASS_NIGHT_CHROME_LIVE_FILL,
-            ob::GLASS_NIGHT_SHEEN_TOP,
-            9.0,
-            28.0,
-        ),
-        (Material::Chrome, _) => (
-            0.50,
-            ob::GLASS_NIGHT_CHROME_BAKED_FILL,
-            ob::GLASS_NIGHT_SHEEN_TOP,
-            9.0,
-            28.0,
-        ),
-        (Material::Panel, Tier::Live) => (
-            0.42,
-            ob::GLASS_NIGHT_PANEL_LIVE_FILL,
-            ob::GLASS_NIGHT_SHEEN_TOP,
-            14.0,
-            38.0,
-        ),
-        (Material::Panel, _) => (
-            0.45,
-            ob::GLASS_NIGHT_PANEL_BAKED_FILL,
-            ob::GLASS_NIGHT_SHEEN_TOP,
-            14.0,
-            38.0,
-        ),
-        // Stream-time menus stay zero-blur and zero-sheen.
-        (Material::Menu, _) => (
-            0.0,
-            ob::GLASS_NIGHT_MENU_FILL,
-            Color32::TRANSPARENT,
-            14.0,
-            36.0,
-        ),
-        (Material::Chip, _) => (
-            0.48,
-            ob::GLASS_NIGHT_CHIP_FILL,
-            ob::GLASS_NIGHT_SHEEN_TOP,
-            6.0,
-            18.0,
-        ),
-    };
-    Recipe {
-        brightness,
-        fill,
-        sheen_top,
-        rim_top: ob::GLASS_NIGHT_RIM_TOP,
-        rim_mid: ob::GLASS_NIGHT_RIM_BODY,
-        rim_bottom: ob::GLASS_NIGHT_RIM_BOTTOM,
-        rim_width: 1.0,
-        shadow: ob::GLASS_NIGHT_SHADOW,
-        shadow_y,
-        shadow_blur,
-        hairline: Color32::TRANSPARENT,
-    }
 }
 
 /// One layer of what baked glass samples: a texture covering `area` of the screen.
@@ -688,6 +559,50 @@ pub fn image(
     out.push(Shape::mesh(mesh));
 }
 
+/// A flat convex face of a rounded shape: `corners` cut along the rounded edge of `rect`.
+pub fn facet(
+    out: &mut Vec<Shape>,
+    ctx: &Context,
+    rect: Rect,
+    r: f32,
+    corners: &[Pos2],
+    color: Color32,
+) {
+    let r = fit_radius(rect, r);
+    let face = clipped(corners, &outline(rect, r, ppp(ctx)), r);
+    if face.len() > 2 {
+        out.push(Shape::convex_polygon(face, color, egui::Stroke::NONE));
+    }
+}
+
+/// The part of the convex `corners` that lies inside the rounded `edge`.
+fn clipped(corners: &[Pos2], edge: &[Node], r: f32) -> Vec<Pos2> {
+    let mut face = corners.to_vec();
+    for (i, node) in edge.iter().enumerate() {
+        let next = edge[(i + 1) % edge.len()];
+        let from = node.c + node.n * r;
+        let along = next.c + next.n * r - from;
+        // The outline runs clockwise, so what is inside lies at its right.
+        let depth = |p: Pos2| along.x * (p.y - from.y) - along.y * (p.x - from.x);
+        let mut kept = Vec::with_capacity(face.len() + 1);
+        for (n, &p) in face.iter().enumerate() {
+            let q = face[(n + 1) % face.len()];
+            let (a, b) = (depth(p), depth(q));
+            if a >= 0.0 {
+                kept.push(p);
+            }
+            if (a > 0.0 && b < 0.0) || (a < 0.0 && b > 0.0) {
+                kept.push(p + (q - p) * (a / (a - b)));
+            }
+        }
+        face = kept;
+        if face.is_empty() {
+            break;
+        }
+    }
+    face
+}
+
 /// A rim following `color`.
 pub fn rim(
     out: &mut Vec<Shape>,
@@ -709,8 +624,8 @@ pub use surfaces::take_deferred;
 use surfaces::uv_in;
 pub use surfaces::{
     Feel, SoftTextures, control, cover_finish, defer, defer_focused, deferred, deferred_sig, feel,
-    flush_deferred, focus, forget_soft, group, on_play, play, soft, soft_around, soft_textures,
-    surface, tinted, with_halo_reach, without_backdrop,
+    flush_deferred, focus, focus_reach, forget_soft, group, on_play, play, soft, soft_around,
+    soft_textures, surface, tinted, without_backdrop,
 };
 #[cfg(test)]
 use surfaces::{bake_soft, deferred_id};

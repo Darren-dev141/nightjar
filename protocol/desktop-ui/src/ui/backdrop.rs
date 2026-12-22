@@ -230,7 +230,7 @@ impl Ambient {
             self.tiles.remove(&old);
         }
         let pair = nightjar_policy::tile::tile_pair(nightjar_policy::tile::title_hash(title));
-        let (top, bottom) = super::cards::tile_colors(pair);
+        let (top, bottom) = super::covers::tile_colors(pair);
         let night_baked = ambient::bake_tile(top, bottom);
         let glow = ambient::glow_of(&night_baked);
         let baked = if day {
