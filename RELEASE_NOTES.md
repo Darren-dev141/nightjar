@@ -117,7 +117,7 @@ These change without you choosing them.
 - **Bluetooth LE Audio earbuds sounded worse during a stream ([#441](https://github.com/RamazanKara/nightjar/issues/441)):** Android can lower their sound just because Nightjar may use the microphone. With **Microphone forwarding** off, **Settings → Audio** now offers to give that permission back, on Android 13 or newer.
 - **A TV with a wrong heat reading** no longer warns of heat in every stream.
 - **Settings on a TV could open with the on-screen keyboard over the page,** which took every key of the remote until you pressed Back. It stays closed now.
-<!-- CHECK #444, NOT IN YET (t3/81-sleep-black, 18ea457701): joins only with the reader's yes and green tests; then take the line out of this comment, otherwise delete it. - **A stream left with Auto Quick Suspend on sleep could stay black after unlocking ([#444](https://github.com/RamazanKara/nightjar/issues/444)):** It now comes back by itself. -->
+- **A stream left with Auto Quick Suspend on sleep could stay black after unlocking ([#444](https://github.com/RamazanKara/nightjar/issues/444)):** It now comes back by itself.
 
 </details>
 
