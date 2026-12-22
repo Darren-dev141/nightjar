@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * One press runs both motors weakly for half a second, then asks whether the person felt it. Before the press nothing is
+ * One press runs both motors for half a second, then asks whether the person felt it. Before the press nothing is
  * opened or sent. Only a yes is kept ({@link GameSirRumbleChoice}). However a trial ends, its sink sends the stop command
  * and gives the interface back; if Nightjar itself is gone, the controller stops 250 ms after the last command.
  * Main thread only.

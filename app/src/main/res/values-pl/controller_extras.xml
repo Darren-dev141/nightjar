@@ -56,7 +56,7 @@
     <string name="title_seekbar_mouse_emulation_sensitivity">Czułość myszy kontrolera</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Szybkość kursora w trybie myszy kontrolera. Niższe wartości ułatwiają precyzyjne celowanie.</string>
     <string name="controller_test_rumble_try">Wypróbuj wibracje</string>
-    <string name="controller_test_rumble_try_note">Nightjar nie zna jeszcze wibracji tego kontrolera. Podczas próby kontroler lekko wibruje przez pół sekundy. Potem Nightjar pyta, czy było to czuć.</string>
+    <string name="controller_test_rumble_try_note">Nightjar nie zna jeszcze wibracji tego kontrolera. Podczas próby kontroler wibruje przez pół sekundy. Potem Nightjar pyta, czy było to czuć.</string>
     <string name="controller_test_rumble_try_question">Czy kontroler zawibrował?</string>
     <string name="controller_test_rumble_try_message">Po wybraniu „Tak” kontrolery tego modelu będą wibrować także podczas strumieniowania. Możesz to ponownie wyłączyć na tej stronie.</string>
     <string name="controller_test_rumble_try_no">Nie</string>

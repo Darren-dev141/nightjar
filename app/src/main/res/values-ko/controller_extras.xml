@@ -56,7 +56,7 @@
     <string name="title_seekbar_mouse_emulation_sensitivity">컨트롤러 마우스 감도</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">컨트롤러 마우스 모드의 커서 속도입니다. 낮추면 세밀한 조준이 쉬워집니다.</string>
     <string name="controller_test_rumble_try">진동 시험하기</string>
-    <string name="controller_test_rumble_try_note">Nightjar는 아직 이 컨트롤러의 진동 방식을 모릅니다. 시험하면 컨트롤러가 0.5초 동안 약하게 진동합니다. 그런 다음 진동을 느꼈는지 묻습니다.</string>
+    <string name="controller_test_rumble_try_note">Nightjar는 아직 이 컨트롤러의 진동 방식을 모릅니다. 시험하면 컨트롤러가 0.5초 동안 진동합니다. 그런 다음 진동을 느꼈는지 묻습니다.</string>
     <string name="controller_test_rumble_try_question">컨트롤러가 진동했나요?</string>
     <string name="controller_test_rumble_try_message">‘예’를 선택하면 이 모델의 컨트롤러가 스트리밍 중에도 진동합니다. 이 페이지에서 다시 끌 수 있습니다.</string>
     <string name="controller_test_rumble_try_no">아니요</string>

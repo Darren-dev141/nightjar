@@ -56,7 +56,7 @@
     <string name="title_seekbar_mouse_emulation_sensitivity">Sensibilidad del ratón con mando</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Velocidad del cursor en el modo ratón del mando. Valores bajos facilitan apuntar con precisión.</string>
     <string name="controller_test_rumble_try">Probar la vibración</string>
-    <string name="controller_test_rumble_try_note">Nightjar aún no conoce la vibración de este mando. Si la pruebas, el mando vibra suavemente durante medio segundo. Después, Nightjar pregunta si lo has notado.</string>
+    <string name="controller_test_rumble_try_note">Nightjar aún no conoce la vibración de este mando. Si la pruebas, el mando vibra durante medio segundo. Después, Nightjar pregunta si lo has notado.</string>
     <string name="controller_test_rumble_try_question">¿Ha vibrado el mando?</string>
     <string name="controller_test_rumble_try_message">Si eliges «Sí», los mandos de este modelo también vibrarán en las transmisiones. Puedes volver a desactivarlo en esta página.</string>
     <string name="controller_test_rumble_try_no">No</string>

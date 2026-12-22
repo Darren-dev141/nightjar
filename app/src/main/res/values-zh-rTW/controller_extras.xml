@@ -56,7 +56,7 @@
     <string name="title_seekbar_mouse_emulation_sensitivity">控制器滑鼠靈敏度</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">控制器滑鼠模式下的游標速度。調低可讓精細瞄準更容易。</string>
     <string name="controller_test_rumble_try">試試震動</string>
-    <string name="controller_test_rumble_try_note">Nightjar 還不了解此控制器的震動方式。嘗試時，控制器會輕微震動半秒，接著 Nightjar 會詢問你是否感覺到了。</string>
+    <string name="controller_test_rumble_try_note">Nightjar 還不了解此控制器的震動方式。嘗試時，控制器會震動半秒，接著 Nightjar 會詢問你是否感覺到了。</string>
     <string name="controller_test_rumble_try_question">控制器震動了嗎？</string>
     <string name="controller_test_rumble_try_message">選擇「是」後，此型號的控制器在串流時也會震動。你可以在此頁面重新關閉。</string>
     <string name="controller_test_rumble_try_no">否</string>

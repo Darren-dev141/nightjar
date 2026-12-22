@@ -56,7 +56,7 @@
     <string name="title_seekbar_mouse_emulation_sensitivity">Sensibilidade do mouse no controle</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Velocidade do cursor no modo mouse do controle. Valores menores facilitam a mira fina.</string>
     <string name="controller_test_rumble_try">Testar a vibração</string>
-    <string name="controller_test_rumble_try_note">O Nightjar ainda não conhece a vibração deste controle. No teste, o controle vibra de leve por meio segundo. Depois, o Nightjar pergunta se você sentiu.</string>
+    <string name="controller_test_rumble_try_note">O Nightjar ainda não conhece a vibração deste controle. No teste, o controle vibra por meio segundo. Depois, o Nightjar pergunta se você sentiu.</string>
     <string name="controller_test_rumble_try_question">O controle vibrou?</string>
     <string name="controller_test_rumble_try_message">Se você escolher “Sim”, os controles deste modelo também vibram nas transmissões. Você pode desativar isso de novo nesta página.</string>
     <string name="controller_test_rumble_try_no">Não</string>
