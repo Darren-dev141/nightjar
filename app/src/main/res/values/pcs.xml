@@ -7,6 +7,8 @@
     <dimen name="pc_card_gap">@dimen/nj_space_m</dimen>
     <!-- The square that holds the running game's cover or the PC's glyph. -->
     <dimen name="pc_card_square">56dp</dimen>
+    <!-- How many lines a card's state and its update may take. -->
+    <integer name="pc_card_lines">2</integer>
     <!-- More's glyph ends where the card's padding does, inside a full target. -->
     <dimen name="pc_card_more_end">-12dp</dimen>
     <!-- A state's dot, its lock, and the space to its word. -->

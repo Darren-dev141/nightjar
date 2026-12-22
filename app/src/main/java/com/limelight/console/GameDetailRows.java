@@ -23,11 +23,13 @@ final class GameDetailRows {
     private final GameDetailActivity activity;
     private final RowGroup group;
     private final View settings, controller, profile, quitOnLeave, hide;
+    private final Runnable openSettings;
     /** The game the switches are for; null while they are not offered. */
     private GameDetailModel game;
 
     GameDetailRows(GameDetailActivity activity, LinearLayout column, Runnable openSettings, Runnable chooseProfile) {
         this.activity = activity;
+        this.openSettings = openSettings;
         RowPage page = new RowPage(column);
         group = page.surface();
         settings = name(page.action(group, text(R.string.console_detail_profile), "", page.open(group), openSettings), R.id.detail_profile);
@@ -59,6 +61,8 @@ final class GameDetailRows {
     void clear() {
         game = null;
         show(settings, false);
+        // A press that was already on its way finds no game to set up.
+        settings.setOnClickListener(null);
         show(profile, false);
         show(quitOnLeave, false);
         show(hide, false);
@@ -72,6 +76,7 @@ final class GameDetailRows {
     void render(GameDetailModel m, ComputerDetails computer, boolean configurable, boolean hidden) {
         game = m;
         show(settings, configurable);
+        settings.setOnClickListener(view -> openSettings.run());
         StreamProfileSummary summary = StreamProfileSummary.of(activity, computer, m.source != null ? m.source.appUuid : null,
                 m.source != null ? m.source.stableId() : null, m.appId);
         String values = join(summary.layersOrMain(activity), summary.values);

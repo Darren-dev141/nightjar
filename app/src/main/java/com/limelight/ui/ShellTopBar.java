@@ -88,6 +88,8 @@ public final class ShellTopBar extends ViewGroup {
         int side = side(inner);
         boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
         int at = 0;
+        // What has no room now may have had some before: it must not stay standing under the destinations.
+        for (View brand : new View[] {mark, name}) if (brand.getMeasuredWidth() == 0) brand.layout(0, 0, 0, 0);
         if (mark.getMeasuredWidth() > 0) {
             at = place(mark, at, width, side, rtl);
             if (name.getMeasuredWidth() > 0) at = place(name, at + markGap, width, side, rtl);

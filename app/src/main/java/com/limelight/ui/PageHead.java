@@ -84,8 +84,13 @@ public final class PageHead extends ViewGroup {
         look(count, named ? R.style.TextAppearance_Nightjar_Supporting : R.style.TextAppearance_Nightjar_PageCount,
                 com.google.android.material.R.attr.colorOnSurfaceVariant);
         // A cover can take focus while the page is being laid out. What is asked for then gets lost, and the words would keep their
-        // old places.
-        post(this::requestLayout);
+        // old places: measured again with the same room they would have no lines to stand on.
+        post(() -> {
+            title.forceLayout();
+            count.forceLayout();
+            name.forceLayout();
+            requestLayout();
+        });
     }
 
     /** The name of the game the keys are on. */

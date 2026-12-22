@@ -361,8 +361,11 @@ public final class RadialQuickWheelView extends View {
             }
 
             double rad = Math.toRadians(centerDeg);
-            float lx = centerX + (float) Math.cos(rad) * textRadius;
-            float ly = centerY + (float) Math.sin(rad) * textRadius;
+            // Words lie flat: in the left and right slice they fill the ring from side to side and stand in its middle.
+            boolean across = Math.abs(Math.cos(rad)) > .99;
+            float from = across ? (innerRadius + outerRadius) * 0.5f : textRadius;
+            float lx = centerX + (float) Math.cos(rad) * from;
+            float ly = centerY + (float) Math.sin(rad) * from;
             TextPaint textPaint = !sectorEnabled
                     ? disabledLabelPaint
                     : selected

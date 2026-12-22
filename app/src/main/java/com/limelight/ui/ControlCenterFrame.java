@@ -58,7 +58,7 @@ final class ControlCenterFrame extends ViewGroup implements NestedScrollingParen
     private final View panel;
     private final Listener listener;
     private final Rect insets = new Rect();
-    private final int scrim, slop, margin, foot, least, topGap, dismissAt, flingAway;
+    private final int scrim, slop, margin, dockSide, dockEnds, foot, least, topGap, dismissAt, flingAway;
     private final float typeRoom;
     private final long settleMs;
     private final Path hole = new Path();
@@ -83,6 +83,8 @@ final class ControlCenterFrame extends ViewGroup implements NestedScrollingParen
         scrim = ContextCompat.getColor(context, R.color.nj_surface_control_center_scrim);
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         margin = res.getDimensionPixelSize(R.dimen.control_center_margin);
+        dockSide = res.getDimensionPixelSize(R.dimen.control_center_dock_side);
+        dockEnds = res.getDimensionPixelSize(R.dimen.control_center_dock_ends);
         foot = res.getDimensionPixelSize(R.dimen.control_center_sheet_foot);
         typeRoom = Math.max(1f, Math.min(MOST_TYPE_ROOM, res.getConfiguration().fontScale));
         least = Math.round(res.getDimensionPixelSize(R.dimen.control_center_sheet_least) * typeRoom);
@@ -146,7 +148,7 @@ final class ControlCenterFrame extends ViewGroup implements NestedScrollingParen
     int dockWidth(int width) {
         int wanted = Math.round(typeRoom * getResources().getDimensionPixelSize(
                 compact ? R.dimen.nj_size_control_center_width_compact : R.dimen.control_center_width));
-        return Math.min(wanted, width - insets.left - insets.right - margin * 2);
+        return Math.min(wanted, width - insets.left - insets.right - dockSide * 2);
     }
 
     @Override
@@ -158,7 +160,7 @@ final class ControlCenterFrame extends ViewGroup implements NestedScrollingParen
             int tall = Math.max(least, Math.round(height * SHEET_SHARE));
             panel.measure(exactly(width - insets.left - insets.right - margin * 2), exactly(Math.min(room, tall)));
         } else {
-            panel.measure(exactly(dockWidth(width)), exactly(height - insets.top - insets.bottom - margin * 2));
+            panel.measure(exactly(dockWidth(width)), exactly(height - insets.top - insets.bottom - dockEnds * 2));
         }
     }
 
@@ -171,8 +173,8 @@ final class ControlCenterFrame extends ViewGroup implements NestedScrollingParen
             panel.layout(insets.left + margin, foot - tall, insets.left + margin + wide, foot);
         } else {
             boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
-            int left = rtl ? insets.left + margin : width - insets.right - margin - wide;
-            panel.layout(left, insets.top + margin, left + wide, insets.top + margin + tall);
+            int left = rtl ? insets.left + dockSide : width - insets.right - dockSide - wide;
+            panel.layout(left, insets.top + dockEnds, left + wide, insets.top + dockEnds + tall);
         }
         listener.onPanelMoved();
     }

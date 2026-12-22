@@ -25,11 +25,11 @@
             <TextView android:id="@+id/grid_status" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:drawablePadding="@dimen/nj_space_s" android:gravity="center_vertical|start"
                 android:textAppearance="@style/TextAppearance.Nightjar.Body" android:textColor="?attr/colorOnSurfaceVariant"
-                android:maxLines="2" android:ellipsize="end" android:importantForAccessibility="no" />
+                android:maxLines="@integer/pc_card_lines" android:ellipsize="end" android:importantForAccessibility="no" />
             <TextView android:id="@+id/grid_update" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/nj_space_xs" android:drawablePadding="@dimen/nj_space_s" android:gravity="center_vertical|start"
                 android:textAppearance="@style/TextAppearance.Nightjar.Supporting" android:textColor="?attr/colorOnSurfaceVariant"
-                android:maxLines="2" android:ellipsize="end" android:visibility="gone" android:importantForAccessibility="no" />
+                android:maxLines="@integer/pc_card_lines" android:ellipsize="end" android:visibility="gone" android:importantForAccessibility="no" />
         </LinearLayout>
     </LinearLayout>
     <LinearLayout android:id="@+id/grid_actions" android:layout_width="match_parent" android:layout_height="wrap_content"

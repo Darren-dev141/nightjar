@@ -823,7 +823,9 @@ public final class ConnectingScreen {
         View retry = dialog.findViewById(R.id.conn_retry);
         View rows = dialog.findViewById(R.id.conn_rows);
         View action = retry.getVisibility() == View.VISIBLE ? retry : backIsAll ? back : rows;
-        int top = safeTop + px(phone ? 16 : 12);
+        // A TV may cut off its edge, and Back takes focus here.
+        int top = safeTop + (metrics.form == GlassForm.TELEVISION
+                ? body.getResources().getDimensionPixelSize(R.dimen.shell_overscan_vertical) : px(phone ? 16 : 12));
         body.setPaddingRelative(start, top, end, safeBottom + px(24));
         int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
         fitTitle(heading, words);

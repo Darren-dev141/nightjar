@@ -25,7 +25,7 @@
             </com.limelight.console.GamePage>
         </com.limelight.ui.PageScroll>
         <ProgressBar android:id="@+id/detail_loading" style="@style/Widget.Nightjar.LoadingLine"
-            android:layout_width="match_parent" android:layout_height="2dp" />
+            android:layout_width="match_parent" android:layout_height="2dp" android:visibility="visible" />
         <!-- The keys of what has focus, on a fade of canvas the page scrolls under. -->
         <TextView android:id="@+id/detail_hints" style="@style/Widget.Nightjar.Hints" />
     </FrameLayout>

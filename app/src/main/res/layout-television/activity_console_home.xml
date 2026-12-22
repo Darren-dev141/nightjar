@@ -23,7 +23,7 @@
     <include layout="@layout/view_home_work" />
     <include android:id="@+id/console_toolbar" layout="@layout/view_top_app_bar" android:visibility="gone" />
     <ProgressBar android:id="@+id/console_loading" style="@style/Widget.Nightjar.LoadingLine"
-        android:layout_width="match_parent" android:layout_height="2dp" />
+        android:layout_width="match_parent" android:layout_height="2dp" android:visibility="visible" />
     <include layout="@layout/view_home_search_bar" />
     <TextView android:id="@+id/home_hints" style="@style/Widget.Nightjar.Hints" />
     <com.limelight.ui.GlassButton android:id="@+id/home_pairing_banner"

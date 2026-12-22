@@ -12,6 +12,9 @@
 
     <!-- The Control Center: the panel's gap to the window's edges, and the sheet's to the bottom one. -->
     <dimen name="control_center_margin">12dp</dimen>
+    <!-- The dock's own gaps, at its sides and at its ends: a TV's keep it out of the edge a screen may cut off. -->
+    <dimen name="control_center_dock_side">@dimen/control_center_margin</dimen>
+    <dimen name="control_center_dock_ends">@dimen/control_center_margin</dimen>
     <dimen name="control_center_sheet_foot">32dp</dimen>
     <!-- The panel in a wide window; a handheld's and a TV's is nj_size_control_center_width_compact. -->
     <dimen name="control_center_width">@dimen/nj_size_control_center_width</dimen>

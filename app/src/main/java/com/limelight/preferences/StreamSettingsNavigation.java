@@ -39,6 +39,8 @@ final class StreamSettingsNavigation {
     int previousDisplayPixelCount;
     /** The next right-pane list takes focus: a section was opened by the D-pad, or a result or deep link picked a row. */
     boolean enterPane;
+    /** The section shown is the one a wide page has to show, not one that was picked. */
+    boolean unpicked;
     private boolean firstFocusPlaced;
     private boolean swallowReturnKeyUp;
     private boolean swallowEnterKeyUp;
@@ -133,6 +135,7 @@ final class StreamSettingsNavigation {
         activity.section = StreamSettings.normalizeSection(activity.section);
         if (activity.twoPane && activity.section == null) {
             activity.section = defaultSection();
+            unpicked = true;
         }
         // A section behind More settings shows with its row: the fold is open while it does, and on a phone when Back
         // returns from it to the list.
@@ -247,7 +250,14 @@ final class StreamSettingsNavigation {
         if (row == null || row.getTop() < list.getListPaddingTop() || row.getBottom() > list.getHeight() - list.getListPaddingBottom()) {
             list.setSelection(position);
         } else {
-            list.setSelectionFromTop(position, row.getTop() - list.getListPaddingTop());
+            int top = row.getTop();
+            list.setSelectionFromTop(position, top - list.getListPaddingTop());
+            // A row bound again before the list's next layout (a new summary, the mark) makes the list forget where the row should
+            // stand, and a rail longer than its screen jumped to its end. Put back before anything is drawn.
+            androidx.core.view.OneShotPreDrawListener.add(list, () -> {
+                View now = list.getChildAt(position - list.getFirstVisiblePosition());
+                if (now != null && list.getSelectedItemPosition() == position && now.getTop() != top) list.scrollListBy(now.getTop() - top);
+            });
         }
     }
 
@@ -410,6 +420,7 @@ final class StreamSettingsNavigation {
     void openSearchResult(String targetSection, String key) {
         activity.returnSearchQuery = activity.searchQuery;
         returnSearchSection = activity.section;
+        unpicked = false;
         // The right pane always shows a section; a result that lives in the list of sections (the presets) keeps the one it had.
         if (targetSection != null || !activity.twoPane) {
             activity.section = targetSection;
@@ -492,6 +503,7 @@ final class StreamSettingsNavigation {
     }
 
     void showSection(String newSection) {
+        if (!java.util.Objects.equals(newSection, activity.section)) unpicked = false;
         activity.section = newSection;
         if (activity.twoPane && !activity.searchQuery.isEmpty()) {
             // Picking a section ends the search; setSearchQuery shows the section.
@@ -562,6 +574,7 @@ final class StreamSettingsNavigation {
 
     void saveInstanceState(Bundle outState, String stateSection, String stateMoreOpen) {
         outState.putString(stateSection, activity.section);
+        outState.putBoolean("unpicked", unpicked);
         outState.putString("search", activity.searchQuery);
         outState.putString("return_search", activity.returnSearchQuery);
         outState.putString("return_section", returnSearchSection);

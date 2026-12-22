@@ -32,13 +32,18 @@ import com.limelight.R;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntPredicate;
 
 public final class ControlCenterDock extends Dialog implements ControlCenterFrame.Listener {
     private static final int START = 1, SELECT = 2, LB = 4, RB = 8, CHORD = START | SELECT | LB | RB;
+
+    /** A sheet in a window lower than this, for type at its usual size, has its ways out in the page. */
+    private static final int LOW_SHEET_DP = 400;
 
     private final Activity owner;
     private final Context context;
@@ -47,6 +52,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
     private final LinearLayout panel, footer;
     private final android.widget.FrameLayout pageBox;
     private final ActionSheet.FooterBar exits;
+    private final Map<MaterialButton, Integer> exitMarks = new LinkedHashMap<>();
     private final ControlCenterHeader header;
     private final ControlCenterModules rail;
     private final ControlCenterFrame frame;
@@ -57,7 +63,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
     private final Set<Integer> handledKeys = new HashSet<>();
     private List<String> modules = new ArrayList<>();
     private String placement, shownModule;
-    private boolean compact;
+    private boolean compact, footInPage;
     private MaterialButton primary;
     private CharSequence primaryLabel;
     private Runnable backHandler, onClosed, onClosing;
@@ -155,10 +161,12 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         String now = ControlCenterModel.placement(form, widthDp, heightDp);
         int nextHeightDp = Math.round(heightDp);
         boolean tight = television || widthDp < 600f || ControlCenterCards.isMediumWindow(context, nextHeightDp);
-        boolean changed = !now.equals(placement) || tight != compact
+        boolean inPage = ControlCenterModel.SHEET.equals(now) && heightDp < LOW_SHEET_DP * res.getConfiguration().fontScale;
+        boolean changed = !now.equals(placement) || tight != compact || inPage != footInPage
                 || ControlCenterCards.cardHeight(context, nextHeightDp) != ControlCenterCards.cardHeight(context, windowHeightDp);
         placement = now;
         compact = tight;
+        footInPage = inPage;
         windowHeightDp = nextHeightDp;
         page.setWindowHeightDp(nextHeightDp);
         return changed;
@@ -182,11 +190,27 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         rail.setOneRow(low);
         // A long name has two lines where the window is tall enough for them.
         header.heading.setMaxLines(low ? 1 : 2);
+        header.subtitle.setMaxLines(low ? 1 : 2);
         margins(rail.view(), gap, 0);
         // The page brings the ring's room itself: it starts and ends this much closer to its neighbours.
-        margins(pageBox, gap - spacing, gap - spacing);
+        margins(pageBox, gap - spacing, footInPage ? 0 : gap - spacing);
+        placeFooter();
         placeActions();
         frame.place(sheet, compact, radii, page.scroll());
+    }
+
+    // Under the page, always in sight; a phone's low window with large type has no room for both, so there they scroll with it.
+    private void placeFooter() {
+        ViewGroup home = footInPage ? page.holder() : panel;
+        if (footer.getParent() != home) {
+            if (footer.getParent() != null) ((ViewGroup) footer.getParent()).removeView(footer);
+            home.addView(footer);
+        }
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        // The page is wider than its tiles by the focus ring's room.
+        if (footInPage) params.setMargins(spacing, 0, spacing, spacing);
+        footer.setLayoutParams(params);
     }
 
     private static void margins(View view, int top, int bottom) {
@@ -321,6 +345,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         boolean had = primary != null && primary.hasFocus();
         footer.removeAllViews();
         exits.removeAllViews();
+        exitMarks.clear();
         primaryLabel = label;
         primary = ControlCenterCards.primary(context, footer, label, capsShown ? "B" : null);
         primary.setOnClickListener(view -> dismiss());
@@ -353,6 +378,15 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         if (inline) actions.setMarginStart(gap);
         else actions.topMargin = gap;
         exits.setLayoutParams(actions);
+        markExits(!inline);
+    }
+
+    // Beside Return to stream's icon the ways out are their names alone: with icons a long one would take a line of its own.
+    private void markExits(boolean marks) {
+        for (Map.Entry<MaterialButton, Integer> exit : exitMarks.entrySet()) {
+            if (!marks) exit.getKey().setIcon(null);
+            else if (exit.getKey().getIcon() == null) exit.getKey().setIconResource(exit.getValue());
+        }
     }
 
     /** A way out under Return to stream; a {@code destructive} one ends something and is in the danger ink. */
@@ -362,6 +396,8 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         int touch = context.getResources().getDimensionPixelSize(R.dimen.nj_size_touch_min);
         button.setMinHeight(touch);
         button.setMinimumHeight(touch);
+        exitMarks.put(button, icon);
+        markExits(footer.getOrientation() == LinearLayout.VERTICAL);
         return button;
     }
 

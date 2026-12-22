@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="pc_card_padding">@dimen/nj_space_l</dimen>
+    <integer name="pc_card_lines">2</integer>
+</resources>

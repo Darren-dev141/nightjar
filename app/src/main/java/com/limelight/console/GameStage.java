@@ -293,6 +293,8 @@ public final class GameStage extends ViewGroup {
         play.measure(free, free);
         boolean under = !quiet.isEmpty() && play.getMeasuredWidth() + icons > room;
         actions.setUnder(under, phone, between);
+        // Under a wide Play the search would take the button nearest its middle: Down goes to the first one, as reading does.
+        play.setNextFocusDownId(under ? quiet.get(0).getId() : NO_ID);
         if (phone) {
             // Beside Play they are icons; under it all of them have their words or none.
             boolean words = under;
@@ -339,12 +341,17 @@ public final class GameStage extends ViewGroup {
             if (set.getLineCount() <= 2 && whole(text, paint, width) && around + set.getLineCount() * lineOf(size) <= room) break;
         }
         if (title.getTextSize() != size) title.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
-        if (title.getLineHeight() != lineOf(size)) TextViewCompat.setLineHeight(title, lineOf(size));
+        if (title.getLineHeight() != lineOf(size)) {
+            // The platform leaves the old spacing standing when the line asked for is the font's own height.
+            title.setLineSpacing(0, 1);
+            TextViewCompat.setLineHeight(title, lineOf(size));
+        }
         words.measure(MeasureSpec.makeMeasureSpec(width, metrics.phone() ? MeasureSpec.EXACTLY : MeasureSpec.AT_MOST), high);
     }
 
+    /** The title's line, rounded up: a line under its own share cuts the tails of large letters. */
     private int lineOf(float size) {
-        return Math.round(size * (metrics.phone() ? 38f / 32f : 1.15f));
+        return (int) Math.ceil(size * (metrics.phone() ? 38f / 32f : 1.15f));
     }
 
     private static boolean whole(CharSequence text, TextPaint paint, int width) {

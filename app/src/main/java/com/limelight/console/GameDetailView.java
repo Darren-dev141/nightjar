@@ -342,7 +342,7 @@ final class GameDetailView {
             play.setText(checkLabel);
             play.setIconResource(R.drawable.ic_refresh);
         } else if (wake) {
-            play.setText(waking ? R.string.wol_waking_pc : R.string.console_wake_and_play);
+            play.setText(waking ? R.string.wol_waking_pc : checking ? R.string.pc_checking : R.string.console_wake_and_play);
             play.setIconResource(R.drawable.ic_glass_power);
         } else {
             play.setText(m.resumes() ? R.string.applist_menu_resume : R.string.library_play);

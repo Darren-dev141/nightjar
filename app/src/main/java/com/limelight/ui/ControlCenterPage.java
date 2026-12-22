@@ -18,7 +18,7 @@ import com.limelight.R;
 final class ControlCenterPage {
     private final Context context;
     private final NestedScrollView scroll;
-    private final LinearLayout content;
+    private final LinearLayout content, holder;
     private final int spacing;
     private final boolean television;
     private boolean capsShown = true;
@@ -40,7 +40,17 @@ final class ControlCenterPage {
         // The rows go on under the footer: they fade there instead of ending on a cut edge.
         scroll.setVerticalFadingEdgeEnabled(true);
         scroll.setFadingEdgeLength(spacing * 2);
-        scroll.addView(content);
+        holder = new LinearLayout(context);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        holder.setClipToPadding(false);
+        holder.setClipChildren(false);
+        holder.addView(content, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        scroll.addView(holder);
+    }
+
+    /** All that scrolls: the page's own content, and under it the ways out where the sheet is too low to keep them in sight. */
+    LinearLayout holder() {
+        return holder;
     }
 
     NestedScrollView scroll() {

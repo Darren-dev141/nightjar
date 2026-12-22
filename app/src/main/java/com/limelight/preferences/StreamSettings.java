@@ -215,8 +215,8 @@ public class StreamSettings extends NightjarActivity {
 
     /**
      * Opens Settings on {@code section} (a key of {@link #SECTIONS}) with the setting {@code focusKey} selected.
-     * Without a (known) section the one that holds the key is used; with neither the list opens. Back returns to
-     * the caller.
+     * Without a (known) section the one that holds the key is used, or Essentials for an unknown key; with neither the list
+     * opens, beside Essentials on a wide screen. Back returns to the caller.
      */
     public static void open(Context context, String section, String focusKey) {
         Intent intent = intent(context, section, focusKey);
@@ -394,6 +394,9 @@ public class StreamSettings extends NightjarActivity {
         moreOpen.addAll(nav.rememberedMore());
         if (savedInstanceState != null) {
             section = normalizeSection(savedInstanceState.getString(STATE_SECTION));
+            nav.unpicked = savedInstanceState.getBoolean("unpicked");
+            // A wide page has to show something; one pane starts on the list.
+            if (nav.unpicked && !twoPane) section = null;
             searchQuery = savedInstanceState.getString("search", "");
             returnSearchQuery = savedInstanceState.getString("return_search");
             nav.returnSearchSection = normalizeSection(savedInstanceState.getString("return_section"));
@@ -414,7 +417,8 @@ public class StreamSettings extends NightjarActivity {
             else if (named != null && normalizeSection(named) == null) LimeLog.warning("Settings link to an unknown section: " + named);
             // A deep link names the setting to land on; it only makes sense inside a section.
             if (section != null) searchResultKey = focusKey;
-            else section = twoPane || named != null || focusKey != null ? SettingsEssentials.SECTION : null;
+            else section = twoPane || focusKey != null ? SettingsEssentials.SECTION : null;
+            nav.unpicked = twoPane && named == null && focusKey == null;
             if (SettingRules.WHEN_ROWS.contains(focusKey)) revealed.add(focusKey);
             nav.unfoldFor(keySection, focusKey);
             nav.enterPane = focusRow = searchResultKey != null;

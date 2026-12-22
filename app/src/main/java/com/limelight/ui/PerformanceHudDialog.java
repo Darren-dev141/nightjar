@@ -47,14 +47,18 @@ public final class PerformanceHudDialog {
         // The rows' focus rings stand outside them.
         root.setClipToPadding(false);
         root.setClipChildren(false);
-        root.setPadding(edge, gap, edge, gap);
+        // Everything starts under the dialog's title and ends over its button.
+        root.setPaddingRelative(edge + gap, gap, edge, gap);
+        // Rows go on past the foot: they fade out there, as in every other list.
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(res.getDimensionPixelSize(R.dimen.space_xl));
         scroll.addView(root);
         root.addView(heading(context, R.string.hud_style_heading));
 
         ChipGroup styleGroup = new ChipGroup(context);
         styleGroup.setSingleSelection(true);
         styleGroup.setSelectionRequired(true);
-        styleGroup.setPaddingRelative(gap, 0, gap, gap);
+        styleGroup.setPaddingRelative(0, 0, 0, gap);
         PerformanceHudConfig.Style[] styles = PerformanceHudConfig.Style.values();
         int[] styleLabels = {
                 R.string.hud_style_mini,
@@ -127,7 +131,7 @@ public final class PerformanceHudDialog {
         dragHint.setText(R.string.hud_drag_hint);
         dragHint.setTextAppearance(context, R.style.TextAppearance_Nightjar_Supporting);
         dragHint.setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0));
-        dragHint.setPaddingRelative(gap, gap, gap, gap);
+        dragHint.setPaddingRelative(0, gap, 0, gap);
         root.addView(dragHint);
 
         MaterialButton resetPosButton = new MaterialButton(context, null, R.attr.nightjarButtonTonalStyle);
@@ -155,7 +159,7 @@ public final class PerformanceHudDialog {
         heading.setTextAppearance(context, R.style.TextAppearance_Nightjar_Label);
         heading.setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0));
         int gap = context.getResources().getDimensionPixelSize(R.dimen.space_s);
-        heading.setPaddingRelative(gap, gap, gap, gap / 2);
+        heading.setPaddingRelative(0, gap, 0, gap / 2);
         ViewCompat.setAccessibilityHeading(heading, true);
         return heading;
     }
@@ -168,10 +172,13 @@ public final class PerformanceHudDialog {
         toggle.setText(label);
         toggle.setTextAppearance(context, R.style.TextAppearance_Nightjar_RowName);
         toggle.setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0));
+        // A long German word divides where it may, not after any letter.
+        toggle.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NORMAL);
         toggle.setChecked(on);
         toggle.setMinHeight(touchMin);
         toggle.setMinimumHeight(touchMin);
-        toggle.setPaddingRelative(gap, gap / 2, gap, gap / 2);
+        int side = res.getDimensionPixelSize(R.dimen.space_l);
+        toggle.setPaddingRelative(side, gap / 2, side, gap / 2);
         toggle.setBackground(new GlassControlDrawable(context, GlassControlDrawable.Kind.ROW, res.getDimension(R.dimen.nj_radius_control)));
         // Switches that are on have a fill: a gap keeps them apart.
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
