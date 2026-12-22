@@ -56,6 +56,8 @@ public class GameScreenChangeTest {
     private static final int RECONFIGURE = MoonBridge.CONTROL_MESSAGE_RECONFIGURE;
     private static final int SCREEN_CHANGE = MoonBridge.CONTROL_MESSAGE_SCREEN_CHANGE;
     private static final int APPLIED = 0, REFUSED = 5, UNVERIFIED = 12;
+    // nightjar_policy::screen_change::ANSWER_MS
+    private static final int ANSWER_MS = 20_000;
     private static final int FIRST = 0, OTHER = 1, NONE = MoonBridge.SCREEN_CHANGE_NO_PANEL;
 
     private Renderer renderer;
@@ -169,11 +171,23 @@ public class GameScreenChangeTest {
     }
 
     @Test
+    public void withConnectionWarningsHiddenARefusalIsOnlyInTheStatusLine() {
+        Game game = stream(offering(), RECONFIGURE, SCREEN_CHANGE);
+        game.prefConfig.disableWarnings = true;
+        fold(game, INNER);
+        show(INNER);
+        game.screenChange(1, REFUSED, FIRST);
+        ShadowLooper.idleMainLooper();
+        assertEquals(0, ShadowToast.shownToastCount());
+        assertTrue(game.messages.notes().contains(game.getString(R.string.screen_change_scaled)));
+    }
+
+    @Test
     public void aSilentPcIsAskedOnceInThisStream() {
         Game game = stream(offering(), RECONFIGURE, SCREEN_CHANGE);
         fold(game, INNER);
         show(INNER);
-        after(4_900);
+        after(ANSWER_MS - 100);
         assertEquals(1, HostBridge.screens.size());
         after(200);
         assertSent(1, 2, NONE, 0, 0);
@@ -316,6 +330,8 @@ public class GameScreenChangeTest {
         prefs.width = COVER[0];
         prefs.height = COVER[1];
         prefs.resolutionFollowsScreen = true;
+        // Hide connection warnings, on by default, keeps the notice to the overlay's status line.
+        prefs.disableWarnings = false;
         ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
         game.prefConfig = prefs;
         game.decoderRenderer = renderer = new Renderer(game, prefs);
