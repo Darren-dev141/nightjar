@@ -38,6 +38,7 @@ public class AndroidAudioDirectTest {
         int directWriteCalls;
         int directFramesWritten;
         int shortWriteCalls;
+        short[] lastRetrySamples;
         int copyHeadCalls;
         int submitCalls;
         int arraySubmitCalls;
@@ -179,6 +180,7 @@ public class AndroidAudioDirectTest {
 
         @Override int writeNativeAudio(short[] audioData, int length) {
             shortWriteCalls++;
+            lastRetrySamples = java.util.Arrays.copyOf(audioData, length);
             return NATIVE_WRITE_DONE;
         }
 
@@ -439,6 +441,26 @@ public class AndroidAudioDirectTest {
         assertEquals(Long.valueOf(1), ReflectionHelpers.<Long>getField(failing, "droppedWrites"));
         ReflectionHelpers.setField(renderer, "nativeAudio", 0L);
         ReflectionHelpers.setField(failing, "nativeAudio", 0L);
+    }
+
+    @Test
+    public void stalledAttenuatedDirectPacketRetriesAtTheSameGainAfterReopen() {
+        DirectHarness renderer = new DirectHarness();
+        renderer.configureAAudioStereo();
+        renderer.setLocalVolume(0.5f);
+        renderer.playDecodedAudio(new short[480], 480, 0); // Finish the volume ramp.
+        renderer.directPcm = new short[]{5, -5, Short.MAX_VALUE, Short.MIN_VALUE};
+        renderer.packedResult = pack(NATIVE_DIRECT_STALLED, 480, 0);
+        for (int i = 0; i < 3; i++) {
+            assertEquals(1, renderer.playDecodedAudioDirect(0x1234L, renderer.directPcm.length, 5));
+        }
+        assertEquals(0.5f, renderer.lastSubmitGain, 0.0f);
+        assertEquals(1, renderer.reopenCalls);
+        assertEquals(0, renderer.directWriteCalls);
+        assertEquals(1, renderer.shortWriteCalls);
+        assertArrayEquals(new short[]{3, -2, 16384, -16384}, renderer.lastRetrySamples);
+        assertArrayEquals(new short[]{5, -5, Short.MAX_VALUE, Short.MIN_VALUE}, renderer.directPcm);
+        ReflectionHelpers.setField(renderer, "nativeAudio", 0L);
     }
 
     @Test

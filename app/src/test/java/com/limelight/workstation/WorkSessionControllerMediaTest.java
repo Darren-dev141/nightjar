@@ -539,6 +539,21 @@ public class WorkSessionControllerMediaTest {
     }
 
     @Test
+    public void playbackRefusalBeforeUiDispatchRetiresTheOutstandingRequest() {
+        Deque<Runnable> main = new ArrayDeque<>();
+        Fixture fixture = attachWithQueuedMain(main);
+        assertEquals(1, countContaining(bridge.controlOps, "begin_audio"));
+        bridge.transportEvents.add(new String[]{"refused", "playback"});
+        fixture.controller.pollTickOffMainForTest();
+        assertFalse(main.isEmpty());
+        // A grant refresh can run before the queued poll callback.
+        fixture.controller.applyStatusJson(Json.parseObject(STATUS_REVOKED));
+        while (!main.isEmpty()) main.removeFirst().run();
+        assertFalse(fixture.audioPlayer.isEnabled());
+        assertEquals(0, countContaining(bridge.controlOps, "stop_audio"));
+    }
+
+    @Test
     public void freshAttachmentAfterHostStopsCanDecodeAndPlayAgain() {
         Fixture fixture = createController();
         bridge.reconnectSupported = true;

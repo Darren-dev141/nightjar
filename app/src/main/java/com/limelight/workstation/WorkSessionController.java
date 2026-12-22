@@ -3150,6 +3150,9 @@ public final class WorkSessionController implements WorkHostState.Listener {
         // 3. Playback audio.
         boolean playback = attached && !inputReleased
                 && state.grants().hasPeripheral("playback");
+        // Consume a stop or refusal on the UI thread before a grant refresh
+        // clears its latch. A delayed poll callback must not retire a fresh begin.
+        if (playbackHostStopped) playbackRequested = false;
         if (playback != lastGrantedPlayback) {
             playbackHostStopped = false;
             lastGrantedPlayback = playback;
@@ -3162,7 +3165,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
             playbackRequested = false;
         } else if (playbackHostStopped) {
             audioPlayer.setPlaybackEnabled(false);
-            playbackRequested = false;
         } else {
             audioPlayer.setPlaybackEnabled(true);
             if (!playbackRequested && !bridge.isNegotiationInFlight()) {
