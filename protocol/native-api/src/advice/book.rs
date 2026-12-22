@@ -87,8 +87,6 @@ pub struct Book {
     trial: Option<Trial>,
     /// Nothing new before this time.
     quiet_until: u64,
-    /// When a finding was last on the screen, answered or not.
-    last_shown: u64,
 }
 
 impl Default for Book {
@@ -100,7 +98,6 @@ impl Default for Book {
             offer: None,
             trial: None,
             quiet_until: 0,
-            last_shown: 0,
         }
     }
 }
@@ -201,12 +198,6 @@ impl Book {
     /// The last streams, oldest first.
     pub fn records(&self) -> &[Record] {
         &self.records
-    }
-
-    /// When a finding was last shown, in Unix seconds; 0 for never. For whatever else wants the
-    /// same place on Home and has to wait its turn.
-    pub fn last_shown(&self) -> u64 {
-        self.last_shown
     }
 
     /// The PC the change being checked was made for, and the change.
@@ -344,7 +335,6 @@ impl Book {
         self.give_up_offer(now);
         let day = now / DAY;
         let finding = self.peek(here, now)?;
-        self.last_shown = now;
         match &mut self.offer {
             Some(offer) if offer.finding.id == finding.id => {
                 if offer.last_day != day {

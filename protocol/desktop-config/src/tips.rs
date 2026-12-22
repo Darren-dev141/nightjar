@@ -269,11 +269,6 @@ impl Tips {
         place.is_some_and(|place| place.peer == peer(host))
     }
 
-    /// When a tip was last on the screen, in Unix seconds; 0 for never.
-    pub fn last_shown(&self) -> u64 {
-        self.book.last_shown()
-    }
-
     pub fn peek(&self, here: &Here, now: u64) -> Option<Finding> {
         self.book.peek(here, now)
     }
