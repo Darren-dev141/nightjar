@@ -615,12 +615,14 @@ bool nj_ios_audio_configure(bool with_mic, bool allow_bluetooth) {
         }
         [session setPreferredSampleRate:48000.0 error:nil];
         [session setPreferredIOBufferDuration:0.005 error:nil];
+        // Wanted even while a call or Siri still holds the sound: the end of the interruption can
+        // follow the app's return, and then activates the session and has the output reopened.
+        atomic_store(&g_audio_session_wanted, true);
         if (![session setActive:YES error:&err]) {
             NSLog(@"Nightjar AVAudioSession setActive failed: %@", err);
             return false;
         }
         atomic_store(&g_audio_interrupted, false);
-        atomic_store(&g_audio_session_wanted, true);
         return true;
     }
 }
