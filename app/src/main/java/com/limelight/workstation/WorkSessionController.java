@@ -3352,6 +3352,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private void drainLiveMedia() {
         if (!bridge.isConnected() || released || paused) return;
         for (int i = 0; i < MAX_VIDEO_FRAMES_PER_POLL; i++) {
+            if (!videoHostStopped && !videoDecoder.acceptsFrame(System.nanoTime())) break;
             WorkVideoDecoder.Frame frame;
             try {
                 frame = bridge.pollVideoFrame();
