@@ -66,6 +66,8 @@ pub struct PlatformHooks {
     pub metalfx_supported: fn() -> bool,
     pub offers_714: fn() -> bool,
     pub self_update_checks: fn() -> bool,
+    /// The package manager that installed this copy and its command for an update.
+    pub installed_by: fn() -> Option<(&'static str, &'static str)>,
     pub kms_active: fn() -> bool,
     /// Gamescope and direct KMS fill the output even with a saved Windowed preference.
     pub fills_screen: fn() -> bool,
@@ -107,6 +109,7 @@ const DEFAULT_HOOKS: PlatformHooks = PlatformHooks {
     metalfx_supported: || false,
     offers_714: || cfg!(windows),
     self_update_checks: || cfg!(windows),
+    installed_by: || None,
     kms_active: || false,
     fills_screen: || false,
     fullscreen_spaces: || false,

@@ -773,6 +773,9 @@ android {
             resValue "string", "app_label", brandName
 
             minifyEnabled true
+            // Leaves out what Material and AppCompat bring for widgets this app doesn't have.
+            // Names looked up at run time are listed in src/main/res/raw/keep.xml.
+            shrinkResources true
             signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -795,6 +798,8 @@ android {
 
     packaging {
         jniLibs.useLegacyPackaging = true
+        // Metadata for kotlin-reflect and the coroutines debugger, which the app doesn't use
+        resources.excludes += ['kotlin/**', 'DebugProbesKt.bin', 'org/jcodec/testing/**']
     }
 }
 

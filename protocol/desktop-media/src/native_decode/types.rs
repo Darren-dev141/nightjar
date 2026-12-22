@@ -67,6 +67,16 @@ impl<T: Clone> std::ops::DerefMut for Params<T> {
 /// The active H.264 sequence and picture parameters.
 pub type CodecParams = Params<CodecParamSet>;
 
+impl CodecParams {
+    /// Whether this is H.264 Baseline beyond its constrained subset. Such a stream may order its
+    /// macroblocks and slices freely, which hardware does not decode: FFmpeg's hardware decoders
+    /// leave the profile out too.
+    pub(super) fn is_full_baseline(&self) -> bool {
+        let constrained = |h264: &H264Params| h264.constraint_set1_flag;
+        self.profile_idc == 66 && !self.h264.as_ref().is_some_and(constrained)
+    }
+}
+
 /// The active HEVC video, sequence and picture parameters.
 pub type HevcParams = Params<HevcParamSet>;
 

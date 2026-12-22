@@ -538,6 +538,18 @@ fn open_params_accept_equal_8_and_10_bit_depths_only() {
 }
 
 #[test]
+fn full_baseline_is_left_to_ffmpeg_and_its_constrained_subset_is_not() {
+    let (_au, info) = first_picture();
+    let baseline = |constrained: bool| {
+        let mut params = info.params.clone();
+        params.profile_idc = 66;
+        params.h264.as_mut().unwrap().constraint_set1_flag = constrained;
+        open_params(&params).is_ok()
+    };
+    assert!(baseline(true) && !baseline(false));
+}
+
+#[test]
 fn session_open_guard_disarm_transfers_without_teardown() {
     use ash::vk::Handle as _;
     // Inert handles: every entry point is the loader's panic stub, so any

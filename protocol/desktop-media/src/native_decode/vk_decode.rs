@@ -650,6 +650,11 @@ fn open_params(params: &CodecParams) -> Result<(u8, u8, vk::Extent2D, u32)> {
             "only progressive frame H.264 opens in Phase 2 (field/MBAFF coding is refused)",
         ));
     }
+    if params.is_full_baseline() {
+        return Err(VkDecodeError::BadParams(
+            "of H.264 Baseline only the constrained subset opens",
+        ));
+    }
     Ok((
         h264.sps_id,
         h264.pps_id,

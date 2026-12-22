@@ -1159,3 +1159,16 @@ fn update_check_status_shows_live_feedback_in_settings_and_about() {
     f.settle();
     assert!(shows(&f, "You have the latest version"));
 }
+
+#[test]
+fn about_names_the_package_managers_command() {
+    use crate::ui::about::installed_by_line;
+    assert_eq!(
+        installed_by_line("winget", "winget upgrade", true),
+        "Installed with winget. You can also update it with: winget upgrade"
+    );
+    assert_eq!(
+        installed_by_line("Flatpak", "flatpak update", false),
+        "Installed with Flatpak. Update it with: flatpak update"
+    );
+}

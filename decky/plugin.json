@@ -5,7 +5,7 @@
   "api_version": 1,
   "publish": {
     "tags": ["streaming", "game-streaming", "remote-play", "moonlight"],
-    "description": "SteamOS Quick Access panel for Nightjar: see paired PCs and running games, send Wake-on-LAN, launch or resume Nightjar Flatpak with one tap, and check for Flatpak updates.",
+    "description": "Your gaming PCs in the Quick Access menu: wake them, start their games in Nightjar, add PC games to your Steam library, and change stream settings.",
     "image": "https://raw.githubusercontent.com/RamazanKara/nightjar/main/docs/assets/banner.png"
   }
 }
