@@ -19,10 +19,10 @@ use nightjar_core::session::{
     HostInfo, Interrupt, Listener, Location, Session, SessionConfig, Stage,
 };
 use nightjar_desktop_config::failure_text;
-use nightjar_desktop_config::strings::{tr, trf};
+use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_policy::continue_here::APP_GONE;
 use nightjar_policy::http::{App, AppControl, AppRole, Feature};
-use nightjar_policy::recovery::{self, Backoff};
+use nightjar_policy::recovery::{self, Backoff, OpenStreamRefusal};
 
 use crate::app::{Event, send_event};
 use crate::hosts::{Refusal, SelectedClient, request_text};
@@ -249,6 +249,12 @@ enum ConnectError {
         text: String,
         retry: bool,
     },
+    /// The PC still has the stream before this one. A reconnect tries again and names `why` when it
+    /// gives up; a start the player made shows the PC's `refusal`.
+    StillOpen {
+        refusal: String,
+        why: OpenStreamRefusal,
+    },
     ConfirmReplace,
 }
 
@@ -266,18 +272,30 @@ impl From<Refusal> for ConnectError {
 
 impl From<LaunchFlowError> for ConnectError {
     fn from(e: LaunchFlowError) -> Self {
-        let retry = match &e {
-            LaunchFlowError::Http(e) => is_retryable_http_error(e),
-            LaunchFlowError::HostStatus { code, message } => {
-                recovery::host_still_closing(*code, message)
-            }
-            _ => false,
-        };
+        if let LaunchFlowError::HostStatus { code, message } = &e
+            && let Some(why) = recovery::open_stream_refusal(*code, message)
+        {
+            return Self::StillOpen {
+                refusal: flow_error_text(e),
+                why,
+            };
+        }
+        let retry = matches!(&e, LaunchFlowError::Http(e) if is_retryable_http_error(e));
         Self::Message {
             text: flow_error_text(e),
             retry,
         }
     }
+}
+
+/// `why` in the language in use, in the desktop's words. The PC's own are English.
+fn still_open_text(why: OpenStreamRefusal) -> &'static str {
+    tr(match why {
+        OpenStreamRefusal::StillClosing => recovery::HOST_STILL_CLOSING,
+        OpenStreamRefusal::StreamLimit => en(
+            "The PC allows no further stream right now. It may still count the one that dropped.",
+        ),
+    })
 }
 
 /// Whether a reconnect tries again after its stream's start failed at `stage`, as on the desktop.
@@ -552,7 +570,10 @@ pub fn start(
                 Err(ConnectError::ConfirmReplace) => {
                     send_event(&events, Event::ConfirmReplace { session_id });
                 }
-                Err(ConnectError::Message { text, .. }) => {
+                Err(
+                    ConnectError::Message { text, .. }
+                    | ConnectError::StillOpen { refusal: text, .. },
+                ) => {
                     send_event(
                         &events,
                         Event::StreamFailed {
@@ -614,6 +635,10 @@ fn recover<T>(
             Err(ConnectError::Message { text, retry: true }) => {
                 logf!("reconnect attempt {} failed: {text}", backoff.attempts());
                 last_failure = Some(text);
+            }
+            Err(ConnectError::StillOpen { refusal, why }) => {
+                logf!("reconnect attempt {} failed: {refusal}", backoff.attempts());
+                last_failure = Some(still_open_text(why).to_owned());
             }
             Err(e) => return Err(e),
         }
@@ -1126,7 +1151,7 @@ mod tests {
         let retried = |e: LaunchFlowError| {
             matches!(
                 ConnectError::from(e),
-                ConnectError::Message { retry: true, .. }
+                ConnectError::Message { retry: true, .. } | ConnectError::StillOpen { .. }
             )
         };
         let status = |code, message: &str| LaunchFlowError::HostStatus {
@@ -1144,6 +1169,37 @@ mod tests {
         assert!(transient_start(Stage::ControlStreamStart, 104));
         assert!(!transient_start(Stage::RtspHandshake, 403));
         assert!(!transient_start(Stage::VideoStreamInit, -1));
+    }
+
+    #[test]
+    fn a_reconnect_the_pc_kept_refusing_ends_in_the_players_language() {
+        use nightjar_desktop_config::strings::{Lang, translate};
+        for (pc_says, why) in [
+            (
+                recovery::HOST_STILL_CLOSING,
+                OpenStreamRefusal::StillClosing,
+            ),
+            (recovery::HOST_STREAM_LIMIT, OpenStreamRefusal::StreamLimit),
+        ] {
+            let refused = || {
+                ConnectError::from(LaunchFlowError::HostStatus {
+                    code: 503,
+                    message: pc_says.into(),
+                })
+            };
+            let gave_up = recover::<()>(Backoff::default(), &|| 0, &|_, _| true, &mut |_| {
+                Err(refused())
+            });
+            let words = still_open_text(why);
+            assert!(
+                matches!(gave_up, Err(ConnectError::Message { text, retry: false })
+                if text == format!("{words}\n\n{}", recovery::RECOVERY_STOPPED))
+            );
+            assert_ne!(translate(Lang::De, words), words, "no translation");
+            // A start the player made shows what the PC said.
+            assert!(matches!(refused(), ConnectError::StillOpen { refusal, .. }
+                if refusal == failure_text::refused_text(503, pc_says)));
+        }
     }
 
     #[test]
