@@ -41,9 +41,12 @@
 //!    `max_frame_width_minus_1 + 1` / `max_frame_height_minus_1 + 1` against the 64-superblock
 //!    bounds (4096 with 64x64 superblocks, 8192 with 128x128) rather than rejecting wide
 //!    bit-width syntax elements such as `frame_width_bits_minus_1 == 15` that real encoders
-//!    emit for 1080p/4K streams. (Frame headers with `frame_size_override_flag` in valid
-//!    bitstreams are bounded by those sequence maximums.) Wider streams are outside the
-//!    proven envelope, stated plainly.
+//!    emit for 1080p/4K streams. A frame header with `frame_size_override_flag` spells its
+//!    own size in those wide fields and cros never compares it with the sequence maximum, so
+//!    `check_frame_size` walks the header up to the size first. It also refuses a size
+//!    taken from a slot this sequence never filled: an empty slot is 0 wide (cros divides
+//!    by the widest tile, line 2379) and one kept from an older sequence can be larger than
+//!    this one's maximum. Wider streams are outside the proven envelope, stated plainly.
 //! 4. Tile-group headers: `tg_start`/`tg_end` are read with `tile_cols_log2 +
 //!    tile_rows_log2` bits and index `mi_row_starts[tile_row + 1]` unchecked (line 3830),
 //!    tile rows divide by `tile_cols` (0 before any frame header, line 3812), and the
@@ -435,9 +438,15 @@ impl Av1Parser {
                                     .into(),
                             ));
                         }
-                        if self.params.is_none() {
-                            return Err(ParseError::MissingParameterSets);
-                        }
+                        let params = self
+                            .params
+                            .as_ref()
+                            .ok_or(ParseError::MissingParameterSets)?;
+                        check_frame_size(
+                            &au[walked.payload_range.clone()],
+                            params,
+                            &self.slot_order_hints,
+                        )?;
                         // cros sets seen_frame_header before it can fail. The outer error
                         // path must reset it even when the header itself is truncated.
                         *opened_header = true;
@@ -876,6 +885,104 @@ fn scan_sequence_header(payload: &[u8]) -> Result<Option<ScannedTimingInfo>, Par
         ));
     }
     Ok(timing_override)
+}
+
+/// Guard 3 for a frame that signals its own size: mirrors `uncompressed_header()` up to
+/// `frame_size()` and refuses a size above the sequence maximum, which the spec forbids and
+/// [`scan_sequence_header`] bounded. A size may come from a reference only if this sequence
+/// filled that slot (`slots`), because it was then checked here itself. Decoder-model fields
+/// cannot occur (guard 2).
+fn check_frame_size(
+    payload: &[u8],
+    params: &Av1SeqParams,
+    slots: &[Option<u32>; NUM_REF_FRAMES],
+) -> Result<(), ParseError> {
+    const KEY_FRAME: u32 = 0;
+    const INTRA_ONLY_FRAME: u32 = 2;
+    const SWITCH_FRAME: u32 = 3;
+    /// `SELECT_SCREEN_CONTENT_TOOLS` and `SELECT_INTEGER_MV`: the frame header has the flag.
+    const SELECT: u32 = 2;
+    if params.reduced_still_picture_header {
+        return Ok(());
+    }
+    let mut r = BitScan::new(payload);
+    let require_filled = |filled: bool| {
+        if filled {
+            return Ok(());
+        }
+        Err(ParseError::Malformed(
+            "AV1 frame uses a slot its sequence never filled".into(),
+        ))
+    };
+    if r.read(1)? == 1 {
+        // show_existing_frame: a key frame shown this way refreshes every slot with its size.
+        return require_filled(slots[r.read(3)? as usize].is_some());
+    }
+    let frame_type = r.read(2)?;
+    let show_frame = r.read(1)? == 1;
+    if !show_frame {
+        r.skip(1)?; // showable_frame
+    }
+    let intra = matches!(frame_type, KEY_FRAME | INTRA_ONLY_FRAME);
+    let refreshes_all = frame_type == SWITCH_FRAME || (frame_type == KEY_FRAME && show_frame);
+    let error_resilient = refreshes_all || r.read(1)? == 1;
+    r.skip(1)?; // disable_cdf_update
+    let screen_content = if params.seq_force_screen_content_tools == SELECT {
+        r.read(1)?
+    } else {
+        params.seq_force_screen_content_tools
+    };
+    if screen_content > 0 && params.seq_force_integer_mv == SELECT {
+        r.skip(1)?; // force_integer_mv
+    }
+    let delta_id_bits = params.delta_frame_id_length_minus_2 as usize + 2;
+    if params.frame_id_numbers_present_flag {
+        // current_frame_id
+        r.skip(delta_id_bits + params.additional_frame_id_length_minus_1 as usize + 1)?;
+    }
+    if frame_type != SWITCH_FRAME && r.read(1)? == 0 {
+        return Ok(()); // frame_size_override_flag clear: the sequence maximum
+    }
+    let order_hint_bits = usize::try_from(params.order_hint_bits).unwrap_or(0);
+    r.skip(order_hint_bits)?;
+    if !intra && !error_resilient {
+        r.skip(3)?; // primary_ref_frame
+    }
+    let refresh_frame_flags = if refreshes_all { 0xFF } else { r.read(8)? };
+    if (!intra || refresh_frame_flags != 0xFF) && error_resilient && params.enable_order_hint {
+        r.skip(NUM_REF_FRAMES * order_hint_bits)?; // ref_order_hint[]
+    }
+    if !intra {
+        let short_signaling = params.enable_order_hint && r.read(1)? == 1;
+        if short_signaling {
+            r.skip(6)?; // last_frame_idx, gold_frame_idx
+        }
+        // Short signaling derives the slots from order hints, so it needs all of them.
+        let mut references = [slots.iter().all(Option::is_some); 7];
+        for filled in &mut references {
+            if !short_signaling {
+                *filled = slots[r.read(3)? as usize].is_some(); // ref_frame_idx[i]
+            }
+            if params.frame_id_numbers_present_flag {
+                r.skip(delta_id_bits)?;
+            }
+        }
+        if !error_resilient {
+            for filled in references {
+                if r.read(1)? == 1 {
+                    return require_filled(filled); // found_ref
+                }
+            }
+        }
+    }
+    let width = r.read(usize::from(params.frame_width_bits_minus_1) + 1)? + 1;
+    let height = r.read(usize::from(params.frame_height_bits_minus_1) + 1)? + 1;
+    if width > params.max_frame_width || height > params.max_frame_height {
+        return Err(ParseError::Malformed(
+            "AV1 frame size exceeds its sequence maximum (parser panic guard)".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Rewrites a sequence-header OBU with `timing_info_present_flag` cleared and the
@@ -1900,6 +2007,121 @@ mod tests {
             ),
             (3840, 2160)
         );
+    }
+
+    /// A 1920x1080 sequence with 16-bit size fields, no order hints and no frame ids.
+    fn sequence_with_wide_size_fields() -> Vec<u8> {
+        let mut w = BitWriter::default();
+        w.write_bits(0, 5); // seq_profile, still_picture, reduced_still_picture_header
+        w.write_bits(0, 2); // timing_info_present_flag, initial_display_delay_present_flag
+        w.write_bits(0, 5 + 12 + 5); // one operating point, idc 0, level 2.0
+        w.write_bits(15, 4); // frame_width_bits_minus_1
+        w.write_bits(15, 4); // frame_height_bits_minus_1
+        w.write_bits(1919, 16); // max_frame_width_minus_1
+        w.write_bits(1079, 16); // max_frame_height_minus_1
+        w.write_bits(0, 1); // frame_id_numbers_present_flag
+        w.write_bits(0, 3); // use_128x128_superblock, filter_intra, intra_edge_filter
+        w.write_bits(0, 4); // interintra, masked compound, warped motion, dual filter
+        w.write_bits(0, 1); // enable_order_hint
+        w.write_bits(0, 2); // seq_choose_ and seq_force_screen_content_tools
+        w.write_bits(0, 3); // enable_superres, enable_cdef, enable_restoration
+        w.write_bits(0, 4); // high_bitdepth, mono_chrome, colour description, color_range
+        w.write_bits(0, 4); // chroma_sample_position, separate_uv_delta_q, film grain
+        w.write_bits(1, 1); // trailing_one_bit
+        seq_header_au(&w.finish())
+    }
+
+    /// The header up to its size of a frame of `frame_type` that overrides the sequence's size.
+    fn own_size_header(frame_type: u32, width: u32, height: u32) -> BitWriter {
+        let mut w = BitWriter::default();
+        w.write_bits(0, 1); // show_existing_frame
+        w.write_bits(frame_type, 2);
+        w.write_bits(1, 1); // show_frame
+        if frame_type != 0 {
+            w.write_bits(0, 1); // error_resilient_mode
+        }
+        w.write_bits(1, 1); // disable_cdf_update
+        w.write_bits(1, 1); // frame_size_override_flag
+        if frame_type != 0 {
+            w.write_bits(7, 3); // primary_ref_frame: none
+            w.write_bits(1, 8); // refresh_frame_flags
+            w.write_bits(0, 7 * 3); // ref_frame_idx[]
+            w.write_bits(0, 7); // found_ref: never
+        }
+        w.write_bits(width - 1, 16);
+        w.write_bits(height - 1, 16);
+        w
+    }
+
+    #[test]
+    fn a_frame_size_above_the_sequence_maximum_never_reaches_the_tile_arrays() {
+        // Key frame of 65536x1080: 1024 superblocks across. Every bit after the size is 0, so
+        // each explicitly spaced tile is one superblock wide and cros used to write the 65th
+        // width past its `[u32; 64]`, which aborts the app.
+        let mut header = own_size_header(0, 65_536, 1080);
+        for _ in 0..64 {
+            header.write_bits(0, 8);
+        }
+        let payload = header.finish();
+        let mut au = sequence_with_wide_size_fields();
+        au.push(6 << 3 | 2);
+        write_obu_size(&mut au, payload.len());
+        au.extend_from_slice(&payload);
+        let mut parser = Av1Parser::new();
+        assert!(matches!(
+            parser.parse_access_unit(&au),
+            Err(ParseError::Malformed(why)) if why.contains("sequence maximum")
+        ));
+
+        // The sequence itself was fine, and a frame may still pick any size up to it.
+        let params = parser.params.as_ref().expect("the sequence header parsed");
+        for frame_type in [0, 1] {
+            let check = |width, height| {
+                check_frame_size(
+                    &own_size_header(frame_type, width, height).finish(),
+                    params,
+                    &[None; NUM_REF_FRAMES],
+                )
+            };
+            assert_eq!(check(1920, 1080), Ok(()), "type {frame_type}");
+            assert_eq!(check(1280, 720), Ok(()), "type {frame_type}");
+            assert!(check(1921, 1080).is_err(), "type {frame_type}");
+            assert!(check(1920, 1081).is_err(), "type {frame_type}");
+        }
+    }
+
+    #[test]
+    fn a_frame_takes_its_size_only_from_a_slot_this_sequence_filled() {
+        // Inter frame that copies its size from slot 0 before any key frame arrived. The slot
+        // is 0 wide, so with explicit tile spacing cros divided by a widest tile of 0.
+        let mut w = BitWriter::default();
+        w.write_bits(0, 1); // show_existing_frame
+        w.write_bits(1, 2); // frame_type: inter
+        w.write_bits(0b1011, 4); // shown, not error resilient, no CDF update, size override
+        w.write_bits(7, 3); // primary_ref_frame: none
+        w.write_bits(1, 8); // refresh_frame_flags
+        w.write_bits(0, 7 * 3); // ref_frame_idx[]
+        w.write_bits(1, 1); // found_ref
+        w.write_bits(0, 32); // filter, tiles and the start of the rest
+        w.write_bits(0, 32);
+        let from_reference = w.finish();
+        let mut au = sequence_with_wide_size_fields();
+        au.push(6 << 3 | 2);
+        write_obu_size(&mut au, from_reference.len());
+        au.extend_from_slice(&from_reference);
+        let mut parser = Av1Parser::new();
+        assert!(matches!(
+            parser.parse_access_unit(&au),
+            Err(ParseError::Malformed(why)) if why.contains("never filled")
+        ));
+
+        let params = parser.params.as_ref().expect("the sequence header parsed");
+        let mut slots = [None; NUM_REF_FRAMES];
+        let show_slot_0 = [0x80, 0];
+        assert!(check_frame_size(&show_slot_0, params, &slots).is_err());
+        slots[0] = Some(0);
+        assert_eq!(check_frame_size(&from_reference, params, &slots), Ok(()));
+        assert_eq!(check_frame_size(&show_slot_0, params, &slots), Ok(()));
     }
 
     // 1920x1080 10-bit libaom headers (-usage realtime -tiles 4x2). The
