@@ -1166,6 +1166,41 @@ public class SteamControllerBleDriverTest {
     }
 
     @Test
+    public void reconnectReportsAnUnchangedBatteryLevelToTheNewPad() {
+        BluetoothGattCharacteristic featureChar = featureChar(0);
+        BluetoothGattCharacteristic state45 = notifyCharWithCccd(SteamControllerBleDriver.STATE_45_SHORT, 0);
+        BluetoothGattCharacteristic battery = notifyCharWithCccd(
+                SteamControllerBleDriver.BATTERY_SHORT, BluetoothGattCharacteristic.PROPERTY_READ);
+        BleFixture fx = BleFixture.withService(0x5C11, "AA:BB:CC:DD:EE:11", false,
+                featureChar, state45, battery);
+        byte[] level = {1, 72};
+        byte[] state = new byte[SteamController2026Driver.INPUT_PAYLOAD_WIRELESS_SIZE];
+
+        fx.discover();
+        fx.completeCccd(state45);
+        fx.completeCccd(battery);
+        // The level can arrive before the first state report, when no pad exists to show it.
+        fx.driver.gattCallback.onCharacteristicChanged(fx.gatt, battery, level);
+        fx.driver.gattCallback.onCharacteristicChanged(fx.gatt, state45, state);
+        fx.listener.batteries.clear();
+        fx.driver.gattCallback.onCharacteristicChanged(fx.gatt, battery, level);
+        fx.driver.gattCallback.onCharacteristicChanged(fx.gatt, battery, level);
+        assertEquals("a new pad gets the level once", 1, fx.listener.batteries.size());
+
+        fx.driver.gattCallback.onConnectionStateChange(
+                fx.gatt, BluetoothGatt.GATT_SUCCESS, android.bluetooth.BluetoothProfile.STATE_DISCONNECTED);
+        fx.idleHandler();
+        BluetoothGatt again = Shadow.newInstanceOf(BluetoothGatt.class);
+        ReflectionHelpers.setField(fx.driver, "gatt", again);
+        fx.driver.gattCallback.onServicesDiscovered(again, BluetoothGatt.GATT_SUCCESS);
+        fx.driver.gattCallback.onCharacteristicChanged(again, state45, state);
+        assertEquals(2, fx.listener.addedCount);
+        fx.driver.gattCallback.onCharacteristicChanged(again, battery, level);
+        assertEquals("the pad after a reconnect gets the same level again", 2, fx.listener.batteries.size());
+        fx.closeQuietly();
+    }
+
+    @Test
     public void earlyStateReportBeforeBatterySubscriptionStillRunsActivation() {
         BluetoothGattCharacteristic featureChar = featureChar(0);
         BluetoothGattCharacteristic state47 = notifyCharWithCccd(SteamControllerBleDriver.STATE_47_SHORT, 0);
