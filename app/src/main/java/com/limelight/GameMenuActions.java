@@ -139,6 +139,11 @@ final class GameMenuActions {
         return streamMenuSheet != null && streamMenuSheet.sheet().isShowing();
     }
 
+    /** The open menu is on the page that says what is wrong with the stream. */
+    boolean streamMenuShowsProblems() {
+        return streamMenuOpen() && streamMenuSheet.showsProblems();
+    }
+
     /**
      * The stream's bitrate for an open menu's slider: disabled while the PC has not said what it counts it as, usable
      * at the stream's number once it did (or the wait ended without it).

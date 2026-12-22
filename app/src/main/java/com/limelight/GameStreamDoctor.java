@@ -44,7 +44,7 @@ final class GameStreamDoctor implements StreamDoctorController.Host {
     // Whether the stream's host lists the feature, read once per connection.
     private NvConnection offeredFor;
     private boolean offered;
-    // How often the open Control Center asks the PC what is wrong (stream_problems::READ_EVERY_MS).
+    // How often the Control Center's first page asks the PC what is wrong (stream_problems::READ_EVERY_MS).
     private static final long PROBLEMS_EVERY_MS = 3_000;
     // What the PC says is wrong with the stream, for the Control Center's first page; UI thread.
     private StreamProblems problems = StreamProblems.NONE;
@@ -114,7 +114,7 @@ final class GameStreamDoctor implements StreamDoctorController.Host {
         return deviceSilent ? R.string.stream_problem_device_volume : 0;
     }
 
-    /** The Control Center opened: looks here and asks the PC what is wrong now, and again while it stays open. */
+    /** The Control Center opened: looks here and asks the PC what is wrong now, and again while its first page shows. */
     void watchProblems() {
         readProblems();
     }
@@ -127,6 +127,12 @@ final class GameStreamDoctor implements StreamDoctorController.Host {
     private void readProblems() {
         main.removeCallbacks(readProblems);
         if (!menu.streamMenuOpen() || !game.connected || game.isFinishing()) return;
+        if (!menu.streamMenuShowsProblems()) {
+            // Another page is open: the PC is left alone, and what it said may be over by the return.
+            problems = StreamProblems.NONE;
+            main.postDelayed(readProblems, PROBLEMS_EVERY_MS);
+            return;
+        }
         // This device's own part: its volume or a controller may have changed since the page was drawn.
         String told = problemsTold;
         if (!java.util.Objects.equals(told, problemsText())) menu.refreshStreamMenu();
