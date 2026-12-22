@@ -7,6 +7,7 @@ package com.limelight.backup;
 
 import android.app.Application;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.preference.PreferenceManager;
@@ -27,6 +28,7 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
@@ -273,6 +275,35 @@ public class ClientBackupTest {
 
         manager.clearBackupFolder();
         assertFalse(manager.getFolderSyncState().isConfigured());
+    }
+
+    @Test
+    public void restoreReportsAStoreThatCouldNotBeSaved() throws Exception {
+        char[] password = "correct horse".toCharArray();
+        String backup = new ClientBackupManager(context).exportEncrypted(password, false, BackupCrypto.MIN_ITERATIONS);
+        Context fullDisk = new ContextWrapper(context) {
+            @Override
+            public Context getApplicationContext() {
+                return this;
+            }
+
+            @Override
+            public SharedPreferences getSharedPreferences(String name, int mode) {
+                SharedPreferences real = super.getSharedPreferences(name, mode);
+                if (!"osc_modern".equals(name)) return real;
+                return (SharedPreferences) Proxy.newProxyInstance(getClass().getClassLoader(),
+                        new Class<?>[]{SharedPreferences.class}, (proxy, method, args) ->
+                                method.getName().equals("edit") ? failingEditor() : method.invoke(real, args));
+            }
+        };
+        assertThrows(IOException.class,
+                () -> new ClientBackupManager(fullDisk).restoreEncrypted(backup, password, false));
+    }
+
+    private SharedPreferences.Editor failingEditor() {
+        return (SharedPreferences.Editor) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{SharedPreferences.Editor.class},
+                (editor, method, args) -> method.getName().equals("commit") ? false : editor);
     }
 
     @Test

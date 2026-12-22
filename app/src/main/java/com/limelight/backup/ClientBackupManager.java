@@ -839,7 +839,7 @@ public final class ClientBackupManager {
         return flat;
     }
 
-    private int applyNamedStores(JSONObject storesObj, List<String> allowedStores) {
+    private int applyNamedStores(JSONObject storesObj, List<String> allowedStores) throws IOException {
         int total = 0;
         for (String storeName : allowedStores) {
             SharedPreferences prefs = context.getSharedPreferences(storeName, Context.MODE_PRIVATE);
@@ -986,7 +986,7 @@ public final class ClientBackupManager {
 
     @SuppressWarnings("unchecked")
     private static int applyPreferenceMap(SharedPreferences prefs, Map<String, Object> incoming,
-                                          Set<String> preservedKeys) {
+                                          Set<String> preservedKeys) throws IOException {
         Map<String, Object> preserved = new HashMap<>();
         if (!preservedKeys.isEmpty()) {
             Map<String, ?> existing = prefs.getAll();
@@ -1010,7 +1010,7 @@ public final class ClientBackupManager {
                 count++;
             }
         }
-        editor.commit();
+        if (!editor.commit()) throw new IOException("Could not save restored settings");
         return count;
     }
 
