@@ -243,7 +243,9 @@ impl PadBounds {
         let cx = self.x + placement.cx * self.w;
         let cy = self.y + placement.cy * self.h;
         let base = self.short_side() * id.base_size_ratio() * placement.scale * global_scale;
-        let clamped = base.clamp(44.0, self.short_side() * 0.45);
+        // Below 98 points the 44 point minimum no longer fits, and `clamp` panics when its lower
+        // bound is above the upper one: the pane's size wins.
+        let clamped = base.max(44.0).min(self.short_side() * 0.45);
         if id.is_pill() {
             (cx, cy, clamped * 1.45, (clamped * 0.72).max(40.0))
         } else {
@@ -573,6 +575,19 @@ mod tests {
         w: 844.0,
         h: 390.0,
     };
+
+    /// The lower pane of a half-open phone at a large interface size, and a window not laid out yet.
+    #[test]
+    fn controls_have_a_size_in_a_pane_too_small_for_the_minimum() {
+        let layout = PadLayout::default_landscape();
+        for (w, h) in [(300.0, 93.0), (97.0, 400.0), (1.0, 1.0), (0.0, 0.0)] {
+            let bounds = PadBounds { w, h, ..BOUNDS };
+            for (id, placement) in &layout.controls {
+                let (_, _, width, _) = bounds.control_rect(*id, *placement, 1.0);
+                assert!(width > 0.0 && width <= bounds.short_side() * 0.45 * 1.45 + 0.01);
+            }
+        }
+    }
 
     #[test]
     fn simultaneous_multitouch_stick_face_and_trigger() {
