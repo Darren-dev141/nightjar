@@ -1621,6 +1621,69 @@
           }
         }
       }
+    },
+    {
+      "issue": 438,
+      "added": "2026-12-22",
+      "name": "Xiaomi Poco X8 Pro Max",
+      "results": {
+        "format": "nightjar-device-results",
+        "version": 1,
+        "app": {
+          "name": "Nightjar",
+          "version": "8.0.2",
+          "build": 457
+        },
+        "device": {
+          "manufacturer": "Xiaomi",
+          "model": "2602BPC18G",
+          "codename": "dash",
+          "socManufacturer": "Mediatek",
+          "socModel": "MT6991",
+          "hardware": "mt6991",
+          "board": "dash",
+          "android": "17",
+          "sdk": 37,
+          "gpu": "Mali-G925-Immortalis MC11"
+        },
+        "decoderBenchmark": {
+          "measured": true,
+          "clip": "1920x1080@60",
+          "results": [
+            {
+              "codec": "H.264",
+              "mime": "video/avc",
+              "decoder": "c2.mtk.avc.decoder.lowlatency",
+              "medianDecodeMs": 2.85,
+              "featureLowLatency": true,
+              "vendorLowLatencyKeys": [
+                "vendor.mtk.vdec.cpu.boost.mode.value"
+              ]
+            },
+            {
+              "codec": "HEVC",
+              "mime": "video/hevc",
+              "decoder": "c2.mtk.hevc.decoder.lowlatency",
+              "medianDecodeMs": 2.62,
+              "featureLowLatency": true,
+              "vendorLowLatencyKeys": [
+                "vendor.mtk.vdec.cpu.boost.mode.value"
+              ]
+            },
+            {
+              "codec": "AV1",
+              "mime": "video/av01",
+              "decoder": "c2.mtk.av1.decoder.lowlatency",
+              "medianDecodeMs": 3.61,
+              "featureLowLatency": true,
+              "vendorLowLatencyKeys": [
+                "vendor.mtk.vdec.cpu.boost.mode.value"
+              ]
+            }
+          ]
+        },
+        "latencyTest": null
+      }
     }
   ]
 }

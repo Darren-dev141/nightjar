@@ -78,6 +78,7 @@ Measured values are median decode times in milliseconds from the decoder benchma
 | Beelink Mini S13 (Intel N150, Linux) | — | Linux (x86\_64) | 1.83 | 1.57 | 1.77 | VAAPI | Nightjar 7.8.2, 60 Hz. [#359](https://github.com/RamazanKara/nightjar/issues/359) |
 | Beelink Mini S13 (Intel N150, Linux) | — | Linux (x86\_64) | 1.89 | 1.64 | 1.90 | VAAPI | Nightjar 7.3.1, 60 Hz. [#205](https://github.com/RamazanKara/nightjar/issues/205) |
 | NVIDIA Shield Pro | darcy | 11 | 1.83 | 2.06 | — | — | Nightjar 3.1.0, 59.94 Hz. [#32](https://github.com/RamazanKara/nightjar/issues/32) |
+| Xiaomi Poco X8 Pro Max | MediaTek MT6991 | 17 | 2.85 | 2.62 | 3.61 | CPU boost | Nightjar 8.0.2; no latency test. [#438](https://github.com/RamazanKara/nightjar/issues/438) |
 | iQOO 7 | Snapdragon 865 or 870 (SM8250) | 14 | 2.42 | 2.83 | — | None | Nightjar 0.8.0, 120 Hz. [#25](https://github.com/RamazanKara/nightjar/issues/25) |
 | OPPO Reno 10 Pro+ | Snapdragon 8+ Gen 1 (SM8475) | 16 | 4.48 | 4.26 | — | picture order | Nightjar 0.8.0; no latency test. Slower than the Snapdragon 870 phone (#25); being looked into. [#23](https://github.com/RamazanKara/nightjar/issues/23) |
 | Realme GT 7T | MediaTek MT6899 | 16 | 4.87 | 4.27 | 8.31 | CPU boost | Nightjar 0.7.18, 120 Hz. [#18](https://github.com/RamazanKara/nightjar/issues/18) |
