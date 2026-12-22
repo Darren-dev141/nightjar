@@ -111,6 +111,33 @@ fn a_frame_behind_in_the_decode_queue_takes_the_first_vsync_and_is_not_learnt() 
 }
 
 #[test]
+fn a_still_picture_takes_the_first_vsync_and_is_not_learnt() {
+    let mut clock = PresentClock::default();
+    let shown = run_grid(&mut clock, 60, 60, 300, 0, |_| 0);
+    let (window, len, next, delay) = (clock.window, clock.len, clock.next, clock.delay_us());
+    let ready = shown[299].0 + 500_000 + 8_000;
+    let s = clock.schedule_on_grid(
+        rtp(300 * 16_666 + 500_000),
+        ready as u64,
+        grid(16_667, ready - 1_000),
+    );
+    assert_eq!(
+        (s.hold_us, s.late, s.late_by_us),
+        (15_667 - 16_667 / 4, false, 0)
+    );
+    assert_eq!(
+        s.vsync_us as i64,
+        ready - 1_000 + 16_667,
+        "the first vsync it can make"
+    );
+    assert_eq!(
+        (clock.window, clock.len, clock.next, clock.delay_us()),
+        (window, len, next, delay),
+        "the window is unchanged"
+    );
+}
+
+#[test]
 fn snap_takes_the_first_vsync_at_or_after() {
     assert_eq!(snap(1_000, 0, 16_667), (16_667, 1));
     assert_eq!(

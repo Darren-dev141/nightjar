@@ -24,6 +24,10 @@
 //! when ready without jerking later frames back. Nothing is held more than `max_spread_us` beyond
 //! the typical frame.
 //!
+//! A frame more than [`STILL_STEP_US`] after the one before it is a still picture sent again. It
+//! is shown when it is ready and teaches the clock nothing: how late the repeats of a still
+//! picture are says little about the moving ones that follow.
+//!
 //! Scheduling needs no shared clock: the delay is measured against the frames' own
 //! timestamps, so any offset between the two clocks cancels and slow drift is followed
 //! by the window. [`ClockOffset`] (fed by clock sync, control message 0x5537) adds the
@@ -256,6 +260,8 @@ pub struct PresentClock {
     /// Host time of the first frame and of the previous one, in microseconds.
     start_us: Option<i64>,
     last_host_us: Option<i64>,
+    /// Host time of the last frame that was no still picture ([`STILL_STEP_US`]).
+    moved_us: i64,
     /// Frames shown late since the clock started.
     pub late_frames: u64,
     pub frames: u64,
@@ -295,6 +301,15 @@ const WARMUP_US: i64 = 250_000;
 const FALL_TAU_US: i64 = 500_000;
 /// The longest host time step that counts towards the fall.
 const FALL_STEP_MAX_US: i64 = 100_000;
+/// A frame this much host time after the one before it is a still picture sent again (Rubylight
+/// sends two a second) or a screen that changes now and then: there is no cadence to keep.
+/// Learnt, a minute of repeats 3 and 8 ms slower than moving pictures held the next moving ones
+/// 3.4 and 8.4 ms for two seconds.
+pub const STILL_STEP_US: i64 = 100_000;
+/// Host time without a moving frame after which the lateness learnt before is forgotten, as after
+/// a gap of [`DISCONTINUITY_TICKS`]. The two clocks drift apart meanwhile (12 ms in ten minutes at
+/// 20 ppm), and a window from before would hold the next moving frames for as long.
+const STILL_FORGET_US: i64 = 10_000_000;
 /// The share of frames, in percent, that should be ready before their present time when frames
 /// go onto a vsync grid. The grid already holds a frame to the next vsync, and a frame ready
 /// after its present time still takes the first vsync it can make, so covering the worst
@@ -324,6 +339,7 @@ impl PresentClock {
             last_present: None,
             start_us: None,
             last_host_us: None,
+            moved_us: 0,
             late_frames: 0,
             frames: 0,
             last_vsync_us: None,
@@ -339,13 +355,9 @@ impl PresentClock {
     /// Forgets the frames seen so far, for example after the stream was reconfigured. The
     /// clock sync samples stay.
     pub fn reset(&mut self) {
-        self.len = 0;
-        self.next = 0;
-        self.window_cap = 0;
+        self.forget_lateness();
         self.unwrap = None;
-        self.delay_us = None;
         self.last_present = None;
-        self.start_us = None;
         self.last_host_us = None;
         self.last_vsync_us = None;
         self.last_bumped = false;
@@ -355,6 +367,15 @@ impl PresentClock {
         self.queued_streak = 0;
         // The next grid schedule says so again.
         self.on_grid = false;
+    }
+
+    /// Learns the delay again, from the start of the next moving frames.
+    fn forget_lateness(&mut self) {
+        self.len = 0;
+        self.next = 0;
+        self.window_cap = 0;
+        self.delay_us = None;
+        self.start_us = None;
     }
 
     /// The current delay from host present to client present, beyond the clocks' offset.
@@ -618,6 +639,9 @@ impl PresentClock {
             .last_host_us
             .replace(host)
             .map_or(0, |last| host - last);
+        if step <= STILL_STEP_US {
+            self.moved_us = host;
+        }
         if step > 0 && step <= FALL_STEP_MAX_US {
             self.step_us = if self.step_us == 0 {
                 step
@@ -798,8 +822,16 @@ impl PresentClock {
         second
     }
 
-    /// The delay for a display that refreshes when a frame comes, for the frame `lateness` late
-    /// (it is in the window already), and how far that frame itself raised it.
+    /// The delay `step` after the frame before, and how far this frame's `lateness` raised it (it is
+    /// in the window already). A still picture has none to learn: it only lets the delay fall.
+    fn next_delay(&self, lateness: Option<i64>, step: i64) -> (i64, i64) {
+        match self.settings.max_spread_us {
+            Some(ceiling) if !self.on_grid => self.follow_link(lateness, step, ceiling.max(0)),
+            _ => (self.percentile_delay(step), 0),
+        }
+    }
+
+    /// [`next_delay`](Self::next_delay) for a display that refreshes when a frame comes.
     ///
     /// The floor is the knee of the window ([`knee`]) plus the margin, at most `ceiling` above
     /// the median. A delay above the floor falls towards it by a share of the gap for each step
@@ -808,7 +840,7 @@ impl PresentClock {
     /// second-highest recent lateness (at most to the ceiling): an isolated late keyframe is
     /// shown when ready without stepping the delay up for the frames after it, while genuine link
     /// jitter bursts keep their cadence.
-    fn follow_link(&self, lateness: i64, step: i64, ceiling: i64) -> (i64, i64) {
+    fn follow_link(&self, lateness: Option<i64>, step: i64, ceiling: i64) -> (i64, i64) {
         let values = &self.sorted[..self.len];
         let top = values[(values.len() - 1) / 2] + ceiling + self.settings.margin_us;
         let floor = (knee(values) + self.settings.margin_us).min(top);
@@ -821,9 +853,9 @@ impl PresentClock {
             }
             _ => floor,
         };
-        if lateness <= delay || delay >= top {
+        let Some(lateness) = lateness.filter(|lateness| *lateness > delay && delay < top) else {
             return (delay, 0);
-        }
+        };
         let burst = lateness.min(self.second_recent_lateness(lateness));
         let raised = (burst.min(top) - delay).max(0);
         (delay + raised, raised)
@@ -835,23 +867,23 @@ impl PresentClock {
         let ready = ready_us as i64;
         let host = self.host_us(rtp);
         let lateness = ready - host;
-        let start = *self.start_us.get_or_insert(host);
         let step = self.advance(host);
         // How far this frame's own lateness raised the delay (`follow_link`).
         let mut raised = 0;
-        let mut present = if host - start < WARMUP_US {
+        let mut present = if step > STILL_STEP_US {
+            if host - self.moved_us > STILL_FORGET_US {
+                self.forget_lateness();
+            } else if self.delay_us.is_some() {
+                self.delay_us = Some(self.next_delay(None, step).0);
+            }
+            ready
+        } else if host - *self.start_us.get_or_insert(host) < WARMUP_US {
             ready + self.settings.margin_us
         } else {
             let window = self.settings.window.clamp(1, MAX_WINDOW);
             self.record_lateness(lateness, window);
-            let delay = match self.settings.max_spread_us {
-                Some(ceiling) if !self.on_grid => {
-                    let (delay, by) = self.follow_link(lateness, step, ceiling.max(0));
-                    raised = by;
-                    delay
-                }
-                _ => self.percentile_delay(step),
-            };
+            let (delay, by) = self.next_delay(Some(lateness), step);
+            raised = by;
             self.delay_us = Some(delay);
             host + delay
         };
