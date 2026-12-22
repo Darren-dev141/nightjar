@@ -2990,3 +2990,4 @@
 ["Controller connected: {}", "Kumanda bağlandı: {}"]
 ["Controller disconnected", "Kumandanın bağlantısı kesildi"]
 ["This device is hot and slows itself down. A lower frame rate or resolution lets it cool.", "Bu cihaz ısındı ve kendini yavaşlatıyor. Daha düşük kare hızı veya çözünürlük soğumasını sağlar."]
+["Also: {}", "Ayrıca: {}"]

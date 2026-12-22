@@ -2990,3 +2990,4 @@
 ["Controller connected: {}", "Mando conectado: {}"]
 ["Controller disconnected", "Mando desconectado"]
 ["This device is hot and slows itself down. A lower frame rate or resolution lets it cool.", "Este dispositivo está caliente y reduce su velocidad. Con menos fotogramas por segundo o menor resolución se enfría."]
+["Also: {}", "También: {}"]

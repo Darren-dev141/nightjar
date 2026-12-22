@@ -2990,3 +2990,4 @@
 ["Controller connected: {}", "控制器已連線：{}"]
 ["Controller disconnected", "控制器已中斷連線"]
 ["This device is hot and slows itself down. A lower frame rate or resolution lets it cool.", "此裝置溫度過高，正在自行降速。降低影格率或解析度可讓它冷卻。"]
+["Also: {}", "也稱：{}"]

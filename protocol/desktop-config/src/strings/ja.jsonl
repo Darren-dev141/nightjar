@@ -2990,3 +2990,4 @@
 ["Controller connected: {}", "コントローラーを接続しました: {}"]
 ["Controller disconnected", "コントローラーの接続が切れました"]
 ["This device is hot and slows itself down. A lower frame rate or resolution lets it cool.", "このデバイスは高温のため、動作速度を落としています。フレームレートか解像度を下げると冷えます。"]
+["Also: {}", "別名：{}"]

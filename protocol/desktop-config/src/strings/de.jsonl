@@ -2990,3 +2990,4 @@
 ["Controller connected: {}", "Controller verbunden: {}"]
 ["Controller disconnected", "Controller getrennt"]
 ["This device is hot and slows itself down. A lower frame rate or resolution lets it cool.", "Dieses Gerät ist heiß und drosselt sich. Mit niedrigerer Bildrate oder Auflösung kühlt es ab."]
+["Also: {}", "Auch: {}"]
