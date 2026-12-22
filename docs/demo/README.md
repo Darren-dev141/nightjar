@@ -117,9 +117,8 @@ the app. No host or physical controller is needed.
 Run them with PowerShell 7 (`pwsh`). The scripts temporarily set 1080x2400, density 420, portrait rotation,
 the dark system theme (`-Theme light` captures the day palette instead), a fixed status bar (SystemUI demo mode:
 10:30, full battery and signal, no notification icons), no soft keyboard for the emulator's virtual hardware
-keyboard and no "Viewing full screen" confirmation, then restore the prior values in `finally`. The published
-stills, store screenshots and video use the dark theme: its night surfaces and amber accents are the Nightjar
-identity, and they sit in the site's dark phone frames.
+keyboard and no "Viewing full screen" confirmation, then restore the prior values in `finally`. The store
+screenshots and the trailer use the dark theme.
 On an emulator, software AV1/HEVC 10-bit playback can render corrupt, so the demo plays the 10-bit samples
 only when the device has a hardware decoder for them and otherwise falls back to the 8-bit H.264 sample, with the
 overlay labelled to match. Every state is still launched with `--es codec h264` to force the 8-bit sample (the
@@ -291,8 +290,8 @@ screenrecord writes frames only when the screen changes; put each take on a 60 f
 python scripts\demo\trailer.py --normalize clips\tv-home.raw.mp4 clips\tv-home.mp4
 ```
 
-The platform beat uses the published stills (`docs/assets/shots/tv-home.png`, `desktop-home.png`,
-`handheld-home.png`); a missing clip falls back to its still from `docs/assets/shots` or `docs/screenshots/demo`.
+The platform beat uses the published stills (`tv-home.webp`, `desktop-home.webp` and `handheld-home.webp` in
+`docs/assets/readme`); a missing clip falls back to its still from the same folder.
 
 **Render.**
 
@@ -303,8 +302,7 @@ python scripts\demo\trailer.py --clips C:\src\nj-trailer\clips --out frames --fr
 
 `--cut 16x9|9x16|teaser` renders one cut. **Outputs** in `--out`: `trailer-16x9.mp4` (1920x1080/60, H.264 High,
 about 54 s), `trailer-9x16.mp4` (1080x1920), `teaser.webp` (a 14.8 s loop at 960 px and 25 fps) and `poster.webp`
-(the TV library beat). Publish them as `docs/assets/nightjar-trailer.webp` (the README's teaser), `site/assets/trailer-16x9.mp4` and
-`site/assets/trailer-9x16.mp4` (the site's video, linked from the README), and the site posters
-`site/assets/poster-16x9.webp` (`poster.webp` at 1280x720) and `poster-9x16.webp` (a 720x1280 frame of the 9:16
+(the TV library beat). Publish the films as `site/assets/trailer-16x9.mp4` and `site/assets/trailer-9x16.mp4`, and
+their posters as `site/assets/poster-16x9.webp` (`poster.webp` at 1280x720) and `poster-9x16.webp` (a 720x1280 frame of the 9:16
 cut's TV beat). Stream-overlay numbers in demo footage are scripted and
 captioned as such; the only figures stated as results are our own measurements from `rust/PERFORMANCE.md`.

@@ -41,7 +41,7 @@ Images travel as PNG and use the same clipboard permissions as text. An image to
 The page shows the PC's folder with its free space and a list of transfers. Each transfer shows its progress and can be cancelled or retried; cancelling ends it at once, even when the PC has stopped answering. **Clear finished** removes completed transfers from the list.
 
 <p align="center">
-  <img src="assets/shots/files-sent.png" width="450" alt="Files on PC on a handheld: two text files shared from Android's Files app, each marked Sent, with Clear finished and the PC's receive folder with its free space below">
+  <img src="assets/shots/desktop-files.webp" width="800" alt="Files on a computer: Send files, and under On the PC three files to download, with the PC's folder and its free space">
 </p>
  A refusal says what to change: **Upload files** or **Download files** for this device on the web UI's Devices page, or a file larger than the PC allows.
 

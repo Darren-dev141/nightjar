@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds every picture of the app in the README and on both websites from one folder of screenshots.
 
-    python scripts/demo/pictures.py <screenshots> [readme] [site] [showcase] [film] [--partial]
+    python scripts/demo/pictures.py <screenshots> [readme] [guides] [site] [showcase] [film] [--partial]
 
 <screenshots> and the folders in it hold what the apps' own tests draw, without a device or a PC: the demo library on
 the real screens. Android's are `DesignShotsTest` and `OverlayShotsTest`, the desktop's `scene_screenshots`,
@@ -10,6 +10,7 @@ the real screens. Android's are `DesignShotsTest` and `OverlayShotsTest`, the de
 run before anything is written, `--partial` builds the rest.
 
     docs/assets/readme/   the READMEs of Nightjar and Rubylight, Rubylight's website, the stores and the trailer
+    docs/assets/shots/    the guides
     site/assets/app/      Nightjar's website; `node scripts/demo/social-card.mjs` afterwards takes its card from it
 
 PICTURES_OUT names another folder to write below, for a trial. What shows simulated figures gets a DEMO mark.
@@ -27,6 +28,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(os.environ.get('PICTURES_OUT', ROOT)).resolve()
 README = OUT / 'docs/assets/readme'
+GUIDES = OUT / 'docs/assets/shots'
 SITE = OUT / 'site/assets/app'
 BACKDROP = ROOT / 'app/src/debug/assets/demo/wide/2.jpg'
 FONT = ROOT / 'site/assets/Figtree-700.ttf'
@@ -47,8 +49,8 @@ README_PICTURES = [
     ('desktop-settings-light', 'desktop-settings-light', DESKTOP, False),
     ('desktop-controls', 'desktop-controls', DESKTOP, False),
     ('desktop-controls-light', 'desktop-controls-light', DESKTOP, False),
-    ('desktop-work', 'state-active', WIDE, False),
-    ('desktop-work-light', 'day-active', WIDE, False),
+    ('desktop-work', 'state-active', DESKTOP, False),
+    ('desktop-work-light', 'day-active', DESKTOP, False),
     ('desktop-center', 'desktop-center', DESKTOP, True),
     ('desktop-radial-wheel', 'radial-wheel-night-selected', WIDE, False),
     ('desktop-pc-keyboard', 'pc-keyboard-check-dark-gamepad', WIDE, False),
@@ -62,6 +64,16 @@ README_PICTURES = [
     ('handheld-light', 'handheld-home-light', WIDE, False),
     ('tv-home', 'tv-home', WIDE, False),
     ('control-center', 'cc-picture-handheld-dark-en-1-game', WIDE, True),
+]
+
+
+GUIDE_PICTURES = [
+    ('tv-game-page', 'tv-game-page', WIDE, False),
+    ('tv-home-stores', 'tv-home-stores-2', WIDE, False),
+    ('tv-away-from-home', 'tv-away-from-home', WIDE, False),
+    ('session-and-graphics', 'session-night', (1600, 1250), True),
+    ('desktop-files', 'desktop-files', DESKTOP, False),
+    ('desktop-help', 'desktop-help', DESKTOP, False),
 ]
 
 
@@ -165,8 +177,9 @@ def film(frames):
 
 def main():
     arguments = [a for a in sys.argv[1:] if not a.startswith('--')]
-    wanted = arguments[1:] or ['readme', 'site', 'showcase', 'film']
+    wanted = arguments[1:] or ['readme', 'guides', 'site', 'showcase', 'film']
     jobs = [(README, *row) for row in README_PICTURES if 'readme' in wanted]
+    jobs += [(GUIDES, *row) for row in GUIDE_PICTURES if 'guides' in wanted]
     jobs += [(SITE, *row) for row in site_pictures() if 'site' in wanted]
     showcases = SHOWCASE if 'showcase' in wanted else {}
     tour = {'tour-0000'} if 'film' in wanted else set()
@@ -188,7 +201,7 @@ def main():
             continue
         # The websites draw their own frame. A picture on GitHub's page needs a line to end on.
         light = name.endswith('-light')
-        line = colour('day.tint.separator' if light else 'color.surfaceHighest') if folder == README else None
+        line = colour('day.tint.separator' if light else 'color.surfaceHighest') if folder != SITE else None
         save(picture(found[scene], size, demo, line), folder / f'{name}.webp')
     for name, pair in showcases.items():
         if not set(pair) & set(missing):
