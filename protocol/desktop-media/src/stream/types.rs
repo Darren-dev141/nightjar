@@ -266,6 +266,8 @@ pub struct Facts {
     /// Jumbo video packets were asked for but did not pass the pre-flight or the PC's offer, so
     /// the stream uses normal packets: what to tell the player.
     pub jumbo_fallback: Option<String>,
+    /// Jumbo video packets were not tested, because they passed on this network before.
+    pub jumbo_untested: bool,
     /// The chosen codec isn't decoded here and the stream runs another (`codec_fallback`): what
     /// to tell the player.
     pub codec_fallback: Option<String>,

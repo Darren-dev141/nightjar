@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">巨型影格（9000 位元組）</string>
     <string name="summary_jumbo_frames">在已設定巨型影格的有線網路上使用較大的 9000 位元組封包。啟動時會進行短暫檢查，不支援則自動回退。</string>
     <string name="jumbo_frames_fallback">巨型影格未通過網路檢查，已改用標準封包。</string>
+    <string name="jumbo_untested_no_video">巨型影格先前已在此通過網路檢查，因此這次啟動略過了檢查。請重新開始串流，Nightjar 會先檢查網路。</string>
     <string name="game_info_category">封面與遊戲資訊</string>
     <string name="game_info_sgdb_title">SteamGridDB API 金鑰</string>
     <string name="game_info_sgdb_summary">從 SteamGridDB 擷取缺少的封面圖片（會傳送遊戲名稱）。留空則僅使用電腦上的封面。</string>

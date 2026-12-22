@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">점보 프레임 (9000바이트)</string>
     <string name="summary_jumbo_frames">점보 프레임이 설정된 유선 네트워크에서 더 큰 9000바이트 패킷을 사용합니다. 시작 시 짧은 확인이 추가되며, 미지원 시 자동 해제됩니다.</string>
     <string name="jumbo_frames_fallback">점보 프레임이 네트워크 확인에 실패해 표준 패킷을 사용합니다.</string>
+    <string name="jumbo_untested_no_video">점보 프레임이 이전에 이 네트워크 확인을 통과해 이번 시작에서는 확인을 건너뛰었습니다. 스트림을 다시 시작하면 Nightjar가 먼저 네트워크를 확인합니다.</string>
     <string name="game_info_category">표지와 게임 정보</string>
     <string name="game_info_sgdb_title">SteamGridDB API 키</string>
     <string name="game_info_sgdb_summary">누락된 커버 이미지를 SteamGridDB에서 가져옵니다(게임 이름 전송). 비워 두면 PC의 커버만 사용합니다.</string>

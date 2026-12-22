@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">Khung Jumbo (9000 byte)</string>
     <string name="summary_jumbo_frames">Dùng gói lớn 9000 byte trên mạng dây đã cấu hình khung jumbo. Thêm bước kiểm tra ngắn khi bắt đầu và tự quay về mặc định nếu không hỗ trợ.</string>
     <string name="jumbo_frames_fallback">Khung Jumbo không vượt qua kiểm tra mạng; chuyển sang dùng gói tiêu chuẩn.</string>
+    <string name="jumbo_untested_no_video">Khung Jumbo đã từng vượt qua kiểm tra mạng ở đây nên lần bắt đầu này bỏ qua kiểm tra. Hãy bắt đầu lại stream, Nightjar sẽ kiểm tra mạng trước.</string>
     <string name="game_info_category">Ảnh bìa và thông tin game</string>
     <string name="game_info_sgdb_title">Khóa API SteamGridDB</string>
     <string name="game_info_sgdb_summary">Tải ảnh bìa còn thiếu từ SteamGridDB (gửi tên trò chơi). Để trống nếu chỉ dùng ảnh bìa từ PC của bạn.</string>

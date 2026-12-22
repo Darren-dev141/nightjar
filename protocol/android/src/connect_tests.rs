@@ -61,6 +61,7 @@ fn resolve_packet_size_auto_vpn_uses_1024_while_explicit_remote_keeps_1392() {
             false,
             false,
             0,
+            None,
             probe_unused
         ),
         [1024, 0]
@@ -76,6 +77,7 @@ fn resolve_packet_size_auto_vpn_uses_1024_while_explicit_remote_keeps_1392() {
             true,
             false,
             0,
+            None,
             probe_unused
         ),
         [1024, 0]
@@ -91,6 +93,7 @@ fn resolve_packet_size_auto_vpn_uses_1024_while_explicit_remote_keeps_1392() {
             false,
             false,
             0,
+            None,
             probe_unused
         ),
         [1392, 0]
@@ -106,6 +109,7 @@ fn resolve_packet_size_auto_vpn_uses_1024_while_explicit_remote_keeps_1392() {
             false,
             false,
             0,
+            None,
             probe_unused
         ),
         [1200, 0]
@@ -122,6 +126,7 @@ fn resolve_packet_size_auto_vpn_uses_1024_while_explicit_remote_keeps_1392() {
             true,
             true,
             0,
+            None,
             probe_unused
         ),
         [1392, 0]
@@ -138,6 +143,7 @@ fn resolve_packet_size_auto_vpn_uses_1024_while_explicit_remote_keeps_1392() {
             false,
             false,
             0,
+            None,
             probe_unused
         ),
         [1392, 0]
@@ -153,6 +159,7 @@ fn resolve_packet_size_auto_vpn_uses_1024_while_explicit_remote_keeps_1392() {
             true,
             false,
             0,
+            None,
             probe_unused
         ),
         [1200, 0]
@@ -169,6 +176,7 @@ fn resolve_packet_size_auto_vpn_uses_1024_while_explicit_remote_keeps_1392() {
             true,
             false,
             0,
+            None,
             probe_unused
         ),
         [1392, 0]
@@ -203,6 +211,7 @@ fn resolve_packet_size_probes_jumbo_for_android_default_1392_on_lan() {
             true,
             false,
             0,
+            None,
             |_, size, _, _| {
                 probed_sizes.push(size);
                 Ok(passing.clone())
@@ -221,6 +230,7 @@ fn resolve_packet_size_probes_jumbo_for_android_default_1392_on_lan() {
             true,
             false,
             0,
+            None,
             |_, _, _, _| Err(http::Error::Io(std::io::Error::other("jumbo loss"))),
         );
         assert_eq!(fail_res, [1392, 1]);
@@ -244,6 +254,7 @@ fn a_resume_keeps_the_running_sessions_packet_size() {
                 true,
                 true,
                 negotiated,
+                None,
                 probe_unused
             ),
             [expected, 0]
@@ -261,6 +272,7 @@ fn a_resume_keeps_the_running_sessions_packet_size() {
             true,
             true,
             8160,
+            None,
             probe_unused
         ),
         [1024, 0]
@@ -276,6 +288,7 @@ fn a_resume_keeps_the_running_sessions_packet_size() {
             false,
             true,
             8160,
+            None,
             probe_unused
         ),
         [1392, 0]
@@ -292,6 +305,7 @@ fn a_resume_keeps_the_running_sessions_packet_size() {
         true,
         false,
         8160,
+        None,
         |_, _, _, _| {
             probed += 1;
             Err(http::Error::Cancelled)

@@ -576,10 +576,14 @@ final class NvConnectionPreflight {
                 vpnOrTunnel,
                 context.hostCaps.maxVideoPacket(), details.supportsPyroWavePaceCalibration(),
                 context.streamConfig.getMaxPacketSize(), jumboFrames, keepsPacketSize,
-                context.streamConfig.getResumePacketSize(), paceProbe);
+                context.streamConfig.getResumePacketSize(),
+                // Where a jumbo test this wired path passed is remembered.
+                appContext.getNoBackupFilesDir().getPath(), details.uuid, context.serverAddress.address,
+                context.linkHints.wireless ? 0 : context.linkHints.mbps, paceProbe);
         context.negotiatedPacketSize = pktRes != null && pktRes.length >= 1
                 ? pktRes[0] : context.streamConfig.getMaxPacketSize();
         context.jumboFallback = pktRes != null && pktRes.length >= 2 && pktRes[1] != 0;
+        context.jumboUntested = pktRes != null && pktRes.length >= 3 && pktRes[2] != 0;
 
         if (!details.hasPermission(ComputerDetails.PERMISSION_VIEW | ComputerDetails.PERMISSION_LAUNCH)) {
             conn.reportStartupFailure(R.string.startup_permission_denied);

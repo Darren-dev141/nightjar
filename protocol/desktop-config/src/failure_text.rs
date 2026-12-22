@@ -64,6 +64,14 @@ pub fn no_video_text(http_port: u16) -> String {
     )
 }
 
+/// Goes with [`no_video_text`] when the start relied on an earlier jumbo packet test. The pass is
+/// used up, so the next start tests again.
+pub fn jumbo_untested_text() -> &'static str {
+    tr(
+        "Jumbo frames passed a network test here before, so this start skipped it. Start the stream again and Nightjar tests the network first.",
+    )
+}
+
 /// The PC did not answer at all.
 pub fn unreachable_text() -> &'static str {
     tr(

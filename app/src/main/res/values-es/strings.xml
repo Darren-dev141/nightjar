@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">Tramas jumbo (9000 bytes)</string>
     <string name="summary_jumbo_frames">Usa paquetes más grandes de 9000 bytes en redes cableadas configuradas para tramas jumbo. Hace una breve prueba inicial y vuelve al modo normal si no hay soporte.</string>
     <string name="jumbo_frames_fallback">Las tramas jumbo no pasaron la comprobación de red; se usarán paquetes estándar.</string>
+    <string name="jumbo_untested_no_video">Las tramas jumbo ya pasaron aquí una comprobación de red, así que este inicio la omitió. Inicia la transmisión de nuevo y Nightjar comprobará primero la red.</string>
     <string name="game_info_category">Carátulas e información de juegos</string>
     <string name="game_info_sgdb_title">Clave de API de SteamGridDB</string>
     <string name="game_info_sgdb_summary">Obtiene carátulas faltantes desde SteamGridDB (envía nombres de juegos). Déjalo vacío para usar solo carátulas de tu PC.</string>

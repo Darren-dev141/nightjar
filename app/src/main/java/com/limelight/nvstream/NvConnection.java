@@ -394,6 +394,11 @@ public class NvConnection {
         return context.negotiatedPacketSize > 0 ? context.negotiatedPacketSize : context.streamConfig.getResumePacketSize();
     }
 
+    /** Whether this start sent jumbo packets without a test, because they passed on this network before. */
+    public boolean sentJumboUntested() {
+        return context.jumboUntested;
+    }
+
     /** The network {@link #resumePacketSize} was negotiated on (Network.getNetworkHandle; 0: none). */
     public long resumePacketNetwork() {
         return context.negotiatedPacketSize > 0 ? context.packetNetwork : context.streamConfig.getResumePacketNetwork();

@@ -1526,6 +1526,7 @@
 ["Jumbo frames (9000-byte)", "Khung Jumbo (9000 byte)"]
 ["Uses larger 9000-byte packets on wired networks configured for jumbo frames. Adds a brief startup check; falls back automatically if unsupported.", "Dùng gói lớn 9000 byte trên mạng dây đã cấu hình khung jumbo. Thêm bước kiểm tra ngắn khi bắt đầu và tự quay về mặc định nếu không hỗ trợ."]
 ["Jumbo frames failed the network check; using standard packets instead.", "Khung Jumbo không vượt qua kiểm tra mạng; chuyển sang dùng gói tiêu chuẩn."]
+["Jumbo frames passed a network test here before, so this start skipped it. Start the stream again and Nightjar tests the network first.", "Khung Jumbo đã từng vượt qua kiểm tra mạng ở đây nên lần bắt đầu này bỏ qua kiểm tra. Hãy bắt đầu lại stream, Nightjar sẽ kiểm tra mạng trước."]
 ["Vibration", "Rung"]
 ["Adjusts rumble intensity. Standard uses the game's original vibration; Strong boosts weak rumble for small motors, Subtle softens harsh rumble.", "Điều chỉnh cường độ rung. Tiêu chuẩn dùng độ rung gốc của trò chơi; Mạnh tăng lực rung cho mô-tơ nhỏ, Nhẹ làm dịu rung quá mạnh."]
 ["Standard", "Tiêu chuẩn"]

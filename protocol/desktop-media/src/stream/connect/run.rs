@@ -15,7 +15,9 @@ use super::{
     route_line, session_config, start_cause, tells_host_wireless,
 };
 use super::{EARLY_NO_RECORDS, EarlyState, early_decode, early_state, video_capabilities};
-use nightjar_core::connect::{launch as core_launch, preflight as core_preflight};
+use nightjar_core::connect::{
+    jumbo_memory::JumboPath, launch as core_launch, preflight as core_preflight,
+};
 
 pub(crate) fn connect(
     plan: &mut LaunchPlan,
@@ -248,12 +250,26 @@ pub(crate) fn connect(
         settings.jumbo_frames,
         auto_reconnect,
     );
+    let mut jumbo_path = crate::config::config_dir().ok().and_then(|dir| {
+        let wired_mbps = if network.wireless() {
+            0
+        } else {
+            network.link_mbps
+        };
+        JumboPath::new(
+            &dir,
+            plan.record.server_id(),
+            &plan.record.address,
+            wired_mbps,
+        )
+    });
     let launched = preflight_then_launch(
         || match preflight {
             JumboPreflight::Probe { candidate } => {
                 let outcome = timeline.step("jumbo test", || {
                     core_preflight::run_jumbo_probe_with_client(
                         &client,
+                        jumbo_path.as_mut(),
                         candidate,
                         route_packet_size,
                         settings.packet_size,
@@ -497,6 +513,8 @@ pub(crate) fn connect(
     config.frame_warp = frame_warp.clone();
     config.cursor_shape_large = plan.info.capabilities.cursor_shape_large();
     config.cursor_state = plan.info.capabilities.cursor_state();
+    let jumbo_untested = jumbo_path.as_ref().is_some_and(JumboPath::untested);
+    config.jumbo_path = jumbo_path;
     config.timeline = timeline;
     let session = Session::start(
         &host,
@@ -717,6 +735,7 @@ pub(crate) fn connect(
         pyrowave_link,
         pyrowave_minimum,
         jumbo_fallback,
+        jumbo_untested,
         codec_fallback: None,
         app_name: plan.app.name.clone(),
         host_name: plan.host_name.clone(),

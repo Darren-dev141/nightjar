@@ -1526,6 +1526,7 @@
 ["Jumbo frames (9000-byte)", "점보 프레임 (9000바이트)"]
 ["Uses larger 9000-byte packets on wired networks configured for jumbo frames. Adds a brief startup check; falls back automatically if unsupported.", "점보 프레임이 설정된 유선 네트워크에서 더 큰 9000바이트 패킷을 사용합니다. 시작 시 짧은 확인이 추가되며, 미지원 시 자동 해제됩니다."]
 ["Jumbo frames failed the network check; using standard packets instead.", "점보 프레임이 네트워크 확인에 실패해 표준 패킷을 사용합니다."]
+["Jumbo frames passed a network test here before, so this start skipped it. Start the stream again and Nightjar tests the network first.", "점보 프레임이 이전에 이 네트워크 확인을 통과해 이번 시작에서는 확인을 건너뛰었습니다. 스트림을 다시 시작하면 Nightjar가 먼저 네트워크를 확인합니다."]
 ["Vibration", "진동"]
 ["Adjusts rumble intensity. Standard uses the game's original vibration; Strong boosts weak rumble for small motors, Subtle softens harsh rumble.", "진동 강도를 조절합니다. 표준은 게임 원래 진동을 사용하고, 강하게는 약한 모터의 진동을 키우며, 부드럽게는 강한 진동을 완화합니다."]
 ["Standard", "표준"]
