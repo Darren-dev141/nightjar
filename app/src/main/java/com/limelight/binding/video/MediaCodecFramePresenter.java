@@ -805,8 +805,8 @@ final class MediaCodecFramePresenter {
                 displayAtNs = displayQueueDrop ? 0 : r.vsyncPacer.planRefreshSlot(releaseNs);
                 handoffAtNs = displayQueueDrop ? 0 : r.vsyncPacer.refreshSlotHandoffNs(releaseNs, displayAtNs);
             } else {
-                displayAtNs = displayQueueDrop ? 0 : r.vsyncPacer.latencyDisplayNs(releaseNs, caughtUp);
-                handoffAtNs = displayQueueDrop ? 0 : r.vsyncPacer.refreshSlotHandoffNs(releaseNs, displayAtNs);
+                displayAtNs = displayQueueDrop ? 0 : r.vsyncPacer.directDisplayNs(lastPtsUs, releaseNs, caughtUp);
+                handoffAtNs = displayQueueDrop ? 0 : r.vsyncPacer.directHandoffNs(releaseNs, displayAtNs);
             }
             if (displayQueueDrop) {
                 dropForDisplayQueue(lastIndex, releaseNs);
@@ -1009,7 +1009,7 @@ final class MediaCodecFramePresenter {
             // The epoch-0 branch above is reached before this, so that fallback is never shifted.
             long shiftedNs = AvSyncOffset.shiftedPresentationNs(presentationTimeNs);
             r.videoDecoder.releaseOutputBuffer(index, current == null ? shiftedNs :
-                    current.drawsFrameWarp() ? current.releaseFrame(shiftedNs, r.vulkanHelper.frameWarpPtsUs(index)) :
+                    current.needsPts() ? current.releaseFrame(shiftedNs, r.vulkanHelper.frameWarpPtsUs(index)) :
                             current.releaseFrame(shiftedNs));
         }
     }

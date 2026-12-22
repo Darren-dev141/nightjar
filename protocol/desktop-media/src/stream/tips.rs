@@ -28,6 +28,8 @@ pub struct Tips {
     /// The stream came back from a lost connection with a bitrate the player set in it before: that
     /// one is not the settings'. Known from the first tick on.
     temporary: Option<bool>,
+    /// The message after this stream names the router already: one hint for one cause.
+    pub(super) router_told: bool,
 }
 
 /// The middle one, leaving `values` empty for the next second.
@@ -84,11 +86,18 @@ impl Tips {
                 .tick(video.large_frame_bytes, video.large_frame_us),
             // A system that does not tell its heat never says hot, and only that makes a tip.
             thermal: true,
-            // `LateFrames::channel_scan` still takes other rhythms for a router: nothing is said
-            // until it is stricter.
-            router_scan_ms: None,
+            router_scan_ms: stats.channel_scan.map(|beat| beat.returns_ms),
         };
         self.meter.tick(stats, &extra, setup);
+    }
+
+    fn finish(self) -> Option<Record> {
+        let mut record = self.meter.finish()?;
+        record.own_settings |= self.temporary == Some(true);
+        if self.router_told {
+            record.router_scan_ms = None;
+        }
+        Some(record)
     }
 }
 
@@ -149,9 +158,7 @@ impl Streaming {
     /// The stream's numbers as it ends, with the name of the decoder that ran. `None` for a stream
     /// too short to tell anything, or with the tips off.
     pub fn take_tips_record(&mut self) -> Option<(Record, String)> {
-        let tips = std::mem::take(&mut self.tips);
-        let mut record = tips.meter.finish()?;
-        record.own_settings |= tips.temporary == Some(true);
+        let record = std::mem::take(&mut self.tips).finish()?;
         let decoder = lock(&self.shared.decoder_name).clone();
         Some((record, decoder))
     }
@@ -159,6 +166,8 @@ impl Streaming {
 
 #[cfg(test)]
 mod tests {
+    use nightjar_policy::channel_scan::Beat;
+
     use super::*;
 
     #[test]
@@ -184,6 +193,46 @@ mod tests {
         // A picture decoded but not shown yet says nothing.
         tips.picture(90_000, 95_000, None);
         assert_eq!(tips.take_shown(), (None, ShownAt::Screen));
+    }
+
+    /// The Stream Doctor's finding reaches the tips, unless the message after the stream said it.
+    #[test]
+    fn a_router_is_named_by_the_message_or_by_the_tip_never_by_both() {
+        let seen = |router_told: bool| {
+            let mut tips = Tips {
+                router_told,
+                ..Tips::default()
+            };
+            for second in 1..=400u64 {
+                let stats = Stats {
+                    now_ms: second * 1_000,
+                    recent_video: true,
+                    fps: 60,
+                    loss_percent: Some(0.0),
+                    received_fps: Some(60.0),
+                    shown_fps: Some(60.0),
+                    channel_scan: Some(Beat {
+                        apart_ms: 225,
+                        returns_ms: 5_013,
+                        pause_ms: 28,
+                    }),
+                    ..Stats::default()
+                };
+                let setup = Setup {
+                    codec: Codec::Hevc,
+                    width: 1920,
+                    height: 1080,
+                    fps: 60,
+                    hdr: false,
+                    bitrate_kbps: 20_000,
+                    pacing: Pacing::Balanced,
+                };
+                tips.tick(&stats, &VideoStats::default(), setup);
+            }
+            tips.finish().unwrap().router_scan_ms
+        };
+        assert_eq!(seen(false), Some(5_013));
+        assert_eq!(seen(true), None);
     }
 
     #[test]

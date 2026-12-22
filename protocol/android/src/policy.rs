@@ -1,5 +1,5 @@
 //! JNI bridge for `com.limelight.nvstream.jni.NightjarPolicyJni` (ABR, ClientHint, PyroWave, the
-//! loss they judge and the overlay's mark).
+//! loss they judge, the overlay's mark and the router that leaves its channel).
 //!
 //! Quality, Foundation ABR, and PyroWave PaceSearch live in `policy_quality.rs`.
 
@@ -7,6 +7,7 @@ use jni::JNIEnv;
 use jni::objects::JClass;
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jfloat, jint, jintArray, jlong, jstring};
 use nightjar_policy::bitrate::{AdaptiveBitrateController, Codec, built_in_floor_kbps};
+use nightjar_policy::channel_scan::ChannelScan;
 use nightjar_policy::client_hint::{self, Bitrate as ClientHintBitrate};
 use nightjar_policy::overlay;
 use nightjar_policy::pyrowave::{self, BitrateController as PyroWaveBitrateController};
@@ -24,6 +25,7 @@ static ABR_SLAB: MutexSlab<AbrState> = MutexSlab::new();
 static CLIENT_HINT_SLAB: MutexSlab<ClientHintBitrate> = MutexSlab::new();
 static PYROWAVE_SLAB: MutexSlab<PyroWaveBitrateController> = MutexSlab::new();
 static LOSS_WINDOW_SLAB: MutexSlab<LossWindow> = MutexSlab::new();
+static CHANNEL_SCAN_SLAB: MutexSlab<ChannelScan> = MutexSlab::new();
 
 pub(crate) fn jbool(v: bool) -> jboolean {
     if v { JNI_TRUE } else { JNI_FALSE }
@@ -574,6 +576,60 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_pyroAbr
     handle: jlong,
 ) {
     PYROWAVE_SLAB.with(handle, |c| c.suspend());
+}
+
+// --- ChannelScan ---
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_channelScanCreate(
+    _: JNIEnv,
+    _: JClass,
+) -> jlong {
+    CHANNEL_SCAN_SLAB.insert(ChannelScan::default())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_channelScanDestroy(
+    _: JNIEnv,
+    _: JClass,
+    handle: jlong,
+) {
+    CHANNEL_SCAN_SLAB.remove(handle);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_channelScanStall(
+    _: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    due_us: jlong,
+    late_us: jlong,
+) {
+    CHANNEL_SCAN_SLAB.with(handle, |scan| {
+        scan.stall(non_neg_u64(due_us), non_neg_u64(late_us))
+    });
+}
+
+/// The beat as returns, apart and pause in milliseconds, or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_channelScanTick(
+    mut env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    now_us: jlong,
+) -> jintArray {
+    let beat = CHANNEL_SCAN_SLAB.with(handle, |scan| {
+        scan.tick(non_neg_u64(now_us));
+        scan.found()
+    });
+    let Some(beat) = beat.flatten() else {
+        return std::ptr::null_mut();
+    };
+    let ms = [beat.returns_ms, beat.apart_ms, beat.pause_ms];
+    int_array(
+        &mut env,
+        &ms.map(|ms| jint::try_from(ms).unwrap_or(jint::MAX)),
+    )
 }
 
 // --- LossWindow and the overlay's mark ---

@@ -716,6 +716,7 @@ final class MediaCodecSession {
                 public void onFrameRendered(MediaCodec mediaCodec, long presentationTimeUs, long renderTimeNanos) {
                     // Callbacks may be batched; their timestamp, not delivery time, measures rendering.
                     r.frameLatencyStats.onFrameRendered(presentationTimeUs, renderTimeNanos, System.nanoTime());
+                    r.vsyncPacer.onFrameShown(presentationTimeUs, renderTimeNanos);
                     if (r.hostFrameTimes) {
                         r.inFlight.onRendered(presentationTimeUs);
                     }
@@ -970,8 +971,10 @@ final class MediaCodecSession {
         r.framePresenter.cadenceGuard.resetDisplayCallbacks();
         r.refreshSlots.close(); r.vsyncPacer.holdStamp.close(); r.residency.close(); r.debt.close();
         r.inFlight.close(); r.framePresenter.displayQueue.close(); r.presentScheduler.close(); r.compositorWatch.close();
-        r.telemetry.lossWindow.close(); r.telemetry.pyroWaveLossWindow.close();
+        r.telemetry.lossWindow.close(); r.telemetry.pyroWaveLossWindow.close(); r.lateFrames.close();
         if (r.recoveryBackoff != null) r.recoveryBackoff.close();
+        ExternalHold externalHold = r.vsyncPacer.externalHold;
+        if (externalHold != null) externalHold.close();
     }
 
     // Promotes None/Flush to Restart and leaves Reset alone.

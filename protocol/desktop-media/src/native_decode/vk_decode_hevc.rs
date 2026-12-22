@@ -2022,6 +2022,22 @@ fn dedup_references(refs: &[PocRef]) -> smallvec::SmallVec<[PocRef; 16]> {
     out
 }
 
+/// The pictures the driver is told of for the one [`HevcPocDpb::apply`] placed in `current`: those
+/// it predicts from (`used`), then those its reference picture set only keeps for later ones, as
+/// far as `limit` goes. FFmpeg's `vk_hevc_start_frame` lists both. AMD's decoder forgets the motion
+/// of a picture that is not listed, which a later picture may still predict from.
+fn listed_references(
+    dpb: &HevcPocDpb,
+    current: usize,
+    used: &[PocRef],
+    limit: usize,
+) -> smallvec::SmallVec<[PocRef; 16]> {
+    let mut listed = dedup_references(used);
+    listed.extend(dpb.kept_unused(current, used));
+    listed.truncate(limit);
+    listed
+}
+
 #[derive(Clone, Copy, Debug)]
 struct PocSlot {
     poc: i32,
@@ -2668,11 +2684,10 @@ impl Session {
         }
         let refs = self.poc_dpb.resolve(info)?;
         let std_picture = build_std_picture_info(info, &refs)?;
-        // Reference entries, deduplicated by slot (long-term marks merged),
-        // short-term (signalled order) first, then long-term. Checked against
-        // the probed active limit before anything mutates.
-        let references = dedup_references(&refs);
-        if references.len() as u32 > self.core.active_reference_pictures {
+        // Deduplicated by slot, and checked against the probed active limit before
+        // anything mutates.
+        let active_references = self.core.active_reference_pictures as usize;
+        if dedup_references(&refs).len() > active_references {
             return bad(
                 "the picture's used reference count exceeds the device's probed \
                  max active reference pictures",
@@ -2732,6 +2747,7 @@ impl Session {
             offsets
         };
         let slot_index = self.poc_dpb.apply(info, &refs)?;
+        let references = listed_references(&self.poc_dpb, slot_index, &refs, active_references);
         self.core.submit_scratch.clear();
         let SubmitScratch {
             std_references,

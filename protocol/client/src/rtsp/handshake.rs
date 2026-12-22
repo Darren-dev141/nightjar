@@ -209,6 +209,7 @@ impl Handshake {
                 host_packed444_modes: 0,
                 hdr_format: 0,
                 dolby_vision_full_range: false,
+                packed_hdr10_plus: false,
                 fec_summaries: false,
                 capture_timing: false,
                 fec_gf16: false,
@@ -414,6 +415,7 @@ impl Handshake {
             pyrowave_records_enabled: self.out.pyrowave_records_enabled,
             hdr_format: self.out.config.hdr_format,
             hdr_formats_offered: describe.hdr_formats,
+            packed_hdr10_plus_offered: describe.packed_hdr10_plus,
             audio_codec,
             audio_codecs_offered: describe.audio_codecs,
             audio_codec_accept: self.ss_accept.as_ref().map(|accept| accept.token.as_str()),
@@ -440,6 +442,7 @@ impl Handshake {
         self.out.audio_packet_duration_ms = sdp.audio_packet_duration_ms;
         self.out.hdr_format = sdp.hdr_format;
         self.out.dolby_vision_full_range = sdp.dolby_vision_full_range;
+        self.out.packed_hdr10_plus = sdp.packed_hdr10_plus;
         self.out.config.color_range = sdp.color_range;
         self.out.fec_gf16 = sdp.fec_gf16;
         self.out.wifi_keepawake_ms = sdp.wifi_keepawake_ms;

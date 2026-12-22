@@ -56,6 +56,8 @@ public final class RedactedLog {
     }
     static final int MAX_MESSAGE_CHARS = 300;
     private static final java.util.regex.Pattern[] SENSITIVE = {
+            // Keys and certificates in PEM, whole or cut off.
+            java.util.regex.Pattern.compile("(?s)-----BEGIN [A-Z0-9 ]+-----.*?(?:-----END [A-Z0-9 ]+-----|\\z)"),
             // URLs, e-mail addresses, IPv4/IPv6 and MAC addresses, UUIDs, keys and paths.
             java.util.regex.Pattern.compile("[a-zA-Z][a-zA-Z0-9+.-]*://\\S+"),
             // Any character past ASCII too: Android's \w is Unicode, the JVM's (and Rust's copy) not.
@@ -71,7 +73,7 @@ public final class RedactedLog {
             java.util.regex.Pattern.compile("(?:/storage|/sdcard|/data/user|/data/data|content:)\\S*"),
     };
     private static final String[] MARKS = {
-            "[url]", "[email]", "[address]", "[address]", "[address]", "[id]", "[hex]", "[data]", "[path]"};
+            "[data]", "[url]", "[email]", "[address]", "[address]", "[address]", "[id]", "[hex]", "[data]", "[path]"};
     private static final java.util.regex.Pattern PIN = java.util.regex.Pattern.compile("(?i)\\b(pin|otp|pass|password|passphrase|passcode|secret|token|key)\\b(\\W{0,3})\\S+");
     private static final java.util.regex.Pattern SHORT_NUMBER = java.util.regex.Pattern.compile("\\b\\d{4,8}\\b");
     // A user's home folder in a path, up to the name, which becomes [user]: C:\Users\ (any case,

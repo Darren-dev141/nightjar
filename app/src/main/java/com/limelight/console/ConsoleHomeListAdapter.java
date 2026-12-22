@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
+import com.limelight.nativeapi.GameUpdate;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.ui.ArtFit;
 import com.limelight.ui.FastTravel;
@@ -488,8 +489,14 @@ final class ConsoleHomeListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
             title.setText(card.title);
             String where = line != null ? line : card.hostCount > 1 ? context.getString(R.string.console_card_on_hosts, card.hostCount)
                     : context.getString(R.string.console_card_on_host, card.hostName);
-            subtitle.setText(where);
             boolean away = OfflineLook.allAway(card.hostUuids, hosts);
+            GameUpdate update = away ? null : card.update();
+            // First on a cover, which has room for little; last on a line, whose store and time keep their place.
+            if (update != null) {
+                String words = update.words(context);
+                where = where.isEmpty() ? words : line == null ? words + " · " + where : where + " · " + words;
+            }
+            subtitle.setText(where);
             // A PC that is away runs nothing now, whatever its last answer said.
             CharSequence state = null;
             if (away) {

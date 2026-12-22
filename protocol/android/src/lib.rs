@@ -204,6 +204,8 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_startConnecti
     // Java adds the flag when its Dolby Vision decoder takes the stream full range.
     stream.dolby_vision_full_range =
         hdr_format as u8 & rubylight_protocol::hdr::DV_81_FULL_RANGE != 0;
+    // And this one when it hands HDR10+ to the window it draws the unpacked picture into.
+    stream.packed_hdr10_plus = hdr_format as u8 & rubylight_protocol::hdr::PACKED_HDR10_PLUS != 0;
     stream.video_fec = extras::video_fec(video_fec_percentage);
     let config = SessionConfig {
         stream,

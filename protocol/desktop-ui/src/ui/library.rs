@@ -1394,13 +1394,7 @@ impl Launcher {
     ) {
         let cover = entry.cover();
         let art = cover.and_then(|c| shown_art(view, c.host, c.app_id));
-        let badge = if entry.running() {
-            Badge::Running
-        } else if !entry.installed() {
-            Badge::NotInstalled
-        } else {
-            Badge::None
-        };
+        let badge = Badge::of(entry);
         let cover_id = cover.map_or_else(
             || Id::unique(("cover-in", &entry.key)),
             |c| Id::unique(("cover-in", c.host, c.app_id)),
@@ -1448,13 +1442,7 @@ impl Launcher {
     ) {
         let cover = entry.cover();
         let art = cover.and_then(|c| shown_art(view, c.host, c.app_id));
-        let badge = if entry.running() {
-            Badge::Running
-        } else if !entry.installed() {
-            Badge::NotInstalled
-        } else {
-            Badge::None
-        };
+        let badge = Badge::of(entry);
         // Named under the cover, on Home's shelves and in the grid of all games alike.
         let cover_id = cover.map_or_else(
             || Id::unique(("cover-in", &entry.key)),

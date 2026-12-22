@@ -74,15 +74,17 @@ public final class StreamDoctorVerdict {
 
     /** Advice the player follows on their own. */
     public static final class Advice {
-        /** The policy's name: {@code wired_or_quieter_wifi}, {@code periodic_scans}, {@code use_upscaler}, ... */
+        /** The policy's name: {@code wired_or_quieter_wifi}, {@code periodic_scans}, {@code router_scan}, {@code use_upscaler}, ... */
         public final String kind;
-        public final long periodMs, stalls, askedBytes;
+        public final long periodMs, stalls, returnsMs, pauseMs, askedBytes;
         public final String upscaler;
 
         Advice(Json.Obj a) {
             kind = a.optString("advice", "");
             periodMs = a.optLong("period_ms");
             stalls = a.optLong("stalls");
+            returnsMs = a.optLong("returns_ms");
+            pauseMs = a.optLong("pause_ms");
             askedBytes = a.optLong("asked_bytes");
             upscaler = a.optString("upscaler", "none");
         }

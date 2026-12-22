@@ -1,5 +1,6 @@
-//! JNI bridge for `PairingLink` and `InviteLink` (`NightjarJni.uriCall`), delegating parsing,
-//! display formatting, and normalization to `rubylight_protocol::{pairing_uri, invite_uri}`.
+//! JNI bridge for `PairingLink`, `InviteLink` and `PlayLink` (`NightjarJni.uriCall`), delegating
+//! parsing, display formatting, and normalization to `rubylight_protocol::{pairing_uri,
+//! invite_uri, play_uri}` and what a link to a game does to `nightjar_policy::play_link`.
 
 use std::fmt::Write as _;
 
@@ -8,6 +9,7 @@ use jni::objects::{JClass, JString};
 use jni::sys::jstring;
 use rubylight_protocol::invite_uri::InviteUri;
 use rubylight_protocol::pairing_uri::PairingUri;
+use rubylight_protocol::play_uri::{PlayUri, Refused};
 use serde_json::{Value, json};
 
 use crate::native_api;
@@ -90,6 +92,36 @@ pub fn call(request: Option<&str>) -> String {
             });
             json!({"ok": parsed}).to_string()
         }
+        Some("play_is_link") => json!({"ok": PlayUri::is_link(text)}).to_string(),
+        Some("play_is_newer") => {
+            json!({"ok": PlayUri::parse(text) == Err(Refused::Newer)}).to_string()
+        }
+        Some("play_parse") => {
+            let parsed = PlayUri::parse(text).ok().map(|link| {
+                json!({
+                    "pc": link.pc,
+                    "app": link.app,
+                    "app_number": link.app_number().and_then(|id| i32::try_from(id).ok()),
+                    "shown_name": link.shown_name(),
+                })
+            });
+            json!({"ok": parsed}).to_string()
+        }
+        Some("play_make") => {
+            let field = |key: &str| req.get(key).and_then(Value::as_str).unwrap_or_default();
+            json!({"ok": PlayUri::make(field("pc"), field("app"), field("name"))}).to_string()
+        }
+        Some("play_action") => {
+            use nightjar_policy::play_link::{Pc, decide};
+            // As `PlayLink.Pc` spells them. A word this version does not know is a PC it does not.
+            let pc = match req.get("pc").and_then(Value::as_str) {
+                Some("PAIRED") => Pc::Paired,
+                Some("NOT_PAIRED") => Pc::NotPaired,
+                _ => Pc::Unknown,
+            };
+            let listed = req.get("listed").and_then(Value::as_bool).unwrap_or(false);
+            json!({"ok": decide(pc, listed).id()}).to_string()
+        }
         _ => json!({"error": "invalid", "message": "unknown uri op"}).to_string(),
     }
 }
@@ -134,6 +166,43 @@ mod tests {
         )))
         .unwrap();
         assert_eq!(parsed_chat["ok"]["extracted"], pairing.trim());
+    }
+
+    #[test]
+    fn a_link_to_a_game_only_ever_shows_it() {
+        let ask = |request: Value| -> Value {
+            serde_json::from_str(&call(Some(&request.to_string()))).unwrap()
+        };
+        let made =
+            ask(json!({"op": "play_make", "pc": "pc-1", "app": "42", "name": "My\u{202e} Game"}));
+        let text = made["ok"].as_str().unwrap();
+        assert_eq!(ask(json!({"op": "play_is_link", "text": text}))["ok"], true);
+        let read = ask(json!({"op": "play_parse", "text": text}));
+        assert_eq!(read["ok"]["app_number"], 42);
+        assert_eq!(read["ok"]["shown_name"], "My Game");
+        assert!(ask(json!({"op": "play_make", "pc": "", "app": "42"}))["ok"].is_null());
+
+        let newer = "rubylight://play?v=2";
+        assert!(ask(json!({"op": "play_parse", "text": newer}))["ok"].is_null());
+        assert_eq!(
+            ask(json!({"op": "play_is_newer", "text": newer}))["ok"],
+            true
+        );
+        assert_eq!(
+            ask(json!({"op": "play_is_newer", "text": text}))["ok"],
+            false
+        );
+
+        let action = |facts: Value| ask(facts)["ok"].clone();
+        assert_eq!(
+            action(json!({"op": "play_action", "pc": "PAIRED", "listed": true})),
+            "game"
+        );
+        assert_eq!(
+            action(json!({"op": "play_action", "pc": "PAIRED"})),
+            "no_game"
+        );
+        assert_eq!(action(json!({"op": "play_action"})), "add_pc");
     }
 
     #[test]

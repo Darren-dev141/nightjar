@@ -2,6 +2,7 @@
 //! The plan and status are in internal/RUST_CORE.md.
 
 pub mod audio;
+pub mod backup;
 pub mod color;
 pub mod connect;
 pub mod connectivity;

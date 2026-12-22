@@ -31,6 +31,7 @@ mod rate_change;
 pub(crate) mod recovery;
 mod system_keys;
 pub mod tips;
+mod tone_map;
 #[cfg(windows)]
 mod voice_capture;
 pub use rate_change::{own_lowering_at_start, store_keep};

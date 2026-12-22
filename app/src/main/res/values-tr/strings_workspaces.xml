@@ -51,4 +51,5 @@
     <string name="ws_toolbar_agent_awaiting_approval">YAPAY ZEKA AJANI KONTROL İSTİYOR</string>
     <string name="ws_toolbar_agent_killed">YAPAY ZEKA AJANI DURDURULDU — Acil durdurma etkin</string>
     <string name="ws_window_failing">PC şu anda pencerelerinizden birini gösteremiyor. Nightjar denemeye devam ediyor.</string>
+    <string name="ws_no_window">Work\'te açık pencere yok</string>
 </resources>

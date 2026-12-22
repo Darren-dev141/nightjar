@@ -340,12 +340,21 @@ impl Launcher {
                         let art = shown_cover_art(view, item.host, item.app_id, covered);
                         let store_key = entry_for(item.host, item.app_id)
                             .and_then(|e| e.best().store.as_deref());
+                        let badge = entry_for(item.host, item.app_id)
+                            .filter(|e| !e.running())
+                            .and_then(|e| {
+                                e.copies
+                                    .iter()
+                                    .find(|c| c.host == item.host && c.app_id == item.app_id)?
+                                    .update
+                            })
+                            .map_or(Badge::None, Badge::Update);
                         let response = poster_with_store(
                             ui,
                             Id::unique(("cover-in", item.host, item.app_id)),
                             &item.title,
                             art,
-                            Badge::None,
+                            badge,
                             store_key,
                             cover_w,
                         );
@@ -370,7 +379,7 @@ impl Launcher {
                                 None => this.focus_screen = true,
                             }
                         }
-                        let dots = cover_dots(ui, &response, shelf_image(&response), Badge::None);
+                        let dots = cover_dots(ui, &response, shelf_image(&response), badge);
                         if let Some(anchor) = menu_request(ui, &response, dots.as_ref()) {
                             this.open_menu(
                                 Dialog::GameMenu {

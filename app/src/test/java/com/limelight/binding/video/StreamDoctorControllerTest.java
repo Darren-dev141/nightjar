@@ -4,6 +4,7 @@ import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeStreamDoctor;
 import com.limelight.nvstream.jni.Json;
 import com.limelight.nvstream.jni.NightjarPolicyJni;
+import com.limelight.utils.ChannelScan;
 import com.limelight.utils.StreamHealth;
 
 import org.junit.Before;
@@ -145,6 +146,62 @@ public class StreamDoctorControllerTest {
         assertEquals(Arrays.asList("wifi_keep_awake apply null", "wifi_keep_awake undo t-ka-1"), host.applies);
         assertFalse(last().undoWifiKeepAwake);
         assertTrue(abilities().optBoolean("wifi_keepawake"));
+    }
+
+    @Test
+    public void aColourRemedyShowsThePcsAnswerAtOnceAndIsUndoneByItsTrial() {
+        String offered = "{\"id\":\"hdr10_picture\",\"configurable\":true}";
+        String trying = "[{\"trial_id\":\"t-9\",\"remedy\":\"hdr10_picture\",\"applied_value\":1,\"previous_value\":0,"
+                + "\"can_undo\":true}]";
+        host.offered = true;
+        host.snapshot = withProblem(snapshot(true, "[]", offered), "hdr_picture_unlabelled");
+        controller.open(view);
+        assertTrue("nothing before the PC answers", last().colours.isEmpty());
+        host.runWork();
+        assertEquals("looks_like_hdr10", last().colours.get(0).name);
+
+        host.answer = snapshot(true, trying, "");
+        controller.press(last().colours.get(0));
+        assertTrue(last().busy);
+        controller.press(last().colours.get(0));
+        host.runWork();
+        assertEquals("one press runs at a time", Arrays.asList("hdr10_picture apply null"), host.applies);
+        assertEquals("without another read", 1, host.fetches);
+        assertEquals("read_as_hdr10", last().colours.get(0).name);
+        assertTrue("the bitrate stays as it is", host.applied.isEmpty());
+
+        host.answer = host.snapshot;
+        controller.press(last().colours.get(0));
+        host.runWork();
+        assertEquals(Arrays.asList("hdr10_picture apply null", "hdr10_picture undo t-9"), host.applies);
+        assertEquals("looks_like_hdr10", last().colours.get(0).name);
+    }
+
+    @Test
+    public void aRefusedColourRemedyKeepsItsButton() {
+        host.offered = true;
+        host.snapshot = withProblem(snapshot(true, "[]",
+                "{\"id\":\"hdr_display\",\"configurable\":true,\"display\":\"Living room TV\"}"), "hdr_needs_real_display");
+        host.refusal = new NativeApiException(NativeApiException.Kind.API, "The display is gone.");
+        controller.open(view);
+        host.runWork();
+        controller.press(last().colours.get(0));
+        host.runWork();
+        assertEquals("The display is gone.", last().failure);
+        assertEquals("can_play_on", last().colours.get(0).name);
+        assertFalse(last().busy);
+    }
+
+    @Test
+    public void aGuestReadsTheColourProblemWithoutAButton() {
+        host.offered = true;
+        host.snapshot = withProblem(snapshot(false, "[]", "{\"id\":\"hdr10_picture\",\"configurable\":true}"),
+                "hdr_picture_unlabelled");
+        controller.open(view);
+        host.runWork();
+        assertEquals("hdr_picture_unlabelled", last().colours.get(0).name);
+        controller.press(last().colours.get(0));
+        assertTrue(host.work.isEmpty());
     }
 
     @Test
@@ -318,6 +375,23 @@ public class StreamDoctorControllerTest {
         assertTrue(last().verdict.hostMeasured);
     }
 
+    @Test
+    public void theSharedPolicyNamesARouterThatLeavesItsChannel() {
+        host.realPolicy = true;
+        StreamHealth health = new StreamHealth();
+        for (int i = 1; i <= 20; i++) {
+            health.add(new StreamHealth.Sample(i * 1000L, true, 60, 0f, 1f, 4f, 5f, 3f, 60f, 60f, 60f, 0, true, 0, -1f,
+                    StreamHealth.Pictures.NONE, new ChannelScan.Beat(5_013, 225, 28)));
+        }
+        host.facts.report = health.report(20_000);
+        controller.open(view);
+        assertEquals(StreamDoctorVerdict.NETWORK_JITTER, last().verdict.cause);
+        StreamDoctorVerdict.Advice first = last().verdict.advice.get(0);
+        assertEquals("router_scan", first.kind);
+        assertEquals(5_013, first.returnsMs);
+        assertEquals(28, first.pauseMs);
+    }
+
     private StreamDoctorController.Card last() {
         return cards.get(cards.size() - 1);
     }
@@ -346,6 +420,10 @@ public class StreamDoctorControllerTest {
                 + "\"pipeline_rates\":{\"source_mhz\":118400,\"capture_mhz\":118400,\"submit_mhz\":102100,"
                 + "\"output_mhz\":101800,\"repeat_mhz\":1200}},"
                 + "\"active_trials\":" + trials + ",\"eligible_remedies\":[" + remedy + "]}";
+    }
+
+    private static String withProblem(String snapshot, String problem) {
+        return snapshot.substring(0, snapshot.length() - 1) + ",\"problems\":[\"" + problem + "\"]}";
     }
 
     private static final class FakeHost implements StreamDoctorController.Host {

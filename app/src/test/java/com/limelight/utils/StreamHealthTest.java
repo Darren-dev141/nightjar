@@ -96,6 +96,18 @@ public class StreamHealthTest {
         // The last 30 seconds were healthy; only the rhythm is reported.
         assertEquals(java.util.Collections.singletonList(StreamHealth.Finding.PERIODIC), report.findings);
     }
+    /** As nightjar-policy's a_router_that_leaves_its_channel_is_a_finding_while_it_does. */
+    @Test public void aRouterThatLeavesItsChannelIsAFindingWhileItDoes() {
+        ChannelScan.Beat beat = new ChannelScan.Beat(5_000, 225, 28);
+        StreamHealth health = new StreamHealth();
+        for (int n = 1; n <= 5; n++) {
+            health.add(new StreamHealth.Sample(n * 1000L, true, 60, 0, 1, 4, 3, 2, 60, 60, 60, 0, false, 0, -1,
+                    StreamHealth.Pictures.NONE, n < 5 ? beat : null));
+            StreamHealth.Report report = health.report(n * 1000L);
+            assertSame(n < 5 ? beat : null, report.channelScan);
+            assertEquals(n < 5, report.findings.contains(StreamHealth.Finding.PERIODIC));
+        }
+    }
     @Test public void fewStallsAndContinuousLossAreNoRhythm() {
         assertEquals(0, scanRhythm(5).report(300_000).stallPeriodMs);
         StreamHealth health = new StreamHealth();

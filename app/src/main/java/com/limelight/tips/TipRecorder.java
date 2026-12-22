@@ -106,6 +106,7 @@ public final class TipRecorder {
         measured(tick, "shown_ms", pictures.shownMs);
         tick.put("shown_at", pictures.onScreen ? "screen" : "hand_off");
         if (pictures.thermalKnown) tick.put("thermal", sample.thermal);
+        if (sample.channelScan != null) tick.put("router_scan_ms", sample.channelScan.returnsMs);
         return tick;
     }
 

@@ -511,6 +511,65 @@ fn lines_are_redacted_whole_before_they_reach_the_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// No part of a private key is in the log, however it was printed, nor in the report made from it.
+#[test]
+fn a_private_key_never_reaches_the_log_or_a_report() {
+    let key = include_str!("../../../client/tests/fixtures/tls/client.key").trim();
+    let body: Vec<&str> = key
+        .lines()
+        .filter(|line| !line.starts_with("---"))
+        .collect();
+    let one_line = key.replace('\n', "\\n");
+    // In a settings file, by itself, cut off, and in a debug print.
+    let cut = &one_line[..one_line.len() / 2];
+    for line in [
+        format!("key=\"@ByteArray({one_line}\\n)\""),
+        format!("nightjar: read {one_line}"),
+        format!("nightjar: read {cut}"),
+        format!("IdentityFile {{ private_key_pem: \"{one_line}\\n\" }}"),
+    ] {
+        let mut out = Vec::new();
+        Redactor::default().push(format!("{line}\n").as_bytes(), &mut out);
+        let logged = String::from_utf8(out).unwrap();
+        let report = nightjar_core::report::redact::scrub(&line);
+        for shown in [&logged, &report] {
+            for part in &body {
+                assert!(!shown.contains(&part[..part.len().min(8)]), "{shown}");
+            }
+        }
+    }
+    let report = nightjar_core::report::redact::scrub(&format!("before\n{key}\nafter"));
+    assert_eq!(report, "before\n[data]\nafter");
+
+    // Over several lines, in whatever pieces they arrive, with another thread's line between.
+    let (first, rest) = body.split_at(body.len() / 2);
+    let printed = format!(
+        "nightjar: -----BEGIN PRIVATE KEY-----\r\n{}\r\nnightjar: stream starts\r\n{}\r\n-----END PRIVATE KEY-----\r\nOK\r\n",
+        first.join("\r\n"),
+        rest.join("\r\n")
+    );
+    for size in [1, 7, 4096] {
+        let mut redactor = Redactor::default();
+        let mut out = Vec::new();
+        for chunk in printed.as_bytes().chunks(size) {
+            redactor.push(chunk, &mut out);
+        }
+        redactor.release(&mut out);
+        let logged = String::from_utf8(out).unwrap();
+        for part in &body {
+            assert!(!logged.contains(&part[..8]), "{logged}");
+        }
+        assert!(logged.contains("nightjar: stream starts"), "{logged}");
+        assert!(logged.ends_with("OK\r\n"), "after the key: {logged}");
+    }
+    // Without its end, the block stops hiding single words after a while.
+    let mut out = Vec::new();
+    let text = format!("-----BEGIN X-----\n{}", "word\n".repeat(PEM_LINES + 1));
+    Redactor::default().push(text.as_bytes(), &mut out);
+    let logged = String::from_utf8(out).unwrap();
+    assert_eq!(logged.matches("word").count(), 1, "{logged}");
+}
+
 // Regression: "H.264 4:4:4 is not offered" was logged as "H.264 [address] is not offered".
 #[test]
 fn chroma_formats_stay_and_ipv6_addresses_go() {

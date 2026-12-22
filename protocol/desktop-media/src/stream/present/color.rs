@@ -361,6 +361,16 @@ pub(in crate::stream) unsafe fn hdr_white_level(renderer: *mut SDL_Renderer) -> 
     )
 }
 
+/// The peak in nits the static HDR10 metadata names: the content's, else the mastering display's.
+pub(super) fn static_peak(metadata: nightjar_core::control::HdrMetadata) -> Option<f32> {
+    let peak = if metadata.max_content_light_level != 0 {
+        metadata.max_content_light_level
+    } else {
+        metadata.max_display_luminance
+    };
+    (peak > 0).then(|| f32::from(peak))
+}
+
 /// The white point and headroom a texture is created with. `white_level` is the renderer's SDR
 /// white as a multiple of 80 nits; a value that is not a positive finite number is not passed on.
 pub(super) fn hdr_properties(
@@ -375,14 +385,7 @@ pub(super) fn hdr_properties(
             headroom: None,
         };
     }
-    let headroom = metadata.and_then(|metadata| {
-        let peak = if metadata.max_content_light_level != 0 {
-            metadata.max_content_light_level
-        } else {
-            metadata.max_display_luminance
-        };
-        (peak > 0).then(|| f32::from(peak) / white_nits)
-    });
+    let headroom = metadata.and_then(static_peak).map(|peak| peak / white_nits);
     HdrProperties {
         white_point: hdr10.then_some(white_nits),
         headroom,
@@ -408,9 +411,22 @@ pub(super) fn unnamed_headroom(
         .map(|white_nits| UNNAMED_PEAK_NITS / white_nits)
 }
 
-/// The headroom of a VideoToolbox picture's own texture: from the peak the stream names, else
-/// from the picture's (`dynamic_peak_nits`, HDR10+ or Dolby Vision), else a PQ picture's
-/// [`unnamed_headroom`].
+/// The peak in nits a PQ picture without one of its own is tone mapped from: the one the stream
+/// names, else on an output without HDR the one [`unnamed_headroom`] takes. For the packed 4:4:4
+/// shader, which gets a peak where SDL gets a headroom.
+pub(super) fn stream_peak(
+    output_hdr: bool,
+    white_level: f32,
+    metadata: Option<nightjar_core::control::HdrMetadata>,
+) -> Option<f32> {
+    metadata
+        .and_then(static_peak)
+        .or_else(|| unnamed_headroom(output_hdr, white_level, metadata).map(|_| UNNAMED_PEAK_NITS))
+}
+
+/// The headroom of a VideoToolbox picture's own texture where SDL does not follow the picture's
+/// peak (`followed_headroom`): from the peak the stream names, else from the picture's
+/// (`dynamic_peak_nits`, HDR10+ or Dolby Vision), else a PQ picture's [`unnamed_headroom`].
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", test))]
 pub(super) fn videotoolbox_headroom(
     pq: bool,

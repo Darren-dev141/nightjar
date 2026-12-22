@@ -19,7 +19,9 @@ cbuffer Picture : register(b0) {
 #endif
     uint width; uint height; uint paddedWidth; uint paddedHeight;
     uint tenBit; uint fullRange; uint colorMatrix; uint hdr;
-    float sdrWhite; uint packing; float padding1; float padding2;
+    float sdrWhite; uint packing;
+    // The tone map the picture's HDR10+ peak asks for (`packed_tone`), both 0 for none.
+    float tonemap1; float tonemap2;
 };
 
 #ifdef SDR_PRESENT
@@ -77,6 +79,9 @@ float3 linearRgb(float3 yuv) {
     }
     float3 p = pow(rgb, 32.0 / 2523.0);
     rgb = pow(max(p - 3424.0 / 4096.0, 0) / max(2413.0 / 128.0 - 2392.0 / 128.0 * p, 0.000001), 16384.0 / 2610.0) * (125 / sdrWhite);
+    // In BT.2020, as direct.hlsl and SDL's own tone map do it for a 4:2:0 picture.
+    float peak = max(rgb.r, max(rgb.g, rgb.b));
+    rgb *= (1 + tonemap1 * peak) / (1 + tonemap2 * peak);
     return float3(dot(rgb, float3(1.660491, -0.587641, -0.072850)),
                   dot(rgb, float3(-0.124550, 1.132900, -0.008349)),
                   dot(rgb, float3(-0.018151, -0.100579, 1.118730)));

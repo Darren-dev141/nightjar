@@ -643,7 +643,7 @@ impl Streaming {
         for hint in [
             packed,
             self.doctor.receive_buffer_hint(),
-            self.doctor.wlan_streaming_hint(),
+            self.wifi_hint(&report),
         ]
         .into_iter()
         .flatten()
@@ -656,6 +656,14 @@ impl Streaming {
             text.push_str(doctor::trial_help());
         }
         (text, offer)
+    }
+
+    /// What to change on this device's Wi-Fi: its driver refused streaming mode, or its stalls come
+    /// on a beat.
+    fn wifi_hint(&self, report: &nightjar_policy::health::Report) -> Option<String> {
+        self.doctor
+            .wlan_streaming_hint()
+            .or_else(|| doctor::scan_hint(report, self.facts.wireless, doctor_v2::platform()))
     }
 
     /// Runs the step `offer` names if the doctor still offers it: lowers the host's live encoder
@@ -721,9 +729,11 @@ impl Streaming {
             return None;
         }
         let buffer = self.doctor.receive_buffer_hint();
-        let wlan_hint = self.doctor.wlan_streaming_hint();
-        doctor::summary(&report, false).map(|summary| {
-            [packed, buffer, wlan_hint]
+        let wifi_hint = self.wifi_hint(&report);
+        let summary = doctor::summary(&report, false);
+        self.tips.router_told = summary.is_some() && report.channel_scan.is_some();
+        summary.map(|summary| {
+            [packed, buffer, wifi_hint]
                 .into_iter()
                 .flatten()
                 .fold(summary, |text, hint| format!("{text}\n\n{hint}"))

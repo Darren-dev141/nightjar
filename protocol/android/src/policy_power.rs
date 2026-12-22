@@ -1,9 +1,11 @@
-//! JNI bridge for the battery and heat rules of `nightjar_policy::power` in
+//! JNI bridge for the battery and heat rules of `nightjar_policy::power` and the mobile data notice
+//! of `nightjar_policy::metered` in
 //! `com.limelight.nvstream.jni.NightjarPolicyJni`; Java reads the device (`PowerMonitor.java`).
 
 use jni::JNIEnv;
 use jni::objects::JClass;
 use jni::sys::{JNI_FALSE, jboolean, jint, jlong};
+use nightjar_policy::metered;
 use nightjar_policy::power::{Heat, HeatWatch, Meter, Reading};
 
 use crate::policy::{jbool, non_neg_u32, non_neg_u64};
@@ -102,4 +104,31 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_powerHe
             .with(handle, |power| power.heat.tick(non_neg_u64(now_ms), heat))
             .unwrap_or(false),
     )
+}
+
+/// What a stream's start says about a network that may charge for data: 0 nothing, 1 that it may,
+/// 2 that and which setting limits how much.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_meteredNotice(
+    _: JNIEnv,
+    _: JClass,
+    metered: jboolean,
+    on_mobile_data: jboolean,
+    cap_kbps: jint,
+    cap_shown: jboolean,
+    told_at_ms: jlong,
+    now_ms: jlong,
+    utc_offset_ms: jlong,
+) -> jint {
+    metered::at_start(metered::Start {
+        metered: metered != JNI_FALSE,
+        on_mobile_data: on_mobile_data != JNI_FALSE,
+        cap_kbps,
+        cap_shown: cap_shown != JNI_FALSE,
+        told_at_ms,
+        now_ms,
+        utc_offset_ms,
+    })
+    .map_or(0, |notice| notice as jint)
 }

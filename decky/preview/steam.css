@@ -1,0 +1,22 @@
+body { margin: 0; background: #0b0e13; color: #dcdedf; font: 14px/1.4 "Motiva Sans", "Noto Sans", sans-serif; }
+.scenes { display: flex; gap: 24px; padding: 24px; align-items: flex-start; }
+.scenes figure { margin: 0; }
+.scenes figcaption { padding: 0 0 8px 4px; opacity: .7; }
+.scenes iframe { width: 300px; border: 0; border-radius: 6px; background: #171d25; display: block; }
+.scene { background: #171d25; }
+.section { padding: 12px 16px 4px; }
+.section h2 { margin: 0 0 6px; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: #67707b; }
+.row { padding: 4px 0; }
+.field { padding: 4px 0; }
+.field .label { font-size: 14px; }
+.field .description { font-size: 12px; color: #8b929a; }
+.field.inline { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+button, .choice { width: 100%; box-sizing: border-box; border: 0; border-radius: 2px; padding: 9px 12px; margin-top: 4px;
+  background: #23262e; color: #fff; font: inherit; text-align: center; }
+button:disabled { opacity: .45; }
+.choice { width: auto; margin: 0; font-size: 13px; white-space: nowrap; }
+.choice::after { content: " ▾"; opacity: .6; }
+.toggle { width: 40px; height: 22px; border-radius: 11px; background: #3d4450; position: relative; flex: none; }
+.toggle.on { background: #1a9fff; }
+.toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 8px; background: #fff; }
+.toggle.on::after { left: 21px; }

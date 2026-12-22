@@ -17,6 +17,7 @@ use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jstring};
 use nightjar_core::http::native_api::doctor::DoctorSnapshot;
+use nightjar_policy::channel_scan::Beat;
 use nightjar_policy::doctor_v2::{
     Abilities, ActiveUpscaler, DeviceFacts, Diagnosis, Platform, StreamFacts, diagnose,
 };
@@ -45,6 +46,8 @@ struct ReportJson {
     host_includes_send: bool,
     #[serde(default)]
     late_samples: usize,
+    #[serde(default)]
+    channel_scan: Option<Beat>,
 }
 
 #[derive(Deserialize)]
@@ -138,6 +141,7 @@ fn verdict(request: &str) -> Result<Diagnosis, String> {
         stall_period_ms: r.report.stall_period_ms,
         host_includes_send: r.report.host_includes_send,
         late_samples: r.report.late_samples,
+        channel_scan: r.report.channel_scan,
     };
     let stream = StreamFacts {
         width: r.stream.width,
@@ -200,15 +204,37 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_doctorD
     }
 }
 
-/// The problems to show of the host's `snapshot`, and whether a reconnect helps:
-/// `{"problems": [names], "reconnect": bool}`. A snapshot that does not parse has none.
+/// The problems to show of the host's `snapshot`, whether a reconnect helps, and the lines about
+/// the picture's colours with what their button sends (`remedy` null without one):
+/// `{"problems": [names], "reconnect": bool, "colour": [{"name", "display", "remedy", "undo",
+/// "trial_id"}]}`. A snapshot that does not parse has none.
 pub fn problems(snapshot: &str, uses: stream_problems::Uses) -> String {
-    let shown = serde_json::from_str::<DoctorSnapshot>(snapshot)
-        .map(|snapshot| stream_problems::shown(&snapshot.problems, uses))
+    let snapshot = serde_json::from_str::<DoctorSnapshot>(snapshot).ok();
+    let page = snapshot
+        .as_ref()
+        .map(|snapshot| stream_problems::page(snapshot, uses))
         .unwrap_or_default();
+    let colour: Vec<_> = page
+        .colour
+        .iter()
+        .map(|line| {
+            let press = line.press();
+            let trial = press
+                .filter(|press| press.undo)
+                .and_then(|press| stream_problems::undoable(snapshot.as_ref()?, press.remedy));
+            json!({
+                "name": line.key(),
+                "display": line.display(),
+                "remedy": press.map(|press| press.remedy),
+                "undo": press.is_some_and(|press| press.undo),
+                "trial_id": trial.map(|trial| trial.trial_id.as_str()),
+            })
+        })
+        .collect();
     json!({
-        "reconnect": stream_problems::reconnect_helps(&shown),
-        "problems": shown.into_iter().map(stream_problems::key).collect::<Vec<_>>(),
+        "reconnect": page.reconnect,
+        "problems": page.problems.into_iter().map(stream_problems::key).collect::<Vec<_>>(),
+        "colour": colour,
     })
     .to_string()
 }

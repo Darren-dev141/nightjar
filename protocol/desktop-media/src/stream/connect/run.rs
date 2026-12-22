@@ -471,6 +471,8 @@ pub(crate) fn connect(
         // The draw pass takes only peaks from the RPUs, so it takes 8.1 full range where the host
         // offers it; the ANNOUNCE asks only then (sdp).
         dolby_vision_full_range: settings.full_range,
+        // The unpacking shader tone maps by the picture's own peak (`packed444::tone`).
+        packed_hdr10_plus: settings.hdr && !settings.hdr_format.static_metadata_only(),
         ..Default::default()
     };
     let host = HostInfo {
@@ -732,6 +734,13 @@ pub(crate) fn connect(
             outcome.pyrowave_records_enabled,
         ) == EarlyState::NoRecords,
         hdr_lost: hdr_notice(settings, outcome.negotiated_video_format),
+        packed_hdr10_plus: super::super::packed444::tone::Hdr10Plus::of(
+            settings.hdr
+                && outcome.config.experimental_packed_444
+                && outcome.negotiated_video_format & VIDEO_FORMAT_MASK_10BIT != 0,
+            settings.hdr_format.static_metadata_only(),
+            outcome.packed_hdr10_plus,
+        ),
         color_notice: color_notice(&offer, outcome.negotiated_video_format),
         pyrowave_fallback: None,
         pyrowave_link,

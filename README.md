@@ -324,7 +324,7 @@ To let an assistant only find out why a stream stutters, without seeing or contr
 ## Get started in three steps
 
 1. **Prepare the PC.** Nightjar works with **Rubylight**, **Apollo**, **Vibepollo**, **Sunshine**, NVIDIA GameStream and other [Moonlight-compatible hosts](#host-compatibility). Need a host? Try [Rubylight](https://github.com/RamazanKara/Rubylight) on Windows or [Sunshine](https://github.com/LizardByte/Sunshine).
-2. **Pair on the same network.** [Install Nightjar](#install), select your PC and enter the PIN in the host's pairing page — or scan a **QR code** on Android / paste a **pairing link** on Desktop with Rubylight.
+2. **Pair on the same network.** [Install Nightjar](#install), select your PC and enter the PIN in the host's pairing page — or scan a **QR code** on Android / paste a **pairing link** on Desktop with Rubylight. Coming from Moonlight on the same computer? [Bring its PCs along](docs/pairing.md#from-moonlight), already paired.
 3. **Launch and play.** Pick any game or **Desktop**. Open the **Control Center** with **Back** on Android, **Start+Back** on handhelds, or **Ctrl+Alt+Shift+Tab** on Desktop (or hold **Start** for the radial wheel, once you turn it on). By default, **Disconnect** leaves the game running; **Quit game** closes it on the PC.
 
 [Quick start](docs/quick-start.md) · [Pairing and permissions](docs/pairing.md) · [Play together &amp; away from home](docs/remote-setup.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)

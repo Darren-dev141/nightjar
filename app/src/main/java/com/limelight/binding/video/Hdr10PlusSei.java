@@ -37,6 +37,8 @@ public final class Hdr10PlusSei {
     public static final class Scratch {
         byte[] rbsp = new byte[256];
         int pos;
+        /** Where the NAL unit or OBU of the payload found last begins (start code included) and ends. */
+        final int[] unit = new int[2];
 
         byte[] ensure(int size) {
             if (rbsp.length < size) rbsp = new byte[size];
@@ -68,7 +70,11 @@ public final class Hdr10PlusSei {
             int next = HdrBitstream.startCode(data, header, length);
             if (type == HEVC_PREFIX_SEI) {
                 byte[] t35 = seiT35(data, header + 2, next < 0 ? length : next, previous, scratch);
-                if (t35 != null) return t35;
+                if (t35 != null) {
+                    scratch.unit[0] = HdrBitstream.unitStart(data, code);
+                    scratch.unit[1] = next < 0 ? length : HdrBitstream.unitStart(data, next);
+                    return t35;
+                }
             }
             code = next;
         }
@@ -85,7 +91,11 @@ public final class Hdr10PlusSei {
             int next = HdrBitstream.startCode(data, header, length);
             if (type == HEVC_PREFIX_SEI) {
                 byte[] t35 = seiT35(data, header + 2, next < 0 ? length : next, previous, scratch);
-                if (t35 != null) return t35;
+                if (t35 != null) {
+                    scratch.unit[0] = HdrBitstream.unitStart(data, code);
+                    scratch.unit[1] = next < 0 ? length : HdrBitstream.unitStart(data, next);
+                    return t35;
+                }
             }
             code = next;
         }
@@ -115,6 +125,7 @@ public final class Hdr10PlusSei {
             int header = data[scratch.pos] & 0xFF;
             if ((header & 0x80) != 0) return null;
             int type = (header >> 3) & 0x0F;
+            int start = scratch.pos;
             scratch.pos += (header & 0x04) != 0 ? 2 : 1;
             int end = length;
             if ((header & 0x02) != 0) {
@@ -132,6 +143,8 @@ public final class Hdr10PlusSei {
                 while (last > scratch.pos && data[last - 1] == 0) last--;
                 if (last > scratch.pos && data[last - 1] == (byte) 0x80 && isHdr10Plus(data, scratch.pos, last - 1)) {
                     int len = last - 1 - scratch.pos;
+                    scratch.unit[0] = start;
+                    scratch.unit[1] = end;
                     if (matches(previous, data, scratch.pos, len)) return previous;
                     return Arrays.copyOfRange(data, scratch.pos, last - 1);
                 }
@@ -147,6 +160,7 @@ public final class Hdr10PlusSei {
             int header = data.get(scratch.pos) & 0xFF;
             if ((header & 0x80) != 0) return null;
             int type = (header >> 3) & 0x0F;
+            int start = scratch.pos;
             scratch.pos += (header & 0x04) != 0 ? 2 : 1;
             int end = length;
             if ((header & 0x02) != 0) {
@@ -165,6 +179,8 @@ public final class Hdr10PlusSei {
                 while (last > scratch.pos && data.get(last - 1) == 0) last--;
                 if (last > scratch.pos && data.get(last - 1) == (byte) 0x80 && isHdr10Plus(data, scratch.pos, last - 1)) {
                     int len = last - 1 - scratch.pos;
+                    scratch.unit[0] = start;
+                    scratch.unit[1] = end;
                     if (matches(previous, data, scratch.pos, len)) return previous;
                     byte[] t35 = new byte[len];
                     for (int i = 0; i < len; i++) t35[i] = data.get(scratch.pos + i);

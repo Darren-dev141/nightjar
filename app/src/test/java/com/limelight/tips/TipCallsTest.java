@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import com.limelight.utils.ChannelScan;
 import com.limelight.utils.StreamHealth;
 
 import org.json.JSONArray;
@@ -142,12 +143,14 @@ public class TipCallsTest {
         JSONObject expected = contract().getJSONObject("tick");
         StreamHealth.Pictures pictures = new StreamHealth.Pictures(12.5f, true, 100_000, 10_000, true);
         JSONObject tick = TipRecorder.tick(new StreamHealth.Sample(1_000, true, 60, 0, 3, 4.5f, -1, -1, 60, 60, 59.5f, 0,
-                false, -1, -1, pictures), 60, setup);
+                false, -1, -1, pictures, new ChannelScan.Beat(5_013, 225, 28)), 60, setup);
+        // As the Stream Doctor found it, not measured a second time.
+        expected.put("router_scan_ms", 5_013);
         assertNull(difference(expected, tick, "tick"));
 
         JSONObject unknown = TipRecorder.tick(new StreamHealth.Sample(1_000, true, 60, -1, -1, Float.NaN, -1, -1, 60, 60, -1, 0,
                 false), 60, setup);
-        for (String key : new String[] {"loss_percent", "decode_ms", "shown_fps", "shown_ms", "thermal"}) {
+        for (String key : new String[] {"loss_percent", "decode_ms", "shown_fps", "shown_ms", "thermal", "router_scan_ms"}) {
             assertFalse("not measured is left out: " + key, unknown.has(key));
         }
     }

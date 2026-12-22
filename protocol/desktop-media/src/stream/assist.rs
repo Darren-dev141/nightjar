@@ -93,6 +93,7 @@ mod tests {
             stall_period_ms: 0,
             host_includes_send: true,
             late_samples: 0,
+            channel_scan: None,
         }
     }
 

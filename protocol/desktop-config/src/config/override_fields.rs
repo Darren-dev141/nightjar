@@ -371,6 +371,7 @@ settings_fields!(
     bool input_only_any_host,
     bool settings_more_open,
     bool setup_card_seen,
+    bool moonlight_offer_seen,
     bool control_center_opened,
     bool balanced_pacing_notice,
     bool high_contrast,

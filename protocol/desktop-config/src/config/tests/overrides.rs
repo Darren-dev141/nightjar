@@ -492,10 +492,12 @@ fn ui_state_beside_the_settings_reads_back_and_defaults_closed() {
     let old: Settings = serde_json::from_str(r#"{"fps":60}"#).unwrap();
     assert!(!old.settings_more_open && old.setup_card_host.is_none() && !old.setup_card_seen);
     assert!(!old.control_center_opened && !old.balanced_pacing_notice);
+    assert!(!old.moonlight_offer_seen);
     let set = Settings {
         settings_more_open: true,
         setup_card_host: Some(42),
         setup_card_seen: true,
+        moonlight_offer_seen: true,
         control_center_opened: true,
         ..Default::default()
     };
@@ -532,7 +534,7 @@ fn ui_state_beside_the_settings_reads_back_and_defaults_closed() {
         ),
         (120, true, Some(42), true)
     );
-    assert!(applied.control_center_opened);
+    assert!(applied.control_center_opened && applied.moonlight_offer_seen);
 }
 
 #[test]

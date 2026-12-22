@@ -81,6 +81,23 @@ impl App {
             Command::Quit => self.running = false,
             Command::OpenOnStart(game) => self.open_play_choose(game),
             Command::SetSignIn(on) => self.sign_in_set(on),
+            Command::CopyPlayLink(game) => self.copy_play_link(&game),
+            Command::CreateShortcut { host, app } => {
+                if let Some(pc) = self.hosts.get(host) {
+                    let target = crate::game_shortcut::Target {
+                        pc: pc.display_name().to_owned(),
+                        host: pc.record.unique_id.clone(),
+                        app: if app.uuid.is_empty() {
+                            app.name.clone()
+                        } else {
+                            app.uuid
+                        },
+                        title: app.name,
+                    };
+                    self.game_shortcut =
+                        Some(crate::game_shortcut::create(target, self.waker.clone()));
+                }
+            }
             Command::SetGameInfoKeys(keys) => {
                 if keys != self.hosts.game_info_keys() {
                     // Never the keys themselves in the log.
@@ -617,6 +634,11 @@ impl App {
                 #[cfg(any(target_os = "ios", target_os = "tvos"))]
                 drop(dir);
             }
+            command @ (Command::Backup
+            | Command::SaveBackup { .. }
+            | Command::ChooseBackup
+            | Command::OpenBackup { .. }
+            | Command::RestoreBackup { .. }) => self.backup_command(command),
             Command::OpenLogs => {
                 if let Err(e) = logfile::open_folder() {
                     self.launcher
@@ -939,6 +961,8 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
             }
             Command::CancelPair => self.hosts.cancel_pairing(),
             Command::AddHost(text) => self.add_entry(&text),
+            Command::FromMoonlight => self.from_moonlight(None),
+            Command::ChooseMoonlightFile => self.choose_moonlight_file(),
             Command::PairLink(link) => self.pair_link(*link),
             Command::RedeemInvite(link) => self.redeem_invite(*link),
             Command::AddFromClipboard => match gui::clipboard_text() {
@@ -1007,6 +1031,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     .request_hero_art(host, app, &version, &self.store)
             }
             Command::CloseGame(host) => self.hosts.session_action(host, ActionId::CloseGame),
+            Command::UpdateGame { host, app } => self.hosts.update_game(host, app),
             Command::LoadApps(host) => {
                 if matches!(self.hosts.get(host).map(|h| &h.apps), Some(Apps::NotLoaded)) {
                     self.hosts.load_apps(host);
@@ -1132,6 +1157,7 @@ mod tests {
                 last_played: None,
                 playtime_minutes: None,
                 collections: Vec::new(),
+                update: None,
             }],
         }));
         hosts

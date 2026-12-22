@@ -41,6 +41,7 @@ final class AppViewMenu {
     private static final int CREATE_SHORTCUT_ID = 6;
     private static final int HIDE_APP_ID = 7;
     private static final int OPEN_ON_START_ID = 8;
+    private static final int COPY_LINK_ID = 9;
 
     private final AppView view;
     private ActionSheet activeSheet;
@@ -139,6 +140,11 @@ final class AppViewMenu {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             addAppAction(sheet, selectedApp, selectedView, CREATE_SHORTCUT_ID,
                     R.drawable.ic_add, view.getString(R.string.applist_menu_scut));
+        }
+        if (selectedApp.app.getControl() == NvApp.Control.NONE
+                && com.limelight.utils.PlayLinks.offered(view, view.computer)) {
+            addAppAction(sheet, selectedApp, selectedView, COPY_LINK_ID, R.drawable.ic_link,
+                    view.getString(R.string.play_link_copy));
         }
         addAppAction(sheet, selectedApp, selectedView, OPEN_ON_START_ID, R.drawable.ic_play,
                 com.limelight.console.OpenPlay.menuLabel(view, view.computer.uuid, selectedApp.app.getAppId(),
@@ -339,6 +345,12 @@ final class AppViewMenu {
 
             case OPEN_ON_START_ID:
                 com.limelight.console.OpenPlay.toggle(view, view.computer.uuid, view.computer.displayName(), app.app.getAppId(), app.app.getAppUuid(), app.app.getAppName());
+                return true;
+
+            case COPY_LINK_ID:
+                com.limelight.utils.PlayLinks.copy(view, view.computer, app.app.getAppUuid() == null
+                        || app.app.getAppUuid().isEmpty() ? Integer.toString(app.app.getAppId()) : app.app.getAppUuid(),
+                        app.app.getAppName());
                 return true;
 
             case CREATE_SHORTCUT_ID:

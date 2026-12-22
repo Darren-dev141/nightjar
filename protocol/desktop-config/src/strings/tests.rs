@@ -389,6 +389,8 @@ fn marked() -> &'static [Marked] {
                         let arg = arg.trim();
                         if arg.starts_with('"')
                             && let Some((text, _)) = literal(arg)
+                            // `""` is a row without a description: nothing is drawn or read out.
+                            && !text.is_empty()
                         {
                             found.push(Marked {
                                 file,

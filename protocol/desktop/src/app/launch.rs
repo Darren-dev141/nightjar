@@ -293,6 +293,21 @@ impl App {
                 };
                 self.launch(host, app, resume, kind, LaunchFrom::CommandLine)
             }
+            cli::Step::Play(host, app) => {
+                self.cli = None;
+                self.play_in_window(host, app);
+            }
+            cli::Step::Fail(why) if cli.launch.keep_open => {
+                eprintln!("nightjar: the shortcut cannot start: {why}");
+                let host = cli.host;
+                self.cli = None;
+                if self.launcher.message_shown().is_none() {
+                    let words = self.why_not_started(host);
+                    self.launcher
+                        .message(tr("The stream could not start"), words);
+                }
+            }
+            cli::Step::Close if cli.launch.keep_open => self.cli = None,
             cli::Step::Fail(why) => {
                 cli.fail(&why);
                 self.running = false;
@@ -301,6 +316,49 @@ impl App {
                 eprintln!("nightjar: --host start cancelled");
                 self.running = false;
             }
+        }
+    }
+
+    /// What Play on the game's page does, for a shortcut whose PC has answered.
+    fn play_in_window(&mut self, host: u64, app: i32) {
+        let mut commands = Vec::new();
+        let dialog = self.hosts.get(host).and_then(|h| match &h.apps {
+            Apps::Loaded(apps) => apps
+                .iter()
+                .find(|a| a.id == app)
+                .and_then(|a| self.launcher.start_app(&h.ui_view(), a, &mut commands)),
+            _ => None,
+        });
+        if let Some(dialog) = dialog {
+            self.launcher.ask(dialog);
+        }
+        for command in commands {
+            self.command(command);
+        }
+    }
+
+    /// Why a shortcut's start ended before the PC was asked for the game, in the player's words.
+    fn why_not_started(&self, id: u64) -> String {
+        let Some(host) = self.hosts.get(id) else {
+            return tr("This PC is no longer in your list.").to_owned();
+        };
+        let name = host.display_name();
+        if host.reach == hosts::Reach::Offline {
+            return match self.launcher.wake_availability(&host.record) {
+                ui::WakeAvailability::Disabled => {
+                    tr("Wake-on-LAN is turned off in Settings.").to_owned()
+                }
+                ui::WakeAvailability::NoAddress => {
+                    trf("{} is offline and has no address to wake it at.", &[&name])
+                }
+                ui::WakeAvailability::Ready => trf("{} did not answer in time.", &[&name]),
+            };
+        }
+        match &host.apps {
+            _ if host.info.is_some() && !host.paired() => trf("{} is not paired.", &[&name]),
+            Apps::Failed(why) => trf("The app list could not be loaded. {}", &[why]),
+            Apps::Loaded(_) => tr("The PC’s app list has no entry for this game.").to_owned(),
+            _ => trf("{} did not answer in time.", &[&name]),
         }
     }
 
@@ -1021,6 +1079,10 @@ impl App {
                             )
                         })
                     }
+                    handheld::HdrRefusal::ReopenHere => tr(
+                        "HDR is on for this display, but Nightjar only sees that when it opens there. Close Nightjar here, open it again, then start the stream.",
+                    )
+                    .to_owned(),
                     handheld::HdrRefusal::MoveWindow => tr(
                         "Move this window to the display with HDR on, then start the stream again.",
                     )
@@ -1134,6 +1196,10 @@ impl App {
         // instead of launching the game and being refused in the handshake.
         let refused_now = self.full_chroma_off == Some(ChromaRetry::HostRefused(host_id));
         let (hardware, size) = (self.hardware(&settings), (settings.width, settings.height));
+        #[cfg(target_os = "linux")]
+        if crate::dmabuf::renderer_imports(self.renderer) {
+            stream::pipeline::check_native_ahead(settings.native_decoders, hardware);
+        }
         // It tries the codec's own 4:4:4 first: what this device decodes of it, and of the plain
         // formats, as a stream without packing has them. Offers follow what the decoder decodes
         // here, not what it is said to. The checks decode on a worker (`LaunchProbe`): a driver

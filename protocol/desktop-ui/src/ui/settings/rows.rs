@@ -210,12 +210,8 @@ pub(in crate::ui) fn value_text_for(
             .map(|(key, id)| format!("{}: {}", key.cap(), stream_menu_button_name(Some(id))))
             .collect::<Vec<_>>()
             .join(", "),
-        "radial_wheel_slots" => tr(if s.radial_wheel_slots.is_empty() {
-            "Default"
-        } else {
-            "Custom"
-        })
-        .to_owned(),
+        "radial_wheel_slots" if s.radial_wheel_slots.is_empty() => tr("Default").to_owned(),
+        "radial_wheel_slots" => tr("Custom").to_owned(),
         "analog_scrolling" => scrolling_name(s.analog_scrolling).to_owned(),
         "guide_hold_ms" => guide_hold_name(s.guide_hold_ms),
         "audio" => audio_name(s.audio).to_owned(),
@@ -530,6 +526,8 @@ pub(in crate::ui) const ANDROID_KEYS: &[(&str, &str)] = &[
     ("quick_resume", "checkbox_quick_resume"),
     ("ui_sounds", "checkbox_ui_sounds"),
     ("pin_lock", "pin_lock"),
+    ("backup_and_sync", "backup_and_sync"),
+    ("backup_restore", "backup_and_sync"),
     ("help", "help"),
     ("report_problem", "report_problem"),
     ("check_updates_now", "check_updates_now"),
@@ -562,7 +560,7 @@ pub(in crate::ui) const DESKTOP_MAIN: [&str; 4] = [
 
 /// The action rows: they open a page or run a test and store nothing, so no setting key names them.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(in crate::ui) const ACTION_ROWS: [&str; 26] = [
+pub(in crate::ui) const ACTION_ROWS: [&str; 28] = [
     "mobile_bitrate",
     "hdr_calibration",
     "color_lut",
@@ -573,6 +571,8 @@ pub(in crate::ui) const ACTION_ROWS: [&str; 26] = [
     "stream_hotkeys",
     "connection_test",
     "pin_lock",
+    "backup_and_sync",
+    "backup_restore",
     "help",
     "report_problem",
     "check_updates_now",

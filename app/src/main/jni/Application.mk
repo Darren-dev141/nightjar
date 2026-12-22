@@ -8,3 +8,6 @@ APP_STL := c++_static
 APP_SUPPORT_FLEXIBLE_PAGE_SIZES := true
 # NDK defaults cover 64-bit targets; keep the bundled 32-bit ELFs aligned too.
 APP_LDFLAGS += -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
+# A library exports only what its own sources define. Exporting the static C++ runtime too kept
+# all of it in every library.
+APP_LDFLAGS += -Wl,--exclude-libs,ALL

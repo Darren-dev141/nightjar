@@ -647,6 +647,7 @@ mod tests {
                 last_played: None,
                 playtime_minutes: None,
                 collections: collections.iter().map(|s| (*s).to_owned()).collect(),
+                update: None,
             }],
         }
     }

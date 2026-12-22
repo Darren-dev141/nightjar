@@ -541,6 +541,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     @Nullable private volatile String lastService;
     private volatile boolean lastKeyframeRequested;
     private final AtomicBoolean windowFailing = new AtomicBoolean();
+    private volatile boolean noWindowOpen;
     private volatile boolean videoLive;
     private volatile boolean videoWorkspace;
     private volatile boolean inputLive;
@@ -792,6 +793,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                 lastService = pollService;
                 lastKeyframeRequested = poll.optBoolean("request_keyframe", false);
                 if (poll.optBoolean("window_failing", false)) windowFailing.set(true);
+                noWindowOpen = poll.optBoolean("no_window", false);
                 Boolean negotiationPending = poll.has("negotiation_pending")
                         && !poll.isNull("negotiation_pending")
                         ? Boolean.valueOf(poll.optBoolean("negotiation_pending", false))
@@ -1587,6 +1589,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                 lastService = pollService;
                 lastKeyframeRequested = poll.optBoolean("request_keyframe", false);
                 if (poll.optBoolean("window_failing", false)) windowFailing.set(true);
+                noWindowOpen = poll.optBoolean("no_window", false);
                 Boolean negotiationPending = poll.has("negotiation_pending")
                         ? Boolean.valueOf(poll.optBoolean("negotiation_pending", false)) : null;
                 updateNegotiationStateFromEvent(current, event, pollService,
@@ -1644,6 +1647,11 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     }
 
     @Override
+    public boolean isNoWindowOpen() {
+        return connected && noWindowOpen;
+    }
+
+    @Override
     public boolean isVideoLive() {
         return videoLive;
     }
@@ -1698,6 +1706,9 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                     && "video".equals(service)) {
                 videoLive = false;
                 videoWorkspace = false;
+            } else if ("video_waiting".equals(event)) {
+                // Input ended before the request. It binds again on a window that still shows.
+                inputLive = false;
             }
             if (("stopped".equals(event) || "refused".equals(event))
                     && "clipboard".equals(service)) {
@@ -1731,7 +1742,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                                                         @NonNull String expectedService,
                                                         @Nullable Boolean negotiationPending) {
         if ("video".equals(expectedService)) {
-            if ("video_bound".equals(event)) {
+            if ("video_bound".equals(event) || "video_waiting".equals(event)) {
                 return service == null || "video".equals(service);
             }
             if ("refused".equals(event)) {

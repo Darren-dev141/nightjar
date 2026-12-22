@@ -4,6 +4,7 @@ package com.limelight.workstation;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -13,6 +14,7 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -34,6 +36,7 @@ public final class WorkSurfaceHost extends FrameLayout {
 
     private final SurfaceView surfaceView;
     private final View blankCover;
+    private final TextView blankMessage;
     @Nullable private WorkInputRouter inputRouter;
     @Nullable private Listener listener;
     @Nullable private Runnable userInteractionListener;
@@ -93,6 +96,31 @@ public final class WorkSurfaceHost extends FrameLayout {
         blankCover.setVisibility(VISIBLE);
         addView(blankCover, new LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        blankMessage = new TextView(context);
+        blankMessage.setTextColor(Color.WHITE);
+        blankMessage.setGravity(Gravity.CENTER);
+        blankMessage.setPadding(WorkStyle.dp(context, 24), WorkStyle.dp(context, 24),
+                WorkStyle.dp(context, 24), WorkStyle.dp(context, 24));
+        blankMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        blankMessage.setVisibility(GONE);
+        addView(blankMessage, new LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+    }
+
+    /** Says why there is no picture, for as long as the cover is there. */
+    public void setBlankMessage(@Nullable CharSequence message) {
+        if (TextUtils.equals(blankMessage.getText(), message == null ? "" : message)) return;
+        blankMessage.setText(message);
+        updateBlankMessage();
+    }
+
+    private void updateBlankMessage() {
+        blankMessage.setVisibility(blanked && blankMessage.length() > 0 ? VISIBLE : GONE);
+    }
+
+    public TextView blankMessage() {
+        return blankMessage;
     }
 
     public SurfaceView surfaceView() {
@@ -160,6 +188,7 @@ public final class WorkSurfaceHost extends FrameLayout {
     public void setBlanked(boolean blanked) {
         this.blanked = blanked;
         blankCover.setVisibility(blanked ? VISIBLE : GONE);
+        updateBlankMessage();
         setKeepScreenOn(!blanked);
     }
 

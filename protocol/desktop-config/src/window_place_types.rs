@@ -59,7 +59,25 @@ fn shared_area(a: Rect, b: Rect) -> i64 {
     shared(a.x, a.w, b.x, b.w) * shared(a.y, a.h, b.y, b.h)
 }
 
-/// Where the window opens: the saved display by name and bounds, else by name and place; None when
+/// Which of `displays` is the saved one: by name and bounds, else by name and place; None when it is
+/// gone.
+pub fn saved_display(saved: &Placement, displays: &[(String, Rect)]) -> Option<usize> {
+    displays
+        .iter()
+        .position(|(name, bounds)| *name == saved.display && *bounds == saved.display_bounds)
+        // A taskbar, Dock or menu bar shown or hidden since changes the usable bounds: of two displays
+        // of one model, the one where the saved display was.
+        .or_else(|| {
+            displays
+                .iter()
+                .enumerate()
+                .filter(|(_, (name, _))| *name == saved.display)
+                .min_by_key(|(_, (_, bounds))| std::cmp::Reverse(shared_area(*bounds, saved.display_bounds)))
+                .map(|(index, _)| index)
+        })
+}
+
+/// Where the window opens: on the saved display ([`saved_display`]); None when
 /// it is gone, so the window opens on the primary display. The window is moved and shrunk to fit
 /// the display's usable area if that changed. `frame` is the window's border sizes (top, left,
 /// bottom, right): positions are the client area's, and the title bar stays on the display too.
@@ -70,17 +88,7 @@ pub fn restore(
     frame: (i32, i32, i32, i32),
     created: (i32, i32),
 ) -> Option<Rect> {
-    let (_, usable) = displays
-        .iter()
-        .find(|(name, bounds)| *name == saved.display && *bounds == saved.display_bounds)
-        // A taskbar, Dock or menu bar shown or hidden since changes the usable bounds: of two displays
-        // of one model, the one where the saved display was.
-        .or_else(|| {
-            displays
-                .iter()
-                .filter(|(name, _)| *name == saved.display)
-                .min_by_key(|(_, bounds)| std::cmp::Reverse(shared_area(*bounds, saved.display_bounds)))
-        })?;
+    let (_, usable) = &displays[saved_display(saved, displays)?];
     let (top, left, bottom, right) = frame;
     let area = Rect {
         x: usable.x + left,
@@ -147,6 +155,20 @@ mod tests {
         // Neither twin is where the saved one was: the first, as for any other display.
         let saved = placement("DELL", Rect { x: -2560, ..RIGHT }, Rect::default());
         assert_eq!(restore(&saved, &twins, NO_FRAME, CREATED).unwrap().x, 320);
+    }
+
+    #[test]
+    fn the_window_is_created_on_the_display_it_is_then_moved_to() {
+        let window = Rect { x: 100, y: 50, w: 1280, h: 800 };
+        let displays = vec![("DELL".to_owned(), LEFT), ("TV".to_owned(), RIGHT)];
+        for (saved, index) in [("DELL", Some(0)), ("TV", Some(1)), ("gone", None)] {
+            for bounds in [LEFT, RIGHT] {
+                let saved = placement(saved, bounds, window);
+                assert_eq!(saved_display(&saved, &displays), index);
+                let place = restore(&saved, &displays, NO_FRAME, CREATED);
+                assert_eq!(place.map(|place| usize::from(place.x >= RIGHT.x)), index, "the same display");
+            }
+        }
     }
 
     #[test]
