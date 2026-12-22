@@ -2967,3 +2967,6 @@
 ["The TV’s decoder took no picture of this stream. Close other apps that play video, or choose another Video codec in Settings.", "El decodificador del televisor no aceptó ninguna imagen de esta transmisión. Cierra otras aplicaciones que reproduzcan vídeo o elige otro Códec de vídeo en Ajustes."]
 ["The TV isn’t taking the picture. Another app may be using its video decoder. Nightjar keeps trying; Reconnect in the Control Center starts the stream anew.", "El televisor no acepta la imagen. Puede que otra aplicación esté usando su decodificador de vídeo. Nightjar sigue intentándolo; Reconectar en el Centro de control inicia la transmisión de nuevo."]
 ["Another PC uses this address now, so it was not chosen.", "Otro PC usa ahora esta dirección, así que no se eligió."]
+["Your Wi-Fi router leaves its channel every {} seconds to look at others, and the picture stalls each time.", "Tu router Wi-Fi deja su canal cada {} segundos para mirar otros, y la imagen se detiene cada vez."]
+["A fixed Wi-Fi channel in the router’s settings may stop this.", "Un canal Wi-Fi fijo en los ajustes del router puede evitarlo."]
+["Seen in streams: {} of {}", "Visto en transmisiones: {0} de {1}"]

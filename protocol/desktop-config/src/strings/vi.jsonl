@@ -2967,3 +2967,6 @@
 ["The TV’s decoder took no picture of this stream. Close other apps that play video, or choose another Video codec in Settings.", "Bộ giải mã của TV không nhận hình ảnh nào của luồng này. Hãy đóng các ứng dụng khác đang phát video hoặc chọn Codec video khác trong Cài đặt."]
 ["The TV isn’t taking the picture. Another app may be using its video decoder. Nightjar keeps trying; Reconnect in the Control Center starts the stream anew.", "TV không nhận hình ảnh. Có thể một ứng dụng khác đang dùng bộ giải mã video. Nightjar vẫn tiếp tục thử; Kết nối lại trong Trung tâm điều khiển sẽ bắt đầu lại luồng."]
 ["Another PC uses this address now, so it was not chosen.", "Hiện một PC khác đang dùng địa chỉ này nên địa chỉ không được chọn."]
+["Your Wi-Fi router leaves its channel every {} seconds to look at others, and the picture stalls each time.", "Bộ định tuyến Wi-Fi của bạn cứ {} giây lại rời kênh để dò các kênh khác, và hình ảnh bị khựng mỗi lần như vậy."]
+["A fixed Wi-Fi channel in the router’s settings may stop this.", "Đặt kênh Wi-Fi cố định trong cài đặt bộ định tuyến có thể khắc phục việc này."]
+["Seen in streams: {} of {}", "Đã thấy trong số lần stream: {0}/{1}"]

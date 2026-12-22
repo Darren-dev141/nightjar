@@ -332,8 +332,8 @@ fn whoever_follows_every_advice_is_never_led_in_circles() {
             } else {
                 for (_, before) in &made {
                     assert_ne!(change, before.back(), "seed {seed}: back again");
-                    let (left, _) = before.values();
-                    let (_, to) = change.values();
+                    let (left, _) = before.values().unwrap();
+                    let (_, to) = change.values().unwrap();
                     assert_ne!(to, left, "seed {seed}: back to {left:?} after {made:?}");
                 }
             }

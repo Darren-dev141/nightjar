@@ -140,6 +140,39 @@ fn a_change_that_did_not_help_offers_the_way_back() {
 }
 
 #[test]
+fn a_router_that_leaves_its_channel_is_a_hint_without_a_setting() {
+    let hint = Finding {
+        id: "router".into(),
+        kind: Kind::Router,
+        change: Change::Router,
+        now: Side {
+            streams: 6,
+            troubled: 5,
+            router_scan_ms: Some(5_012),
+            ..Side::default()
+        },
+        other: None,
+        ..finding()
+    };
+    let mut f = home_with(TipSays::Finding(Box::new(hint)));
+    f.settle();
+    for text in [
+        "Your Wi-Fi router leaves its channel every 5 seconds to look at others, and the picture stalls each time.",
+        "A fixed Wi-Fi channel in the router’s settings may stop this.",
+        "Got it",
+    ] {
+        assert!(shows(&f, text), "{text}: {:?}", f.drawn);
+    }
+    assert!(!shows(&f, "Not now"));
+    click_text(&mut f, "Why?");
+    f.settle();
+    assert!(shows(&f, "Seen in streams: 5 of 6"), "{:?}", f.drawn);
+    f.l.dialog = Dialog::None;
+    f.settle();
+    assert_eq!(answers(&click_text(&mut f, "Got it")), [TipAction::NotNow]);
+}
+
+#[test]
 fn a_tip_waits_behind_a_dialog_and_a_device_that_asks_to_pair() {
     let mut f = home_with_tip();
     f.l.ask(Dialog::Message {

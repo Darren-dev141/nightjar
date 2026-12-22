@@ -109,7 +109,8 @@ impl Settled {
 
     /// Whether `change` is this one, the other way round, or leads back over it.
     fn covers(&self, peer: &str, change: Change) -> bool {
-        self.peer == peer
+        // The router is the same for every PC.
+        (self.peer == peer || change == Change::Router)
             && match (self.change, change) {
                 (Change::Bitrate { from: a, to: b }, Change::Bitrate { from, to })
                 | (Change::FrameRate { from: a, to: b }, Change::FrameRate { from, to }) => {
@@ -348,6 +349,10 @@ impl Book {
             return true;
         }
         match answer {
+            // Read and understood: there is no change here to check.
+            Answer::Accept if finding.change == Change::Router => {
+                self.put_off(&peer, finding.change, now);
+            }
             Answer::Accept => {
                 self.settle(&peer, finding.change, true, now);
                 self.trial = Some(Trial {

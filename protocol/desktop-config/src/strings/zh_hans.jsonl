@@ -2967,3 +2967,6 @@
 ["The TV’s decoder took no picture of this stream. Close other apps that play video, or choose another Video codec in Settings.", "电视的解码器没有接受此串流的任何画面。请关闭其他正在播放视频的应用，或在设置中选择其他视频编解码器。"]
 ["The TV isn’t taking the picture. Another app may be using its video decoder. Nightjar keeps trying; Reconnect in the Control Center starts the stream anew.", "电视没有接受画面。其他应用可能正在使用其视频解码器。Nightjar 会继续尝试；控制中心里的“重新连接”会重新开始串流。"]
 ["Another PC uses this address now, so it was not chosen.", "现在有另一台电脑使用此地址，因此未选择它。"]
+["Your Wi-Fi router leaves its channel every {} seconds to look at others, and the picture stalls each time.", "你的 Wi-Fi 路由器每 {} 秒就会离开自己的信道去查看其他信道，画面每次都会卡顿。"]
+["A fixed Wi-Fi channel in the router’s settings may stop this.", "在路由器设置中固定 Wi-Fi 信道可能会解决此问题。"]
+["Seen in streams: {} of {}", "出现在串流中：{1} 次中的 {0} 次"]

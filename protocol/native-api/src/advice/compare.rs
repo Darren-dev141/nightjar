@@ -148,6 +148,12 @@ pub(super) fn summary(side: &[&Record], troubled: usize) -> Side {
                 .collect(),
         )
         .map(|kbps| kbps as u32),
+        router_scan_ms: median(
+            side.iter()
+                .filter_map(|record| record.router_scan_ms.map(|ms| ms as f32))
+                .collect(),
+        )
+        .map(|ms| ms as u32),
         troubled: troubled as u32,
         hot_after_minutes: median(hot).map(|minutes| minutes.round().max(1.) as u32),
     }

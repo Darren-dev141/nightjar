@@ -35,6 +35,7 @@ fn extra(shown_ms: f32) -> Extra {
         shown_at: ShownAt::Screen,
         large_kbps: Some(90_000),
         thermal: true,
+        router_scan_ms: None,
     }
 }
 
@@ -160,6 +161,15 @@ fn heat_counts_from_the_start_and_only_when_it_lasts() {
     });
     let hot_after = meter.finish().unwrap().heat.unwrap().hot_after.unwrap();
     assert!((1_195..=1_205).contains(&hot_after), "{hot_after}");
+}
+
+#[test]
+fn a_router_that_leaves_its_channel_is_kept_for_the_whole_stream() {
+    let mut meter = Meter::default();
+    play(&mut meter, 0..400, setup(20_000), |second, _, extra| {
+        extra.router_scan_ms = (second == 200).then_some(5_000);
+    });
+    assert_eq!(meter.finish().unwrap().router_scan_ms, Some(5_000));
 }
 
 #[test]

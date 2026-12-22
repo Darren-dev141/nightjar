@@ -26,6 +26,8 @@ pub(super) fn of(finding: &Finding, with: &[&Record]) -> Option<Result<(), Misse
     }
     let before = &finding.now;
     let (gain, troubled, kept) = match finding.kind {
+        // Nothing was changed here.
+        Kind::Router => return None,
         Kind::Sooner => {
             let after = shown(with, before.shown_at);
             let gain = before.shown_ms? - enough(after)?;

@@ -10,6 +10,8 @@ use crate::ui::doctor_card::copy::decimal;
 
 /// The card's width at most, as the setup card's place on the page.
 const CARD_W: f32 = 560.0;
+/// What to do about a router that keeps leaving its channel.
+const FIXED_CHANNEL: &str = en("A fixed Wi-Fi channel in the router’s settings may stop this.");
 
 /// What Home says about the streams of one PC.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,7 +37,7 @@ pub enum TipAction {
     /// It is on the screen.
     Seen,
     Accept,
-    /// "Not now", or "Keep" for a change that did not help.
+    /// "Not now", "Keep" for a change that did not help, or "Got it" for a hint without a setting.
     NotNow,
     Never,
     Undo,
@@ -105,6 +107,9 @@ fn template(template: Template) -> &'static str {
         Template::RoomWifi => en("Your Wi-Fi carries {} without loss. You use {}."),
         Template::Room => en("Your network carries {} without loss. You use {}."),
         Template::Missed => en("{} did not bring what was expected here. Go back to {}?"),
+        Template::Router => en(
+            "Your Wi-Fi router leaves its channel every {} seconds to look at others, and the picture stalls each time.",
+        ),
     }
 }
 
@@ -117,22 +122,26 @@ fn sentence(finding: &Finding) -> String {
     trf(template(sentence.template), &values)
 }
 
+/// A button's words and what it does.
+type Choice = (String, TipAction);
+
 /// The main button and the one that leaves things as they are.
-fn choices(finding: &Finding) -> (String, String) {
-    let (from, to) = finding.change.values();
+fn choices(finding: &Finding) -> (Choice, Option<Choice>) {
+    let Some((from, to)) = finding.change.values() else {
+        return ((tr("Got it").to_owned(), TipAction::NotNow), None);
+    };
     let to = words(to);
-    if finding.missed {
-        return (
+    let (main, keep) = if finding.missed {
+        (
             trf("Go back to {}", &[&to]),
             trf("Keep {}", &[&words(from)]),
-        );
-    }
-    let main = if finding.other.is_some() {
-        trf("Switch to {}", &[&to])
+        )
+    } else if finding.other.is_some() {
+        (trf("Switch to {}", &[&to]), tr("Not now").to_owned())
     } else {
-        trf("Try {}", &[&to])
+        (trf("Try {}", &[&to]), tr("Not now").to_owned())
     };
-    (main, tr("Not now").to_owned())
+    ((main, TipAction::Accept), Some((keep, TipAction::NotNow)))
 }
 
 /// One side's numbers, the value they belong to first.
@@ -183,25 +192,27 @@ impl Launcher {
         if !std::mem::replace(&mut tip.seen, true) {
             commands.push(Command::Tip(TipAction::Seen));
         }
-        let (text, main, other, why) = match &tip.says {
+        let (text, hint, main, other, why) = match &tip.says {
             TipSays::Finding(finding) => {
                 let (main, keep) = choices(finding);
+                let hint = (finding.change == Change::Router).then(|| tr(FIXED_CHANNEL));
+                (sentence(finding), hint, main, keep, true)
+            }
+            TipSays::Done(change) => {
+                let Some((_, to)) = change.values() else {
+                    return;
+                };
                 (
-                    sentence(finding),
-                    (main, Tone::Raised, TipAction::Accept),
-                    Some((keep, TipAction::NotNow)),
-                    true,
+                    trf(
+                        "{} is set for {} from the next stream.",
+                        &[&words(to), &tip.pc],
+                    ),
+                    None,
+                    (tr("Undo").to_owned(), TipAction::Undo),
+                    None,
+                    false,
                 )
             }
-            TipSays::Done(change) => (
-                trf(
-                    "{} is set for {} from the next stream.",
-                    &[&words(change.values().1), &tip.pc],
-                ),
-                (tr("Undo").to_owned(), Tone::Raised, TipAction::Undo),
-                None,
-                false,
-            ),
         };
         let heading = format!("{} · {}", tr("Stream tip"), tip.pc);
         let width = CARD_W.min(ui.available_width()).max(200.0);
@@ -226,10 +237,13 @@ impl Launcher {
                         )
                         .wrap(),
                     );
+                    if let Some(hint) = hint {
+                        ui.add(egui::Label::new(RichText::new(hint).color(ON_SURFACE)).wrap());
+                    }
                     ui.add_space(space::XS);
                     ui.horizontal_wrapped(|ui| {
-                        let (words, tone, action) = main;
-                        let accept = button(ui, None, &words, tone, Size::CONTROL);
+                        let (words, action) = main;
+                        let accept = button(ui, None, &words, Tone::Raised, Size::CONTROL);
                         self.focus_item(&accept, "tip-main", false);
                         if accept.clicked() {
                             commands.push(Command::Tip(action));
@@ -271,17 +285,30 @@ impl Launcher {
         else {
             return true;
         };
-        let (from, to) = finding.change.values();
+        let sides = match finding.change.values() {
+            Some((from, to)) => vec![
+                side_lines(from, &finding.now),
+                finding
+                    .other
+                    .as_ref()
+                    .map_or_else(Vec::new, |other| side_lines(to, other)),
+            ],
+            None => vec![vec![trf(
+                "Seen in streams: {} of {}",
+                &[&finding.now.troubled, &finding.now.streams],
+            )]],
+        };
         let mut close = false;
         modal(ctx, "tip-reason", |ui| {
             dialog_width(ui, 480.0);
             dialog_title(ui, tr("Why this tip?"));
             ui.label(RichText::new(sentence(finding)).color(ON_SURFACE));
-            let sides = [(from, Some(&finding.now)), (to, finding.other.as_ref())];
-            for (value, side) in sides {
-                let Some(side) = side else { continue };
+            if finding.change == Change::Router {
+                ui.label(RichText::new(tr(FIXED_CHANNEL)).color(ON_SURFACE));
+            }
+            for lines in sides.into_iter().filter(|lines| !lines.is_empty()) {
                 ui.add_space(space::S);
-                for (n, line) in side_lines(value, side).into_iter().enumerate() {
+                for (n, line) in lines.into_iter().enumerate() {
                     let line = RichText::new(line);
                     ui.label(if n == 0 {
                         line.font(semibold(text::BODY)).color(ON_SURFACE)
@@ -296,7 +323,7 @@ impl Launcher {
                 &[pc],
             );
             ui.label(RichText::new(source).color(ON_SURFACE_VARIANT));
-            if !finding.missed {
+            if !finding.missed && finding.change != Change::Router {
                 let promise = trf(
                     "The change applies to {} from the next stream. Nightjar then checks whether it helped.",
                     &[pc],
@@ -328,6 +355,7 @@ mod tests {
         for each in Template::ALL {
             assert_eq!(template(each), each.english());
         }
+        assert_eq!(FIXED_CHANNEL, rubylight_native_api::advice::ROUTER_HINT);
     }
 
     #[test]

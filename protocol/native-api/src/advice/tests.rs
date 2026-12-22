@@ -381,6 +381,37 @@ fn mobile_data_is_never_told_to_use_more() {
     assert_eq!(book.peek(&here(), now), None);
 }
 
+#[test]
+fn a_router_that_leaves_its_channel_is_named_whatever_the_settings_are() {
+    let scanned = |day: u64, seen: bool| Record {
+        router_scan_ms: seen.then_some(5_000 + day as u32),
+        ..stream(day, if day % 2 == 0 { setup() } else { hevc() })
+    };
+    let (mut often, now) = book((0..5).map(|day| scanned(day, day != 1)));
+    let finding = often.show(&here(), now).unwrap();
+    assert_eq!(
+        (finding.kind, finding.change),
+        (Kind::Router, Change::Router)
+    );
+    assert_eq!((finding.now.troubled, finding.now.streams), (4, 5));
+    let english = finding.in_english();
+    assert!(english.what.contains("every 5 seconds"), "{}", english.what);
+    assert_eq!(english.evidence, ["seen in 4 of the last 5 streams"]);
+    // There is no change to check: it is read and comes back once, later.
+    assert!(often.answer(&finding.id, Answer::Accept, now));
+    assert_eq!(often.checking(), None);
+    assert_eq!(often.peek(&here(), now), None);
+
+    let (seldom, now) = book((0..5).map(|day| scanned(day, day > 1)));
+    assert_eq!(seldom.peek(&here(), now), None, "three evenings");
+    let (wired, now) = book((0..5).map(|day| {
+        let mut record = scanned(day, true);
+        record.place.link = Link::Wired;
+        record
+    }));
+    assert_eq!(wired.peek(&here(), now), None);
+}
+
 /// A book whose HEVC advice was accepted, then streams with HEVC shown after `after` ms.
 fn accepted(after: f32, streams: u64) -> (Book, u64) {
     let (mut book, now) = book(two_codecs(3.));
@@ -561,6 +592,7 @@ fn every_sentence_has_a_place_for_each_value() {
         (Template::RoomWifi, 2),
         (Template::Room, 2),
         (Template::Missed, 2),
+        (Template::Router, 1),
     ] {
         assert_eq!(
             template.english().matches("{}").count(),

@@ -103,10 +103,16 @@ pub(super) fn all(records: &[Record], here: &Here, now: u64, bar: Bar) -> Vec<Fi
         place: &last.place,
         bar,
     };
-    let mut found: Vec<_> = [case.loss(), case.decoder(), case.heat(), case.room()]
-        .into_iter()
-        .flatten()
-        .collect();
+    let mut found: Vec<_> = [
+        case.router(),
+        case.loss(),
+        case.decoder(),
+        case.heat(),
+        case.room(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     found.extend(case.better());
     // The larger gain first within one kind; the id settles the rest, so the order is always the same.
     found.sort_by(|a, b| {
@@ -192,6 +198,16 @@ impl Case<'_> {
             // 120 to 119 is no step.
             .filter(|&rate| u64::from(rate) * 10 <= u64::from(self.setup.fps) * 9)
             .max()
+    }
+
+    /// The router keeps leaving its channel, whatever this device's settings are.
+    fn router(&self) -> Option<Finding> {
+        if self.place.link == Link::Wired {
+            return None;
+        }
+        let judged = judged(&self.records);
+        let bad = self.troubled(judged, |record| record.router_scan_ms.is_some())?;
+        Some(self.finding(Kind::Router, Change::Router, summary(judged, bad), None, 0.))
     }
 
     /// Pictures get lost: about a third less bitrate, unless streams at less lost them too.
@@ -438,6 +454,7 @@ fn id(kind: Kind, change: Change) -> String {
         Change::FrameRate { from, to } => (format!("{from}fps"), format!("{to}fps")),
         Change::Pacing { from, to } => (name(from), name(to)),
         Change::Hdr { from, to } => (format!("hdr-{from}"), format!("hdr-{to}")),
+        Change::Router => return name(kind),
     };
     format!("{}:{from}>{to}", name(kind))
 }

@@ -37,6 +37,8 @@ pub struct Extra {
     pub large_kbps: Option<u32>,
     /// The device reports its temperature: [`Stats::thermal_level`] 0 means cool.
     pub thermal: bool,
+    /// The router is known to leave its Wi-Fi channel this often (`channel_scan`).
+    pub router_scan_ms: Option<u32>,
 }
 
 /// Bits a second of large pictures, from running totals: pictures of so many packets that their
@@ -123,6 +125,7 @@ pub struct Meter {
     /// Hot ticks in a row, and the stream's seconds when a long enough row began.
     hot_ticks: u32,
     hot_after: Option<u32>,
+    router_scan_ms: Option<u32>,
 }
 
 fn share(part: u32, of: u32) -> Option<u16> {
@@ -150,6 +153,7 @@ impl Meter {
             let seconds = stats.now_ms.saturating_sub(first) / 1000;
             self.hot_after = Some((seconds as u32).saturating_sub(HOT_SECONDS));
         }
+        self.router_scan_ms = extra.router_scan_ms.or(self.router_scan_ms);
         let part = &mut self.part;
         part.thermal |= extra.thermal;
         if stats.now_ms.saturating_sub(first) < WARMUP_MS || !stats.recent_video {
@@ -224,6 +228,7 @@ impl Meter {
             heat: part.thermal.then_some(Heat {
                 hot_after: self.hot_after,
             }),
+            router_scan_ms: self.router_scan_ms,
             ..Record::default()
         })
     }

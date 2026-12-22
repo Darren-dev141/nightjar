@@ -149,6 +149,7 @@ fn target(change: Change) -> Option<(&'static str, Value)> {
             settings.hdr = to;
             "hdr"
         }
+        Change::Router => return None,
     };
     let mut one = Overrides::default();
     one.capture(&settings, &[key]);
