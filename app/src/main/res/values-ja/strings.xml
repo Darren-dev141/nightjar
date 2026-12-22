@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">Android ARR: この Android バージョンまたは画面では使えません。最高リフレッシュレートを要求します。フレームは次のリフレッシュを待ちます。</string>
     <string name="stream_host_action_failed">PC の操作に失敗しました: %1$s</string>
     <string name="stream_quit_on_leave_failed">PC 上の %1$s を終了できなかったため、まだ実行中です。%2$s</string>
-    <string name="host_launch_permission_denied">PC のウェブ UI で、このデバイスにアプリの起動を許可してください。</string>
+    <string name="host_launch_permission_denied">このデバイスは、この PC ですでに実行中のゲームに参加することしかできません。ここからゲームを開始または終了するには、PC のウェブ UI でアプリの起動を許可してください。</string>
     <string name="videoformat_pyrowave">PyroWave（PC の対応が必要）</string>
     <string name="settings">設定</string>
     <string name="settings_navigate_up">上へ移動</string>
@@ -1119,4 +1119,12 @@
     <string name="library_unpaired">%1$s はこのデバイスを認識しなくなりました。ゲームを表示するには、もう一度ペアリングしてください。</string>
     <string name="backup_restore_not_saved">一部の設定をこのデバイスに保存できなかったため、復元は完了していません。ストレージの空き容量を増やしてから、もう一度バックアップを復元してください。</string>
     <string name="applist_quit_other_device_confirm">別のデバイスがこのゲームを開いています。\nPC 上で終了しますか？保存していない進行状況は失われます。</string>
+    <string name="stream_bitrate_keep">今後はこのビットレートで開始</string>
+    <string name="stream_bitrate_kept">次のストリームは %1$s で開始します</string>
+    <string name="pair_pc_says">PC からのメッセージ: 「%1$s」</string>
+    <string name="continue_here_explains_too">「ここで続ける」を選ぶと、ゲームがこのデバイスに移り、%1$s の配信は終了します。「ここでも配信」を選ぶと、両方のデバイスに表示されます。</string>
+    <string name="continue_here_explains_join">「ここで続ける」を選ぶと、ゲームがこのデバイスに移り、%1$s の配信は終了します。「参加」を選ぶと一緒にプレイできます。先に %1$s で参加の許可が必要な場合があります。</string>
+    <string name="launch_confirm_played_elsewhere">%1$s は %2$s でプレイ中です。その配信は終了し、保存していない進行状況は失われます。</string>
+    <string name="title_av1_low_latency">AV1 の低遅延フラグ</string>
+    <string name="summary_av1_low_latency">AV1 デコーダーの低遅延フラグを制御します。自動は、フラグで停止したデコーダーには以後使用しません。AV1 で音は出るのに映像が出ない場合はオフにしてください。</string>
 </resources>

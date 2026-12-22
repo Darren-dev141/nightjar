@@ -66,6 +66,14 @@ public class NvConnectionLaunchErrorTest {
                 result.messages);
     }
 
+    @Test public void aGuestReadsThePlayersAnswerAndNotThePcsSettings() throws Exception {
+        NvConnectionRecoveryTest.FakeHost.resumeFailure =
+                new HostHttpResponseException(403, "The player did not let you join");
+        Result result = launch(Confirmation.UNEXPECTED);
+        assertEquals(R.string.guest_denied, result.messageId);
+        assertEquals(List.of(context.getString(R.string.guest_denied)), result.messages);
+    }
+
     @Test public void cancellingTheConfirmationIsNotAHostFailure() throws Exception {
         NvConnectionRecoveryTest.FakeHost.resumeFailure = new HostHttpResponseException(410, REPLACE);
         Result result = launch(Confirmation.CANCEL);

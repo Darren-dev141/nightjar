@@ -57,4 +57,5 @@
     <string name="desktop_controls_modifier_action">%1$s. Toca para combinar con una tecla del panel; mantén pulsado para enviar esta tecla sola.</string>
     <string name="desktop_controls_choose_mode">Cambiar modo: %1$s</string>
     <string name="desktop_controls_choose_bank">Cambiar grupo de teclas: %1$s</string>
+    <string name="system_keyboard_hidden_by_android">Android oculta su teclado mientras hay un teclado físico conectado. En los ajustes de Android, en «Teclado físico», activa «Usar teclado en pantalla».</string>
 </resources>

@@ -617,7 +617,8 @@ impl VideoTexture {
                 }
             },
             media::Picture::Frame(frame) => {
-                this.upload_frame(renderer, setup, FrameSource::Ref(frame))
+                let shown = this.upload_frame(renderer, setup, FrameSource::Ref(frame));
+                this.release_native(shown)
             }
             media::Picture::Taken => false,
         })
@@ -652,7 +653,9 @@ impl VideoTexture {
                 .take_v4l2()
                 .is_some_and(|(lease, meta)| this.upload_v4l2_take(renderer, lease, meta)),
             media::Picture::Frame(_) => {
-                this.upload_frame(renderer, setup, FrameSource::Owned(&mut decoded.picture))
+                let source = FrameSource::Owned(&mut decoded.picture);
+                let shown = this.upload_frame(renderer, setup, source);
+                this.release_native(shown)
             }
             media::Picture::Taken => false,
         })
@@ -1739,6 +1742,17 @@ impl VideoTexture {
         shown
     }
 
+    /// Lets go of the last picture of a native decoder once one of FFmpeg's, which took over, is
+    /// `shown`: the lease keeps the old decoder's whole pool.
+    fn release_native(&mut self, shown: bool) -> bool {
+        #[cfg(target_os = "linux")]
+        if shown {
+            self.held_vaapi = None;
+            self.held_v4l2 = None;
+        }
+        shown
+    }
+
     fn upload_frame(
         &mut self,
         renderer: *mut SDL_Renderer,
@@ -2210,9 +2224,6 @@ impl VideoTexture {
                     // The texture samples the decoder's surface: it stays out of the decoder's
                     // hands until the next picture replaces it.
                     self.held = source.take_or_ref();
-                    // FFmpeg took over from a native decoder, whose pool this would keep.
-                    self.held_vaapi = None;
-                    self.held_v4l2 = None;
                     return true;
                 }
                 Err(error) => {

@@ -324,10 +324,17 @@ fn av1_session_extent(
 
 /// The `codedExtent` of a frame's picture resources: its own size. Drivers take the size of the
 /// frame, and of a reference they scale, from there (RADV); the sequence only has the largest.
-fn frame_extent(frame: &Av1FrameInfo, session: vk::Extent2D) -> Result<vk::Extent2D> {
+fn frame_extent(
+    frame: &Av1FrameInfo,
+    min: vk::Extent2D,
+    session: vk::Extent2D,
+) -> Result<vk::Extent2D> {
     let (width, height) = (frame.upscaled_width, frame.frame_height);
     if width > session.width || height > session.height {
         return bad("AV1 frame larger than its sequence allows");
+    }
+    if width < min.width || height < min.height {
+        return bad("AV1 frame smaller than the device decodes");
     }
     Ok(vk::Extent2D { width, height })
 }
@@ -1493,6 +1500,8 @@ pub struct Session {
     std_params: Box<OwnedStdAv1Params>,
     /// The sequence this session was opened for (change = new session).
     seq_params: Av1SeqParams,
+    /// The smallest frame the device decodes.
+    min_coded: vk::Extent2D,
     packed: PackedAv1,
 }
 
@@ -1656,10 +1665,10 @@ impl Session {
             )?;
             // Round the coded extent up to this device's picture-access
             // granularity (verified within its coded-extent range): every
-            // picture image and every picture resource use the rounded extent
-            // from here on (`Session::coded`), while the session itself is
-            // created at the caps maxima below; the render crop is unchanged
-            // (see `vk_decode::Session::open_inner`).
+            // picture image has the rounded extent (`SessionCore::coded`), while
+            // the session itself is created at the caps maxima below and a
+            // picture's resources name its own size (`frame_extent`).
+            let min_coded = probe.min_coded;
             let coded =
                 av1_session_extent(coded, probe.min_coded, probe.max_coded, probe.granularity)
                     .ok_or_else(|| {
@@ -1844,6 +1853,7 @@ impl Session {
                 last_output_image: vk::Image::default(),
                 std_params,
                 seq_params: params.clone(),
+                min_coded,
                 packed: PackedAv1::default(),
             })
         }
@@ -1922,7 +1932,7 @@ impl Session {
             return self.decode_show_existing(info);
         }
         check_picture_submittable(info, au.len())?;
-        let extent = frame_extent(&info.frame, self.core.coded)?;
+        let extent = frame_extent(&info.frame, self.min_coded, self.core.coded)?;
         let mut std_picture = std::pin::pin!(OwnedStdAv1Picture::build(info)?);
         std_picture.as_mut().fixup();
         // Validate packed + aligned bitstream size before claiming a ring slot, then pack

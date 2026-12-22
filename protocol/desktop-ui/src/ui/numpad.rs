@@ -292,11 +292,7 @@ pub fn show(ctx: &Context) {
         modal(ctx, "controller-numpad-modal", |ui| {
             dialog_width(ui, 3.0 * KEY.x + 2.0 * KEY_GAP);
             ui.vertical_centered(|ui| {
-                ui.label(
-                    RichText::new(tr("Enter value"))
-                        .font(bold(text::TITLE))
-                        .color(ON_SURFACE),
-                );
+                dialogs::dialog_title(ui, tr("Enter value"));
                 ui.label(
                     RichText::new(trf("Range: {}", &[&state.range_label()]))
                         .font(regular(text::LABEL))

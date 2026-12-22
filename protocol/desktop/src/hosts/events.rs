@@ -55,19 +55,35 @@ impl Hosts {
                                 }
                                 continue;
                             }
-                            Event::Paired { id, request, .. } => Event::Paired {
+                            // What went wrong by itself says more than the change meanwhile.
+                            Event::Paired {
                                 id,
                                 request,
-                                result: Err(PAIR_UNVERIFIED.into()),
+                                result,
+                            } => Event::Paired {
+                                id,
+                                request,
+                                result: result.and(Err(PAIR_UNVERIFIED.into())),
                             },
                             Event::Unpaired { id, .. } => Event::Unpaired {
                                 id,
                                 result: Err(UNPAIR_FAILED.into()),
                             },
-                            Event::Invited { .. } => Event::Invited {
-                                id: None,
-                                result: Err(INVITE_KNOWN_PC.into()),
-                            },
+                            Event::Invited { result, .. } => {
+                                let gone = selection
+                                    .peers
+                                    .iter()
+                                    .any(|p| self.get(self.canonical_id(p.id)).is_none());
+                                let why = if gone {
+                                    tr("This PC is no longer in your list.")
+                                } else {
+                                    tr(INVITE_KNOWN_PC)
+                                };
+                                Event::Invited {
+                                    id: None,
+                                    result: result.and(Err(why.into())),
+                                }
+                            }
                             _ => continue,
                         }
                     }
@@ -1111,6 +1127,15 @@ impl Hosts {
                 changed = true;
                 let index = self.list.iter().position(|h| h.id == keep_id).unwrap_or(0);
                 if accepts(&self.list[index]) {
+                    if keep_id != id {
+                        // This answer is newer than a check of the kept PC that is still out: its
+                        // failure must not take the PC offline again.
+                        let kept = &mut self.list[index];
+                        kept.poll_seq += 1;
+                        kept.info_seq = kept.poll_seq;
+                        kept.polling = false;
+                        kept.checking = false;
+                    }
                     changed |= self.store_info(index, address, path, result);
                 }
                 // The sighting's poll is over with it: the kept PC is asked over pinned HTTPS now.
@@ -1159,6 +1184,7 @@ impl Hosts {
             Ok(info) => {
                 host.reach = Reach::Online;
                 host.error = None;
+                host.away_advice = None;
                 // The remote address answers only when none of the PC's own did: requests go
                 // there for now, but the PC stays under its own, so the next poll at home finds
                 // it on the LAN again rather than through the router.
@@ -1168,7 +1194,13 @@ impl Hosts {
                     && host.record.pinned_address.is_none())
                 .then(|| address.clone());
                 if !remote {
-                    host.announced.clear();
+                    // Met where it was announced, the PC announced itself. Met elsewhere, another
+                    // PC may have.
+                    if host.announced_left == 0 || host.announced.contains(&address) {
+                        host.announced.clear();
+                    } else {
+                        host.announced_left -= 1;
+                    }
                     changed |= move_to(&mut host.record, &address);
                 }
                 if host.record.server_id() != info.unique_id {
@@ -1248,6 +1280,15 @@ impl Hosts {
                 host.info = Some(info);
             }
             Err(e) => {
+                // Read again only with news: this runs for every poll of a PC that is off.
+                if host.reach != Reach::Offline || host.error.as_deref() != Some(e.as_str()) {
+                    host.away_advice = super::away::advice(
+                        &host.record,
+                        host.info.as_ref(),
+                        &e,
+                        &super::wake_relay::own_subnets(),
+                    );
+                }
                 host.reach = Reach::Offline;
                 host.error = Some(e);
             }
@@ -1316,7 +1357,24 @@ impl Hosts {
             .map(|s| s.address)
             .collect();
         if let Some(host) = self.get_mut(from) {
-            host.announced.retain(|a| !texts.contains(a));
+            // An IPv6 address stays its PC's own. An announcement that names one of this PC's is
+            // its own, and another PC still answers at the address the router has just given it.
+            let own = |a: &String| {
+                a.parse::<std::net::Ipv6Addr>().is_ok()
+                    && !texts.contains(a)
+                    && (host.record.address == *a || host.record.other_addresses.contains(a))
+            };
+            if host.announced.iter().any(own) {
+                return false;
+            }
+            // All of one announcement is one PC's.
+            if host.announced.iter().any(|a| texts.contains(a)) {
+                host.announced.clear();
+            }
+            // A device that gives each check another ID would keep both PCs busy without a pause.
+            if host.passed_on {
+                return false;
+            }
         }
         self.sighted(name, texts, port, Some((from, &server)))
     }
@@ -1332,6 +1390,7 @@ impl Hosts {
         let Some(first) = texts.first() else {
             return false;
         };
+        self.searched_at = None;
         // A PC is an address and a port: another port on the same address is another PC (a
         // second host on that machine, or one added by hand with its own port), until it
         // answers with a listed PC's unique ID.
@@ -1390,15 +1449,24 @@ impl Hosts {
             // has changed its IPv4 address. Try the announcement before the
             // stale addresses, but only a verified reply can change the card.
             // A pinned PC keeps its address, but another one may be there by now.
-            if record
+            let hint = record
                 .pinned_address
                 .as_ref()
                 .is_none_or(|pinned| texts.contains(pinned))
-                && http_port(record.http_port) == port
-                && (host.reach != Reach::Online
-                    || host.via_remote.is_some()
-                    || !texts.contains(&record.address))
+                && http_port(record.http_port) == port;
+            if hint
+                && host.reach == Reach::Online
+                && host.via_remote.is_none()
+                && texts.contains(&record.address)
             {
+                // It answered there, so this is nearly always its own announcement. On another
+                // network it can be another PC's, before this one reads as away: the next poll
+                // looks who is there.
+                if answered.is_none() && !record.unique_id.is_empty() && host.announced.is_empty() {
+                    let address = record.address.clone();
+                    host.announce(vec![address], false);
+                }
+            } else if hint {
                 for address in &texts {
                     nightjar_core::report::redact::add_secret(address);
                 }
@@ -1416,9 +1484,7 @@ impl Hosts {
                     }
                     before != host.announced.len()
                 } else {
-                    let fresh = host.announced != texts;
-                    host.announced = texts;
-                    fresh
+                    host.announce(texts, answered.is_some())
                 };
                 let id = host.id;
                 if host.asked_poll.is_none()

@@ -76,6 +76,16 @@ pub(super) fn unpair_error(error: &nightjar_core::http::Error) -> String {
     }
 }
 
+/// Whether to ask the PC that answered over `path` to forget this device. A PC that refused this
+/// device under its own certificate already has.
+pub(super) fn may_unpair(path: InfoPath, same_pc: bool) -> Result<(), String> {
+    match path {
+        InfoPath::Pinned if same_pc => Ok(()),
+        InfoPath::Refused if same_pc => Err(UNPAIR_NOT_PAIRED.into()),
+        _ => Err(UNPAIR_FAILED.into()),
+    }
+}
+
 /// A pairing request that failed on the way: a network problem, or whatever the client says.
 #[cfg(test)]
 pub(super) fn pair_error(error: &nightjar_core::http::Error) -> String {
@@ -157,9 +167,12 @@ impl Hosts {
             && let Some((pending, secret)) = self.pending_pair.take()
         {
             let kept = self.canonical_id(id);
-            if self.get(kept).is_some_and(|host| {
-                pending.owns(host.connect_address(), http_port(host.record.http_port))
-            }) {
+            // A link carries its PC's address, ID and certificate, which `begin_pairing` checks.
+            if matches!(secret, Secret::Link(_))
+                || self.get(kept).is_some_and(|host| {
+                    pending.listed(host.connect_address(), http_port(host.record.http_port))
+                })
+            {
                 self.begin_pairing(kept, secret);
             } else {
                 self.refuse_pairing(kept, PAIR_UNVERIFIED);
@@ -201,7 +214,18 @@ impl Hosts {
             return;
         }
         let selected = self.selection(Some(host), host.record.server_id());
-        let record = host.connect_record();
+        let mut record = host.connect_record();
+        // The PC shows a code for each of its addresses. Pair at the link's when this PC is known
+        // to have it, whichever of them answered last.
+        if let Secret::Link(link) = &secret
+            && [&record.address, &host.record.address]
+                .into_iter()
+                .chain(&record.other_addresses)
+                .chain(&record.remote_address)
+                .any(|a| nightjar_core::hosts::siblings::same_address(a, &link.host))
+        {
+            record.address.clone_from(&link.host);
+        }
         if !selected.accepts(&record.address, http_port(record.http_port)) {
             self.refuse_pairing(id, PAIR_UNVERIFIED);
             return;
@@ -235,7 +259,10 @@ impl Hosts {
             let result = nightjar_core::hosts::pairing::execute_pair_for_entry(
                 &client, &secret, &entry, false,
             )
-            .map_err(format_pair_failure)
+            .map_err(|kind| {
+                let advice = format_pair_failure(kind);
+                pair_failure_text(&advice, kind, client.take_pairing_refusal())
+            })
             .and_then(|der| {
                 if entry.shared.server_certificate.is_some()
                     && entry.server_certificate_der().as_ref() != Some(&der)
@@ -327,10 +354,7 @@ impl Hosts {
                     let (info, path) = client
                         .server_info_checked(true)
                         .map_err(|_| UNPAIR_FAILED.to_owned())?;
-                    if path != InfoPath::Pinned || record.check_server_id(&info.unique_id).is_err()
-                    {
-                        return Err(UNPAIR_FAILED.to_owned());
-                    }
+                    may_unpair(path, record.check_server_id(&info.unique_id).is_ok())?;
                     client.unpair().map_err(|e| unpair_error(&e))
                 });
             Some(selected.checked(Event::Unpaired { id, result }))

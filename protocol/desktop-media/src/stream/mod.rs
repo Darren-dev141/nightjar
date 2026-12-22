@@ -183,6 +183,7 @@ pub(crate) use input::swap_macos_modifier_key;
 mod launch_curtain;
 mod microphone_watch;
 mod notices;
+mod power_watch;
 mod render;
 mod stats;
 use microphone_watch::{MICROPHONE_BUSY_EVERY, MicrophoneBusyWatch};
@@ -262,8 +263,8 @@ use state::*;
 use types::*;
 pub use types::{
     Display, Exit, Facts, HostDiagnostics, LATENCY_CSV, LaunchPlan, MenuSettings, Overlay,
-    OverlayChange, Sheet, SheetChord, Teardown, Wait, host_client_for, prune_teardowns,
-    reap_session, sheet_chord, spawn_background, spawn_background_checked,
+    OverlayChange, Sheet, SheetChord, StartBitrate, Teardown, Wait, host_client_for,
+    prune_teardowns, reap_session, sheet_chord, spawn_background, spawn_background_checked,
 };
 
 // Kept in `stream/mod.rs` so `desktop-config`'s `strings::tests` scans every marked stream literal.
@@ -284,6 +285,11 @@ const MSG_SHORTCUT_NEEDS_SYSTEM_KEYS: &str =
 const MSG_MIC_NOT_ACCEPTED: &str = en("{} did not accept the microphone");
 const MSG_AUTO_QUALITY_NO_MODE: &str =
     en("Automatic quality stopped: the stream reported no size or frame rate.");
+const MSG_PREVIOUS_STILL_ENDING: &str =
+    en("The previous stream is still ending. Please wait a moment and try again.");
+const MSG_PREVIOUS_NEVER_ENDS: &str = en(
+    "The previous stream does not end: a part of it hangs, often in the graphics driver. Close Nightjar and open it again.",
+);
 const MSG_CANNOT_USE_MODE: &str = en("This stream cannot use the requested size or frame rate.");
 const MSG_COULD_NOT_CHANGE_STREAM: &str = en("Could not change the stream: {}");
 const MSG_PC_DECIDES_NEXT_STREAM: &str =
@@ -485,6 +491,10 @@ pub struct Streaming {
     /// When to ask the host for its hardware readings, and the last sample while it may show.
     hardware_poll: HardwarePoll,
     hardware: Option<HardwareMetrics>,
+    /// This device's battery and heat, and the notice about heat.
+    power_watch: power_watch::PowerWatch,
+    power: nightjar_policy::power::Meter,
+    heat_watch: nightjar_policy::power::HeatWatch,
     /// What the host last said about holding the bitrate down for the network; `None` while it has not.
     link_notice: Option<LinkNotice>,
     /// The stream said once that the PC lowered the bitrate (`notices::link_lowered_toast`).
@@ -497,6 +507,8 @@ pub struct Streaming {
     /// Keep my bitrate as the stream menu last turned it, for the main settings to keep; see
     /// `take_keep_change`.
     keep_change: Option<bool>,
+    /// The bitrate the player keeps for the next streams; see `take_start_bitrate`.
+    start_bitrate_change: Option<u32>,
     /// The host's latest pipeline frame rates; `None` until it sends them.
     pipeline_rates: Option<PipelineRatesReport>,
     pub exit: Option<Exit>,
@@ -691,6 +703,10 @@ pub struct Streaming {
     first_frame: bool,
     /// Pictures in a row the presenter could not show.
     unshown: render::Unshown,
+    /// Nobody sees the window: nothing is drawn.
+    unseen: render::Unseen,
+    /// This pass's picture is read back (a screenshot, the MCP agent): it is drawn in any case.
+    pub capture_wanted: bool,
     /// Pictures shown at least once since the last overlay redraw.
     pub needs_redraw: bool,
     /// Fallback deadline for a once-a-second overlay update when no video frame arrives first.
@@ -712,6 +728,11 @@ impl Streaming {
     pub fn compact_overlay_device_info(&self) -> bool {
         // An Apple TV has no battery and shows the time itself: the row is hidden there too.
         !cfg!(target_os = "tvos") && self.settings.compact_overlay_device_info
+    }
+
+    /// This device's battery charge for the compact overlay; `None` without a battery.
+    pub fn battery_percent(&self) -> Option<u8> {
+        self.power.latest().percent
     }
 
     /// Returns `Some((lut_label, enabled))` when a LUT-capable presenter has an eligible 3D LUT

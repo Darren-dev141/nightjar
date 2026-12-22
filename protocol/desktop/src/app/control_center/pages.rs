@@ -17,6 +17,13 @@ const SCREENSHOT: &str = "screenshot";
 const MUTE_AUDIO: &str = "mute_audio";
 const PRIVACY_CURTAIN: &str = "privacy_curtain";
 
+/// Reconnect, on Power and under a problem a reconnect solves.
+fn reconnect_row(ui: &mut egui::Ui, s: &mut Streaming) {
+    if menu_style::action(ui, Icon::Reconnect, tr("Reconnect"), None).clicked() {
+        s.exit = Some(Exit::Reconnect);
+    }
+}
+
 /// What a page needs of the app while it draws, and what it asks for.
 pub(super) struct Host<'a> {
     pub(super) ctx: &'a egui::Context,
@@ -244,6 +251,7 @@ impl Host<'_> {
         }
         if on_module && tab == DrawerTab::Quick {
             self.news(ui);
+            self.problems(ui);
         }
         let tiles = if on_module {
             self.tiles(tab.0)
@@ -340,6 +348,32 @@ impl Host<'_> {
     fn has_stream_feature(&self, feature: nightjar_core::http::Feature) -> bool {
         self.s.facts.role == nightjar_core::http::AppRole::Stream
             && self.s.plan.info.capabilities.has(feature)
+    }
+
+    /// What this device and the PC say is wrong with the stream right now, each in a line, with
+    /// Reconnect under them where a reconnect helps. A line goes with its cause: this device's at
+    /// once, the PC's with its next answer.
+    fn problems(&mut self, ui: &mut egui::Ui) {
+        use nightjar_desktop_ui::ui::doctor_card::copy;
+        for text in self.s.problems_here(self.pads) {
+            cards::notice_row(ui, &text);
+            ui.add_space(cards::GAP);
+        }
+        let problems = self.s.pc_problems(self.pads);
+        // A still picture draws no frames of its own: the page asks for the next look.
+        ui.ctx()
+            .request_repaint_after(stream::doctor_v2::PROBLEMS_EVERY);
+        for text in problems
+            .iter()
+            .filter_map(|&problem| copy::problem(problem))
+        {
+            cards::notice_row(ui, text);
+            ui.add_space(cards::GAP);
+        }
+        if nightjar_policy::stream_problems::reconnect_helps(&problems) {
+            reconnect_row(ui, self.s);
+            ui.add_space(cards::GAP);
+        }
     }
 
     fn party_audio(&mut self, ui: &mut egui::Ui, focus_first: bool) {
@@ -520,6 +554,26 @@ impl Host<'_> {
                     bitrate_slider_bar_for(ui, &mut rates.menu_kbps, ceiling, !busy && !locked);
             }
         });
+        // The row stays once pressed and says what it did, so the focus keeps its place.
+        if let Some(kept) = s.start_bitrate() {
+            let label = match kept {
+                stream::StartBitrate::Offered => {
+                    tr("Start with this bitrate from now on").to_owned()
+                }
+                stream::StartBitrate::Kept(kbps) => trf(
+                    "The next stream starts with {}",
+                    &[&nightjar_desktop_ui::stream_overlay_widgets::bitrate_label(
+                        kbps,
+                    )],
+                ),
+            };
+            let pressed = menu_style::group(ui, |ui| {
+                menu_style::action(ui, Icon::Gauge, &label, None).clicked()
+            });
+            if pressed {
+                s.keep_start_bitrate();
+            }
+        }
         apply
     }
 
@@ -794,9 +848,7 @@ impl Host<'_> {
                 if rate_change || controls.size_editor {
                     menu_style::note(
                         ui,
-                        tr(
-                            "The bitrate, frame rate and size you set here are for this session only.",
-                        ),
+                        tr("The frame rate and size you set here are for this session only."),
                     );
                 }
             });
@@ -1187,11 +1239,7 @@ impl Host<'_> {
                     ctx.memory_mut(|m| m.surrender_focus(m.focused().unwrap_or(egui::Id::NULL)));
                 }
             }
-            "reconnect" => {
-                if menu_style::action(ui, Icon::Reconnect, tr("Reconnect"), None).clicked() {
-                    s.exit = Some(Exit::Reconnect);
-                }
-            }
+            "reconnect" => reconnect_row(ui, s),
             // On Power, not beside Disconnect: it reads too much like it. Asked first.
             "end_host_session" => {
                 if menu_style::action(

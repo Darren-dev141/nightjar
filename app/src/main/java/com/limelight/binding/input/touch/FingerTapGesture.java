@@ -38,6 +38,11 @@ public final class FingerTapGesture {
         if (started) travel = Math.max(travel, Math.max(Math.abs(x - startX), Math.abs(y - startY)));
     }
 
+    /** Whether the fingers down at {@code time} can still become a tap. */
+    public boolean isPossible(long time, float slop) {
+        return started && !invalid && maxPointers <= 4 && time - downTime < TIME_LIMIT_MS && travel <= slop;
+    }
+
     /** Keep consuming a canceled sequence until all fingers lift, without triggering an action. */
     public void invalidate() { invalid = true; }
 

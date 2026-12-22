@@ -90,6 +90,16 @@ public class DecoderBenchmarkCompatibilityTest {
                 .commit();
         assertNull(DecoderBenchmark.summary(app));
 
+        // AV1's own setting does too, and its Auto keeps the measurements made before it existed.
+        PreferenceManager.getDefaultSharedPreferences(app).edit().clear()
+                .putString(PreferenceConfiguration.AV1_LOW_LATENCY_MODE_PREF_STRING, "auto").commit();
+        assertNotNull(DecoderBenchmark.summary(app));
+        PreferenceManager.getDefaultSharedPreferences(app).edit()
+                .putString(PreferenceConfiguration.AV1_LOW_LATENCY_MODE_PREF_STRING, "off").commit();
+        assertNull(DecoderBenchmark.summary(app));
+        PreferenceManager.getDefaultSharedPreferences(app).edit().clear()
+                .putString(PreferenceConfiguration.MTK_LOW_LATENCY_MODE_PREF_STRING, "off").commit();
+
         // Interrupted remeasurement under the new key (only H.264 finishes before a stream starts)
         // must drop previous-generation HEVC/AV1 timings atomically.
         String newKey = oldKey + "|mtk-low-latency-off";

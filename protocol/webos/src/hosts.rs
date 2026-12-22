@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use nightjar_core::connect::launch::is_retryable_http_error;
-use nightjar_core::hosts::manager::{HostManager, HostSnapshot};
+use nightjar_core::hosts::manager::{HostManager, HostSnapshot, LinkAddOutcome};
 use nightjar_core::hosts::pairing::{PairSecret, execute_pair_for_entry};
 use nightjar_core::hosts::{EndpointSlot, HostEntry};
 use nightjar_core::http::{Error as HttpError, HostClient};
@@ -303,7 +303,10 @@ impl Hosts {
                 let client = request_client(&manager, &reach)?;
                 let der =
                     execute_pair_for_entry(&client, &PairSecret::Pin(pin), &reach.entry, false)
-                        .map_err(pair_failure_text)?;
+                        .map_err(|kind| {
+                            let advice = pair_failure_advice(kind);
+                            words::pair_failure_text(advice, kind, client.take_pairing_refusal())
+                        })?;
                 manager
                     .save_pairing(&reach, &der)
                     .map_err(|e| e.to_string())?;
@@ -478,7 +481,8 @@ impl Hosts {
         });
     }
 
-    pub fn wake(&self, uuid: &str) {
+    /// Sends the PC's wake packets on a worker, for wake `run` of the interface's PC `host`.
+    pub fn wake(&self, uuid: &str, host: u64, run: u64) {
         let Some(s) = self.manager.get_snapshot(uuid) else {
             return;
         };
@@ -486,7 +490,7 @@ impl Hosts {
         let events = self.events.clone();
         std::thread::spawn(move || {
             let endpoints = vec![(shared.address.clone(), shared.http_port)];
-            let host = nightjar_core::wol::WakeHost {
+            let target = nightjar_core::wol::WakeHost {
                 mac: shared.mac.as_deref(),
                 endpoints: &endpoints,
                 wake_macs: &shared.wake_macs,
@@ -498,9 +502,9 @@ impl Hosts {
                 broadcasts: local_broadcasts(),
                 ..Default::default()
             };
-            let result = nightjar_core::wol::plan(&host, &links)
+            let result = nightjar_core::wol::plan(&target, &links)
                 .and_then(|plan| nightjar_core::wol::send_udp(&plan));
-            send_event(&events, Event::Woke { result });
+            send_event(&events, Event::Woke { host, run, result });
         });
     }
 
@@ -562,6 +566,16 @@ fn reserve_add(
         .then_some(endpoint)
 }
 
+/// A typed address that a saved PC cannot be matched with still answered.
+fn add_failure_text(why: LinkAddOutcome) -> String {
+    match why {
+        LinkAddOutcome::CertificateMismatch => tr(words::ANOTHER_PC_ANSWERS).to_owned(),
+        LinkAddOutcome::Added | LinkAddOutcome::Unreachable => {
+            failure_text::no_pc_there_text().to_owned()
+        }
+    }
+}
+
 fn add_in_background(
     manager: &HostManager,
     adding: &Arc<Mutex<HashSet<EndpointSlot>>>,
@@ -589,9 +603,11 @@ fn add_in_background(
         entry.shared.http_port = endpoint.port;
         entry.shared.manual = manual;
         let added = if manual {
-            manager.add_computer_blocking(entry)
+            manager.add_typed_computer(entry)
         } else {
-            manager.discover_computer(entry)
+            manager
+                .discover_computer(entry)
+                .ok_or(LinkAddOutcome::Unreachable)
         };
         adding
             .lock()
@@ -599,10 +615,10 @@ fn add_in_background(
             .remove(&endpoint);
         logf!(
             "add {address}: {}",
-            if added.is_some() {
-                "found"
-            } else {
-                "no answer"
+            match &added {
+                Ok(_) => "found",
+                Err(LinkAddOutcome::CertificateMismatch) => "answers as another PC",
+                Err(_) => "no answer",
             }
         );
         if manual {
@@ -611,7 +627,7 @@ fn add_in_background(
                     uuid: s.entry.shared.unique_id,
                     name: s.entry.shared.name,
                 })
-                .ok_or_else(|| failure_text::no_pc_there_text().to_owned());
+                .map_err(add_failure_text);
             let address = typed_address(&endpoint);
             send_event(&events, Event::Added { address, result });
         }
@@ -914,7 +930,7 @@ fn typed_address(endpoint: &EndpointSlot) -> String {
 
 /// The desktop's words for a failed pairing. The TV shows a PIN and never reads a link, so a PC
 /// with another certificate is one that failed its identity check.
-fn pair_failure_text(kind: PairFailureKind) -> String {
+fn pair_failure_advice(kind: PairFailureKind) -> &'static str {
     tr(match kind {
         PairFailureKind::PinWrong
         | PairFailureKind::OneTimePinWrong
@@ -929,7 +945,6 @@ fn pair_failure_text(kind: PairFailureKind) -> String {
             words::PAIR_DECLINED
         }
     })
-    .into()
 }
 
 /// Each IPv4 adapter's broadcast address, for Wake-on-LAN.
@@ -965,6 +980,18 @@ fn local_broadcasts() -> std::collections::BTreeSet<Ipv4Addr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_typed_address_of_a_pc_that_no_longer_matches_does_not_read_as_no_answer() {
+        assert_eq!(
+            add_failure_text(LinkAddOutcome::CertificateMismatch),
+            tr(words::ANOTHER_PC_ANSWERS)
+        );
+        assert_eq!(
+            add_failure_text(LinkAddOutcome::Unreachable),
+            failure_text::no_pc_there_text()
+        );
+    }
 
     #[test]
     fn apps_and_launch_require_the_exact_server_id_and_pair_status() {

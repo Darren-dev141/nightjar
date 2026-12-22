@@ -108,6 +108,7 @@ fn at_150_percent_in_german_a_1280x720_window_clips_no_button() {
             Dialog::ConfirmReplace {
                 app: "Another long game title".into(),
                 running: "A game with a rather long title".into(),
+                played_on: Some("A long name for a television".into()),
             },
             Dialog::ContinueHere {
                 host: id,

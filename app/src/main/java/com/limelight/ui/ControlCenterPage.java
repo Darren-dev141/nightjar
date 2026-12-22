@@ -160,6 +160,12 @@ final class ControlCenterPage {
                 com.google.android.material.R.attr.colorOnSurfaceVariant);
     }
 
+    /** An action that shows only at times, so never the one D-pad focus starts on. */
+    MaterialButton addPassingAction(ViewGroup parent, int icon, CharSequence label) {
+        return ActionSheetRows.addAction(context, parent, icon, label, com.google.android.material.R.attr.colorOnSurface,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, spacing, television);
+    }
+
     /** An action with a second, quieter line that says what will happen. */
     MaterialButton addAction(int icon, CharSequence label, CharSequence note) {
         return addAction(content, icon, ActionSheetRows.withNote(context, label, note),

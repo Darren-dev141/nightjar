@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbDeviceConnection;
+import android.hardware.usb.UsbInterface;
 import android.hardware.usb.UsbManager;
 import android.os.Binder;
 import android.os.Build;
@@ -513,17 +514,26 @@ public class UsbDriverService extends Service implements UsbDriverListener {
                 return;
             }
 
-            // Open the device
-            UsbDeviceConnection connection;
-            try {
-                connection = usbManager.openDevice(device);
-            } catch (SecurityException e) {
-                LimeLog.warning("USB permission denied");
-                reportStartFailed(device.getDeviceId());
+            if (SteamController2026Driver.canClaimDevice(device)) {
+                boolean opened = false;
+                for (UsbInterface hidInterface : SteamController2026Driver.findHidInterfaces(device)) {
+                    UsbDeviceConnection connection = openDevice(device);
+                    if (connection == null) {
+                        break;
+                    }
+                    opened = true;
+                    claimAndStart(new SteamController2026Driver(
+                            device, hidInterface, connection, nextDeviceId++, this), device);
+                }
+                if (!opened) {
+                    reportStartFailed(device.getDeviceId());
+                }
                 return;
             }
+
+            // Open the device
+            UsbDeviceConnection connection = openDevice(device);
             if (connection == null) {
-                LimeLog.warning("Unable to open USB device: "+device.getDeviceName());
                 reportStartFailed(device.getDeviceId());
                 return;
             }
@@ -531,10 +541,7 @@ public class UsbDriverService extends Service implements UsbDriverListener {
 
             AbstractController controller;
 
-            if (SteamController2026Driver.canClaimDevice(device)) {
-                controller = new SteamController2026Driver(device, connection, nextDeviceId++, this);
-            }
-            else if (GameSirHidController.canClaimDevice(device)) {
+            if (GameSirHidController.canClaimDevice(device)) {
                 controller = new GameSirHidController(device, connection, nextDeviceId++, this);
             }
             else if (DualSenseController.canClaimDevice(device)) {
@@ -560,15 +567,39 @@ public class UsbDriverService extends Service implements UsbDriverListener {
                 return;
             }
 
-            // Claim it at once so a detach or stop during its start finds it. Starting does USB
-            // transfers that take seconds on a failing pad; the controller's stop() closes the connection.
-            claimController(controller);
-            int usbDeviceId = device.getDeviceId();
-            controller.startOnUsbWorker(() -> {
-                unclaimController(controller);
-                reportStartFailed(usbDeviceId);
-            });
+            claimAndStart(controller, device);
         }
+    }
+
+    /** Opens {@code device}, or logs why not and returns null. */
+    private UsbDeviceConnection openDevice(UsbDevice device) {
+        UsbDeviceConnection connection;
+        try {
+            connection = usbManager.openDevice(device);
+        } catch (SecurityException e) {
+            LimeLog.warning("USB permission denied");
+            return null;
+        }
+        if (connection == null) {
+            LimeLog.warning("Unable to open USB device: "+device.getDeviceName());
+        }
+        return connection;
+    }
+
+    private void claimAndStart(AbstractController controller, UsbDevice device) {
+        // Claim it at once so a detach or stop during its start finds it. Starting does USB
+        // transfers that take seconds on a failing pad; the controller's stop() closes the connection.
+        claimController(controller);
+        controller.startOnUsbWorker(() -> {
+            unclaimController(controller);
+            // The other controllers of a wireless puck keep working without this one.
+            for (AbstractController other : controllers) {
+                if (isControllerForDevice(other, device)) {
+                    return;
+                }
+            }
+            reportStartFailed(device.getDeviceId());
+        });
     }
 
     private void reportStartFailed(int usbDeviceId) {

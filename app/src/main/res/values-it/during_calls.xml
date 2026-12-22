@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_list_during_calls">Durante le chiamate</string>
+    <string name="summary_list_during_calls">«Continua a giocare» lascia attivi l’audio del gioco e il microfono durante le chiamate in altre app, come una chat vocale, ma Android può riservare il microfono alla chiamata. Una telefonata mette sempre in pausa entrambi.</string>
+    <string name="during_calls_pause">Metti in pausa audio e microfono</string>
+    <string name="during_calls_keep">Continua a giocare</string>
+    <string name="call_paused_stream">L’audio del gioco e il microfono sono in pausa durante la chiamata</string>
+</resources>

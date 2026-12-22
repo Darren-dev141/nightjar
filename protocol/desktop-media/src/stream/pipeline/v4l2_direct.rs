@@ -40,7 +40,7 @@ use std::sync::atomic::Ordering;
 #[cfg(target_os = "linux")]
 use nightjar_core::session;
 use nightjar_core::session::{DecodeStatus, VideoSetup};
-use nightjar_core::video::Frame;
+use nightjar_core::video::{Frame, FrameType};
 
 #[cfg(target_os = "linux")]
 use super::Decoded;
@@ -396,7 +396,12 @@ impl V4l2Direct {
         let started = session::now_us();
         // What the driver finished since the last frame counts before the clock is read.
         if self.session.is_some() {
-            self.drain_pictures(frame.number, false, false, false)?;
+            let key = frame.frame_type == FrameType::Idr;
+            let (_, rebuild) = self.drain_pictures(frame.number, key, false, false)?;
+            if rebuild {
+                // The driver moved to another format, which this key frame opens a session for.
+                self.reset_for_rebuild();
+            }
         }
         let decoded_now = self.shared.counters.decoded.load(Ordering::Relaxed);
         note_decoded_progress(

@@ -571,7 +571,13 @@ impl Drop for Evdev {
         lock.lock().unwrap_or_else(PoisonError::into_inner).stop = true;
         wake.notify_all();
         if let Some(thread) = self.scanner.take() {
-            let _ = thread.join();
+            // It opens device files, which can block on a device that does not answer.
+            nightjar_core::hang::join_within(
+                thread,
+                "the touchpad scanner",
+                nightjar_core::hang::SLOW_PART,
+                |line| eprintln!("nightjar: {line}"),
+            );
         }
     }
 }

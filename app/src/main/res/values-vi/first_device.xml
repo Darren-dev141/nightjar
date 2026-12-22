@@ -65,4 +65,7 @@
     <string name="connection_test_step_jitter">Độ trễ liên tục thay đổi. Hãy kết nối bằng cáp, hoặc tạm dừng các lượt tải xuống khác trong mạng này.</string>
     <string name="connection_test_step_speed">Kết nối chậm hơn mức stream cần. Hãy giảm tốc độ bit trong Cài đặt.</string>
     <string name="connection_test_good">Tốt cho stream</string>
+    <string name="stream_device_hot">Thiết bị này đang nóng và tự giảm tốc độ. Tốc độ khung hình hoặc độ phân giải thấp hơn sẽ giúp máy nguội đi.</string>
+    <string name="perf_overlay_battery">Pin: %1$s W</string>
+    <string name="perf_overlay_battery_left">Pin: %1$s W, còn %2$s</string>
 </resources>

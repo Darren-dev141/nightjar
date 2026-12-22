@@ -9,13 +9,13 @@ use nightjar_desktop_media::shortcuts_runtime::ButtonSdlExt;
 mod helpers;
 pub(crate) use helpers::{
     FolderPick, StickNav, TriggerNav, animations_seen, controllers_focused,
-    effective_launcher_window_mode, launcher_gamepad_input_allowed, pointer_input,
-    sc26_stream_local_routing_allowed, ui_gamepad_navigation_allowed, window_input_focused,
-    window_shown,
+    effective_launcher_window_mode, launcher_focus_after_stream, launcher_gamepad_input_allowed,
+    pointer_input, sc26_stream_local_routing_allowed, ui_gamepad_navigation_allowed, window_shown,
 };
 use helpers::{decodes_on_device, synth_sc26_mouse_button, synth_sc26_mouse_motion};
 
-/// Dispatch focus before launcher shortcuts and the normal egui fallback.
+/// Dispatch focus before launcher shortcuts and the normal egui fallback. The wheel turns the window
+/// under the pointer, focused or not, as every desktop does.
 fn dispatch_launcher_focus(gui: &mut gui::Gui, event: &SDL_Event) -> bool {
     // SAFETY: the type is the common SDL event discriminant.
     match SDL_EventType(unsafe { event.r#type }) {
@@ -29,7 +29,6 @@ fn dispatch_launcher_focus(gui: &mut gui::Gui, event: &SDL_Event) -> bool {
         | SDL_EVENT_TEXT_EDITING
         | SDL_EVENT_MOUSE_BUTTON_DOWN
         | SDL_EVENT_MOUSE_BUTTON_UP
-        | SDL_EVENT_MOUSE_WHEEL
         | SDL_EVENT_FINGER_DOWN
         | SDL_EVENT_FINGER_MOTION
         | SDL_EVENT_FINGER_UP
@@ -82,7 +81,7 @@ thread_local! {
     static LAUNCHER_WAKE_EVENTS: Cell<u64> = const { Cell::new(0) };
     /// True once the launcher UI has rendered at least one visible frame.
     static LAUNCHER_DRAWN_ONCE: Cell<bool> = const { Cell::new(false) };
-    /// When the launcher last drew, for [`App::hold_full_rate`].
+    /// When the launcher last drew, for [`App::pace_display`].
     #[cfg(target_os = "ios")]
     static LAUNCHER_DREW: Cell<Option<Instant>> = const { Cell::new(None) };
 }
@@ -263,9 +262,17 @@ pub(crate) fn refreshes_hdr_display(kind: SDL_EventType) -> bool {
 impl App {
     /// Keeps the screen at its full refresh rate in a stream above 60 fps. iPhone Duo: also while a
     /// page is under a finger, coasts or animates (the launcher drew within the last moment), and in
-    /// any stream without a display link of its own.
+    /// any stream without a display link of its own. Lets it rest while the home screen stands still.
     #[cfg(target_os = "ios")]
-    pub(crate) fn hold_full_rate(&self) {
+    pub(crate) fn pace_display(&self) {
+        let ms_ago = |at: Option<Instant>| at.map(|at| at.elapsed().as_millis() as u64);
+        let home = nightjar_policy::power::HomeScreen {
+            streaming: self.streaming.is_some() || self.attempts.is_busy(),
+            controllers: !self.pads.pads.is_empty(),
+            drawn_ms_ago: ms_ago(LAUNCHER_DREW.with(Cell::get)),
+            touched_ms_ago: ms_ago(ios_bridge::last_input()),
+        };
+        ios_bridge::rest_display(home.rests());
         let duo = ios_bridge::known_foldable();
         let moving = duo
             && LAUNCHER_DREW
@@ -436,7 +443,7 @@ impl App {
                                     let flags = SDL_GetWindowFlags(self.window);
                                     eprintln!(
                                         "nightjar: Gamescope launcher D-pad: source={source}, input_focus={}, keyboard_focus={}, occluded={}, overlay_watch={}",
-                                        window_input_focused(flags),
+                                        helpers::window_input_focused(flags),
                                         SDL_GetKeyboardFocus() == self.window,
                                         flags & SDL_WINDOW_OCCLUDED != 0,
                                         handheld::overlay::watching(),
@@ -1295,10 +1302,14 @@ impl App {
                             );
                         }
                         (Ok(_), None) => {}
-                        (Err(error), _) => self.launcher.notify(
-                            tr("Could not join over the internet"),
-                            crate::hosts::invite_error(&error),
-                        ),
+                        (Err(error), _) => {
+                            eprintln!("nightjar: opening an invite failed: {error}");
+                            let failure = nightjar_core::internet::path_failure(&error);
+                            self.launcher.notify(
+                                tr("Could not join over the internet"),
+                                crate::hosts::invite_error(&error, failure),
+                            );
+                        }
                     }
                 }
                 HostEvent::Paired { id, result, .. } => {
@@ -1649,9 +1660,9 @@ impl App {
                             Some(c) => self.attempt_failed(&c, e),
                             None => self.launcher.message(tr("The stream could not start"), e),
                         },
-                        ConnectFailed::ConfirmReplace(plan) => {
+                        ConnectFailed::ConfirmReplace { plan, played } => {
                             if !self.open_play_game_running() {
-                                self.ask_replace(plan);
+                                self.ask_replace(plan, played);
                             }
                         }
                         ConnectFailed::Moved { host, app, device } => {

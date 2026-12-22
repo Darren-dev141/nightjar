@@ -138,19 +138,57 @@ pub fn guest_ended(reason: &str) -> bool {
         .any(|ending| reason.starts_with(ending))
 }
 
-/// Whether a launch refusal is a join the player turned down or the host refused; the caller
-/// shows the message as it is and does not retry.
-pub fn join_refused(message: &str) -> bool {
-    const REFUSALS: [&str; 6] = [
-        "This game has as many guests as it takes",
-        "The player did not let you join",
-        "Nobody answered your request to join",
-        "The game ended before you could join",
-        REVOKED,
-        INVITED_JOINS_ONLY,
+/// What the PC tells a guest, or a device that asked to join: every client says it in the player's
+/// language, with what to do next, in place of the PC's words and of the advice about this PC's
+/// settings, which a friend cannot change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuestNotice {
+    /// The person playing chose Deny.
+    Denied,
+    /// Nobody answered within the PC's wait.
+    Unanswered,
+    /// The game takes no more guests.
+    Full,
+    /// The game ended, before the join or during it.
+    GameEnded,
+    /// The person playing chose Block.
+    Blocked,
+    /// The person playing chose Kick.
+    Removed,
+    /// The guest's time ran out.
+    TimeEnded,
+    /// A device paired from an invite asked for anything but the game being played.
+    NothingToJoin,
+}
+
+/// Reads the PC's words to a guest: the refusal of a launch, or why its stream ended
+/// (`RustHostLastFailure`). None for anything else, which keeps the PC's own words.
+pub fn guest_notice(message: &str) -> Option<GuestNotice> {
+    const WORDS: [(&str, GuestNotice); 9] = [
+        ("The player did not let you join", GuestNotice::Denied),
+        (
+            "Nobody answered your request to join",
+            GuestNotice::Unanswered,
+        ),
+        (
+            "This game has as many guests as it takes",
+            GuestNotice::Full,
+        ),
+        (
+            "The game ended before you could join",
+            GuestNotice::GameEnded,
+        ),
+        (GAME_OVER, GuestNotice::GameEnded),
+        (REVOKED, GuestNotice::Blocked),
+        (KICKED, GuestNotice::Removed),
+        (EXPIRED, GuestNotice::TimeEnded),
+        (INVITED_JOINS_ONLY, GuestNotice::NothingToJoin),
     ];
     let message = message.trim();
-    REFUSALS.iter().any(|refusal| message.starts_with(refusal))
+    WORDS
+        .iter()
+        .find(|(words, _)| message.starts_with(words))
+        .map(|(_, notice)| *notice)
 }
 
 #[cfg(test)]
@@ -249,10 +287,36 @@ mod tests {
         assert!(guest_ended(" The game you joined ended "));
         assert!(!guest_ended("Encoder failed"));
         assert!(!guest_ended(""));
-        assert!(join_refused("The player did not let you join"));
-        assert!(join_refused(REVOKED));
-        assert!(join_refused(INVITED_JOINS_ONLY));
-        assert!(!join_refused("Launch failed"));
+    }
+
+    #[test]
+    fn every_word_of_the_pc_to_a_guest_is_known() {
+        for (words, notice) in [
+            ("The player did not let you join", GuestNotice::Denied),
+            (
+                "Nobody answered your request to join",
+                GuestNotice::Unanswered,
+            ),
+            (
+                " This game has as many guests as it takes ",
+                GuestNotice::Full,
+            ),
+            (
+                "The game ended before you could join",
+                GuestNotice::GameEnded,
+            ),
+            (GAME_OVER, GuestNotice::GameEnded),
+            (REVOKED, GuestNotice::Blocked),
+            (KICKED, GuestNotice::Removed),
+            (EXPIRED, GuestNotice::TimeEnded),
+            (INVITED_JOINS_ONLY, GuestNotice::NothingToJoin),
+        ] {
+            assert_eq!(guest_notice(words), Some(notice), "{words}");
+        }
+        assert!(GUEST_ENDINGS.iter().all(|w| guest_notice(w).is_some()));
+        for other in ["Launch failed", "Device disabled", ""] {
+            assert_eq!(guest_notice(other), None, "{other:?}");
+        }
     }
 
     #[test]

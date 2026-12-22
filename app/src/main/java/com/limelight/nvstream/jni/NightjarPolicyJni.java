@@ -31,6 +31,14 @@ public final class NightjarPolicyJni {
     public static native int abrCeilingKbps(long handle);
     public static native int abrFloorKbps(long handle);
 
+    // Battery and heat (nightjar_policy::power); -1 stands for unknown
+    public static native long powerCreate();
+    public static native void powerDestroy(long handle);
+    public static native void powerAdd(long handle, long nowMs, boolean onBattery, int drawMw, int leftMwh);
+    public static native int powerDrawMw(long handle);
+    public static native int powerMinutesLeft(long handle);
+    public static native boolean powerHeatNotice(long handle, long nowMs, int thermalLevel);
+
     // ClientHintBitrateController
     public static native int[] clientHintRange(int initialKbps);
     public static native long clientHintCreate(int initialKbps, int limitKbps, long nowMs);
@@ -170,6 +178,11 @@ public final class NightjarPolicyJni {
             int stateOrdinal, boolean fromLink, boolean oneTime, boolean inGame);
     public static native int classifyPairingHttpRefusal(boolean fromLink, boolean oneTime);
     public static native int classifyInviteError(String msg);
+
+    // Playing away from home (nightjar-policy away.rs, protocol/android/src/internet.rs)
+    public static native int awayReadiness(boolean ownWay, boolean onHere, int hostVersion, boolean key);
+    public static native int awayAdvice(boolean away, boolean ownWay, boolean onHere, int hostVersion, boolean key,
+                                        String words);
     public static native boolean isTunnelAddress(String ip);
 
     // Recovery, Exit, ContinueHere, InputOnly, Roaming (`protocol/android/src/policy_recovery.rs`)
@@ -491,4 +504,11 @@ public final class NightjarPolicyJni {
      * {@code {"error": "invalid", "detail"}}.
      */
     public static native String doctorDiagnose(String request);
+
+    /**
+     * What the PC says is wrong with the stream right now ({@code nightjar_policy::stream_problems}), of the parts this
+     * device uses: {@code snapshot} is the PC's {@code GET /stream/doctor} answer, and the answer is
+     * {@code {"problems": ["sound_stopped", ...], "reconnect": true}} in the order to show them.
+     */
+    public static native String streamProblems(String snapshot, boolean picture, boolean sound, boolean input, boolean controller);
 }

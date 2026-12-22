@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">ARR de Android: no disponible en esta versión de Android o pantalla. Se pide la frecuencia más alta; los fotogramas siguen esperando a la siguiente actualización.</string>
     <string name="stream_host_action_failed">Error en la acción del PC: %1$s</string>
     <string name="stream_quit_on_leave_failed">No se pudo cerrar %1$s en el PC, así que sigue en ejecución. %2$s</string>
-    <string name="host_launch_permission_denied">Permite que este dispositivo abra aplicaciones en la interfaz web del PC.</string>
+    <string name="host_launch_permission_denied">Este dispositivo solo puede unirse a un juego que ya esté en marcha en este PC. Para iniciar o cerrar juegos desde aquí, permítele abrir aplicaciones en la interfaz web del PC.</string>
     <string name="videoformat_pyrowave">PyroWave (requiere compatibilidad del PC)</string>
     <string name="settings">Ajustes</string>
     <string name="settings_navigate_up">Subir</string>
@@ -1121,4 +1121,12 @@
     <string name="library_unpaired">%1$s ya no reconoce este dispositivo. Vuelve a vincularlo para ver sus juegos.</string>
     <string name="backup_restore_not_saved">No se pudieron guardar algunos ajustes en este dispositivo, así que la restauración está incompleta. Libera espacio y vuelve a restaurar la copia de seguridad.</string>
     <string name="applist_quit_other_device_confirm">Otro dispositivo tiene abierto este juego.\n¿Cerrarlo en el PC? Se pierde el progreso no guardado.</string>
+    <string name="stream_bitrate_keep">Empezar con esta tasa de bits a partir de ahora</string>
+    <string name="stream_bitrate_kept">La próxima transmisión empieza con %1$s</string>
+    <string name="pair_pc_says">El PC dice: «%1$s»</string>
+    <string name="continue_here_explains_too">«Continuar aquí» pasa el juego a este dispositivo y termina la transmisión en %1$s. «Transmitir aquí también» lo muestra en los dos dispositivos.</string>
+    <string name="continue_here_explains_join">«Continuar aquí» pasa el juego a este dispositivo y termina la transmisión en %1$s. Con «Unirse» juegas a la vez; puede que antes tengan que dejarte entrar en %1$s.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s se está jugando en %2$s. Esa transmisión terminará y se perderá el progreso no guardado.</string>
+    <string name="title_av1_low_latency">Opciones de baja latencia AV1</string>
+    <string name="summary_av1_low_latency">Controla los indicadores de baja latencia para decodificadores AV1. Automático los omite cuando un decodificador se ha bloqueado con ellos; elige Desactivado si AV1 tiene sonido pero no imagen.</string>
 </resources>

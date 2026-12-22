@@ -7,7 +7,9 @@ use egui::{Context, Key, Modifiers, Pos2, Rect};
 use nightjar_policy::doctor_v2::{
     Advice, HostStageName, KeyNumber, RecommendedUpscaler, Stage, UpscaleBlocker, UpscalerVerdict,
 };
-use rubylight_native_api::doctor::{EncoderFacts, HostStages, PipelineRates, StageTimes};
+use rubylight_native_api::doctor::{
+    EncoderFacts, HostProblem, HostStages, PipelineRates, StageTimes,
+};
 
 const CAUSES: [(RootCause, Stage); 9] = [
     (RootCause::Gathering, Stage::None),
@@ -136,6 +138,35 @@ fn verdicts() -> Vec<UpscalerVerdict> {
     verdicts
 }
 
+const PROBLEMS: [HostProblem; 10] = [
+    HostProblem::PictureStopped,
+    HostProblem::DisplayLost,
+    HostProblem::SoundStopped,
+    HostProblem::SoundUnavailable,
+    HostProblem::SoundNotConnected,
+    HostProblem::ControllerDriver,
+    HostProblem::InputNotReady,
+    HostProblem::InputBlocked,
+    HostProblem::InputNotAllowed,
+    HostProblem::GamesOnMonitor,
+];
+
+#[test]
+fn a_problem_whose_page_offers_reconnect_says_so_and_an_unknown_one_says_nothing() {
+    use nightjar_policy::stream_problems::reconnect_helps;
+    assert_eq!(copy::problem(HostProblem::Unknown), None);
+    with_lang(Lang::En, || {
+        for problem in PROBLEMS {
+            let text = copy::problem(problem).unwrap().to_lowercase();
+            assert_eq!(
+                text.contains("reconnect"),
+                reconnect_helps(&[problem]),
+                "{problem:?}: {text}"
+            );
+        }
+    });
+}
+
 /// Every text the card's words make, in the language in use.
 fn every_text() -> Vec<String> {
     let mut texts = Vec::new();
@@ -164,6 +195,11 @@ fn every_text() -> Vec<String> {
     }
     texts.extend([BITRATE, KEEP_AWAKE, RESIZE].iter().map(copy::remedy));
     texts.push(copy::host_lines(&host()).expect("the host sent numbers"));
+    texts.extend(PROBLEMS.iter().map(|&problem| {
+        copy::problem(problem)
+            .expect("a known problem has a text")
+            .to_owned()
+    }));
     texts
 }
 
@@ -204,6 +240,7 @@ fn host() -> DoctorSnapshot {
         }),
         active_trials: Vec::new(),
         eligible_remedies: Vec::new(),
+        problems: Vec::new(),
     }
 }
 

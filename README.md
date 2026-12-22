@@ -391,7 +391,7 @@ Error correction, host-side automatic bitrate, PyroWave and Dolby passthrough al
 
 | Platform | Requirement |
 | --- | --- |
-| Android, Android TV, Fire TV | Android 7.1+. PyroWave needs 64-bit Android 10+ with Vulkan 1.1 (requests uncompressed front buffers via `VK_EXT_image_compression_control_swapchain` where supported). Audio passthrough needs Android 10+; 7.1.4 needs Android 12L+ and a 12-channel output. |
+| Android, Android TV, Fire TV | Android 7.1+. PyroWave needs 64-bit Android 10+ with Vulkan 1.1. Audio passthrough needs Android 10+; 7.1.4 needs Android 12L+ and a 12-channel output. |
 | Windows | Windows 10 or 11 (`x86_64` or `arm64` native builds). HDR requires an HDR display with Windows HDR enabled. PyroWave GPU decoding needs Vulkan 1.3. |
 | Linux &amp; SteamOS | `x86_64` or `aarch64` with glibc 2.35+ (Ubuntu 22.04, Debian 12, Fedora 36+, SteamOS). Hardware decode via VA-API (including native 8-bit H.264/HEVC VA-API), Vulkan Video, V4L2 M2M or NVDEC. |
 | macOS | macOS 13+ on Apple Silicon or Intel (VideoToolbox + Metal + MetalFX + ProMotion + Own Space). PyroWave defaults to CPU; choose **GPU** in Settings on Apple Silicon for native [Metal decoding](docs/pyrowave-decode.md). |

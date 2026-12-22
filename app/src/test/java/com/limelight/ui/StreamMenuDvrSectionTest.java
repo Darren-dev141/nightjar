@@ -151,7 +151,7 @@ public class StreamMenuDvrSectionTest {
     public void everyReasonReadsPlainly() {
         assertEquals(context.getString(R.string.stream_dvr_reason_disk),
                 StreamMenuDvrSection.reasonText(context, StreamMenuDvrSection.QUOTA_EXCEEDED));
-        assertEquals("Instant Replay is turned off on the host PC. Turn on Stream DVR in the host PC’s settings to save clips.",
+        assertEquals("Instant Replay is turned off on the host PC. Turn on “Instant replay & clips” in the host PC’s settings to save clips.",
                 StreamMenuDvrSection.reasonText(context, StreamMenuDvrSection.DISABLED));
         assertEquals("Clips require Opus audio. Switch audio codec from passthrough to Opus to record clips.",
                 StreamMenuDvrSection.reasonText(context, StreamMenuDvrSection.AUDIO_CODEC_UNSUPPORTED));

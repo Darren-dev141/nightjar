@@ -60,6 +60,11 @@ public class InvitesTest {
         assertEquals(context.getString(R.string.invite_expired), Invites.errorText(context, Invites.EXPIRED));
         assertEquals(context.getString(R.string.invite_not_a_link), Invites.errorText(context, Invites.NOT_AN_INVITE));
         assertEquals(context.getString(R.string.invite_known_pc), Invites.errorText(context, Invites.KNOWN_PC));
+        assertEquals("the words for every path stay out of a friend's way", context.getString(R.string.invite_pc_silent),
+                Invites.errorText(context, "The PC could not be reached. Tried the local network: no address known; "
+                        + "a direct internet path: the PC did not answer in time."));
+        assertEquals(context.getString(R.string.invite_network_blocks), Invites.errorText(context,
+                "a direct internet path: this device's network blocks UDP to the internet"));
         assertEquals("No path reached the PC", Invites.errorText(context, "No path reached the PC"));
     }
 

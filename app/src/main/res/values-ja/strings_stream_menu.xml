@@ -144,4 +144,6 @@
     <string name="dvr_clips_cancelling">キャンセル中…</string>
     <string name="dvr_clips_download_cancelled">ダウンロードをキャンセルしました</string>
     <string name="stream_menu_hint_connecting">ゲーム中：%1$s</string>
+    <string name="stream_no_controller">コントローラーが接続されていません。ほとんどのゲームで必要です。ケーブルでつなぐか、テレビの Bluetooth 設定でペアリングしてください。</string>
+    <string name="stream_controller_lost">コントローラーの接続が切れました。バッテリーを確認して電源を入れ直すか、別のコントローラーを接続してください。</string>
 </resources>

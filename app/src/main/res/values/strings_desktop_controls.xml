@@ -56,4 +56,5 @@
     <string name="desktop_controls_modifier_action">%1$s. Tap to combine with a panel key; hold to send this key alone.</string>
     <string name="desktop_controls_choose_mode">Change mode: %1$s</string>
     <string name="desktop_controls_choose_bank">Change key bank: %1$s</string>
+    <string name="system_keyboard_hidden_by_android">Android hides its keyboard while a physical keyboard is connected. In Android Settings, under Physical keyboard, turn on “Use on-screen keyboard”.</string>
 </resources>

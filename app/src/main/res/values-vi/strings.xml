@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">ARR Android: không khả dụng trên phiên bản Android hoặc màn hình này. Đang yêu cầu tần số quét cao nhất; khung hình vẫn chờ lần làm mới tiếp theo.</string>
     <string name="stream_host_action_failed">Thao tác trên PC thất bại: %1$s</string>
     <string name="stream_quit_on_leave_failed">Không thể thoát %1$s trên PC nên trò chơi vẫn đang chạy. %2$s</string>
-    <string name="host_launch_permission_denied">Hãy cho phép thiết bị này mở ứng dụng trong giao diện web của PC.</string>
+    <string name="host_launch_permission_denied">Thiết bị này chỉ có thể tham gia trò chơi đang chạy sẵn trên PC này. Để bắt đầu hoặc thoát trò chơi từ đây, hãy cho phép thiết bị mở ứng dụng trong giao diện web của PC.</string>
     <string name="videoformat_pyrowave">PyroWave (cần PC hỗ trợ)</string>
     <string name="settings">Cài đặt</string>
     <string name="settings_navigate_up">Di chuyển lên</string>
@@ -1119,4 +1119,12 @@
     <string name="library_unpaired">%1$s không còn nhận ra thiết bị này. Hãy ghép đôi lại để xem trò chơi.</string>
     <string name="backup_restore_not_saved">Không thể lưu một số cài đặt trên thiết bị này nên việc khôi phục chưa hoàn tất. Hãy giải phóng dung lượng rồi khôi phục lại bản sao lưu.</string>
     <string name="applist_quit_other_device_confirm">Một thiết bị khác đang mở trò chơi này.\nThoát trò chơi trên PC? Tiến trình chưa lưu sẽ bị mất.</string>
+    <string name="stream_bitrate_keep">Từ giờ bắt đầu với tốc độ bit này</string>
+    <string name="stream_bitrate_kept">Lần truyền tiếp theo bắt đầu với %1$s</string>
+    <string name="pair_pc_says">PC cho biết: “%1$s”</string>
+    <string name="continue_here_explains_too">“Tiếp tục tại đây” chuyển trò chơi sang thiết bị này và kết thúc stream trên %1$s. “Cũng phát tại đây” hiển thị trò chơi trên cả hai thiết bị.</string>
+    <string name="continue_here_explains_join">“Tiếp tục tại đây” chuyển trò chơi sang thiết bị này và kết thúc stream trên %1$s. “Tham gia” cho phép bạn chơi cùng; có thể bạn cần được cho vào trên %1$s trước.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s đang chơi trên %2$s. Stream đó sẽ kết thúc và tiến trình chưa lưu sẽ mất.</string>
+    <string name="title_av1_low_latency">Cờ độ trễ thấp AV1</string>
+    <string name="summary_av1_low_latency">Điều khiển cờ độ trễ thấp cho bộ giải mã AV1. Tự động bỏ cờ khi bộ giải mã đã bị treo vì chúng; chọn Tắt nếu AV1 có tiếng nhưng không có hình.</string>
 </resources>

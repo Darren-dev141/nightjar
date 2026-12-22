@@ -7,6 +7,7 @@
 use super::*;
 
 mod command;
+mod control;
 mod control_center;
 mod launch;
 mod launch_probe;
@@ -464,7 +465,7 @@ impl App {
 
     /// Adds the PC a pairing link names and pairs with its one-time PIN and certificate.
     pub(crate) fn pair_link(&mut self, link: rubylight_protocol::pairing_uri::PairingUri) {
-        let id = self.hosts.add_manual(&link.host, Some(link.port));
+        let id = self.hosts.add_linked(&link);
         self.save_hosts();
         self.launcher.ask(Dialog::Pairing {
             host: id,
@@ -536,11 +537,9 @@ impl App {
                     .list
                     .iter()
                     .any(|pc| pc.reach == hosts::Reach::Online);
+                let error = self.hosts.get(id).and_then(|pc| pc.error.as_deref());
                 self.launcher
-                    .toast(nightjar_desktop_config::failure_text::added_pc_silent_text(
-                        cfg!(target_os = "ios"),
-                        answered,
-                    ));
+                    .toast(no_answer_text(error, cfg!(target_os = "ios"), answered));
             }
             AddedStep::Done => {}
         }
@@ -553,7 +552,7 @@ impl App {
     fn add_entry(&mut self, text: &str) {
         match hosts::parse_entry(text) {
             Ok(hosts::Entry::Address(address, port)) => {
-                let id = self.hosts.add_manual(&address, port);
+                let id = self.hosts.add_typed(&address, port);
                 self.pair_when_answered(id);
                 self.save_hosts();
             }
@@ -610,6 +609,15 @@ pub(crate) fn added_step(
         Some(_) if late => AddedStep::NoAnswer,
         Some(_) => AddedStep::Wait,
     }
+}
+
+/// Why a PC added by its address cannot be paired, from the `error` on its card: something else
+/// answers there, or nothing does.
+fn no_answer_text(error: Option<&str>, ios: bool, answered: bool) -> String {
+    if error == Some(hosts::ANOTHER_PC_ANSWERS) {
+        return tr(hosts::ANOTHER_PC_ANSWERS).to_owned();
+    }
+    nightjar_desktop_config::failure_text::added_pc_silent_text(ios, answered)
 }
 
 /// Saves the PC list, logging a failure (the caller tells the player once: [`App::save_failed`]).

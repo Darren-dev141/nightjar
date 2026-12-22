@@ -54,6 +54,12 @@ public class LocalCursorView extends View {
                 hotspotX, hotspotY);
     }
 
+    /** {@link #setCursor(Drawable, float, float)}, drawn {@code width} by {@code height} view pixels large. */
+    public void setCursor(Drawable cursor, int width, int height, float hotspotX, float hotspotY) {
+        streamSized = false;
+        show(cursor, width, height, hotspotX, hotspotY);
+    }
+
     /**
      * Draws cursor as large as the PC's cursor in the video: {@code width}, {@code height} and the hotspot are in
      * stream pixels, and {@link #setStreamScale} says how large one is here.

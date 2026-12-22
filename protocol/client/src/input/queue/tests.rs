@@ -640,3 +640,57 @@ fn explicit_motion_batching_interval_still_bounds_relative_floor() {
     assert!(out.is_empty());
     assert_eq!(take(&mut q, t1 + FAST_MOUSE_FLOOR).len(), 1);
 }
+
+/// nightjar#346: a report names the kind and the time of input that left late, and nothing of what
+/// was pressed.
+#[test]
+fn late_input_is_told_with_its_kind_and_cause_but_not_its_key() {
+    let mut q = queue(&sunshine());
+    let t0 = Instant::now();
+    q.send_keyboard(0x41, true, 0, 0).unwrap();
+    let mut out = InputBatch::default();
+    let ms = Duration::from_millis;
+    assert!(q.poll_batch_with_window(t0 + ms(20), false, true, &mut out).1, "the window is full");
+    assert_eq!(q.watch_line(t0 + ms(20), false), None, "nothing is late yet");
+    q.poll_batch_with_window(t0 + ms(150), false, false, &mut out);
+    let line = q.watch_line(t0 + ms(350), false).expect("late input is told");
+    assert!(line.starts_with("Input: 1 late, 0 missed; last late: key, 1"), "{line}");
+    assert!(line.contains("behind input the PC had not confirmed, 0.2 s ago"), "{line}");
+    assert!(!line.contains("65") && !line.contains("41"), "{line}");
+
+    // The next one is counted at once and told once the lines are apart, or as the stream ends.
+    q.note_arrival(InputKind::Controller, ms(80));
+    assert_eq!(q.watch_line(t0 + ms(500), false), None);
+    let line = q.watch_line(t0 + ms(500), true).expect("the end does not wait");
+    assert!(line.contains("last late: controller, 80 ms before it reached"), "{line}");
+    assert_eq!(q.watch_line(t0 + ms(60_000), true), None, "told once");
+}
+
+#[test]
+fn missed_input_is_told_with_why_it_never_reached_the_pc() {
+    let mut q = queue(&sunshine());
+    for i in 0..MAX_QUEUED {
+        q.send_mouse_button(1, i % 2 == 0).unwrap();
+    }
+    assert!(q.send_keyboard(0x41, true, 0, 0).is_err());
+    let line = q.watch_line(Instant::now(), false).expect("missed input is told");
+    assert!(line.contains("1 missed; last missed: key, the send queue was full"), "{line}");
+
+    let mut q = queue(&sunshine());
+    q.send_mouse_button(1, true).unwrap();
+    q.poll(Instant::now(), true, &mut Vec::new());
+    let line = q.watch_line(Instant::now(), false).expect("input for a silent PC is told");
+    assert!(line.contains("last missed: mouse button, the PC did not answer"), "{line}");
+}
+
+/// Input in time leaves no line, and neither does a controller that waited for the connection.
+#[test]
+fn input_in_time_leaves_no_line() {
+    let mut q = queue(&sunshine());
+    let t0 = Instant::now();
+    q.send_controller_arrival(0, 1, 1, 0, 0).unwrap();
+    q.poll(t0 + Duration::from_secs(3), false, &mut Vec::new());
+    q.send_mouse_move(3, 4).unwrap();
+    q.poll(Instant::now(), false, &mut Vec::new());
+    assert_eq!(q.watch_line(t0 + Duration::from_secs(4), true), None);
+}

@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">Android ARR: 이 Android 버전이나 화면에서는 사용할 수 없습니다. 최고 주사율을 요청하며, 프레임은 여전히 다음 화면 갱신을 기다립니다.</string>
     <string name="stream_host_action_failed">PC 작업 실패: %1$s</string>
     <string name="stream_quit_on_leave_failed">PC에서 %1$s을(를) 종료하지 못해 계속 실행 중입니다. %2$s</string>
-    <string name="host_launch_permission_denied">PC 웹 UI에서 이 기기의 앱 실행을 허용하세요.</string>
+    <string name="host_launch_permission_denied">이 기기는 이 PC에서 이미 실행 중인 게임에만 참가할 수 있습니다. 여기에서 게임을 시작하거나 종료하려면 PC 웹 UI에서 이 기기의 앱 실행을 허용하세요.</string>
     <string name="videoformat_pyrowave">PyroWave(PC 지원 필요)</string>
     <string name="settings">설정</string>
     <string name="settings_navigate_up">위로 이동</string>
@@ -1119,4 +1119,12 @@
     <string name="library_unpaired">%1$s에서 이 기기를 더 이상 인식하지 않습니다. 게임을 보려면 다시 페어링하세요.</string>
     <string name="backup_restore_not_saved">일부 설정을 이 기기에 저장할 수 없어 복원이 완료되지 않았습니다. 저장 공간을 확보한 뒤 백업을 다시 복원하세요.</string>
     <string name="applist_quit_other_device_confirm">다른 기기에서 이 게임을 열어 두었습니다.\nPC에서 종료할까요? 저장하지 않은 진행 상황은 사라집니다.</string>
+    <string name="stream_bitrate_keep">앞으로 이 비트레이트로 시작</string>
+    <string name="stream_bitrate_kept">다음 스트림은 %1$s로 시작합니다</string>
+    <string name="pair_pc_says">PC의 메시지: “%1$s”</string>
+    <string name="continue_here_explains_too">‘여기서 계속’을 선택하면 게임이 이 기기로 옮겨지고 %1$s의 스트림은 종료됩니다. ‘여기서도 스트리밍’을 선택하면 두 기기에 모두 표시됩니다.</string>
+    <string name="continue_here_explains_join">‘여기서 계속’을 선택하면 게임이 이 기기로 옮겨지고 %1$s의 스트림은 종료됩니다. ‘참가’를 선택하면 함께 플레이할 수 있으며, 먼저 %1$s에서 허용해야 할 수도 있습니다.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s: %2$s에서 플레이 중입니다. 해당 스트림이 종료되고 저장하지 않은 진행 상황은 사라집니다.</string>
+    <string name="title_av1_low_latency">AV1 저지연 플래그</string>
+    <string name="summary_av1_low_latency">AV1 디코더의 저지연 플래그를 제어합니다. 자동은 플래그 때문에 멈춘 디코더에는 더 이상 사용하지 않습니다. AV1에서 소리만 나고 화면이 나오지 않으면 끄기를 선택하세요.</string>
 </resources>

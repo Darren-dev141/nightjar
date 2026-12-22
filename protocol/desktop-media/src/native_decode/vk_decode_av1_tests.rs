@@ -363,6 +363,7 @@ fn take_output_releases_uniquely_retained_dst_before_pool_take() {
     ));
     let slot = Arc::new(PictureSlot {
         image: vk::Image::null(),
+        extent: vk::Extent2D::default(),
         memory: vk::DeviceMemory::null(),
         view: vk::ImageView::null(),
         semaphore_guard: Some(Arc::new(SemaphoreGuard::new(
@@ -4035,13 +4036,19 @@ fn a_frame_and_a_reference_have_their_own_size() {
         width: 1920,
         height: 1088,
     };
-    let extent = frame_extent(&info.frame, session).unwrap();
+    let min = vk::Extent2D {
+        width: 64,
+        height: 64,
+    };
+    let extent = frame_extent(&info.frame, min, session).unwrap();
     assert_eq!((extent.width, extent.height), (1920, 1080));
     let mut mirror = Av1SlotMirror::new(9);
     (info.frame.upscaled_width, info.frame.frame_height) = (1280, 720);
     info.frame.refresh_frame_flags = 1;
     mirror.apply_refresh(&info.frame, 2);
     assert_eq!(mirror.entry(0).unwrap().size, (1280, 720));
-    info.frame.upscaled_width = 1922;
-    assert!(frame_extent(&info.frame, session).is_err());
+    for width in [1922, 63] {
+        info.frame.upscaled_width = width;
+        assert!(frame_extent(&info.frame, min, session).is_err());
+    }
 }

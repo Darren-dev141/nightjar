@@ -827,6 +827,7 @@ pub(super) fn draw_controls_sections(
                             calibrate: false,
                         });
                     }
+                    links.push((CONNECTION_TEST_LINK, button.clone()));
                     button
                 } else {
                     offline(ui)

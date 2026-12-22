@@ -352,6 +352,30 @@ public class ClientBackupTest {
     }
 
     @Test
+    public void aSettingOfDeeplyNestedJsonIsRefusedBeforeItIsStored() throws Exception {
+        char[] password = "pass".toCharArray();
+        String full = manager.exportEncrypted(password, false, FAST_TEST_ITERATIONS);
+        JSONObject root = new JSONObject(new String(BackupCrypto.decrypt(full, password), StandardCharsets.UTF_8));
+        SharedPreferences defaults = PreferenceManager.getDefaultSharedPreferences(context);
+        defaults.edit().putString("video_format", "hevc").commit();
+        for (int depth : new int[]{300, 100}) {
+            String nested = "[".repeat(depth) + "]".repeat(depth);
+            root.getJSONObject("sections").getJSONObject("defaultPreferences")
+                    .put("video_format", new JSONObject().put("t", "s").put("v", nested));
+            String file = BackupCrypto.encrypt(root.toString().getBytes(StandardCharsets.UTF_8),
+                    password, FAST_TEST_ITERATIONS);
+            if (depth == 300) {
+                assertThrows(BackupCrypto.InvalidBackupFormatException.class,
+                        () -> manager.restoreEncrypted(file, password, false));
+                assertEquals("hevc", defaults.getString("video_format", null));
+            } else {
+                manager.restoreEncrypted(file, password, false);
+                assertEquals(nested, defaults.getString("video_format", null));
+            }
+        }
+    }
+
+    @Test
     public void oversizedEncryptedBackupCannotReplaceFileOrFolderBackup() throws Exception {
         // The plaintext fits, but the encoded envelope exceeds the restore limit.
         context.getSharedPreferences("osc_modern", 0).edit().putString("layout",

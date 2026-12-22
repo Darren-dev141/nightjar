@@ -333,6 +333,8 @@ void VulkanRenderer::stop() {
     if (device_) {
         waitIdle();
     }
+    // Even with a GPU that never finished: what draws on the window next is below the layer
+    detachLinearLayer();
     // A GPU that never finished is left alone; destroying what it is using would be worse. The
     // destructor waits for it up to kWedgedWaitSeconds and then releases these, or leaks them if
     // it still has not finished.

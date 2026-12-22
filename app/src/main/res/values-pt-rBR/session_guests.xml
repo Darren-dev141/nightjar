@@ -16,4 +16,13 @@
     <string name="guests_kick">Remover</string>
     <string name="guests_block">Bloquear</string>
     <string name="guests_failed">Não foi possível alterar os convidados</string>
+    <string name="guest_denied">A pessoa que está jogando não deixou você entrar. Fale com ela e tente novamente.</string>
+    <string name="guest_unanswered">Ninguém respondeu ao seu pedido para entrar. Peça à pessoa que está jogando para escolher “Deixar entrar” no dispositivo dela e tente novamente.</string>
+    <string name="guest_full">Este jogo não tem lugar para mais um convidado. Tente novamente quando alguém sair.</string>
+    <string name="guest_game_ended">O jogo terminou. Você poderá entrar de novo quando alguém estiver jogando neste PC.</string>
+    <string name="guest_blocked">A pessoa que está jogando bloqueou este dispositivo neste jogo. Você pode pedir de novo quando ela iniciar outro.</string>
+    <string name="guest_removed">A pessoa que está jogando removeu você do jogo. Fale com ela antes de entrar de novo.</string>
+    <string name="guest_time_ended">Seu tempo como convidado acabou. Peça à pessoa que está jogando para deixar você entrar de novo.</string>
+    <string name="guest_nothing_to_join">Você só pode entrar em um jogo que alguém esteja jogando neste PC. Peça para iniciarem um e selecione-o aqui.</string>
+    <string name="guest_waiting">Aguardando a pessoa que está jogando deixar você entrar…</string>
 </resources>

@@ -343,6 +343,8 @@ final class GameRecovery {
         connectedAt = -1;
         game.stoppedStreamResumeIntent = createStreamHandoffIntent(LaunchSource.RETURN)
                 .putExtra(Game.EXTRA_APP_ID, game.recoveryAppId).putExtra(Game.EXTRA_APP_UUID, game.recoveryAppUuid);
+        // Losing the PC before the first picture after the return is a drop, not a start that never worked.
+        if (videoStarted()) game.stoppedStreamResumeIntent.putExtra(EXTRA_RECOVERY_VIDEO, true);
         // A failure already reported as the user left is a failure: its resume spends the budget.
         if (userTrip && !game.streamTerminated) {
             game.stoppedStreamResumeIntent.putExtra(EXTRA_TRIP_BUDGET,
@@ -617,6 +619,11 @@ final class GameRecovery {
                 || game.getIntent().getBooleanExtra(EXTRA_RECOVERY_VIDEO, false);
     }
 
+    /** Whether the player still waits for this game's first picture: a start that lost the PC says so and stays. */
+    boolean waitsForFirstPicture() {
+        return !videoStarted() && game.app != null && game.app.getRole() == NvApp.Role.STREAM && !game.app.isControlAction();
+    }
+
     /**
      * Whether a lost connection would reconnect on its own now: what tryAutomaticRecovery
      * checks, and an attempt left in the budget. Spends nothing.
@@ -805,14 +812,19 @@ final class GameRecovery {
                 || reason == R.string.startup_app_missing
                 || reason == R.string.startup_resume_missing || reason == R.string.stream_recovery_session_changed
                 || reason == R.string.startup_confirmation_rejected || reason == R.string.startup_confirmation_timed_out
-                || reason == R.string.startup_launch_cancelled || reason == R.string.input_only_other_game) return Actions.BACK;
+                || reason == R.string.startup_launch_cancelled || reason == R.string.input_only_other_game
+                || reason == R.string.guest_game_ended || reason == R.string.guest_blocked
+                || reason == R.string.guest_nothing_to_join) return Actions.BACK;
         if (decoderFailed || reason == R.string.startup_host_resolution_unsupported
                 || reason == R.string.startup_device_resolution_unsupported) return Actions.SETTINGS;
         if (reason == R.string.startup_invalid_host || reason == R.string.startup_permission_denied
                 || reason == R.string.continue_here_browser_stream || reason == R.string.stream_stop_timeout
                 || reason == R.string.startup_resume_failed || reason == R.string.startup_launch_failed
                 || reason == R.string.startup_session_owner || reason == R.string.startup_app_minimized
-                || reason == R.string.startup_quit_failed) return Actions.RETRY;
+                || reason == R.string.startup_quit_failed
+                || reason == R.string.guest_denied || reason == R.string.guest_unanswered
+                || reason == R.string.guest_full || reason == R.string.guest_removed
+                || reason == R.string.guest_time_ended) return Actions.RETRY;
         return Actions.ALL;
     }
 
@@ -824,6 +836,11 @@ final class GameRecovery {
         int reason = game.conn == null ? 0 : game.conn.getStartupFailureMessage();
         showFailure(exhausted ? R.string.conn_terminated_title : R.string.conn_error_title,
                 message, startupActions(reason, decoderFailed, exhausted));
+    }
+
+    /** A guest's place in the game ended: what happened, and Reconnect only where asking again can lead anywhere. */
+    void showGuestEnded(int text) {
+        showFailure(R.string.conn_terminated_title, game.getString(text), startupActions(text, false));
     }
 
     void showReconnectDialog(int title, String message) {

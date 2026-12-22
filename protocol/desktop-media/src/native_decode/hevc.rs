@@ -43,7 +43,10 @@
 //! `st_ref_pic_set` — and refuses the access unit only when the slice's own
 //! total exceeds 16, or the count cannot be determined before cros would
 //! index past its arrays (fail closed). Streams at or under 16 entries parse
-//! and mirror their long-term entries normally. Arbitrary adversarial streams are outside
+//! and mirror their long-term entries normally. A scaling list predicted from a matrix
+//! before the first one, and a chain of predicted short-term reference sets that grows
+//! past 16 pictures, index past cros's arrays too, so SPS and PPS NALs are walked up to
+//! those lists and refused. Arbitrary adversarial streams are outside
 //! the proven envelope beyond these guards; the bundled clips and
 //! Rubylight's own encodes are inside it.
 //!
@@ -118,6 +121,10 @@ use super::types::{
 
 /// Upper bound on slice segments per picture accepted in one access unit (as `h264.rs`).
 const MAX_SLICES_PER_PICTURE: usize = 4096;
+
+/// Largest VPS to parse. A real one takes some 30 bytes. cros keeps more than 7 KB for each
+/// timing entry a VPS lists in as little as 4 bits, so 1 MB of them asks for 16 GB.
+const MAX_VPS_BYTES: usize = 4096;
 
 /// HEVC Table 7-5 default 4x4 scaling list.
 pub(crate) const HEVC_DEFAULT_SCALING_LIST_4X4: [u8; 16] = [16; 16];
@@ -840,8 +847,14 @@ fn prevalidate_into(
         }
         spans.push((start_code_offset, nalu_offset, end));
         sei.observe_hevc(payload);
+        if framing::hevc_nal_type(payload) == Some(32) && payload.len() > MAX_VPS_BYTES {
+            return Err(ParseError::Malformed(
+                "HEVC VPS is larger than any stream needs".into(),
+            ));
+        }
         validate_sub_layer_count(payload)?;
         validate_pps_tile_counts(payload)?;
+        validate_predicted_lists(payload)?;
     }
     Ok(sei)
 }
@@ -992,6 +1005,18 @@ impl<'a> RbspBits<'a> {
 /// not enable tiles or the RBSP ends first — both pass through to cros's own handling.
 fn pps_tile_counts(payload: &[u8]) -> Option<(u32, u32)> {
     let mut r = RbspBits::new(payload);
+    walk_pps_to_tiles(&mut r)?;
+    if r.bit()? == 0 {
+        return None; // tiles_enabled_flag clear: no tile fields follow
+    }
+    r.bit()?; // entropy_coding_sync_enabled_flag
+    let columns = r.ue()?;
+    let rows = r.ue()?;
+    Some((columns, rows))
+}
+
+/// The PPS fields before `tiles_enabled_flag`.
+fn walk_pps_to_tiles(r: &mut RbspBits<'_>) -> Option<()> {
     r.ue()?; // pic_parameter_set_id
     r.ue()?; // seq_parameter_set_id
     r.bit()?; // dependent_slice_segments_enabled_flag
@@ -1013,13 +1038,7 @@ fn pps_tile_counts(payload: &[u8]) -> Option<(u32, u32)> {
     r.bit()?; // weighted_pred_flag
     r.bit()?; // weighted_bipred_flag
     r.bit()?; // transquant_bypass_enabled_flag
-    if r.bit()? == 0 {
-        return None; // tiles_enabled_flag clear: no tile fields follow
-    }
-    r.bit()?; // entropy_coding_sync_enabled_flag
-    let columns = r.ue()?;
-    let rows = r.ue()?;
-    Some((columns, rows))
+    Some(())
 }
 
 /// cros indexes `column_width_minus1[num_tile_columns_minus1]` (19 entries) and
@@ -1041,6 +1060,189 @@ fn validate_pps_tile_counts(payload: &[u8]) -> Result<(), ParseError> {
         )));
     }
     Ok(())
+}
+
+/// Refuses an SPS or PPS whose scaling lists or reference sets are predicted from entries
+/// that do not exist: cros indexes its arrays with them unchecked. As for the tile counts,
+/// a NAL that ends before those fields passes through to the parser's own error.
+fn validate_predicted_lists(payload: &[u8]) -> Result<(), ParseError> {
+    let fit = match framing::hevc_nal_type(payload) {
+        Some(33) => sps_lists_fit(payload),
+        Some(34) => pps_scaling_lists_fit(payload),
+        _ => return Ok(()),
+    };
+    if fit == Some(false) {
+        return Err(ParseError::Malformed(
+            "HEVC scaling list or reference set is predicted from outside the parser's arrays"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Walks an SPS to its scaling lists and short-term reference sets, in cros's `parse_sps`
+/// order. `max_sub_layers_minus1` was checked before.
+fn sps_lists_fit(payload: &[u8]) -> Option<bool> {
+    /// Profile space, tier, profile, compatibility and constraint flags of one layer.
+    const PROFILE_BITS: usize = 88;
+    const LEVEL_BITS: usize = 8;
+    let mut r = RbspBits::new(payload);
+    r.bits(4)?; // sps_video_parameter_set_id
+    let sub_layers = r.bits(3)?; // sps_max_sub_layers_minus1
+    r.bit()?; // sps_temporal_id_nesting_flag
+    r.bits(PROFILE_BITS + LEVEL_BITS)?;
+    let mut present = 0;
+    for _ in 0..sub_layers {
+        r.bit()?; // sub_layer_profile_present_flag
+        present += r.bit()?; // sub_layer_level_present_flag, which cros reads both fields by
+    }
+    if sub_layers > 0 {
+        r.bits(2 * (8 - sub_layers as usize))?; // reserved_zero_2bits
+    }
+    for _ in 0..present {
+        r.bits(PROFILE_BITS + LEVEL_BITS)?;
+    }
+    r.ue()?; // sps_seq_parameter_set_id
+    if r.ue()? == 3 {
+        r.bit()?; // separate_colour_plane_flag
+    }
+    r.ue()?; // pic_width_in_luma_samples
+    r.ue()?; // pic_height_in_luma_samples
+    if r.bit()? == 1 {
+        for _ in 0..4 {
+            r.ue()?; // conf_win_*_offset
+        }
+    }
+    for _ in 0..3 {
+        r.ue()?; // bit depths, log2_max_pic_order_cnt_lsb_minus4
+    }
+    let ordering_infos = if r.bit()? == 1 { sub_layers + 1 } else { 1 };
+    for _ in 0..3 * ordering_infos {
+        r.ue()?; // sps_max_dec_pic_buffering_minus1 and the two after it
+    }
+    for _ in 0..6 {
+        r.ue()?; // coding and transform block sizes, transform hierarchy depths
+    }
+    // scaling_list_enabled_flag, sps_scaling_list_data_present_flag
+    if r.bit()? == 1 && r.bit()? == 1 && !scaling_lists_fit(&mut r)? {
+        return Some(false);
+    }
+    r.bits(2)?; // amp_enabled_flag, sample_adaptive_offset_enabled_flag
+    if r.bit()? == 1 {
+        r.bits(8)?; // pcm_sample_bit_depth_*_minus1
+        r.ue()?; // log2_min_pcm_luma_coding_block_size_minus3
+        r.ue()?; // log2_diff_max_min_pcm_luma_coding_block_size
+        r.bit()?; // pcm_loop_filter_disabled_flag
+    }
+    short_term_sets_fit(&mut r)
+}
+
+/// Walks a PPS to its scaling lists. [`validate_pps_tile_counts`] bounded the tile counts.
+fn pps_scaling_lists_fit(payload: &[u8]) -> Option<bool> {
+    let mut r = RbspBits::new(payload);
+    walk_pps_to_tiles(&mut r)?;
+    let tiles = r.bit()? == 1;
+    r.bit()?; // entropy_coding_sync_enabled_flag
+    if tiles {
+        let sizes = r.ue()?.saturating_add(r.ue()?);
+        if r.bit()? == 0 {
+            for _ in 0..sizes {
+                r.ue()?; // column_width_minus1[], row_height_minus1[]
+            }
+        }
+        r.bit()?; // loop_filter_across_tiles_enabled_flag
+    }
+    r.bit()?; // pps_loop_filter_across_slices_enabled_flag
+    if r.bit()? == 1 {
+        r.bit()?; // deblocking_filter_override_enabled_flag
+        if r.bit()? == 0 {
+            r.se()?; // pps_beta_offset_div2
+            r.se()?; // pps_tc_offset_div2
+        }
+    }
+    if r.bit()? == 0 {
+        return Some(true); // pps_scaling_list_data_present_flag
+    }
+    scaling_lists_fit(&mut r)
+}
+
+/// `scaling_list_data()`: cros copies a predicted matrix from `matrixId - delta` without
+/// checking that it exists.
+fn scaling_lists_fit(r: &mut RbspBits<'_>) -> Option<bool> {
+    for size_id in 0..4 {
+        let step = if size_id == 3 { 3 } else { 1 };
+        for matrix_id in (0..6).step_by(step) {
+            if r.bit()? == 0 {
+                let delta = r.ue()? as usize; // scaling_list_pred_matrix_id_delta
+                if delta > matrix_id / step {
+                    return Some(false);
+                }
+            } else {
+                let coefficients = (16_i32 << (2 * size_id)).min(64);
+                let dc = i32::from(size_id > 1);
+                for _ in 0..coefficients + dc {
+                    r.se()?;
+                }
+            }
+        }
+    }
+    Some(true)
+}
+
+/// The SPS's `st_ref_pic_set()`s: each may be predicted from the one before and be one picture
+/// longer, and cros reads a predicted set's flags into 64 entries. HEVC allows 16 pictures.
+fn short_term_sets_fit(r: &mut RbspBits<'_>) -> Option<bool> {
+    const MAX_PICTURES: usize = 16;
+    let sets = r.ue()?; // num_short_term_ref_pic_sets
+    let mut negative: Vec<i32> = Vec::new();
+    let mut positive: Vec<i32> = Vec::new();
+    for index in 0..sets.min(64) {
+        // inter_ref_pic_set_prediction_flag
+        if index > 0 && r.bit()? == 1 {
+            let backwards = r.bit()? == 1; // delta_rps_sign
+            let distance = r.ue()?.min(32_767) as i32 + 1; // abs_delta_rps_minus1
+            let delta = if backwards { -distance } else { distance };
+            let mut kept = |pocs: &[i32]| {
+                let mut moved = Vec::with_capacity(pocs.len());
+                for poc in pocs {
+                    // used_by_curr_pic_flag, else use_delta_flag
+                    if r.bit()? == 1 || r.bit()? == 1 {
+                        moved.push(poc + delta);
+                    }
+                }
+                Some(moved)
+            };
+            let from_negative = kept(&negative)?;
+            let from_positive = kept(&positive)?;
+            let own = kept(&[0])?;
+            // HEVC (7-61) and (7-62): in order of distance from the picture.
+            let backward = from_positive.iter().rev().chain(&own).chain(&from_negative);
+            let forward = from_negative.iter().rev().chain(&own).chain(&from_positive);
+            negative = backward.copied().filter(|&poc| poc < 0).collect();
+            positive = forward.copied().filter(|&poc| poc > 0).collect();
+        } else {
+            let counts = [r.ue()?, r.ue()?]; // num_negative_pics, num_positive_pics
+            if counts[0].saturating_add(counts[1]) as usize > MAX_PICTURES {
+                return Some(false);
+            }
+            for (pocs, count, sign) in [
+                (&mut negative, counts[0], -1),
+                (&mut positive, counts[1], 1),
+            ] {
+                pocs.clear();
+                let mut poc = 0;
+                for _ in 0..count {
+                    poc += sign * (r.ue()?.min(32_767) as i32 + 1); // delta_poc_s*_minus1
+                    r.bit()?; // used_by_curr_pic_s*_flag
+                    pocs.push(poc);
+                }
+            }
+        }
+        if negative.len() + positive.len() > MAX_PICTURES {
+            return Some(false);
+        }
+    }
+    Some(true)
 }
 
 /// The `(first_slice_segment_in_pic_flag, pic_parameter_set_id)` a slice

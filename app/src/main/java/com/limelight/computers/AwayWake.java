@@ -110,6 +110,11 @@ final class AwayWake {
 
     /** {@link #onPcNetwork(List, List, List)} with this device's interfaces and what it knows of the PC. */
     static boolean onPcNetwork(Context context, ComputerDetails computer) {
+        return onPcNetwork(ownSubnets(), homeAddresses(computer),
+                new WakeTargets(context).load(computer.uuid).broadcasts);
+    }
+
+    private static List<String> homeAddresses(ComputerDetails computer) {
         List<String> addresses = new ArrayList<>();
         for (ComputerDetails.AddressTuple address : new ComputerDetails.AddressTuple[] {
                 computer.localAddress, computer.manualAddress}) {
@@ -117,7 +122,30 @@ final class AwayWake {
                 addresses.add(address.address);
             }
         }
-        return onPcNetwork(ownSubnets(), addresses, new WakeTargets(context).load(computer.uuid).broadcasts);
+        return addresses;
+    }
+
+    /**
+     * Whether this device is on another network than the PC's home network. False when that cannot be told: without a
+     * network here, or for a PC whose address at home is not known.
+     */
+    static boolean isAway(List<Subnet> own, List<String> pcAddresses, List<String> pcBroadcasts) {
+        boolean known = !pcBroadcasts.isEmpty();
+        for (String address : pcAddresses) {
+            Integer ip = ipv4(address);
+            known |= ip != null && isPrivate(ip);
+        }
+        return known && !own.isEmpty() && !onPcNetwork(own, pcAddresses, pcBroadcasts);
+    }
+
+    /** An IPv4 address of a home network: 10/8, 172.16/12 or 192.168/16. */
+    private static boolean isPrivate(int ip) {
+        return ip >>> 24 == 10 || ip >>> 20 == 0xac1 || ip >>> 16 == 0xc0a8;
+    }
+
+    /** {@link #isAway(List, List, List)} with this device's interfaces and what it knows of the PC. */
+    static boolean isAway(Context context, ComputerDetails computer) {
+        return isAway(ownSubnets(), homeAddresses(computer), new WakeTargets(context).load(computer.uuid).broadcasts);
     }
 
     private static List<Subnet> ownSubnets() {

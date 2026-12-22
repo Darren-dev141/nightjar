@@ -198,6 +198,11 @@ public class PcViewFirstRunTest {
             View column = screen.findViewById(R.id.first_run);
             View window = screen.findViewById(R.id.no_pc_found_layout);
             assertTrue("nothing to scroll for", column.getHeight() <= window.getHeight());
+            // The words for a search that found nothing are the longer ones.
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(9));
+            ScreenShots.fit(screen, 1280, 720);
+            ScreenShots.fit(screen, 1280, 720);
+            assertTrue("nor once no PC was found", column.getHeight() <= window.getHeight());
             if (pulse.getVisibility() == View.VISIBLE) {
                 assertTrue("never a mark too small to read", pulse.getWidth() >= 192);
                 assertEquals(pulse.getWidth(), pulse.getHeight());

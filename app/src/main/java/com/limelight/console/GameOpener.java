@@ -51,7 +51,7 @@ final class GameOpener {
 
     static void open(Screen screen, Executor worker, HomeModel.GameCard card) {
         if (!card.notAdded()) {
-            showDetail(screen, card.hostUuid, card.appId, card.title, card.hostName);
+            showDetail(screen, card.hostUuid, card.appId, card.title, card.hostName, false);
             return;
         }
         Activity activity = screen.activity();
@@ -95,7 +95,7 @@ final class GameOpener {
                     return;
                 }
                 showDetail(screen, card.hostUuid, game.appId, game.title.isEmpty() ? card.title : game.title,
-                        card.hostName);
+                        card.hostName, false);
             });
         };
         try {
@@ -105,12 +105,18 @@ final class GameOpener {
         }
     }
 
-    private static void showDetail(Screen screen, String hostUuid, int appId, String title, String hostName) {
+    /** Opens the game's page as if its Wake up the PC and play had been pressed there: the page shows the wait and ends it. */
+    static void wakeAndPlay(Screen screen, HomeModel.GameCard card) {
+        showDetail(screen, card.hostUuid, card.appId, card.title, card.hostName, true);
+    }
+
+    private static void showDetail(Screen screen, String hostUuid, int appId, String title, String hostName, boolean wake) {
         Activity activity = screen.activity();
         activity.startActivity(new Intent(activity, screen.detailActivity())
                 .putExtra(GameDetailActivity.EXTRA_HOST_UUID, hostUuid)
                 .putExtra(GameDetailActivity.EXTRA_APP_ID, appId)
                 .putExtra(GameDetailActivity.EXTRA_TITLE, title)
-                .putExtra(GameDetailActivity.EXTRA_HOST_NAME, hostName));
+                .putExtra(GameDetailActivity.EXTRA_HOST_NAME, hostName)
+                .putExtra(GameDetailActivity.EXTRA_WAKE_PLAY, wake));
     }
 }

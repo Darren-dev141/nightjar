@@ -597,6 +597,7 @@ fn inert_device_guard(raw: u64) -> Arc<DeviceGuard> {
 fn dummy_output_slot(guard: &Arc<DeviceGuard>) -> Arc<PictureSlot> {
     Arc::new(PictureSlot {
         image: vk::Image::null(),
+        extent: vk::Extent2D::default(),
         memory: vk::DeviceMemory::null(),
         view: vk::ImageView::null(),
         semaphore_guard: Some(Arc::new(SemaphoreGuard {
@@ -656,6 +657,7 @@ fn lease_reports_sharing_mode_and_shared_queue_families() {
     let guard = inert_device_guard(0x5678);
     let concurrent_slot = Arc::new(PictureSlot {
         image: vk::Image::null(),
+        extent: vk::Extent2D::default(),
         memory: vk::DeviceMemory::null(),
         view: vk::ImageView::null(),
         semaphore_guard: Some(Arc::new(SemaphoreGuard {

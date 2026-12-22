@@ -5,8 +5,8 @@ use std::time::Instant;
 use rubylight_protocol::direct_input::FLAG_ADDITIVE;
 
 use super::{
-    entry_channel, is_controller_setup_for, is_controller_touch_barrier_for, is_mouse_entry, Entry,
-    InputBatch, InputPacket, InputQueue, InputSink, Pending, TEXT_SETTLE,
+    entry_channel, entry_kind, is_controller_setup_for, is_controller_touch_barrier_for,
+    is_mouse_entry, Entry, InputBatch, InputPacket, InputQueue, InputSink, Pending, TEXT_SETTLE,
 };
 use crate::control::wire::Delivery;
 use crate::input::packets::{motion_type, touch_event, InputEvent};
@@ -61,6 +61,7 @@ impl InputQueue {
         let mut waited_for_window = false;
         if self.holding && !contact_lost {
             if hold_reliable {
+                self.watch.waited_for_window(now);
                 return (None, true);
             }
             self.release_held(out);
@@ -228,7 +229,8 @@ impl InputQueue {
                     break;
                 }
             }
-            let entry = self.entries.remove(index).expect("entry at index exists");
+            let (entry, since) = self.entries.remove(index).expect("entry at index exists");
+            let kind = entry_kind(&entry);
             match entry {
                 Entry::Event(pending) => {
                     if let InputEvent::Pen { event, buttons, .. } = pending.event
@@ -237,6 +239,9 @@ impl InputQueue {
                         let latest = self.collapse_pen(index, pending, event, buttons);
                         self.last_pen = Some(now);
                         self.emit(latest, contact_lost, out);
+                        if !contact_lost {
+                            self.watch.left(kind, since, now);
+                        }
                         continue;
                     }
                     if let InputEvent::Keyboard { .. } = pending.event {
@@ -276,8 +281,9 @@ impl InputQueue {
                         }
                     }
                     if held_back {
-                        self.entries.insert(index, Entry::RelativeMouse);
+                        self.entries.insert(index, Entry::RelativeMouse, since);
                         index += 1;
+                        continue;
                     } else {
                         self.relative_dirty = false;
                         self.last_mouse = Some(now);
@@ -301,9 +307,10 @@ impl InputQueue {
                             self.absolute_dirty = false;
                             self.last_mouse = Some(now);
                         } else if hold_reliable {
-                            self.entries.insert(index, Entry::AbsoluteMouse);
+                            self.entries.insert(index, Entry::AbsoluteMouse, since);
                             waited_for_window = true;
                             index += 1;
+                            continue;
                         } else {
                             self.absolute_dirty = false;
                             self.last_mouse = Some(now);
@@ -355,7 +362,7 @@ impl InputQueue {
                     self.text_ready_at = Some(now);
                     if contact_lost {
                         // Text typed while the host is silent would arrive late.
-                        self.note_held();
+                        self.note_held(kind);
                         continue;
                     }
                     for code_point in code_points(&text) {
@@ -367,6 +374,12 @@ impl InputQueue {
                     }
                 }
             }
+            if !contact_lost {
+                self.watch.left(kind, since, now);
+            }
+        }
+        if waited_for_window {
+            self.watch.waited_for_window(now);
         }
         (wake, waited_for_window)
     }
@@ -405,7 +418,7 @@ impl InputQueue {
             if *next_event != event || *next_buttons != buttons {
                 break;
             }
-            let Some(Entry::Event(next)) = self.entries.remove(index) else {
+            let Some((Entry::Event(next), _)) = self.entries.remove(index) else {
                 unreachable!("entry at index was a pen event");
             };
             // A button change travels reliably; the newer move that carries the same

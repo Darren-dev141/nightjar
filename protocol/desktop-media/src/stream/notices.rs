@@ -288,7 +288,10 @@ impl Streaming {
                         self.hardware = result.ok();
                     }
                 }
-                Notice::Stage(_) | Notice::Reconnecting(_) | Notice::Started => {}
+                Notice::Stage(_)
+                | Notice::JoinWaits
+                | Notice::Reconnecting(_)
+                | Notice::Started => {}
             }
         }
         self.poll_guests();

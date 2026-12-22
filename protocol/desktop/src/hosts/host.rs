@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use nightjar_core::http::native_api::library::Library;
@@ -89,6 +89,8 @@ pub struct Host {
     /// The newest read whose session was taken in.
     pub(super) session_seq: u64,
     pub error: Option<String>,
+    /// What to do about the PC while it is offline and this device is on another network.
+    pub(super) away_advice: Option<nightjar_policy::away::Advice>,
     /// A check the user asked for (Try again, Check again) runs: the card says Checking… until
     /// the PC answers or the check fails.
     pub checking: bool,
@@ -107,6 +109,13 @@ pub struct Host {
     /// Latest mDNS hints, accumulated across partial replies until the first
     /// serverinfo identifies this PC. Never saved as a group.
     pub(super) announced: Vec<String>,
+    /// How many more answers from other addresses leave [`Self::announced`] as it is.
+    pub(super) announced_left: u8,
+    /// Another PC's check sent the hints here, which then go no further.
+    pub(super) passed_on: bool,
+    /// Who was met at announced addresses. A check ends with the first good answer, so the next
+    /// one takes in who came too late for it.
+    pub(super) strangers: Arc<Mutex<Vec<super::Stranger>>>,
     /// The listed PC that was known by the address this one was added by. Nobody knows yet whether
     /// it is that PC or another one, so it is not saved, and it goes if nothing answers.
     pub(super) instead_of: Option<u64>,
@@ -450,6 +459,11 @@ impl Host {
             classic_apps: self.classic_apps.clone(),
             classic: self.classic.clone(),
             error: self.error.clone(),
+            away_advice: self.away_advice,
+            away_readiness: self
+                .paired()
+                .then(|| super::away::readiness(&self.record, self.info.as_ref()))
+                .flatten(),
             checking: self.checking,
             via_remote: self.via_remote.clone(),
             path_override: self.path().map(to_policy_path),
@@ -469,6 +483,16 @@ pub struct Target {
 }
 
 impl Host {
+    /// Takes in where a known PC was announced, or, `passed_on`, where another PC's check met it.
+    /// True when that is news.
+    pub(super) fn announce(&mut self, addresses: Vec<String>, passed_on: bool) -> bool {
+        let fresh = self.announced != addresses;
+        self.announced = addresses;
+        self.announced_left = super::ANNOUNCED_POLLS;
+        self.passed_on = passed_on;
+        fresh
+    }
+
     pub(super) fn target(&self) -> Target {
         let r = &self.record;
         let mut entry = nightjar_core::hosts::HostEntry {
@@ -505,9 +529,26 @@ impl Host {
 }
 
 impl Target {
+    /// Leaves what a finished pairing depends on. A PC whose server ID and port no other card has
+    /// (`by_port`) proved itself in that exchange: a poll that meanwhile found it at another of
+    /// its addresses changes nothing. Only the route tells two PCs with a copied ID apart, so
+    /// theirs stays.
+    ///
     /// STUN can update an unrelated WAN slot while the user is entering a PIN.
     /// Keep a WAN endpoint if it is the one selected for this connection.
-    pub(super) fn pairing_route(&mut self) {
+    pub(super) fn pairing_route(&mut self, by_port: bool) {
+        if by_port {
+            let r = std::mem::take(&mut self.entry).shared;
+            self.entry.shared = nightjar_policy::hosts::SharedHostFields {
+                unique_id: r.unique_id,
+                http_port: r.http_port,
+                pinned_address: r.pinned_address,
+                server_certificate: r.server_certificate,
+                ..Default::default()
+            };
+            self.via_remote = None;
+            return;
+        }
         let r = &self.entry.shared;
         if self.via_remote.is_none()
             && self.entry.remote_endpoint.as_ref().is_some_and(|ep| {
@@ -518,6 +559,12 @@ impl Target {
         }
     }
 
+    /// The PC forgot this device after the snapshot was taken: nothing else about it changed.
+    pub(super) fn unpaired_as(&mut self, now: &Self) {
+        self.entry.shared.server_certificate = None;
+        self.epoch = now.epoch;
+    }
+
     pub(super) fn primary(&self) -> Option<nightjar_core::hosts::EndpointSlot> {
         let r = &self.entry.shared;
         nightjar_core::hosts::EndpointSlot::new(
@@ -526,9 +573,29 @@ impl Target {
         )
     }
 
+    /// Where requests go while only an address other than the PC's own answers, and its HTTPS port.
+    pub(super) fn connected(&self) -> Option<(nightjar_core::hosts::EndpointSlot, u16)> {
+        let r = &self.entry.shared;
+        let remote = self.via_remote.as_deref();
+        let address = remote.filter(|_| r.pinned_address.is_none())?;
+        nightjar_core::hosts::EndpointSlot::new(address, r.http_port).map(|ep| (ep, r.https_port))
+    }
+
     pub(super) fn owns(&self, address: &str, port: u16) -> bool {
         self.primary().is_some_and(|ep| {
             ep.port == port && nightjar_core::hosts::siblings::same_address(&ep.address, address)
         })
+    }
+
+    /// Whether the card the user picked had this address, as its own or, before the PC was
+    /// identified, as another one its announcement named.
+    pub(super) fn listed(&self, address: &str, port: u16) -> bool {
+        let r = &self.entry.shared;
+        self.owns(address, port)
+            || (r.pinned_address.is_none()
+                && r.http_port == port
+                && r.other_addresses
+                    .iter()
+                    .any(|a| nightjar_core::hosts::siblings::same_address(a, address)))
     }
 }

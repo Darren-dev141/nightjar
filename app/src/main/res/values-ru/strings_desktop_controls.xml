@@ -57,4 +57,5 @@
     <string name="desktop_controls_modifier_action">%1$s. Коснитесь для сочетания с клавишей панели; удерживайте, чтобы отправить только эту клавишу.</string>
     <string name="desktop_controls_choose_mode">Сменить режим: %1$s</string>
     <string name="desktop_controls_choose_bank">Сменить группу клавиш: %1$s</string>
+    <string name="system_keyboard_hidden_by_android">Android скрывает свою клавиатуру, пока подключена физическая. В настройках Android в разделе «Физическая клавиатура» включите «Использовать экранную клавиатуру».</string>
 </resources>

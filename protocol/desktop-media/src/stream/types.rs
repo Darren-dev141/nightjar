@@ -130,6 +130,15 @@ pub struct LaunchPlan {
     pub resume_quality: Option<Reconfigure>,
 }
 
+/// What the Control Center says under a bitrate the player set ([`Streaming::start_bitrate`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartBitrate {
+    /// The next stream starts with another one; this one can be kept.
+    Offered,
+    /// The next stream starts with it, in kbps.
+    Kept(u32),
+}
+
 impl LaunchPlan {
     /// The HTTP port the PC names itself, which its stream's ports are counted from: a router may
     /// forward another one to it.
@@ -138,6 +147,29 @@ impl LaunchPlan {
             .into_iter()
             .find(|port| *port != 0)
             .unwrap_or(nightjar_core::http::DEFAULT_HTTP_PORT)
+    }
+
+    /// The Control Center's row under a bitrate the player set: whether the next stream starts with
+    /// it, or None without one. None too while the PC runs another one (`applied_kbps`: the Stream
+    /// Doctor's trial), and where a start would not take it: a limit for mobile data lowers it, or
+    /// the settings hold another codec's bitrate.
+    pub fn start_bitrate(&self, applied_kbps: i32, pyrowave: bool) -> Option<StartBitrate> {
+        let starts_with = self.bitrate_before_manual?;
+        let set = self.settings.bitrate_kbps;
+        let mobile = self.network.cellular || self.network.metered;
+        let limited =
+            mobile && (self.bitrate_limit_kbps > 0 || self.settings.mobile_bitrate_kbps > 0);
+        if limited
+            || i32::try_from(set) != Ok(applied_kbps)
+            || pyrowave != self.settings.codec.is_pyrowave()
+        {
+            return None;
+        }
+        Some(if starts_with == set {
+            StartBitrate::Kept(set)
+        } else {
+            StartBitrate::Offered
+        })
     }
 }
 
@@ -376,17 +408,27 @@ enum TeardownState {
 /// it must: before the renderer it decodes on goes, or before the next launch's HTTP request. Every
 /// drop is a choice, so the handle is handed to the app and never silently detached.
 #[must_use = "a dropped teardown is a session still stopping on the renderer's device"]
-pub struct Teardown(TeardownState);
+pub struct Teardown(TeardownState, Refused);
+
+/// Whether this teardown already kept a stream from starting.
+struct Refused(bool);
 
 impl Teardown {
     pub fn none() -> Self {
-        Self(TeardownState::None)
+        Self(TeardownState::None, Refused(false))
     }
 
     /// A permanently unfinished teardown: a live worker/decoder thread was abandoned or leaked and
     /// may still hold the renderer's GPU device until process exit.
     pub fn abandoned() -> Self {
-        Self(TeardownState::Abandoned)
+        Self(TeardownState::Abandoned, Refused(false))
+    }
+
+    /// Keeps a stream from starting because this one still ends, and says whether waiting can
+    /// still help: not once it kept an earlier start waiting too, or left a thread behind.
+    pub(in crate::stream) fn refuse_start(&mut self) -> bool {
+        let refused_before = std::mem::replace(&mut self.1.0, true);
+        !refused_before && !self.is_abandoned()
     }
 
     /// Whether this teardown is already known to have permanently abandoned/leaked a live worker.
@@ -498,7 +540,7 @@ pub fn spawn_background_checked(work: impl FnOnce() -> bool + Send + 'static) ->
             clean
         });
     match spawned {
-        Ok(handle) => Teardown(TeardownState::Running { handle, outcome }),
+        Ok(handle) => Teardown(TeardownState::Running { handle, outcome }, Refused(false)),
         Err(e) => {
             // Never let `work` drop here: it owns the session, and dropping it would run
             // the whole stop on this (UI) thread. Leak it instead — the session ends with

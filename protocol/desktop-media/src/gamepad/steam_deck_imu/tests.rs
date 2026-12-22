@@ -697,3 +697,35 @@ fn send_hid_if_current_drops_stale_touches_after_cancel_bump() {
     // Only the accel motion packet should be queued (no stale touch DOWN after CANCEL).
     assert_eq!(queue.len(), before + 1);
 }
+
+/// nightjar#351: Steam Input switches the sensor off while its gyro behavior is None. The reports
+/// keep coming with zeros, and nothing told the player why motion did not work.
+#[test]
+fn a_switched_off_motion_sensor_is_told_after_three_seconds_of_zeros_that_the_pc_wanted() {
+    let shared = DeckImuShared::default();
+    shared.sending.store(true, Ordering::Release);
+    shared.host_requested.store(true, Ordering::Release);
+    let (mut ag, mut gg) = (RateGate::default(), RateGate::default());
+    let mut touches = DeckTouchTracker::default();
+    let mut feed = |report: &[u8], from_ms: u64, to_ms: u64| {
+        for ms in (from_ms..to_ms).step_by(4) {
+            let _ = shared.prepare_hid(report, ms * 1000, &mut ag, &mut gg, &mut touches);
+        }
+        shared.motion_off.swap(false, Ordering::AcqRel)
+    };
+    let off = deck_packet([0; 3], [0; 3]);
+    // A Deck lying still turns at zero, but its accelerometer still feels gravity.
+    let still = deck_packet([0, 0, 16384], [0; 3]);
+
+    assert!(!feed(&off, 0, 10_000), "no game asked for motion");
+    shared.gyro_rate_hz.store(250, Ordering::Release);
+    assert!(!feed(&still, 10_000, 20_000));
+    assert!(!feed(&off, 20_000, 22_900), "Steam may be switching it on");
+    assert!(!feed(&still, 22_900, 23_000));
+    assert!(!feed(&off, 23_000, 25_900), "counted from the last value");
+    assert!(feed(&off, 25_900, 26_100));
+
+    // While the controller belongs to Nightjar's menu nothing is judged.
+    shared.sending.store(false, Ordering::Release);
+    assert!(!feed(&off, 26_100, 40_000));
+}

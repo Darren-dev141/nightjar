@@ -44,6 +44,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     static final String EXTRA_OPEN_PLAY = "com.limelight.console.OPEN_PLAY";
     /** With {@link #EXTRA_OPEN_PLAY}: what the host calls the saved game, whatever its app id is by now. */
     static final String EXTRA_STABLE_ID = "com.limelight.console.STABLE_ID";
+    /** Wake up was pressed on Home: the page wakes the PC at once and starts the game when it answers. */
+    static final String EXTRA_WAKE_PLAY = "com.limelight.console.WAKE_PLAY";
 
     private static final long DEBOUNCE_MS = 250;
 
@@ -76,6 +78,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     /** Waking an offline PC to play: the wait, and the Play that follows once the PC answers and the page is fresh. */
     private HostWaker waker;
     private boolean playWhenReady;
+    /** The press on Home that opened this page, until the page knows how its PC is ({@link #actOnHomeWake}). */
+    private boolean wakePressedOnHome;
     private NvApp wakeGame;
     private GameAction wakeTarget;
     Auto auto = Auto.OFF;
@@ -179,6 +183,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         feed.bind();
         // Only the start that opened this page: a page recreated later does nothing by itself.
         if (state == null && getIntent().getBooleanExtra(EXTRA_OPEN_PLAY, false)) auto = Auto.WAITING;
+        wakePressedOnHome = state == null && auto == Auto.OFF && getIntent().getBooleanExtra(EXTRA_WAKE_PLAY, false);
     }
 
     void stopAutoLimit() {
@@ -252,6 +257,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     @Override
     protected void onPause() {
         shown = false;
+        wakePressedOnHome = false;
         openPlay.onPause();
         // The feed stops polling with the screen, so a wait could not see the PC come up: it ends here.
         cancelWake();
@@ -315,7 +321,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         }
         // An automatic start and a wake wait on the polls themselves, so each one reloads as long as they last.
         // Otherwise every poll reports the PC, changed or not, and only news is worth reading the page again for.
-        boolean waitsOnPolls = auto != Auto.OFF || playWhenReady || isWakeWaiting();
+        boolean waitsOnPolls = auto != Auto.OFF || playWhenReady || wakePressedOnHome || isWakeWaiting();
         if (waitsOnPolls || drawn.changed(drawnFrom(feed.host(hostUuid)), feed.checking(hostUuid))) {
             scheduleReload();
         }
@@ -467,6 +473,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
                 favouriteCache = starred;
             }
             render(next, computer);
+            actOnHomeWake();
             if (done) {
                 views.setLoading(false);
                 if (auto == Auto.GOING && !openPlay.autoActed) {
@@ -542,6 +549,16 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         } else if (model != null) {
             views.pcRemoved();
         }
+    }
+
+    /**
+     * Home's Wake up carries on here once, and only where this page offers the same button. A PC that answers by now
+     * leaves the page with its Play: nothing starts that was not asked for in those words.
+     */
+    private void actOnHomeWake() {
+        if (!wakePressedOnHome || checking()) return;
+        wakePressedOnHome = false;
+        if (views.offersWake(model)) wakeAndPlay();
     }
 
     private void cancelWake() {

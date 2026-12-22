@@ -211,18 +211,24 @@ fn compare(
         Ok(native) => native,
         Err(refusal) => return Ok(format!("left to FFmpeg: {refusal}")),
     };
+    // A stream whose order the software decoder does not follow (FFmpeg's low delay) still shows
+    // the same pictures.
+    let sorted = |mut hashes: Vec<u64>| {
+        hashes.sort_unstable();
+        hashes
+    };
+    if sorted(native.clone()) == sorted(software.iter().map(|&(_, hash)| hash).collect()) {
+        return Ok(format!("{} pictures, all as in software", native.len()));
+    }
     let differs = |(native, (_, software)): (&u64, &(Size, u64))| native != software;
     let different = native.iter().zip(&software).filter(|&pair| differs(pair));
     let different = different.count();
-    let report = format!("{} of {} pictures", native.len(), software.len());
-    if different == 0 && native.len() == software.len() {
-        Ok(format!("{report}, all as in software"))
-    } else {
-        let first = native.iter().zip(&software).position(differs);
-        Err(format!(
-            "{report}, {different} different, the first {first:?}"
-        ))
-    }
+    let first = native.iter().zip(&software).position(differs);
+    Err(format!(
+        "{} of {} pictures, {different} different, the first {first:?}",
+        native.len(),
+        software.len()
+    ))
 }
 
 enum Vulkan {

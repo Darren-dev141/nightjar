@@ -526,7 +526,9 @@ bool VulkanRenderer::pickDevice() {
                 __system_property_get("debug.nightjar.vk_sync_fd", syncFdWait);
                 if (strcmp(syncFdWait, "0") != 0) {
                     hasSyncFdImport_ = hasExtension(extensions, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME) &&
-                            syncFdImportable(device);
+                            (syncFdFeatures(device) & VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT) != 0;
+                    hasSyncFdExport_ = hasSyncFdImport_ &&
+                            (syncFdFeatures(device) & VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT) != 0;
                     if (!hasSyncFdImport_) {
                         ALOGW("GPU wait for the decoder unavailable: the device can't import sync fds; "
                               "the image reader thread waits for the decoder");
@@ -657,17 +659,17 @@ bool VulkanRenderer::createFrameResources() {
     return true;
 }
 
-bool VulkanRenderer::syncFdImportable(VkPhysicalDevice device) const {
+VkExternalSemaphoreFeatureFlags VulkanRenderer::syncFdFeatures(VkPhysicalDevice device) const {
     auto properties = reinterpret_cast<PFN_vkGetPhysicalDeviceExternalSemaphoreProperties>(
             vk_.vkGetInstanceProcAddr(instance_, "vkGetPhysicalDeviceExternalSemaphoreProperties"));
     if (!properties) {
-        return false;
+        return 0;
     }
     VkPhysicalDeviceExternalSemaphoreInfo info {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_SEMAPHORE_INFO};
     info.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
     VkExternalSemaphoreProperties result {VK_STRUCTURE_TYPE_EXTERNAL_SEMAPHORE_PROPERTIES};
     properties(device, &info, &result);
-    return (result.externalSemaphoreFeatures & VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT) != 0;
+    return result.externalSemaphoreFeatures;
 }
 
 bool VulkanRenderer::waitForDecoder(VideoFrame& frame, int slot, bool* gpuWait) {

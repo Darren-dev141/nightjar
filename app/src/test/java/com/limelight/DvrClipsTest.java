@@ -505,6 +505,39 @@ public class DvrClipsTest {
     }
 
     @Test
+    public void openingTheClipsRemovesWhatAnEndedAppLeftOfADownload() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        // Android ended the app during a download: nothing ran the download's own cleanup.
+        File staged = DvrClipsStorage.createStagingFile(app, "20261126-153012-replay-3f2a");
+        File partial = new File(staged.getParentFile(), "." + staged.getName() + ".4242.0.part");
+        assertTrue(partial.createNewFile());
+        long twoHoursAgo = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(2);
+        assertTrue(staged.setLastModified(twoHoursAgo));
+        assertTrue(partial.setLastModified(twoHoursAgo));
+        File running = DvrClipsStorage.createStagingFile(app, "20261125-210455-manual-9c01");
+
+        ComputerDetails host = NativeApiFixtures.nativeHost("work-pc", "Studio PC", true);
+        NativeApiFixtures.FakeTransport transport = new NativeApiFixtures.FakeTransport();
+        transport.reply(host.uuid, "dvr.clips", NativeApiFixtures.ok(CLIPS_JSON));
+        NativeApiClient client = new NativeApiClient(transport,
+                new HostEndpoint(host.uuid, "127.0.0.1", 47989, 47984, "pem", "uid", new byte[1], new byte[1]));
+        DvrClipsActivity.ClipsWork work = new DvrClipsActivity.ClipsWork(app);
+        work.clientFactory = (c, u) -> client;
+        try {
+            work.start(host, "uid");
+            awaitUntil(() -> !work.loading);
+            assertFalse("The leftover clip is deleted", staged.exists());
+            assertFalse("The downloader's own part file is deleted", partial.exists());
+            assertTrue("A download that is still written stays", running.exists());
+        } finally {
+            work.onCleared();
+            staged.delete();
+            partial.delete();
+            running.delete();
+        }
+    }
+
+    @Test
     public void createStagingFileSanitizesPathSeparatorsAndEmptyIds() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
         File expectedDir = new File(app.getCacheDir(), "clips").getCanonicalFile();

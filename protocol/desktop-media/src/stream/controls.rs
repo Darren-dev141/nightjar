@@ -180,6 +180,29 @@ impl Streaming {
         self.plan.settings = self.settings.clone();
     }
 
+    /// [`LaunchPlan::start_bitrate`] of this stream.
+    pub fn start_bitrate(&self) -> Option<StartBitrate> {
+        let pyrowave = self.facts.format & nightjar_core::sdp::VIDEO_FORMAT_MASK_PYROWAVE != 0;
+        self.plan
+            .start_bitrate(self.facts.bitrate_kbps, pyrowave)
+            .filter(|_| !crate::second_screen::this_process())
+    }
+
+    /// The player keeps the bitrate set in this stream for the next ones.
+    pub fn keep_start_bitrate(&mut self) {
+        if self.start_bitrate() == Some(StartBitrate::Offered) {
+            let kbps = self.plan.settings.bitrate_kbps;
+            self.plan.bitrate_before_manual = Some(kbps);
+            self.start_bitrate_change = Some(kbps);
+        }
+    }
+
+    /// The bitrate the settings are to keep for the next streams, once
+    /// (`config::keep_start_bitrate`).
+    pub fn take_start_bitrate(&mut self) -> Option<u32> {
+        self.start_bitrate_change.take()
+    }
+
     /// Automatic bitrate is on again: a reconnect starts from the settings' own bitrate with it.
     pub(super) fn forget_manual_bitrate(&mut self) {
         if let Some(kbps) = self.plan.bitrate_before_manual.take() {

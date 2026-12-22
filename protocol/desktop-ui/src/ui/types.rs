@@ -505,6 +505,8 @@ pub enum Dialog {
     ConfirmReplace {
         app: String,
         running: String,
+        /// The device `running` plays on, when that is another one.
+        played_on: Option<String>,
     },
     /// `name` runs on `device`: move it here, stream it here too, or neither. `join`: the PC makes
     /// the second stream a guest of `device`, which lets it in first, so the button says Join.

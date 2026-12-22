@@ -55,6 +55,46 @@ fn wake_command_applies_the_active_profile_and_the_selected_pcs_override() {
 }
 
 #[test]
+fn waking_a_pc_goes_on_until_it_answers_and_offers_to_retry() {
+    use super::command::{wake_check_due, wake_timed_out};
+    use nightjar_core::wol::{WakeStep, WakeWait, Wakes};
+    use nightjar_desktop_ui::ui::Dialog;
+
+    let start = Instant::now();
+    let mut wakes = Wakes::default();
+    assert!(wakes.start(7, start));
+    assert!(!wakes.start(7, start), "a second press starts nothing new");
+    let wait = &mut wakes.current().unwrap().wait;
+    assert_eq!(wait.next(false, start), WakeStep::Send);
+    assert_eq!(wait.next(false, start + WakeWait::RESEND), WakeStep::Send);
+    assert_eq!(
+        wait.next(false, start + WakeWait::TIMEOUT),
+        WakeStep::TimedOut
+    );
+
+    // Asked every two seconds whether it is there, not at every turn of the main loop.
+    let mut checked = Some(start);
+    assert!(!wake_check_due(
+        &mut checked,
+        start + Duration::from_millis(1_900)
+    ));
+    assert!(wake_check_due(&mut checked, start + Duration::from_secs(2)));
+    assert!(!wake_check_due(
+        &mut checked,
+        start + Duration::from_secs(3)
+    ));
+
+    let Dialog::WakeFailed { host, body, .. } = wake_timed_out(7, "Den") else {
+        panic!("the card offers Retry");
+    };
+    assert_eq!(host, 7);
+    assert!(
+        body.starts_with("Den did not answer within 90 seconds."),
+        "{body}"
+    );
+}
+
+#[test]
 fn stream_controls_hint_names_start_plus_back_not_quit_combo() {
     for capture in [false, true] {
         let with_pad = stream_controls_hint(1, capture);
@@ -73,6 +113,20 @@ fn stream_controls_hint_names_start_plus_back_not_quit_combo() {
     assert!(stream_controls_hint(0, true).contains("Hold BACK"));
     assert!(stream_controls_hint(0, true).contains("Ctrl+Alt+Shift+Tab"));
     assert!(!stream_controls_hint(0, false).contains("Hold BACK"));
+}
+
+#[test]
+fn a_player_with_only_the_remote_hears_that_games_need_a_controller() {
+    use super::command::controller_notice;
+    use super::input::controller_lost;
+
+    let notice = controller_notice(true, true).expect("no controller is connected");
+    assert!(notice.contains("Bluetooth"), "{notice}");
+    // One connected while the game starts takes the line away; nor is it on the way back.
+    assert_eq!(controller_notice(true, false), None);
+    assert_eq!(controller_notice(false, true), None);
+    assert!(controller_lost(true).contains("battery"));
+    assert_eq!(controller_lost(false), "Controller disconnected");
 }
 
 #[test]
@@ -216,7 +270,11 @@ fn early_stream_events_carry_session_id_for_buffering() {
         None
     );
     assert_eq!(
-        Event::ConfirmReplace { session_id: 7 }.stream_session_id(),
+        Event::ConfirmReplace {
+            session_id: 7,
+            played: None,
+        }
+        .stream_session_id(),
         None
     );
     assert_eq!(
@@ -329,6 +387,13 @@ fn wait_schedule_and_needs_frame_wake_while_in_controller_test() {
         ..idle
     };
     assert_eq!(testing.wait_ms(now), 16);
+
+    // A held direction wakes the loop for its next step.
+    let held = WaitSchedule {
+        nav_repeat_in: Some(Duration::from_millis(75)),
+        ..idle
+    };
+    assert_eq!(held.wait_ms(now), 75);
     assert!(should_draw_frame(
         &mut dirty,
         false,
@@ -336,6 +401,13 @@ fn wait_schedule_and_needs_frame_wake_while_in_controller_test() {
         true,
         now
     ));
+
+    // An OK held on the remote opens the options on time, without another event.
+    let held = WaitSchedule {
+        hold_ok_until: Some(now + Duration::from_millis(40)),
+        ..idle
+    };
+    assert_eq!(held.wait_ms(now), 40);
 
     // Explicit egui `repaint_at` also wakes `wait_ms` and triggers `should_draw_frame` on time.
     let scheduled = WaitSchedule {
@@ -589,4 +661,13 @@ fn webos_stream_warnings_and_hints_are_suppressed_by_default_and_available_on_op
     );
     assert!(pre_stream_warning_toast(false, &notices).is_some_and(|s| s.contains("1080p")));
     assert_eq!(pre_stream_warning_toast(false, &[]), None);
+}
+
+#[test]
+fn back_leads_to_the_page_a_control_center_page_was_opened_from() {
+    use super::overlay::MenuPage;
+    assert_eq!(MenuPage::ConfirmCommand(3).back(), Some(MenuPage::Commands));
+    assert_eq!(MenuPage::Editor.back(), Some(MenuPage::Shortcuts));
+    assert_eq!(MenuPage::Commands.back(), Some(MenuPage::Grid));
+    assert_eq!(MenuPage::Grid.back(), None);
 }

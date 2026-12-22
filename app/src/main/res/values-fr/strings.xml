@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">ARR Android : indisponible sur cette version d’Android ou cet écran. Demande de la fréquence maximale ; les images attendent toujours le prochain rafraîchissement.</string>
     <string name="stream_host_action_failed">Échec de l’action sur le PC : %1$s</string>
     <string name="stream_quit_on_leave_failed">Impossible de quitter %1$s sur le PC, il tourne donc toujours. %2$s</string>
-    <string name="host_launch_permission_denied">Autorisez cet appareil à lancer des applications dans l’interface Web du PC.</string>
+    <string name="host_launch_permission_denied">Cet appareil peut seulement rejoindre un jeu déjà en cours sur ce PC. Pour lancer ou quitter des jeux d’ici, autorisez-le à lancer des applications dans l’interface Web du PC.</string>
     <string name="videoformat_pyrowave">PyroWave (prise en charge par le PC requise)</string>
     <string name="settings">Paramètres</string>
     <string name="settings_navigate_up">Revenir en arrière</string>
@@ -1121,4 +1121,12 @@
     <string name="library_unpaired">%1$s ne reconnaît plus cet appareil. Associez-le à nouveau pour voir ses jeux.</string>
     <string name="backup_restore_not_saved">Certains réglages n’ont pas pu être enregistrés sur cet appareil, la restauration est donc incomplète. Libérez de l’espace de stockage, puis restaurez à nouveau la sauvegarde.</string>
     <string name="applist_quit_other_device_confirm">Un autre appareil a ce jeu ouvert.\nLe quitter sur le PC ? La progression non enregistrée est perdue.</string>
+    <string name="stream_bitrate_keep">Démarrer avec ce débit à partir de maintenant</string>
+    <string name="stream_bitrate_kept">Le prochain stream démarre avec %1$s</string>
+    <string name="pair_pc_says">Le PC indique : « %1$s »</string>
+    <string name="continue_here_explains_too">« Continuer ici » transfère le jeu sur cet appareil et arrête le stream sur %1$s. « Diffuser aussi ici » l’affiche sur les deux appareils.</string>
+    <string name="continue_here_explains_join">« Continuer ici » transfère le jeu sur cet appareil et arrête le stream sur %1$s. « Rejoindre » vous permet de jouer en même temps ; il faudra peut-être d’abord vous accepter sur %1$s.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s est en cours sur %2$s. Ce stream s’arrêtera et la progression non enregistrée sera perdue.</string>
+    <string name="title_av1_low_latency">Options AV1 à faible latence</string>
+    <string name="summary_av1_low_latency">Contrôle les indicateurs faible latence des décodeurs AV1. Auto les omet dès qu’un décodeur s’est bloqué avec eux ; choisissez Désactivé si AV1 a du son mais pas d’image.</string>
 </resources>

@@ -15,7 +15,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 import com.limelight.ui.NightjarActivity;
 import com.limelight.binding.PlatformBinding;
+import com.limelight.computers.Away;
 import com.limelight.computers.ComputerManagerService;
+import com.limelight.computers.InternetPlay;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.NetworkPathInfo;
@@ -29,13 +31,20 @@ import com.limelight.utils.UiHelper;
 import java.io.IOException;
 import org.xmlpull.v1.XmlPullParserException;
 
-/** Explicit setup and bounded authenticated reachability checks. Never configures a router or VPN. */
+/**
+ * Explicit setup and bounded authenticated reachability checks. Never configures a router or VPN. Says first whether
+ * the PC can be reached from other networks already (Play over the internet) and then skips the VPN step.
+ */
 public class RemoteSetupActivity extends NightjarActivity {
     public static final String EXTRA_PC_UUID = "remote_setup_pc_uuid";
     private int step, generation;
     private boolean bound, foreground, running;
     private ComputerManagerService.ComputerManagerBinder manager;
     private CheckRun activeRun;
+    /** Away.readinessText of the PC, 0 until it is known. */
+    private int readiness;
+    /** Play over the internet reaches the PC: no VPN is needed. */
+    private boolean ready;
     private static final class CheckRun {
         volatile boolean cancelled;
         volatile NvHTTP request;
@@ -55,6 +64,7 @@ public class RemoteSetupActivity extends NightjarActivity {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             if (!(binder instanceof ComputerManagerService.ComputerManagerBinder)) return;
             manager = (ComputerManagerService.ComputerManagerBinder) binder;
+            readReadiness();
             showStep();
         }
         @Override public void onServiceDisconnected(ComponentName name) { manager = null; cancelTest(); showStep(); }
@@ -75,8 +85,8 @@ public class RemoteSetupActivity extends NightjarActivity {
         test = guide.findViewById(R.id.remote_test);
         link = guide.findViewById(R.id.remote_link);
         address = guide.findViewById(R.id.remote_address);
-        previous.setOnClickListener(v -> { cancelTest(); step = Math.max(0, step - 1); showStep(); });
-        next.setOnClickListener(v -> { cancelTest(); step = Math.min(2, step + 1); showStep(); });
+        previous.setOnClickListener(v -> { cancelTest(); step = skipsVpn() ? 0 : Math.max(0, step - 1); showStep(); });
+        next.setOnClickListener(v -> { cancelTest(); step = skipsVpn() ? 2 : Math.min(2, step + 1); showStep(); });
         link.setOnClickListener(v -> openGuide());
         address.setOnClickListener(v -> startActivity(new Intent(this, AddComputerManually.class)));
         test.setOnClickListener(v -> { if (running) { cancelTest(); showResult(R.string.remote_cancelled); } else startTest(); });
@@ -121,6 +131,29 @@ public class RemoteSetupActivity extends NightjarActivity {
         return test.isEnabled() ? test : address;
     }
 
+    /** The PC needs no VPN and the VPN step is not on the screen: the guide is the first step and the test. */
+    private boolean skipsVpn() {
+        return ready && step != 1;
+    }
+
+    /** Asks what is known of the PC, off the main thread: again on every return, as from Nightjar's settings. */
+    private void readReadiness() {
+        final ComputerManagerService.ComputerManagerBinder binder = manager;
+        final String uuid = getIntent().getStringExtra(EXTRA_PC_UUID);
+        if (binder == null || uuid == null || uuid.isEmpty()) return;
+        new Thread(() -> {
+            ComputerDetails pc = binder.getComputer(uuid);
+            int text = Away.readinessText(this, pc);
+            boolean reached = Away.isReady(this, pc);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || readiness == text && ready == reached) return;
+                readiness = text;
+                ready = reached;
+                showStep();
+            });
+        }, "Remote setup readiness").start();
+    }
+
     /** The focused view, read from the view tree: the window reports it later, after the focus change is posted. */
     private View focus() {
         return getWindow().getDecorView().findFocus();
@@ -136,8 +169,12 @@ public class RemoteSetupActivity extends NightjarActivity {
     private void showStep() {
         if (heading == null) return;
         View focused = focus();
-        heading.setText(getString(R.string.remote_step, step + 1));
-        description.setText(new int[]{R.string.remote_prepare, R.string.remote_vpn, R.string.remote_verify}[step]);
+        boolean brief = skipsVpn();
+        heading.setText(getString(R.string.remote_step, brief && step == 2 ? 2 : step + 1, brief ? 2 : 3));
+        String words = getString(new int[]{R.string.remote_prepare, R.string.remote_vpn,
+                brief ? R.string.remote_verify_ready : R.string.remote_verify}[step]);
+        // What is left to do for this PC comes before what holds for every PC.
+        description.setText(step == 0 && readiness != 0 ? getString(readiness) + "\n\n" + words : words);
         previous.setEnabled(step > 0 && !running);
         next.setVisibility(step == 2 ? View.GONE : View.VISIBLE);
         next.setEnabled(!running);
@@ -174,6 +211,7 @@ public class RemoteSetupActivity extends NightjarActivity {
             int message = R.string.remote_failed;
             ConnectionTestStats stats = new ConnectionTestStats();
             NetworkPathInfo.Kind route = NetworkPathInfo.Kind.UNKNOWN;
+            String internet = null;
             try {
                 ComputerDetails saved = boundManager.getComputer(uuid);
                 if (run.cancelled || Thread.currentThread().isInterrupted()) return;
@@ -190,9 +228,19 @@ public class RemoteSetupActivity extends NightjarActivity {
                 ComputerDetails computer = new ComputerDetails(saved);
                 String uniqueId = boundManager.getUniqueId();
                 if (run.cancelled || Thread.currentThread().isInterrupted()) return;
-                // Prefer the saved manual VPN/public address over an old LAN discovery address.
-                ComputerDetails.AddressTuple endpoint = computer.manualAddress != null ? computer.manualAddress :
+                ComputerDetails reached = reach(boundManager, computer.uuid, run);
+                if (run.cancelled || Thread.currentThread().isInterrupted()) return;
+                if (reached != null) {
+                    // The one advice left out leads to this guide.
+                    if (reached.awayAdvice != Away.SET_UP_AT_HOME) message = Away.adviceText(reached, message);
+                    if (reached.state == ComputerDetails.State.ONLINE) computer = reached;
+                }
+                // Where the PC answers from this network, else the saved manual VPN/public address over an old LAN
+                // discovery address.
+                ComputerDetails.AddressTuple endpoint = computer == reached && computer.activeAddress != null
+                        ? computer.activeAddress : computer.manualAddress != null ? computer.manualAddress :
                         ServerHelper.getCurrentAddressFromComputer(computer);
+                internet = computer == reached ? InternetPlay.pathLabel(this, reached.internetPath) : null;
                 NvHTTP http = new NvHTTP(endpoint, computer.httpsPort, uniqueId, computer.serverCert,
                         PlatformBinding.getCryptoProvider(getApplicationContext()));
                 run.request = http;
@@ -226,6 +274,7 @@ public class RemoteSetupActivity extends NightjarActivity {
             finally { NvHTTP http = run.request; if (http != null) http.cancelPendingRequests(); }
             final int outcome = message;
             final NetworkPathInfo.Kind path = route;
+            final String internetPath = internet;
             runOnUiThread(() -> {
                 if (run.cancelled || !foreground || current != generation || isFinishing() || isDestroyed()) return;
                 activeRun = null;
@@ -233,13 +282,33 @@ public class RemoteSetupActivity extends NightjarActivity {
                 int routeText = path == NetworkPathInfo.Kind.DIRECT ? R.string.remote_direct : path == NetworkPathInfo.Kind.RELAY ?
                         R.string.remote_relay : path == NetworkPathInfo.Kind.PEER_RELAY ? R.string.remote_peer_relay : R.string.remote_unknown;
                 String summary = getString(outcome);
-                if (outcome == R.string.remote_verified) summary += "\n\n" + getString(routeText) + "\n\n" +
+                // The route the PC reports is Tailscale's: over the internet without it, the path in use is named.
+                String over = internetPath != null ? getString(R.string.internet_path_label, internetPath) : getString(routeText);
+                if (outcome == R.string.remote_verified) summary += "\n\n" + over + "\n\n" +
                         getString(R.string.remote_measurements, stats.latencyMs(), stats.lossPercent());
                 showResult(summary);
                 showStep();
             });
         }, "Remote setup verification");
         run.worker.start();
+    }
+
+    /** Polls of a PC that does not answer: it reads as offline after a few, and the next tries the internet path. */
+    private static final int REACH_POLLS = 6;
+
+    /**
+     * Looks for the PC from the network this device is on now, as the PC list does: the address it had at home may be
+     * the last one known. Blocks for as long as a path over the internet may take. Null without an answer to go by.
+     */
+    private static ComputerDetails reach(ComputerManagerService.ComputerManagerBinder binder, String uuid, CheckRun run) {
+        binder.invalidateStateForComputer(uuid);
+        ComputerDetails last = null;
+        for (int n = 0; n < REACH_POLLS && !run.cancelled; n++) {
+            boolean wasOffline = last != null && last.state == ComputerDetails.State.OFFLINE;
+            last = binder.pollComputerNow(uuid);
+            if (last == null || last.state == ComputerDetails.State.ONLINE || wasOffline) break;
+        }
+        return last;
     }
 
     static int verificationProblem(ComputerDetails expected, ComputerDetails candidate) {
@@ -260,7 +329,7 @@ public class RemoteSetupActivity extends NightjarActivity {
         running = false;
         showStep();
     }
-    @Override protected void onResume() { super.onResume(); foreground = true; }
+    @Override protected void onResume() { super.onResume(); foreground = true; readReadiness(); }
     @Override protected void onPause() { foreground = false; cancelTest(); super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putInt("step", step);

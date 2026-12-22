@@ -52,11 +52,14 @@ impl<'a> App<'a> {
             self.overlay.stalled = !self.overlay.stalled;
             self.dirty = true;
         }
+        self.repeat_navigation();
         if self.running.is_some() {
             self.pads.keep_rumbling(self.sdl, Instant::now());
             self.update_stats();
         }
         self.follow_curtain();
+        self.hold_ok_tick(Instant::now());
+        self.wake_step(Instant::now());
         // A held Guide opens the Control Center once held long enough; a short press goes to the PC.
         if self.streaming_input()
             && let Some(running) = &self.running
@@ -380,7 +383,7 @@ impl<'a> App<'a> {
             }
             Event::Quit { uuid, result } => {
                 if let Err(e) = result {
-                    self.launcher.message("The game was not closed", e);
+                    self.launcher.notify("The game was not closed", e);
                 }
                 if let Some(id) = self.id_of(&uuid) {
                     self.hosts.refresh(&uuid);
@@ -394,10 +397,9 @@ impl<'a> App<'a> {
                     self.load_apps(id);
                 }
             }
-            Event::Woke { result } => {
+            Event::Woke { host, run, result } => {
                 if let Err(e) = result {
-                    self.launcher.message("Wake-on-LAN failed", e);
-                    self.dirty = true;
+                    self.wake_not_sent(host, run, e);
                 }
             }
             Event::Stage { session_id, stage } => {
@@ -488,19 +490,26 @@ impl<'a> App<'a> {
                     self.on_event(pending);
                 }
             }
-            Event::ConfirmReplace { session_id } => {
+            Event::ConfirmReplace { session_id, played } => {
                 if self.is_connecting_session(session_id)
                     && let Some(connecting) = self.connecting.take()
                 {
                     self.restore_pads();
-                    let running = self.model.get(connecting.launch.host).map_or_else(
-                        || "the running app".to_owned(),
-                        nightjar_desktop_ui::ui::running_name,
-                    );
+                    let (running, played_on) = match played {
+                        Some(played) => (played.app.title, Some(played.device)),
+                        None => (
+                            self.model.get(connecting.launch.host).map_or_else(
+                                || "the running app".to_owned(),
+                                nightjar_desktop_ui::ui::running_name,
+                            ),
+                            None,
+                        ),
+                    };
                     self.pending_replace = Some(connecting.launch);
                     self.launcher.ask(Dialog::ConfirmReplace {
                         app: connecting.view.app,
                         running,
+                        played_on,
                     });
                     self.dirty = true;
                 }
@@ -727,6 +736,11 @@ impl<'a> App<'a> {
                         if let Some(running) = self.running.as_mut() {
                             running.bitrate_kbps = kbps;
                         }
+                        self.overlay.next_start_kbps = self
+                            .overlay
+                            .bitrate_by_hand
+                            .then(|| self.next_start_kbps())
+                            .flatten();
                         self.toast(format!(
                             "Bitrate {}",
                             nightjar_desktop_ui::stream_overlay_widgets::bitrate_label(kbps)

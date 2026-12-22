@@ -849,6 +849,7 @@ impl Launcher {
                     app: game.app_id,
                     install_id: game.install_id.clone(),
                     screen: self.screen,
+                    wake: None,
                 });
                 commands.push(Command::LoadApps(host.id));
             }
@@ -879,6 +880,130 @@ impl Launcher {
         }
     }
 
+    /// The words of `action` on a game whose PC is away, and whether its press goes on into the
+    /// game: Wake up does for a game that can start there, where the words fit in `room`.
+    pub(super) fn away_words(
+        &self,
+        ui: &Ui,
+        action: pcs::PcAction,
+        host: &Host,
+        state: &PlayState,
+        room: f32,
+    ) -> (&'static str, bool) {
+        let play = action == pcs::PcAction::Wake && host.paired() && state.detail.installed;
+        let both = tr("Wake up the PC and play");
+        if play && chrome::play_width(ui, both) <= room {
+            (both, true)
+        } else {
+            (action.words(), false)
+        }
+    }
+
+    /// Wakes the game's PC, and starts the game there once the PC has answered.
+    pub(super) fn wake_and_play(
+        &mut self,
+        ctx: &egui::Context,
+        host: &Host,
+        game: &rubylight_native_api::library::Game,
+        commands: &mut Vec<Command>,
+    ) {
+        self.pending_play = Some(PendingPlay {
+            host: host.id,
+            host_uid: host.record.unique_id.clone(),
+            app: game.app_id,
+            install_id: game.install_id.clone(),
+            screen: self.screen,
+            wake: Some(PlayWake::Asked(ctx.input(|i| i.time))),
+        });
+        commands.push(Command::Wake(host.id));
+    }
+
+    /// Retry after a failed wake: a Play that waits for that PC goes on waiting.
+    pub(super) fn wake_again(&mut self, ctx: &egui::Context, commands: &[Command]) {
+        if let Some(pending) = self.pending_play.as_mut()
+            && let Some(wake) = pending.wake.as_mut()
+            && commands
+                .iter()
+                .any(|c| matches!(c, Command::Wake(host) if *host == pending.host))
+        {
+            *wake = PlayWake::Asked(ctx.input(|i| i.time));
+        }
+    }
+
+    /// The part of [`Self::settle_play`] for a Play that wakes its PC first. What the library and
+    /// the session said is from before the PC slept, so the start goes by the PC's own answer
+    /// (`start_app`), as an automatic start after a wake does.
+    fn settle_wake(&mut self, ctx: &egui::Context, view: &View<'_>, commands: &mut Vec<Command>) {
+        let Some((pending, wake)) = self
+            .pending_play
+            .clone()
+            .and_then(|pending| pending.wake.map(|wake| (pending, wake)))
+        else {
+            return;
+        };
+        let Some(host) = view
+            .hosts
+            .get(pending.host)
+            .filter(|host| host.record.unique_id == pending.host_uid)
+        else {
+            self.pending_play = None;
+            return;
+        };
+        let listed = matches!(host.apps, Apps::Loaded(_) | Apps::Failed(_));
+        let now = ctx.input(|i| i.time);
+        let online = host.reach == Reach::Online;
+        let why = match wake.step(view.waking.is_some(), online, listed, now) {
+            WakeStep::Wait(next) => {
+                match (&host.apps, next) {
+                    (Apps::NotLoaded, PlayWake::Awake(_)) => {
+                        commands.push(Command::LoadApps(host.id));
+                    }
+                    // It failed before the wake, when the PC was gone.
+                    (Apps::Failed(_), PlayWake::Awake(_)) if next != wake => {
+                        commands.push(Command::ReadAppsAgain(host.id));
+                    }
+                    _ => {}
+                }
+                if let Some(pending) = self.pending_play.as_mut() {
+                    pending.wake = Some(next);
+                }
+                // The next step may come from the clock alone.
+                ctx.request_repaint_after(std::time::Duration::from_millis(250));
+                return;
+            }
+            WakeStep::LetGo => {
+                self.pending_play = None;
+                return;
+            }
+            WakeStep::TooLate => trf("{} did not answer in time.", &[&host.display_name()]),
+            WakeStep::Ready if !host.paired() => tr("Not paired").to_owned(),
+            WakeStep::Ready if !availability::has_list_access(host) => {
+                tr("Library access required").to_owned()
+            }
+            WakeStep::Ready => match &host.apps {
+                Apps::Loaded(apps) => {
+                    let pairs: Vec<(i32, &str)> =
+                        apps.iter().map(|a| (a.id, a.uuid.as_str())).collect();
+                    let app = console::saved_classic_app(&pairs, &pending.install_id, pending.app)
+                        .and_then(|id| apps.iter().find(|a| a.id == id))
+                        .filter(|a| a.control == nightjar_policy::http::AppControl::None);
+                    if let Some(app) = app {
+                        self.pending_play = None;
+                        if let Some(dialog) = self.start_app(host, app, commands) {
+                            self.ask(dialog);
+                        }
+                        return;
+                    }
+                    tr("The PC’s app list has no entry for this game.").to_owned()
+                }
+                Apps::Failed(e) => trf("The app list could not be loaded. {}", &[&tr(e)]),
+                Apps::NotLoaded | Apps::Loading => return,
+            },
+        };
+        self.pending_play = None;
+        self.message(tr("The stream could not start"), why);
+    }
+
     /// Whether Play on this game is waiting for its PC's app list.
     pub(super) fn playing_soon(&self, host: u64, app: u32) -> bool {
         self.pending_play
@@ -891,6 +1016,7 @@ impl Launcher {
     /// stream starts under a menu and no typed text gets replaced.
     pub(super) fn settle_play(
         &mut self,
+        ctx: &egui::Context,
         view: &View<'_>,
         sources: &[Source<'_>],
         commands: &mut Vec<Command>,
@@ -903,6 +1029,10 @@ impl Launcher {
             return;
         }
         if !matches!(self.dialog, Dialog::None) {
+            return;
+        }
+        if pending.wake.is_some() {
+            self.settle_wake(ctx, view, commands);
             return;
         }
         let host = view.hosts.get(pending.host);
@@ -1022,11 +1152,7 @@ use helpers::count_chips;
 #[cfg(test)]
 pub(super) use helpers::plays_this_game;
 pub(super) use helpers::{
-    PendingPlay, PlayState, card_neighbour, clicked_for, entry_index_in, favourite_key,
-    favourite_neighbour, game_action_clicked, head_refresh, host_clicked, is_running_entry,
-    length_name, library_loading, loading_covers, pc_card_clicked, policy_control, resume_target,
-    running_app_id, running_entry, running_target, shown_art, shown_cover_art, small_stream_offer,
-    summary_sources,
+    PendingPlay, PlayState, PlayWake, WakeStep, card_neighbour, clicked_for, entry_index_in, favourite_key, favourite_neighbour, game_action_clicked, head_refresh, host_clicked, is_running_entry, length_name, library_loading, loading_covers, pc_card_clicked, policy_control, resume_target, ring_clearance, running_app_id, running_entry, running_target, shown_art, shown_cover_art, small_stream_offer, summary_sources,
 };
 pub use helpers::{
     asked_start, at_sentence_start, join_target, playing_elsewhere, policy_role, running_name,

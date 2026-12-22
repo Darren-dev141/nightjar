@@ -898,6 +898,11 @@ public class NvConnection {
         return canSendControllerInput() ? MoonBridge.sendControllerMotionEvent(n, mt, x, y, z) : MoonBridge.LI_ERR_UNSUPPORTED;
     }
 
+    /** Input Android handed over late, for the log ({@code InputArrival}). Sends nothing. */
+    public void noteInputArrival(byte kind, int ageMs) {
+        MoonBridge.noteInputArrival(kind, ageMs);
+    }
+
     public void sendControllerBatteryEvent(byte n, byte state, byte pct) {
         if (canSendControllerInput()) MoonBridge.sendControllerBatteryEvent(n, state, pct);
     }

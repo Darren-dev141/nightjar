@@ -112,6 +112,13 @@ pub(crate) fn window_input_focused(flags: SDL_WindowFlags) -> bool {
     flags & SDL_WINDOW_INPUT_FOCUS != 0
 }
 
+/// Whether the launcher takes input again after a stream. SDL gives a window the input focus with a
+/// keyboard: where there is none (a touch screen or a mouse alone on Wayland) no focus event ever
+/// comes, and the launcher would ignore every tap and click.
+pub(crate) fn launcher_focus_after_stream(flags: SDL_WindowFlags, has_keyboard: bool) -> bool {
+    window_input_focused(flags) || !has_keyboard
+}
+
 /// Whether the controllers are this window's: it holds the input focus, and no Steam overlay in
 /// Game Mode has taken them, which leaves the focus alone (`nightjar#429`).
 pub(crate) fn controllers_focused(flags: SDL_WindowFlags) -> bool {

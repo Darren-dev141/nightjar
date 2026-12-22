@@ -1,2 +1,2 @@
 ## en
-- A saved PC keeps its pairing when a clone of it, a second streaming host on it or its web console answers instead.
+- A saved PC that is on keeps its pairing when a clone of it refuses this device. A second streaming host on another port and the PC's web console no longer end it either.

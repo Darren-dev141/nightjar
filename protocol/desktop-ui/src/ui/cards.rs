@@ -88,6 +88,14 @@ pub(super) fn hint_here(ctx: &egui::Context, go: &'static str) {
     ctx.data_mut(|d| d.insert_temp(Id::unique("hint-focus"), (pass, go)));
 }
 
+/// Whether the focused control drawn last has options: whether a held OK on a TV's remote has
+/// something to open. Asked between two frames, when egui already counts the next pass.
+pub fn focus_has_options(ctx: &egui::Context) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<(u64, &'static str)>(Id::unique("hint-focus")))
+        .is_some_and(|said| said.0 + 1 >= pass)
+}
+
 /// What [`hint_here`] said this pass.
 pub(super) fn hint_said(ctx: &egui::Context) -> Option<&'static str> {
     let pass = ctx.cumulative_pass_nr();

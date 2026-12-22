@@ -65,4 +65,7 @@
     <string name="connection_test_step_jitter">Le délai varie sans cesse. Branchez-vous par câble ou mettez en pause les autres téléchargements sur ce réseau.</string>
     <string name="connection_test_step_speed">La connexion est plus lente que ce qu’il faut au stream. Baissez le débit dans Paramètres.</string>
     <string name="connection_test_good">Bon pour le streaming</string>
+    <string name="stream_device_hot">Cet appareil est chaud et ralentit de lui-même. Une fréquence d’images ou une résolution plus basse le laisse refroidir.</string>
+    <string name="perf_overlay_battery">Batterie : %1$s W</string>
+    <string name="perf_overlay_battery_left">Batterie : %1$s W, reste %2$s</string>
 </resources>

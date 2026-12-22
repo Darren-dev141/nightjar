@@ -76,6 +76,7 @@ use crate::stream_types::{
 use crate::strings::{en, tr, trf};
 use crate::theme::*;
 pub use about::SOURCE as ABOUT_SOURCE;
+pub use cards::focus_has_options;
 use cards::*;
 pub(crate) use chrome::BACK_SIZE;
 use covers::*;
@@ -171,6 +172,8 @@ pub struct Launcher {
     sleep_asks: u64,
     /// Messages that came while the user was busy with another dialog, shown once it closes.
     queued: std::collections::VecDeque<Dialog>,
+    /// What Add a PC held when "Paste link" closed it, for when the clipboard has no link.
+    typed_address: String,
     settings_return: Screen,
     /// Where Back goes: the screens left by moving forward, with the item that had focus.
     trail: Vec<(Screen, Option<String>)>,
@@ -419,6 +422,7 @@ impl Launcher {
             pad_back: false,
             sleep_asks: 0,
             queued: Default::default(),
+            typed_address: String::new(),
             settings_return: Screen::Hosts,
             trail: Vec::new(),
             focused_key: None,
@@ -517,6 +521,7 @@ impl Launcher {
             commands.push(Command::SaveSettings);
         }
         self.sync_look(&ctx, view.hosts);
+        self.drop_presses_for_the_game(&ctx, &view);
         // What had focus before this frame: a TV's arrows go from it (`gui::tv_focus`).
         let focus_before = ctx.memory(|m| m.focused());
         // A TV never leaves nothing focused, or the remote has nothing to move from: egui drops
@@ -719,7 +724,7 @@ impl Launcher {
             self.focus_screen = false;
         }
         self.top_bar(ui, &view, logo, blocked, &mut commands);
-        self.settle_play(&view, &sources, &mut commands);
+        self.settle_play(&ctx, &view, &sources, &mut commands);
         // Every page scrolls whole beneath the bar, so whatever is revealed rests below it.
         self.scroll_inset = frame::bar_end(&ctx) + space::S;
         let drawn_screen = self.screen;
@@ -843,6 +848,7 @@ impl Launcher {
         // A page action may just have opened a dialog, after the input check above.
         let centered = self.centered_dialog();
         self.dialogs(&ctx, &view, &mut commands);
+        self.wake_again(&ctx, &commands);
         numpad::show(&ctx);
         // Disabled controls are still readable. Hide the page and its navigation together.
         // The numpad gives focus back to its owner in the very pass that closes it.

@@ -112,11 +112,7 @@ impl Launcher {
 
         modal(ctx, "color-lut", |ui| {
             ui.set_width(520.0);
-            ui.label(
-                RichText::new(tr("3D LUT color calibration"))
-                    .font(bold(text::TITLE))
-                    .color(*ON_SURFACE),
-            );
+            dialogs::dialog_title(ui, tr("3D LUT color calibration"));
             ui.add_space(space::XS);
             ui.label(
                 RichText::new(trf("Display: {}", &[&display_name]))

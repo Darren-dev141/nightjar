@@ -241,6 +241,7 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     final Runnable recoveryTimeout = streamLoops::runRecoveryTimeout;
     int suppressPipRefCount = 0;
     android.app.Dialog streamMenu;
+    android.app.Dialog batteryHint;
     Runnable streamMenuAction;
     LaunchConfirmation pendingConfirmation;
     String connectionErrorMessage;
@@ -376,6 +377,8 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     // Clipboard sync (0x5508) while this stream's PC runs it.
     com.limelight.utils.ClipboardSync clipboardSync;
     final Runnable showStreamMenuHint = overlays::showStreamMenuHint;
+    // Says that a call paused the sound and the microphone, with the button that turns them on again.
+    final GameCallNotice callNotice = new GameCallNotice(this);
 
     MediaCodecDecoderRenderer decoderRenderer;
     volatile com.limelight.binding.audio.AndroidAudioRenderer audioRenderer;
@@ -653,7 +656,10 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     }
 
     boolean onscreenControlsShown() { return onscreenControls.onscreenControlsShown(); }
-    void setPhysicalControllerConnected(boolean connected) { onscreenControls.setPhysicalControllerConnected(connected); }
+    void setPhysicalControllerConnected(boolean connected) {
+        onscreenControls.setPhysicalControllerConnected(connected);
+        streamConnection.controllerPresenceChanged(connected);
+    }
     void setControllerModels(java.util.List<String[]> models) { onscreenControls.setControllerModels(models); }
     void onGameButtonsEditing() { onscreenControls.onGameButtonsEditing(); }
     void hideOnscreenControllers() { onscreenControls.hideOnscreenControllers(); }
@@ -672,6 +678,7 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        com.limelight.binding.input.InputArrival.note(conn, event);
         if (event.getKeyCode() == KeyEvent.KEYCODE_UNKNOWN
                 && (event.getFlags() & KeyEvent.FLAG_FALLBACK) == 0
                 && (com.limelight.binding.input.JoyConMapping.isLeftDpadScanCode(event.getScanCode())
@@ -790,6 +797,7 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
         });
     }
     @Override public void streamMoved(String device) { streamConnection.streamMoved(device); }
+    @Override public void joinWaiting() { streamConnection.showStage(R.string.guest_waiting); }
     @Override public void launchConfirmationRequired(LaunchConfirmation confirmation) { streamConnection.launchConfirmationRequired(confirmation); }
     @Override public void launchConfirmationFinished() { streamConnection.launchConfirmationFinished(); }
     @Override public void launchActionCompleted(String message) { streamConnection.launchActionCompleted(message); }

@@ -1,12 +1,16 @@
 //! Launcher UI command dispatch, host power/pairing requests, per-host/per-app record
 //! persistence, and stream launch orchestration.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use nightjar_core::session::Interrupt;
+use nightjar_core::wol::{WakeStep, WakeWait};
+use nightjar_desktop_config::config::{
+    HostRecord, Settings, StartBitrateLayer, keep_start_bitrate,
+};
 use nightjar_desktop_config::strings::{tr, trf};
 use nightjar_desktop_ui::hosts_model::{
-    Apps, Host as UiHost, LaunchApp, launch_target, running_app_unlisted,
+    Apps, Host as UiHost, LaunchApp, Reach, launch_target, running_app_unlisted,
 };
 use nightjar_desktop_ui::ui::{Command, ConnectingView, Dialog, Screen, settings_line};
 use nightjar_policy::recovery::Backoff;
@@ -21,6 +25,38 @@ use super::{App, Connecting, Event, LaunchSpec, Launcher, UiHosts, send_event};
 /// Check the same profile and selected PC override as the launcher's Wake up action.
 pub(super) fn wake_allowed(launcher: &Launcher, model: &UiHosts, host: u64) -> bool {
     launcher.wake_enabled_for(model.get(host).map(|h| &h.record))
+}
+
+/// The PC's and the game's own settings over the profile in use and the shared ones, as the desktop
+/// starts them.
+fn start_settings(launcher: &Launcher, pc: &HostRecord, uuid: &str, id: i32) -> Settings {
+    let network = launcher.network.kind(&launcher.profiles.home_wifi);
+    let settings = pc.settings(&launcher.profiles.settings(&launcher.settings, network));
+    pc.app_settings(uuid, id)
+        .map_or_else(|| settings.clone(), |own| own.apply(&settings))
+}
+
+/// How often a PC being woken is asked whether it is there.
+const WAKE_CHECK: Duration = Duration::from_secs(2);
+
+pub(super) fn wake_check_due(checked: &mut Option<Instant>, now: Instant) -> bool {
+    let due = checked.is_none_or(|at| now.saturating_duration_since(at) >= WAKE_CHECK);
+    if due {
+        *checked = Some(now);
+    }
+    due
+}
+
+/// The card of a PC that did not wake, in the desktop's words. A slow one often answers on Retry.
+pub(super) fn wake_timed_out(host: u64, name: &str) -> Dialog {
+    Dialog::WakeFailed {
+        host,
+        title: tr("The PC did not wake up").to_owned(),
+        body: trf(
+            "{} did not answer within {} seconds. Check that Wake-on-LAN is on in its firmware and its network adapter settings.",
+            &[&name, &WakeWait::TIMEOUT.as_secs()],
+        ),
+    }
 }
 
 /// The app a launch starts: the PC's list has it, or a resume goes back into the game the PC runs
@@ -246,17 +282,16 @@ impl<'a> App<'a> {
             Command::Wake(host) => {
                 if !wake_allowed(&self.launcher, &self.model, host) {
                     self.launcher
-                        .toast("Wake-on-LAN is turned off in Settings.".to_owned());
+                        .toast(tr("Wake-on-LAN is turned off in Settings.").to_owned());
                     return;
                 }
-                if let Some(uuid) = self.uuid_of(host) {
-                    self.hosts.wake(&uuid);
-                    self.launcher.toast(
-                        "Wake-on-LAN sent. The PC can take a minute to come online.".to_owned(),
-                    );
+                let now = Instant::now();
+                if self.waking.start(host, now) {
+                    self.wake_checked = Some(now);
+                    self.wake_step(now);
                 }
             }
-            Command::CancelWake => {}
+            Command::CancelWake => self.waking.end(),
             Command::Refresh(host) | Command::ReadAppsAgain(host) => {
                 if let Some(uuid) = self.uuid_of(host) {
                     self.hosts.refresh(&uuid);
@@ -420,6 +455,58 @@ impl<'a> App<'a> {
         }
     }
 
+    /// Waking a PC, a step at a time: packets again every few seconds until it answers, and a card
+    /// with Retry when it never does.
+    pub(super) fn wake_step(&mut self, now: Instant) {
+        let Some(id) = self.waking.host() else {
+            return;
+        };
+        let (Some(uuid), Some(reach)) = (self.uuid_of(id), self.model.get(id).map(|h| h.reach))
+        else {
+            // Removed meanwhile.
+            self.waking.end();
+            self.dirty = true;
+            return;
+        };
+        let Some(waking) = self.waking.current() else {
+            return;
+        };
+        let run = waking.run;
+        match waking.wait.next(reach == Reach::Online, now) {
+            WakeStep::Send => self.hosts.wake(&uuid, id, run),
+            WakeStep::Wait => {}
+            WakeStep::Online => {
+                self.waking.end();
+                self.dirty = true;
+                return;
+            }
+            WakeStep::TimedOut => {
+                self.waking.end();
+                let name = self.host_name(id);
+                self.launcher.ask_after(wake_timed_out(id, &name));
+                self.dirty = true;
+                return;
+            }
+        }
+        // An absent PC is asked only every 12 seconds otherwise, too long to look at a spinner.
+        if wake_check_due(&mut self.wake_checked, now) {
+            self.hosts.refresh(&uuid);
+        }
+    }
+
+    /// The packets of wake `run` could not go out: that wake ends, saying why.
+    pub(super) fn wake_not_sent(&mut self, host: u64, run: u64, error: String) {
+        logf!("wake: {error}");
+        if self.waking.failed(host, run) {
+            self.launcher.ask_after(Dialog::WakeFailed {
+                host,
+                title: tr("Could not wake the PC").to_owned(),
+                body: error,
+            });
+            self.dirty = true;
+        }
+    }
+
     pub(super) fn host_name(&self, id: u64) -> String {
         self.model
             .get(id)
@@ -528,12 +615,55 @@ impl<'a> App<'a> {
             }
             _ => {}
         }
+        self.save_records();
+    }
+
+    fn save_records(&mut self) {
         let records: Vec<_> = self.model.list.iter().map(|h| h.record.clone()).collect();
         let saved = self
             .hosts
             .save_and_reload(|| self.store.save_hosts(&records));
         if let Err(e) = saved {
             self.save_failed("the PCs", &e);
+        }
+    }
+
+    /// The bitrate the next start of the running game begins with; None where the settings hold
+    /// PyroWave's, which the TV does not play.
+    pub(super) fn next_start_kbps(&self) -> Option<u32> {
+        let (running, spec) = (self.running.as_ref()?, self.running_launch?);
+        let pc = &self.model.get(spec.host)?.record;
+        let settings = start_settings(&self.launcher, pc, &running.app_uuid, spec.app);
+        if settings.codec.is_pyrowave() {
+            return None;
+        }
+        let options =
+            StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
+        Some(options.bitrate_kbps)
+    }
+
+    /// The player keeps the bitrate set in this stream for the next ones, as on the desktop.
+    pub(super) fn keep_start_bitrate(&mut self) {
+        let (Some(running), Some(spec)) = (self.running.as_ref(), self.running_launch) else {
+            return;
+        };
+        let (kbps, uuid) = (running.bitrate_kbps, running.app_uuid.clone());
+        let launcher = &mut self.launcher;
+        let network = launcher.network.kind(&launcher.profiles.home_wifi);
+        match keep_start_bitrate(
+            kbps,
+            (&uuid, spec.app),
+            self.model.get_mut(spec.host).map(|h| &mut h.record),
+            launcher.profiles.profile_mut(network),
+            &mut launcher.settings,
+        ) {
+            StartBitrateLayer::Game | StartBitrateLayer::Pc => self.save_records(),
+            StartBitrateLayer::Profile => {
+                if let Err(e) = self.store.save_profiles(&self.launcher.profiles) {
+                    self.save_failed("profiles", &e);
+                }
+            }
+            StartBitrateLayer::Main => self.save_settings(),
         }
     }
 
@@ -568,21 +698,7 @@ impl<'a> App<'a> {
         let Some(endpoint) = self.hosts.endpoint(&uuid) else {
             return;
         };
-        // The PC's and the game's own settings over the profile in use and the shared ones, as the
-        // desktop starts them.
-        let network = self
-            .launcher
-            .network
-            .kind(&self.launcher.profiles.home_wifi);
-        let mut settings = h.record.settings(
-            &self
-                .launcher
-                .profiles
-                .settings(&self.launcher.settings, network),
-        );
-        if let Some(overrides) = h.record.app_settings(&app.uuid, app.id) {
-            settings = overrides.apply(&settings);
-        }
+        let settings = start_settings(&self.launcher, &h.record, &app.uuid, app.id);
         let mut options =
             StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
         let is_legacy_ndl = crate::ndl::media_path() == crate::ndl::MediaPath::Legacy;
@@ -626,6 +742,8 @@ impl<'a> App<'a> {
             info.capabilities
                 .has(nightjar_policy::http::Feature::ContinueHere)
         });
+        let wants_controller =
+            !recovering && app.role(false) == nightjar_core::http::AppRole::Stream;
         self.next_session_id += 1;
         let session_id = self.next_session_id;
         let interrupt = Interrupt::default();
@@ -637,7 +755,7 @@ impl<'a> App<'a> {
                 stage: "Connecting".to_owned(),
                 host_id: host,
                 app_id,
-                notice: None,
+                notice: controller_notice(wants_controller, self.pads.misses_one()),
                 hint,
             },
             interrupt: interrupt.clone(),
@@ -647,6 +765,7 @@ impl<'a> App<'a> {
                 intent,
             },
             recovering,
+            wants_controller,
             mode: settings_line((width, height, fps, bitrate_kbps)),
             pending_events: Vec::new(),
         });
@@ -731,6 +850,15 @@ pub(super) fn save_failed_words(
                 &[&dir.display()],
             ),
         )
+    })
+}
+
+/// The connecting screen's line for a player with only the remote, in time to fetch a controller.
+/// `wanted` is false where none is of use: an input-only session, a remote monitor, and the
+/// automatic way back into a stream.
+pub(super) fn controller_notice(wanted: bool, misses_one: bool) -> Option<String> {
+    (wanted && misses_one).then(|| {
+        tr("No controller is connected. Most games need one: plug it in, or pair it in the TV’s Bluetooth settings.").to_owned()
     })
 }
 

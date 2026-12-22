@@ -633,26 +633,6 @@ impl Depacketizer {
         }
     }
 
-    /// Processes a whole frame reassembled from GF(2^16) FEC blocks.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(super) fn process_gf16_frame<S: VideoSink>(
-        &mut self,
-        gf: &mut crate::fec_gf16::Gf16Frame,
-        extra_flags: u8,
-        receive_time_us: u64,
-        rtp_timestamp: u32,
-        io: &mut Io<S>,
-    ) {
-        self.process_gf16_frame_with_envelope(
-            gf,
-            extra_flags,
-            receive_time_us,
-            rtp_timestamp,
-            false,
-            io,
-        );
-    }
-
     /// Processes a whole frame reassembled from GF(2^16) FEC blocks, swapping `gf.data` directly
     /// when `already_enveloped` is set so PyroWave+GF16 avoids extra copies and early-chunk churn.
     pub(super) fn process_gf16_frame_with_envelope<S: VideoSink>(
@@ -1014,7 +994,7 @@ mod tests {
                 stats: &mut stats,
                 now_us: recv_us,
             };
-            depacketizer.process_gf16_frame(&mut gf, 0, recv_us, rtp, &mut io);
+            depacketizer.process_gf16_frame_with_envelope(&mut gf, 0, recv_us, rtp, false, &mut io);
             let frames = emitted_frames(&events);
             assert_eq!(frames.len(), idx + 1);
         }
@@ -1059,7 +1039,7 @@ mod tests {
                 stats: &mut stats,
                 now_us: recv_us,
             };
-            depacketizer.process_gf16_frame(&mut gf, 0, recv_us, 0, &mut io);
+            depacketizer.process_gf16_frame_with_envelope(&mut gf, 0, recv_us, 0, false, &mut io);
         }
 
         let frames = emitted_frames(&events);
@@ -1097,7 +1077,14 @@ mod tests {
             stats: &mut stats,
             now_us: 10_000,
         };
-        depacketizer.process_gf16_frame(&mut oversized, 0, 10_000, 900, &mut io);
+        depacketizer.process_gf16_frame_with_envelope(
+            &mut oversized,
+            0,
+            10_000,
+            900,
+            false,
+            &mut io,
+        );
         assert!(!depacketizer.decoding_frame);
         assert!(emitted_frames(&events).is_empty());
 

@@ -131,6 +131,11 @@ fn wake_needs_a_mac_and_the_effective_pc_and_profile_setting() {
 #[test]
 fn loading_is_reserved_for_a_real_online_read_and_recovery_focus_follows_the_answer() {
     let (mut f, id) = offline();
+    // An accepted invite opens the library while this device's own tunnel is still on its way.
+    f.hosts.list[0].checking = true;
+    no_start(&f.settle());
+    assert!(shows(&f, "Connecting") && !shows(&f, "PC unreachable"));
+    f.hosts.list[0].checking = false;
     f.hosts.list[0].reach = Reach::Unknown;
     no_start(&f.settle());
     assert!(shows(&f, "Connecting") && !shows(&f, "Loading the library…"));
@@ -455,7 +460,7 @@ fn waking_a_pc_from_game_details_cannot_turn_into_play_on_reconnect() {
         f.ctx.memory_mut(|m| m.request_focus(play));
         f.settle();
         assert!(f.ctx.memory(|m| m.has_focus(play)));
-        assert!(shows(&f, "Wake up"), "{:?}", f.drawn);
+        assert!(shows(&f, "Wake up the PC and play"), "{:?}", f.drawn);
         f.hosts.list[0].reach = Reach::Online;
         no_start(&f.press(Key::Enter));
         let commands = f.press(Key::Enter);
@@ -1153,5 +1158,27 @@ fn compact_pc_library_screenshots() {
         }
         f.settle();
         f.shoot(&dir, &format!("library-{name}"));
+    }
+}
+
+#[test]
+fn from_another_network_an_unreachable_pc_says_what_to_do_instead_of_checking_that_it_is_awake() {
+    use nightjar_policy::away::Advice;
+    let (mut f, _) = offline();
+    f.settle();
+    let at_home = "Check that the PC is awake, connected and running its streaming app.";
+    assert!(shows(&f, at_home));
+    for (advice, words) in [
+        (Advice::SetUpAtHome, "Once you’re home"),
+        (Advice::CheckVpn, "such as Tailscale, turn it on here"),
+        (Advice::TurnOnHere, "Turn on Play over the internet"),
+        (Advice::PcSilent, "didn’t answer over the internet"),
+        (Advice::NetworkBlocks, "Try another network"),
+    ] {
+        f.hosts.list[0].away_advice = Some(advice);
+        f.settle();
+        let said = crate::ui::pcs::offline_guidance(&f.hosts.list[0]).unwrap();
+        assert!(said.contains(words), "{said}");
+        assert!(shows(&f, said) && !shows(&f, at_home), "{said}");
     }
 }

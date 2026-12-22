@@ -21,4 +21,6 @@
     <string name="invite_share">Udostępnij zaproszenie</string>
     <string name="invite_this_pc">komputer</string>
     <string name="invite_make_failed_generic">Nie udało się utworzyć zaproszenia. Sprawdź, czy komputer jest włączony i online, a następnie spróbuj ponownie.</string>
+    <string name="invite_pc_silent">Komputer z tego zaproszenia nie odpowiedział. Poproś znajomego, aby sprawdził, czy jest włączony, wybudzony i online, a potem otwórz zaproszenie ponownie. Nie zostało jeszcze wykorzystane.</string>
+    <string name="invite_network_blocks">Z tej sieci nie można połączyć się bezpośrednio z komputerem znajomego. Spróbuj innej sieci lub hotspotu w telefonie, a potem otwórz zaproszenie ponownie. Nie zostało jeszcze wykorzystane.</string>
 </resources>

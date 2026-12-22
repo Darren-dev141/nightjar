@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_list_during_calls">Durante chamadas</string>
+    <string name="summary_list_during_calls">“Continuar jogando” mantém o som do jogo e o microfone nas chamadas de outros apps, como um chat de voz, mas o Android pode reservar o microfone para a chamada. Uma ligação telefônica sempre pausa os dois.</string>
+    <string name="during_calls_pause">Pausar som e microfone</string>
+    <string name="during_calls_keep">Continuar jogando</string>
+    <string name="call_paused_stream">O som do jogo e o microfone estão pausados durante a chamada</string>
+</resources>

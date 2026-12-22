@@ -90,4 +90,13 @@ public final class MicOnlySession {
                 || mode == AudioManager.MODE_CALL_SCREENING || mode == AudioManager.MODE_CALL_REDIRECT
                 || mode == AudioManager.MODE_COMMUNICATION_REDIRECT;
     }
+
+    /**
+     * Whether {@code mode} means a phone call, not a call in another app. A phone that runs its calls over Wi-Fi or
+     * the mobile data link in an app's mode cannot be told apart.
+     */
+    public static boolean isPhoneCall(int mode) {
+        return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_CALL_SCREENING
+                || mode == AudioManager.MODE_CALL_REDIRECT;
+    }
 }

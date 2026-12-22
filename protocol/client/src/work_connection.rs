@@ -85,16 +85,6 @@ impl WorkTlsConfig {
         }
     }
 
-    pub fn with_connect_timeout(mut self, timeout: Duration) -> Self {
-        self.connect_timeout = timeout;
-        self
-    }
-
-    pub fn with_record_timeout(mut self, timeout: Duration) -> Self {
-        self.record_timeout = timeout;
-        self
-    }
-
     pub fn attachment_token(&self) -> &str {
         self.attachment_token.as_str()
     }

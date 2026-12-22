@@ -9,6 +9,7 @@ mod host;
 mod migrate;
 mod override_fields;
 mod profiles;
+mod start_bitrate;
 mod store;
 
 #[cfg(test)]
@@ -31,6 +32,7 @@ pub use defaults_gen::{
 pub use enums::*;
 pub use host::*;
 pub use profiles::*;
+pub use start_bitrate::*;
 #[cfg(test)]
 use store::HOTKEYS_FILE;
 pub use store::*;

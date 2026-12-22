@@ -21,7 +21,7 @@ use super::vk_decode::{
     destroy_instance_with_validation, dpb_format_features_ok, find_memory_type,
     format_optimal_features, layered_dpb_required, make_bitstream_buffer, make_decode_ring,
     next_session_generation, output_format_features_ok, output_image_count,
-    output_usage_with_storage, plane0_bytes_per_sample, plane_staging_format,
+    output_usage_with_storage, plane_staging_format, plane0_bytes_per_sample,
     query_output_sharing_families, readback_post_copy_barrier, readback_pre_copy_barrier,
     unsupported, vk_validation_extension_listed,
 };
@@ -274,6 +274,7 @@ unsafe fn make_picture_image(
             }
         };
         Ok(PictureSlot {
+            extent: coded,
             image,
             memory,
             view,

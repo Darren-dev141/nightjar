@@ -15,6 +15,7 @@ public final class UpdatePrefs {
     private static final String LAST_CHECK = "last_check";
     private static final String SKIPPED_VERSION = "skipped_version";
     private static final String LATEST_VERSION = "latest_version";
+    private static final String AWAITING_PERMISSION = "awaiting_install_permission";
 
     private final SharedPreferences settings;
     private final SharedPreferences state;
@@ -45,6 +46,20 @@ public final class UpdatePrefs {
     public String availableVersion(String currentVersion) {
         String latest = state.getString(LATEST_VERSION, "");
         return SemVer.isNewer(latest, currentVersion) && !latest.equals(skippedVersion()) ? latest : null;
+    }
+
+    /** An update the user started waits for Android's install permission. */
+    public void awaitInstallPermission() {
+        state.edit().putBoolean(AWAITING_PERMISSION, true).apply();
+    }
+
+    /** Whether one waits, once. */
+    public boolean takeAwaitedPermission() {
+        boolean awaited = state.getBoolean(AWAITING_PERMISSION, false);
+        if (awaited) {
+            state.edit().remove(AWAITING_PERMISSION).apply();
+        }
+        return awaited;
     }
 
     public String skippedVersion() {

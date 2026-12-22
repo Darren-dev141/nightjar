@@ -260,7 +260,13 @@ impl Drop for Sampler {
         self.shared.stop.store(true, Ordering::Release);
         if let Some(thread) = self.thread.take() {
             thread.thread().unpark();
-            let _ = thread.join();
+            // It reads the GPU driver's files, which can block for good on a GPU that hangs.
+            nightjar_core::hang::join_within(
+                thread,
+                "the GPU clock reader (gpu-clocks)",
+                nightjar_core::hang::SLOW_PART,
+                |line| eprintln!("nightjar: {line}"),
+            );
         }
     }
 }

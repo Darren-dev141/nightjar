@@ -222,14 +222,12 @@ impl<'a> App<'a> {
     }
 
     pub(super) fn menu_back(&mut self) {
-        if self.overlay.page == MenuPage::Grid {
-            self.close_menu();
-        } else if self.overlay.page == MenuPage::Editor {
-            self.overlay.page = MenuPage::Shortcuts;
-            self.overlay.focus_first = true;
-        } else {
-            self.overlay.page = MenuPage::Grid;
-            self.overlay.focus_first = true;
+        match self.overlay.page.back() {
+            None => self.close_menu(),
+            Some(page) => {
+                self.overlay.page = page;
+                self.overlay.focus_first = true;
+            }
         }
         self.dirty = true;
     }

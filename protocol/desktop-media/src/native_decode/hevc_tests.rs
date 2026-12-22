@@ -358,6 +358,21 @@ fn an_out_of_range_sub_layer_count_is_rejected_before_the_parser_indexes_it() {
     ));
 }
 
+#[test]
+fn a_vps_that_would_ask_for_gigabytes_is_refused_by_its_size() {
+    let parse = |bytes: usize| {
+        let mut vps = vec![32 << 1, 1];
+        vps.resize(bytes, 0xFF);
+        HevcParser::new().parse_access_unit(&unit_of(&[&vps]))
+    };
+    let refused = |result| match result {
+        Err(ParseError::Malformed(why)) => why.contains("larger than any stream needs"),
+        other => panic!("{other:?}"),
+    };
+    assert!(refused(parse(4097)));
+    assert!(!refused(parse(4096)), "left to the parser's own checks");
+}
+
 /// Builds a one-NAL PPS access unit signalling `tiles` with the given tile counts
 /// (the PPS syntax prefix the pre-scan walks; trailing fields are absent, so cros
 /// itself would reject the unit — what is asserted is only whether the pre-scan's
@@ -459,6 +474,161 @@ fn pps_tile_counts_beyond_the_parser_arrays_are_rejected_before_it_indexes_them(
         }
         other => panic!("tiles-disabled PPS must reach the parser, got {other:?}"),
     }
+}
+
+fn push_ue(bits: &mut Vec<bool>, value: u32) {
+    let code = u64::from(value) + 1;
+    let length = code.ilog2();
+    bits.extend(vec![false; length as usize]);
+    bits.extend((0..=length).rev().map(|shift| (code >> shift) & 1 == 1));
+}
+
+/// A Main profile SPS of 64x64 pixels, with `lists` writing everything from
+/// `scaling_list_enabled_flag` to the short-term reference sets.
+fn small_sps(lists: impl FnOnce(&mut Vec<bool>)) -> Vec<u8> {
+    let mut bits = vec![false; 7]; // vps id 0, one sub-layer
+    bits.push(true); // sps_temporal_id_nesting_flag
+    bits.extend([false, false, false, false, false, false, false, true]); // Main
+    bits.extend([false; 80]); // compatibility and constraint flags
+    bits.extend((0..8).rev().map(|shift| (93 >> shift) & 1 == 1)); // level 3.1
+    for value in [0, 1, 64, 64] {
+        push_ue(&mut bits, value); // id, 4:2:0, size
+    }
+    bits.push(false); // conformance_window_flag
+    for _ in 0..3 {
+        push_ue(&mut bits, 0); // 8 bits, 16 picture order counts
+    }
+    bits.push(true); // sps_sub_layer_ordering_info_present_flag
+    // 17 pictures buffered. Coding blocks 8 to 64, transform blocks 4 to 32.
+    for value in [16, 0, 0, 0, 3, 0, 3, 0, 0] {
+        push_ue(&mut bits, value);
+    }
+    lists(&mut bits);
+    // long-term pictures, temporal MVP, smoothing, VUI, extension
+    bits.extend([false; 5]);
+    pack_nal([33 << 1, 1], &bits)
+}
+
+/// A PPS for [`small_sps`] with `lists` writing the scaling lists, if any.
+fn small_pps(lists: impl FnOnce(&mut Vec<bool>)) -> Vec<u8> {
+    let mut bits = Vec::new();
+    push_ue(&mut bits, 0); // pps id
+    push_ue(&mut bits, 0); // sps id
+    bits.extend([false; 7]);
+    for _ in 0..3 {
+        push_ue(&mut bits, 0); // reference counts, init_qp_minus26
+    }
+    bits.extend([false; 3]);
+    push_ue(&mut bits, 0); // pps_cb_qp_offset
+    push_ue(&mut bits, 0); // pps_cr_qp_offset
+    bits.extend([false; 8]); // up to deblocking_filter_control_present_flag
+    lists(&mut bits);
+    bits.push(false); // lists_modification_present_flag
+    push_ue(&mut bits, 0); // log2_parallel_merge_level_minus2
+    bits.extend([false; 2]); // slice header extension, pps extension
+    pack_nal([34 << 1, 1], &bits)
+}
+
+/// An access unit of `nals`.
+fn unit_of(nals: &[&[u8]]) -> Vec<u8> {
+    nals.iter()
+        .flat_map(|nal| [&[0, 0, 0, 1][..], *nal].concat())
+        .collect()
+}
+
+/// `num_short_term_ref_pic_sets` 0 and no lists: what follows the block sizes of a plain SPS.
+fn no_lists(bits: &mut Vec<bool>) {
+    bits.extend([false; 4]); // scaling lists, amp, sao, pcm
+    push_ue(bits, 0);
+}
+
+fn refused_for_predicted_lists(unit: &[u8]) -> bool {
+    let mut parser = HevcParser::new();
+    let sps = small_sps(no_lists);
+    assert_eq!(
+        parser.parse_access_unit(&unit_of(&[&sps])),
+        Err(ParseError::NoVclNal)
+    );
+    match parser.parse_access_unit(unit) {
+        Err(ParseError::Malformed(why)) => why.contains("predicted from outside"),
+        Err(ParseError::NoVclNal) => false, // every parameter set parsed
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Every matrix either the default or, for `matrixId` 1, spelled out or `delta` back.
+fn scaling_lists(bits: &mut Vec<bool>, delta: u32) {
+    for size_id in 0..4 {
+        for matrix_id in (0..6).step_by(if size_id == 3 { 3 } else { 1 }) {
+            if matrix_id == 2 {
+                bits.push(true); // scaling_list_pred_mode_flag
+                let dc = i32::from(size_id > 1);
+                for _ in 0..(16_i32 << (2 * size_id)).min(64) + dc {
+                    push_ue(bits, 0);
+                }
+            } else {
+                bits.push(false);
+                push_ue(bits, if matrix_id == 1 { delta } else { 0 });
+            }
+        }
+    }
+}
+
+#[test]
+fn a_scaling_list_predicted_from_before_the_first_is_refused() {
+    // cros read matrix 1 - 2 of its six and aborted the app.
+    for (delta, refused) in [(0, false), (1, false), (2, true), (u32::MAX - 1, true)] {
+        let pps = small_pps(|bits| {
+            bits.push(true); // pps_scaling_list_data_present_flag
+            scaling_lists(bits, delta);
+        });
+        assert_eq!(
+            refused_for_predicted_lists(&unit_of(&[&pps])),
+            refused,
+            "PPS, {delta}"
+        );
+        let sps = small_sps(|bits| {
+            bits.extend([true, true]); // scaling lists enabled and present
+            scaling_lists(bits, delta);
+            bits.extend([false; 3]); // amp, sao, pcm
+            push_ue(bits, 0);
+        });
+        assert_eq!(
+            refused_for_predicted_lists(&unit_of(&[&sps])),
+            refused,
+            "SPS, {delta}"
+        );
+    }
+}
+
+#[test]
+fn reference_sets_that_grow_past_the_flag_array_are_refused() {
+    // 16 pictures, then 63 sets that each take over the last one's and add their own. The 50th
+    // set has 65 flags to read and cros aborted the app at its 64-entry array.
+    let sets = |grow: bool| {
+        small_sps(|bits| {
+            bits.extend([false; 4]); // scaling lists, amp, sao, pcm
+            push_ue(bits, 64);
+            push_ue(bits, 16); // num_negative_pics
+            push_ue(bits, 0); // num_positive_pics
+            for _ in 0..16 {
+                push_ue(bits, 0);
+                bits.push(true);
+            }
+            for set in 1..64 {
+                bits.extend([true, true]); // predicted, delta_rps_sign
+                push_ue(bits, 0); // abs_delta_rps_minus1
+                if grow {
+                    bits.extend(vec![true; 16 + set]);
+                } else {
+                    bits.extend([true; 16]);
+                    bits.extend([false; 2]); // its own: neither used nor kept
+                }
+            }
+        })
+    };
+    assert!(refused_for_predicted_lists(&unit_of(&[&sets(true)])));
+    assert!(!refused_for_predicted_lists(&unit_of(&[&sets(false)])));
 }
 
 #[test]

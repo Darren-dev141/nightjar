@@ -7,10 +7,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use nightjar_core::connect::LocalLaunchFailure;
+use nightjar_core::connect::join_wait::saying_a_join_wait;
 use nightjar_core::connect::launch::{
     ConfirmChoice, ConfirmReplace, HostClientLaunch, LaunchFlowError, LaunchFlowOptions,
     LaunchOutcome, LaunchTarget, execute_launch_or_resume, is_retryable_http_error,
-    resume_moved_to,
+    name_new_player, resume_moved_to,
 };
 use nightjar_core::control::{ConnectionStatus, ControlEvent};
 use nightjar_core::http::{Error as HttpError, HostClient, LaunchRequest, StreamMove};
@@ -22,7 +23,7 @@ use nightjar_core::session::{
 use nightjar_desktop_config::failure_text;
 use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_policy::continue_here::APP_GONE;
-use nightjar_policy::http::{App, AppControl, AppRole, Feature, ServerInfo};
+use nightjar_policy::http::{App, AppControl, AppRole, Feature, PlayingOn, ServerInfo};
 use nightjar_policy::recovery::{self, Backoff, OpenStreamRefusal};
 
 use crate::app::{Event, send_event};
@@ -258,7 +259,8 @@ enum ConnectError {
         refusal: String,
         why: OpenStreamRefusal,
     },
-    ConfirmReplace,
+    /// The game that would close is named when another device plays it.
+    ConfirmReplace(Option<PlayingOn>),
     /// This other device plays the game now.
     Moved(String),
 }
@@ -317,8 +319,28 @@ struct EventListener {
     session_id: u64,
     /// The PC's HTTP port, which its stream's ports are counted from.
     http_port: u16,
+    /// Asks the PC why it ended the stream.
+    client: HostClient,
     events: Sender<Event>,
     media: Arc<MediaShared>,
+}
+
+/// How long the end of a stream waits for the PC's own reason, as the desktop's `REASON_WAIT`.
+const REASON_WAIT: Duration = Duration::from_secs(5);
+
+/// Reads what `ask` answers within `wait`; it ends on its own when it takes longer.
+fn answer_within(
+    wait: Duration,
+    ask: impl FnOnce() -> Option<String> + Send + 'static,
+) -> Option<String> {
+    let (sender, answer) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("end-reason".into())
+        .spawn(move || {
+            let _ = sender.send(ask());
+        })
+        .ok()?;
+    answer.recv_timeout(wait).ok().flatten()
 }
 
 impl Listener for EventListener {
@@ -346,14 +368,39 @@ impl Listener for EventListener {
 
     fn connection_terminated(&self, error: i32) {
         logf!("the stream ended with code {error}");
-        send_event(
-            &self.events,
-            Event::StreamEnded {
-                session_id: self.session_id,
-                code: error,
-                reason: termination_text(error, self.http_port),
-            },
-        );
+        let (events, session_id) = (self.events.clone(), self.session_id);
+        let ended = move |reason| {
+            send_event(
+                &events,
+                Event::StreamEnded {
+                    session_id,
+                    code: error,
+                    reason,
+                },
+            );
+        };
+        let text = termination_text(error, self.http_port);
+        // A stream the PC failed: it may say why, or that it was a guest's and the player ended it.
+        if let Some(text) = &text
+            && nightjar_policy::launch::host_ended_stream(error)
+        {
+            let (text, client, ended) = (text.clone(), self.client.detached(), ended.clone());
+            let told = std::thread::Builder::new()
+                .name("stream-ended".into())
+                .spawn(move || {
+                    let said = answer_within(REASON_WAIT, move || {
+                        client.server_info_https().ok()?.last_failure
+                    });
+                    if let Some(said) = &said {
+                        logf!("the PC reported: {said}");
+                    }
+                    ended(Some(failure_text::with_host_reason(text, said.as_deref())));
+                });
+            if told.is_ok() {
+                return;
+            }
+        }
+        ended(text);
     }
 
     fn control_event(&self, event: ControlEvent) {
@@ -550,7 +597,9 @@ fn still_here(
     let running = target.matches_running_app(info.current_game, info.current_game_uuid.as_deref());
     let mut unread = None;
     let moved = resume_moved_to(info.paired, running, offered, || {
-        read().inspect_err(|e| unread = Some(request_text(e)))
+        read()
+            .map(|read| name_new_player(read, |id, uuid| target.matches_running_app(id, uuid)))
+            .inspect_err(|e| unread = Some(request_text(e)))
     });
     match moved {
         Ok(None) => Ok(()),
@@ -606,8 +655,8 @@ pub fn start(
                         }
                     }
                 }
-                Err(ConnectError::ConfirmReplace) => {
-                    send_event(&events, Event::ConfirmReplace { session_id });
+                Err(ConnectError::ConfirmReplace(played)) => {
+                    send_event(&events, Event::ConfirmReplace { session_id, played });
                 }
                 Err(ConnectError::Moved(device)) => {
                     send_event(&events, Event::StreamMoved { session_id, device });
@@ -857,8 +906,20 @@ fn connect(
         info: &info,
         interrupt,
     };
+    let told = events.clone();
+    let waiting = move || {
+        send_event(
+            &told,
+            Event::Stage {
+                session_id,
+                stage: tr("Waiting for the person playing to let you in…").to_owned(),
+            },
+        );
+    };
     let launched = match unless_cancelled(interrupt, || {
-        execute_launch_or_resume(&transport, &info, &target, opts, &confirm)
+        saying_a_join_wait(&client, &info.capabilities, waiting, || {
+            execute_launch_or_resume(&transport, &info, &target, opts, &confirm)
+        })
     })? {
         LaunchOutcome::Started { launched, .. } => launched,
         LaunchOutcome::ActionCompleted(message) => {
@@ -869,7 +930,15 @@ fn connect(
             }
             .into());
         }
-        LaunchOutcome::StoppedAutomaticStart => return Err(ConnectError::ConfirmReplace),
+        LaunchOutcome::StoppedAutomaticStart => {
+            // The question goes without the name when the PC cannot say who plays.
+            let played = info
+                .capabilities
+                .has(Feature::NativeApi)
+                .then(|| client.stream_move().ok()?.playing_on)
+                .flatten();
+            return Err(ConnectError::ConfirmReplace(played));
+        }
     };
     if !stop_gate().wait_until_idle(interrupt) {
         return Err("Cancelled.".to_owned().into());
@@ -929,6 +998,7 @@ fn connect(
     let listener = Arc::new(EventListener {
         session_id,
         http_port: info.external_port,
+        client: client.detached(),
         events: events.clone(),
         media: shared.clone(),
     });
@@ -1104,6 +1174,19 @@ mod tests {
     }
 
     #[test]
+    fn a_pc_that_does_not_say_why_holds_the_end_only_so_long() {
+        let said = answer_within(Duration::from_secs(60), || Some("why".into()));
+        assert_eq!(said.as_deref(), Some("why"));
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let silent = answer_within(Duration::from_millis(1), move || {
+            let _ = held.recv();
+            Some("too late".into())
+        });
+        assert_eq!(silent, None);
+        drop(release);
+    }
+
+    #[test]
     fn a_cancelled_start_asks_the_pc_for_nothing_more() {
         let interrupt = Interrupt::default();
         let ask = || Ok::<_, String>(7);
@@ -1193,6 +1276,23 @@ mod tests {
         });
         assert!(matches!(taken, Err(ConnectError::Moved(device)) if device == "Phone"));
         assert_eq!(tries, 1);
+
+        // The phone took it once this TV's stream and display were gone: the PC wrote no note.
+        let playing = |app_id: u32, owns_game: bool| {
+            serde_json::from_value::<StreamMove>(serde_json::json!({
+                "playing_on": {
+                    "device": "Phone",
+                    "app": { "install_id": "", "app_id": app_id, "title": "Game" },
+                },
+                "owns_game": owns_game,
+            }))
+            .map_err(|e| panic!("{e}"))
+        };
+        let taken = still_here(&info(0), &target, true, || playing(7, false));
+        assert!(matches!(taken, Err(ConnectError::Moved(device)) if device == "Phone"));
+        // It plays another game, or the game is this TV's again.
+        assert!(still_here(&info(0), &target, true, || playing(8, false)).is_ok());
+        assert!(still_here(&info(0), &target, true, || playing(7, true)).is_ok());
 
         // The game is this TV's, or the PC cannot say: it is not asked.
         let unasked = || panic!("not asked");

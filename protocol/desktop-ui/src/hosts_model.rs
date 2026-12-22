@@ -6,9 +6,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
 
+use nightjar_policy::away::{Advice, PathFailure, Readiness};
 use nightjar_policy::game_info::cache::Facts;
 use nightjar_policy::game_info::job::Game as FactsGame;
 use nightjar_policy::game_info::names;
+use nightjar_policy::hosts::{PairFailureKind, pc_pairing_reason};
 use nightjar_policy::http::native_api::library::Library;
 use nightjar_policy::http::native_api::session::Session;
 use nightjar_policy::http::{
@@ -215,6 +217,10 @@ pub struct Host {
     pub classic_apps: Option<Arc<config::ClassicApps>>,
     pub classic: Option<Arc<Library>>,
     pub error: Option<String>,
+    /// What to do about the PC while it is offline and this device is on another network.
+    pub away_advice: Option<Advice>,
+    /// Whether the paired PC is set up for playing away from home, once something is known of it.
+    pub away_readiness: Option<Readiness>,
     pub checking: bool,
     pub via_remote: Option<String>,
     pub path_override: Option<InternetPath>,
@@ -242,6 +248,8 @@ impl Host {
             classic_apps: None,
             classic: None,
             error: None,
+            away_advice: None,
+            away_readiness: None,
             checking: false,
             via_remote: None,
             path_override: None,
@@ -803,6 +811,20 @@ pub const PAIR_IN_PROGRESS: &str = en(
 pub const PAIR_DECLINED: &str = en(
     "The PC ended the pairing, for example because the PIN was not entered in time. Start pairing again and enter the new PIN on the PC.",
 );
+/// `advice`, one of the texts here, for a pairing that ended as `kind`, with the PC's own `words`
+/// (`HostClient::take_pairing_refusal`): quoted instead of the advice when they say what to do,
+/// after it when they don't, like another host's "pairing is disabled".
+pub fn pair_failure_text(advice: &str, kind: PairFailureKind, words: Option<String>) -> String {
+    let Some(reason) = words.and_then(|words| pc_pairing_reason(kind, &words)) else {
+        return advice.into();
+    };
+    let says = trf("The PC says: “{}”", &[&reason.text]);
+    if reason.complete {
+        says
+    } else {
+        format!("{}\n\n{says}", tr(advice))
+    }
+}
 pub const PAIR_UNVERIFIED: &str = en(
     "The PC failed its identity check, so nothing was paired. Another device on this network may be posing as your PC: pair only on a network you trust.",
 );
@@ -819,7 +841,9 @@ pub const PORT_INVALID: &str =
 pub const CLIPBOARD_NO_LINK: &str = en("Copy a pairing link from the PC, then paste it here.");
 pub const INVITE_INVALID: &str = en("This is not a Nightjar invite link");
 
-pub fn invite_error(error: &str) -> String {
+/// `failure` is what `error` says about the way to the PC. An invite whose PC was not reached is
+/// not spent, so these say what to do before opening it again.
+pub fn invite_error(error: &str, failure: PathFailure) -> String {
     const KNOWN: [&str; 4] = [
         en("This is not a Nightjar invite link"),
         en("This invite has expired. Ask for a new one."),
@@ -831,6 +855,16 @@ pub fn invite_error(error: &str) -> String {
     KNOWN
         .iter()
         .find(|known| **known == error)
+        .copied()
+        .or(match failure {
+            PathFailure::PcSilent => Some(en(
+                "The PC this invite is for didn’t answer. Ask your friend to check that it’s on, awake and online, then open the invite again. It hasn’t been used up.",
+            )),
+            PathFailure::NetworkBlocks => Some(en(
+                "No direct connection to your friend’s PC is possible from this network. Try another network or a phone’s hotspot, then open the invite again. It hasn’t been used up.",
+            )),
+            PathFailure::Unknown => None,
+        })
         .map_or_else(|| error.to_owned(), |known| tr(known).to_owned())
 }
 

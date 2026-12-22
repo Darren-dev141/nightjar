@@ -280,8 +280,8 @@ public class ComputerManagerService extends Service {
             if (handle != 0) NightjarHostsJni.hostManagerWaitForPollingStopped(handle);
         }
 
-        public boolean addComputerBlocking(ComputerDetails fakeDetails) throws InterruptedException {
-            return ComputerManagerService.this.addComputerBlocking(fakeDetails);
+        public LinkAdd addTypedComputer(ComputerDetails fakeDetails) throws InterruptedException {
+            return ComputerManagerService.this.addTypedComputer(fakeDetails);
         }
 
         public LinkAdd addComputerForLink(ComputerDetails fakeDetails, PairingLink link) throws InterruptedException {
@@ -474,10 +474,21 @@ public class ComputerManagerService extends Service {
     public enum LinkAdd { ADDED, UNREACHABLE, CERTIFICATE_MISMATCH }
 
     public LinkAdd addComputerForLink(ComputerDetails fakeDetails, PairingLink link) throws InterruptedException {
+        return link == null ? LinkAdd.UNREACHABLE : add(fakeDetails, link.certSha256());
+    }
+
+    /** Adds the address somebody typed. A mismatch means that a saved PC cannot be matched with what answered. */
+    public LinkAdd addTypedComputer(ComputerDetails fakeDetails) throws InterruptedException {
+        LinkAdd added = add(fakeDetails, new byte[0]);
+        return added == LinkAdd.ADDED && fakeDetails.state != ComputerDetails.State.ONLINE
+                ? LinkAdd.UNREACHABLE : added;
+    }
+
+    private LinkAdd add(ComputerDetails fakeDetails, byte[] linkCertSha256) throws InterruptedException {
         long handle = awaitHostManagerHandleInterruptibly();
-        if (handle == 0 || fakeDetails == null || link == null) return LinkAdd.UNREACHABLE;
+        if (handle == 0 || fakeDetails == null) return LinkAdd.UNREACHABLE;
         String raw = NightjarHostsJni.hostManagerAddComputerForLink(
-                handle, detailsToDto(fakeDetails, null).toString(), link.certSha256());
+                handle, detailsToDto(fakeDetails, null).toString(), linkCertSha256);
         if (Thread.interrupted()) throw new InterruptedException();
         if (raw == null || raw.isEmpty()) return LinkAdd.UNREACHABLE;
         try {
@@ -1036,6 +1047,9 @@ public class ComputerManagerService extends Service {
             } catch (IllegalArgumentException ignored) {
             }
         }
+        target.internetKey = snap.optBoolean("internet_key", false);
+        target.ownWay = snap.optBoolean("own_way", false);
+        target.awayAdvice = applyReachState && target.uuid != null ? Away.advice(this, target) : Away.NONE;
     }
 
     private static Json.Obj detailsToDto(ComputerDetails d, String internetPlay) {

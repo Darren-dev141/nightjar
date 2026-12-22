@@ -180,6 +180,12 @@ impl HostCapabilities {
         self.evidence.as_ref().map_or(-1, |e| e.native_api_version)
     }
 
+    /// Play over the internet as the PC last said it to this paired device: 0 while it is off
+    /// there, -1 without it, None for a PC nothing is known of.
+    pub fn internet_play_version(&self) -> Option<i32> {
+        self.evidence.as_ref().map(|e| e.internet_play_version)
+    }
+
     pub fn hdr_formats(&self) -> i32 {
         if self.has(Feature::DolbyVision) || self.has(Feature::Hlg) {
             self.evidence.as_ref().map_or(0, |e| {

@@ -85,7 +85,10 @@ pub const COLOR_RANGE_FULL: i32 = 1;
 
 /// High-quality surround needs at least this video bitrate (Kbps).
 pub const HIGH_AUDIO_BITRATE_THRESHOLD: i32 = 15000;
-pub const LOW_AUDIO_BITRATE_THRESHOLD: i32 = 5000;
+/// Below this, 10 ms packets save the headers of 5 ms ones, about 70 kbit/s: over 3 % of the
+/// stream. They bring no sound earlier or later on a clean link, but a lost one waits 40 ms for
+/// its repair instead of 20, so faster streams keep 5 ms (Moonlight changes over at 5000).
+pub const LOW_AUDIO_BITRATE_THRESHOLD: i32 = 2000;
 
 /// Encrypted video adds this header to every packet.
 const ENC_VIDEO_HEADER_SIZE: i32 = 32;

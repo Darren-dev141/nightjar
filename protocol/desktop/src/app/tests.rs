@@ -73,6 +73,23 @@ fn a_silent_address_names_the_iphones_permission_until_a_pc_answered() {
     assert_eq!(added_pc_silent_text(false, false), no_pc_there_text());
 }
 
+/// The toast and the card beside it name the same cause.
+#[test]
+fn an_added_address_where_another_pc_answers_is_not_called_silent() {
+    use nightjar_desktop_config::failure_text::{added_pc_silent_text, no_pc_there_text};
+    for ios in [false, true] {
+        assert_eq!(
+            no_answer_text(Some(hosts::ANOTHER_PC_ANSWERS), ios, false),
+            tr(hosts::ANOTHER_PC_ANSWERS)
+        );
+        assert_eq!(
+            no_answer_text(Some("The PC did not answer."), ios, false),
+            added_pc_silent_text(ios, false)
+        );
+    }
+    assert_eq!(no_answer_text(None, false, false), no_pc_there_text());
+}
+
 #[test]
 fn a_manual_pc_recheck_uses_the_answer_even_when_the_worker_beats_the_next_frame() {
     let mut hosts = Hosts::without_discovery(
@@ -1362,6 +1379,40 @@ fn dock_vrr_recovery_does_not_force_vrr_pacing_and_refresh_recomputes_plan_vrr()
     assert_eq!(plan.http_port(), 47_989);
     plan.info.external_port = 0;
     assert_eq!(plan.http_port(), 50_000);
+
+    // A bitrate set in the stream can be kept, unless the next start would not take it.
+    assert_eq!(plan.start_bitrate(0, false), None, "none was set");
+    let settings = plan.settings.clone();
+    plan.settings.bitrate_kbps = 60_000;
+    plan.bitrate_before_manual = Some(settings.bitrate_kbps);
+    let offered = Some(stream::StartBitrate::Offered);
+    assert_eq!(plan.start_bitrate(60_000, false), offered);
+    assert_eq!(
+        plan.start_bitrate(48_000, false),
+        None,
+        "the Doctor's trial"
+    );
+    assert_eq!(
+        plan.start_bitrate(60_000, true),
+        None,
+        "PyroWave has its own"
+    );
+    plan.network.metered = true;
+    assert_eq!(plan.start_bitrate(60_000, false), offered);
+    plan.bitrate_limit_kbps = 20_000;
+    assert_eq!(
+        plan.start_bitrate(60_000, false),
+        None,
+        "the limit lowers it"
+    );
+    plan.network.metered = false;
+    plan.bitrate_before_manual = Some(60_000);
+    assert_eq!(
+        plan.start_bitrate(60_000, false),
+        Some(stream::StartBitrate::Kept(60_000))
+    );
+    plan.settings = settings;
+    plan.bitrate_before_manual = None;
 
     // Reconnect takes the menu's values along; a start that never streamed has none.
     assert!(StreamKept::of(&plan).menu.is_none());

@@ -21,4 +21,6 @@
     <string name="invite_share">Daveti paylaş</string>
     <string name="invite_this_pc">bilgisayar</string>
     <string name="invite_make_failed_generic">Bir davet oluşturulamadı. Bilgisayarın açık ve çevrimiçi olduğunu kontrol edin, sonra tekrar deneyin.</string>
+    <string name="invite_pc_silent">Bu davetin ait olduğu bilgisayar yanıt vermedi. Arkadaşınızdan bilgisayarın açık, uyanık ve çevrimiçi olduğunu kontrol etmesini isteyin, sonra daveti yeniden açın. Davet henüz kullanılmadı.</string>
+    <string name="invite_network_blocks">Bu ağdan arkadaşınızın bilgisayarına doğrudan bağlanılamıyor. Başka bir ağı veya bir telefonun erişim noktasını deneyin, sonra daveti yeniden açın. Davet henüz kullanılmadı.</string>
 </resources>

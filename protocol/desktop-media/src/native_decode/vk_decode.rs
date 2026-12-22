@@ -950,6 +950,12 @@ impl OutputLease {
             .map_or(vk::Image::null(), |slot| slot.image)
     }
 
+    /// Width and height of the leased image, which the picture need not fill.
+    pub fn extent(&self) -> (u32, u32) {
+        let extent = self.slot.as_ref().map(|slot| slot.extent);
+        extent.map_or((0, 0), |extent| (extent.width, extent.height))
+    }
+
     /// The session timeline semaphore signalling this picture (owned by the slot's
     /// [`SemaphoreGuard`], so it stays alive for exactly as long as the picture can be
     /// sampled).
@@ -1522,6 +1528,8 @@ pub struct DecodedPicture {
 /// token (its fields stay `pub(super)` internal handles).
 pub struct PictureSlot {
     pub(super) image: vk::Image,
+    /// The image's size, a picture's rounded up to what the device decodes in.
+    pub(super) extent: vk::Extent2D,
     pub(super) memory: vk::DeviceMemory,
     pub(super) view: vk::ImageView,
     pub(super) semaphore_guard: Option<Arc<SemaphoreGuard>>,

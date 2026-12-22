@@ -95,8 +95,9 @@ pub use probe::{
 pub use remote_check::{ConnectionTestStats, REMOTE_CHECK_PROBES, RemoteCheck, RemoteOutcome};
 pub use session_guests::{
     FEATURE_GUEST_INVITES, FEATURE_SESSION_GUESTS, GUEST_CONTROLLER, GUEST_KEYBOARD_MOUSE,
-    GUEST_PERMISSIONS, GUEST_VIEW, GUESTS_POLL_MS, GuestAction, GuestRequest, INVITED_JOINS_ONLY,
-    InviteCreate, InviteCreated, SessionGuest, SessionGuests, guest_ended, join_refused,
+    GUEST_PERMISSIONS, GUEST_VIEW, GUESTS_POLL_MS, GuestAction, GuestNotice, GuestRequest,
+    INVITED_JOINS_ONLY, InviteCreate, InviteCreated, SessionGuest, SessionGuests, guest_ended,
+    guest_notice,
 };
 pub use transport::{HostClientCanceller, set_app_version};
 pub use usb::{
@@ -233,6 +234,8 @@ struct State {
     https_port: u16,
     server_certificate: Option<Vec<u8>>,
     tls: Option<Arc<rustls::ClientConfig>>,
+    /// [`HostClient::take_pairing_refusal`].
+    pairing_refusal: Option<String>,
 }
 
 /// One host, reached at one address. Methods block; the client may be shared across threads.
@@ -386,6 +389,7 @@ impl HostClient {
                 https_port: state.https_port,
                 server_certificate: state.server_certificate.clone(),
                 tls: state.tls.clone(),
+                pairing_refusal: None,
             }),
             cancel: Arc::new(Cancel::default()),
         }

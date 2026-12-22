@@ -15,6 +15,9 @@ loader=/lib64/ld-linux-x86-64.so.2
 probe=/app/libexec/probe-gamescope-wsi
 host_layer_dir=/app/share/nightjar/vulkan/implicit_layer.d
 
+# `nightjar json` answers other programs and never opens a window: nothing to probe for.
+[ "${1:-}" = json ] && exec "$nightjar" "$@"
+
 # Returns 0 on SteamOS 3.10+ (where the host Gamescope WSI layer may require
 # the host C++ runtime). Older SteamOS releases and non-SteamOS hosts never
 # preload host libstdc++.so.6 so an older host library cannot shadow the

@@ -104,4 +104,6 @@ public final class NightjarConsoleJni {
     public static native String parseCapabilitiesLenient(String rawJson);
     public static native String coopProblemKind(int status, String code, String message);
     public static native boolean guestsEnded(String reason);
+    /** The place of the PC's words in {@code nightjar_policy::http::GuestNotice}, or -1 when they are no word to a guest. */
+    public static native int guestNotice(String message);
 }

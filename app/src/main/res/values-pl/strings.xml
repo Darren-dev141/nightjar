@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">ARR Androida: niedostępne w tej wersji Androida lub na tym ekranie. Żądana jest najwyższa częstotliwość; klatki nadal czekają na kolejne odświeżenie.</string>
     <string name="stream_host_action_failed">Działanie komputera nie powiodło się: %1$s</string>
     <string name="stream_quit_on_leave_failed">Nie udało się zamknąć %1$s na komputerze, więc nadal działa. %2$s</string>
-    <string name="host_launch_permission_denied">Zezwól temu urządzeniu na uruchamianie aplikacji w interfejsie WWW komputera.</string>
+    <string name="host_launch_permission_denied">To urządzenie może tylko dołączyć do gry już uruchomionej na tym komputerze. Aby stąd uruchamiać lub zamykać gry, zezwól mu na uruchamianie aplikacji w interfejsie WWW komputera.</string>
     <string name="videoformat_pyrowave">PyroWave (wymaga obsługi przez komputer)</string>
     <string name="settings">Ustawienia</string>
     <string name="settings_navigate_up">Przejdź wyżej</string>
@@ -1125,4 +1125,12 @@
     <string name="library_unpaired">%1$s nie rozpoznaje już tego urządzenia. Sparuj je ponownie, aby zobaczyć gry.</string>
     <string name="backup_restore_not_saved">Nie udało się zapisać niektórych ustawień na tym urządzeniu, więc przywracanie jest niepełne. Zwolnij miejsce, a następnie ponownie przywróć kopię zapasową.</string>
     <string name="applist_quit_other_device_confirm">Inne urządzenie ma otwartą tę grę.\nZamknąć ją na komputerze? Niezapisany postęp zostanie utracony.</string>
+    <string name="stream_bitrate_keep">Od teraz zaczynaj z tą przepływnością</string>
+    <string name="stream_bitrate_kept">Następna transmisja zacznie się z %1$s</string>
+    <string name="pair_pc_says">Komputer podaje: „%1$s”</string>
+    <string name="continue_here_explains_too">„Kontynuuj tutaj” przenosi grę na to urządzenie i kończy strumień na %1$s. „Przesyłaj także tutaj” pokazuje ją na obu urządzeniach.</string>
+    <string name="continue_here_explains_join">„Kontynuuj tutaj” przenosi grę na to urządzenie i kończy strumień na %1$s. „Dołącz” pozwala grać razem; najpierw może być potrzebna zgoda na %1$s.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s jest uruchomione na %2$s. Tamten strumień się zakończy, a niezapisane postępy przepadną.</string>
+    <string name="title_av1_low_latency">Flagi niskich opóźnień AV1</string>
+    <string name="summary_av1_low_latency">Steruje flagami niskiego opóźnienia dla dekoderów AV1. Automatycznie pomija je, gdy dekoder się z nimi zawiesił; wybierz Wył., jeśli AV1 ma dźwięk, ale nie ma obrazu.</string>
 </resources>

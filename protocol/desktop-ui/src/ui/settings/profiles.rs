@@ -341,6 +341,7 @@ impl Launcher {
         let mut forget = None;
         let mut dialog = None;
         let mut return_focus = None;
+        let mut openers = Vec::new();
         for profile in &self.profiles.entries {
             let id = profile.id;
             let current = selected == Some(id);
@@ -410,11 +411,16 @@ impl Launcher {
                             node.set_description(state.as_str());
                         });
                     }
+                    openers.push((format!("profile-more:{id}"), more));
                     if returning == Some(id) {
                         return_focus = Some(edit);
                     }
                 });
             });
+        }
+        // Rename, Duplicate and Delete give the focus back to the menu they were chosen from.
+        for (key, more) in openers {
+            self.focus_item(&more, &key, false);
         }
         if let Some(edit) = return_focus {
             self.focus_screen = false;
@@ -522,6 +528,7 @@ impl Launcher {
     /// The field for a home network's name with Add, and the network this device is on now.
     fn add_home_wifi(&mut self, ui: &mut Ui) -> bool {
         let mut dirty = false;
+        let keys_on_screen = self.wants_text_pad();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.y = space::S;
             let add_w = Size::CONTROL.width(ui, false, tr("Add")) + ui.spacing().item_spacing.x;
@@ -534,6 +541,9 @@ impl Launcher {
             );
             ui.ctx()
                 .accesskit_node_builder(edit.id, |node| node.set_label(tr("Wi-Fi name")));
+            if keys_on_screen {
+                pad_field(ui, &edit);
+            }
             // Trimmed, so a name typed with stray spaces is added as it will be matched, and
             // Enter in the field adds it as the button does.
             let name = self.home_wifi_name.trim().to_owned();
