@@ -391,6 +391,18 @@ impl Updates {
         if self.held || self.job.is_some() {
             return;
         }
+        // The last setup failed, and this launch hasn't asked GitHub what to download: ask now. The
+        // answer replaces this notice with the release.
+        if matches!(
+            &self.found,
+            Some(Release {
+                asset: Err(Failure::NotInstalled),
+                ..
+            })
+        ) {
+            self.check_now();
+            return;
+        }
         let (Some(steps), Some(release)) = (&self.steps, &self.found) else {
             return;
         };

@@ -1079,6 +1079,52 @@ fn a_setup_that_did_not_install_says_so_on_the_next_launch() {
     frame(&mut updates, &egui::Context::default());
 }
 
+/// The launch's check is up to 12 hours away after the one that found the update.
+#[test]
+fn update_now_after_a_failed_setup_asks_again_instead_of_repeating_the_failure() {
+    let installer = Installer::new("retry-setup");
+    let attempt = Attempt {
+        version: "4.1.0".into(),
+        url: "https://github.com/RamazanKara/nightjar/releases/tag/v4.1.0".into(),
+    };
+    self_update::write_attempt(&installer.marker(), &attempt).unwrap();
+    let file = installer.dir.join("update-last-check.txt");
+    write_last_check(&file, now_ms());
+    let count = Arc::new(Counting::default());
+    let digest = format!(r#","digest":"{DIGEST}""#);
+    *count.answer.lock().unwrap() =
+        answer("v4.1.0", false, false, &setup_asset(&github_url(), &digest));
+    let net: Arc<dyn Transport> = count.clone();
+    let mut updates = Updates::begin_inner(
+        true,
+        CopyKind::Installed,
+        net.clone(),
+        Some(installer.steps(net, local)),
+        "4.0.0",
+        || true,
+        Arc::new(|| {}),
+        Some(file),
+    );
+    assert_eq!(updates.failure, Some(Failure::NotInstalled));
+    // Its thread has ended: a click in the same millisecond would record a time after the launch's.
+    wait_until("the launch's check did not end", || {
+        let launch = updates.pending.as_ref().unwrap();
+        matches!(launch.try_recv(), Err(TryRecvError::Disconnected))
+    });
+    assert_eq!(count.gets.load(Ordering::Relaxed), 0, "checked recently");
+    updates.update_now();
+    wait_until("the click asked nothing", || {
+        updates.step();
+        !updates.checking()
+    });
+    assert_eq!(count.gets.load(Ordering::Relaxed), 1);
+    assert_eq!(updates.failure, None);
+    assert!(
+        updates.found.as_ref().unwrap().asset.is_ok(),
+        "Update now has a download again"
+    );
+}
+
 #[test]
 fn a_setup_that_did_install_says_nothing() {
     for running in ["4.1.0", "4.2.0"] {
