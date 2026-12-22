@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="away_set_up_at_home">このデバイスはこの PC と同じネットワークになく、PC は外出先でプレイする設定がまだ済んでいません。帰宅したら、Nightjar でこの PC の「外出先でプレイ」を開いてください。</string>
+    <string name="away_check_vpn">このデバイスはこの PC と同じネットワークにありません。Tailscale などの VPN を使っている場合は、ここでオンにし、PC でも動作していることを確認してください。</string>
+    <string name="away_turn_on_here">このデバイスはこの PC と同じネットワークにありません。ここから接続するには、Nightjar の設定で「インターネット経由でプレイ」をオンにしてください。</string>
+    <string name="away_pc_silent">PC がインターネット経由で応答しませんでした。電源が切れているか、スリープ中か、インターネットに接続していない可能性があります。ウェイクするか、誰かに電源を入れてもらってから、もう一度確認してください。</string>
+    <string name="away_network_blocks">このネットワークからは PC に直接接続できません。別のネットワークかスマートフォンのテザリングを試すか、Tailscale などの VPN を使ってください。</string>
+</resources>

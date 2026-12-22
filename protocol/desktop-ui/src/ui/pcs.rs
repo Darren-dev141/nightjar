@@ -6,6 +6,7 @@ use super::first_run::first_run_of;
 use super::*;
 use super::{glass, spring};
 use egui::Shape;
+use nightjar_policy::away::Advice;
 use nightjar_policy::internet_path::InternetPath;
 
 mod glyph;
@@ -200,11 +201,35 @@ pub(super) fn pc_line_of(host: &Host) -> PcLine {
     }
 }
 
+/// What to do about a PC that cannot be reached from the network this device is on.
+fn away_advice_words(advice: Advice) -> &'static str {
+    match advice {
+        Advice::SetUpAtHome => tr(
+            "This device isn’t on this PC’s network, and the PC isn’t set up for playing away from home yet. Once you’re home, open Play away from home for this PC in Nightjar.",
+        ),
+        Advice::CheckVpn => tr(
+            "This device isn’t on this PC’s network. If you use a VPN such as Tailscale, turn it on here and check that it’s running on the PC.",
+        ),
+        Advice::TurnOnHere => tr(
+            "This device isn’t on this PC’s network. Turn on Play over the internet in Nightjar’s settings to reach it from here.",
+        ),
+        Advice::PcSilent => tr(
+            "The PC didn’t answer over the internet. It may be off, asleep or without internet. Wake it or have it turned on, then check again.",
+        ),
+        Advice::NetworkBlocks => tr(
+            "No direct connection to the PC is possible from this network. Try another network or a phone’s hotspot, or use a VPN such as Tailscale.",
+        ),
+    }
+}
+
 /// PC cards and menus give a next step. The worker's exact error belongs in View details.
 pub(super) fn offline_guidance(host: &Host) -> Option<&'static str> {
     (host.reach == Reach::Offline && !host.checking).then(|| {
         if host.paired() {
-            tr("Check that the PC is awake, connected and running its streaming app.")
+            host.away_advice.map_or(
+                tr("Check that the PC is awake, connected and running its streaming app."),
+                away_advice_words,
+            )
         } else {
             tr("Check the PC’s address and make sure its streaming app is running.")
         }

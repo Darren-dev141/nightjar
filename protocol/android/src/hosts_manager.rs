@@ -114,6 +114,10 @@ struct JniSnapshotDto {
     unreachable: Option<String>,
     capabilities_json: Option<String>,
     internet_path: Option<String>,
+    /// The PC gave this device its key for Play over the internet (never the key itself).
+    internet_key: bool,
+    /// `nightjar_policy::away::has_own_way`.
+    own_way: bool,
     needs_vpn_stun: bool,
     server_info: Option<serde_json::Value>,
 }
@@ -138,6 +142,14 @@ fn snapshot_to_dto(s: &HostSnapshot) -> JniSnapshotDto {
         unreachable: s.unreachable.clone(),
         capabilities_json: s.capabilities_json.clone(),
         internet_path: s.internet_path.clone(),
+        internet_key: nightjar_core::hosts::poll::parse_internet_reply(
+            s.entry.shared.internet_play.as_deref(),
+        )
+        .is_some_and(|reply| reply.enabled && reply.secret.is_some()),
+        own_way: nightjar_policy::away::has_own_way(
+            s.entry.manual_endpoint.as_ref().map(|e| e.address.as_str()),
+            &s.entry.shared.other_addresses,
+        ),
         needs_vpn_stun: s.needs_vpn_stun,
         server_info: s.server_info.as_ref().map(server_info_json),
     }

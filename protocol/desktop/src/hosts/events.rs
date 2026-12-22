@@ -1170,6 +1170,7 @@ impl Hosts {
             Ok(info) => {
                 host.reach = Reach::Online;
                 host.error = None;
+                host.away_advice = None;
                 // The remote address answers only when none of the PC's own did: requests go
                 // there for now, but the PC stays under its own, so the next poll at home finds
                 // it on the LAN again rather than through the router.
@@ -1265,6 +1266,15 @@ impl Hosts {
                 host.info = Some(info);
             }
             Err(e) => {
+                // Read again only with news: this runs for every poll of a PC that is off.
+                if host.reach != Reach::Offline || host.error.as_deref() != Some(e.as_str()) {
+                    host.away_advice = super::away::advice(
+                        &host.record,
+                        host.info.as_ref(),
+                        &e,
+                        &super::wake_relay::own_subnets(),
+                    );
+                }
                 host.reach = Reach::Offline;
                 host.error = Some(e);
             }

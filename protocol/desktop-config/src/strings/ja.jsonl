@@ -2943,3 +2943,8 @@
 ["The previous stream is still ending. Please wait a moment and try again.", "前のストリームがまだ終了処理中です。少し待ってからもう一度お試しください。"]
 ["The previous stream does not end: a part of it hangs, often in the graphics driver. Close Nightjar and open it again.", "前のストリームが終了しません。一部の処理が止まっています（多くはグラフィックスドライバーが原因です）。Nightjarを閉じて、もう一度開いてください。"]
 ["Wake up the PC and play", "PC をウェイクしてプレイ"]
+["This device isn’t on this PC’s network, and the PC isn’t set up for playing away from home yet. Once you’re home, open Play away from home for this PC in Nightjar.", "このデバイスはこの PC と同じネットワークになく、PC は外出先でプレイする設定がまだ済んでいません。帰宅したら、Nightjar でこの PC の「外出先でプレイ」を開いてください。"]
+["This device isn’t on this PC’s network. If you use a VPN such as Tailscale, turn it on here and check that it’s running on the PC.", "このデバイスはこの PC と同じネットワークにありません。Tailscale などの VPN を使っている場合は、ここでオンにし、PC でも動作していることを確認してください。"]
+["This device isn’t on this PC’s network. Turn on Play over the internet in Nightjar’s settings to reach it from here.", "このデバイスはこの PC と同じネットワークにありません。ここから接続するには、Nightjar の設定で「インターネット経由でプレイ」をオンにしてください。"]
+["The PC didn’t answer over the internet. It may be off, asleep or without internet. Wake it or have it turned on, then check again.", "PC がインターネット経由で応答しませんでした。電源が切れているか、スリープ中か、インターネットに接続していない可能性があります。ウェイクするか、誰かに電源を入れてもらってから、もう一度確認してください。"]
+["No direct connection to the PC is possible from this network. Try another network or a phone’s hotspot, or use a VPN such as Tailscale.", "このネットワークからは PC に直接接続できません。別のネットワークかスマートフォンのテザリングを試すか、Tailscale などの VPN を使ってください。"]

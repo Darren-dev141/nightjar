@@ -943,6 +943,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             message = R.string.library_no_apps;
             action = R.string.library_refresh;
         }
+        recovery.setOfflineHint(com.limelight.computers.Away.adviceText(pc, R.string.console_pc_off_body));
         recovery.bind(pc.displayName(), message, action, v -> recoverLibrary(pc, action), pcs, null);
         if (action == R.string.console_empty_wake_pc) {
             recovery.offerCheck(v -> recoverLibrary(pc, R.string.files_refresh));

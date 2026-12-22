@@ -1047,6 +1047,9 @@ public class ComputerManagerService extends Service {
             } catch (IllegalArgumentException ignored) {
             }
         }
+        target.internetKey = snap.optBoolean("internet_key", false);
+        target.awayAdvice = applyReachState && target.uuid != null
+                ? Away.advice(this, target, snap.optBoolean("own_way", false)) : Away.NONE;
     }
 
     private static Json.Obj detailsToDto(ComputerDetails d, String internetPlay) {

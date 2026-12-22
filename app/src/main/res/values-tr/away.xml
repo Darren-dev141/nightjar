@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="away_set_up_at_home">Bu cihaz bu bilgisayarın ağında değil ve bilgisayar evden uzakta oynamak için henüz ayarlanmadı. Eve döndüğünüzde Nightjar’da bu bilgisayar için “Evden uzakta oyna”yı açın.</string>
+    <string name="away_check_vpn">Bu cihaz bu bilgisayarın ağında değil. Tailscale gibi bir VPN kullanıyorsanız burada açın ve bilgisayarda da çalıştığını kontrol edin.</string>
+    <string name="away_turn_on_here">Bu cihaz bu bilgisayarın ağında değil. Buradan ulaşmak için Nightjar ayarlarında “İnternet üzerinden oyna”yı açın.</string>
+    <string name="away_pc_silent">Bilgisayar internet üzerinden yanıt vermedi. Kapalı, uykuda veya internetsiz olabilir. Uyandırın ya da birinden açmasını isteyin, sonra yeniden kontrol edin.</string>
+    <string name="away_network_blocks">Bu ağdan bilgisayara doğrudan bağlanılamıyor. Başka bir ağı veya bir telefonun erişim noktasını deneyin ya da Tailscale gibi bir VPN kullanın.</string>
+</resources>

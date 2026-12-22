@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="away_set_up_at_home">Questo dispositivo non è sulla rete di questo PC e il PC non è ancora configurato per giocare fuori casa. Quando torni a casa, apri «Gioca fuori casa» per questo PC in Nightjar.</string>
+    <string name="away_check_vpn">Questo dispositivo non è sulla rete di questo PC. Se usi una VPN come Tailscale, attivala qui e verifica che sia in funzione sul PC.</string>
+    <string name="away_turn_on_here">Questo dispositivo non è sulla rete di questo PC. Attiva «Gioca via internet» nelle impostazioni di Nightjar per raggiungerlo da qui.</string>
+    <string name="away_pc_silent">Il PC non ha risposto via internet. Potrebbe essere spento, in sospensione o senza internet. Riattivalo o fallo accendere, poi controlla di nuovo.</string>
+    <string name="away_network_blocks">Da questa rete non è possibile una connessione diretta al PC. Prova un’altra rete o l’hotspot di un telefono, oppure usa una VPN come Tailscale.</string>
+</resources>

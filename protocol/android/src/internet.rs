@@ -3,7 +3,8 @@
 
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
-use jni::sys::jstring;
+use jni::sys::{jboolean, jint, jstring};
+use nightjar_policy::away::{self, Setup};
 
 use crate::native_api;
 
@@ -28,9 +29,71 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeInterne
     }
 }
 
+/// Java's number for a PC whose capabilities are not known.
+const VERSION_UNKNOWN: jint = jint::MIN;
+
+fn setup(on_here: jboolean, host_version: jint, key: jboolean) -> Setup {
+    Setup {
+        on_here: on_here != 0,
+        host_version: (host_version != VERSION_UNKNOWN).then_some(host_version),
+        key: key != 0,
+    }
+}
+
+/// The ordinal of `away::Readiness`, or -1 while nothing is known.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_awayReadiness(
+    _: JNIEnv,
+    _: JClass,
+    on_here: jboolean,
+    host_version: jint,
+    key: jboolean,
+) -> jint {
+    away::readiness(setup(on_here, host_version, key)).map_or(-1, |readiness| readiness as jint)
+}
+
+/// The ordinal of `away::Advice` for a PC that was not reached, or -1 for none. `words` are the
+/// engine's for the paths it tried, or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_awayAdvice(
+    mut env: JNIEnv,
+    _: JClass,
+    is_away: jboolean,
+    own_way: jboolean,
+    on_here: jboolean,
+    host_version: jint,
+    key: jboolean,
+    words: JString,
+) -> jint {
+    let failure = native_api::string(&mut env, &words).map_or_else(Default::default, |words| {
+        nightjar_core::internet::path_failure(&words)
+    });
+    away::advice(
+        is_away != 0,
+        own_way != 0,
+        setup(on_here, host_version, key),
+        failure,
+    )
+    .map_or(-1, |advice| advice as jint)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pc_nothing_is_known_of_is_told_apart_from_one_without_internet_play() {
+        assert_eq!(setup(1, VERSION_UNKNOWN, 0).host_version, None);
+        assert_eq!(setup(1, -1, 0).host_version, Some(-1));
+        assert_eq!(
+            setup(0, 1, 1),
+            Setup {
+                on_here: false,
+                host_version: Some(1),
+                key: true
+            }
+        );
+    }
 
     #[test]
     fn a_request_reaches_the_shared_calls_and_a_missing_one_is_an_error() {

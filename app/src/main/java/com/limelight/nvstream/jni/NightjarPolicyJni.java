@@ -170,6 +170,11 @@ public final class NightjarPolicyJni {
             int stateOrdinal, boolean fromLink, boolean oneTime, boolean inGame);
     public static native int classifyPairingHttpRefusal(boolean fromLink, boolean oneTime);
     public static native int classifyInviteError(String msg);
+
+    // Playing away from home (nightjar-policy away.rs, protocol/android/src/internet.rs)
+    public static native int awayReadiness(boolean onHere, int hostVersion, boolean key);
+    public static native int awayAdvice(boolean away, boolean ownWay, boolean onHere, int hostVersion, boolean key,
+                                        String words);
     public static native boolean isTunnelAddress(String ip);
 
     // Recovery, Exit, ContinueHere, InputOnly, Roaming (`protocol/android/src/policy_recovery.rs`)

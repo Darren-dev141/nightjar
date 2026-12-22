@@ -238,7 +238,10 @@ impl Launcher {
             Failed => &[Action::Retry, Action::Pcs],
             _ => &[Action::Refresh, Action::Pcs],
         };
-        let (icon, title, guidance) = state.message();
+        let (icon, title, mut guidance) = state.message();
+        if state == Offline {
+            guidance = crate::ui::pcs::offline_guidance(host).unwrap_or(guidance);
+        }
         let roomy = ui.available_width() >= 700.0 && saved.is_empty();
         let body = if self.tv {
             text::TITLE

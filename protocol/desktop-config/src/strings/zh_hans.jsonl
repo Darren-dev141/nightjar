@@ -2943,3 +2943,8 @@
 ["The previous stream is still ending. Please wait a moment and try again.", "上一个串流仍在结束。请稍等片刻再试。"]
 ["The previous stream does not end: a part of it hangs, often in the graphics driver. Close Nightjar and open it again.", "上一个串流无法结束：其中一部分已卡住，通常是显卡驱动。请关闭 Nightjar 后重新打开。"]
 ["Wake up the PC and play", "唤醒电脑并开始玩"]
+["This device isn’t on this PC’s network, and the PC isn’t set up for playing away from home yet. Once you’re home, open Play away from home for this PC in Nightjar.", "此设备不在这台电脑的网络中，而且这台电脑尚未设置在外面玩。回家后，请在 Nightjar 中打开这台电脑的“在外面玩”。"]
+["This device isn’t on this PC’s network. If you use a VPN such as Tailscale, turn it on here and check that it’s running on the PC.", "此设备不在这台电脑的网络中。如果你使用 Tailscale 等 VPN，请在这里打开它，并确认它也在电脑上运行。"]
+["This device isn’t on this PC’s network. Turn on Play over the internet in Nightjar’s settings to reach it from here.", "此设备不在这台电脑的网络中。要从这里连接，请在 Nightjar 设置中打开“通过互联网游玩”。"]
+["The PC didn’t answer over the internet. It may be off, asleep or without internet. Wake it or have it turned on, then check again.", "电脑没有通过互联网响应。它可能已关机、处于睡眠状态或没有连接互联网。请唤醒它或请人开机，然后重新检查。"]
+["No direct connection to the PC is possible from this network. Try another network or a phone’s hotspot, or use a VPN such as Tailscale.", "无法从此网络直接连接到电脑。请尝试其他网络或手机热点，或使用 Tailscale 等 VPN。"]

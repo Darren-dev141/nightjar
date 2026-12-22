@@ -2943,3 +2943,8 @@
 ["The previous stream is still ending. Please wait a moment and try again.", "이전 스트림이 아직 종료되는 중입니다. 잠시 기다린 후 다시 시도하세요."]
 ["The previous stream does not end: a part of it hangs, often in the graphics driver. Close Nightjar and open it again.", "이전 스트림이 종료되지 않습니다. 일부가 멈춰 있으며, 그래픽 드라이버가 원인인 경우가 많습니다. Nightjar를 닫았다가 다시 여세요."]
 ["Wake up the PC and play", "PC 절전 해제 후 플레이"]
+["This device isn’t on this PC’s network, and the PC isn’t set up for playing away from home yet. Once you’re home, open Play away from home for this PC in Nightjar.", "이 기기는 이 PC의 네트워크에 있지 않으며, PC가 아직 외부에서 플레이하도록 설정되지 않았습니다. 집에 돌아가면 Nightjar에서 이 PC의 '외부에서 플레이'를 여세요."]
+["This device isn’t on this PC’s network. If you use a VPN such as Tailscale, turn it on here and check that it’s running on the PC.", "이 기기는 이 PC의 네트워크에 있지 않습니다. Tailscale 같은 VPN을 사용한다면 여기에서 켜고 PC에서도 실행 중인지 확인하세요."]
+["This device isn’t on this PC’s network. Turn on Play over the internet in Nightjar’s settings to reach it from here.", "이 기기는 이 PC의 네트워크에 있지 않습니다. 여기에서 연결하려면 Nightjar 설정에서 '인터넷으로 플레이'를 켜세요."]
+["The PC didn’t answer over the internet. It may be off, asleep or without internet. Wake it or have it turned on, then check again.", "PC가 인터넷으로 응답하지 않았습니다. 꺼져 있거나 절전 모드이거나 인터넷에 연결되어 있지 않을 수 있습니다. PC를 깨우거나 켜 달라고 부탁한 다음 다시 확인하세요."]
+["No direct connection to the PC is possible from this network. Try another network or a phone’s hotspot, or use a VPN such as Tailscale.", "이 네트워크에서는 PC에 직접 연결할 수 없습니다. 다른 네트워크나 휴대폰 핫스팟을 사용해 보거나 Tailscale 같은 VPN을 사용하세요."]

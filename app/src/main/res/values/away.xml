@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="away_set_up_at_home">This device isn’t on this PC’s network, and the PC isn’t set up for playing away from home yet. Once you’re home, open Play away from home for this PC in Nightjar.</string>
+    <string name="away_check_vpn">This device isn’t on this PC’s network. If you use a VPN such as Tailscale, turn it on here and check that it’s running on the PC.</string>
+    <string name="away_turn_on_here">This device isn’t on this PC’s network. Turn on Play over the internet in Nightjar’s settings to reach it from here.</string>
+    <string name="away_pc_silent">The PC didn’t answer over the internet. It may be off, asleep or without internet. Wake it or have it turned on, then check again.</string>
+    <string name="away_network_blocks">No direct connection to the PC is possible from this network. Try another network or a phone’s hotspot, or use a VPN such as Tailscale.</string>
+</resources>

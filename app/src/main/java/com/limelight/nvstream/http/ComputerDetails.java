@@ -131,6 +131,10 @@ public class ComputerDetails {
     public String internetPath;
     /** Why no path reached a PC that gave this device internet play details, in words; null otherwise. Not saved. */
     public String unreachable;
+    /** The PC gave this device its key for Play over the internet. Not saved here: the engine keeps it. */
+    public boolean internetKey;
+    /** What to do about an offline PC from another network, for Away.adviceText; Away.NONE for nothing. Not saved. */
+    public int awayAdvice = -1;
     /**
      * The last poll reached none of the PC's addresses, and at one of them another certificate than the pinned one
      * answered: another PC or program answers in its place. Not saved.
@@ -252,6 +256,8 @@ public class ComputerDetails {
         this.state = details.state;
         this.internetPath = details.internetPath;
         this.unreachable = details.unreachable;
+        this.internetKey = details.internetKey;
+        this.awayAdvice = details.awayAdvice;
         this.anotherCertificate = details.anotherCertificate;
         this.name = details.name;
         this.uuid = details.uuid;
@@ -332,7 +338,7 @@ public class ComputerDetails {
                 virtualDisplayFrameLimiterEnabled, frameLimiterFpsLimitMilliHz, pyroWaveHostLinkMbps,
                 pyroWaveBandwidthProbeBytes, pyroWaveBurstProbe, pyroWaveCriticalFecPercentage,
                 pyroWaveMinParityShards, packed444Modes, hostPlatform, hostLastFailure, internetPath, unreachable,
-                anotherCertificate,
+                anotherCertificate, internetKey, awayAdvice,
         };
     }
 

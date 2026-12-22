@@ -89,6 +89,8 @@ pub struct Host {
     /// The newest read whose session was taken in.
     pub(super) session_seq: u64,
     pub error: Option<String>,
+    /// What to do about the PC while it is offline and this device is on another network.
+    pub(super) away_advice: Option<nightjar_policy::away::Advice>,
     /// A check the user asked for (Try again, Check again) runs: the card says Checking… until
     /// the PC answers or the check fails.
     pub checking: bool,
@@ -457,6 +459,7 @@ impl Host {
             classic_apps: self.classic_apps.clone(),
             classic: self.classic.clone(),
             error: self.error.clone(),
+            away_advice: self.away_advice,
             checking: self.checking,
             via_remote: self.via_remote.clone(),
             path_override: self.path().map(to_policy_path),

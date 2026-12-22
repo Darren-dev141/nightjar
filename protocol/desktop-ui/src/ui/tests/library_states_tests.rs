@@ -1160,3 +1160,25 @@ fn compact_pc_library_screenshots() {
         f.shoot(&dir, &format!("library-{name}"));
     }
 }
+
+#[test]
+fn from_another_network_an_unreachable_pc_says_what_to_do_instead_of_checking_that_it_is_awake() {
+    use nightjar_policy::away::Advice;
+    let (mut f, _) = offline();
+    f.settle();
+    let at_home = "Check that the PC is awake, connected and running its streaming app.";
+    assert!(shows(&f, at_home));
+    for (advice, words) in [
+        (Advice::SetUpAtHome, "Once you’re home"),
+        (Advice::CheckVpn, "such as Tailscale, turn it on here"),
+        (Advice::TurnOnHere, "Turn on Play over the internet"),
+        (Advice::PcSilent, "didn’t answer over the internet"),
+        (Advice::NetworkBlocks, "Try another network"),
+    ] {
+        f.hosts.list[0].away_advice = Some(advice);
+        f.settle();
+        let said = crate::ui::pcs::offline_guidance(&f.hosts.list[0]).unwrap();
+        assert!(said.contains(words), "{said}");
+        assert!(shows(&f, said) && !shows(&f, at_home), "{said}");
+    }
+}

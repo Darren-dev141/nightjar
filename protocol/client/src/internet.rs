@@ -9,8 +9,12 @@
 
 use crate::hosts::poll::PollCancel;
 use crate::http::InternetPlay;
+use nightjar_policy::away::PathFailure;
 use rubylight_traverse::{
-    client::{CONNECT_WAIT, ClientConfig, ClientTunnel, Status},
+    client::{
+        BOTH_SYMMETRIC, CONNECT_WAIT, ClientConfig, ClientTunnel, PC_SILENT, RECORD_NOT_FOUND,
+        RECORD_NOT_STORED, Status, UDP_BLOCKED,
+    },
     path::{self, Path},
 };
 use std::{
@@ -84,6 +88,8 @@ pub(crate) fn test_lock_enabled(on: bool) -> TestEnabledGuard {
     TestEnabledGuard { prev, _lock: lock }
 }
 
+const NOT_IN_TIME: &str = "the PC did not answer in time";
+const SILENT_ON_THE_PATH: &str = "the PC did not answer over the direct path";
 const INTERNET_PLAY_OFF: &str = "Play over the internet is off in Nightjar's settings";
 
 /// The tunnel to `host_id`, started from `info` unless one is already up or on its way.
@@ -217,7 +223,7 @@ pub fn wait_while(
             Status::LookingUp | Status::Punching => {}
         }
         if Instant::now() >= deadline {
-            return Err("the PC did not answer in time".into());
+            return Err(NOT_IN_TIME.into());
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -390,9 +396,7 @@ fn reach_with(
                 Ok(at)
             } else {
                 stop_attempt(slot, &tunnel);
-                Err(Outcome::Failed(
-                    "the PC did not answer over the direct path".into(),
-                ))
+                Err(Outcome::Failed(SILENT_ON_THE_PATH.into()))
             }
         }
         (_, Some(at)) => {
@@ -442,6 +446,19 @@ pub fn unreachable(reply: &InternetPlay, tried: Tried, punched: Option<String>) 
         (Path::MappedIpv4, asked(mapped, tried.mapped)),
         (Path::Punched, punched),
     ])
+}
+
+/// What the words for a PC that was not reached (from [`unreachable`], [`punch`] or [`reach`])
+/// say about the direct path, for the advice each app gives in the player's language.
+pub fn path_failure(words: &str) -> PathFailure {
+    let says = |reasons: &[&str]| reasons.iter().any(|reason| words.contains(reason));
+    if says(&[UDP_BLOCKED, BOTH_SYMMETRIC, RECORD_NOT_STORED]) {
+        PathFailure::NetworkBlocks
+    } else if says(&[RECORD_NOT_FOUND, PC_SILENT, NOT_IN_TIME, SILENT_ON_THE_PATH]) {
+        PathFailure::PcSilent
+    } else {
+        PathFailure::Unknown
+    }
 }
 
 /// The punched path to `host_id` as one blocking step: the tunnel, then its loopback address,
@@ -692,6 +709,32 @@ mod tests {
             path_of("127.78.1.2".parse().unwrap(), &lan, Some(&info)),
             Path::Punched
         );
+    }
+
+    #[test]
+    fn the_words_for_a_failed_path_say_what_the_player_can_do() {
+        let info = InternetPlay::parse(REPLY).unwrap();
+        let of = |reason: &str| {
+            path_failure(&unreachable(
+                &info,
+                Tried::default(),
+                Some(reason.to_owned()),
+            ))
+        };
+        for reason in [RECORD_NOT_FOUND, PC_SILENT, NOT_IN_TIME, SILENT_ON_THE_PATH] {
+            assert_eq!(of(reason), PathFailure::PcSilent, "{reason}");
+        }
+        for reason in [UDP_BLOCKED, BOTH_SYMMETRIC, RECORD_NOT_STORED] {
+            assert_eq!(of(reason), PathFailure::NetworkBlocks, "{reason}");
+        }
+        // Not tried, or stopped here: nothing the PC or the network did.
+        assert_eq!(of(INTERNET_PLAY_OFF), PathFailure::Unknown);
+        assert_eq!(of("stopped"), PathFailure::Unknown);
+        assert_eq!(
+            path_failure(&unreachable(&info, Tried::default(), None)),
+            PathFailure::Unknown
+        );
+        assert_eq!(path_failure("connection refused"), PathFailure::Unknown);
     }
 
     #[test]

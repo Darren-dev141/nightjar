@@ -33,6 +33,7 @@ use rubylight_protocol::pairing_uri::PairingUri;
 use crate::config::{HostRecord, Store};
 use crate::strings::{en, tr, trf};
 
+mod away;
 mod covers;
 mod events;
 mod game_info;
@@ -418,6 +419,7 @@ impl Hosts {
             action_seq: 0,
             session_seq: 0,
             error: None,
+            away_advice: None,
             checking: false,
             polling: false,
             last_poll: None,
