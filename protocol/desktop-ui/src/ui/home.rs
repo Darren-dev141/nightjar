@@ -255,20 +255,34 @@ impl Launcher {
         } else if self.tip_shows(view) {
             self.below_stage(ui, Some("tip-main".into()));
         }
+        let cards = ui.cursor().top();
         self.pairing_banner(ui, view);
         if self.setup_card(ui, view) {
             commands.push(Command::SaveSettings);
         }
-        self.tip_card(ui, view, commands);
+        let more_below = self.tip_card(ui, view, commands);
+        let cards = cards..=ui.cursor().top();
+        let on_card = ["pairing-banner", "setup-card-dismiss"]
+            .into_iter()
+            .chain(tip::KEYS)
+            .any(|key| self.focused_key.as_deref() == Some(key));
+        self.leaves_card = on_card
+            && !more_below
+            && ui
+                .memory(|m| m.focused())
+                .and_then(|id| ui.ctx().read_response(id))
+                .is_some_and(|at| {
+                    cards.contains(&at.rect.top()) && cards.contains(&at.rect.bottom())
+                });
     }
 
-    /// The first thing Down from the stage goes to: what egui finds below may be a heading or, from a wide
-    /// window's end side, nothing at all.
+    /// The first thing Down from the stage, or from a card under it, goes to: what egui finds below may be a
+    /// heading or, from a wide window's end side, nothing at all.
     fn below_stage(&mut self, ui: &Ui, next: Option<String>) {
         let on_stage = ["hero-play", "hero-retry", "hero-options"]
             .iter()
             .any(|id| ui.memory(|m| m.has_focus(Id::unique(id))));
-        if on_stage
+        if (on_stage || std::mem::take(&mut self.leaves_card))
             && next.is_some()
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowDown))
         {

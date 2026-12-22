@@ -289,6 +289,9 @@ pub struct Launcher {
     /// Where focus was when Up or Down was last pressed with the setup card on Home: a move from
     /// there across the card stops on its close button.
     setup_card_from: Option<Rect>,
+    /// The focus is on a card between Home's stage and its shelves, with nothing of the card below it:
+    /// Down goes to the first game.
+    leaves_card: bool,
     /// The stream tip on Home, put here by the app.
     pub tip: Option<TipView>,
     /// The renderer's Direct3D 11 device, which the PyroWave GPU decoder's settings probe runs on.
@@ -513,6 +516,7 @@ impl Launcher {
             hdr_display_probe: None,
             setup_card_probed: false,
             setup_card_from: None,
+            leaves_card: false,
             tip: None,
             gpu_device: None,
             display,

@@ -519,7 +519,7 @@ impl Launcher {
                 });
             }
             Dialog::TipReason => {
-                close = self.tip_reason(ctx, commands, focus_first);
+                close = self.tip_reason(ctx, focus_first);
                 focused = focus_first;
             }
             Dialog::Message { title, body } => {
