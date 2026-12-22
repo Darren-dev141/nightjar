@@ -544,7 +544,7 @@
     <string name="wake_relay_sent">Señal de activación enviada. Esperando a que %1$s se inicie…</string>
     <string name="wake_relay_awake">%1$s está activo.</string>
     <string name="wake_relay_sent_no_answer">La señal de activación llegó a tu red doméstica, pero tu relé de activación dejó de responder. Puede que %1$s aún se esté iniciando; vuelve a comprobarlo en un minuto.</string>
-    <string name="wake_relay_timed_out">La señal de activación llegó a tu red doméstica, pero %1$s no respondió en 45 segundos. Revisa Configurar Wake-on-LAN en el menú del PC.</string>
+    <string name="wake_relay_timed_out">La señal de activación llegó a tu red doméstica, pero %1$s no respondió en 45 segundos. Comprueba que Wake-on-LAN esté activado en su firmware y en los ajustes de su adaptador de red.</string>
     <string name="wake_relay_rate_limited">Demasiadas solicitudes de activación para %1$s últimamente. Vuelve a intentarlo en %2$d s.</string>
     <string name="wake_relay_refused">Tu relé de activación rechazó la solicitud. Comprueba que la hora de este dispositivo sea correcta o conéctate una vez desde tu red doméstica para renovar el acceso de activación.</string>
     <string name="wake_relay_offline">Tu relé de activación (%1$s) está desconectado, así que no se pudo activar %2$s a distancia. Enciende el relé o activa %2$s desde tu red doméstica.</string>

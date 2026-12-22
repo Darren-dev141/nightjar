@@ -544,7 +544,7 @@
     <string name="wake_relay_sent">Segnale di riattivazione inviato. In attesa dell’avvio di %1$s…</string>
     <string name="wake_relay_awake">%1$s è attivo.</string>
     <string name="wake_relay_sent_no_answer">Il segnale di riattivazione ha raggiunto la tua rete di casa, ma il tuo relay di riattivazione ha smesso di rispondere. %1$s potrebbe essere ancora in avvio: ricontrolla tra un minuto.</string>
-    <string name="wake_relay_timed_out">Il segnale di riattivazione ha raggiunto la tua rete di casa, ma %1$s non ha risposto entro 45 secondi. Controlla Configura Wake-on-LAN nel menu del PC.</string>
+    <string name="wake_relay_timed_out">Il segnale di riattivazione ha raggiunto la tua rete di casa, ma %1$s non ha risposto entro 45 secondi. Verifica che Wake-on-LAN sia attivo nel firmware e nelle impostazioni della scheda di rete.</string>
     <string name="wake_relay_rate_limited">Troppe richieste di riattivazione per %1$s di recente. Riprova tra %2$d s.</string>
     <string name="wake_relay_refused">Il tuo relay di riattivazione ha rifiutato la richiesta. Controlla che l’orologio di questo dispositivo sia corretto, oppure connettiti una volta dalla rete di casa per rinnovare l’accesso alla riattivazione.</string>
     <string name="wake_relay_offline">Il tuo relay di riattivazione (%1$s) è offline, quindi non è stato possibile riattivare %2$s da fuori casa. Accendi il relay o riattiva %2$s dalla rete di casa.</string>

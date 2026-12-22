@@ -544,7 +544,7 @@
     <string name="wake_relay_sent">已傳送喚醒訊號。正在等待 %1$s 啟動…</string>
     <string name="wake_relay_awake">%1$s 已喚醒。</string>
     <string name="wake_relay_sent_no_answer">喚醒訊號已到達你的家用網路，但喚醒中繼已停止回應。%1$s 可能仍在啟動，請一分鐘後再查看。</string>
-    <string name="wake_relay_timed_out">喚醒訊號已到達你的家用網路，但 %1$s 在 45 秒內沒有回應。請檢查電腦選單中的 Wake-on-LAN 設定。</string>
+    <string name="wake_relay_timed_out">喚醒訊號已到達你的家用網路，但 %1$s 在 45 秒內沒有回應。請檢查其韌體和網路介面卡設定中是否開啟了網路喚醒（Wake-on-LAN）。</string>
     <string name="wake_relay_rate_limited">最近喚醒 %1$s 的請求過多。請在 %2$d 秒後重試。</string>
     <string name="wake_relay_refused">喚醒中繼拒絕了此請求。請確認此裝置的時鐘是否準確，或在家用網路中連線一次以更新喚醒權限。</string>
     <string name="wake_relay_offline">喚醒中繼（%1$s）目前離線，因此無法從外部喚醒 %2$s。請開啟中繼裝置，或在家用網路中喚醒 %2$s。</string>

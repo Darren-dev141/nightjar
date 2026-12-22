@@ -544,7 +544,7 @@
     <string name="wake_relay_sent">Signal de réveil envoyé. En attente du démarrage de %1$s…</string>
     <string name="wake_relay_awake">%1$s est réveillé.</string>
     <string name="wake_relay_sent_no_answer">Le signal de réveil a atteint votre réseau domestique, mais votre relais de réveil ne répond plus. %1$s est peut-être encore en train de démarrer : vérifiez à nouveau dans une minute.</string>
-    <string name="wake_relay_timed_out">Le signal de réveil a atteint votre réseau domestique, mais %1$s n’a pas répondu dans les 45 secondes. Vérifiez Configurer Wake-on-LAN dans le menu du PC.</string>
+    <string name="wake_relay_timed_out">Le signal de réveil a atteint votre réseau domestique, mais %1$s n’a pas répondu dans les 45 secondes. Vérifiez que Wake-on-LAN est activé dans son firmware et dans les paramètres de sa carte réseau.</string>
     <string name="wake_relay_rate_limited">Trop de demandes de réveil pour %1$s ces derniers temps. Réessayez dans %2$d s.</string>
     <string name="wake_relay_refused">Votre relais de réveil a refusé la demande. Vérifiez que l’horloge de cet appareil est à l’heure, ou connectez-vous une fois depuis votre réseau domestique pour renouveler l’accès au réveil.</string>
     <string name="wake_relay_offline">Votre relais de réveil (%1$s) est hors ligne, donc %2$s n’a pas pu être réveillé à distance. Allumez le relais ou réveillez %2$s depuis votre réseau domestique.</string>

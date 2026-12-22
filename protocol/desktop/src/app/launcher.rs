@@ -57,7 +57,11 @@ impl App {
             view,
             body,
             Some(ui::settings_line(mode)),
-            plan.recovery.is_some(),
+            if plan.recovery.is_some() {
+                ui::Failure::Reconnect
+            } else {
+                ui::Failure::Start
+            },
         );
     }
 }

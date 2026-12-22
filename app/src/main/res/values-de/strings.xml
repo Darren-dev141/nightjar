@@ -544,7 +544,7 @@
     <string name="wake_relay_sent">Wecksignal gesendet. Warte, bis %1$s startet…</string>
     <string name="wake_relay_awake">%1$s ist wach.</string>
     <string name="wake_relay_sent_no_answer">Das Wecksignal hat dein Heimnetz erreicht, aber dein Aufweck-Relay antwortet nicht mehr. %1$s startet vielleicht noch – schau in einer Minute wieder nach.</string>
-    <string name="wake_relay_timed_out">Das Wecksignal hat dein Heimnetz erreicht, aber %1$s hat nicht innerhalb von 45 Sekunden geantwortet. Prüfe die Wake-on-LAN-Hilfe im PC-Menü.</string>
+    <string name="wake_relay_timed_out">Das Wecksignal hat dein Heimnetz erreicht, aber %1$s hat nicht innerhalb von 45 Sekunden geantwortet. Prüfe, ob Wake-on-LAN in seiner Firmware und in den Einstellungen seines Netzwerkadapters aktiviert ist.</string>
     <string name="wake_relay_rate_limited">Zuletzt kamen zu viele Weckanfragen für %1$s. Versuche es in %2$d s erneut.</string>
     <string name="wake_relay_refused">Dein Aufweck-Relay hat die Anfrage abgelehnt. Prüfe, ob die Uhr dieses Geräts stimmt, oder verbinde dich einmal in deinem Heimnetz, um den Weckzugriff zu erneuern.</string>
     <string name="wake_relay_offline">Dein Aufweck-Relay (%1$s) ist offline, daher konnte %2$s nicht von unterwegs geweckt werden. Schalte das Relay ein oder wecke %2$s aus deinem Heimnetz.</string>
