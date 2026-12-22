@@ -103,12 +103,17 @@ function Get-Certificate {
     } | Sort-Object NotAfter -Descending | Select-Object -First 1
 }
 
+# These logs are public: no account, code or card number. The account first, as it can hold digits.
+function Hide-Private([string]$Text) {
+    if ($env:CERTUM_USERNAME) { $Text = $Text -replace [regex]::Escape($env:CERTUM_USERNAME), '(account)' }
+    $Text -replace '\d(?:[ -]?\d){5,}', '(number)'
+}
 # Why a login failed: SimplySign says it only on the screen. Never fails itself.
 function Write-Screen {
     try {
         $front = [CertumWindow]::GetForegroundWindow()
         foreach ($process in Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle }) {
-            Write-Host "Window: $($process.ProcessName) '$($process.MainWindowTitle)'$(if ($process.MainWindowHandle -eq $front) { ', in front' })"
+            Write-Host "Window: $($process.ProcessName) '$(Hide-Private $process.MainWindowTitle)'$(if ($process.MainWindowHandle -eq $front) { ', in front' })"
         }
         Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
         $everything = [Windows.Automation.Condition]::TrueCondition
@@ -116,9 +121,7 @@ function Write-Screen {
             $own = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $id)
             foreach ($window in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $own)) {
                 $names = @($window.Current.Name) + @($window.FindAll('Descendants', $everything) | ForEach-Object { $_.Current.Name })
-                $text = (($names | Where-Object { $_ } | Select-Object -Unique) -join ' | ') -replace '\d{6,}', '(number)'
-                if ($env:CERTUM_USERNAME) { $text = $text.Replace($env:CERTUM_USERNAME, '(account)') }
-                Write-Host "SimplySign says: $text"
+                Write-Host "SimplySign says: $(Hide-Private (($names | Where-Object { $_ } | Select-Object -Unique) -join ' | '))"
             }
         }
     } catch { Write-Host "The screen could not be read: $($_.Exception.Message)" }
@@ -150,7 +153,7 @@ for ($attempt = 1; $attempt -le $Attempts -and !$certificate; $attempt++) {
     Send-Text (Get-Totp $key ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()))
     $shell.SendKeys('{ENTER}')
     Write-Host "Login attempt $attempt sent"
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds / 2)
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds / $Attempts)
     while ((Get-Date) -lt $deadline -and !($certificate = Get-Certificate)) { Start-Sleep -Seconds 3 }
     if (!$certificate) { Write-Screen }
 }
