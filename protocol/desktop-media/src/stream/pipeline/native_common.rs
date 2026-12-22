@@ -590,7 +590,12 @@ pub(super) fn parsed_display_size(parsed: &Parsed) -> (u32, u32) {
     match parsed {
         Parsed::H264(info) => (info.params.display_width, info.params.display_height),
         Parsed::Hevc(info) => (info.params.display_width, info.params.display_height),
-        Parsed::Av1(info) => (info.frame.render_width, info.frame.render_height),
+        // An encoder that codes whole blocks renders less than it codes. One that codes less than
+        // it renders wants the picture scaled, which showing all of it does.
+        Parsed::Av1(info) => (
+            info.frame.render_width.min(info.frame.upscaled_width),
+            info.frame.render_height.min(info.frame.frame_height),
+        ),
     }
 }
 

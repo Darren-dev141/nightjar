@@ -927,6 +927,17 @@ fn non_first_segments_before_the_first_do_not_supply_the_picture_header() {
     );
 }
 
+/// 35 rows of 16x16 blocks with wavefronts: cros would write the 33rd entry point past its array.
+#[test]
+fn more_entry_points_than_cros_holds_are_refused() {
+    let clip = include_bytes!("../../tests/fixtures/hevc-wpp-35-rows.mp4");
+    let clip = crate::mp4::read(clip).unwrap();
+    assert_eq!(
+        HevcParser::new().parse_access_unit(&clip.samples[0]),
+        Err(ParseError::Unsupported("HEVC with over 32 entry points"))
+    );
+}
+
 #[test]
 fn each_slice_keeps_its_own_header() {
     let clip = crate::mp4::read(HEVC_CLIP).unwrap();

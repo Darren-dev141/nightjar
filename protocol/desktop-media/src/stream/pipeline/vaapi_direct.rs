@@ -93,14 +93,22 @@ fn session_params(parsed: &Parsed) -> Result<VaSessionParams, VaapiDecodeError> 
     }
 }
 
-/// None for a picture that is not shown.
+/// Whether the stream shows the picture and does not only predict from it.
+fn is_shown(parsed: &Parsed) -> bool {
+    match parsed {
+        Parsed::H264(_) => true,
+        Parsed::Hevc(info) => info.pic_output_flag,
+        Parsed::Av1(info) => info.frame.show_frame || info.frame.show_existing_frame,
+    }
+}
+
 fn decode(
     session: &mut VaapiSession,
     data: &[u8],
     parsed: &Parsed,
-) -> Result<Option<VaapiOutputLease>, VaapiDecodeError> {
+) -> Result<VaapiOutputLease, VaapiDecodeError> {
     match parsed {
-        Parsed::H264(info) => session.decode_h264(data, info).map(Some),
+        Parsed::H264(info) => session.decode_h264(data, info),
         Parsed::Hevc(info) => session.decode_hevc(data, info),
         Parsed::Av1(info) => session.decode_av1(data, info),
     }
@@ -261,8 +269,7 @@ impl VaapiDirect {
                 }
                 submitted_any = true;
                 let lease = match decoded {
-                    Ok(Some(lease)) => lease,
-                    Ok(None) => continue,
+                    Ok(lease) => lease,
                     Err(VaapiDecodeError::PipelineFull) => {
                         self.awaiting_idr = true;
                         return record_pipeline_full_drop(
@@ -278,7 +285,9 @@ impl VaapiDirect {
                     }
                     Err(error) => return Err(self.failed(format_args!("did not decode: {error}"))),
                 };
+                // Asked for a hidden picture too, since the next ones predict from it.
                 match lease.finish() {
+                    Ok(()) if !is_shown(parsed) => continue,
                     Ok(()) => {}
                     Err(ExportError::DecodeError(error)) => return self.lost(error),
                     Err(ExportError::Export(error)) => {

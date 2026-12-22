@@ -47,6 +47,11 @@
 //! the proven envelope beyond these guards; the bundled clips and
 //! Rubylight's own encodes are inside it.
 //!
+//! Entry points are the one limit an ordinary stream reaches: cros's slice header holds
+//! 32, and wavefronts have one for every row of coding tree blocks but the first (x265 at
+//! 1080p with 32x32 blocks: 33). It fills the array without a bounds check, so a PPS that
+//! allows more is refused before cros reads a slice ([`max_entry_points`]).
+//!
 //! Malformed-stream abort risk: this parser runs only when a native rung that uses
 //! it is enabled by the environment (`NIGHTJAR_NATIVE_DECODER=1`, opt-in; the
 //! default FFmpeg path never reaches cros HEVC parsing). The workspace builds with
@@ -282,6 +287,23 @@ pub(super) fn long_term_poc(info: &HevcPictureInfo, index: usize) -> Option<i32>
     i32::try_from(msb - (cycle << bits) + i64::from(long_term_lsb_lt(info, index))).ok()
 }
 
+/// The entry points cros's slice header holds (`h265/parser.rs`, `entry_point_offset_minus1`).
+const CROS_ENTRY_POINTS: u32 = 32;
+
+/// The most entry points a slice header may signal under `pps` (H.265 §7.4.7.1).
+fn max_entry_points(pps: &CrosPps) -> u32 {
+    let rows = pps.sps.pic_height_in_ctbs_y;
+    let tile_columns = u32::from(pps.num_tile_columns_minus1) + 1;
+    let tile_rows = u32::from(pps.num_tile_rows_minus1) + 1;
+    let subsets = match (pps.tiles_enabled_flag, pps.entropy_coding_sync_enabled_flag) {
+        (false, false) => 1,
+        (false, true) => rows,
+        (true, false) => tile_columns * tile_rows,
+        (true, true) => tile_columns.saturating_mul(rows),
+    };
+    subsets.saturating_sub(1)
+}
+
 /// Stateful HEVC parser: parameter sets register as their NAL units are seen and stay
 /// active across access units, as does the POC derivation's previous-picture anchor.
 #[derive(Debug)]
@@ -430,6 +452,13 @@ impl HevcParser {
                     // drives both guards below: the long-term refusal before
                     // cros, and first-segment selection after it.
                     let slice_head = slice_first_and_pps_id(&au[nal_range.clone()], is_irap);
+                    if slice_head
+                        .and_then(|(_, pps_id)| u8::try_from(pps_id).ok())
+                        .and_then(|pps_id| self.cros.get_pps(pps_id))
+                        .is_some_and(|pps| max_entry_points(pps) > CROS_ENTRY_POINTS)
+                    {
+                        return Err(ParseError::Unsupported("HEVC with over 32 entry points"));
+                    }
                     // Slice long-term panic guard (module header): never hand
                     // cros a slice signalling more long-term entries than its
                     // [16] slice arrays hold (panic=abort) — a header walk

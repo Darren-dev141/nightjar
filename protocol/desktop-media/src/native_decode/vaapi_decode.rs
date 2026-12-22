@@ -2486,7 +2486,7 @@ mod linux {
     struct Inner {
         /// Kept open for the display's lifetime (vaGetDisplayDRM borrows the fd's
         /// device; closing it under a live display is the driver's problem to avoid).
-        _file: std::fs::File,
+        _file: Option<std::fs::File>,
         path: String,
         generation: u64,
         params: VaSessionParams,
@@ -2788,9 +2788,11 @@ mod linux {
             params: VaSessionParams,
             held: usize,
         ) -> Result<Self> {
-            let opened = Self::open_on_display(fns, display, file, path, params, held);
+            let mut file = Some(file);
+            let opened = Self::open_on_display(fns, display, &mut file, path, params, held);
             if opened.is_err() {
-                // SAFETY: `display` was never handed out on the error path.
+                // SAFETY: `display` was never handed out on the error path, and `file`, whose
+                // descriptor the driver may use until here, is still open.
                 unsafe { (fns.terminate)(display) };
             }
             opened.map(|inner| Self { inner })
@@ -2799,7 +2801,7 @@ mod linux {
         fn open_on_display(
             fns: &'static VaVtable,
             display: *mut c_void,
-            file: std::fs::File,
+            file: &mut Option<std::fs::File>,
             path: &str,
             params: VaSessionParams,
             held: usize,
@@ -3001,7 +3003,7 @@ mod linux {
             guard.context = context;
             let (config, surfaces, context) = guard.disarm();
             Ok(Arc::new(Inner {
-                _file: file,
+                _file: file.take(),
                 path: path.to_owned(),
                 generation: next_session_generation(),
                 params,
@@ -3143,17 +3145,13 @@ mod linux {
             self.decode_into(target, &specs)
         }
 
-        /// Decodes one HEVC access unit (`info` from the Phase 1 parser). None for a picture
-        /// the stream does not output, which is decoded as a reference only.
+        /// Decodes one HEVC access unit (`info` from the Phase 1 parser), also one the stream
+        /// does not output (`pic_output_flag`), which later pictures predict from.
         /// Entry-point subsets (tiles/WPP rows inside a slice segment) ride the
         /// `VASubsetsParameterBufferType` buffer from `build_hevc_subsets_buffer`;
         /// a count past the driver capacity refuses visibly there, before any
         /// buffer is created.
-        pub fn decode_hevc(
-            &mut self,
-            au: &[u8],
-            info: &HevcPictureInfo,
-        ) -> Result<Option<OutputLease>> {
+        pub fn decode_hevc(&mut self, au: &[u8], info: &HevcPictureInfo) -> Result<OutputLease> {
             let HevcPicture { target, refs, used } = self
                 .inner
                 .state()
@@ -3202,17 +3200,12 @@ mod linux {
                 ));
                 specs.push(BufferSpec::whole(VA_SLICE_DATA_BUFFER_TYPE, data));
             }
-            let lease = self.decode_into(target, &specs)?;
-            Ok(info.pic_output_flag.then_some(lease))
+            self.decode_into(target, &specs)
         }
 
-        /// Decodes one AV1 picture of an access unit. None for a hidden frame, which is
-        /// decoded as a reference: a later `show_existing_frame` leases its surface.
-        pub fn decode_av1(
-            &mut self,
-            au: &[u8],
-            info: &Av1PictureInfo,
-        ) -> Result<Option<OutputLease>> {
+        /// Decodes one AV1 picture of an access unit, also a hidden one. A
+        /// `show_existing_frame` decodes nothing and leases that picture's surface.
+        pub fn decode_av1(&mut self, au: &[u8], info: &Av1PictureInfo) -> Result<OutputLease> {
             if info.frame.show_existing_frame {
                 let target = {
                     let References::Av1(slots) = &mut self.inner.state().references else {
@@ -3220,7 +3213,7 @@ mod linux {
                     };
                     av1::show_existing(slots, &info.frame)?
                 };
-                return Ok(Some(OutputLease::new(&self.inner, target)));
+                return Ok(OutputLease::new(&self.inner, target));
             }
             let av1::Picture { target, map } = {
                 let State { pool, references } = &mut *self.inner.state();
@@ -3249,7 +3242,7 @@ mod linux {
             if let References::Av1(slots) = &mut self.inner.state().references {
                 slots.apply_refresh(&info.frame, target);
             }
-            Ok(info.frame.show_frame.then_some(lease))
+            Ok(lease)
         }
     }
 

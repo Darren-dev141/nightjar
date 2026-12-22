@@ -2210,6 +2210,9 @@ impl VideoTexture {
                     // The texture samples the decoder's surface: it stays out of the decoder's
                     // hands until the next picture replaces it.
                     self.held = source.take_or_ref();
+                    // FFmpeg took over from a native decoder, whose pool this would keep.
+                    self.held_vaapi = None;
+                    self.held_v4l2 = None;
                     return true;
                 }
                 Err(error) => {

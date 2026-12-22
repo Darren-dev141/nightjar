@@ -662,10 +662,8 @@ fn an_av1_tile_group_is_one_array_of_tiles_and_one_data_buffer() {
                 open_mock(VaSessionParams::av1(&info.params).unwrap()).unwrap()
             });
             let before = mock_va::snapshot().created_buffers.len();
-            let lease = session.decode_av1(sample, &info).unwrap();
-            let visible = info.frame.show_frame || info.frame.show_existing_frame;
-            assert_eq!(lease.is_some(), visible);
-            shown += usize::from(visible);
+            session.decode_av1(sample, &info).unwrap();
+            shown += usize::from(info.frame.show_frame || info.frame.show_existing_frame);
             let mut expected = Vec::new();
             if !info.frame.show_existing_frame {
                 expected.push((VA_PICTURE_PARAMETER_BUFFER_TYPE, 1));
@@ -694,6 +692,6 @@ fn a_lost_av1_reference_leaves_the_session_as_it_was() {
         Err(VaapiDecodeError::MissingReference(_))
     ));
     assert!(mock_va::snapshot().created_buffers.is_empty());
-    session.decode_av1(&clip.samples[0], &key).unwrap().unwrap();
+    session.decode_av1(&clip.samples[0], &key).unwrap();
     session.decode_av1(&clip.samples[1], &inter).unwrap();
 }
