@@ -23,22 +23,6 @@ public final class PyroWavePace {
 
         public double missingTailFramePercent() { return frames == 0 ? 100.0 : 100.0 * missingTailFrames / frames; }
 
-        public static Result fromJson(org.json.JSONObject j) {
-            Result r = new Result();
-            r.expected = j.optLong("expected");
-            r.sent = j.optLong("sent");
-            r.received = j.optLong("received");
-            r.senderMs = j.optDouble("sender_ms");
-            r.lossPercent = j.optDouble("loss", 100);
-            r.worstWindowLossPercent = j.optDouble("worst_window_loss", 100);
-            r.frames = j.optLong("frames");
-            r.damagedFrames = j.optLong("damaged_frames");
-            r.excessiveLossFrames = j.optLong("excessive_loss_frames");
-            r.missingTailFrames = j.optLong("missing_tail_frames");
-            r.worstFrameLossPercent = j.optDouble("worst_frame_loss", 100);
-            return r;
-        }
-
         public static Result fromJsonObj(Json.Obj j) {
             Result r = new Result();
             r.expected = j.optLong("expected");

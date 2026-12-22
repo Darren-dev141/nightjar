@@ -31,7 +31,216 @@ final class ControllerSnapshotMaps {
     private ControllerSnapshotMaps() {
     }
 
-    static final class IntMap<V> extends AbstractMap<Integer, V> implements ConcurrentMap<Integer, V> {
+    /** What both maps share: every change goes to {@link #backing} and then refreshes the snapshot. */
+    abstract static class SnapshotMap<K, V> extends AbstractMap<K, V> implements ConcurrentMap<K, V> {
+        final ConcurrentHashMap<K, V> backing = new ConcurrentHashMap<>();
+        final Object snapshotLock = new Object();
+
+        abstract V[] valuesSnapshot();
+
+        /** Rebuilds the snapshot from {@link #backing}; the caller holds {@link #snapshotLock}. */
+        abstract void refreshLocked();
+
+        @Override
+        public int size() {
+            return backing.size();
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return valuesSnapshot().length == 0;
+        }
+
+        @Override
+        public boolean containsKey(Object key) {
+            return backing.containsKey(key);
+        }
+
+        @Override
+        public boolean containsValue(Object value) {
+            return backing.containsValue(value);
+        }
+
+        @Override
+        public V get(Object key) {
+            return backing.get(key);
+        }
+
+        @Override
+        public V getOrDefault(Object key, V defaultValue) {
+            return backing.getOrDefault(key, defaultValue);
+        }
+
+        @Override
+        public void forEach(BiConsumer<? super K, ? super V> action) {
+            backing.forEach(action);
+        }
+
+        @Override
+        public Set<Map.Entry<K, V>> entrySet() {
+            return Collections.unmodifiableMap(backing).entrySet();
+        }
+
+        @Override
+        public Set<K> keySet() {
+            return Collections.unmodifiableSet(backing.keySet());
+        }
+
+        @Override
+        public Collection<V> values() {
+            return Collections.unmodifiableCollection(backing.values());
+        }
+
+        @Override
+        public V put(K key, V value) {
+            synchronized (snapshotLock) {
+                V prev = backing.put(key, value);
+                refreshLocked();
+                return prev;
+            }
+        }
+
+        @Override
+        public V putIfAbsent(K key, V value) {
+            synchronized (snapshotLock) {
+                V prev = backing.putIfAbsent(key, value);
+                if (prev == null) {
+                    refreshLocked();
+                }
+                return prev;
+            }
+        }
+
+        @Override
+        public void putAll(Map<? extends K, ? extends V> m) {
+            synchronized (snapshotLock) {
+                boolean hadEntries = false;
+                try {
+                    hadEntries = !m.isEmpty();
+                    backing.putAll(m);
+                } finally {
+                    if (hadEntries || backing.size() != valuesSnapshot().length) {
+                        refreshLocked();
+                    }
+                }
+            }
+        }
+
+        @Override
+        public V remove(Object key) {
+            synchronized (snapshotLock) {
+                V prev = backing.remove(key);
+                if (prev != null) {
+                    refreshLocked();
+                }
+                return prev;
+            }
+        }
+
+        @Override
+        public boolean remove(Object key, Object value) {
+            synchronized (snapshotLock) {
+                boolean removed = backing.remove(key, value);
+                if (removed) {
+                    refreshLocked();
+                }
+                return removed;
+            }
+        }
+
+        @Override
+        public V replace(K key, V value) {
+            synchronized (snapshotLock) {
+                V prev = backing.replace(key, value);
+                if (prev != null) {
+                    refreshLocked();
+                }
+                return prev;
+            }
+        }
+
+        @Override
+        public boolean replace(K key, V oldValue, V newValue) {
+            synchronized (snapshotLock) {
+                boolean replaced = backing.replace(key, oldValue, newValue);
+                if (replaced) {
+                    refreshLocked();
+                }
+                return replaced;
+            }
+        }
+
+        @Override
+        public void replaceAll(BiFunction<? super K, ? super V, ? extends V> function) {
+            synchronized (snapshotLock) {
+                try {
+                    backing.replaceAll(function);
+                } finally {
+                    refreshLocked();
+                }
+            }
+        }
+
+        @Override
+        public void clear() {
+            synchronized (snapshotLock) {
+                if (!backing.isEmpty() || valuesSnapshot().length != 0) {
+                    backing.clear();
+                    refreshLocked();
+                }
+            }
+        }
+
+        @Override
+        public V computeIfAbsent(K key, Function<? super K, ? extends V> mappingFunction) {
+            synchronized (snapshotLock) {
+                V before = backing.get(key);
+                V after = backing.computeIfAbsent(key, mappingFunction);
+                if (after != before) {
+                    refreshLocked();
+                }
+                return after;
+            }
+        }
+
+        @Override
+        public V computeIfPresent(K key, BiFunction<? super K, ? super V, ? extends V> remappingFunction) {
+            synchronized (snapshotLock) {
+                V before = backing.get(key);
+                V after = backing.computeIfPresent(key, remappingFunction);
+                if (after != before) {
+                    refreshLocked();
+                }
+                return after;
+            }
+        }
+
+        @Override
+        public V compute(K key, BiFunction<? super K, ? super V, ? extends V> remappingFunction) {
+            synchronized (snapshotLock) {
+                V before = backing.get(key);
+                V after = backing.compute(key, remappingFunction);
+                if (after != before) {
+                    refreshLocked();
+                }
+                return after;
+            }
+        }
+
+        @Override
+        public V merge(K key, V value, BiFunction<? super V, ? super V, ? extends V> remappingFunction) {
+            synchronized (snapshotLock) {
+                V before = backing.get(key);
+                V after = backing.merge(key, value, remappingFunction);
+                if (after != before) {
+                    refreshLocked();
+                }
+                return after;
+            }
+        }
+    }
+
+    static final class IntMap<V> extends SnapshotMap<Integer, V> {
         private static final int LINEAR_SCAN_LIMIT = 16;
 
         private static final class Snapshot<V> {
@@ -46,8 +255,6 @@ final class ControllerSnapshotMaps {
             }
         }
 
-        private final ConcurrentHashMap<Integer, V> backing = new ConcurrentHashMap<>();
-        private final Object snapshotLock = new Object();
         private final IntFunction<V[]> arrayFactory;
         private volatile Snapshot<V> snapshot;
 
@@ -56,6 +263,7 @@ final class ControllerSnapshotMaps {
             this.snapshot = new Snapshot<>(new int[0], arrayFactory.apply(0), 0);
         }
 
+        @Override
         V[] valuesSnapshot() {
             return snapshot.values;
         }
@@ -83,56 +291,7 @@ final class ControllerSnapshotMaps {
         }
 
         @Override
-        public int size() {
-            return backing.size();
-        }
-
-        @Override
-        public boolean isEmpty() {
-            return snapshot.values.length == 0;
-        }
-
-        @Override
-        public boolean containsKey(Object key) {
-            return backing.containsKey(key);
-        }
-
-        @Override
-        public boolean containsValue(Object value) {
-            return backing.containsValue(value);
-        }
-
-        @Override
-        public V get(Object key) {
-            return backing.get(key);
-        }
-
-        @Override
-        public V getOrDefault(Object key, V defaultValue) {
-            return backing.getOrDefault(key, defaultValue);
-        }
-
-        @Override
-        public void forEach(BiConsumer<? super Integer, ? super V> action) {
-            backing.forEach(action);
-        }
-
-        @Override
-        public Set<Map.Entry<Integer, V>> entrySet() {
-            return Collections.unmodifiableMap(backing).entrySet();
-        }
-
-        @Override
-        public Set<Integer> keySet() {
-            return Collections.unmodifiableSet(backing.keySet());
-        }
-
-        @Override
-        public Collection<V> values() {
-            return Collections.unmodifiableCollection(backing.values());
-        }
-
-        private void refreshLocked() {
+        void refreshLocked() {
             int n = backing.size();
             if (n == 0) {
                 snapshot = new Snapshot<>(new int[0], arrayFactory.apply(0), snapshot.version + 1);
@@ -157,157 +316,9 @@ final class ControllerSnapshotMaps {
             }
             snapshot = new Snapshot<>(keys, vals, snapshot.version + 1);
         }
-
-        @Override
-        public V put(Integer key, V value) {
-            synchronized (snapshotLock) {
-                V prev = backing.put(key, value);
-                refreshLocked();
-                return prev;
-            }
-        }
-
-        @Override
-        public V putIfAbsent(Integer key, V value) {
-            synchronized (snapshotLock) {
-                V prev = backing.putIfAbsent(key, value);
-                if (prev == null) {
-                    refreshLocked();
-                }
-                return prev;
-            }
-        }
-
-        @Override
-        public void putAll(Map<? extends Integer, ? extends V> m) {
-            synchronized (snapshotLock) {
-                boolean hadEntries = false;
-                try {
-                    hadEntries = !m.isEmpty();
-                    backing.putAll(m);
-                } finally {
-                    if (hadEntries || backing.size() != snapshot.values.length) {
-                        refreshLocked();
-                    }
-                }
-            }
-        }
-
-        @Override
-        public V remove(Object key) {
-            synchronized (snapshotLock) {
-                V prev = backing.remove(key);
-                if (prev != null) {
-                    refreshLocked();
-                }
-                return prev;
-            }
-        }
-
-        @Override
-        public boolean remove(Object key, Object value) {
-            synchronized (snapshotLock) {
-                boolean removed = backing.remove(key, value);
-                if (removed) {
-                    refreshLocked();
-                }
-                return removed;
-            }
-        }
-
-        @Override
-        public V replace(Integer key, V value) {
-            synchronized (snapshotLock) {
-                V prev = backing.replace(key, value);
-                if (prev != null) {
-                    refreshLocked();
-                }
-                return prev;
-            }
-        }
-
-        @Override
-        public boolean replace(Integer key, V oldValue, V newValue) {
-            synchronized (snapshotLock) {
-                boolean replaced = backing.replace(key, oldValue, newValue);
-                if (replaced) {
-                    refreshLocked();
-                }
-                return replaced;
-            }
-        }
-
-        @Override
-        public void replaceAll(BiFunction<? super Integer, ? super V, ? extends V> function) {
-            synchronized (snapshotLock) {
-                try {
-                    backing.replaceAll(function);
-                } finally {
-                    refreshLocked();
-                }
-            }
-        }
-
-        @Override
-        public void clear() {
-            synchronized (snapshotLock) {
-                if (!backing.isEmpty() || snapshot.values.length != 0) {
-                    backing.clear();
-                    refreshLocked();
-                }
-            }
-        }
-
-        @Override
-        public V computeIfAbsent(Integer key, Function<? super Integer, ? extends V> mappingFunction) {
-            synchronized (snapshotLock) {
-                V before = backing.get(key);
-                V after = backing.computeIfAbsent(key, mappingFunction);
-                if (after != before) {
-                    refreshLocked();
-                }
-                return after;
-            }
-        }
-
-        @Override
-        public V computeIfPresent(Integer key, BiFunction<? super Integer, ? super V, ? extends V> remappingFunction) {
-            synchronized (snapshotLock) {
-                V before = backing.get(key);
-                V after = backing.computeIfPresent(key, remappingFunction);
-                if (after != before) {
-                    refreshLocked();
-                }
-                return after;
-            }
-        }
-
-        @Override
-        public V compute(Integer key, BiFunction<? super Integer, ? super V, ? extends V> remappingFunction) {
-            synchronized (snapshotLock) {
-                V before = backing.get(key);
-                V after = backing.compute(key, remappingFunction);
-                if (after != before) {
-                    refreshLocked();
-                }
-                return after;
-            }
-        }
-
-        @Override
-        public V merge(Integer key, V value, BiFunction<? super V, ? super V, ? extends V> remappingFunction) {
-            synchronized (snapshotLock) {
-                V before = backing.get(key);
-                V after = backing.merge(key, value, remappingFunction);
-                if (after != before) {
-                    refreshLocked();
-                }
-                return after;
-            }
-        }
     }
 
-    static final class SlotMap<V> extends AbstractMap<Short, V> implements ConcurrentMap<Short, V> {
+    static final class SlotMap<V> extends SnapshotMap<Short, V> {
         private static final int SLOT_COUNT = ControllerHandler.MAX_GAMEPADS;
 
         private static final class Snapshot<V> {
@@ -320,8 +331,6 @@ final class ControllerSnapshotMaps {
             }
         }
 
-        private final ConcurrentHashMap<Short, V> backing = new ConcurrentHashMap<>();
-        private final Object snapshotLock = new Object();
         private final IntFunction<V[]> arrayFactory;
         private volatile Snapshot<V> snapshot;
 
@@ -330,6 +339,7 @@ final class ControllerSnapshotMaps {
             this.snapshot = new Snapshot<>(arrayFactory.apply(0), arrayFactory.apply(SLOT_COUNT));
         }
 
+        @Override
         V[] valuesSnapshot() {
             return snapshot.values;
         }
@@ -345,56 +355,6 @@ final class ControllerSnapshotMaps {
             return backing.get(slot);
         }
 
-        @Override
-        public int size() {
-            return backing.size();
-        }
-
-        @Override
-        public boolean isEmpty() {
-            return snapshot.values.length == 0;
-        }
-
-        @Override
-        public boolean containsKey(Object key) {
-            return backing.containsKey(key);
-        }
-
-        @Override
-        public boolean containsValue(Object value) {
-            return backing.containsValue(value);
-        }
-
-        @Override
-        public V get(Object key) {
-            return backing.get(key);
-        }
-
-        @Override
-        public V getOrDefault(Object key, V defaultValue) {
-            return backing.getOrDefault(key, defaultValue);
-        }
-
-        @Override
-        public void forEach(BiConsumer<? super Short, ? super V> action) {
-            backing.forEach(action);
-        }
-
-        @Override
-        public Set<Map.Entry<Short, V>> entrySet() {
-            return Collections.unmodifiableMap(backing).entrySet();
-        }
-
-        @Override
-        public Set<Short> keySet() {
-            return Collections.unmodifiableSet(backing.keySet());
-        }
-
-        @Override
-        public Collection<V> values() {
-            return Collections.unmodifiableCollection(backing.values());
-        }
-
         boolean removeValue(V target) {
             synchronized (snapshotLock) {
                 boolean removed = backing.values().removeIf(v -> v == target);
@@ -405,16 +365,8 @@ final class ControllerSnapshotMaps {
             }
         }
 
-        private static <V> boolean hasAnySlot(V[] bySlot) {
-            for (V value : bySlot) {
-                if (value != null) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private void refreshLocked() {
+        @Override
+        void refreshLocked() {
             int n = backing.size();
             V[] bySlot = arrayFactory.apply(SLOT_COUNT);
             if (n == 0) {
@@ -438,154 +390,6 @@ final class ControllerSnapshotMaps {
                 vals = Arrays.copyOf(vals, i);
             }
             snapshot = new Snapshot<>(vals, bySlot);
-        }
-
-        @Override
-        public V put(Short key, V value) {
-            synchronized (snapshotLock) {
-                V prev = backing.put(key, value);
-                refreshLocked();
-                return prev;
-            }
-        }
-
-        @Override
-        public V putIfAbsent(Short key, V value) {
-            synchronized (snapshotLock) {
-                V prev = backing.putIfAbsent(key, value);
-                if (prev == null) {
-                    refreshLocked();
-                }
-                return prev;
-            }
-        }
-
-        @Override
-        public void putAll(Map<? extends Short, ? extends V> m) {
-            synchronized (snapshotLock) {
-                boolean hadEntries = false;
-                try {
-                    hadEntries = !m.isEmpty();
-                    backing.putAll(m);
-                } finally {
-                    if (hadEntries || backing.size() != snapshot.values.length) {
-                        refreshLocked();
-                    }
-                }
-            }
-        }
-
-        @Override
-        public V remove(Object key) {
-            synchronized (snapshotLock) {
-                V prev = backing.remove(key);
-                if (prev != null) {
-                    refreshLocked();
-                }
-                return prev;
-            }
-        }
-
-        @Override
-        public boolean remove(Object key, Object value) {
-            synchronized (snapshotLock) {
-                boolean removed = backing.remove(key, value);
-                if (removed) {
-                    refreshLocked();
-                }
-                return removed;
-            }
-        }
-
-        @Override
-        public V replace(Short key, V value) {
-            synchronized (snapshotLock) {
-                V prev = backing.replace(key, value);
-                if (prev != null) {
-                    refreshLocked();
-                }
-                return prev;
-            }
-        }
-
-        @Override
-        public boolean replace(Short key, V oldValue, V newValue) {
-            synchronized (snapshotLock) {
-                boolean replaced = backing.replace(key, oldValue, newValue);
-                if (replaced) {
-                    refreshLocked();
-                }
-                return replaced;
-            }
-        }
-
-        @Override
-        public void replaceAll(BiFunction<? super Short, ? super V, ? extends V> function) {
-            synchronized (snapshotLock) {
-                try {
-                    backing.replaceAll(function);
-                } finally {
-                    refreshLocked();
-                }
-            }
-        }
-
-        @Override
-        public void clear() {
-            synchronized (snapshotLock) {
-                if (!backing.isEmpty() || snapshot.values.length != 0 || hasAnySlot(snapshot.bySlot)) {
-                    backing.clear();
-                    refreshLocked();
-                }
-            }
-        }
-
-        @Override
-        public V computeIfAbsent(Short key, Function<? super Short, ? extends V> mappingFunction) {
-            synchronized (snapshotLock) {
-                V before = backing.get(key);
-                V after = backing.computeIfAbsent(key, mappingFunction);
-                if (after != before) {
-                    refreshLocked();
-                }
-                return after;
-            }
-        }
-
-        @Override
-        public V computeIfPresent(Short key, BiFunction<? super Short, ? super V, ? extends V> remappingFunction) {
-            synchronized (snapshotLock) {
-                V before = backing.get(key);
-                V after = backing.computeIfPresent(key, remappingFunction);
-                if (after != before) {
-                    refreshLocked();
-                }
-                return after;
-            }
-        }
-
-        @Override
-        public V compute(Short key, BiFunction<? super Short, ? super V, ? extends V> remappingFunction) {
-            synchronized (snapshotLock) {
-                V before = backing.get(key);
-                V after = backing.compute(key, remappingFunction);
-                if (after != before) {
-                    refreshLocked();
-                }
-                return after;
-            }
-        }
-
-        @Override
-        public V merge(Short key, V value, BiFunction<? super V, ? super V, ? extends V> remappingFunction) {
-            synchronized (snapshotLock) {
-                V before = backing.get(key);
-                V after = backing.merge(key, value, remappingFunction);
-                if (after != before) {
-                    refreshLocked();
-                }
-                return after;
-            }
         }
     }
 }
