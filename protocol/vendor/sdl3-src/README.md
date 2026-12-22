@@ -64,6 +64,11 @@ either (libsdl-org/SDL issue 10876; pull request 14157 adds no Vulkan path).
   the framework's controller in the joystick property `SDL.joystick.ios.gc_controller` while it is
   connected. SDL sends no controller effects there, so Nightjar sets a DualSense's trigger effects
   on the framework's own object (`desktop-media/src/ios_bridge.m`).
+- `patches/metal-command-queue.patch` (Metal renderer and Metal GPU backend; macOS, iOS and tvOS)
+  puts the renderer's `MTLCommandQueue` in its property `SDL.renderer.metal.command_queue`, for
+  MetalFX and a connected monitor. Changed 2026-12-22: it also calls the function in the global
+  pointer property `SDL.metal.presenting` with each drawable just before its present. Nightjar asks
+  the drawable there when it was shown (`desktop-media/src/stream/macos_metal_present.m`).
 - `patches/metal-texture-pointer.patch` (Metal renderer, iOS only) puts a texture's `MTLTexture` in
   its property `SDL.texture.metal.texture`, as SDL's Direct3D and OpenGL renderers do with theirs.
   A stream on a connected monitor is drawn into a target texture and copied from there into the

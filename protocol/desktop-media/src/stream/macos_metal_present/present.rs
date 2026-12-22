@@ -18,6 +18,9 @@ const MOST_LINES: u32 = 8;
 /// Presents without a refresh time before the log says so.
 const UNTOLD_PRESENTS: u32 = 120;
 
+/// Presents without a time from the display before the log says that the first guess stays.
+const UNSHOWN_PRESENTS: u32 = 600;
+
 /// Whether these presents work on this display, and what the log said about them.
 #[derive(Debug, Default)]
 pub struct Said {
@@ -27,6 +30,8 @@ pub struct Said {
     /// Whether the last present went by refresh times, None before the first line.
     timed: Option<bool>,
     untold: u32,
+    /// Presents while the display told nothing about any.
+    unshown: u32,
     changes: u32,
     learned: u32,
     depth_changes: u32,
@@ -159,6 +164,15 @@ impl Streaming {
 
     /// Takes what the display told about earlier presents.
     fn learn_from_shown(&mut self) {
+        if self.one_waiting.lead.told() == 0 && self.one_waiting_said.unshown < UNSHOWN_PRESENTS {
+            self.one_waiting_said.unshown += 1;
+            if self.one_waiting_said.unshown == UNSHOWN_PRESENTS {
+                eprintln!(
+                    "nightjar: Apple display timing: the display does not tell when it shows a picture; {:.1} ms before a refresh is supposed to be in time",
+                    self.one_waiting.lead.lead_us() as f64 / 1000.0
+                );
+            }
+        }
         let offset_us = session::now_us() as i64 - (native::media_time() * 1e6).round() as i64;
         for (serial, shown_secs) in native::shown_times() {
             // Metal tells 0 for a picture it dropped.

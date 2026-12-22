@@ -2,29 +2,50 @@
 
 [Nightjar docs](index.md) › [Engineering notes](index.md#engineering-notes)
 
-How Nightjar decides when a picture goes to an Apple display with V-Sync on. **No figure on this page was measured on a device.** They come from a model of the display, which `stream/macos_metal_present/tests.rs` also builds around the real decision code.
+How Nightjar decides when a picture goes to an Apple display with V-Sync on. The figures on this page are calculated: `stream/macos_metal_present/tests.rs` builds a model of a display around the real decision code.
 
 ## One picture in front of the display
 
 A `CAMetalLayer` queues up to three drawables. At a stream rate equal to the refresh rate no refresh is ever spare, so a picture that once waits behind another makes every later one wait too.
 
-Nightjar counts a picture as shown once the refresh it was in time for has passed (`OneWaiting`). The refresh times come from the display link of the stream's window. Until then:
+Nightjar works out which refresh takes a picture (`OneWaiting`). The refresh times come from the display link of the stream's window. Until the display has taken the last picture, the next one could at best queue up behind it:
 
-- With **Lowest latency** and **Balanced** at the display's rate, the next picture waits up to 5 ms for that refresh. If it would take longer, it gives way to the picture after it, as on Windows and X11.
-- Any other present waits its turn, so that never more than one waits.
-- The frame pacings that show every picture keep Metal's queue.
+- With **Lowest latency** at the display's rate, the next picture waits for its turn if the last one is shown within 5 ms. Otherwise it gives way to the picture after it, as on Windows and X11.
+- Any other present waits its turn.
+- **Balanced** lets two pictures wait instead of one. **Smoothest video** and the FPS limit keep Metal's queue.
 
-It does not wait for Metal's presented handler, which comes some milliseconds after the refresh. It does not use two drawables either: that queue is shorter but never drains.
+It does not use two drawables instead of three: that queue is shorter but never drains.
 
-The queue also hid uneven arrival. Without it, 0.5 % of the pictures at 60 Hz and 2.3 % at 120 Hz stay for the wrong number of refreshes on Wi-Fi in the model, against under 0.1 % before. On a cable it is 0.1 % at most. **Smoothest video** keeps the queue.
+## How early a display needs a picture
 
-macOS 13 has no such display link and presents as before. So does a window that is not on screen.
+Apple documents no such time, and [some systems show each picture a whole refresh later](https://developer.apple.com/forums/thread/780668). So Nightjar starts with 3 ms (`PRESENT_LEAD_US`) and learns the rest (`Lead`) from [`presentedTime`](https://developer.apple.com/documentation/metal/mtldrawable/presentedtime), which Metal tells through a presented handler on each drawable. SDL makes the drawables, so its Metal renderers hand each one to Nightjar first (`metal-command-queue.patch`).
 
-**What it assumes:** a picture presented 3 ms before a refresh is on it (`PRESENT_LEAD_US`). On a device that needs longer, a second picture can wait without Nightjar knowing: with 5 ms the model gives 15.7 ms from decoded to shown at 120 Hz, not 7.4 ms.
+- A picture that comes a refresh late with nothing shown just before it needed more time. Two of them make the time longer.
+- One that comes late right behind another waited in a queue. Three in a row correct what Nightjar knows of the queue, and it drains.
+- Six that come earlier than expected make the time shorter.
+- Near a whole refresh, a refresh more is supposed once.
+
+In the model, displays that need a picture 0.5 to 9 ms before a refresh, and 0 to 2 refreshes more, all settle within two seconds.
+
+## Uneven arrival
+
+The queue also hid uneven arrival. When pictures give way in three of ten seconds, the reserve grows a step (`Depth`):
+
+1. The phase lock asks a Rubylight PC for pictures a quarter of a refresh earlier: 4 ms at 60 Hz, 2 ms at 120 Hz.
+2. Two pictures may wait, as with Balanced.
+
+After 30 even seconds it shrinks a step. If that was too early, it waits twice as long the next time.
+
+## When it goes back to Metal's queue
+
+- On macOS 13, which has no such display link, and while a window is not on screen.
+- When far fewer pictures reach the display than came, over five seconds: the refresh times cannot be right then.
+
+`nightjar.log` says in lines beginning with `nightjar: Apple display timing:` which way ran, what was learned and each change of the reserve. `NIGHTJAR_PRESENT_SKIP=0` turns all of it off.
 
 ## Aim of the phase lock
 
-With a Rubylight PC that times pictures to the screen, they are aimed at 5.0 ms before the refresh at 120 Hz and 7.2 ms at 60 Hz (`deadline_before_refresh`), also when the display has refreshes to spare.
+With a Rubylight PC that times pictures to the screen, they are aimed at 5.0 ms before the refresh at 120 Hz and 7.2 ms at 60 Hz (`deadline_before_refresh`), also when the display has refreshes to spare, and earlier where the display needs it.
 
 ## Passes on iOS and tvOS
 
@@ -58,15 +79,16 @@ xcrun devicectl device process launch --device <device> \
 | Number | Where | Expected |
 | --- | --- | --- |
 | Decoded to present call | `present_ns` − `decoder_output_ns` in the CSV | iPhone, iPad, Apple TV: from anywhere within a refresh to under 2 ms for most pictures |
-| Present call to screen | Instruments, **Metal System Trace**, display track | Never more than one picture queued behind the one on screen |
-| `longest draw and present` | `nightjar: pacing:` lines in `nightjar.log`, every 10 s | A few ms. Close to a whole refresh means that Metal's queue is full and the 3 ms are too short |
+| Present call to screen | Instruments, **Metal System Trace**, display track | No more than one picture queued behind the one on screen, two with the reserve |
+| `longest draw and present` | `nightjar: pacing:` lines in `nightjar.log`, every 10 s | A few ms. Close to a whole refresh means that Metal's queue is full |
+| Time to the screen | the same lines, `refreshes and … ms to the screen` | The same in every run on one device, with `times told` above 0 |
 | `gave way` | the same lines | Over a cable fewer than ten a minute. Hundreds mean the refresh times are wrong |
-| Phase lock | `nightjar: phase report: … aim …` in the log | `aim` near 7200 at 60 Hz and 5000 at 120 Hz, never 0 |
+| Phase lock | `nightjar: phase report: … aim …` in the log | `aim` at least 7200 at 60 Hz and 5000 at 120 Hz, never 0 |
 | Delay to the screen | a 240 fps camera on the PC's screen and the device, a flash or a mouse click | After a stall about 40 ms less at 60 on 60 Hz and 20 ms less at 120 on 120 Hz (calculated), never more than before |
 
 **Provoke a stall:** switch the Wi-Fi access point's channel, or pause the PC's network for a moment. The delay must be back within a second.
 
-**Find the lead time:** repeat 120 on 120 Hz with `NIGHTJAR_PRESENT_LEAD_US` at 1000, 3000, 5000 and 7000. The right value is the smallest one with short draws and never two pictures queued.
+**Check what was learned:** repeat 120 on 120 Hz with `NIGHTJAR_PRESENT_LEAD_US` at 1000, 3000, 5000 and 7000, which switches learning off. No run may be smoother or quicker than the one that learns.
 
 **On iPhone, iPad and Apple TV also try**
 

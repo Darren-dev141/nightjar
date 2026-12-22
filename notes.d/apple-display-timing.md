@@ -1,4 +1,4 @@
 ## desktop
-- On a Mac with macOS 14 or later, pictures no longer pile up in front of the display when the stream runs at its refresh rate. Calculated, not measured: after one 50 ms network stall a picture shows 10 ms after decoding instead of 53 ms at 60 fps on 60 Hz, and 7 ms instead of 27 ms at 120 fps on 120 Hz.
+- On Mac (macOS 14 or later), iPhone, iPad and Apple TV, pictures no longer pile up in front of the display when the stream runs at its refresh rate. After a short network stall the delay is back to normal within a second instead of staying about 40 ms higher at 60 Hz and 20 ms at 120 Hz (calculated). Nightjar learns how early your display needs a picture. On an uneven connection it keeps a small reserve so motion stays smooth.
 - On iPhone, iPad and Apple TV, a finished picture or controller input no longer waits for the next screen refresh before Nightjar handles it. Calculated, a picture shows 10 ms after decoding instead of 19 ms at 60 fps on 60 Hz, and 7 ms instead of 11 ms at 120 fps on 120 Hz.
-- With a Rubylight PC that times pictures to the screen, 60 fps on a 120 Hz Mac is more even. Calculated for a cable, under 4 of 100 pictures stay for the wrong number of refreshes instead of up to 25, depending on how early the Mac needs a picture.
+- With a Rubylight PC that times pictures to the screen, 60 fps on a 120 Hz Mac is more even.
