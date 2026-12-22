@@ -43,6 +43,21 @@ namespace {
         ok &= loadSymbol("AHardwareBuffer_describe", api.AHardwareBuffer_describe);
         ok &= loadSymbol("ANativeWindow_toSurface", api.ANativeWindow_toSurface);
         loadSymbol("ANativeWindow_setBuffersDataSpace", api.ANativeWindow_setBuffersDataSpace, false);
+        loadSymbol("AHardwareBuffer_allocate", api.AHardwareBuffer_allocate, false);
+        loadSymbol("AHardwareBuffer_isSupported", api.AHardwareBuffer_isSupported, false);
+        loadSymbol("AHardwareBuffer_lock", api.AHardwareBuffer_lock, false);
+        loadSymbol("AHardwareBuffer_unlock", api.AHardwareBuffer_unlock, false);
+        loadSymbol("ASurfaceControl_createFromWindow", api.ASurfaceControl_createFromWindow, false);
+        loadSymbol("ASurfaceControl_release", api.ASurfaceControl_release, false);
+        loadSymbol("ASurfaceTransaction_create", api.ASurfaceTransaction_create, false);
+        loadSymbol("ASurfaceTransaction_delete", api.ASurfaceTransaction_delete, false);
+        loadSymbol("ASurfaceTransaction_apply", api.ASurfaceTransaction_apply, false);
+        loadSymbol("ASurfaceTransaction_reparent", api.ASurfaceTransaction_reparent, false);
+        loadSymbol("ASurfaceTransaction_setVisibility", api.ASurfaceTransaction_setVisibility, false);
+        loadSymbol("ASurfaceTransaction_setBuffer", api.ASurfaceTransaction_setBuffer, false);
+        loadSymbol("ASurfaceTransaction_setGeometry", api.ASurfaceTransaction_setGeometry, false);
+        loadSymbol("ASurfaceTransaction_setBufferTransparency", api.ASurfaceTransaction_setBufferTransparency, false);
+        loadSymbol("ASurfaceTransaction_setBufferDataSpace", api.ASurfaceTransaction_setBufferDataSpace, false);
 
         ok &= loadSymbol("AImageReader_newWithUsage", api.AImageReader_newWithUsage);
         ok &= loadSymbol("AImageReader_delete", api.AImageReader_delete);
