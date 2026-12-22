@@ -1343,6 +1343,16 @@ impl Hosts {
             .map(|s| s.address)
             .collect();
         if let Some(host) = self.get_mut(from) {
+            // An IPv6 address stays its PC's own. An announcement that names one of this PC's is
+            // its own, and another PC still answers at the address the router has just given it.
+            let own = |a: &String| {
+                a.parse::<std::net::Ipv6Addr>().is_ok()
+                    && !texts.contains(a)
+                    && (host.record.address == *a || host.record.other_addresses.contains(a))
+            };
+            if host.announced.iter().any(own) {
+                return false;
+            }
             // All of one announcement is one PC's.
             if host.announced.iter().any(|a| texts.contains(a)) {
                 host.announced.clear();

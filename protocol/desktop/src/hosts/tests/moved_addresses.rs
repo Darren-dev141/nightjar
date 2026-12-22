@@ -353,3 +353,25 @@ fn a_known_pc_that_is_at_the_address_is_added_at_once() {
     assert_eq!(hosts.add_manual(HERE, None), desk);
     assert_eq!(hosts.list.len(), 2);
 }
+
+/// The router gives the PC an address before the device that had it has left the network.
+#[test]
+fn an_announcement_with_the_pcs_own_ipv6_address_stays_with_it() {
+    let mut desk = pc("desk", ELSEWHERE);
+    desk.other_addresses = vec!["fd00::7".into()];
+    let mut hosts = away(vec![desk]);
+    let id = hosts.list[0].id;
+    let addresses = vec![HERE.parse().unwrap(), "fd00::7".parse().unwrap()];
+    hosts.apply_discovery("Desk".into(), addresses, 0);
+    stranger_answers(&mut hosts, id, "den", &[HERE]);
+    assert_eq!(hosts.list.len(), 1);
+    assert_eq!(
+        hosts.list[0].announced,
+        [HERE, "fd00::7"],
+        "asked there again"
+    );
+    // Unless the other PC answers at that one too.
+    stranger_answers(&mut hosts, id, "den", &[HERE, "fd00::7"]);
+    assert_eq!(hosts.list.len(), 2);
+    assert!(hosts.list[0].announced.is_empty());
+}
