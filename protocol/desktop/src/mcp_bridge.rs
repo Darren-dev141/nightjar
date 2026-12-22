@@ -781,6 +781,11 @@ impl BridgeShared {
             deadline,
             cancelled: cancelled.clone(),
         };
+        let timed_out = if matches!(queued.cmd, BridgeCommand::CaptureFrame(_)) {
+            "Nightjar drew no picture in time. If its window is minimized or hidden, show it and capture again."
+        } else {
+            "timed out waiting for Nightjar main thread"
+        };
         if let Err(code) = self.send_cmd(queued) {
             cancelled.store(true, Ordering::Release);
             return OutgoingResponse::plain(McpIpcResponse::err(
@@ -804,7 +809,7 @@ impl BridgeShared {
                 return OutgoingResponse::plain(McpIpcResponse::err(
                     id,
                     McpErrorCode::Internal,
-                    "timed out waiting for Nightjar main thread",
+                    timed_out,
                 ));
             }
             match rx.recv_timeout(remaining.min(Duration::from_millis(50))) {
@@ -2511,6 +2516,31 @@ mod tests {
                 assert_eq!(resp.error.unwrap().code, McpErrorCode::Preempted);
             }
         }
+    }
+
+    #[test]
+    fn a_capture_without_a_picture_says_to_show_the_window() {
+        let (_woken, wake) = test_waker();
+        let bridge = McpBridge::new_for_test(AgentGuardConfig::default(), wake);
+        let wait = Duration::from_millis(5);
+        let out = bridge
+            .shared
+            .dispatch_and_wait(1, wait, |reply, deadline, cancelled| {
+                BridgeCommand::CaptureFrame(PendingCapture {
+                    id: 1,
+                    crop: None,
+                    max_width: None,
+                    max_height: None,
+                    format: None,
+                    quality: None,
+                    raw_rgba: false,
+                    deadline,
+                    cancelled,
+                    slot: None,
+                    reply,
+                })
+            });
+        assert!(out.resp.error.unwrap().message.contains("minimized"));
     }
 
     fn capture_op() -> McpOp {
