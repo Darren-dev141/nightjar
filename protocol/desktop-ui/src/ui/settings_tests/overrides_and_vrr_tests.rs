@@ -112,6 +112,67 @@ fn the_section_key_table_is_what_the_page_draws() {
     }
 }
 
+/// A PC's, game's and profile's own page shows only settings read from there, while browsing and in
+/// the search: the main settings alone keep the app's own, and Wake-on-LAN and Play over the
+/// internet matter before a game of the PC is chosen.
+#[test]
+fn a_pcs_games_and_profiles_pages_show_only_what_can_differ_there() {
+    use crate::config::{DESKTOP_OVERRIDE_KEYS, DESKTOP_SETTING_KEYS};
+    let mut f = settings_with(Settings::default());
+    open_folds(&mut f);
+    let id = f.hosts.list[0].id;
+    let profile = f.l.profiles.create("Couch", Overrides::default()).unwrap();
+    // Words the rows below are found by, with every other row they bring.
+    let words = [
+        "wake",
+        "internet",
+        "control center size",
+        "mute in background",
+        "sounds",
+        "mcp",
+        "language",
+    ];
+    for (page, wake, internet) in [
+        (Screen::Settings, true, true),
+        (Screen::HostSettings(id), true, true),
+        (Screen::ProfileSettings(profile), true, false),
+        (Screen::AppSettings(id), false, false),
+    ] {
+        f.l.go(page);
+        let mut drawn = Vec::new();
+        for section in SETTINGS_SECTIONS {
+            if page != Screen::Settings && matches!(section, "App" | "Recommended" | "Advanced") {
+                continue;
+            }
+            f.l.settings_view.section = section;
+            f.settle();
+            drawn.extend(setting_keys(&f));
+        }
+        for query in words {
+            f.l.settings_view.query = query.into();
+            f.settle();
+            drawn.extend(setting_keys(&f));
+        }
+        f.l.settings_view.query.clear();
+        if page != Screen::Settings {
+            for key in &drawn {
+                assert!(
+                    DESKTOP_OVERRIDE_KEYS.contains(key) || !DESKTOP_SETTING_KEYS.contains(key),
+                    "{page:?} shows {key}, which only the main settings hold"
+                );
+            }
+        }
+        for (key, there) in [
+            ("wake_on_lan", wake),
+            ("internet_play", internet),
+            ("control_center_scale", page == Screen::Settings),
+            ("mute_on_focus_loss", true),
+        ] {
+            assert_eq!(drawn.contains(&key), there, "{page:?}: {key}");
+        }
+    }
+}
+
 /// The settings for developers and diagnosis sit in Debug, the last section, and in no other, on
 /// the main settings and a PC's own; the search still finds them there. Advanced holds the
 /// global renderer / display output / API key settings; Video position stays in Display & image.
@@ -830,7 +891,7 @@ fn the_controller_editor_keeps_every_key_and_default() {
     );
     assert_eq!(
         d.gamepad_quit_combo,
-        crate::config::GamepadQuitCombo::StartSelectLbRb
+        crate::config::GamepadQuitCombo::Off
     );
     assert_eq!(
         d.gamepad_menu_combo,
@@ -875,6 +936,13 @@ fn ios_settings_hides_desktop_rows_and_shows_mobile_rows() {
     f.settle();
     open_folds(&mut f);
     assert!(!shows(&f, "Native decoders"), "{:?}", f.drawn);
+
+    // No other app on the device can reach Nightjar to control it.
+    f.l.settings_view.section = "Advanced";
+    f.settle();
+    open_folds(&mut f);
+    assert!(!shows(&f, "Enable MCP computer use"), "{:?}", f.drawn);
+    assert!(shows(&f, "SteamGridDB API key"), "{:?}", f.drawn);
 }
 
 /// When Nightjar opens is one choice for Home and the start screen; A chosen game is listed once a
@@ -1105,7 +1173,7 @@ fn lower_bitrate_open_screenshot() {
     f.shoot(&dir, "settings-lower-bitrate-open-1920x1080");
 }
 
-/// The exit shortcut reset (or loaded) onto the Control Center's combo: one combination never does
+/// The exit shortcut set (or loaded) onto the Control Center's combo: one combination never does
 /// both, so the Control Center goes back to its default, Start+Select, which no exit shortcut is.
 #[test]
 fn the_control_center_combo_gives_way_to_the_exit_shortcut() {
@@ -1122,7 +1190,7 @@ fn the_control_center_combo_gives_way_to_the_exit_shortcut() {
         GamepadMenuCombo::StartSelectLbRb,
         "no clash, kept"
     );
-    f.l.settings.gamepad_quit_combo = GamepadQuitCombo::default();
+    f.l.settings.gamepad_quit_combo = GamepadQuitCombo::StartSelectLbRb;
     f.settle();
     assert_eq!(
         f.l.settings.gamepad_menu_combo,
@@ -1131,7 +1199,7 @@ fn the_control_center_combo_gives_way_to_the_exit_shortcut() {
     assert_eq!(
         f.l.settings.gamepad_quit_combo,
         GamepadQuitCombo::StartSelectLbRb,
-        "the exit shortcut keeps its reset"
+        "the exit shortcut keeps its choice"
     );
 }
 

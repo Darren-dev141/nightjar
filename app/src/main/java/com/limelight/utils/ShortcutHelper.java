@@ -2,6 +2,7 @@ package com.limelight.utils;
 
 import android.annotation.TargetApi;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
@@ -14,6 +15,8 @@ import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
+import com.limelight.outside.GamesOutside;
+import com.limelight.pin.PinGate;
 
 import java.util.Collections;
 import java.util.ArrayList;
@@ -28,7 +31,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Android TV home-screen channel updates to {@link TvChannelHelper}.
  */
 public class ShortcutHelper {
-    private static final String CONTINUE_SUFFIX = ":continue";
+    public static final String CONTINUE_SUFFIX = ":continue";
 
     private final ShortcutManager sm;
     private final Activity context;
@@ -119,17 +122,20 @@ public class ShortcutHelper {
     }
 
     /**
-     * Long-pressing the app icon offers the last game first. There is one Continue shortcut across all PCs.
+     * Long-pressing the app icon offers the last game first. There is one Continue shortcut across all PCs. While a
+     * PIN lock is on it names no game; a player who lets games show outside the app gets the last ones instead
+     * ({@code IconGames}).
      */
     void reportContinue(ComputerDetails computer, NvApp app, String artKey) {
-        if (sm == null) return;
+        if (sm == null || GamesOutside.allowed(context)) return;
         String id = computer.uuid + CONTINUE_SUFFIX;
         List<String> others = new ArrayList<>();
         for (ShortcutInfo info : sm.getDynamicShortcuts()) {
             if (info.getId().endsWith(CONTINUE_SUFFIX) && !info.getId().equals(id)) others.add(info.getId());
         }
         if (!others.isEmpty()) sm.removeDynamicShortcuts(others);
-        String label = context.getString(R.string.open_play_continue, app.getAppName());
+        String label = PinGate.lockOn(context) ? context.getString(R.string.console_section_continue)
+                : context.getString(R.string.open_play_continue, app.getAppName());
         ShortcutInfo info = new ShortcutInfo.Builder(context, id)
                 .setIntent(ServerHelper.createAppShortcutIntent(context, computer, app, artKey))
                 .setShortLabel(label)
@@ -141,6 +147,33 @@ public class ShortcutHelper {
         // Also replaces this PC's previous one: the same id.
         sm.addDynamicShortcuts(Collections.singletonList(info));
         sm.reportShortcutUsed(id);
+    }
+
+    /**
+     * Takes the Continue shortcut away where the games themselves are {@code listed}, and the game's name out of it
+     * while a PIN lock is on.
+     */
+    public static void tidyContinue(Context context, ShortcutManager manager, boolean listed) {
+        List<String> dynamic = new ArrayList<>();
+        for (ShortcutInfo info : manager.getDynamicShortcuts()) {
+            if (info.getId().endsWith(CONTINUE_SUFFIX)) dynamic.add(info.getId());
+        }
+        if (listed) {
+            if (!dynamic.isEmpty()) manager.removeDynamicShortcuts(dynamic);
+            return;
+        }
+        if (!PinGate.lockOn(context)) return;
+        String label = context.getString(R.string.console_section_continue);
+        List<ShortcutInfo> renamed = new ArrayList<>();
+        List<ShortcutInfo> all = new ArrayList<>(manager.getDynamicShortcuts());
+        all.addAll(manager.getPinnedShortcuts());
+        for (ShortcutInfo info : all) {
+            if (info.getId().endsWith(CONTINUE_SUFFIX) && !label.contentEquals(String.valueOf(info.getShortLabel()))) {
+                // What is not set here stays as it is.
+                renamed.add(new ShortcutInfo.Builder(context, info.getId()).setShortLabel(label).setLongLabel(label).build());
+            }
+        }
+        if (!renamed.isEmpty()) manager.updateShortcuts(renamed);
     }
 
     public void createAppViewShortcut(ComputerDetails computer, boolean forceAdd, boolean newlyPaired) {
@@ -238,7 +271,7 @@ public class ShortcutHelper {
         }
     }
 
-    static String getShortcutIdForGame(ComputerDetails computer, NvApp app) {
+    public static String getShortcutIdForGame(ComputerDetails computer, NvApp app) {
         if (!app.getAppUuid().isEmpty()) return computer.uuid + ":app:" + app.getAppUuid();
         // Keep legacy IDs for plain keys. A numeric app ID must not extend a port.
         return computer.uuid + (computer.uuid.contains("#") ? ":id:" : "") + app.getAppId();

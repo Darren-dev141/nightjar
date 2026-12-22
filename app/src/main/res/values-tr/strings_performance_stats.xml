@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="stats_decode_submission">CPU gönderimi: %1$s ms · Ekran beklemesi: %2$s ms</string>
+    <string name="stats_decode_submission">CPU gönderimi: %1$s ms · Gösterimi bekleme: %2$s ms</string>
     <string name="perf_overlay_pyrowave_submit">CPU gönderim süresi: %1$s ms</string>
     <string name="latency_pyrowave_completed_decode">Tam kod çözme</string>
     <string name="stats_waiting">Yayın istatistikleri bekleniyor…</string>
@@ -10,7 +10,7 @@
     <string name="stats_network">Ağ RTT: %1$s ms (±%2$s ms)</string>
     <string name="stats_host">Ana bilgisayar işleme süresi: %1$s ms</string>
     <string name="stats_host_network">Ana bilgisayar (gönderim dahil): %1$s ms</string>
-    <string name="stats_client">Kod çözme: %1$s ms · Görüntüleme bekleme: %2$s ms</string>
+    <string name="stats_client">Kod çözme: %1$s ms · Gösterimi bekleme: %2$s ms</string>
     <string name="hardware_title">Bilgisayar donanımı (tüm GPU’lar)</string>
     <string name="hardware_cpu">Bilgisayar CPU: %%%1$s</string>
     <string name="hardware_gpu_summary">Bilgisayar GPU %1$d: %%%2$s · %3$s °C · %4$s W</string>

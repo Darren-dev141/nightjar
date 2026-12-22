@@ -510,6 +510,7 @@ impl Gamepads {
         let guide_hold = self.guide_hold;
         let quit = quit_mask(self.quit_combo);
         let menu_combo = super::menu_combo_mask(self.menu_combo, self.quit_combo);
+        let menu_also = super::menu_also_mask(self.menu_combo, self.quit_combo);
         let now = std::time::Instant::now();
         let mut action = None;
         let rules = self.shortcut_rules(true);
@@ -615,9 +616,9 @@ impl Gamepads {
                     if back_opens_menu && bit as i32 == SDL_GAMEPAD_BUTTON_BACK.0 {
                         let physical_raw = c.chord.raw_buttons & sdl_buttons;
                         let held = physical_raw | flag;
-                        if held != quit && (menu_combo == 0 || held != menu_combo) {
+                        if held != quit && held != menu_combo && held != menu_also {
                             c.chord.back_waiting = physical_raw != 0
-                                && ((held & !quit) == 0 || super::waits_for(held, menu_combo));
+                                && ((held & !quit) == 0 || super::waits_for(held, menu_also));
                             if !c.chord.back_waiting {
                                 action = Some(Action::Menu);
                             }
@@ -640,7 +641,7 @@ impl Gamepads {
                             0
                         })
                         & sdl_buttons;
-                    if held != 0 && (held == quit || (menu_combo != 0 && held == menu_combo)) {
+                    if held != 0 && (held == quit || held == menu_combo || held == menu_also) {
                         action = Some(if held == quit {
                             Action::Quit
                         } else {
@@ -1049,6 +1050,10 @@ impl Gamepads {
 }
 
 // SDL's DS5EffectsState_t excludes the USB/Bluetooth report framing and CRC.
+#[cfg_attr(
+    all(any(target_os = "ios", target_os = "tvos"), not(test)),
+    allow(dead_code)
+)]
 pub(super) fn trigger_effect(
     flags: u8,
     type_left: u8,
@@ -1077,8 +1082,22 @@ fn send_trigger_effect(
     // SAFETY: an open gamepad.
     unsafe {
         if SDL_GetGamepadType(pad.handle) == SDL_GAMEPAD_TYPE_PS5 {
-            let effect = trigger_effect(flags, type_left, type_right, left, right);
-            SDL_SendGamepadEffect(pad.handle, effect.as_ptr().cast(), effect.len() as i32);
+            #[cfg(any(target_os = "ios", target_os = "tvos"))]
+            for (flag, is_left, mode, bytes) in [
+                (0x04, false, type_right, right),
+                (0x08, true, type_left, left),
+            ] {
+                if flags & flag != 0 {
+                    let trigger = super::trigger_modes::decode(mode, bytes);
+                    let set = crate::ios_bridge::set_trigger(pad.handle, is_left, trigger);
+                    super::trigger_modes::log_once(mode, set);
+                }
+            }
+            #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+            {
+                let effect = trigger_effect(flags, type_left, type_right, left, right);
+                SDL_SendGamepadEffect(pad.handle, effect.as_ptr().cast(), effect.len() as i32);
+            }
         }
     }
 }
@@ -1996,6 +2015,36 @@ mod tests {
                 pads.poll_sc26(Some(&mut queue), true),
                 Some(Action::Quit),
                 "simultaneous LB+RB+Back+Start press must trigger Quit (back_opens_menu={back_opens_menu})"
+            );
+        }
+
+        // With nothing chosen to leave, all four in one report open the Control Center.
+        for back_opens_menu in [false, true] {
+            let st = Arc::new(Mutex::new(St::default()));
+            let mut pads = Gamepads {
+                sc26: Sc26Manager::with_backend(Arc::new(Backend(Arc::clone(&st)))),
+                ..Default::default()
+            };
+            pads.configure(&Settings {
+                controllers: true,
+                back_opens_menu,
+                ..Settings::default()
+            });
+            let mut queue = InputQueue::new(&HostCapabilities {
+                app_version: [7, 1, 431, -1],
+                feature_flags: 0x03,
+                ..Default::default()
+            });
+            pads.prepare_sc26_announce();
+            pads.announce_all(&mut queue);
+            st.lock()
+                .unwrap()
+                .reports
+                .push_back(make_report(1, all_four));
+            assert_eq!(
+                pads.poll_sc26(Some(&mut queue), true),
+                Some(Action::Menu),
+                "back_opens_menu={back_opens_menu}"
             );
         }
 

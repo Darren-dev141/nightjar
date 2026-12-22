@@ -209,8 +209,11 @@ final class GameMenuActions {
         android.view.TextureView textureView = renderView != null ? renderView.getTextureView() : null;
         String appLabel = game.appName != null ? game.appName : (game.app != null ? game.app.getAppName() : null);
         int generation = game.foregroundGeneration;
-        StreamScreenshot.capture(game, surface, textureView, size[0], size[1], appLabel,
+        android.view.Surface target = surface;
+        game.magnifier.withoutLens(restoreLens -> StreamScreenshot.capture(game, target, textureView, size[0], size[1], appLabel,
                 new StreamScreenshot.Callback() {
+                    @Override public void onCaptured() { restoreLens.run(); }
+
                     @Override public void onSaved(String filename) {
                         if (game.isFinishing() || game.isDestroyed()) return;
                         if (game.foreground && generation == game.foregroundGeneration) {
@@ -222,12 +225,13 @@ final class GameMenuActions {
                     }
 
                     @Override public void onFailed(String reason) {
+                        restoreLens.run();
                         if (game.isFinishing() || game.isDestroyed()) return;
                         if (game.foreground && generation == game.foregroundGeneration) {
                             game.messages.alert(R.string.stream_screenshot_failed, Toast.LENGTH_SHORT);
                         }
                     }
-                });
+                }));
     }
 
     /** The controller quit combo: leaves the stream like the menu's Disconnect. */
@@ -401,6 +405,7 @@ final class GameMenuActions {
         options.picturePositionAvailable = game.safeArea.applies();
         options.flipAvailable = game.safeArea.canFlip();
         options.zoomEnabled = game.desktopGestures != null && game.desktopGestures.enabled();
+        options.magnifierOpen = game.magnifier.isOpen();
         options.zoomed = game.desktopGestures != null && game.desktopGestures.viewport().isTransformed();
         options.pictureInPicture = game.videoOutput.canEnterPictureInPicture();
         options.externalDisplays = game.videoOutput.hasPresentationDisplays();
@@ -506,6 +511,7 @@ final class GameMenuActions {
             case VIDEO_SCALING: action = game.videoOutput::showVideoScalingDialog; break;
             case PICTURE_POSITION: action = () -> showStreamDialog(game.safeArea.createPositionDialog()); break;
             case FLIP_SCREEN: action = () -> game.safeArea.flip(game.externalPresentation != null); break;
+            case MAGNIFIER: action = game.magnifier::toggle; break;
             case ZOOM: action = game.videoOutput::toggleDesktopZoom; break;
             case ZOOM_RESET: action = () -> {
                 game.desktopGestures.reset();

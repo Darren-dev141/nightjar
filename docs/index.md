@@ -4,7 +4,7 @@
 
 Install Nightjar on the device you play from. It works with any Moonlight-compatible PC, including Sunshine, Apollo, Vibepollo, Rubylight and NVIDIA GameStream. Check [platform requirements](../README.md#requirements) for phones, handhelds, TVs and computers.
 
-The **PC** runs the game and the **host** software. **This device** runs Nightjar. Menu paths use the labels in the app, such as **Settings → Streaming → Recover interrupted streams**. Features depend on what each host offers and permits. Desktop instructions generally cover Windows, Linux and macOS. See [macOS differences](../protocol/desktop/README.md#macos).
+The **PC** runs the game and the **host** software. **This device** runs Nightjar. Menu paths use the labels in the app, such as **Settings → Streaming → Auto-reconnect**. Features depend on what each host offers and permits. Desktop instructions generally cover Windows, Linux and macOS. See [macOS differences](../protocol/desktop/README.md#macos).
 
 <a id="user-guide"></a>
 
@@ -123,6 +123,7 @@ Design notes, measurements and audits for contributors. They describe internals 
 | [PyroWave GPU decoding](pyrowave-decode.md), [PyroWave decode stages](pyrowave-decode-stages.md) | The desktop PyroWave decoder and its measured stages |
 | [Measurements](measurements.md) | The figures behind Real VRR, frame pacing and PyroWave decoding, with their conditions |
 | [MetalFX on macOS](macos-metalfx.md) | The macOS spatial upscaler and its verification |
+| [Apple display timing](apple-display-timing.md) | When a picture is presented on macOS, iOS and tvOS, and how to check it on a device |
 | [Refresh rate switching](expected-refresh-switch.md), [HDR on Android displays](expected-hdr10.md) | How the Android app requests refresh rates and HDR, and reports refusals |
 | [HDR on the GPU renderer straight to the display](kms-gpu-hdr.md) | Linux without a desktop session: HDR on video planes, the GPU renderer's HDR through Mesa's `VK_KHR_display`, and the Mesa crash that keeps it off |
 | [Client roaming](protocol/client-roaming.md), [host cursor shapes](protocol/cursor-shape.md), [Frame Warp](protocol/frame-warp.md), [motion cover](protocol/motion-cover.md) | Protocol extensions proposed for Moonlight-compatible hosts |

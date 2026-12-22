@@ -743,6 +743,23 @@ fn ctrl_equals_minus_and_zero_step_the_zoom_except_in_a_text_field() {
     assert_eq!(f.l.settings.ui_zoom, 0, "a text field keeps Ctrl+=");
 }
 
+/// A webOS TV reports no screen to size the interface by: Auto, also after Reset all settings, is
+/// the size the TV's app names, and any size chosen applies as it is.
+#[test]
+fn auto_is_the_size_a_tvs_app_names() {
+    let mut f = Frames::new(record("PC", true, true), Reach::Online);
+    assert_eq!(f.ctx.zoom_factor(), 1.0, "a computer's 1080p screen");
+    f.l.auto_zoom = Some(150);
+    f.settle();
+    assert_eq!(f.ctx.zoom_factor(), 1.5);
+    f.l.settings.ui_zoom = 115;
+    f.settle();
+    assert_eq!(f.ctx.zoom_factor(), 1.15);
+    f.l.settings = crate::ui::settings::reset_to_defaults(&f.l.settings);
+    f.settle();
+    assert_eq!(f.ctx.zoom_factor(), 1.5);
+}
+
 #[test]
 fn the_options_list_follows_the_pc_state() {
     let mut host = Frames::new(record("PC", false, false), Reach::Online)
@@ -805,7 +822,7 @@ fn a_toast_shows_over_the_launcher_and_goes_away() {
     assert!(
         f.drawn
             .iter()
-            .any(|t| t == "Hades wird auf dem PC beendet …"),
+            .any(|t| t == "Hades wird auf dem PC beendet…"),
         "{:?}",
         f.drawn
     );

@@ -275,7 +275,8 @@ impl Streaming {
         let ours_under_it = self.curtain_down()
             || self.interactive_hud_visible()
             || self.radial_wheel_visible
-            || self.floating_button_enabled();
+            || self.floating_button_enabled()
+            || self.lens_reads_texture();
         let auto_acts = self.mouse_auto.as_ref().is_some_and(|auto| {
             auto.warp_echo.is_some() || auto.policy.awaiting_relative(recovery::now_ms())
         });
@@ -455,6 +456,8 @@ impl Streaming {
                 }
                 SDL_EVENT_WINDOW_FOCUS_GAINED => {
                     self.focused = true;
+                    // The player may come from the system's touch settings.
+                    self.taps_kept = finger_taps::system_keeps_taps();
                     self.audio_follows_focus(true);
                     if self.captured
                         && !self.overlay_capture.any_open()
@@ -622,7 +625,9 @@ impl Streaming {
                 | SDL_EVENT_FINGER_MOTION
                 | SDL_EVENT_FINGER_UP
                 | SDL_EVENT_FINGER_CANCELED => {
-                    if !self.captured || !self.focused || self.plan.mic_only {
+                    // A tap opens the Control Center also where nothing goes to the PC.
+                    let goes_out = self.captured || self.touches_beside_keyboard();
+                    if !self.focused || self.plan.mic_only || !(goes_out || finger_taps::OFFERED) {
                         return;
                     }
                     let f = event.tfinger;
@@ -683,7 +688,8 @@ impl Streaming {
                                 (logical_w, logical_h),
                                 safe,
                             );
-                            let scale = (self.settings.osc_scale as f32 / 100.0).clamp(0.6, 1.6);
+                            let scale =
+                                nightjar_policy::onscreen_pad::pad_scale(self.settings.osc_scale);
                             let fid = f.fingerID.0;
                             let deadzone = self.settings.deadzone.max(8);
                             let swap_face = self.settings.swap_face_buttons;
@@ -727,10 +733,7 @@ impl Streaming {
                         }
 
                         // 2. Mobile 6-mode touch engine (Trackpad, Touchpad, Direct, LocalCursor, MultiTouch, Off).
-                        let touch_cfg = super::mobile_runtime::MobileRuntime::touch_config(
-                            &self.settings,
-                            self.facts.touch,
-                        );
+                        let touch_cfg = self.mobile.touch_config(&self.settings, self.facts.touch);
                         if self.mobile.last_video_rect.is_none() {
                             let mut area = (0, 0);
                             SDL_GetCurrentRenderOutputSize(renderer, &mut area.0, &mut area.1);
@@ -744,7 +747,7 @@ impl Streaming {
                             fallback = Some((rect, area));
                         }
                         let vp = self.mobile.video_viewport(fallback, (win_w, win_h));
-                        if self.settings.flip_screen {
+                        if self.flips_picture() {
                             flipped_touch = Some(self.mobile.flipped_touch(vp, f.x, f.y));
                         }
                         let (fx, fy) = flipped_touch.unwrap_or((f.x, f.y));
@@ -814,7 +817,24 @@ impl Streaming {
                             return;
                         }
                     }
-                    if !self.facts.touch {
+                    let followed;
+                    let event = if finger_taps::OFFERED && !self.curtain_down() {
+                        let mut size = (0, 0);
+                        SDL_GetWindowSize(window, &mut size.0, &mut size.1);
+                        let tap;
+                        (followed, tap) = self.touch.follow_taps(
+                            event,
+                            (size.0 as f32, size.1 as f32),
+                            finger_taps::actions(&self.settings),
+                        );
+                        if let Some(tap) = tap {
+                            self.finger_tapped(tap, goes_out);
+                        }
+                        &followed
+                    } else {
+                        event
+                    };
+                    if !goes_out || !self.facts.touch {
                         return;
                     }
                     if kind == SDL_EVENT_FINGER_DOWN {
@@ -885,8 +905,11 @@ impl Streaming {
                         );
                         (rect, area)
                     });
+                    let mut surface = (0, 0);
+                    SDL_GetCurrentRenderOutputSize(renderer, &mut surface.0, &mut surface.1);
+                    let (rect, area) = self.mobile.picture_on_surface((rect, area), surface);
                     let mut flipped;
-                    let event = if self.settings.flip_screen
+                    let event = if self.flips_picture()
                         && cfg!(target_os = "ios")
                         && kind != SDL_EVENT_PEN_PROXIMITY_OUT
                     {
@@ -1127,6 +1150,45 @@ impl Streaming {
         renderer: *mut SDL_Renderer,
     ) {
         self.send_absolute_position(self.pointer_map(window, renderer).reference(x, y));
+    }
+
+    /// Whether a finger beside the PC keyboard goes to the PC: the keyboard holds the mouse and the
+    /// controller, but there is room for a finger next to it.
+    fn touches_beside_keyboard(&self) -> bool {
+        finger_taps::OFFERED
+            && self.virtual_keyboard_visible
+            && !self.menu_visible
+            && self.overlay_capture.pre_overlay_capture() == Some(true)
+    }
+
+    /// Leaves a finished tap to the app's next pass, after the PC took its touches back.
+    fn finger_tapped(&mut self, tap: nightjar_policy::finger_taps::Tap, goes_out: bool) {
+        use nightjar_policy::touch_modes::FingerTapAction;
+        // Whatever the system's setting says: it let this one through.
+        self.taps_kept = false;
+        let sends = matches!(
+            tap.action,
+            FingerTapAction::RightClick | FingerTapAction::Escape
+        );
+        if goes_out || !sends {
+            self.mobile.tapped_at = Some(tap.at);
+            self.mobile.pending_gestures.push(tap.action);
+        }
+    }
+
+    /// The right click of a finger tap or an Apple Pencil: where the fingers were, when a touch
+    /// screen says so and the PC's pointer follows positions.
+    pub fn right_click(&mut self, window: *mut SDL_Window, renderer: *mut SDL_Renderer) {
+        if let Some((x, y)) = self.mobile.tapped_at.take()
+            && self.absolute
+        {
+            self.absolute_position(x, y, window, renderer);
+        }
+        self.session.input(|q| {
+            for down in [true, false] {
+                let _ = q.send_mouse_button(mouse_button::RIGHT, down);
+            }
+        });
     }
 
     fn send_absolute_position(&mut self, sent: (i16, i16, i16, i16)) {

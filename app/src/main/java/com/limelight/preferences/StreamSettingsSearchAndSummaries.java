@@ -39,6 +39,9 @@ final class StreamSettingsSearchAndSummaries {
 
     private StreamSettingsSearchAndSummaries() { }
 
+    /** What an empty search offers: the connection test, the controller's buttons and Help. */
+    private static final String[] INSTEAD = {StreamSettings.NETWORK_TESTS_KEY, "controller_button_mapping", "help"};
+
     // Every category is built first so the device checks below can find their preferences
     static void filterPreferences(StreamSettingsFragment fragment) {
         StreamSettings activity = (StreamSettings) fragment.getActivity();
@@ -82,56 +85,16 @@ final class StreamSettingsSearchAndSummaries {
             for (PreferenceCategory group : fragment.essentialGroups()) {
                 if (group.getPreferenceCount() > 0) screen.addPreference(group);
             }
-        }
-        for (Map.Entry<PreferenceCategory, List<Preference>> entry : fragment.searchCategories.entrySet()) {
-            if (essentials) break;
-            PreferenceCategory category = entry.getKey();
-            if (query.isEmpty()) {
+        } else if (query.isEmpty()) {
+            for (PreferenceCategory category : fragment.searchCategories.keySet()) {
                 // A group whose rows are all folded waits for its More row (showGroups).
                 if ((categories == null || Arrays.asList(categories).contains(category.getKey())) &&
                         category.getPreferenceCount() > 0) {
                     screen.addPreference(category);
                 }
-                continue;
             }
-            final String resultSection = StreamSettings.sectionOf(category.getKey());
-            PreferenceCategory results = new PreferenceCategory(activity);
-            CharSequence sectionTitle = resultSection == null ? null : fragment.getString(StreamSettings.sectionTitle(resultSection));
-            results.setTitle(sectionTitle == null ? category.getTitle() :
-                    TextUtils.isEmpty(category.getTitle()) ? sectionTitle :
-                    fragment.getString(R.string.settings_search_breadcrumb, sectionTitle, category.getTitle()));
-            screen.addPreference(results);
-            for (Preference pref : entry.getValue()) {
-                if (fragment.hidden.contains(pref.getKey()) || pref.getKey().startsWith(StreamSettings.MORE_PREFIX)) continue;
-                if (SettingsSearch.matches(query, pref.getTitle(), pref.getSummary(),
-                        results.getTitle() + " " + java.util.Objects.toString(fragment.descriptions.get(pref.getKey()), "")
-                                + SettingsPreviews.keywords(pref))) {
-                    // Search rows navigate to the original setting so dependency and dialog behavior stay intact.
-                    Preference result = new Preference(activity);
-                    result.setKey("search_result_" + pref.getKey());
-                    result.setTitle(pref.getTitle());
-                    result.setSummary(pref.getSummary());
-                    if (fragment.idle.contains(pref.getKey()) || SettingRules.NOTE_ROWS.contains(pref.getKey())) {
-                        // A row that does nothing now says why, in one line of its own: one the list leaves out, or
-                        // one always listed whose summary (behind a closed More row) doesn't say it yet.
-                        String reason = SettingRules.whenReason(activity, pref.getKey(),
-                                fragment.getPreferenceManager().getSharedPreferences(), activity.devices());
-                        CharSequence summary = pref.getSummary();
-                        if (reason != null && (summary == null || !summary.toString().contains(reason))) {
-                            result.setSummary(TextUtils.isEmpty(summary) ? reason : summary + "\n" + reason);
-                        }
-                    }
-                    CharSequence explanation = pref instanceof MaterialSwitchPreference ? ((MaterialSwitchPreference) pref).getExplanation() : null;
-                    if (explanation != null && TextUtils.isEmpty(result.getSummary())) result.setSummary(HelpLine.of(activity, explanation));
-                    result.setOnPreferenceClickListener(clicked -> {
-                        ((StreamSettings) fragment.getActivity()).openSearchResult(resultSection, pref.getKey());
-                        return true;
-                    });
-                    results.addPreference(result);
-                    resultCount++;
-                }
-            }
-            if (results.getPreferenceCount() == 0) screen.removePreference(results);
+        } else {
+            resultCount += addResults(fragment, screen, query);
         }
         if (screen.getPreferenceCount() == 0) {
             Preference empty = new Preference(activity);
@@ -140,6 +103,11 @@ final class StreamSettingsSearchAndSummaries {
             empty.setSummary(R.string.settings_search_empty_help);
             empty.setSelectable(false);
             screen.addPreference(empty);
+            // The pages that answer most questions, in place of an empty screen.
+            for (String key : INSTEAD) {
+                Preference page = fragment.allPreferences.get(key);
+                if (page != null && !query.isEmpty() && !fragment.hidden.contains(key)) screen.addPreference(link(fragment, page));
+            }
         }
         if (!query.isEmpty()) StreamSettingsChrome.stylePreferences(screen);
         StreamSettingsChrome.spaceGroups(screen);
@@ -152,6 +120,104 @@ final class StreamSettingsSearchAndSummaries {
             label.setText(fragment.getResources().getQuantityString(
                     R.plurals.settings_search_count, resultCount, resultCount));
         }
+    }
+
+    /** A row the search found, and what it is called where people know it by another name. */
+    static final class Found {
+        final Preference pref;
+        final PreferenceCategory category;
+        final int rank;
+        final String also;
+
+        Found(Preference pref, PreferenceCategory category, int rank, String also) {
+            this.pref = pref;
+            this.category = category;
+            this.rank = rank;
+            this.also = also;
+        }
+    }
+
+    /** Every row the search finds, best first and in the settings' order within a rank. */
+    static List<Found> find(StreamSettingsFragment fragment, String typed) {
+        SettingsSearch.Query query = new SettingsSearch.Query(typed);
+        List<Found> found = new ArrayList<>();
+        for (Map.Entry<PreferenceCategory, List<Preference>> entry : fragment.searchCategories.entrySet()) {
+            String heading = java.util.Objects.toString(heading(fragment, entry.getKey()), "");
+            for (Preference pref : entry.getValue()) {
+                String key = pref.getKey();
+                if (fragment.hidden.contains(key) || key.startsWith(StreamSettings.MORE_PREFIX)) continue;
+                String text = java.util.Objects.toString(pref.getSummary(), "") + "\n" + heading + "\n"
+                        + java.util.Objects.toString(fragment.descriptions.get(key), "") + SettingsPreviews.keywords(pref);
+                List<String> phrases = SettingsSearch.phrases(key);
+                int rank = SettingsSearch.rank(query, pref.getTitle(), text, phrases);
+                if (rank == SettingsSearch.NOT_FOUND) continue;
+                found.add(new Found(pref, entry.getKey(), rank, SettingsSearch.also(query, pref.getTitle(), text, phrases)));
+            }
+        }
+        found.sort(java.util.Comparator.comparingInt(row -> row.rank));
+        return found;
+    }
+
+    /** The section and group a result stands under. */
+    private static CharSequence heading(StreamSettingsFragment fragment, PreferenceCategory category) {
+        String section = StreamSettings.sectionOf(category.getKey());
+        if (section == null) return category.getTitle();
+        String title = fragment.getString(StreamSettings.sectionTitle(section));
+        return TextUtils.isEmpty(category.getTitle()) ? title :
+                fragment.getString(R.string.settings_search_breadcrumb, title, category.getTitle());
+    }
+
+    /** Lists the results, each run of rows from one group under its heading. */
+    private static int addResults(StreamSettingsFragment fragment, PreferenceScreen screen, String query) {
+        StreamSettings activity = (StreamSettings) fragment.getActivity();
+        List<Found> found = find(fragment, query);
+        PreferenceCategory results = null;
+        PreferenceCategory shown = null;
+        for (Found row : found) {
+            if (row.category != shown) {
+                shown = row.category;
+                results = new PreferenceCategory(activity);
+                results.setTitle(heading(fragment, shown));
+                screen.addPreference(results);
+            }
+            Preference result = link(fragment, row.pref);
+            CharSequence summary = result.getSummary();
+            String key = row.pref.getKey();
+            if (fragment.idle.contains(key) || SettingRules.NOTE_ROWS.contains(key)) {
+                // A row that does nothing now says why, in one line of its own: one the list leaves out, or
+                // one always listed whose summary (behind a closed More row) doesn't say it yet.
+                String reason = SettingRules.whenReason(activity, key,
+                        fragment.getPreferenceManager().getSharedPreferences(), activity.devices());
+                if (reason != null && (summary == null || !summary.toString().contains(reason))) {
+                    summary = TextUtils.isEmpty(summary) ? reason : summary + "\n" + reason;
+                }
+            }
+            CharSequence explanation = row.pref instanceof MaterialSwitchPreference ?
+                    ((MaterialSwitchPreference) row.pref).getExplanation() : null;
+            if (explanation != null && TextUtils.isEmpty(summary)) summary = HelpLine.of(activity, explanation);
+            if (row.also != null) {
+                String also = fragment.getString(R.string.settings_search_also, row.also);
+                summary = TextUtils.isEmpty(summary) ? also : TextUtils.concat(summary, "\n", also);
+            }
+            result.setSummary(summary);
+            results.addPreference(result);
+        }
+        return found.size();
+    }
+
+    /** A row that leads to the original setting, so its dependencies and dialog stay as they are. */
+    private static Preference link(StreamSettingsFragment fragment, Preference pref) {
+        Preference link = new Preference(fragment.getActivity());
+        PreferenceGroup home = fragment.homes.get(pref.getKey());
+        String section = home == null ? null : StreamSettings.sectionOf(home.getKey());
+        link.setKey("search_result_" + pref.getKey());
+        link.setTitle(pref.getTitle());
+        link.setSummary(pref.getSummary());
+        link.setOnPreferenceClickListener(clicked -> {
+            ((StreamSettings) fragment.getActivity()).openSearchResult(section, pref.getKey());
+            return true;
+        });
+        return link;
     }
 
     /**

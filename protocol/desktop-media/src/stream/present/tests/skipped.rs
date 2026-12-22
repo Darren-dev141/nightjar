@@ -643,19 +643,26 @@ fn a_hold_before_the_draw_adds_the_draw_time_to_its_margin() {
 fn the_phase_lock_aims_at_the_deadline_except_where_it_keeps_the_refresh() {
     for quickest in [false, true] {
         assert_eq!(phase_lock_aim_us(quickest, true, false, 5_000), 5_000);
-        assert_eq!(phase_lock_aim_us(quickest, true, true, 5_000), 0);
+        for exclusive in [false, true] {
+            assert!(!aims_at_the_refresh(quickest, false, exclusive, true));
+            assert!(!aims_at_the_refresh(quickest, true, exclusive, true));
+            assert_eq!(
+                aims_at_the_refresh(quickest, true, exclusive, false),
+                exclusive
+            );
+            assert_eq!(
+                aims_at_the_refresh(quickest, false, exclusive, false),
+                quickest
+            );
+        }
     }
-    let waits = if cfg!(target_vendor = "apple") {
-        0
-    } else {
-        5_000
-    };
-    assert_eq!(phase_lock_aim_us(false, false, false, 5_000), waits);
-    assert_eq!(phase_lock_aim_us(false, false, true, 5_000), waits);
+    assert_eq!(phase_lock_aim_us(false, false, false, 5_000), 5_000);
+    assert_eq!(phase_lock_aim_us(false, false, true, 5_000), 5_000);
 }
 
 /// Straight to the display (KMS) and on X11 the default asks a steering host for its pictures when
 /// 8.0.1 did: the earlier aim showed them about 4 ms later on a KMS plane.
+#[cfg(not(target_vendor = "apple"))]
 #[test]
 fn lowest_latency_that_waits_without_a_compositor_keeps_the_aim_of_8_0_1() {
     for deadline_us in [

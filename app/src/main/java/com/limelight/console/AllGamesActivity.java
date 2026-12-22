@@ -53,6 +53,8 @@ import java.util.concurrent.Executors;
 public class AllGamesActivity extends NightjarActivity implements HostFeed.Listener {
     /** The filter to start under: {@link HomeModel#FILTER_ALL}, "store:steam", ... */
     public static final String EXTRA_FILTER = "filter";
+    /** Words to open the search with ({@link com.limelight.outside.GameSearchActivity}). */
+    public static final String EXTRA_QUERY = "search";
     private static final int COVER_WIDTH_DP = 140;
     private static final long DEBOUNCE_MS = 250;
     private static final String SHELF = "all-games";
@@ -248,7 +250,7 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
         });
         findViewById(R.id.home_search).setOnClickListener(v -> openSearch());
         frame.install(search);
-        String query = state == null ? null : state.getString(STATE_QUERY);
+        String query = state != null ? state.getString(STATE_QUERY) : getIntent().getStringExtra(EXTRA_QUERY);
         if (query != null) search.open(findViewById(R.id.home_search), query);
         feed.bind();
     }

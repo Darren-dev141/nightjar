@@ -392,6 +392,11 @@ public class MoonBridge implements MoonBridgeConstants {
         }
     }
 
+    public static void bridgeClScreenChange(int sequence, int reason, int panel) {
+        NvConnectionListener listener = connectionListener;
+        if (listener != null) listener.screenChange(sequence, reason, panel);
+    }
+
     public static void bridgeClDvrState(int requestId, int state, int reason, int bufferedSecs,
                                         int capacitySecs, int recordingSecs, long quotaUsedBytes,
                                         long quotaLimitBytes) {
@@ -1177,6 +1182,16 @@ public class MoonBridge implements MoonBridgeConstants {
 
     public static boolean sendRateChange(int serial, int bitrateKbps, int fpsMillihz) {
         return NightjarJni.isAvailable() && NightjarJni.sendRateChange(serial, bitrateKbps, fpsMillihz);
+    }
+
+    /**
+     * A foldable's screen in use (0x555E): panel 0 is the one the stream started on, 1 the other, with
+     * the size of the picture shown there; {@link #SCREEN_CHANGE_NO_PANEL} takes the request before
+     * it back. The PC answers through {@code NvConnectionListener.screenChange}. False when it could
+     * not be sent.
+     */
+    public static boolean sendScreenChange(int sequence, int panel, int width, int height) {
+        return NightjarJni.isAvailable() && NightjarJni.sendScreenChange(sequence, panel, width, height);
     }
 
     public static boolean sendStreamDvr(int requestId, int op, int durationSecs) {

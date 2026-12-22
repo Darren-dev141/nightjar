@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_touch_mode">触控模式</string>
-    <string name="stream_controls_show">显示屏幕控制按钮</string>
-    <string name="stream_controls_hide">隐藏屏幕控制按钮</string>
+    <string name="stream_controls_show">显示虚拟手柄</string>
+    <string name="stream_controls_hide">隐藏虚拟手柄</string>
     <string name="stream_controls_layout">编辑手柄布局</string>
     <string name="stream_reconnect">重新连接串流</string>
     <string name="stream_reconnecting">正在重新连接到正在运行的应用…</string>

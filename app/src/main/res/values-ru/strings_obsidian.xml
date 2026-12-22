@@ -3,7 +3,7 @@
     <string name="console_filter_all_platforms">Все платформы</string>
     <string name="game_info_members">Оценка игроков</string>
     <string name="game_info_critics">Оценка критиков</string>
-    <string name="game_info_released">Выход</string>
+    <string name="game_info_released">Год выхода</string>
     <string name="game_info_publisher">Издатель</string>
     <string name="game_info_ratings_count">%1$s оценок</string>
     <string name="detail_stream_controls">Стрим и управление</string>

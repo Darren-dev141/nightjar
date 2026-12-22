@@ -100,7 +100,7 @@ pub fn sync_status_label(hub: &HubStateView) -> Option<(SyncTone, String)> {
     match hub.status {
         SyncStatus::PermissionDenied => Some((
             SyncTone::Warn,
-            tr("This device can view profiles from this PC, but needs Launch permission in the host console to save changes.").into(),
+            tr("This device can view profiles from this PC, but needs “Launch apps” in the PC’s web UI to save changes.").into(),
         )),
         SyncStatus::OfflineDegraded if hub.pending_outbox_count > 0 => Some((
             SyncTone::Muted,

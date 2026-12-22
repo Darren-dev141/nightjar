@@ -84,6 +84,7 @@ impl Style {
     pub fn quit_combo(self, combo: GamepadQuitCombo) -> String {
         let (lb, rb) = (self.left_shoulder(), self.right_shoulder());
         let buttons = match combo {
+            GamepadQuitCombo::Off => return tr("Off").to_owned(),
             GamepadQuitCombo::StartSelectLbRb => [self.start(), self.select(), lb, rb],
             GamepadQuitCombo::SelectLbRbY => [self.select(), lb, rb, self.face(Face::North)],
             GamepadQuitCombo::StartLbRbA => [self.start(), lb, rb, self.face(Face::South)],
@@ -160,6 +161,9 @@ impl Style {
             }
             Press::Together(buttons) => together(buttons),
             Press::Hold(button) => vec![Piece::Word(tr("Hold").to_owned()), self.piece(button)],
+            Press::QuitCombo if quit == GamepadQuitCombo::Off => {
+                vec![Piece::Word(tr("Off").to_owned())]
+            }
             Press::QuitCombo => together(&crate::shortcuts::quit_buttons(quit)),
         }
     }
@@ -447,6 +451,7 @@ pub enum Icon {
     More,
     Back,
     Leave,
+    Magnifier,
 }
 
 /// The launcher's icon for `icon`, for all but a few that only a stream needs.
@@ -483,6 +488,7 @@ pub(crate) fn shared_line(icon: Icon) -> Option<Line> {
         | Icon::Gauge
         | Icon::Pulse
         | Icon::Usb
+        | Icon::Magnifier
         | Icon::File => return None,
     })
 }
@@ -585,6 +591,19 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[p(0.0, 1.4), p(5.0, -1.6), p(5.0, -4.2)]);
             dot(p(0.0, 8.0), 1.9);
         }
+        // A screen with a small window over it that shows more.
+        Icon::Magnifier => {
+            line(&[
+                p(-2.6, 6.4),
+                p(-9.0, 6.4),
+                p(-9.0, -7.5),
+                p(9.0, -7.5),
+                p(9.0, -2.4),
+            ]);
+            frame(0.2, 0.2, 9.0, 8.6, 1.8);
+            line(&[p(4.6, 2.3), p(4.6, 6.5)]);
+            line(&[p(2.5, 4.4), p(6.7, 4.4)]);
+        }
         Icon::File => {
             line(&[
                 p(1.6, -8.8),
@@ -653,6 +672,11 @@ mod tests {
                 "LB+RB+X+Y",
                 "LB+RB+A+B"
             ]
+        );
+        assert_eq!(Style::Xbox.quit_combo(GamepadQuitCombo::Off), tr("Off"));
+        assert_eq!(
+            Style::Xbox.press_text(Press::QuitCombo, GamepadQuitCombo::Off),
+            tr("Off")
         );
         assert_eq!(
             Style::PlayStation.quit_combo(GamepadQuitCombo::StartSelectLbRb),

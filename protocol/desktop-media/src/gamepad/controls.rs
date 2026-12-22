@@ -76,8 +76,8 @@ impl Gamepads {
         let guide_hold = self.guide_hold;
         let quit = quit_mask(self.quit_combo);
         let menu_combo = super::menu_combo_mask(self.menu_combo, self.quit_combo);
-        // The chosen menu combo, Start+Back by default, is the only menu chord.
-        let menu = menu_combo;
+        // Start+Back by default, and then Start+Back+LB+RB as well.
+        let menu = super::menu_also_mask(self.menu_combo, self.quit_combo);
         // SAFETY: union members read by event type.
         unsafe {
             let kind = SDL_EventType(event.r#type);
@@ -338,6 +338,30 @@ impl Gamepads {
         }
     }
 
+    /// Whether `button` is a shoulder pressed while the Start+Back that opened the Control Center are
+    /// still down: the rest of Start+Back+LB+RB, held as on Android. The open menu leaves it alone,
+    /// or it would send the clipboard (LB) or open the commands (RB).
+    pub fn finishes_menu_chord(&self, id: SDL_JoystickID, button: u8) -> bool {
+        let button = i32::from(button);
+        if self.menu_combo != crate::config::GamepadMenuCombo::StartSelect
+            || (button != SDL_GAMEPAD_BUTTON_LEFT_SHOULDER.0
+                && button != SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER.0)
+        {
+            return false;
+        }
+        let chord = [SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK];
+        if let Some(pad) = self.pads.iter().find(|p| p.id == id) {
+            return !pad.handle.is_null()
+                // SAFETY: `pad.handle` is an open gamepad on the UI thread.
+                && chord.iter().all(|b| unsafe { SDL_GetGamepadButton(pad.handle, *b) });
+        }
+        self.sc26.find_by_synthetic_id(id).is_some_and(|sc| {
+            chord
+                .iter()
+                .all(|b| sc.chord.prev_live_buttons & 1 << b.0 != 0)
+        })
+    }
+
     pub fn quit_combo(&self) -> crate::config::GamepadQuitCombo {
         self.quit_combo
     }
@@ -450,7 +474,7 @@ fn step_curtain_chord(
         let held = *raw_buttons | flag;
         if held != quit && held != menu && held != menu_combo {
             *back_waiting =
-                *raw_buttons != 0 && (held & !quit == 0 || super::waits_for(held, menu_combo));
+                *raw_buttons != 0 && (held & !quit == 0 || super::waits_for(held, menu));
             return (!*back_waiting).then_some(Action::Menu);
         }
         *back_waiting = true;

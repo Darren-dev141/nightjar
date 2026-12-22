@@ -15,19 +15,51 @@ The iOS and iPadOS app runs the same Obsidian Ruby interface, Rust streaming eng
   - **Six touch modes:** Trackpad (relative with glide), Touchpad, Direct mouse, Local cursor (zero-latency host cursor shapes & position sync), Native multi-touch, and Off, plus configurable 3-finger and 4-finger tap gestures.
   - **Sculpted on-screen controller:** full virtual gamepad with an in-stream layout editor (drag/resize/hide controls, separate landscape and portrait layouts saved to disk, auto-hide when a physical controller connects, opaque/opacity/scale/glyph/stick-mode settings).
   - **On-screen PC keyboard & system keyboard:** a built-in PC keyboard (Esc, F1–F12, arrows, sticky modifiers; **Keys** in its header hides the function keys, the number row or the navigation keys for larger keys) alongside iOS's native soft keyboard that follows host text fields and adjusts for keyboard occlusion.
-  - **Physical controllers, mouse/trackpad and Apple Pencil:** MFi, PlayStation DualSense / DualShock 4, Xbox and Nintendo controllers via Apple's `GameController` framework (through SDL3), optional `CoreMotion` device gyro fallback for telescopic controllers without an IMU, iPadOS Magic Keyboard trackpad gestures and external keyboards, and Apple Pencil pressure, tilt and double-tap support.
-- **Control Center and sharing:** the Control Center with the same eight sections as everywhere (at the side on iPad and in landscape, a sheet from the bottom on an upright iPhone) with Keyboard, PC keyboard, Touch mode, On-screen controls, Layout editor, Reset zoom, Flip screen and Audio-to-haptics, plus an optional draggable Floating Orb button, Quick Suspend, Instant Replay, Guests, Stream Doctor, bidirectional text and PNG image clipboard (`UIPasteboard` guarded by `changeCount` to avoid iOS paste banners), files and shared folders. Files to send are chosen in the system's file picker (`UIDocumentPickerViewController`). Downloads, saved clips and screenshots are in **Nightjar** in the Files app, and **Share** passes a saved clip on.
+  - **Physical controllers, mouse/trackpad and Apple Pencil:** MFi, PlayStation DualSense / DualShock 4, Xbox and Nintendo controllers via Apple's `GameController` framework (through SDL3), DualSense trigger effects, optional `CoreMotion` device gyro fallback for telescopic controllers without an IMU, iPadOS Magic Keyboard trackpad gestures and external keyboards, and Apple Pencil pressure, tilt and double-tap support.
+- **Control Center and sharing:** the Control Center with the same eight sections as everywhere (at the side on iPad and in landscape, a sheet from the bottom on an upright iPhone) with Keyboard, PC keyboard, Touch mode, On-screen controls, Layout editor, Reset zoom, Flip screen, Audio-to-haptics and, with a monitor connected, Video output, plus an optional draggable Floating Orb button, Quick Suspend, Instant Replay, Guests, Stream Doctor, bidirectional text and PNG image clipboard (`UIPasteboard` guarded by `changeCount` to avoid iOS paste banners), files and shared folders. Files to send are chosen in the system's file picker (`UIDocumentPickerViewController`). Downloads, saved clips and screenshots are in **Nightjar** in the Files app, and **Share** passes a saved clip on. The screen stays on while a file transfer runs in the launcher; after you lock the device or switch apps, iOS gives a transfer only a few more seconds.
+- **Monitor or TV** — a connected display shows the stream full screen while the device is its touchpad and keyboard. See [Stream on a monitor or TV](#stream-on-a-monitor-or-tv).
 - **iPhone Duo** — Open or close the phone during a stream to move the picture and touch controls between screens. Native resolution uses the inner screen size on both screens. Change the sidebar position on the inner screen under Settings › App › Side bar position.
   - New installations start at 2670×1808, 80 Mbps and Multi-touch with automatic keyboard opening off. Existing settings stay in place.
   - With automatic orientation, stand the phone half open in portrait to play above the fold. Turn on On-screen controls in Control Center to use the lower half as a gamepad. In landscape the picture spans the screen and Control Center opens to the right of the fold.
   - Half-open layouts require iOS 27.1 or later and a build made with the iOS 27.1 SDK or later. Builds made with older SDKs still support switching screens on a recognized Duo.
 - **Not on iOS:** Workstation Mode (its programs open in windows of their own, and Nightjar has only one there), USB device forwarding (iOS sandboxes raw USB access), DualSense Bluetooth speaker audio, desktop window modes, and desktop auto-start.
 
+## Stream on a monitor or TV
+
+Connect a monitor or TV and start a stream, or connect it during one. The picture goes to the monitor full screen, and the PC is asked for the monitor's own resolution and refresh rate where Settings leave them on Display. HDR shows when HDR is on in Nightjar and the monitor takes it. The iPhone or iPad turns black and becomes the touchpad: keyboard, on-screen controls, statistics, notices and the floating button for Control Center stay on it. Fingers move the pointer (Trackpad or Touchpad), since they cannot see what they touch; Apple Pencil and an absolute mouse use the whole device for the whole monitor.
+
+- **Which devices:** iPads with USB-C, and iPhones with USB-C that support display output (iPhone 15 and later, but not iPhone 16e and 17e), up to 4K at 60 Hz as Apple states it. Others can use a TV through AirPlay, which adds its own delay.
+- **Turn it off:** **Settings → Display & image → Stream on a connected monitor**, or **Video output** in Control Center during a stream. iOS then mirrors the device's screen, as every app without this does.
+- **During a stream:** a Rubylight PC changes the running stream to the monitor's size and back. Any other PC gets one reconnect to the same game, not in the first ten seconds and not when only the refresh rate differs. A fixed resolution in Settings stays as it is and is scaled.
+- **Unplugging** brings the picture back to the device at once. Leaving Nightjar, locking the device or answering a call stops the picture as without a monitor; it goes on when Nightjar is in front again.
+- **Stage Manager:** with Nightjar's own window on the monitor the stream stays in that window. If iOS keeps the monitor for other apps' windows, the picture returns to the iPad after two seconds.
+- **Between streams** iOS mirrors the device, so Nightjar's library shows on both.
+
+### Check it on a device
+
+The Simulator's extra display cannot be added from the command line, so no automatic test covers the monitor itself.
+
+Needs an iPad or iPhone from the list above, a USB-C or HDMI monitor and, best, a Rubylight PC and one with another host. Note the iOS version, the device, the monitor and the cable or adapter.
+
+1. Connect the monitor, open Nightjar and check that the monitor mirrors the library.
+2. Start a stream with Resolution and Frame rate on Display. The monitor must show only the stream, without black borders on a 16:9 monitor; the device must be black with a short text and the floating button. In Statistics the size and rate are the monitor's.
+3. Move and tap on the device, use two fingers to scroll, open the keyboard and Control Center. All of it must stay on the device, and the pointer must move on the monitor.
+4. Switch **Video output** off and on in Control Center. Off: the stream is on the device and mirrored. On: it is on the monitor alone.
+5. Unplug the monitor. The stream must be on the device within a second, with the notice "Video is back on this device." Plug it in again: the monitor takes the picture after about a second. Do it with both PCs, and once in the first ten seconds of a stream.
+6. Turn on HDR in Nightjar and on the monitor and repeat step 2 with an HDR game: bright parts must be brighter than white text on the desktop, and the colors must match the device's.
+7. Open iOS's Control Center, lock the device, take a call and switch to another app and back. The stream must go on on the monitor each time.
+8. On an iPad with Stage Manager turned on for the monitor: start a stream with Nightjar's window on the iPad, then move that window to the monitor.
+9. Start a stream to an Apple TV or AirPlay TV in the same way.
+10. Leave the stream. The monitor must mirror the library again.
+
+Send the log (**Settings → Debug → Report a problem**). Its lines "the picture goes to a monitor" and "the picture returns from the monitor" name the size and rate iOS reported. If the monitor only ever mirrors, look for "iOS offers no monitor for this stream now": iOS then never gave Nightjar the monitor, which is the first thing to know.
+
 ## Install (.ipa sideloading)
 
 Nightjar for iOS and iPadOS is distributed as an ad-hoc-signed `.ipa` (`nightjar-ios-<version>-arm64.ipa` on GitHub Releases, built locally as `Nightjar-<version>-ios-arm64.ipa`). Sideloading tools re-sign it with your Apple ID or developer certificate on install:
 
 - **AltStore Classic and compatible tools** can check for updates from Nightjar’s stable releases. In **Sources**, add `https://github.com/RamazanKara/nightjar/releases/latest/download/nightjar-source.json`, then select Nightjar. The source lists the current stable IPA and its privacy permissions. It is available on releases that include `nightjar-source.json`.
+- **Nightjar itself** looks for a new stable release when it starts, at most every 12 hours, and links to its page. It installs nothing. Turn this off under Settings › App › **Check for updates automatically**.
 - **Manual install** remains available. Download `nightjar-ios-<version>-arm64.ipa` on your iPhone or iPad, open it in AltStore or SideStore, and refresh its signature as required by your account.
 - **Sideloadly:** connect your iPhone or iPad to your computer, drop `nightjar-ios-<version>-arm64.ipa` into Sideloadly, and install.
 - **Xcode:** connect your device, open **Window → Devices and Simulators**, and install an Xcode-signed `.app` / `.ipa` built from source.

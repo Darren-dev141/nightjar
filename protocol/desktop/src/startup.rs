@@ -81,8 +81,12 @@ pub(crate) fn display_of_with_info(
     }
 }
 
-/// The screen a stream starts at: the window's own, and on an iPhone Duo always its inner one.
+/// The screen a stream starts at: the window's own, and on an iPhone Duo always its inner one. With
+/// a monitor connected to an iPhone or iPad that the start may use, that monitor.
 pub(crate) fn stream_display_of(window: *mut SDL_Window) -> Display {
+    if let Some(scene) = ios_bridge::monitor::for_next_stream(ios_bridge::uikit_window(window)) {
+        return stream::display_of_monitor(&scene.monitor());
+    }
     duo_inner(display_of(window))
 }
 
@@ -626,11 +630,18 @@ fn log_pyrowave_probe_error(ten_bit: bool, reason: &str) {
 
 /// Converts Unix UTC seconds to the local calendar day index since 1970-01-01.
 pub(crate) fn local_day(secs: u64) -> i64 {
+    i64::try_from(secs)
+        .unwrap_or(0)
+        .saturating_add(utc_offset(secs))
+        .div_euclid(86_400)
+}
+
+/// How far the local time is ahead of UTC at `secs` (Unix), in seconds; 0 where the system cannot say.
+pub(crate) fn utc_offset(secs: u64) -> i64 {
     #[cfg(windows)]
     {
-        use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+        use windows::Win32::Foundation::FILETIME;
         use windows::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
-        use windows::Win32::System::Time::FileTimeToSystemTime;
         let ticks = secs
             .saturating_mul(10_000_000)
             .saturating_add(116_444_736_000_000_000);
@@ -638,36 +649,25 @@ pub(crate) fn local_day(secs: u64) -> i64 {
             dwLowDateTime: ticks as u32,
             dwHighDateTime: (ticks >> 32) as u32,
         };
-        let (mut local_ft, mut st) = (FILETIME::default(), SYSTEMTIME::default());
+        let mut local = FILETIME::default();
         // SAFETY: valid pointers to local structs filled by Win32 time conversion.
-        if unsafe {
-            FileTimeToLocalFileTime(&ft, &mut local_ft).is_ok()
-                && FileTimeToSystemTime(&local_ft, &mut st).is_ok()
-        } {
-            return platform_hooks::days_from_civil(
-                i64::from(st.wYear),
-                u32::from(st.wMonth),
-                u32::from(st.wDay),
-            );
+        if unsafe { FileTimeToLocalFileTime(&ft, &mut local) }.is_ok() {
+            let local = (u64::from(local.dwHighDateTime) << 32) | u64::from(local.dwLowDateTime);
+            return (local as i64).wrapping_sub(ticks as i64) / 10_000_000;
         }
     }
-    // Unix (Linux and macOS): convert UTC seconds to local calendar day via `localtime_r`.
+    // Unix (Linux and Apple systems): `localtime_r` says the offset with the local time.
     #[cfg(unix)]
     {
         if let Ok(t) = libc::time_t::try_from(secs) {
             // SAFETY: zeroed `libc::tm` written by thread-safe POSIX `localtime_r`.
             let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-            let out = unsafe { libc::localtime_r(&t, &mut tm) };
-            if !out.is_null() {
-                return platform_hooks::days_from_civil(
-                    i64::from(tm.tm_year) + 1900,
-                    (tm.tm_mon + 1).max(1) as u32,
-                    tm.tm_mday.max(1) as u32,
-                );
+            if !unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+                return i64::from(tm.tm_gmtoff);
             }
         }
     }
-    (secs / 86_400) as i64
+    0
 }
 
 /// tvOS can empty Library/Caches. The pairing key and the hosts' Internet Play rendezvous
@@ -1223,6 +1223,11 @@ pub(crate) fn open_window_and_renderer(
 pub(crate) fn prime_gui_touch(gui: &mut Gui) {
     // A launcher on a touch screen scrolls by dragging from the first finger: egui offers that
     // once it has seen a touch, so one is announced before the window shows (gui::prime_touch).
+    gui.prime_touch(has_touch_screen());
+}
+
+/// Whether a touch screen is here.
+pub(crate) fn has_touch_screen() -> bool {
     // SAFETY: SDL is up; the list SDL returns is freed here.
     unsafe {
         let mut count = 0;
@@ -1240,7 +1245,7 @@ pub(crate) fn prime_gui_touch(gui: &mut Gui) {
             || windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(
                 windows::Win32::UI::WindowsAndMessaging::SM_MAXIMUMTOUCHES,
             ) > 0;
-        gui.prime_touch(screen);
+        screen
     }
 }
 
@@ -1256,6 +1261,37 @@ pub(crate) fn refresh_linux_vrr_support(window: *mut SDL_Window, launcher: &mut 
         None
     };
     launcher.tearing_supported = capable != Some(false);
+}
+
+/// Asks the Mac's screen `window` is on whether a stream can use Real VRR there. The stream then sees
+/// for itself whether the screen follows (`stream::macos_metal_present::Follows`).
+#[cfg(target_os = "macos")]
+pub(crate) fn refresh_mac_vrr_support(window: *mut SDL_Window, launcher: &mut Launcher) {
+    // SAFETY: SDL's live window, on the main thread.
+    let timing = unsafe {
+        mac_display::of_window(SDL_GetPointerProperty(
+            SDL_GetWindowProperties(window),
+            SDL_PROP_WINDOW_COCOA_WINDOW_POINTER,
+            std::ptr::null_mut(),
+        ))
+    };
+    launcher.tearing_supported =
+        mac_display::real_vrr(timing, stream::env_flag("NIGHTJAR_MAC_VRR"));
+    match timing {
+        Some(timing) => {
+            let (slowest, fastest) = timing.range_hz();
+            eprintln!(
+                "nightjar: the display refreshes at {slowest:.0} to {fastest:.0} Hz, steps of {:.2} ms, Real VRR {}",
+                timing.display_update_granularity * 1000.0,
+                if launcher.tearing_supported {
+                    "on offer"
+                } else {
+                    "off"
+                }
+            );
+        }
+        None => eprintln!("nightjar: the display reports no refresh range"),
+    }
 }
 
 /// Probes display tearing / VRR support for the launcher and logs the active renderer and display.
@@ -1296,36 +1332,7 @@ pub(crate) fn configure_display_tearing(
     }
     #[cfg(target_os = "macos")]
     {
-        // SAFETY: SDL's live window, on the main thread.
-        let timing = unsafe {
-            mac_display::of_window(SDL_GetPointerProperty(
-                SDL_GetWindowProperties(window),
-                SDL_PROP_WINDOW_COCOA_WINDOW_POINTER,
-                std::ptr::null_mut(),
-            ))
-        };
-        let variable = timing.is_some_and(|timing| timing.variable_refresh());
-        match timing {
-            Some(timing) => {
-                let (slowest, fastest) = timing.range_hz();
-                eprintln!(
-                    "nightjar: the display refreshes at {slowest:.0} to {fastest:.0} Hz{}",
-                    if variable {
-                        ", a variable refresh rate"
-                    } else {
-                        ""
-                    }
-                );
-            }
-            None => eprintln!("nightjar: the display reports no refresh range"),
-        }
-        // Real VRR on a Mac is built and was not seen on a display: `NIGHTJAR_MAC_VRR=1` turns
-        // it on for a display with a refresh range, where a stream then presents synchronised at
-        // the PC's frame times (`stream::present::sync_interval`).
-        launcher.tearing_supported = variable && stream::env_flag("NIGHTJAR_MAC_VRR") == Some(true);
-        if launcher.tearing_supported {
-            eprintln!("nightjar: Real VRR on this display (NIGHTJAR_MAC_VRR)");
-        }
+        refresh_mac_vrr_support(window, launcher);
     }
     launcher.gpu_device = renderer_gpu_device(renderer).map(|d| d.0 as usize);
     // Off Windows the swapchain's present mode decides tearing, logged when a stream starts.

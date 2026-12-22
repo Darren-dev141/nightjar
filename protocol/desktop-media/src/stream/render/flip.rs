@@ -247,7 +247,9 @@ impl Streaming {
         dst: &SDL_FRect,
         texture: *mut SDL_Texture,
     ) -> bool {
-        if lut::gates_direct_paths(self.lut.is_active()) {
+        if lut::gates_direct_paths(self.lut.is_active())
+            || (self.lens_reads_texture() && !self.texture.scales_direct())
+        {
             return false;
         }
         self.texture.draw_direct(renderer, dst, texture)

@@ -14,8 +14,10 @@
 #import <CoreHaptics/CoreHaptics.h>
 #if !TARGET_OS_TV
 #import <CoreMotion/CoreMotion.h>
+#import <CoreSpotlight/CoreSpotlight.h>
 #endif
 #import <Foundation/Foundation.h>
+#import <GameController/GameController.h>
 #import <Network/Network.h>
 #import <QuartzCore/QuartzCore.h>
 #import <Security/Security.h>
@@ -63,6 +65,12 @@ typedef struct {
 // Display, ProMotion, EDR, Safe Area, Brightness & Orientation
 // ---------------------------------------------------------------------------
 
+// A scene with the app's own window. A connected monitor's scene (ios_bridge/monitor.m) is none.
+static bool nj_ios_is_app_scene(UIScene *scene) {
+    return [scene isKindOfClass:[UIWindowScene class]] &&
+        [scene.session.role isEqualToString:UIWindowSceneSessionRoleApplication];
+}
+
 static UIScreen *nj_ios_screen_for_window(void *ui_window) {
     if (ui_window) {
         UIWindow *win = (__bridge UIWindow *)ui_window;
@@ -72,7 +80,7 @@ static UIScreen *nj_ios_screen_for_window(void *ui_window) {
         }
     }
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if ([scene isKindOfClass:[UIWindowScene class]]) {
+        if (nj_ios_is_app_scene(scene)) {
             UIWindowScene *ws = (UIWindowScene *)scene;
             if (ws.activationState == UISceneActivationStateForegroundActive && ws.screen) {
                 return ws.screen;
@@ -80,7 +88,7 @@ static UIScreen *nj_ios_screen_for_window(void *ui_window) {
         }
     }
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if ([scene isKindOfClass:[UIWindowScene class]]) {
+        if (nj_ios_is_app_scene(scene)) {
             UIWindowScene *ws = (UIWindowScene *)scene;
             if (ws.screen) {
                 return ws.screen;
@@ -95,7 +103,7 @@ static UIWindow *nj_ios_active_window(void *ui_window) {
         return (__bridge UIWindow *)ui_window;
     }
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if ([scene isKindOfClass:[UIWindowScene class]]) {
+        if (nj_ios_is_app_scene(scene)) {
             UIWindowScene *ws = (UIWindowScene *)scene;
             for (UIWindow *w in ws.windows) {
                 if (w.isKeyWindow) {
@@ -277,6 +285,35 @@ void nj_ios_hold_full_rate(bool hold) {
     holder.link.paused = !hold;
 }
 
+// Keeps the app running for a while after it leaves the front, while `wanted`: iOS then grants some
+// seconds, not minutes. It ends the app if a task is still open when they are over, so the handler
+// closes it. Main thread only, as iOS calls the handler there.
+void nj_ios_finish_in_background(bool wanted) {
+#if TARGET_OS_TV
+    (void)wanted;
+#else
+    static UIBackgroundTaskIdentifier task;
+    static bool open = false;
+    UIApplication *app = UIApplication.sharedApplication;
+    if (wanted == open) {
+        return;
+    }
+    if (!wanted) {
+        open = false;
+        [app endBackgroundTask:task];
+        return;
+    }
+    task = [app beginBackgroundTaskWithName:@"File transfer"
+                          expirationHandler:^{
+                              if (open) {
+                                  open = false;
+                                  [UIApplication.sharedApplication endBackgroundTask:task];
+                              }
+                          }];
+    open = task != UIBackgroundTaskInvalid;
+#endif
+}
+
 // Lets the screen rest while the home screen stands still, and wakes it. `callback_link` is SDL's display
 // link for the app's callbacks (patches/ios-display-rest.patch), which asks for 80 Hz at least on a
 // ProMotion screen, whether a pixel changes or not. Main thread only; cheap when nothing changes.
@@ -366,6 +403,17 @@ bool nj_ios_is_foldable(void *ui_window) {
 }
 
 #endif // !TARGET_OS_TV
+
+// SDL's view while a program that reads the screen runs, else NULL.
+void *nj_ios_screen_reader_view(void *ui_window) {
+    if (!ui_window ||
+        !(UIAccessibilityIsVoiceOverRunning() || UIAccessibilityIsSwitchControlRunning() ||
+          UIAccessibilityIsSpeakScreenEnabled())) {
+        return NULL;
+    }
+    UIWindow *window = (__bridge UIWindow *)ui_window;
+    return (__bridge void *)window.rootViewController.viewIfLoaded;
+}
 
 bool nj_ios_reduces_motion(void) {
     @autoreleasepool {
@@ -718,6 +766,46 @@ void nj_ios_request_mic_permission(void) {
 void nj_ios_request_mic_permission(void) {
 }
 #endif // !TARGET_OS_TV
+
+// ---------------------------------------------------------------------------
+// DualSense triggers
+// ---------------------------------------------------------------------------
+
+// `mode`: 0 off, 1 resistance at each position, 2 a weapon's pull (start, end, strength), 3 vibration
+// at each position (gamepad/trigger_modes.rs). `gc_controller` is SDL's GCController or NULL. False when
+// the framework has no DualSense there.
+bool nj_ios_set_trigger(
+    void *gc_controller, bool left, int32_t mode, const float *values, size_t count, float frequency) {
+    @autoreleasepool {
+        GCController *controller = (__bridge GCController *)gc_controller;
+        GCExtendedGamepad *gamepad = controller.extendedGamepad;
+        if (![gamepad isKindOfClass:[GCDualSenseGamepad class]]) {
+            return false;
+        }
+        GCDualSenseGamepad *dualsense = (GCDualSenseGamepad *)gamepad;
+        GCDualSenseAdaptiveTrigger *trigger = left ? dualsense.leftTrigger : dualsense.rightTrigger;
+        if (mode == 1) {
+            GCDualSenseAdaptiveTriggerPositionalResistiveStrengths strengths = {0};
+            if (count * sizeof(float) == sizeof(strengths.values)) {
+                memcpy(strengths.values, values, sizeof(strengths.values));
+                [trigger setModeFeedbackWithResistiveStrengths:strengths];
+                return true;
+            }
+        } else if (mode == 2 && count == 3) {
+            [trigger setModeWeaponWithStartPosition:values[0] endPosition:values[1] resistiveStrength:values[2]];
+            return true;
+        } else if (mode == 3) {
+            GCDualSenseAdaptiveTriggerPositionalAmplitudes amplitudes = {0};
+            if (count * sizeof(float) == sizeof(amplitudes.values)) {
+                memcpy(amplitudes.values, values, sizeof(amplitudes.values));
+                [trigger setModeVibrationWithAmplitudes:amplitudes frequency:frequency];
+                return true;
+            }
+        }
+        [trigger setModeOff];
+        return true;
+    }
+}
 
 // ---------------------------------------------------------------------------
 // CoreHaptics (Device Rumble + Audio-to-Haptics + On-Screen Control Taps)
@@ -1488,6 +1576,157 @@ void nj_ios_pick_files(const char *extension, bool many, NJIosFilesPicked done, 
 }
 
 // ---------------------------------------------------------------------------
+// Games in the device's own search (Spotlight)
+// ---------------------------------------------------------------------------
+
+#if TARGET_OS_TV
+void nj_ios_search_show(const char *games) {
+    (void)games;
+}
+
+size_t nj_ios_search_take_press(char *buf, size_t cap) {
+    (void)buf;
+    (void)cap;
+    return 0;
+}
+#else
+static NSString *const kNJSearchDomain = @"games";
+// Which list is the newest: deleting the one of before ends later, on a queue of the system's.
+static _Atomic uint64_t g_search_turn = 0;
+
+static os_unfair_lock g_search_lock = OS_UNFAIR_LOCK_INIT;
+static NSString *g_search_press = nil;
+
+static CSSearchableIndex *nj_ios_search_index(void) {
+    static CSSearchableIndex *index = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // Readable once the device was unlocked after its start, as the search itself is.
+        index = [[CSSearchableIndex alloc]
+                 initWithName:@"nightjar-games"
+              protectionClass:NSFileProtectionCompleteUntilFirstUserAuthentication];
+    });
+    return index;
+}
+
+// `games`: a JSON array of {"link", "title", "pc"}, in place of what the search holds.
+void nj_ios_search_show(const char *games) {
+    @autoreleasepool {
+        if (!games || !CSSearchableIndex.isIndexingAvailable) {
+            return;
+        }
+        id parsed = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:games length:strlen(games)]
+                                                    options:0
+                                                      error:NULL];
+        NSMutableArray<CSSearchableItem *> *items = [NSMutableArray array];
+        if ([parsed isKindOfClass:NSArray.class]) {
+            for (NSDictionary *game in (NSArray *)parsed) {
+                CSSearchableItemAttributeSet *shown =
+                    [[CSSearchableItemAttributeSet alloc] initWithContentType:UTTypeItem];
+                shown.title = game[@"title"];
+                shown.contentDescription = game[@"pc"];
+                CSSearchableItem *item = [[CSSearchableItem alloc] initWithUniqueIdentifier:game[@"link"]
+                                                                           domainIdentifier:kNJSearchDomain
+                                                                               attributeSet:shown];
+                // The app takes its games away itself; without this they go after a month.
+                item.expirationDate = NSDate.distantFuture;
+                [items addObject:item];
+            }
+        }
+        uint64_t mine = atomic_fetch_add(&g_search_turn, 1) + 1;
+        CSSearchableIndex *index = nj_ios_search_index();
+        [index deleteSearchableItemsWithDomainIdentifiers:@[ kNJSearchDomain ]
+                                        completionHandler:^(NSError *error) {
+            if (error || items.count == 0 || atomic_load(&g_search_turn) != mine) {
+                return;
+            }
+            [index indexSearchableItems:items completionHandler:nil];
+        }];
+    }
+}
+
+static bool nj_ios_keep_search_press(NSUserActivity *activity) {
+    if (![activity.activityType isEqualToString:CSSearchableItemActionType]) {
+        return false;
+    }
+    id link = activity.userInfo[CSSearchableItemActivityIdentifier];
+    if (![link isKindOfClass:NSString.class]) {
+        return false;
+    }
+    os_unfair_lock_lock(&g_search_lock);
+    g_search_press = [link copy];
+    os_unfair_lock_unlock(&g_search_lock);
+    return true;
+}
+
+size_t nj_ios_search_take_press(char *buf, size_t cap) {
+    if (!buf || cap == 0) {
+        return 0;
+    }
+    os_unfair_lock_lock(&g_search_lock);
+    NSString *link = g_search_press;
+    g_search_press = nil;
+    os_unfair_lock_unlock(&g_search_lock);
+    const char *text = link.UTF8String;
+    size_t len = text ? strlen(text) : 0;
+    // Half a link is none.
+    if (len == 0 || len >= cap) {
+        return 0;
+    }
+    memcpy(buf, text, len + 1);
+    return len;
+}
+
+static BOOL nj_ios_app_continue(id self, SEL selector, UIApplication *app, NSUserActivity *activity,
+                                void (^restore)(NSArray *)) {
+    (void)self;
+    (void)selector;
+    (void)app;
+    (void)restore;
+    return nj_ios_keep_search_press(activity);
+}
+
+static void nj_ios_scene_continue(id self, SEL selector, UIScene *scene, NSUserActivity *activity) {
+    (void)self;
+    (void)selector;
+    (void)scene;
+    nj_ios_keep_search_press(activity);
+}
+
+typedef void (*NJSceneConnect)(id, SEL, UIScene *, UISceneSession *, UISceneConnectionOptions *);
+static NJSceneConnect g_scene_connect = NULL;
+
+static void nj_ios_scene_connect(id self, SEL selector, UIScene *scene, UISceneSession *session,
+                                 UISceneConnectionOptions *options) {
+    // A press that starts the app comes along here, and not in scene:continueUserActivity:.
+    for (NSUserActivity *activity in options.userActivities) {
+        nj_ios_keep_search_press(activity);
+    }
+    g_scene_connect(self, selector, scene, session, options);
+}
+
+// SDL's delegates pass on links and files, but no search press. This runs before main, because
+// UIKit asks its delegate what it can do when it gets it. A later SDL that takes them itself keeps
+// its own methods: class_addMethod replaces none.
+__attribute__((constructor)) static void nj_ios_follow_search(void) {
+    Class app = objc_getClass("SDLUIKitDelegate");
+    if (app) {
+        class_addMethod(app, @selector(application:continueUserActivity:restorationHandler:),
+                        (IMP)nj_ios_app_continue, "B@:@@@?");
+    }
+    Class scene = objc_getClass("SDLUIKitSceneDelegate");
+    if (scene) {
+        class_addMethod(scene, @selector(scene:continueUserActivity:), (IMP)nj_ios_scene_continue, "v@:@@");
+        Method connect = class_getInstanceMethod(scene, @selector(scene:willConnectToSession:options:));
+        if (connect) {
+            g_scene_connect = (NJSceneConnect)method_getImplementation(connect);
+            method_setImplementation(connect, (IMP)nj_ios_scene_connect);
+        }
+    }
+}
+#endif
+
+// ---------------------------------------------------------------------------
 // Apple Pencil Double-Tap Interaction
 // ---------------------------------------------------------------------------
 
@@ -2252,6 +2491,39 @@ bool nj_ios_keychain_read(const char *key, uint8_t **out_data, size_t *out_len) 
             return false;
         }
         return nj_ios_copy_out((__bridge_transfer NSData *)result, out_data, out_len);
+    }
+}
+
+// Calls `work` once on the main queue, after what already waits there.
+void nj_ios_on_main(void (*work)(void)) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        work();
+    });
+}
+
+// Calls `moved` on the main queue (GCController's default for its handlers) when a button or stick of
+// a controller changes. SDL only reads the controllers when asked, so nothing else tells of input. SDL
+// does not set this handler itself. The Siri Remote has no extended gamepad and is left out.
+void nj_ios_watch_pads(void (*moved)(void)) {
+    static id connected = nil;
+    if (connected) {
+        return;
+    }
+    void (^watch)(GCController *) = ^(GCController *controller) {
+        controller.extendedGamepad.valueChangedHandler = ^(GCExtendedGamepad *gamepad, GCControllerElement *element) {
+            (void)gamepad;
+            (void)element;
+            moved();
+        };
+    };
+    connected = [[NSNotificationCenter defaultCenter] addObserverForName:GCControllerDidConnectNotification
+                                                                  object:nil
+                                                                   queue:nil
+                                                              usingBlock:^(NSNotification *note) {
+                                                                  watch((GCController *)note.object);
+                                                              }];
+    for (GCController *controller in [GCController controllers]) {
+        watch(controller);
     }
 }
 

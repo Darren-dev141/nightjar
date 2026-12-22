@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use nightjar_core::hosts::{HostStore, IdentityFile, IdentityStore};
 use nightjar_desktop_config::config::{self, Backup, HostRecord, Settings, Store};
+use nightjar_policy::console::{OpenGame, OpenPlayState};
 
 static LOCKED: AtomicBool = AtomicBool::new(false);
 static KEPT: Mutex<BTreeMap<String, Vec<u8>>> = Mutex::new(BTreeMap::new());
@@ -55,10 +56,26 @@ fn an_emptied_config_directory_gets_its_kept_files_back() {
     };
     hosts.save_records(std::slice::from_ref(&record)).unwrap();
     store.save_recents(&[]).unwrap();
+    // "A chosen game" of Startup screen is nothing without the game.
+    let start = OpenPlayState {
+        game: Some(OpenGame {
+            host: "pc".into(),
+            install_id: "steam:7".into(),
+            app_id: 7,
+            title: "Racing Game".into(),
+        }),
+        ..Default::default()
+    };
+    store.save_open_play(&start).unwrap();
     let kept: Vec<String> = KEPT.lock().unwrap().keys().cloned().collect();
     assert_eq!(
         kept,
-        ["hosts.json", "identity.json", "settings.json"],
+        [
+            "hosts.json",
+            "identity.json",
+            "open_play.json",
+            "settings.json"
+        ],
         "recents are not worth a copy"
     );
 
@@ -71,6 +88,7 @@ fn an_emptied_config_directory_gets_its_kept_files_back() {
     LOCKED.store(false, Ordering::Relaxed);
     let store = Store::at(dir.clone()).unwrap();
     assert_eq!(store.settings().width, 1280);
+    assert_eq!(store.open_play().game, start.game);
     assert_eq!(
         IdentityStore::open(&dir).identity().unwrap(),
         Some(identity)

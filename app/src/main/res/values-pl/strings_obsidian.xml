@@ -5,7 +5,7 @@
     <string name="game_info_critics">Ocena krytyków</string>
     <string name="game_info_released">Premiera</string>
     <string name="game_info_publisher">Wydawca</string>
-    <string name="game_info_ratings_count">%1$s ocen</string>
+    <string name="game_info_ratings_count">Oceny: %1$s</string>
     <string name="detail_stream_controls">Strumień i sterowanie</string>
     <string name="detail_quit_on_leave">Zamknij grę przy wyjściu</string>
     <string name="detail_every_game">Dotyczy każdej gry</string>

@@ -29,5 +29,5 @@
         <item quantity="many">%1$d ігор · разом із прихованими</item>
         <item quantity="other">%1$d гри · разом із прихованими</item>
     </plurals>
-    <string name="library_empty_hint">У програмі для трансляції на ПК додайте гру чи програму, а потім оновіть список тут.</string>
+    <string name="library_empty_hint">Додайте гру чи застосунок у застосунку для трансляції на ПК, а потім оновіть список тут.</string>
 </resources>

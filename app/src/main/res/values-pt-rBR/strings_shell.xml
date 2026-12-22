@@ -28,7 +28,7 @@
     <string name="pairing_wants_to_pair">%1$s quer parear</string>
     <string name="pairing_many_want_to_pair">%1$d dispositivos querem parear</string>
     <string name="pairing_approve">Aprovar</string>
-    <string name="pairing_deny">Negar</string>
+    <string name="pairing_deny">Recusar</string>
     <string name="pairing_pin_from">De %1$s, para %2$s</string>
     <string name="pairing_request_row">%1$s · %2$s · %3$s</string>
     <string name="pairing_pin_erase">Apagar dígito</string>

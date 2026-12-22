@@ -8,6 +8,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Vibrator;
 import android.preference.ListPreference;
 import android.preference.Preference;
@@ -23,6 +25,8 @@ import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.touch.TouchMode;
 import com.limelight.binding.video.PyroWaveDecoderRenderer;
+import com.limelight.outside.GamesOutside;
+import com.limelight.pin.PinGate;
 import com.limelight.ui.AppTheme;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.ui.PicturePosition;
@@ -284,6 +288,15 @@ final class StreamSettingsRowBindings {
     static void showInfo(Activity activity, int title, int message) {
         UiHelper.showDialog(activity, new NavigationDialogBuilder(activity).setTitle(title)
                 .setMessage(message).setPositiveButton(android.R.string.ok, null).create());
+    }
+
+    /** A PIN lock switches games outside the app off, whatever was chosen: the row says so and keeps the choice. */
+    static void showGamesOutside(StreamSettingsFragment fragment) {
+        Preference row = fragment.findPreference(GamesOutside.PREF);
+        if (row == null) return;
+        boolean locked = PinGate.lockOn(fragment.getActivity());
+        row.setEnabled(!locked);
+        row.setSummary(locked ? fragment.getString(R.string.games_outside_locked) : null);
     }
 
     /**
@@ -561,6 +574,12 @@ final class StreamSettingsRowBindings {
             com.limelight.pin.PinLockSettingsActivity.open(fragment.getActivity());
             return true;
         });
+        fragment.findPreference(GamesOutside.PREF).setOnPreferenceChangeListener((preference, on) -> {
+            // The new value is stored once this returns.
+            new Handler(Looper.getMainLooper()).post(() -> GamesOutside.switched(activity));
+            return true;
+        });
+        showGamesOutside(fragment);
         Preference backupAndSync = fragment.findPreference("backup_and_sync");
         if (backupAndSync != null) {
             backupAndSync.setOnPreferenceClickListener(preference -> {

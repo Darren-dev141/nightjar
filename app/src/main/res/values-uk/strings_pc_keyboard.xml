@@ -8,7 +8,7 @@
     <string name="pc_keyboard_layout_title">Розкладка клавіатури</string>
     <string name="pc_keyboard_layout_summary">Підписи клавіш на екранній клавіатурі ПК. Підберіть під розкладку Windows на ПК, щоб символи збігалися.</string>
     <string name="pc_keyboard_size_title">Розмір клавіатури</string>
-    <string name="pc_keyboard_opacity_title">Прозорість клавіатури</string>
+    <string name="pc_keyboard_opacity_title">Непрозорість клавіатури</string>
     <string name="pc_keyboard_layout_fr">Французька (AZERTY)</string>
     <string name="pc_keyboard_function_title">Показувати функціональні клавіші</string>
     <string name="pc_keyboard_function_summary">Esc і F1–F12 на екранній клавіатурі ПК. Якщо вимкнути, решта клавіш стане більшою, а Esc перейде в ряд цифр або до Ctrl.</string>

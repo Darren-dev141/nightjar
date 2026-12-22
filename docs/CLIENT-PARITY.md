@@ -22,8 +22,8 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | Feature | Android | Windows | Linux | Notes |
 | --- | --- | --- | --- | --- |
 | Discovery, manual addresses, IPv6, Wake-on-LAN | Yes | Yes | Yes | |
-| When Nightjar opens: PCs, last game or a chosen game, with countdown and guard | Yes | Yes | Yes | The decision is shared (`nightjar-policy`'s `open_play`). |
-| Start Nightjar when I sign in | No | Yes | Yes | Run value on Windows; a launch agent on a Mac; XDG autostart on Linux (a removed package leaves the per-user entry, which `TryExec` makes the desktop skip), the Background portal in a Flatpak. A start at sign-in waits up to a minute for the network. Android has no sign-in start. |
+| Startup screen: PCs, last game or a chosen game, with countdown and guard | Yes | Yes | Yes | The decision is shared (`nightjar-policy`'s `open_play`). |
+| Launch at sign-in | No | Yes | Yes | Run value on Windows; a launch agent on a Mac; XDG autostart on Linux (a removed package leaves the per-user entry, which `TryExec` makes the desktop skip), the Background portal in a Flatpak. A start at sign-in waits up to a minute for the network. Android has no sign-in start. |
 | "Continue" with the last game on the app icon's long press | Yes | No | No | An Android launcher feature. |
 | PIN and one-time PIN pairing | Yes | Yes | Yes | |
 | Approve a new device from a paired one | Yes | Yes | Yes | On a Rubylight host, for a device with Approve new devices or Host control. Home shows who waits; Pair another device is always in the PC's options, dimmed with the reason without the permission. |
@@ -58,8 +58,8 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | PIN lock | Yes | Yes | Yes | Android can also lock individual PCs. |
 | Launching from a launcher or frontend | Yes | Yes | Yes | Android: TV home screen, Beacon, ES-DE, Daijisho, Pegasus and shortcuts. Desktop: `nightjar --host … [--app …] [--quit-on-exit]`, or moonlight-qt's `nightjar stream … …` with its stream options. |
 | Host software in the PC's details, host web UI button | Yes | Yes | Yes | |
-| Text and button size, high contrast, reduced motion | Yes | Yes | Yes | On Linux, **Follow system** leaves motion on, since there is no system setting to read. |
-| Screen reader | Yes | Yes | Yes | Android: TalkBack. Desktop: the platform accessibility API (UI Automation on Windows, AT-SPI on Linux). |
+| Interface scale, high contrast, reduced motion | Yes | Yes | Yes | On Linux, **Follow system** leaves motion on, since there is no system setting to read. |
+| Screen reader | Yes | Yes | Yes | Android: TalkBack. Desktop: the platform accessibility API (UI Automation on Windows, AT-SPI on Linux, VoiceOver on macOS, iPhone and iPad). Not on Apple TV, where VoiceOver follows the system's own focus, which Nightjar does not use. |
 | Languages | Yes | Yes | Yes | The same 15 languages everywhere. Desktop CJK, Cyrillic, Polish, Turkish and Vietnamese text uses a system font ([Translations](TRANSLATIONS.md#desktop)). |
 | Theme (System, Light, Dark, OLED black) | Yes | Yes | Yes | |
 | Update check | Yes | Yes | Partial | Android outside Google Play and Obtainium, automatically or with **Check for updates now**; Windows, the AppImage and the Mac app likewise: automatically at most once every 12 hours with **Check for updates automatically**, and on request with **Check for updates now**. A deb or rpm checks too. Flatpak, AUR and Scoop copies update through their package manager, which About names. |
@@ -81,7 +81,6 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | 10-bit SDR color | Yes | Yes | Yes | Offered only when this device's decoder outputs 10-bit pictures. |
 | Sharper colored text (YUV 4:4:4) | Yes | Yes | Yes | See [Sharper colored text](#sharper-colored-text-yuv-444). |
 | PyroWave | Yes | Yes | Yes | Decoding, the bandwidth test, pace calibration and PyroWave's own automatic bitrate (`nightjar-policy`). When the decoder falls behind, the desktop skips to the newest frame. |
-| Decode PyroWave on a compute queue (setting) | N/A | Yes | Yes | Off by default. Android's renderer has no separate compute queue ([PyroWave decoding](pyrowave-decode.md)). |
 | Whole frames under VRR (setting) | N/A | Yes | N/A | Automatic by default, in Display & image: Nightjar's wait for the scan line, with Windows V-Sync on a screen Nightjar found not to refresh on present (kept across starts), or Windows V-Sync from the start by choice. Nightjar's wait presents with sync interval 1 when waiting for a scan would cost the next picture its turn, shown whole at the next refresh. Only Windows waits on the scan line; Android, macOS and Linux show whole frames through the system or synchronised flips ([Real VRR](real-vrr.md#tear-free-vrr-on-windows)). |
 | Upscaling (FSR 1, SGSR 1, MetalFX, Windows AI) | Yes | Yes | Yes | Windows also offers the GPU's video upscaler (**AI enhancement**); macOS 13+ offers **MetalFX** spatial upscaling. |
 | Render through Vulkan | Yes | N/A | N/A | Android offers a shared Vulkan front buffer for MediaCodec and PyroWave in Lowest latency with VRR off. Desktop has its own immediate presentation modes. |
@@ -98,7 +97,7 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | Keep TV video smooth (setting + auto `CompositorWatch`) | Yes | N/A | N/A | Off by default on Android TV and other devices: `CompositorWatch` automatically detects dead `OnFrameRendered` callbacks or sustained post-handoff display judder with steady decoder output and enables an invisible `1×1` transparent child `SurfaceControl` (`SurfaceView`, API 29+, ticked every `1000 ms` off the UI thread), escalating immediately to the 1 dp opaque corner heartbeat when stalls persist. Under **Advanced → More**, **Keep TV video smooth** forces the heartbeat on from stream start for TVs that freeze or restart right away. Android TV compositor behaviour only; desktop has no counterpart. |
 | Phase-lock frame timing | Yes | Yes | Partial | Windows uses DXGI frame statistics, or the desktop compositor's (DWM) clock where there are none; Linux uses X11 (EGL/GLX sync control), Wayland (`wp_presentation` + DMA-BUF explicit syncobj), KMS, and DRM vblank (including the GPU/Vulkan renderer); macOS 14+ uses `CADisplayLink` vblank latch timing. |
 | Early decode (PyroWave) | N/A | Yes | Yes | Off by default; see [early decode](early-decode.md). |
-| Rotation, picture-in-picture, external displays | Yes | N/A | N/A | |
+| Rotation, picture-in-picture, external displays | Yes | N/A | N/A | The iPhone and iPad app shows a stream [on a connected monitor](ios.md#stream-on-a-monitor-or-tv) too. |
 | Safe fit, Picture position, Landscape (either side), Flip screen 180° | Yes | N/A | N/A | For a phone's camera cutout, curved edges and a controller plugged in on either side. |
 
 ### Sharper colored text (YUV 4:4:4)
@@ -122,13 +121,12 @@ Android needs no scan-line check: SurfaceFlinger never flips mid-scan.
 | Feature | Android | Windows | Linux | Notes |
 | --- | --- | --- | --- | --- |
 | Automatic bitrate (follows resolution, frame rate and codec) | Yes | Yes | Yes | On until the bitrate is set by hand. |
-| Lower bitrate: The PC decides, Lower it sooner, Never: keep my bitrate | Yes | Yes | Yes | The PC decides by default. The same controllers, PyroWave's included: Rust `nightjar-policy` on the desktop, the Java originals it is kept equal to on Android. |
+| Adaptive bitrate: PC default, Aggressive, Off (fixed bitrate) | Yes | Yes | Yes | PC default is the default. The same controllers, PyroWave's included: Rust `nightjar-policy` on the desktop, the Java originals it is kept equal to on Android. |
 | Automatic resolution and frame rate | Yes | Yes | Yes | |
 | Change bitrate / frame rate during a stream | Yes | Yes | Yes | |
 | Error correction choice and the loss report | Yes | Yes | Yes | Under **Settings → Debug** on both; the PC's setting by default. |
-| Test the link before starting | Yes | Yes | Yes | Off by default. |
-| Recover interrupted streams | Yes | Yes | Yes | On by default. |
-| Wait through network dropouts | Yes | Yes | Yes | |
+| Auto-reconnect | Yes | Yes | Yes | On by default. |
+| Network dropout timeout | Yes | Yes | Yes | |
 | Wi-Fi and link speed reported to the PC | Yes | Yes | Yes | |
 | Stream Doctor: the cause, one-tap fixes with undo, upscaler advice, OEM 60 Hz hints | Yes | Yes | Yes | The PC's stage report needs a PC that offers it (Rubylight); Android 15/16 OEM 60 Hz unlock steps show on Android when a phone clamps high-refresh streams. |
 | Speed test and PyroWave frame pace | Yes | Yes | Yes | **Settings → Streaming → Connection test** and **Settings → Advanced → PyroWave frame pace**, and both in each PC's settings; with several paired PCs you choose the PC. |
@@ -168,17 +166,18 @@ Android needs no scan-line check: SurfaceFlinger never flips mid-scan.
 | DualSense speaker and haptics over Bluetooth | No | Yes | Yes | The desktop (Windows, Linux and macOS) sends Sony's Bluetooth audio reports through its own HID handle. Android without root lets no app send those reports to a Bluetooth controller, so there they need USB. [DualSense audio and haptics](dualsense-haptics.md#bluetooth-on-windows-linux-and-macos) |
 | Sculpted on-screen controller, mobile FPS touch zones & custom KBM buttons | Yes | No | No | Dark-metal on-screen controller (double-ring analog sockets, ruby press glow), Touch area, per-controller layouts, floating WASD with push-to-sprint, floating analog sticks, stealth camera look with tap clicks, custom keyboard/chord/mouse/scroll buttons (Hold/Toggle/Aim-while-holding), and FPS presets. |
 | Per-game touch controls | Yes | No | No | |
-| Touch modes (trackpad, direct, multi-touch, local cursor) | Yes | Partial | Partial | The desktop sends native touch only. Its touch defaults intentionally differ from Android's: three-finger tap opens Control Center and four-finger tap the keyboard, and pinch-to-zoom is on (Android defaults to keyboard, none and off). |
+| Magnifier over the stream | Yes | Yes | Yes | One geometry in `nightjar_policy::magnifier` ([Magnifier](controls.md#magnifier)). Android needs a renderer that draws the picture itself; the desktop, iPhone and iPad draw it through the texture while it is open. Not on a KMS plane, Apple TV or webOS. |
+| Touch modes (trackpad, direct, multi-touch, local cursor) | Yes | Partial | Partial | The desktop sends native touch only, with three- and four-finger taps on a touch screen of Windows or Linux. Its touch defaults intentionally differ from Android's: three-finger tap opens Control Center and four-finger tap the keyboard, and pinch-to-zoom is on (Android defaults to keyboard, none and off). |
 | Zero-latency host cursor shapes & position sync (`0x5540`/`0x5542`) | Yes | Yes | Yes | Draws the host's own cursor locally at your display's refresh rate in Android Local cursor and desktop Desktop pointer and **Captured** mouse mode (synced host cursor sprite overlay). |
 | Frame Warp 2 (3D rotational homography & crosshair lock) | Yes | Yes | Yes | 3D perspective turn, scanout-lead prediction, joint stick+gyro learning, central crosshair lock and HDR-safe edge fades. Android: Vulkan, or OpenGL ES without upscaling, and PyroWave's own renderer with its upscaling and HDR; not with Full chroma. Desktop: every presenter, macOS through Metal; with beam racing one shift per frame. |
 | Smooth over lost frames (motion cover, `0x5559`) | Yes | Yes | Yes | The last whole frame moves on with the camera while the next ones are missing. Drawn by every path that draws Frame Warp, with it or alone. |
 | Keyboard, mouse and pen | Yes | Yes | Yes | The desktop also sends pen rotation. |
 | Send system keys: In full screen | Yes | Yes | Yes | With **Send system keys** on **In full screen**, Alt+Tab, the Windows key and similar stay with this device while the stream is in a window (Android: split screen or a window). |
-| On-screen PC keyboard | Yes | N/A | N/A | |
-| Keyboard follows text fields | Yes | Yes | Yes | A setting on both, on by default. Android opens it only after a tap, click or key of the player's own; the desktop opens it for any field, but not while a controller is played with (`controller/play.rs` in `protocol/policy`). |
+| On-screen PC keyboard | Yes | Yes | Yes | Android adds German and French legends, size, opacity and key repeat; the desktop has a Standard and a Compact size. |
+| Keyboard follows text fields | Yes | Yes | Yes | A setting on both, on by default. Android opens it only after a tap, click or key of the player's own; the desktop opens it for any field, but not while a controller is played with (`controller/play.rs` in `protocol/policy`). The LG app does the same with the TV's keyboard (`text_follow.rs`). |
 | Keyboard layout reported to the PC | Yes | Yes | Yes | |
 | Saved key chords, import and export | Yes | Yes | Yes | Same file format on both clients. |
-| Stream hotkeys, changeable | Yes | Yes | Yes | One table for both clients. Mouse mode, clipboard, fullscreen, minimize and the shortcut list are desktop-only; the PC keyboard and local cursor are Android-only. |
+| Stream hotkeys, changeable | Yes | Yes | Yes | One table for both clients. Mouse mode, clipboard, fullscreen, minimize and the shortcut list are desktop-only; the local cursor is Android-only. |
 
 ## Sharing with your PC
 

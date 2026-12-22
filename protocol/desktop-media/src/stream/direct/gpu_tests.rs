@@ -1,14 +1,20 @@
 use super::*;
 use windows::Win32::Foundation::HMODULE;
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D::{
+    D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP,
+};
 
 fn device() -> (ID3D11Device, ID3D11DeviceContext) {
+    device_of(D3D_DRIVER_TYPE_HARDWARE)
+}
+
+fn device_of(driver: D3D_DRIVER_TYPE) -> (ID3D11Device, ID3D11DeviceContext) {
     // SAFETY: Plain D3D11 calls on a device made and used on this thread.
     unsafe {
         let (mut device, mut context) = (None, None);
         D3D11CreateDevice(
             None,
-            D3D_DRIVER_TYPE_HARDWARE,
+            driver,
             HMODULE::default(),
             D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             None,
@@ -22,13 +28,12 @@ fn device() -> (ID3D11Device, ID3D11DeviceContext) {
     }
 }
 
-/// A shader-readable NV12 or P010 texture array of `slices`, every slice holding the picture
-/// `code(x, y) -> [Y, Cb, Cr]` (codes, 8 or 10 bits) in its top left `width` x `height`.
-fn picture_array(
+/// A shader-readable NV12 or P010 texture holding the picture `code(x, y) -> [Y, Cb, Cr]` (codes,
+/// 8 or 10 bits) in its top left `width` x `height`.
+fn picture_texture(
     device: &ID3D11Device,
     size: (u32, u32),
     picture: (u32, u32),
-    slices: u32,
     ten_bit: bool,
     code: impl Fn(u32, u32) -> [u16; 3],
 ) -> ID3D11Texture2D {
@@ -57,7 +62,7 @@ fn picture_array(
             put(at + 1, cr);
         }
     }
-    // SAFETY: The initial data holds both planes; the array's slices are copies of that picture.
+    // SAFETY: The initial data holds both planes.
     unsafe {
         let desc = D3D11_TEXTURE2D_DESC {
             Width: w,
@@ -89,6 +94,24 @@ fn picture_array(
                 Some(&mut single),
             )
             .unwrap();
+        single.unwrap()
+    }
+}
+
+/// `picture_texture` as an array of `slices`, every one holding the picture.
+fn picture_array(
+    device: &ID3D11Device,
+    size: (u32, u32),
+    picture: (u32, u32),
+    slices: u32,
+    ten_bit: bool,
+    code: impl Fn(u32, u32) -> [u16; 3],
+) -> ID3D11Texture2D {
+    let single = picture_texture(device, size, picture, ten_bit, code);
+    // SAFETY: The array's slices are copies of that picture.
+    unsafe {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        single.GetDesc(&mut desc);
         let mut array = None;
         // As FFmpeg makes a decoder pool with bound textures (`media::bind_frames`).
         device
@@ -102,7 +125,7 @@ fn picture_array(
                 Some(&mut array),
             )
             .unwrap();
-        let (single, array) = (single.unwrap(), array.unwrap());
+        let array = array.unwrap();
         let context = device.GetImmediateContext().unwrap();
         for slice in 0..slices {
             context.CopySubresourceRegion(&array, slice, 0, 0, 0, &single, 0, None);
@@ -122,6 +145,30 @@ fn render(
     format: DXGI_FORMAT,
     output: Output,
     tone: Tone,
+) -> Vec<[f32; 3]> {
+    render_with(device, context, target_size, format, |view| {
+        // SAFETY: Resources of the test's device, used on this thread.
+        unsafe {
+            pass.draw(
+                view,
+                [0.0, 0.0, target_size.0 as f32, target_size.1 as f32],
+                picture,
+                output,
+                tone,
+                |submit| submit(),
+            )
+        }
+        .unwrap();
+    })
+}
+
+/// The pixels of a fresh `format` target after `draw`, as RGB floats.
+fn render_with(
+    device: &ID3D11Device,
+    context: &ID3D11DeviceContext,
+    target_size: (u32, u32),
+    format: DXGI_FORMAT,
+    draw: impl FnOnce(&ID3D11RenderTargetView),
 ) -> Vec<[f32; 3]> {
     // SAFETY: Resources of the test's device, used on this thread.
     unsafe {
@@ -148,15 +195,7 @@ fn render(
         device
             .CreateRenderTargetView(&target, None, Some(&mut view))
             .unwrap();
-        pass.draw(
-            view.as_ref().unwrap(),
-            [0.0, 0.0, target_size.0 as f32, target_size.1 as f32],
-            picture,
-            output,
-            tone,
-            |submit| submit(),
-        )
-        .unwrap();
+        draw(view.as_ref().unwrap());
         let mut staging = None;
         device
             .CreateTexture2D(
@@ -217,6 +256,79 @@ fn pq_code(nits: f64) -> u16 {
     let y = (nits / 10000.0).powf(0.1593017578125);
     let code = ((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y)).powf(78.84375);
     (64.0 + code * 876.0).round() as u16
+}
+
+/// The magnifier's second draw: the picture twice as large about its top left corner, and not one
+/// pixel outside the lens. It is the same picture, so its constants stay as they are.
+#[test]
+fn the_magnifiers_draw_enlarges_and_stays_inside_the_lens() {
+    let (device, context) = device_of(D3D_DRIVER_TYPE_WARP);
+    // White in the first eight columns, black after them.
+    let texture = picture_texture(&device, (64, 32), (64, 32), false, |x, _| {
+        [if x < 8 { 235 } else { 16 }, 128, 128]
+    });
+    let picture = Picture {
+        texture: texture.as_raw(),
+        slice: 0,
+        size: (64, 32),
+        ten_bit: false,
+        full_range: false,
+        matrix: 0,
+        transfer: Transfer::Sdr,
+        centred_chroma: false,
+    };
+    let output = Output {
+        linear: true,
+        dither_8bit: false,
+        color_scale: 1.0,
+        headroom: 1.0,
+    };
+    // SAFETY: The test's device.
+    let mut pass = unsafe { Direct::new(&device) }.unwrap();
+    let mut draw = |lens: bool| {
+        render_with(
+            &device,
+            &context,
+            (64, 32),
+            DXGI_FORMAT_R16G16B16A16_FLOAT,
+            |view| {
+                let warp = super::super::frame_warp::WarpDraw::default();
+                let mut cut = |viewport, clip| {
+                    // SAFETY: Resources of the test's device, used on this thread.
+                    unsafe {
+                        pass.draw_cut(
+                            view,
+                            viewport,
+                            &picture,
+                            output,
+                            Tone::default(),
+                            &warp,
+                            clip,
+                            |submit| submit(),
+                        )
+                    }
+                    .unwrap();
+                };
+                cut([0.0, 0.0, 64.0, 32.0], None);
+                if lens {
+                    cut([0.0, 0.0, 128.0, 64.0], Some([4, 4, 24, 20]));
+                }
+            },
+        )
+    };
+    let (plain, magnified) = (draw(false), draw(true));
+    let at = |pixels: &[[f32; 3]], x: usize, y: usize| pixels[y * 64 + x][0];
+    assert!(at(&plain, 12, 10) < 0.01 && at(&plain, 5, 10) > 0.9);
+    assert!(at(&magnified, 12, 10) > 0.9, "twice as wide in the lens");
+    assert!(at(&magnified, 21, 10) < 0.01);
+    for y in 0..32 {
+        for x in 0..64 {
+            if !((4..24).contains(&x) && (4..20).contains(&y)) {
+                assert_eq!(at(&magnified, x, y), at(&plain, x, y), "{x},{y}");
+            }
+        }
+    }
+    assert_eq!(pass.constant_writes, 1);
 }
 
 #[test]

@@ -1238,6 +1238,7 @@ public class JniWorkSessionBridgeTest {
         assertTrue(bridge.isVideoLive());
         assertFalse(bridge.isNoWindowOpen());
 
+        nativeBridge.controlReply = "{\"ok\":" + SNAPSHOT_WITH_SURFACES + "}";
         assertTrue(bridge.beginVideo(false));
         nativeBridge.pollReply = "{\"ok\":{\"event\":\"video_waiting\",\"service\":\"video\","
                 + "\"no_window\":true}}";

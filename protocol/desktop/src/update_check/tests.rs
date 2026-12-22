@@ -87,18 +87,27 @@ fn desktop_release_offer_and_asset_mapping_smoke() {
 }
 
 #[test]
-fn a_mac_waits_for_the_disk_image_that_follows_the_release() {
-    let mac = CopyKind::MacApp(PathBuf::from("/Applications/Nightjar.app"));
-    let read = |assets: &str| offer(&answer("v4.1.0", false, false, assets), "4.0.0", &mac);
-    let windows = setup_asset(&github_url(), &format!(r#","digest":"{DIGEST}""#));
-    assert_eq!(read(&windows), Ok(None));
-    let name = mac.asset_name("4.1.0").unwrap();
-    let image = windows.replace(&setup(), &name);
-    let found = read(&format!("{windows},{image}")).unwrap().unwrap();
-    assert_eq!(found.asset.unwrap().name, name);
-    // Something wrong with the image itself is still shown.
-    let bare = setup_asset(&github_url(), "").replace(&setup(), &name);
-    assert_eq!(read(&bare).unwrap().unwrap().asset, Err(Failure::NoDigest));
+fn an_apple_device_waits_for_its_package_that_follows_the_release() {
+    for copy in [
+        CopyKind::MacApp(PathBuf::from("/Applications/Nightjar.app")),
+        CopyKind::Sideloaded("ios"),
+        CopyKind::Sideloaded("tvos"),
+    ] {
+        let read = |assets: &str| offer(&answer("v4.1.0", false, false, assets), "4.0.0", &copy);
+        let windows = setup_asset(&github_url(), &format!(r#","digest":"{DIGEST}""#));
+        assert_eq!(read(&windows), Ok(None), "{copy:?}");
+        let name = copy.asset_name("4.1.0").unwrap();
+        let package = windows.replace(&setup(), &name);
+        let found = read(&format!("{windows},{package}")).unwrap().unwrap();
+        assert_eq!(found.asset.unwrap().name, name);
+        // Something wrong with the package itself is still shown.
+        let bare = setup_asset(&github_url(), "").replace(&setup(), &name);
+        assert_eq!(
+            read(&bare).unwrap().unwrap().asset,
+            Err(Failure::NoDigest),
+            "{copy:?}"
+        );
+    }
 }
 
 /// The real request: `cargo test -p nightjar-desktop asks_github -- --ignored`.

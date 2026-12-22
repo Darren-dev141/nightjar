@@ -3,6 +3,10 @@
 use sdl3_sys::everything::*;
 
 pub fn hdr_available(renderer: *mut SDL_Renderer) -> bool {
+    // An iPhone's or iPad's picture on a connected monitor: that one counts, not the window's screen.
+    if let Some(shown) = crate::ios_bridge::monitor::hdr() {
+        return shown && swapchain_takes_hdr(renderer);
+    }
     // SAFETY: The renderer is live.
     let enabled = unsafe { SDL_GetBooleanProperty(SDL_GetRendererProperties(renderer), SDL_PROP_RENDERER_HDR_ENABLED_BOOLEAN, false) };
     enabled && swapchain_takes_hdr(renderer)

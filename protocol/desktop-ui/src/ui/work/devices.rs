@@ -98,7 +98,7 @@ fn show_peripherals(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkInt
         tr("Remember approved peripheral identities (opt-in)"),
         work.device_settings.remember_identities_opt_in,
         work.grants.can_control(),
-        tr("Requires Work control grant on the PC."),
+        tr("Requires “Control workstation” on the PC."),
         intents,
         WorkIntent::SetRememberIdentitiesOptIn,
     );
@@ -211,7 +211,7 @@ fn show_clipboard(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkInten
         tr("Read workstation clipboard (PC → this device)"),
         settings.clipboard_read_enabled,
         work.grants.can_clipboard_read(),
-        tr("Requires Clipboard read grant on the PC."),
+        tr("Requires “Read clipboard” on the PC."),
         intents,
         WorkIntent::SetClipboardRead,
     );
@@ -221,7 +221,7 @@ fn show_clipboard(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkInten
         tr("Send local clipboard to workstation (this device → PC)"),
         settings.clipboard_write_enabled,
         work.grants.can_clipboard_write(),
-        tr("Requires Clipboard write grant on the PC."),
+        tr("Requires “Write clipboard” on the PC."),
         intents,
         WorkIntent::SetClipboardWrite,
     );
@@ -249,7 +249,7 @@ fn show_clipboard(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkInten
         tr("Workstation notifications (opt-in)"),
         settings.notifications_enabled,
         work.grants.notifications,
-        tr("Requires Notifications grant on the PC."),
+        tr("Requires “Forward notifications” on the PC."),
         intents,
         WorkIntent::SetNotifications,
     );

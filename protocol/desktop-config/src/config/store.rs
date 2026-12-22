@@ -268,6 +268,8 @@ pub const BACKED_UP_FILES: &[&str] = &[
     "shortcuts.json",
     PAD_SHORTCUTS_FILE,
     HOTKEYS_FILE,
+    // The game Startup screen starts: the setting itself is in settings.json.
+    "open_play.json",
 ];
 
 /// Which controller combo sends which saved shortcut, this device's own: never in a shortcut export.
@@ -839,6 +841,26 @@ impl Store {
         self.write(&self.dir.join("window.json"), placement)
     }
 
+    /// Where the player left the magnifier; None before its first use or when it doesn't read.
+    pub fn magnifier(&self) -> Option<nightjar_policy::magnifier::Saved> {
+        let path = self.dir.join("magnifier.json");
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(e) => {
+                eprintln!("nightjar: cannot read {}: {e}", path.display());
+                return None;
+            }
+        };
+        serde_json::from_str(&text)
+            .map_err(|e| eprintln!("nightjar: cannot read {}: {e}", path.display()))
+            .ok()
+    }
+
+    pub fn save_magnifier(&self, saved: &nightjar_policy::magnifier::Saved) -> std::io::Result<()> {
+        self.write(&self.dir.join("magnifier.json"), saved)
+    }
+
     pub fn save_shortcuts(&self, shortcuts: &crate::shortcuts::Shortcuts) -> std::io::Result<()> {
         self.write(&self.dir.join("shortcuts.json"), shortcuts)
     }
@@ -1379,6 +1401,27 @@ mod tests {
         scanner.join().unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_magnifiers_place_comes_back_and_a_broken_file_does_not_stop_it() {
+        use nightjar_policy::magnifier::Saved;
+        let dir = std::env::temp_dir().join(format!("nightjar-magnifier-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::at(dir.clone()).unwrap();
+        assert_eq!(store.magnifier(), None, "never used");
+        let left = Saved {
+            spot: (0.1, 0.9),
+            size: (0.5, 0.3),
+            zoom: 3.5,
+        };
+        store.save_magnifier(&left).unwrap();
+        assert_eq!(store.magnifier(), Some(left));
+        std::fs::write(dir.join("magnifier.json"), "{").unwrap();
+        assert_eq!(store.magnifier(), None);
+        store.save_magnifier(&left).unwrap();
+        assert_eq!(store.magnifier(), Some(left));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

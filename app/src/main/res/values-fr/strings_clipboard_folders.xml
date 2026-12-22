@@ -12,8 +12,8 @@
     <string name="clipboard_image_no_host">Ce PC ne peut pas partager d’images du presse-papiers</string>
     <string name="clipboard_image_forbidden">Le PC n’autorise pas cet appareil à utiliser son presse-papiers</string>
     <string name="clipboard_image_unsupported">Le PC n’a pas pu convertir cette image</string>
-    <string name="stream_clipboard_not_copied">Texte non copié : le streaming s’est arrêté</string>
-    <string name="stream_clipboard_image_not_copied">Image non copiée : le streaming s’est arrêté</string>
+    <string name="stream_clipboard_not_copied">Texte non copié : le stream s’est arrêté</string>
+    <string name="stream_clipboard_image_not_copied">Image non copiée : le stream s’est arrêté</string>
     <string name="folders_title">Dossiers partagés</string>
     <string name="folders_on_pc">Dossiers que %1$s partage avec cet appareil</string>
     <string name="folders_loading">Chargement…</string>

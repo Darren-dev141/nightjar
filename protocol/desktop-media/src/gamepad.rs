@@ -24,6 +24,8 @@ mod controls;
 pub(crate) mod pad;
 mod protocol;
 mod steam_deck_imu;
+#[cfg(any(target_os = "ios", target_os = "tvos", test))]
+pub(crate) mod trigger_modes;
 
 pub use pad::Pad;
 
@@ -57,7 +59,7 @@ impl NotOpened {
 /// What a controller asked the UI to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// The quit combo (Start+Select+LB+RB unless the settings choose another): leave the stream.
+    /// The quit combo (none unless the settings choose one): leave the stream.
     Quit,
     Menu,
     Mouse(bool),
@@ -146,27 +148,6 @@ pub struct Gamepads {
     sdl_suspended: bool,
     #[cfg(windows)]
     suspended_pads: Vec<arbitration::SuspendedPad>,
-}
-
-/// The physical buttons of a quit combo, as bits of `1 << SDL_GamepadButton`. Face buttons are
-/// positions (A is south) like the rest of the local chords, so the Nintendo layout swap leaves
-/// them where they are.
-pub fn quit_mask(combo: crate::config::GamepadQuitCombo) -> u32 {
-    use crate::config::GamepadQuitCombo as Combo;
-    let bits = |buttons: &[SDL_GamepadButton]| buttons.iter().fold(0u32, |mask, b| mask | 1 << b.0);
-    let shoulders = [
-        SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
-        SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
-    ];
-    bits(&shoulders)
-        | match combo {
-            Combo::StartSelectLbRb => bits(&[SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK]),
-            Combo::SelectLbRbY => bits(&[SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_NORTH]),
-            Combo::StartLbRbA => bits(&[SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_SOUTH]),
-            Combo::StartLbRbB => bits(&[SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_EAST]),
-            Combo::LbRbXY => bits(&[SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH]),
-            Combo::LbRbAB => bits(&[SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST]),
-        }
 }
 
 /// Whether Back held over `held` may still complete the Control Center combo `combo` (0: none), so
@@ -986,6 +967,7 @@ impl Gamepads {
         let guide_hold = local_actions.then_some(self.guide_hold).flatten();
         let quit = quit_mask(self.quit_combo);
         let menu_combo = menu_combo_mask(self.menu_combo, self.quit_combo);
+        let menu_also = menu_also_mask(self.menu_combo, self.quit_combo);
         let mouse_emulation = self.mouse_emulation;
         let precision = self.mouse_fixed_step;
         let touchpad_as_mouse = self.touchpad_as_mouse;
@@ -1067,8 +1049,8 @@ impl Gamepads {
                         pad.guide = Guide::Passed;
                     }
                     // Local escape chords use physical buttons even when remapped or disabled.
-                    // The chosen menu combo, Start+Back by default, is the only menu chord.
-                    let menu = menu_combo;
+                    // Start+Back by default, and then Start+Back+LB+RB as well (`menu_also`).
+                    let menu = menu_also;
                     if back_opens_menu && i32::from(b.button) == SDL_GAMEPAD_BUTTON_BACK.0 {
                         if !local_actions {
                             pad.back_waiting = false;
@@ -1083,7 +1065,7 @@ impl Gamepads {
                         let held = pad.raw_buttons | flag;
                         if held != quit && held != menu && held != menu_combo {
                             pad.back_waiting = pad.raw_buttons != 0
-                                && (held & !quit == 0 || waits_for(held, menu_combo));
+                                && (held & !quit == 0 || waits_for(held, menu));
                             return (!pad.back_waiting).then_some(Action::Menu);
                         }
                         pad.back_waiting = true;

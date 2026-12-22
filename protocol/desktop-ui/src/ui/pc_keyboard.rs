@@ -14,6 +14,8 @@ use crate::strings::{en, tr};
 use crate::theme::{Look, obsidian_ruby as ob, regular, semibold, text};
 use crate::ui::design_tokens as tokens;
 
+mod touch;
+
 /// Windows virtual-key + Moonlight modifier event emitted by the On-Screen PC Keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PcKeyEvent {
@@ -322,6 +324,8 @@ pub struct PcKeyboardState {
     pub last_rect: Option<Rect>,
     closed_by_user: bool,
     last_text_field_focused: bool,
+    /// The fingers on the keys.
+    fingers: touch::Fingers,
 }
 
 impl Default for PcKeyboardState {
@@ -346,6 +350,7 @@ impl Default for PcKeyboardState {
             last_rect: None,
             closed_by_user: false,
             last_text_field_focused: false,
+            fingers: touch::Fingers::default(),
         }
     }
 }
@@ -560,8 +565,9 @@ impl PcKeyboardState {
         }
     }
 
-    /// Unconditionally releases every active modifier (`Sticky` and `Locked`).
+    /// Unconditionally releases every active modifier (`Sticky` and `Locked`) and what fingers hold.
     pub fn release_modifiers(&mut self, out: &mut Vec<PcKeyEvent>) {
+        self.lift_all(out);
         for vk in [VK_LSHIFT, VK_LCTRL, VK_LALT, VK_LWIN] {
             if self.modifier_state(vk).is_active() {
                 if let Some(slot) = self.modifier_slot(vk) {
@@ -1155,6 +1161,10 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
         state.last_rect = None;
         return events;
     }
+    state.follow_fingers(ctx, &mut events);
+    if !state.visible {
+        return events;
+    }
     state.clamp_focus();
     let pal = Palette::of(crate::theme::look());
     let safe = super::safe_area::safe_area(ctx);
@@ -1186,6 +1196,8 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                     }
                     let avail_w = (max_w - 24.0).max(280.0);
                     let mut focused_rect: Option<Rect> = None;
+                    let row_h = state.key_height(row_h, screen.height());
+                    let now = ui.input(|i| i.time);
                     for (r_idx, row) in rows.iter().enumerate() {
                         let total_w: f32 = row.iter().map(|k| k.weight).sum();
                         let gaps = gap * (row.len().saturating_sub(1) as f32);
@@ -1215,17 +1227,21 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                                 if is_focused {
                                     focused_rect = Some(rect);
                                 }
+                                // Half the gap belongs to each neighbour, so no finger falls between.
+                                let touched = rect.expand(gap * 0.5);
+                                let held = state.press_by_finger(touched, key, now, &mut events);
                                 draw_keycap(
                                     ui,
                                     rect,
                                     &resp,
+                                    held,
                                     key,
                                     shift_active,
                                     mod_state,
                                     row_h,
                                     &pal,
                                 );
-                                if resp.clicked() {
+                                if resp.clicked() && !state.pointer_is_finger() {
                                     state.focus_row = r_idx;
                                     state.focus_col = c_idx;
                                     if key.is_mod {
@@ -1443,6 +1459,7 @@ fn draw_keycap(
     ui: &Ui,
     rect: Rect,
     resp: &egui::Response,
+    held: bool,
     key: &KeyDef,
     shift_active: bool,
     mod_state: ModifierState,
@@ -1461,7 +1478,12 @@ fn draw_keycap(
     let painter = ui.painter();
     plate(ui, rect, KEY_CORNER, fill, rim, Some(resp));
 
-    let pressed = resp.is_pointer_button_down_on();
+    let pressed = held || resp.is_pointer_button_down_on();
+    if held && lift(resp).is_none() {
+        // A finger holds it, which egui's pointer says nothing of.
+        let lift = crate::theme::shade::PRESS_FILL_LIFT.get();
+        painter.rect_filled(rect, CornerRadius::same(KEY_CORNER), lift);
+    }
     let press_dy = if pressed { 1.0 } else { 0.0 };
 
     // A mark on a held modifier: a dot until the next key, a bar while it is locked.

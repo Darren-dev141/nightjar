@@ -25,7 +25,7 @@ impl Launcher {
         // The stream's overlay runs without the launcher and resolves Auto itself (`Gui::follow_auto_zoom`).
         ctx.data_mut(|d| d.insert_temp(egui::Id::NULL, crate::gui::AutoZoom(s.ui_zoom == 0)));
         let zoom = if s.ui_zoom == 0 {
-            auto_zoom_now(ctx) as f32 / 100.0
+            self.auto_zoom.unwrap_or_else(|| auto_zoom_now(ctx)) as f32 / 100.0
         } else {
             crate::config::nearest_zoom(s.ui_zoom) as f32 / 100.0
         };
@@ -64,7 +64,7 @@ impl Launcher {
         let Some(step) = step else { return false };
         let stored = self.settings.ui_zoom;
         let current = if stored == 0 {
-            auto_zoom_now(ctx)
+            self.auto_zoom.unwrap_or_else(|| auto_zoom_now(ctx))
         } else {
             stored
         };
@@ -770,6 +770,15 @@ impl Launcher {
     /// Whether a shared folders' transfer runs on a PC page, which leaving it cancels.
     pub(super) fn transferring(&self) -> bool {
         self.folders.transferring()
+    }
+
+    /// Whether a transfer needs the screen on: an iPhone or iPad that locks itself suspends
+    /// Nightjar, and the transfer fails. Elsewhere it goes on with the screen off.
+    pub fn transfer_needs_screen(&self) -> bool {
+        self.ios
+            && (self.files.transferring()
+                || self.folders.transferring()
+                || self.dvr_clips.downloading())
     }
 
     /// The page's actions at the right edge of its row, registered left to right so Tab reaches

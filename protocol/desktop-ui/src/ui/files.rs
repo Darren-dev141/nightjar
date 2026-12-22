@@ -137,6 +137,8 @@ pub struct Page {
     seen_failed: HashSet<u64>,
     /// Each upload's file on this device, for as long as it is listed.
     sources: HashMap<u64, PathBuf>,
+    /// Takes an upload's file once it is not needed again: an iPhone's file picker made a copy.
+    discard: fn(&Path),
     /// Where downloads land, or why there is no such folder.
     pub folder: Result<PathBuf, String>,
     /// Chosen files that were not queued, and dialogs that failed, in the words to show.
@@ -152,6 +154,7 @@ impl Drop for Page {
     fn drop(&mut self) {
         // The workers end with `Cancelled` and report to a channel nobody reads.
         self.transfers.cancel_all();
+        self.sources.values().for_each(|path| (self.discard)(path));
     }
 }
 
@@ -177,6 +180,7 @@ impl Page {
             transfers: Transfers::new(),
             seen_failed: HashSet::new(),
             sources: HashMap::new(),
+            discard: nightjar_desktop_config::discard_picked_copy,
             folder,
             notices: Vec::new(),
             choosing: false,
@@ -355,8 +359,14 @@ impl Page {
 
     pub fn clear_finished(&mut self) {
         self.transfers.clear_finished();
-        let transfers = &self.transfers;
-        self.sources.retain(|id, _| transfers.get(*id).is_some());
+        let (transfers, discard) = (&self.transfers, self.discard);
+        self.sources.retain(|id, path| {
+            let listed = transfers.get(*id).is_some();
+            if !listed {
+                discard(path);
+            }
+            listed
+        });
     }
 
     /// Starts what the host's limits leave room for.
@@ -497,6 +507,12 @@ impl Page {
                 self.transfers.progress(id, done, total);
             }
             Event::Uploaded { id, result } => {
+                // A failed or cancelled one keeps its file for Try again.
+                if result.is_ok()
+                    && let Some(path) = self.sources.remove(&id)
+                {
+                    (self.discard)(&path);
+                }
                 self.transfers.finish_upload(id, result);
                 if self.transfers.uploaded_since(&[id]) {
                     self.read_folder();

@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="frontend_export_menu">ランチャーにゲームを追加</string>
-    <string name="frontend_export_roms_title">ROM フォルダを選択</string>
-    <string name="frontend_export_roms_message">ES-DE などのフロントエンド用に、このフォルダへゲームのショートカットを追加します。</string>
-    <string name="frontend_export_esde_title">ES-DE フォルダを選択</string>
+    <string name="frontend_export_roms_title">ROM フォルダーを選択</string>
+    <string name="frontend_export_roms_message">ES-DE などのフロントエンド用に、このフォルダーへゲームのショートカットを追加します。</string>
+    <string name="frontend_export_esde_title">ES-DE フォルダーを選択</string>
     <string name="frontend_export_esde_message">%1$s とゲームのカバー画像を ES-DE に追加しますか？\n他のフロントエンドの場合はスキップしてください。</string>
-    <string name="frontend_export_pick">フォルダを選択</string>
+    <string name="frontend_export_pick">フォルダーを選択</string>
     <string name="frontend_export_skip">スキップ</string>
     <string name="frontend_export_no_apps">この PC のゲーム一覧を一度開いてから、もう一度お試しください。</string>
-    <string name="frontend_export_no_picker">このデバイスにはフォルダ選択ツールがありません。</string>
+    <string name="frontend_export_no_picker">このデバイスにはフォルダー選択ツールがありません。</string>
     <string name="frontend_export_working">ゲームを追加しています…</string>
     <plurals name="frontend_export_done">
         <item quantity="other">%1$d件のゲームをエクスポートしました。</item>
     </plurals>
-    <string name="frontend_export_failed">ゲームを追加できませんでした。\n内部ストレージまたは SD カードのフォルダを選択してください。</string>
+    <string name="frontend_export_failed">ゲームを追加できませんでした。\n内部ストレージまたは SD カードのフォルダーを選択してください。</string>
     <string name="scut_invalid_entry">ゲームファイルを利用できません。\n%1$s でゲームをもう一度追加してください。</string>
     <string name="frontend_export_update">ゲームを更新</string>
     <string name="frontend_setup_title">設定手順</string>
@@ -25,9 +25,9 @@
     <string name="frontend_sync_title">%1$s · 同期中</string>
     <string name="frontend_sync_stop">同期を停止</string>
     <string name="frontend_sync_summary">同期中: %1$s</string>
-    <string name="frontend_sync_note">PC のゲームが変わると、%1$s がこのフォルダを自動で更新します。</string>
-    <string name="frontend_sync_failed">%2$s の %1$s 用ゲームは同期されなくなりました。フォルダを利用できません。PC の設定でフォルダを選び直してください。</string>
-    <string name="frontend_sync_failed_message">フォルダを利用できないため、これらのゲームは同期されなくなりました。フォルダを選び直すか、同期を停止してください。</string>
-    <string name="frontend_sync_failed_summary">同期停止 (フォルダを利用できません): %1$s</string>
-    <string name="frontend_sync_unavailable">このフォルダは今回だけアクセスを許可したため、%1$s は同期を保てません。最新の状態に保つには、端末内または SD カードのフォルダを選択してください。</string>
+    <string name="frontend_sync_note">PC のゲームが変わると、%1$s がこのフォルダーを自動で更新します。</string>
+    <string name="frontend_sync_failed">%2$s の %1$s 用ゲームは同期されなくなりました。フォルダーを利用できません。PC の設定でフォルダーを選び直してください。</string>
+    <string name="frontend_sync_failed_message">フォルダーを利用できないため、これらのゲームは同期されなくなりました。フォルダーを選び直すか、同期を停止してください。</string>
+    <string name="frontend_sync_failed_summary">同期停止（フォルダーを利用できません）: %1$s</string>
+    <string name="frontend_sync_unavailable">このフォルダーへのアクセスが今回限りの許可のため、%1$s は同期を続けられません。最新の状態に保つには、内部ストレージまたは SD カードのフォルダーを選択してください。</string>
 </resources>

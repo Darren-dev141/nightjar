@@ -128,7 +128,7 @@ public class StreamScreenshotTest {
         };
         AtomicReference<String> savedName = new AtomicReference<>();
         AtomicReference<String> failure = new AtomicReference<>();
-        AtomicBoolean cleanedUp = new AtomicBoolean();
+        AtomicBoolean cleanedUp = new AtomicBoolean(), captured = new AtomicBoolean(), capturedFirst = new AtomicBoolean();
         Handler main = new Handler(Looper.getMainLooper());
         try {
             StreamScreenshot.captureWithSurface(app, surface, 64, 36, "Nightjar_Test.png",
@@ -138,7 +138,11 @@ public class StreamScreenshotTest {
                     },
                     main, main, () -> cleanedUp.set(true),
                     new StreamScreenshot.Callback() {
-                        @Override public void onSaved(String filename) { savedName.set(filename); }
+                        @Override public void onCaptured() { captured.set(true); }
+                        @Override public void onSaved(String filename) {
+                            capturedFirst.set(captured.get());
+                            savedName.set(filename);
+                        }
                         @Override public void onFailed(String reason) { failure.set(reason); }
                     });
             ShadowLooper.idleMainLooper();
@@ -149,6 +153,7 @@ public class StreamScreenshotTest {
 
         assertNull("Expected zero failure, got: " + failure.get(), failure.get());
         assertEquals("Nightjar_Test.png", savedName.get());
+        assertTrue("told once the picture is copied, before the file is there", capturedFirst.get());
         assertTrue("HandlerThread cleanup invoked", cleanedUp.get());
         assertNotNull(FakeMediaStoreProvider.insertedValues);
         assertEquals("Nightjar_Test.png", FakeMediaStoreProvider.insertedValues.getAsString(MediaStore.Images.Media.DISPLAY_NAME));

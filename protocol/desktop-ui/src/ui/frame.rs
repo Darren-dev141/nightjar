@@ -164,7 +164,7 @@ pub(super) fn hints_at(ctx: &Context) -> Option<f32> {
 }
 
 /// What is fixed at the window's bottom: a phone's destinations, or the button hints.
-pub(super) fn foot(ctx: &Context) -> f32 {
+pub(crate) fn foot(ctx: &Context) -> f32 {
     let safe = safe_area::safe_area(ctx).bottom;
     if has_bottom_bar(ctx) {
         t::SIZE_TAB_BAR_HEIGHT + safe

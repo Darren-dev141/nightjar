@@ -28,7 +28,7 @@
         <item>Top half</item>
     </string-array>
     <string name="title_three_finger_tap">Three-finger tap</string>
-    <string name="summary_three_finger_tap">Action for a quick three-finger tap: Android keyboard, PC keyboard (with F-keys/Ctrl/Win), Keyboard &amp; mouse panel, Middle click, or Off.</string>
+    <string name="summary_three_finger_tap">Action for a quick three-finger tap: System keyboard, PC keyboard (with F-keys/Ctrl/Win), Keyboard &amp; mouse, Middle click, or Off.</string>
     <string-array name="three_finger_tap_names">
         <item>@string/desktop_controls_system_keyboard</item>
         <item>Middle click</item>
@@ -65,7 +65,7 @@
     </string-array>
     <string name="stream_cursor_shape_rejected">Nightjar can’t draw the PC’s cursor shape, so it shows the default arrow.</string>
     <string name="title_four_finger_tap">Four-finger tap</string>
-    <string name="summary_four_finger_tap">Action for a quick four-finger tap: Android keyboard, PC keyboard (with F-keys/Ctrl/Win), Keyboard &amp; mouse panel, Middle click, or Off.</string>
+    <string name="summary_four_finger_tap">Action for a quick four-finger tap: System keyboard, PC keyboard (with F-keys/Ctrl/Win), Keyboard &amp; mouse, Middle click, or Off.</string>
     <string name="title_multi_touch_finger_taps">Finger taps in Multi-touch mode</string>
     <string name="title_finger_tap_on_cancel">Recover canceled multi-finger taps</string>
     <string name="summary_finger_tap_on_cancel">Still trigger three- and four-finger tap actions when Android cancels the gesture early. Enable only if multi-finger taps fail to register.</string>

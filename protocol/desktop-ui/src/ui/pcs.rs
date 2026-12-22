@@ -228,7 +228,7 @@ pub(super) fn away_readiness_words(readiness: Readiness) -> &'static str {
             "This PC can be reached over the internet, but that’s off on this device. Turn on Play over the internet in Nightjar’s settings.",
         ),
         Readiness::TurnOnPc => tr(
-            "One step is left on the PC: turn on Play over the internet in its web UI, under All settings › Network, and restart its streaming app. Then open Nightjar once at home.",
+            "One step is left on the PC: turn on Play over the internet in its web UI, under Settings › Network, and restart its streaming app. Then open Nightjar once at home.",
         ),
         Readiness::ConnectAtHome => tr(
             "Almost ready: open Nightjar once on your home network while the PC is on. After that, this device can reach the PC from other networks.",

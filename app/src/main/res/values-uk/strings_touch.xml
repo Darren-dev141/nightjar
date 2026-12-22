@@ -28,21 +28,21 @@
         <item>Верхня половина</item>
     </string-array>
     <string name="title_three_finger_tap">Дотик трьома пальцями</string>
-    <string name="summary_three_finger_tap">Дія на швидкий дотик трьома пальцями: клавіатура Android, клавіатура ПК (із F-клавішами/Ctrl/Win), панель Клавіатура й миша, середній клік або Вимкнено.</string>
+    <string name="summary_three_finger_tap">Дія швидкого дотику трьома пальцями: системна клавіатура, клавіатура ПК (із F-клавішами/Ctrl/Win), «Клавіатура й миша», середня кнопка миші або «Вимкнено».</string>
     <string-array name="three_finger_tap_names">
         <item>@string/desktop_controls_system_keyboard</item>
-        <item>Середнє клацання</item>
+        <item>Середня кнопка миші</item>
         <item>@string/desktop_controls_open</item>
         <item>@string/stream_disabled</item>
         <item>@string/pc_keyboard_title</item>
     </string-array>
     <string name="stream_cursor_shape_rejected">Nightjar не може намалювати форму курсора ПК і показує стандартну стрілку.</string>
     <string name="title_four_finger_tap">Дотик чотирма пальцями</string>
-    <string name="summary_four_finger_tap">Дія на швидкий дотик чотирма пальцями: клавіатура Android, клавіатура ПК (із F-клавішами/Ctrl/Win), панель Клавіатура й миша, середній клік або Вимкнено.</string>
+    <string name="summary_four_finger_tap">Дія швидкого дотику чотирма пальцями: системна клавіатура, клавіатура ПК (із F-клавішами/Ctrl/Win), «Клавіатура й миша», середня кнопка миші або «Вимкнено».</string>
     <string name="title_multi_touch_finger_taps">Дотики пальцями в режимі мультитач</string>
     <string name="title_finger_tap_on_cancel">Відновлювати скасовані дотики кількома пальцями</string>
     <string name="summary_finger_tap_on_cancel">Усе одно виконувати дії трьох і чотирьох пальців, коли Android рано скасовує жест. Вмикайте, лише якщо дотики кількома пальцями не спрацьовують.</string>
     <string name="summary_multi_touch_finger_taps">Запускати жести дотику трьома й чотирма пальцями в режимі мультитач замість надсилання цих дотиків на ПК.</string>
-    <string name="title_pinch_to_zoom">Зведення пальців для масштабування</string>
+    <string name="title_pinch_to_zoom">Масштабування двома пальцями</string>
     <string name="summary_pinch_to_zoom">Зводьте два пальці, щоб масштабувати й пересувати потік у сенсорному режимі. Залиште вимкненим, щоб зарезервувати два пальці для прокручування.</string>
 </resources>
