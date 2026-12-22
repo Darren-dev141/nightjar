@@ -1374,7 +1374,7 @@ pub(super) fn draw_controls_sections(
                             ui.spacing_mut().item_spacing.x = gap;
                             let mut side = |ui: &mut Ui, name: &str, right: bool| {
                                 let chosen = s.duo_rail_right == right;
-                                let tone = if chosen { Tone::Selected } else { Tone::Chip };
+                                let tone = if chosen { Tone::Selected } else { Tone::Quiet };
                                 let mut response = button_at_least(
                                     ui,
                                     None,
@@ -1634,7 +1634,7 @@ fn draw_wake_relay_row(
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(tr("Wake relay actions"))
-                    .font(regular(text::CAPTION))
+                    .font(regular(text::LABEL))
                     .color(ON_SURFACE_VARIANT),
             );
             ui.add_space(space::S);

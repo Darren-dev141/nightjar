@@ -1,30 +1,24 @@
 package com.limelight.ui;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.util.AttributeSet;
 import android.view.KeyEvent;
 import android.view.View;
 
-import androidx.core.content.ContextCompat;
-import androidx.core.graphics.ColorUtils;
-
 import com.google.android.material.slider.LabelFormatter;
 import com.google.android.material.slider.Slider;
-import com.limelight.R;
 
 import java.util.function.IntFunction;
 
 /**
- * The app's slider over whole positions from 0 to a maximum, in a thick Material look: a floating value
- * label, no ticks, and an amber thumb and track (nightjar#61). It replaces the platform SeekBar in
- * the settings, the stream menu's bitrate dialogs and the desktop controls, and keys step it like that
- * SeekBar did: Left and Right (and minus and plus) move it by {@link #getKeyStep()}, a twentieth of the
+ * The app's slider over whole positions from 0 to a maximum: a ruby track up to a white knob, a floating value
+ * label and no ticks (nightjar#61). It replaces the platform SeekBar in the settings, the stream menu's
+ * bitrate dialogs and the desktop controls, and keys step it like that SeekBar did: Left and Right (and minus and plus) move it by {@link #getKeyStep()}, a twentieth of the
  * range unless set, and at an end they leave the key to the window, which moves the focus on. While a
  * finger drags it, and for {@link #KEY_VALUE_MS} after a key step, its value floats over the thumb
  * where the finger does not cover it (nightjar#61).
  */
-public class StepSlider extends Slider {
+public class StepSlider extends GlassSlider {
     /** A position the user picked, by touch or by key. */
     public interface OnPositionChangeListener {
         void onPositionChanged(StepSlider slider, int position);
@@ -57,13 +51,6 @@ public class StepSlider extends Slider {
         setValueTo(1);
         setStepSize(1);
         setLabelBehavior(LabelFormatter.LABEL_FLOATING);
-        setTickVisible(false);
-        int primary = ContextCompat.getColor(context, R.color.night_primary);
-        setThumbTintList(ColorStateList.valueOf(primary));
-        setTrackActiveTintList(ColorStateList.valueOf(primary));
-        setTrackInactiveTintList(ColorStateList.valueOf(ContextCompat.getColor(context, R.color.night_outline_variant)));
-        // Material 3 draws no halo; a focused slider shows one so a TV remote can see where it is.
-        setHaloTintList(ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 0x55)));
         addOnChangeListener((slider, value, fromUser) -> {
             if (fromUser && listener != null) listener.onPositionChanged(this, Math.round(value));
         });

@@ -1,10 +1,8 @@
-//! Studio-grade Obsidian Ruby On-Screen PC Virtual Keyboard overlay (Esc, F1–F12, Tab,
-//! sticky & double-tap-locked Shift/Ctrl/Win/Alt modifiers, Arrows, Del/Home/End/PgUp/PgDn,
-//! Full & Compact layouts, and full gamepad + mouse/touch navigation).
+//! The PC keyboard on the screen: Esc, F1–F12, Tab, the arrows and the editing keys, modifiers that
+//! hold for one key or lock on a double tap, a full and a compact layout, by touch, mouse or controller.
 //!
-//! Draws on an opaque/high-contrast Smoked Obsidian / Alabaster Mineral surface with zero
-//! backdrop blur so stream frames never incur compositor overhead. Gamepad button legends
-//! appear strictly when a controller is the active input source (never for mouse or touch).
+//! Opaque, flat and never blurred: it stands over a stream. Button names show only while a controller
+//! drives it.
 
 use egui::{
     Align2, Color32, Context, CornerRadius, Id, Order, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
@@ -14,6 +12,7 @@ use egui::{
 use crate::glyphs::{Face, Style};
 use crate::strings::{en, tr};
 use crate::theme::{Look, obsidian_ruby as ob, regular, semibold, text};
+use crate::ui::design_tokens as tokens;
 
 mod touch;
 
@@ -1076,139 +1075,128 @@ const COMPACT_BOT: &[KeyDef] = &[
     kspace(2.2),
 ];
 
+/// A key's corner, and its focus ring: thinner than a page's, because keys stand close together.
+const KEY_CORNER: u8 = 8;
+const KEY_FOCUS_GAP: f32 = 2.0;
+const KEY_FOCUS_RING: f32 = 2.5;
+
+/// The keyboard's colours: neutral keys, a soft ruby Enter and ruby for a modifier that is held.
 struct Palette {
     panel_fill: Color32,
-    panel_rim: Color32,
-    panel_rim_top: Color32,
-    panel_stroke_w: f32,
+    /// High contrast draws an edge where the others step in tone.
+    panel_rim: Stroke,
     divider: Color32,
-    key_alpha: Color32,
+    key: Color32,
+    /// Keys that type nothing themselves (Esc, Tab, the arrows): one step quieter.
     key_special: Color32,
-    key_hover: Color32,
-    key_pressed: Color32,
-    key_rim: Color32,
-    key_top_sheen: Color32,
-    key_bottom_lip: Color32,
-    key_enter_fill: Color32,
-    key_enter_rim: Color32,
-    key_enter_text: Color32,
+    key_rim: Stroke,
     key_text: Color32,
     secondary_text: Color32,
-    mod_sticky_fill: Color32,
-    mod_locked_fill: Color32,
-    mod_rim: Color32,
-    mod_text: Color32,
-    mod_led: Color32,
+    enter_fill: Color32,
+    enter_rim: Stroke,
+    enter_text: Color32,
+    /// A modifier that is on.
+    held_fill: Color32,
+    held_text: Color32,
     focus_ring: Color32,
     focus_gap: Color32,
-    focus_width: f32,
-    pill_fill: Color32,
-    pill_hover: Color32,
-    pill_rim: Color32,
-    badge_fill: Color32,
 }
 
 impl Palette {
     fn of(look: Look) -> Self {
         match look {
             Look::Day => Self {
-                panel_fill: Color32::from_rgba_unmultiplied(243, 244, 247, 250),
-                panel_rim: ob::DAY_OUTLINE_VARIANT,
-                panel_rim_top: Color32::WHITE,
-                panel_stroke_w: 1.0,
+                panel_fill: ob::DAY_SURFACE,
+                panel_rim: Stroke::new(1.0, ob::DAY_SEPARATOR),
                 divider: ob::DAY_SEPARATOR,
-                key_alpha: ob::DAY_SURFACE_LOWEST,
-                key_special: ob::DAY_SURFACE,
-                key_hover: ob::DAY_SURFACE_HIGHEST,
-                key_pressed: ob::DAY_SURFACE_BRIGHT,
-                key_rim: ob::DAY_OUTLINE_VARIANT,
-                key_top_sheen: Color32::WHITE,
-                key_bottom_lip: Color32::from_rgb(0xC6, 0xCC, 0xDA),
-                key_enter_fill: ob::DAY_RUBY_SOFT,
-                key_enter_rim: ob::DAY_RUBY_HAIRLINE,
-                key_enter_text: ob::DAY_RUBY_TEXT,
+                key: ob::DAY_SURFACE_HIGHEST,
+                key_special: ob::DAY_SURFACE_HIGH,
+                key_rim: Stroke::NONE,
                 key_text: ob::DAY_ON_SURFACE,
                 secondary_text: ob::DAY_ON_SURFACE_VARIANT,
-                mod_sticky_fill: ob::DAY_RUBY_FILL,
-                mod_locked_fill: ob::DAY_RUBY_FILL_STRONG,
-                mod_rim: ob::DAY_RUBY_FILL_STRONG,
-                mod_text: ob::DAY_RUBY_ON_FILL,
-                mod_led: Color32::WHITE,
-                focus_ring: ob::DAY_FOCUS_RING,
-                focus_gap: Color32::WHITE,
-                focus_width: 2.5,
-                pill_fill: ob::DAY_SURFACE,
-                pill_hover: ob::DAY_SURFACE_HIGHEST,
-                pill_rim: ob::DAY_OUTLINE_VARIANT,
-                badge_fill: ob::DAY_SURFACE_HIGH,
+                enter_fill: ob::DAY_RUBY_SOFT,
+                enter_rim: Stroke::NONE,
+                enter_text: ob::DAY_RUBY_TEXT,
+                held_fill: ob::RUBY_FILL,
+                held_text: ob::RUBY_ON_FILL,
+                focus_ring: tokens::DAY_FOCUS_RING_COLOR,
+                focus_gap: tokens::DAY_FOCUS_GAP_COLOR,
             },
             Look::HighContrast => Self {
                 panel_fill: ob::HC_CANVAS,
-                panel_rim: ob::HC_RIM,
-                panel_rim_top: ob::HC_RIM,
-                panel_stroke_w: 2.0,
+                panel_rim: Stroke::new(2.0, ob::HC_RIM),
                 divider: ob::HC_RIM,
-                key_alpha: ob::HC_SURFACE_HIGH,
-                key_special: ob::HC_SURFACE_LOW,
-                key_hover: ob::HC_SURFACE_BRIGHT,
-                key_pressed: ob::HC_RUBY_FILL,
-                key_rim: ob::HC_RIM,
-                key_top_sheen: Color32::TRANSPARENT,
-                key_bottom_lip: Color32::TRANSPARENT,
-                key_enter_fill: ob::HC_RUBY_SOFT,
-                key_enter_rim: ob::HC_RUBY_TEXT,
-                key_enter_text: ob::HC_ON_SURFACE,
+                key: ob::HC_CANVAS,
+                key_special: ob::HC_CANVAS,
+                key_rim: Stroke::new(1.0, ob::HC_RIM),
                 key_text: ob::HC_ON_SURFACE,
                 secondary_text: ob::HC_ON_SURFACE,
-                mod_sticky_fill: ob::HC_RUBY_FILL,
-                mod_locked_fill: ob::HC_RUBY_FILL,
-                mod_rim: Color32::WHITE,
-                mod_text: Color32::WHITE,
-                mod_led: Color32::WHITE,
+                enter_fill: ob::HC_CANVAS,
+                enter_rim: Stroke::new(2.0, ob::HC_RUBY_TEXT),
+                enter_text: ob::HC_RUBY_TEXT,
+                held_fill: ob::HC_RUBY_FILL,
+                held_text: ob::HC_RUBY_ON_FILL,
                 focus_ring: ob::HC_FOCUS_RING_COLOR,
-                focus_gap: Color32::BLACK,
-                focus_width: 3.5,
-                pill_fill: ob::HC_SURFACE_HIGH,
-                pill_hover: ob::HC_SURFACE_BRIGHT,
-                pill_rim: ob::HC_RIM,
-                badge_fill: ob::HC_SURFACE_HIGH,
+                focus_gap: ob::HC_CANVAS,
             },
             Look::Night | Look::Oled => Self {
-                panel_fill: Color32::from_rgba_unmultiplied(15, 17, 24, 246),
-                panel_rim: ob::DRAWER_PANEL_RIM,
-                panel_rim_top: ob::DRAWER_PANEL_RIM_TOP,
-                panel_stroke_w: 1.0,
+                panel_fill: ob::DRAWER_PANEL_FILL,
+                panel_rim: Stroke::new(1.0, ob::DRAWER_PANEL_RIM),
                 divider: ob::NIGHT_SEPARATOR,
-                key_alpha: ob::NIGHT_SURFACE_HIGH,
-                key_special: ob::NIGHT_SURFACE_LOW,
-                key_hover: ob::NIGHT_SURFACE_BRIGHT,
-                key_pressed: ob::RUBY_FILL_STRONG,
-                key_rim: ob::NIGHT_OUTLINE_VARIANT,
-                key_top_sheen: Color32::from_rgba_unmultiplied(255, 255, 255, 28),
-                key_bottom_lip: Color32::from_rgba_unmultiplied(4, 5, 8, 175),
-                key_enter_fill: ob::RUBY_SOFT,
-                key_enter_rim: ob::RUBY_HAIRLINE,
-                key_enter_text: ob::NIGHT_ON_SURFACE,
+                key: ob::NIGHT_SURFACE_HIGHEST,
+                key_special: ob::NIGHT_SURFACE_HIGH,
+                key_rim: Stroke::NONE,
                 key_text: ob::NIGHT_ON_SURFACE,
                 secondary_text: ob::NIGHT_ON_SURFACE_VARIANT,
-                mod_sticky_fill: ob::RUBY_FILL,
-                mod_locked_fill: ob::RUBY_FILL_STRONG,
-                mod_rim: ob::RUBY_TEXT,
-                mod_text: ob::RUBY_ON_FILL,
-                mod_led: Color32::WHITE,
-                focus_ring: ob::NIGHT_FOCUS_RING,
-                focus_gap: ob::NIGHT_SURFACE_LOWEST,
-                focus_width: 2.5,
-                pill_fill: ob::NIGHT_SURFACE_HIGH,
-                pill_hover: ob::NIGHT_SURFACE_HIGHEST,
-                pill_rim: ob::NIGHT_OUTLINE_VARIANT,
-                badge_fill: ob::NIGHT_SURFACE_HIGHEST,
+                enter_fill: ob::RUBY_SOFT,
+                enter_rim: Stroke::NONE,
+                enter_text: ob::RUBY_TEXT,
+                held_fill: ob::RUBY_FILL,
+                held_text: ob::RUBY_ON_FILL,
+                focus_ring: tokens::FOCUS_RING_COLOR,
+                focus_gap: tokens::FOCUS_GAP_COLOR,
             },
         }
     }
 }
 
-/// Draws the Obsidian Ruby On-Screen PC Virtual Keyboard anchored above the bottom safe area.
+/// What the pointer lays over a key or a small button: one step under it, two while it is held.
+fn lift(resp: &egui::Response) -> Option<Color32> {
+    use crate::theme::shade;
+    if resp.is_pointer_button_down_on() {
+        Some(shade::PRESS_FILL_LIFT.get())
+    } else if resp.hovered() {
+        Some(shade::HOVER_FILL_LIFT.get())
+    } else {
+        None
+    }
+}
+
+/// A flat rounded fill with an edge where the look has one, and the pointer's lift over it.
+fn plate(ui: &Ui, rect: Rect, r: u8, fill: Color32, rim: Stroke, resp: Option<&egui::Response>) {
+    let cr = CornerRadius::same(r);
+    ui.painter().rect(rect, cr, fill, rim, StrokeKind::Inside);
+    if let Some(lift) = resp.and_then(lift) {
+        ui.painter().rect_filled(rect, cr, lift);
+    }
+}
+
+/// The ring around what a controller has selected.
+fn focus_ring(ui: &Ui, rect: Rect, pal: &Palette) {
+    for (width, color) in [
+        (KEY_FOCUS_GAP + KEY_FOCUS_RING, pal.focus_ring),
+        (KEY_FOCUS_GAP, pal.focus_gap),
+    ] {
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(KEY_CORNER),
+            Stroke::new(width, color),
+            StrokeKind::Outside,
+        );
+    }
+}
+
+/// Draws the PC keyboard anchored above the bottom safe area.
 /// Returns any host key events produced on this frame.
 pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
     let mut events = Vec::new();
@@ -1329,21 +1317,9 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                         }
                     }
                     let keys_bottom = ui.min_rect().bottom();
-                    // Paint gamepad focus ring above all keycaps so adjacent keys never clip it.
+                    // Above every key, so a neighbour never covers it.
                     if let Some(rect) = focused_rect {
-                        let cr = CornerRadius::same(8);
-                        ui.painter().rect_stroke(
-                            rect.expand(0.5),
-                            cr,
-                            Stroke::new(2.0, pal.focus_gap),
-                            StrokeKind::Outside,
-                        );
-                        ui.painter().rect_stroke(
-                            rect.expand(2.0),
-                            CornerRadius::same(9),
-                            Stroke::new(pal.focus_width, pal.focus_ring),
-                            StrokeKind::Outside,
-                        );
+                        focus_ring(ui, rect, &pal);
                     }
                     if let Some(style) = state.pad_style {
                         ui.add_space(spacing + 7.0);
@@ -1356,30 +1332,13 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                         ctx.request_repaint();
                     }
                 });
-            let panel = frame.response.rect;
-            let cr = CornerRadius::same(14);
-            let rect_shape = egui::Shape::Rect(egui::epaint::RectShape::new(
-                panel,
-                cr,
+            let bg = egui::epaint::RectShape::new(
+                frame.response.rect,
+                CornerRadius::same(crate::theme::radius::PANEL),
                 pal.panel_fill,
-                Stroke::new(pal.panel_stroke_w, pal.panel_rim),
+                pal.panel_rim,
                 StrokeKind::Inside,
-            ));
-            let bg = if pal.panel_stroke_w <= 1.0 {
-                let top_inset = 12.0;
-                egui::Shape::Vec(vec![
-                    rect_shape,
-                    egui::Shape::line_segment(
-                        [
-                            pos2(panel.left() + top_inset, panel.top() + 0.5),
-                            pos2(panel.right() - top_inset, panel.top() + 0.5),
-                        ],
-                        Stroke::new(1.0, pal.panel_rim_top),
-                    ),
-                ])
-            } else {
-                rect_shape
-            };
+            );
             ui.painter().set(bg_idx, bg);
         });
     state.last_rect = state.visible.then_some(area_resp.response.rect);
@@ -1417,7 +1376,7 @@ fn draw_header(
                 } else {
                     name.to_owned()
                 };
-                draw_mod_pill(ui, &badge, st.is_locked(), pal);
+                draw_mod_pill(ui, &badge, pal);
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1427,29 +1386,17 @@ fn draw_header(
             let (close_rect, close_resp) = ui.allocate_exact_size(vec2(32.0, 26.0), Sense::click());
             close_resp
                 .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, close_label));
-            let close_fill = if close_resp.is_pointer_button_down_on() {
-                pal.key_pressed
-            } else if close_resp.hovered() {
-                pal.pill_hover
-            } else {
-                pal.pill_fill
-            };
-            let cr = CornerRadius::same(7);
-            ui.painter().rect(
+            plate(
+                ui,
                 close_rect,
-                cr,
-                close_fill,
-                Stroke::new(1.0, pal.pill_rim),
-                StrokeKind::Inside,
+                KEY_CORNER,
+                pal.key,
+                pal.key_rim,
+                Some(&close_resp),
             );
             let c = close_rect.center();
             let d = 4.5;
-            let cross_color = if close_resp.is_pointer_button_down_on() {
-                pal.mod_text
-            } else {
-                pal.key_text
-            };
-            let stroke = Stroke::new(1.75, cross_color);
+            let stroke = Stroke::new(1.75, pal.key_text);
             ui.painter()
                 .line_segment([pos2(c.x - d, c.y - d), pos2(c.x + d, c.y + d)], stroke);
             ui.painter()
@@ -1470,7 +1417,7 @@ fn draw_header(
     });
 }
 
-/// A text button in the header, filled while what it opens (`open`, for one that opens something) is
+/// A text button in the header, tinted while what it opens (`open`, for one that opens something) is
 /// open.
 fn header_pill(
     ui: &mut Ui,
@@ -1479,44 +1426,27 @@ fn header_pill(
     open: Option<bool>,
     pal: &Palette,
 ) -> egui::Response {
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label.to_owned(), semibold(text::CAPTION), pal.key_text);
+    let (fill, rim, ink) = if open == Some(true) {
+        (pal.enter_fill, pal.enter_rim, pal.enter_text)
+    } else {
+        (pal.key, pal.key_rim, pal.key_text)
+    };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), semibold(text::CAPTION), ink);
     let width = (galley.size().x + 18.0).max(min_width);
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
     resp.widget_info(|| match open {
         Some(open) => egui::WidgetInfo::selected(egui::Role::Button, true, open, label),
         None => egui::WidgetInfo::labeled(egui::Role::Button, true, label),
     });
-    let open = open == Some(true);
-    let pressed = resp.is_pointer_button_down_on();
-    let fill = if pressed {
-        pal.key_pressed
-    } else if open {
-        pal.mod_sticky_fill
-    } else if resp.hovered() {
-        pal.pill_hover
-    } else {
-        pal.pill_fill
-    };
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(7),
-        fill,
-        Stroke::new(1.0, pal.pill_rim),
-        StrokeKind::Inside,
-    );
-    let ink = if pressed || open {
-        pal.mod_text
-    } else {
-        pal.key_text
-    };
+    plate(ui, rect, KEY_CORNER, fill, rim, Some(&resp));
     ui.painter()
-        .galley_with_override_text_color(rect.center() - galley.size() * 0.5, galley, ink);
+        .galley(rect.center() - galley.size() * 0.5, galley, ink);
     resp
 }
 
-/// The switches for the groups of keys, sharing the keyboard's width: filled while the group shows,
+/// The switches for the groups of keys, sharing the keyboard's width: tinted while the group shows,
 /// struck through while it is hidden.
 fn draw_group_switches(
     ui: &mut Ui,
@@ -1537,21 +1467,12 @@ fn draw_group_switches(
             resp.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, group.name())
             });
-            let (fill, ink) = if on || resp.is_pointer_button_down_on() {
-                (pal.mod_sticky_fill, pal.mod_text)
-            } else if resp.hovered() {
-                (pal.pill_hover, pal.secondary_text)
+            let (fill, rim, ink) = if on {
+                (pal.enter_fill, pal.enter_rim, pal.enter_text)
             } else {
-                (pal.pill_fill, pal.secondary_text)
+                (pal.key_special, pal.key_rim, pal.secondary_text)
             };
-            let cr = CornerRadius::same(8);
-            ui.painter().rect(
-                rect,
-                cr,
-                fill,
-                Stroke::new(1.0, pal.pill_rim),
-                StrokeKind::Inside,
-            );
+            plate(ui, rect, KEY_CORNER, fill, rim, Some(&resp));
             let legend = ui.painter().text(
                 rect.center(),
                 Align2::CENTER_CENTER,
@@ -1566,12 +1487,7 @@ fn draw_group_switches(
                 );
             }
             if state.pad_style.is_some() && state.choosing == Some(group) {
-                ui.painter().rect_stroke(
-                    rect,
-                    cr,
-                    Stroke::new(pal.focus_width, pal.focus_ring),
-                    StrokeKind::Inside,
-                );
+                focus_ring(ui, rect, pal);
             }
             if resp.clicked() {
                 clicked = Some(group);
@@ -1584,27 +1500,15 @@ fn draw_group_switches(
     }
 }
 
-fn draw_mod_pill(ui: &mut Ui, label: &str, locked: bool, pal: &Palette) {
+fn draw_mod_pill(ui: &mut Ui, label: &str, pal: &Palette) {
     let galley =
         ui.painter()
-            .layout_no_wrap(label.to_owned(), semibold(text::CAPTION), pal.mod_text);
+            .layout_no_wrap(label.to_owned(), semibold(text::CAPTION), pal.held_text);
     let size = vec2(galley.size().x + 14.0, 20.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let fill = if locked {
-        pal.mod_locked_fill
-    } else {
-        pal.mod_sticky_fill
-    };
-    let cr = CornerRadius::same(6);
-    let stroke = if locked {
-        Stroke::new(1.0, pal.mod_rim)
-    } else {
-        Stroke::NONE
-    };
+    plate(ui, rect, 6, pal.held_fill, Stroke::NONE, None);
     ui.painter()
-        .rect(rect, cr, fill, stroke, StrokeKind::Inside);
-    ui.painter()
-        .galley(rect.center() - galley.size() * 0.5, galley, pal.mod_text);
+        .galley(rect.center() - galley.size() * 0.5, galley, pal.held_text);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1619,63 +1523,27 @@ fn draw_keycap(
     row_h: f32,
     pal: &Palette,
 ) {
-    let pressed = held || resp.is_pointer_button_down_on();
-    let is_enter = key.vk == VK_ENTER;
-    let (fill, rim, rim_w, ink) = match mod_state {
-        ModifierState::Locked => (pal.mod_locked_fill, pal.mod_rim, 1.5, pal.mod_text),
-        ModifierState::Sticky => (pal.mod_sticky_fill, pal.mod_rim, 1.25, pal.mod_text),
-        ModifierState::Off if pressed => (pal.key_pressed, pal.mod_rim, 1.0, pal.mod_text),
-        ModifierState::Off if is_enter && resp.hovered() => {
-            (pal.mod_sticky_fill, pal.mod_rim, 1.25, pal.mod_text)
-        }
-        ModifierState::Off if is_enter => (
-            pal.key_enter_fill,
-            pal.key_enter_rim,
-            if pal.panel_stroke_w > 1.0 { 1.5 } else { 1.0 },
-            pal.key_enter_text,
-        ),
-        ModifierState::Off if resp.hovered() => (pal.key_hover, pal.key_rim, 1.0, pal.key_text),
-        ModifierState::Off if key.special => (pal.key_special, pal.key_rim, 1.0, pal.key_text),
-        ModifierState::Off => (pal.key_alpha, pal.key_rim, 1.0, pal.key_text),
+    let (fill, rim, ink) = if mod_state.is_active() {
+        (pal.held_fill, Stroke::NONE, pal.held_text)
+    } else if key.vk == VK_ENTER {
+        (pal.enter_fill, pal.enter_rim, pal.enter_text)
+    } else if key.special {
+        (pal.key_special, pal.key_rim, pal.key_text)
+    } else {
+        (pal.key, pal.key_rim, pal.key_text)
     };
-    let cr = CornerRadius::same(7);
     let painter = ui.painter();
-    painter.rect(rect, cr, fill, Stroke::new(rim_w, rim), StrokeKind::Inside);
-    // Tactile sculpted hardware keycap bevel: subtle bottom lip + top specular catchlight
-    // when unpressed (zero blur, omitted in High-Contrast).
-    if !pressed && pal.key_bottom_lip.a() > 0 {
-        let inset = 6.0;
-        let lip_y = rect.bottom() - 1.75;
-        let lip = if mod_state.is_active() {
-            Color32::from_black_alpha(64)
-        } else if is_enter {
-            pal.key_enter_rim
-        } else {
-            pal.key_bottom_lip
-        };
-        painter.line_segment(
-            [
-                pos2(rect.left() + inset, lip_y),
-                pos2(rect.right() - inset, lip_y),
-            ],
-            Stroke::new(1.5, lip),
-        );
-    }
-    if !pressed && pal.key_top_sheen.a() > 0 && !mod_state.is_active() {
-        let inset = 7.0;
-        let sheen_y = rect.top() + 1.25;
-        painter.line_segment(
-            [
-                pos2(rect.left() + inset, sheen_y),
-                pos2(rect.right() - inset, sheen_y),
-            ],
-            Stroke::new(1.0, pal.key_top_sheen),
-        );
-    }
+    plate(ui, rect, KEY_CORNER, fill, rim, Some(resp));
 
+    let pressed = held || resp.is_pointer_button_down_on();
+    if held && lift(resp).is_none() {
+        // A finger holds it, which egui's pointer says nothing of.
+        let lift = crate::theme::shade::PRESS_FILL_LIFT.get();
+        painter.rect_filled(rect, CornerRadius::same(KEY_CORNER), lift);
+    }
     let press_dy = if pressed { 1.0 } else { 0.0 };
 
-    // Hardware-style LED indicator on active modifiers: dot for Sticky, bar for Locked.
+    // A mark on a held modifier: a dot until the next key, a bar while it is locked.
     if mod_state.is_active() {
         let led_w = if mod_state.is_locked() {
             (rect.width() * 0.38).clamp(14.0, 26.0)
@@ -1687,7 +1555,7 @@ fn draw_keycap(
             pos2(rect.center().x, rect.top() + 5.5 + press_dy),
             vec2(led_w, led_h),
         );
-        painter.rect_filled(led, CornerRadius::same(2), pal.mod_led);
+        painter.rect_filled(led, CornerRadius::same(2), pal.held_text);
     }
 
     let primary = match key.shifted {
@@ -1780,14 +1648,7 @@ fn draw_gamepad_hints(ui: &mut Ui, style: Style, swap_face: bool, pal: &Palette)
                 );
                 let bw = (g.size().x + 10.0).max(20.0);
                 let (brect, _) = ui.allocate_exact_size(vec2(bw, 19.0), Sense::hover());
-                let cr = CornerRadius::same(5);
-                ui.painter().rect(
-                    brect,
-                    cr,
-                    pal.badge_fill,
-                    Stroke::new(1.0, pal.key_rim),
-                    StrokeKind::Inside,
-                );
+                plate(ui, brect, 6, pal.key, pal.key_rim, None);
                 ui.painter()
                     .galley(brect.center() - g.size() * 0.5, g, pal.key_text);
                 match desc {

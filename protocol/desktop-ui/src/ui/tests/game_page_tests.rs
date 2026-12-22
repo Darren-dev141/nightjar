@@ -182,6 +182,28 @@ fn an_offline_pc_says_why_and_try_again_shows_checking() {
     );
 }
 
+/// The sheet of PCs ends in the way to one more.
+#[test]
+fn the_sheet_of_pcs_adds_one_more() {
+    let (mut f, _) = three_pcs();
+    f.click_at(capsule_at(&f, "Den"), egui::PointerButton::Primary);
+    let add = f
+        .placed
+        .iter()
+        .rfind(|(t, ..)| t == "Add PC")
+        .map(|p| p.1)
+        .expect("its last row");
+    let commands = f.click_at(add.center(), egui::PointerButton::Primary);
+    assert!(
+        !commands.iter().any(|c| matches!(
+            c,
+            Command::OpenApps(_) | Command::Launch { .. } | Command::Pair(_) | Command::Refresh(_)
+        )),
+        "no PC is opened for it"
+    );
+    assert!(matches!(f.l.dialog, Dialog::AddHost { .. }));
+}
+
 /// The rest of the card still does what selecting a PC always did.
 #[test]
 fn selecting_a_pcs_card_opens_it_and_a_right_click_offers_its_menu() {
@@ -212,8 +234,8 @@ fn paired_card_exposes_settings_between_the_action_and_more() {
         "{action:?} {more:?} in {card:?}"
     );
     assert!(
-        (action.left() - card.left() - 22.0).abs() < 0.5
-            && (card.right() - more.right() - 22.0).abs() < 0.5,
+        (action.left() - card.left() - 20.0).abs() < 0.5
+            && (card.right() - more.right() - 6.0).abs() < 0.5,
         "{action:?} {more:?} in {card:?}"
     );
     assert_eq!((more.width(), more.height()), (48.0, 48.0));
@@ -246,9 +268,9 @@ fn paired_card_exposes_settings_between_the_action_and_more() {
     assert_eq!(focused.rect, more, "More comes after settings");
 }
 
-/// The halo of a focused action paints over the card beside it, so no neighbour cuts it.
+/// The ring of a focused action ends before the card beside it, so no neighbour cuts it.
 #[test]
-fn a_focused_actions_halo_paints_after_the_next_card() {
+fn a_focused_actions_ring_keeps_clear_of_the_next_card() {
     crate::theme::own_palette();
     let ctx = egui::Context::default();
     crate::theme::apply(&ctx);
@@ -260,25 +282,28 @@ fn a_focused_actions_halo_paints_after_the_next_card() {
     let hosts = Hosts::without_discovery(vec![record("Den", true, true), second], Arc::new(|| {}));
     let mut f = Frames::over(ctx, l, hosts);
     f.settle();
-    let ring = f
-        .shapes
-        .iter()
-        .position(|s| {
-            !meshes_holding(std::slice::from_ref(s), shade::FOCUS_RING_COLOR.get()).is_empty()
-        })
-        .expect("the ring");
-    let neighbour = f.shapes.iter().position(|s| {
-        let mut shown = Vec::new();
-        collect_visible(&s.shape, &mut shown);
-        shown.iter().any(|(t, _)| t == "Attic")
-    });
-    assert!(
-        neighbour.is_some_and(|at| at < ring),
-        "ring at {ring}, the next card at {neighbour:?}"
-    );
+    let den = f.hosts.list[0].id;
+    let next = Id::unique(("pc-card", f.hosts.list[1].id));
+    let next = f.ctx.read_response(next).expect("the next card").rect;
+    for control in ["action", "options"] {
+        let id = Id::unique(("pc-action", den));
+        let id = if control == "action" {
+            id
+        } else {
+            id.with(control)
+        };
+        f.ctx.memory_mut(|m| m.request_focus(id));
+        f.settle();
+        let rings = meshes_holding(&f.shapes, shade::FOCUS_RING_COLOR.get());
+        assert!(!rings.is_empty(), "{control} has a ring");
+        assert!(
+            rings.iter().all(|ring| !ring.intersects(next)),
+            "{control}: {rings:?} beside {next:?}"
+        );
+    }
 }
 
-/// Ctrl+K still opens the search from PCs, where the field gave way to Add PC.
+/// Add PC stands in the PCs page's head, under the bar, and Ctrl+K opens the search from there too.
 #[test]
 fn ctrl_k_searches_from_pcs_and_add_pc_opens_its_dialog() {
     let mut f = Frames::new(record("Den", true, true), Reach::Online);
@@ -288,7 +313,11 @@ fn ctrl_k_searches_from_pcs_and_add_pc_opens_its_dialog() {
         .find(|(t, ..)| t == "Add PC")
         .map(|p| p.1)
         .expect("Add PC");
-    assert!(add.top() < 68.0, "in the bar: {add:?}");
+    let bar = frame::page_top(&f.ctx);
+    assert!(
+        add.top() >= bar && add.bottom() < pc_card_rect(&f).top(),
+        "between the bar and the cards: {add:?}"
+    );
     f.click_at(add.center(), egui::PointerButton::Primary);
     assert!(matches!(f.l.dialog, Dialog::AddHost { .. }));
     f.press(Key::Escape);
@@ -373,16 +402,14 @@ fn a_pcs_page_asks_for_the_covers_on_screen_at_the_version_every_page_asks_with(
         "only the covers on screen: {:?}",
         page.keys()
     );
-    // The running game lights the page from its cover, wherever its card is: the last one here,
-    // with its neighbour in that row still off screen.
+    // The page names the running game in its head and shows no cover for it there, so one far down the
+    // list is still nobody's to ask for. Its PC's card on the PCs page shows it.
     f.hosts.list[0].info = Some(answer(true, 150));
-    let lit = covers(f.frame(Vec::new()));
-    assert!(
-        lit.get(&150).is_some_and(|v| v == "150") && !lit.contains_key(&149),
-        "{:?}",
-        lit.keys()
-    );
-    page.extend(lit);
+    page.extend(covers(f.frame(Vec::new())));
+    assert!(!page.contains_key(&150), "{:?}", page.keys());
+    let on_card = asked(&mut f, Screen::Hosts);
+    assert_eq!(on_card.get(&150).map(String::as_str), Some("150"));
+    page.extend(on_card);
 
     let elsewhere = [
         asked(&mut f, Screen::AllGames),
@@ -427,7 +454,7 @@ fn backs_shadow_and_halo_leave_its_square() {
 }
 
 #[test]
-fn an_app_grid_has_seven_fixed_columns_and_no_labels_on_art() {
+fn an_app_grid_fills_its_rows_and_names_its_covers() {
     let mut f = app_grid(15, 0);
     let id = f.hosts.list[0].id;
     for app in 2..=15 {
@@ -436,59 +463,56 @@ fn an_app_grid_has_seven_fixed_columns_and_no_labels_on_art() {
     }
     Arc::make_mut(&mut f.hosts.get_mut(id).unwrap().art).insert(1, Art::Missing);
     f.settle();
-    let (_, width) = crate::ui::cards::grid(1184.0);
-    assert_eq!(width, 155.0, "seven columns at the design's width");
-    // Art says its own title; no line is drawn under it, but a tile still holds the name.
-    assert!(!shows(&f, "App 2"), "{:?}", f.drawn);
-    assert!(
-        f.drawn.iter().any(|t| t.contains("App 1")),
-        "a tile holds it: {:?}",
-        f.drawn
+    let (margin, right) = frame::margins(&f.ctx);
+    let room = f.size.x - margin - right;
+    let least = f.l.grid_cover(&f.ctx);
+    let grid = crate::ui::covers::CoverGrid::of(frame::Form::Desktop, room, least);
+    assert_eq!(grid.columns, 7);
+    // Every cover has its name under it, one with art as much as one without.
+    for name in ["App 1", "App 2"] {
+        assert!(shows(&f, name), "{name}: {:?}", f.drawn);
+    }
+    let first = focused_rect(&f);
+    let words = crate::ui::covers::Caption::NAME.height();
+    let height = cover_height(grid.width) + words;
+    assert_eq!(
+        first.size(),
+        vec2(grid.width, height),
+        "the art and its name"
     );
-    // A screen reader still hears them all: the slot is a labelled button.
-    let first = f
-        .ctx
-        .memory(|m| m.focused())
-        .and_then(|i| f.ctx.read_response(i))
-        .expect("the first cover has focus")
-        .rect;
-    assert_eq!(first.size(), vec2(155.0, 232.0), "the slot is the cover");
-    assert_eq!(first.left(), 48.0, "at the margin");
+    assert_eq!(first.left(), margin, "at the margin");
     f.press(Key::ArrowRight);
-    let second = f
-        .ctx
-        .memory(|m| m.focused())
-        .and_then(|i| f.ctx.read_response(i))
-        .unwrap()
-        .rect;
-    assert_eq!(second.left() - first.right(), 16.0, "the columns' gap");
+    let second = focused_rect(&f);
+    // egui puts a rectangle on its own grid of 1/32 points.
+    let near = |a: f32, b: f32| (a - b).abs() < 0.1;
+    assert!(
+        near(second.left() - first.right(), grid.gap),
+        "the columns' gap: {first:?} {second:?}"
+    );
     assert_eq!(second.top(), first.top());
     for _ in 0..5 {
         f.press(Key::ArrowRight);
     }
-    let last = f
-        .ctx
-        .memory(|m| m.focused())
-        .and_then(|i| f.ctx.read_response(i))
-        .unwrap()
-        .rect;
-    assert_eq!(
-        (last.top(), last.left()),
-        (first.top(), first.left() + 6.0 * (155.0 + 16.0)),
-        "seven to a row"
+    let last = focused_rect(&f);
+    assert!(
+        last.top() == first.top()
+            && near(last.left(), first.left() + 6.0 * (grid.width + grid.gap)),
+        "seven to a row: {first:?} {last:?}"
+    );
+    assert!(
+        f.size.x - right - last.right() < grid.columns as f32,
+        "the row runs from margin to margin: {last:?}"
     );
     f.press(Key::ArrowDown);
     for _ in 0..6 {
         f.press(Key::ArrowLeft);
     }
-    let below = f
-        .ctx
-        .memory(|m| m.focused())
-        .and_then(|i| f.ctx.read_response(i))
-        .unwrap()
-        .rect;
+    let below = focused_rect(&f);
     assert_eq!(below.left(), first.left(), "the next row starts under it");
-    assert_eq!(below.top() - first.bottom(), 18.0, "the rows' gap");
+    assert!(
+        near(below.top() - first.bottom(), grid.row_gap),
+        "the rows' gap: {first:?} {below:?}"
+    );
 }
 
 #[test]
@@ -509,7 +533,7 @@ fn a_running_app_offers_resume_and_quit_game_beside_its_name() {
     assert_eq!(
         f.drawn.iter().filter(|t| **t == name).count(),
         2,
-        "its chip and its cover: {:?}",
+        "beside the buttons and under its cover: {:?}",
         f.drawn
     );
     assert!(
@@ -531,9 +555,11 @@ fn a_running_app_offers_resume_and_quit_game_beside_its_name() {
     };
     let (resume, quit) = (at(&f, "Resume"), at(&f, "Quit game"));
     assert!(resume.right() < quit.left(), "{resume:?} {quit:?}");
-    let (view, refresh) = (at(&f, "View"), at(&f, "Refresh"));
-    assert!(quit.right() < view.left() && view.right() < refresh.left());
-    assert!((quit.center().y - refresh.center().y).abs() < 2.0 && 1280.0 - refresh.right() < 100.0);
+    let id = f.hosts.list[0].id;
+    let tool = |key| f.ctx.read_response(Id::unique((key, id))).unwrap().rect;
+    let (refresh, view) = (tool("apps-refresh"), tool("apps-view"));
+    assert!(quit.right() < refresh.left() && refresh.right() < view.left());
+    assert!((quit.center().y - refresh.center().y).abs() < 2.0 && 1280.0 - view.right() < 60.0);
     // The row does not grow for them: what runs does not move the grid.
     let top = f
         .ctx
@@ -570,23 +596,30 @@ fn a_running_app_offers_resume_and_quit_game_beside_its_name() {
 }
 
 #[test]
-fn a_narrow_window_lets_the_running_name_go_before_the_title() {
+fn a_narrow_window_puts_the_running_game_under_the_title() {
     let mut f = app_grid(5, 3);
-    f.size = vec2(560.0, 700.0);
-    f.settle();
-    f.settle();
-    let name = "App 3";
-    assert!(shows(&f, "Den"), "the title stays: {:?}", f.drawn);
-    assert!(
-        shows(&f, "Resume") && shows(&f, "Quit game"),
-        "{:?}",
-        f.drawn
-    );
-    let chips = visible(&f)
-        .iter()
-        .filter(|(t, r)| *t == name && r.top() < 150.0)
-        .count();
-    assert_eq!(chips, 0, "no chip in the row: {:?}", visible(&f));
+    for (width, beside) in [(1280.0, true), (560.0, false)] {
+        f.size = vec2(width, 700.0);
+        f.settle();
+        f.settle();
+        let cover = focused_rect(&f);
+        let head = |words: &str| {
+            visible(&f)
+                .into_iter()
+                .filter(|(_, r)| r.top() >= frame::page_top(&f.ctx) && r.bottom() < cover.top())
+                .find(|(t, _)| t == words)
+                .unwrap_or_else(|| panic!("{words} at {width}: {:?}", visible(&f)))
+                .1
+        };
+        let (title, name, resume) = (head("Den"), head("App 3"), head("Resume"));
+        head("Quit game");
+        assert_eq!(name.top() < title.bottom(), beside, "{name:?} {title:?}");
+        assert_eq!(
+            resume.top() < title.bottom(),
+            beside,
+            "{resume:?} {title:?}"
+        );
+    }
 }
 
 #[test]
@@ -649,13 +682,13 @@ fn the_capsule_opens_the_pcs_with_two_or_more() {
     f.click_at(capsule_at(&f, "Den"), egui::PointerButton::Primary);
     assert!(matches!(f.l.dialog, Dialog::PcSheet { current } if current == den));
     for word in [
-        "PCs",
         "Den",
         "Online",
         "Attic",
         "Not paired",
         "Cellar",
         "Offline",
+        "Add PC",
     ] {
         assert!(shows(&f, word), "{word}: {:?}", f.drawn);
     }
@@ -776,11 +809,8 @@ fn a_menu_rows_focus_ring_ends_before_the_list_cuts_it() {
             .map(|(mesh, clip)| (mesh.calc_bounds(), *clip))
             .expect("the focused row has a crisp ring");
         assert!(
-            ring.contains_rect(row.expand(
-                crate::theme::obsidian_ruby::FOCUS_GAP
-                    + crate::theme::obsidian_ruby::FOCUS_RING_WIDTH
-            )),
-            "{ring:?} goes around {row:?}"
+            ring.contains_rect(row) && row.expand(1.0).contains_rect(ring),
+            "{ring:?} stands at the edge of {row:?}: rows touch"
         );
         assert!(
             clip.expand(0.6).contains_rect(ring),
@@ -921,31 +951,32 @@ fn a_desktop_entry_the_pc_lists_is_a_normal_tile() {
     );
 }
 
-/// A cover's ⋮ takes the bottom right, clear of a logotype at the top or the bottom left, and the bottom
-/// left on a running cover, whose dot has the other corner.
+/// A cover's ⋮ takes the bottom right, clear of a logotype at the top or the bottom left and of the dot of
+/// a running game at the bottom left.
 #[test]
 fn a_covers_dots_sit_clear_of_its_logotype_and_its_running_dot() {
     let cover = Rect::from_min_size(pos2(100.0, 100.0), vec2(160.0, 240.0));
-    let waiting = Badge::Update(crate::console::UpdateLine::Waiting { bytes: None });
-    for badge in [Badge::None, Badge::NotInstalled, waiting] {
-        let dots = crate::ui::cards::dots_rect(cover, badge);
-        assert!(cover.contains_rect(dots), "{dots:?}");
-        assert!(
-            dots.top() > cover.center().y && dots.left() > cover.center().x,
-            "{dots:?}"
-        );
-        assert!(
-            cover.right() - dots.right() < 12.0,
-            "in the corner: {dots:?}"
-        );
-    }
-    let running = crate::ui::cards::dots_rect(cover, Badge::Running);
-    let status = cover.right_bottom() - Vec2::splat(18.0);
+    let dots = crate::ui::covers::dots_rect(cover);
+    assert!(cover.contains_rect(dots), "{dots:?}");
     assert!(
-        cover.contains_rect(running) && running.right() < status.x - 10.0,
-        "away from the running dot: {running:?}"
+        dots.top() > cover.center().y && dots.left() > cover.center().x,
+        "{dots:?}"
     );
-    assert!(running.left() - cover.left() < 12.0, "{running:?}");
+    assert!(
+        cover.right() - dots.right() < 12.0,
+        "in the corner: {dots:?}"
+    );
+    let mut shapes = Vec::new();
+    crate::ui::covers::running_dot(&mut shapes, cover);
+    let status = shapes
+        .iter()
+        .map(egui::Shape::visual_bounding_rect)
+        .reduce(Rect::union)
+        .expect("the dot");
+    assert!(
+        cover.contains_rect(status) && status.right() < dots.left() - 10.0,
+        "away from the running dot: {status:?}"
+    );
 }
 
 /// Pointing at a cover shows its ⋮ in that corner, and pressing it opens the menu, on Home's shelves too.
@@ -1003,6 +1034,9 @@ fn the_list_lands_where_its_places_were_held() {
         .and_then(|i| f.ctx.read_response(i))
         .unwrap()
         .rect;
+    // The slot holds the name too: its place is the cover's alone.
+    let art = super::covers::cover_height(landed.width());
+    let landed = landed.with_max_y(landed.top() + art);
     f.hosts.get_mut(id).unwrap().apps = Apps::Loading;
     f.settle();
     assert!(shows(&f, "Loading the library\u{2026}"), "{:?}", f.drawn);
@@ -1061,8 +1095,8 @@ fn chip_counts_follow_the_search_and_empty_chips_go() {
     assert!(chips(&f).contains(&"Steam".to_owned()), "{:?}", f.drawn);
 }
 
-/// Edge-to-edge covers on All games keep exact 2:3 height (no unfocused caption row underneath)
-/// and a focused cover's ring stays clear of the floating header controls above it.
+/// Covers on All games keep exact 2:3 height with room for the name alone under them, and a focused
+/// cover's ring stays clear of the floating header controls above it.
 #[test]
 fn all_games_names_its_covers_and_keeps_the_ring_off_the_chips() {
     let mut f = store_mix();
@@ -1075,8 +1109,8 @@ fn all_games_names_its_covers_and_keeps_the_ring_off_the_chips() {
     let slot = f.ctx.read_response(focused).expect("the cover").rect;
     assert_eq!(
         slot.height(),
-        super::cards::cover_height(slot.width()),
-        "edge-to-edge 2:3 cover without unfocused caption slab"
+        super::covers::cover_height(slot.width()) + super::covers::Caption { lines: 2 }.height(),
+        "a 2:3 cover, its name and, as a game of its row is not installed, a line for that"
     );
     let shown: Rect = f
         .ctx
@@ -1099,7 +1133,7 @@ fn all_games_names_its_covers_and_keeps_the_ring_off_the_chips() {
 /// The light on a placeholder comes in from above it and leaves below it whole.
 #[test]
 fn the_placeholders_light_runs_from_above_to_below() {
-    assert!(super::cards::shimmer_middle(0.0) < -0.3);
-    assert!(super::cards::shimmer_middle(1.0) > 1.3);
-    assert!(super::cards::shimmer_middle(0.5) > 0.4 && super::cards::shimmer_middle(0.5) < 0.6);
+    assert!(super::covers::shimmer_middle(0.0) < -0.3);
+    assert!(super::covers::shimmer_middle(1.0) > 1.3);
+    assert!(super::covers::shimmer_middle(0.5) > 0.4 && super::covers::shimmer_middle(0.5) < 0.6);
 }

@@ -1,8 +1,6 @@
 package com.limelight.ui;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
@@ -28,17 +26,12 @@ import org.robolectric.RobolectricTestRunner;
 public class SubPageStageTest {
     private static void assertPlainBackground(Activity page) {
         ViewGroup content = page.findViewById(android.R.id.content);
-        assertNotNull(page.getClass().getSimpleName() + " has the flat page background", content.getBackground());
-        assertTrue(page.getClass().getSimpleName() + " uses the surface colour behind the page",
-                content.getBackground() instanceof ColorDrawable);
-        assertEquals(page.getClass().getSimpleName() + " uses the surface colour behind the page",
-                com.google.android.material.color.MaterialColors.getColor(
-                        page, com.google.android.material.R.attr.colorSurface, 0xFF000000),
-                ((ColorDrawable) content.getBackground()).getColor());
-        if (content.getChildCount() > 0) {
-            assertFalse(page.getClass().getSimpleName() + " has no stage behind the page",
-                    content.getChildAt(0) instanceof StageView);
-        }
+        String name = page.getClass().getSimpleName();
+        View frame = content.getChildAt(0);
+        assertTrue(name + " stands in the frame, with no stage behind it", frame instanceof ShellFrame);
+        assertTrue(name + " has a flat page", frame.getBackground() instanceof ColorDrawable);
+        assertEquals(name + " is on the canvas, as Settings", com.google.android.material.color.MaterialColors.getColor(
+                page, com.limelight.R.attr.glassCanvas, 0xFF000000), ((ColorDrawable) frame.getBackground()).getColor());
     }
 
     private static void assertStageBehind(Activity page) {

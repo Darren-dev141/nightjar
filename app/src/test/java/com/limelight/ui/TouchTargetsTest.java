@@ -83,15 +83,25 @@ public class TouchTargetsTest {
         }
     }
 
+    /** A section of the Work page, a choice in a track and a Work action, each with the shortest word there is. */
     @Test
-    public void aSettingsChipIsTouchedOver48dpAndDrawnAsBefore() throws java.io.IOException {
-        String chip = new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("src/main/res/layout/settings_chip.xml")), java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(chip.contains("android:layout_height=\"" + TouchTargets.MIN_DP + "dp\""));
-        // The 48dp are touch area; the chip is drawn 40dp high, as it was.
-        assertTrue(chip.contains("@drawable/settings_chip_touch"));
-        String look = new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("src/main/res/drawable/settings_chip_touch.xml")), java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(look.contains("android:insetTop=\"4dp\"") && look.contains("android:insetBottom=\"4dp\""));
+    public void aWorkChoiceIsTouchedOver48dp() {
+        ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class);
+        controller.get().setTheme(com.limelight.R.style.AppTheme);
+        controller.setup();
+        try {
+            int least = controller.get().getResources().getDimensionPixelSize(com.limelight.R.dimen.touch_target);
+            for (int layout : new int[] {com.limelight.R.layout.work_segment, com.limelight.R.layout.work_track_segment, com.limelight.R.layout.work_button}) {
+                android.widget.TextView choice = (android.widget.TextView) controller.get().getLayoutInflater().inflate(layout, null);
+                choice.setText("A");
+                int free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+                choice.measure(free, free);
+                String name = controller.get().getResources().getResourceEntryName(layout);
+                assertTrue(name + " is " + choice.getMeasuredHeight() + " high", choice.getMeasuredHeight() >= least);
+                assertTrue(name + " is " + choice.getMeasuredWidth() + " wide", choice.getMeasuredWidth() >= least);
+            }
+        } finally {
+            controller.pause().stop().destroy();
+        }
     }
 }

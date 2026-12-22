@@ -1,5 +1,4 @@
-<!-- An untitled settings group: the section's own heading already names it, so it only keeps a gap. -->
-<View xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="@dimen/space_s"
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A group without a heading belongs to what stands above it, so it keeps half the distance of one with. -->
+<View xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="@dimen/settings_group_gap"
     android:importantForAccessibility="no" />

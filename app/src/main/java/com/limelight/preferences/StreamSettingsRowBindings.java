@@ -54,7 +54,7 @@ final class StreamSettingsRowBindings {
     }
 
     /** The saved PCs by name: the network tests are a PC's own, on its settings screen. Reads the database. */
-    private static List<com.limelight.nvstream.http.ComputerDetails> savedPcs(Context context) {
+    static List<com.limelight.nvstream.http.ComputerDetails> savedPcs(Context context) {
         List<com.limelight.nvstream.http.ComputerDetails> pcs;
         com.limelight.computers.ComputerDatabaseManager database =
                 new com.limelight.computers.ComputerDatabaseManager(context);

@@ -1,27 +1,7 @@
-//! Settings row widget rendering, section rail/chips, scope strip, search field, and notices.
+//! What stands around the settings rows: the search field, the list of sections, a scope's facts and
+//! notices, and which row shows with what state (`setting_row`).
 
 use super::*;
-
-/// How a row in a scoped settings page (PC, game, or profile) relates to the inherited value.
-pub(super) enum LayerState {
-    /// Inherited from main settings, a PC, or a profile.
-    Inherited(String),
-    /// Customized in this scope, showing the scope tag and what it would inherit otherwise.
-    Customized {
-        scope: &'static str,
-        otherwise: String,
-    },
-}
-
-/// Optional contextual visual preview payload for a setting row.
-pub(super) struct PreviewSlot {
-    pub(super) id: &'static str,
-    pub(super) kind: Preview,
-    pub(super) picture: Picture,
-    pub(super) caption: &'static str,
-    pub(super) open: bool,
-    pub(super) toggled: bool,
-}
 
 pub(super) fn reset_id(screen: Screen) -> Id {
     Id::unique(("settings-reset", screen))
@@ -62,19 +42,13 @@ pub(super) fn reset_actions(
 }
 
 impl Launcher {
-    /// Above a PC's, game's or profile's settings: a flat inline scope strip stating whether
-    /// defaults are inherited or customized, what this scope affects, and how to clear all overrides
-    /// without leaving the page.
+    /// Under the title of a PC's, game's or profile's settings: how many settings are set here, what
+    /// that means, and the way to clear them all without leaving the page.
     pub(super) fn layer_header(&mut self, ui: &mut Ui) {
         let clear = if matches!(self.screen, Screen::AppSettings(_)) {
             en("Clear all for this game")
         } else {
             en("Reset overrides")
-        };
-        let explain = match self.screen {
-            Screen::ProfileSettings(_) => en("In this profile"),
-            Screen::HostSettings(_) => en("For this PC"),
-            _ => en("For this game"),
         };
         // The rows set here, and the settings set here that have no row (e.g. from a newer build
         // or the stream menu): Clear all clears those too.
@@ -118,80 +92,51 @@ impl Launcher {
             *confirm = false;
         }
         let mut cleared = false;
-        let width = ui.available_width().min(SETTINGS_W);
-        let stacked = width < 520.0 || safe_area::duo_narrow(ui.ctx());
-        let render_words = |ui: &mut Ui, max_w: f32| {
+        let screen = self.screen;
+        let line = |ui: &mut Ui, words: &str| {
+            ui.label(
+                RichText::new(words)
+                    .font(regular(text::LABEL))
+                    .color(ON_SURFACE_VARIANT),
+            );
+        };
+        let words = |ui: &mut Ui| {
             ui.vertical(|ui| {
-                ui.set_width(max_w);
-                ui.spacing_mut().item_spacing.y = 4.0;
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        RichText::new(tr(explain))
-                            .font(semibold(text::BODY))
-                            .color(ON_SURFACE),
-                    );
-                    ui.label(
-                        RichText::new(&count)
-                            .font(regular(text::LABEL))
-                            .color(ON_SURFACE_VARIANT),
-                    );
-                });
+                ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(
-                    RichText::new(tr("Only settings you change here override your defaults."))
-                        .font(regular(text::LABEL))
-                        .color(ON_SURFACE_VARIANT),
+                    RichText::new(&count)
+                        .font(semibold(text::BODY))
+                        .color(ON_SURFACE),
+                );
+                line(
+                    ui,
+                    tr("Only settings you change here override your defaults."),
                 );
                 if let Some(hidden) = &hidden {
-                    ui.label(
-                        RichText::new(hidden)
-                            .font(regular(text::CAPTION))
-                            .color(*ON_SURFACE_VARIANT),
-                    );
+                    line(ui, hidden);
                 }
             });
         };
-        let mut render_action = |ui: &mut Ui| {
+        let width = ui.available_width().min(SETTINGS_W);
+        ui.allocate_ui(vec2(width, 0.0), |ui| {
             if set == 0 {
-                return;
-            }
-            cleared = reset_actions(ui, self.screen, confirm, clear, en("Clear all")).1;
-        };
-        let strip = ui.allocate_ui(vec2(width, 0.0), |ui| {
-            ui.set_width(width);
-            if stacked {
-                render_words(ui, width);
-                if set > 0 {
-                    ui.add_space(space::S);
-                    ui.horizontal_wrapped(|ui| render_action(ui));
-                }
+                words(ui);
+            } else if width < 560.0 || safe_area::duo_narrow(ui.ctx()) {
+                words(ui);
+                ui.add_space(space::S);
+                ui.horizontal_wrapped(|ui| {
+                    cleared = reset_actions(ui, screen, confirm, clear, en("Clear all")).1;
+                });
             } else {
-                let action_reserve = if set > 0 { 260.0 } else { 0.0 };
-                let words_w = (width - action_reserve).max(200.0);
                 ui.horizontal(|ui| {
-                    render_words(ui, words_w);
-                    if set > 0 {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            render_action(ui);
-                        });
-                    }
+                    ui.allocate_ui(vec2(width - 300.0, 0.0), words);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        cleared = reset_actions(ui, screen, confirm, clear, en("Clear all")).1;
+                    });
                 });
             }
-            ui.add_space(space::M);
         });
-        let divider_y = strip.response.rect.bottom();
-        let divider_color = if high_contrast() {
-            *OUTLINE_VARIANT
-        } else {
-            shade::TINT_SEPARATOR.get()
-        };
-        ui.painter().line_segment(
-            [
-                Pos2::new(strip.response.rect.left(), divider_y),
-                Pos2::new(strip.response.rect.left() + width, divider_y),
-            ],
-            Stroke::new(1.0, divider_color),
-        );
-        ui.add_space(space::M);
+        ui.add_space(space::S);
         if cleared {
             self.edit_overrides = Overrides::default();
             self.edit_settings = self.inherited_settings.clone();
@@ -200,60 +145,39 @@ impl Launcher {
         }
     }
 
-    /// The search field: a flat neutral input with magnifier, clear button, and ruby focus border.
-    /// Ctrl+F reaches it.
-    pub(super) fn search_field(&mut self, ui: &mut Ui) {
+    /// The search field, a filled control. Ctrl+F reaches it.
+    pub(super) fn settings_search(&mut self, ui: &mut Ui) {
+        const ICON: f32 = 20.0;
+        const PAD: f32 = 14.0;
         let keys_named = self.input_source.names_keys();
         let view = &mut self.settings_view;
         let width = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(vec2(width, SIDE_ITEM_H), Sense::hover());
         let focused = ui.memory(|m| m.has_focus(search_id()));
-        let hovered = ui.rect_contains_pointer(rect);
+        let lit = focused || safe_area::shows_hover(ui.ctx(), ui.rect_contains_pointer(rect));
         let round = radius::CONTROL;
-        let fill = if high_contrast() {
-            *SURFACE_LOWEST
-        } else if focused || hovered {
-            *SURFACE
-        } else {
-            *SURFACE_LOW
-        };
-        let border = if high_contrast() {
-            Stroke::new(
-                if focused { 2.0 } else { 1.5 },
-                crate::theme::obsidian_ruby::HC_RIM,
-            )
-        } else if focused {
-            Stroke::new(1.25, *MOON)
-        } else if hovered {
-            Stroke::new(1.0, *OUTLINE)
-        } else {
-            Stroke::new(1.0, *OUTLINE_VARIANT)
-        };
-        ui.painter().rect(
+        let mut shapes = Vec::new();
+        glass::control(&mut shapes, ui.ctx(), rect, f32::from(round));
+        paint_lift(
+            &mut shapes,
+            ui.ctx(),
             rect,
-            CornerRadius::same(round),
-            fill,
-            border,
-            StrokeKind::Inside,
+            f32::from(round),
+            if lit { 1.0 } else { 0.0 },
         );
-        // The magnifier: a ring and its handle, tinted ruby while active.
-        let glass = Pos2::new(rect.left() + 20.0, rect.center().y - 1.5);
-        let icon_color = if focused || !view.query.is_empty() {
-            *ACCENT_TEXT
-        } else {
-            *ON_SURFACE_VARIANT
-        };
-        let stroke = Stroke::new(1.8, icon_color);
-        ui.painter().circle_stroke(glass, 5.5, stroke);
-        ui.painter()
-            .line_segment([glass + vec2(4.2, 4.2), glass + vec2(8.5, 8.5)], stroke);
+        let glyph = Rect::from_center_size(
+            Pos2::new(rect.left() + PAD + ICON / 2.0, rect.center().y),
+            Vec2::splat(ICON),
+        );
+        shapes.extend(icons::shapes(Icon::Search, glyph, *ON_SURFACE_VARIANT));
+        ui.painter().extend(shapes);
         let clear_w = if view.query.is_empty() {
             0.0
         } else {
             CONTROL_HEIGHT
         };
         let field = Rect::from_min_max(
-            Pos2::new(rect.left() + 38.0, rect.top()),
+            Pos2::new(glyph.right() + 12.0, rect.top()),
             Pos2::new(rect.right() - 8.0 - clear_w, rect.bottom()),
         );
         let edit = ui
@@ -266,9 +190,11 @@ impl Launcher {
                         egui::TextEdit::singleline(&mut view.query)
                             .id(search_id())
                             .frame(Frame::NONE)
-                            .font(regular(text::BODY))
+                            .font(regular(text::CONTROL))
                             .text_color(*ON_SURFACE)
-                            .hint_text(RichText::new(tr("Search settings")).color(OUTLINE))
+                            .hint_text(
+                                RichText::new(tr("Search settings")).color(ON_SURFACE_VARIANT),
+                            )
                             .desired_width(field.width())
                             // The words and the hint on the magnifier's line, not at the field's top.
                             .min_size(vec2(field.width(), field.height()))
@@ -301,9 +227,11 @@ impl Launcher {
             } else {
                 tr("Ctrl+F")
             };
-            let key =
-                ui.painter()
-                    .layout_no_wrap(shortcut.to_owned(), regular(text::CAPTION), *OUTLINE);
+            let key = ui.painter().layout_no_wrap(
+                shortcut.to_owned(),
+                regular(text::CAPTION),
+                *ON_SURFACE_VARIANT,
+            );
             let at = Pos2::new(
                 rect.right() - 14.0 - key.size().x,
                 rect.center().y - key.size().y / 2.0,
@@ -312,19 +240,19 @@ impl Launcher {
                 .painter()
                 .layout_no_wrap(
                     tr("Search settings").to_owned(),
-                    regular(text::BODY),
-                    *OUTLINE,
+                    regular(text::CONTROL),
+                    *ON_SURFACE_VARIANT,
                 )
                 .size()
                 .x;
-            if at.x > field.left() + hint.max(120.0) + 16.0 {
-                ui.painter().galley(at, key, *OUTLINE);
+            if at.x > field.left() + hint + 16.0 {
+                ui.painter().galley(at, key, *ON_SURFACE_VARIANT);
             }
         }
         if !view.query.is_empty() {
-            let spot = Rect::from_center_size(
-                Pos2::new(rect.right() - CONTROL_HEIGHT / 2.0 - 2.0, rect.center().y),
-                Vec2::splat(32.0),
+            let spot = Rect::from_min_max(
+                Pos2::new(rect.right() - CONTROL_HEIGHT, rect.top()),
+                rect.max,
             );
             let clear = ui
                 .interact(spot, search_id().with("clear"), Sense::click())
@@ -332,20 +260,18 @@ impl Launcher {
             clear.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Clear search"))
             });
-            if clear.hovered() || clear.has_focus() {
-                ui.painter().rect_filled(
-                    spot,
-                    CornerRadius::same(radius::CONTROL),
-                    *SURFACE_HIGHEST,
-                );
-            }
-            let c = spot.center();
-            let cross = Stroke::new(2.0, *ON_SURFACE);
-            ui.painter()
-                .line_segment([c + vec2(-5.0, -5.0), c + vec2(5.0, 5.0)], cross);
-            ui.painter()
-                .line_segment([c + vec2(-5.0, 5.0), c + vec2(5.0, -5.0)], cross);
-            focus_ring(ui, spot, &clear, radius::CONTROL);
+            let lit = clear.has_focus() || safe_area::shows_hover(ui.ctx(), clear.hovered());
+            icons::paint(
+                ui.painter(),
+                Icon::Close,
+                Rect::from_center_size(spot.center(), Vec2::splat(18.0)),
+                if lit {
+                    *ON_SURFACE
+                } else {
+                    *ON_SURFACE_VARIANT
+                },
+            );
+            focus_ring(ui, spot.shrink(6.0), &clear, radius::SMALL);
             if clear.clicked() {
                 view.query.clear();
                 view.to_top = true;
@@ -366,12 +292,16 @@ impl Launcher {
         ui: &mut Ui,
         sections: &[&'static str],
         layered: bool,
+        place: ListPlace,
         commands: &mut Vec<Command>,
     ) -> (Vec<(&'static str, Id)>, bool) {
         let searching = self.settings_view.searching();
         let mut entries = Vec::new();
-        ui.add_space(SIDE_INSET);
-        // Simple first: the sections most people need, then a subtle divider and More settings,
+        if place == ListPlace::Side {
+            ui.add_space(SIDE_INSET);
+            ui.spacing_mut().item_spacing.y = space::XS;
+        }
+        // Simple first: the sections most people need, then More settings,
         // which unfolds Profiles and the sections of detail under it.
         let mut profiles = false;
         let open = layered || self.settings_view.rail_open();
@@ -391,27 +321,19 @@ impl Launcher {
             if !fold_drawn && rail_folded(name) {
                 fold_drawn = true;
                 if !searching {
-                    let sep_y = ui.cursor().top() + 2.0;
-                    let sep_color = if high_contrast() {
-                        *OUTLINE_VARIANT
-                    } else {
-                        shade::TINT_SEPARATOR.get()
-                    };
-                    ui.painter().line_segment(
-                        [
-                            Pos2::new(ui.max_rect().left() + SIDE_INSET + 10.0, sep_y),
-                            Pos2::new(ui.max_rect().right() - SIDE_INSET - 10.0, sep_y),
-                        ],
-                        Stroke::new(1.0, sep_color),
-                    );
-                    ui.add_space(6.0);
-                    let more = rail_fold_item(ui, open);
+                    let more = rail_fold_item(ui, open, place);
                     self.focus_item(&more, "rail-more", false);
                     toggled = more.clicked();
                 }
                 if open {
-                    let item =
-                        section_item(ui, en("Profiles"), false, Badge::None, egui::Role::Link);
+                    let item = section_item(
+                        ui,
+                        en("Profiles"),
+                        false,
+                        Badge::None,
+                        egui::Role::Link,
+                        place,
+                    );
                     name_for_readers(
                         ui,
                         &item,
@@ -440,17 +362,34 @@ impl Launcher {
             } else {
                 Badge::None
             };
-            let current = !searching && self.settings_view.section == *name;
-            let item = section_item(ui, name, current, badge, egui::Role::Tab);
+            let current =
+                place == ListPlace::Side && !searching && self.settings_view.section == *name;
+            let role = match place {
+                ListPlace::Side => egui::Role::Tab,
+                ListPlace::Page => egui::Role::Link,
+            };
+            let item = section_item(ui, name, current, badge, role, place);
             self.focus_item(&item, &format!("section-{name}"), false);
             entries.push((*name, item.id));
             if item.clicked() {
                 self.settings_view.open(name);
+                // Its page takes the list's place, so the focus goes to its rows.
+                if place == ListPlace::Page {
+                    self.settings_view.focus_rows = true;
+                    self.settings_view.to_top = true;
+                }
             }
         }
         // Nothing folds on an Apple TV (`rail_folded`): Profiles closes the list.
         if !fold_drawn && !searching {
-            let item = section_item(ui, en("Profiles"), false, Badge::None, egui::Role::Link);
+            let item = section_item(
+                ui,
+                en("Profiles"),
+                false,
+                Badge::None,
+                egui::Role::Link,
+                place,
+            );
             name_for_readers(
                 ui,
                 &item,
@@ -463,7 +402,9 @@ impl Launcher {
         if toggled {
             self.toggle_more_settings(commands);
         }
-        ui.add_space(SIDE_INSET - ui.spacing().item_spacing.y);
+        if place == ListPlace::Side {
+            ui.add_space(SIDE_INSET);
+        }
         (entries, profiles)
     }
 }
@@ -499,6 +440,7 @@ pub(in crate::ui) fn setting_row(
         let _ = rows.preview_override.take();
         rows.preview_matched = false;
         if (has_reason || !super::rows::main_row(id))
+            && !rows.elsewhere(id)
             && ui.ctx().data(|d| d.get_temp::<egui::Id>(kept_id)).is_some()
         {
             ui.ctx().data_mut(|d| d.remove::<egui::Id>(kept_id));
@@ -592,7 +534,7 @@ pub(in crate::ui) fn setting_row(
             .x
             + 2.0 * size.pad
     };
-    let essential = rows.open == ESSENTIALS && !rows.searching();
+    let essentials = rows.essentials();
     let response = match (rows.layer.as_mut(), first) {
         (Some((inherited, overrides)), Some(key)) => {
             let inherited = *inherited;
@@ -625,7 +567,6 @@ pub(in crate::ui) fn setting_row(
                 height: 48.0,
                 pad: 6.0,
                 font: text::CAPTION,
-                ..Size::CONTROL
             };
             // Both actions occupy one target. Keeping a choice doesn't move its Reset or the
             // value beside it, and custom inputs for the same keys need no second action.
@@ -636,11 +577,13 @@ pub(in crate::ui) fn setting_row(
             };
             settings_row(
                 ui,
-                label,
-                description,
-                note,
-                Some(state),
-                own,
+                &row::RowText {
+                    label,
+                    hint: description,
+                    note,
+                    state: Some(state),
+                    quiet: false,
+                },
                 width + room,
                 &card,
                 |ui| {
@@ -681,6 +624,7 @@ pub(in crate::ui) fn setting_row(
                             size,
                             width,
                         );
+                        rows.actions.push((button.id, value.id));
                         let name = if own {
                             trf("Reset {} to its default, {}", &[&tr(label), &inherited_val])
                         } else {
@@ -714,8 +658,19 @@ pub(in crate::ui) fn setting_row(
                 },
             )
         }
-        (None, Some(_)) if essential => {
-            essentials::row(ui, label, description, note, |ui| control(ui, settings))
+        (None, Some(_)) if essentials => {
+            let text = row::RowText {
+                label,
+                hint: description,
+                note,
+                state: None,
+                quiet: true,
+            };
+            settings_row(ui, &text, room, &card, |ui| {
+                let value = control(ui, settings);
+                name_for_readers(ui, &value, label, description);
+                value
+            })
         }
         (None, Some(key)) => {
             let reset_w = action_width(
@@ -739,11 +694,13 @@ pub(in crate::ui) fn setting_row(
             let mut reset = false;
             let response = settings_row(
                 ui,
-                label,
-                description,
-                note,
-                None,
-                false,
+                &row::RowText {
+                    label,
+                    hint: description,
+                    note,
+                    state: None,
+                    quiet: false,
+                },
                 reset_w + room,
                 &card,
                 |ui| {
@@ -760,6 +717,7 @@ pub(in crate::ui) fn setting_row(
                     if differs {
                         let button =
                             text_button(ui, "Reset").on_hover_text(trf("Default: {}", &[&default]));
+                        rows.actions.push((button.id, value.id));
                         let name = trf("Reset {} to its default, {}", &[&tr(label), &default]);
                         ui.ctx()
                             .accesskit_node_builder(button.id, |node| node.set_label(name));
@@ -785,11 +743,13 @@ pub(in crate::ui) fn setting_row(
         }
         _ => settings_row(
             ui,
-            label,
-            description,
-            note,
-            None,
-            false,
+            &row::RowText {
+                label,
+                hint: description,
+                note,
+                state: None,
+                quiet: false,
+            },
             room,
             &card,
             |ui| {
@@ -842,479 +802,6 @@ pub(in crate::ui) fn setting_row(
     Some(response)
 }
 
-/// Where the settings page says whether keys or a controller are in the hand, for [`settings_row`].
-pub(super) const KEYS_IN_HAND: &str = "settings-keys-in-hand";
-
-/// Whether a focused widget should reveal a settings row's hint: it must sit in the row's own
-/// layer and over the row. A list open on the row keeps its options in a popup layer of their own,
-/// so moving through them never unhides the hints of the rows the open list covers (the ring stays
-/// on the list; without this check the rows it sits over would light up their hints behind it).
-fn focus_in_row(ui: &Ui, row: Rect) -> bool {
-    ui.memory(|m| m.focused())
-        .and_then(|id| ui.ctx().read_response(id))
-        .is_some_and(|r| r.layer_id == ui.layer_id() && row.contains(r.rect.center()))
-}
-
-/// Subtle disclosure toggle for contextual visual preview cards ("Show details" / "Hide details").
-fn preview_toggle(ui: &mut Ui, id: &'static str, setting_label: &str, open: bool) -> Response {
-    let text = if open {
-        tr("Hide details")
-    } else {
-        tr("Show details")
-    };
-    let color = if open {
-        *ACCENT_TEXT
-    } else {
-        *ON_SURFACE_VARIANT
-    };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), semibold(text::CAPTION), color);
-    let size = vec2(galley.size().x + 22.0, 24.0);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let a11y_label = format!("{}: {}", tr(setting_label), text);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &a11y_label));
-    ui.ctx()
-        .accesskit_node_builder(response.id, |node| node.set_expanded(open));
-    let hovered = response.hovered() || response.has_focus();
-    let painter = ui.painter();
-    if hovered {
-        painter.rect_filled(rect, CornerRadius::same(radius::SMALL), *SURFACE_HIGH);
-    }
-    let ink = if open {
-        *ACCENT_TEXT
-    } else if hovered {
-        *ON_SURFACE
-    } else {
-        *ON_SURFACE_VARIANT
-    };
-    let galley = painter.layout_no_wrap(text.to_owned(), semibold(text::CAPTION), ink);
-    painter.galley(
-        Pos2::new(rect.left() + 4.0, rect.center().y - galley.size().y / 2.0),
-        galley.clone(),
-        ink,
-    );
-    let cx = rect.left() + 4.0 + galley.size().x + 9.0;
-    let cy = rect.center().y;
-    let tip = spring::glide(
-        ui.ctx(),
-        Id::unique(("preview-arrow", id)),
-        if open { -2.5 } else { 2.5 },
-    );
-    let wing = -tip;
-    painter.add(egui::Shape::line(
-        vec![
-            Pos2::new(cx - 4.0, cy + wing),
-            Pos2::new(cx, cy + tip),
-            Pos2::new(cx + 4.0, cy + wing),
-        ],
-        Stroke::new(1.6, ink),
-    ));
-    focus_ring(ui, rect, &response, radius::SMALL);
-    response
-}
-
-/// A row: its label on the left, the control with the value on the right. The hint shows under
-/// the label while the pointer is over the row or focus is in it: one line, cut, with the whole
-/// text as a tooltip, or wrapped whole (the row grows for it) for a focused row. A note shows
-/// always. A customized scoped row gets a ruby left bar, scope label, and
-/// inherited value comparison; a previewable row gets a contextual Show/Hide details toggle.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn settings_row(
-    ui: &mut Ui,
-    label: &str,
-    hint: &str,
-    note: Option<&(String, Color32)>,
-    state: Option<LayerState>,
-    own: bool,
-    reset_w: f32,
-    card: &std::cell::RefCell<Option<PreviewSlot>>,
-    control: impl FnOnce(&mut Ui) -> Response,
-) -> Response {
-    const GAP: f32 = 2.0;
-    let mut out = None;
-    let rect = group_row(ui, |ui| {
-        ui.spacing_mut().interact_size.y = 48.;
-        let min_row = if state.is_some() {
-            (CONTROL_W + reset_w + space::L + 164.0).max(520.0)
-        } else {
-            520.0
-        };
-        if ui.available_width() < min_row {
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new(tr(label))
-                        .font(semibold(text::BODY))
-                        .color(ON_SURFACE),
-                );
-                if let Some(layer_state) = &state {
-                    match layer_state {
-                        LayerState::Inherited(from) => {
-                            ui.label(
-                                RichText::new(from)
-                                    .font(regular(text::LABEL))
-                                    .color(ON_SURFACE_VARIANT),
-                            );
-                        }
-                        LayerState::Customized { scope, otherwise } => {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing.x = space::S;
-                                ui.label(
-                                    RichText::new(tr(scope))
-                                        .font(semibold(text::LABEL))
-                                        .color(ACCENT_TEXT),
-                                );
-                                ui.label(
-                                    RichText::new(otherwise)
-                                        .font(regular(text::LABEL))
-                                        .color(ON_SURFACE_VARIANT),
-                                );
-                            });
-                        }
-                    }
-                }
-                // Scoped rows already have an inheritance line. Keep the controls stable
-                // during D-pad navigation, with descriptions in the tooltip and accessible name.
-                if state.is_none() {
-                    ui.label(
-                        RichText::new(tr(hint))
-                            .font(regular(text::LABEL))
-                            .color(ON_SURFACE_VARIANT),
-                    );
-                }
-                if let Some((note_text, note_color)) = note {
-                    ui.label(
-                        RichText::new(note_text)
-                            .font(regular(text::LABEL))
-                            .color(*note_color),
-                    );
-                }
-                ui.add_space(space::XS);
-                ui.horizontal_wrapped(|ui| {
-                    if state.is_some() {
-                        // Leave room for Keep/Reset beside a short value. A long selection can
-                        // still use the full line, in which case the action wraps underneath.
-                        let room = ui.available_width() - reset_w - ui.spacing().item_spacing.x;
-                        if room >= 160.0 {
-                            ui.spacing_mut().combo_width = ui.spacing().combo_width.min(room);
-                        }
-                    }
-                    out = Some(control(ui));
-                });
-            })
-            .response
-            .on_hover_text(tr(hint));
-        } else {
-            ui.horizontal(|ui| {
-                let row_w = ui.available_width();
-                let min_text = if state.is_some() { 164.0 } else { 180.0 };
-                let text_w = (row_w - CONTROL_W - reset_w - space::L).max(min_text);
-                let painter = ui.painter().clone();
-                let label_g = painter.layout(
-                    tr(label).to_owned(),
-                    semibold(text::BODY),
-                    *ON_SURFACE,
-                    text_w,
-                );
-                // Measure left-aligned scope metadata cleanly under the label (no ragged inline
-                // zig-zag, zero horizontal crowding in German at 150%):
-                // - Inherited: quiet "From main settings" (or PC/profile source)
-                // - Customized: ruby scope label ("For this game") + "Otherwise …" beside or below it
-                let inherited_g = match &state {
-                    Some(LayerState::Inherited(from)) => Some(painter.layout(
-                        from.clone(),
-                        regular(text::LABEL),
-                        *ON_SURFACE_VARIANT,
-                        text_w,
-                    )),
-                    _ => None,
-                };
-                let customized_meta = match &state {
-                    Some(LayerState::Customized { scope, otherwise }) => {
-                        let scope_g = painter.layout_no_wrap(
-                            tr(scope).to_owned(),
-                            semibold(text::LABEL),
-                            *ACCENT_TEXT,
-                        );
-                        let scope_w = scope_g.size().x;
-                        let scope_h = scope_g.size().y;
-                        let other_inline_w = text_w - scope_w - space::S;
-                        let inline = other_inline_w >= 110.0;
-                        let other_g = painter.layout(
-                            otherwise.clone(),
-                            regular(text::LABEL),
-                            *ON_SURFACE_VARIANT,
-                            if inline { other_inline_w } else { text_w },
-                        );
-                        let meta_h = if inline {
-                            scope_h.max(other_g.size().y)
-                        } else {
-                            scope_h + GAP + other_g.size().y
-                        };
-                        Some((scope_g, scope_w, scope_h, other_g, inline, meta_h))
-                    }
-                    _ => None,
-                };
-                // Focused row wraps its full subtitle cleanly; pointer hover stays single-line
-                // elided with a tooltip so rows below never shift away from the cursor.
-                let open_id = Id::unique(("settings-hint-open", label));
-                let was_open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
-                let across = cfg!(target_os = "tvos") && was_open && state.is_none();
-                let hint_g = if across {
-                    painter.layout(
-                        tr(hint).to_owned(),
-                        regular(text::LABEL),
-                        *ON_SURFACE_VARIANT,
-                        row_w,
-                    )
-                } else if was_open {
-                    painter.layout(
-                        tr(hint).to_owned(),
-                        regular(text::LABEL),
-                        *ON_SURFACE_VARIANT,
-                        text_w,
-                    )
-                } else {
-                    let mut job = egui::text::LayoutJob::simple_singleline(
-                        tr(hint).to_owned(),
-                        regular(text::LABEL),
-                        *ON_SURFACE_VARIANT,
-                    );
-                    job.wrap = egui::text::TextWrapping::truncate_at_width(text_w);
-                    painter.layout_job(job)
-                };
-                let note_g = note.map(|(text, color)| {
-                    painter.layout(text.clone(), regular(text::LABEL), *color, text_w)
-                });
-                let (label_h, hint_h) = (label_g.size().y, hint_g.size().y);
-                let note_h = note_g.as_ref().map_or(0.0, |g| GAP + g.size().y);
-                let full = if let Some(inh_g) = &inherited_g {
-                    // Inherited rows keep a compact single-subtitle height at rest and crossfade
-                    // to the 1-line hint on hover (zero jump), expanding on focus to show both.
-                    if was_open {
-                        label_h + GAP + hint_h + GAP + inh_g.size().y + note_h
-                    } else {
-                        label_h + GAP + inh_g.size().y.max(hint_h) + note_h
-                    }
-                } else if let Some((_, _, _, _, _, meta_h)) = &customized_meta {
-                    label_h + GAP + *meta_h + GAP + hint_h + note_h
-                } else {
-                    label_h + GAP + hint_h + note_h
-                };
-                let top_h = label_h.max(COMBO_HEIGHT) + if across { 10.0 } else { 0.0 };
-                let height = if across {
-                    top_h + GAP + hint_h + note_h
-                } else {
-                    full.max(COMBO_HEIGHT)
-                };
-                let (text_rect, text) =
-                    ui.allocate_exact_size(vec2(text_w, height), Sense::hover());
-                if across {
-                    let free = ui.available_rect_before_wrap();
-                    let slot = Rect::from_min_max(
-                        Pos2::new(free.left(), text_rect.top()),
-                        Pos2::new(free.right(), text_rect.top() + top_h - 10.0),
-                    );
-                    ui.scope_builder(
-                        UiBuilder::new()
-                            .max_rect(slot)
-                            .layout(Layout::right_to_left(Align::Center)),
-                        |ui| out = Some(control(ui)),
-                    );
-                } else {
-                    // Centred on the row as it is with a one-line hint: a hint that wraps grows
-                    // the row downwards so the control stays aligned with the header.
-                    let wrapped = hint_h - hint_h / hint_g.rows.len().max(1) as f32;
-                    // A long capability warning is below the setting. Keep its value and
-                    // Reset level with the label and the inheritance line.
-                    let body = if state.is_some() {
-                        height - note_h
-                    } else {
-                        height
-                    };
-                    let target_h = (body - wrapped).max(48.);
-                    let free = ui.available_rect_before_wrap();
-                    let slot = Rect::from_min_max(
-                        Pos2::new(free.left(), text_rect.top()),
-                        Pos2::new(free.right(), text_rect.top() + target_h),
-                    );
-                    ui.scope_builder(
-                        UiBuilder::new()
-                            .max_rect(slot)
-                            .layout(Layout::right_to_left(Align::Center)),
-                        |ui| out = Some(control(ui)),
-                    );
-                }
-                // The hint while the pointer is over the row or focus is in it.
-                let row = ui.min_rect().expand2(vec2(18.0, 8.0));
-                let focused = focus_in_row(ui, row);
-                let active = focused || ui.rect_contains_pointer(row);
-                let _ = KEYS_IN_HAND;
-                let open = focused;
-                if open != was_open {
-                    ui.data_mut(|d| d.insert_temp(open_id, open));
-                    ui.ctx().request_repaint();
-                }
-                if hint_g.elided {
-                    text.on_hover_text(tr(hint).to_owned());
-                }
-                let t = spring::animate(
-                    ui.ctx(),
-                    Id::unique(("settings-hint", label)),
-                    if active { 1.0 } else { 0.0 },
-                    spring::FOCUS,
-                )
-                .clamp(0.0, 1.0);
-                let content = ui.min_rect();
-                if let Some(inh_g) = inherited_g {
-                    let sub_h = if was_open {
-                        hint_h + GAP + inh_g.size().y
-                    } else {
-                        inh_g.size().y.max(hint_h)
-                    };
-                    let top = (content.center().y - (label_h + GAP + sub_h + note_h) / 2.0)
-                        .max(content.top());
-                    painter.galley(Pos2::new(text_rect.left(), top), label_g, *ON_SURFACE);
-                    let mut below = top + label_h + GAP;
-                    if was_open {
-                        if t > 0.01 {
-                            painter.galley_with_override_text_color(
-                                Pos2::new(text_rect.left(), below),
-                                hint_g,
-                                ON_SURFACE_VARIANT.gamma_multiply(t),
-                            );
-                        }
-                        below += hint_h + GAP;
-                        painter.galley(
-                            Pos2::new(text_rect.left(), below),
-                            inh_g.clone(),
-                            *ON_SURFACE_VARIANT,
-                        );
-                        below += inh_g.size().y + GAP;
-                    } else {
-                        if t > 0.01 {
-                            painter.galley_with_override_text_color(
-                                Pos2::new(text_rect.left(), below),
-                                hint_g,
-                                ON_SURFACE_VARIANT.gamma_multiply(t),
-                            );
-                        }
-                        if 1.0 - t > 0.01 {
-                            painter.galley_with_override_text_color(
-                                Pos2::new(text_rect.left(), below),
-                                inh_g.clone(),
-                                ON_SURFACE_VARIANT.gamma_multiply(1.0 - t),
-                            );
-                        }
-                        below += sub_h + GAP;
-                    }
-                    if let Some(note_g) = note_g {
-                        let color = note.map_or(*ON_SURFACE_VARIANT, |(_, c)| *c);
-                        painter.galley(Pos2::new(text_rect.left(), below), note_g, color);
-                    }
-                } else if let Some((scope_g, scope_w, scope_h, other_g, inline, meta_h)) =
-                    customized_meta
-                {
-                    let visible_block_h = label_h + GAP + meta_h + note_h + t * (GAP + hint_h);
-                    let top = (content.center().y - visible_block_h / 2.0).max(content.top());
-                    painter.galley(Pos2::new(text_rect.left(), top), label_g, *ON_SURFACE);
-                    let meta_y = top + label_h + GAP;
-                    painter.galley(Pos2::new(text_rect.left(), meta_y), scope_g, *ACCENT_TEXT);
-                    if inline {
-                        let other_y = meta_y + (scope_h - other_g.size().y).max(0.0) / 2.0;
-                        painter.galley(
-                            Pos2::new(text_rect.left() + scope_w + space::S, other_y),
-                            other_g,
-                            *ON_SURFACE_VARIANT,
-                        );
-                    } else {
-                        painter.galley(
-                            Pos2::new(text_rect.left(), meta_y + scope_h + GAP),
-                            other_g,
-                            *ON_SURFACE_VARIANT,
-                        );
-                    }
-                    let mut below = meta_y + meta_h + GAP;
-                    if t > 0.01 {
-                        painter.galley_with_override_text_color(
-                            Pos2::new(text_rect.left(), below),
-                            hint_g,
-                            ON_SURFACE_VARIANT.gamma_multiply(t),
-                        );
-                    }
-                    below += t * (hint_h + GAP);
-                    if let Some(note_g) = note_g {
-                        let color = note.map_or(*ON_SURFACE_VARIANT, |(_, c)| *c);
-                        painter.galley(Pos2::new(text_rect.left(), below), note_g, color);
-                    }
-                } else {
-                    let top = if across {
-                        content.top() + (top_h - 10.0 - label_h) / 2.0
-                    } else {
-                        (content.center().y - (label_h + note_h + t * (GAP + hint_h)) / 2.0)
-                            .max(content.top())
-                    };
-                    painter.galley(Pos2::new(text_rect.left(), top), label_g, *ON_SURFACE);
-                    let mut below = if across {
-                        content.top() + top_h + GAP
-                    } else {
-                        top + label_h + GAP
-                    };
-                    if t > 0.01 {
-                        painter.galley_with_override_text_color(
-                            Pos2::new(text_rect.left(), below),
-                            hint_g,
-                            ON_SURFACE_VARIANT.gamma_multiply(t),
-                        );
-                    }
-                    below += t * (hint_h + GAP);
-                    if let Some(note_g) = note_g {
-                        let color = note.map_or(*ON_SURFACE_VARIANT, |(_, c)| *c);
-                        painter.galley(Pos2::new(text_rect.left(), below), note_g, color);
-                    }
-                }
-            });
-        }
-        if let Some(slot) = card.borrow_mut().as_mut() {
-            ui.add_space(2.0);
-            if preview_toggle(ui, slot.id, label, slot.open).clicked() {
-                slot.toggled = true;
-            }
-            if slot.open {
-                let legend: Vec<(Mark, &str)> = slot
-                    .kind
-                    .legend()
-                    .iter()
-                    .map(|(mark, meaning)| (*mark, tr(meaning)))
-                    .collect();
-                ui.add_space(space::XS);
-                settings_previews::card(
-                    ui,
-                    &settings_previews::Card {
-                        id: Id::unique(("settings-preview", label)),
-                        title: tr(label),
-                        caption: slot.caption,
-                        legend: &legend,
-                        picture: slot.picture,
-                    },
-                );
-                ui.add_space(space::XS);
-            }
-        }
-    });
-    if own {
-        let bar_color = if high_contrast() { *ACCENT_TEXT } else { *MOON };
-        let bar = Rect::from_min_size(
-            Pos2::new(rect.left() + 4.0, rect.top() + 8.0),
-            vec2(3.0, (rect.height() - 16.0).max(8.0)),
-        );
-        ui.painter()
-            .rect_filled(bar, CornerRadius::same(2), bar_color);
-    }
-    out.expect("control drawn")
-}
-
 /// Whether this frame's input could have chosen a value: a click, a drag, a key, typing or a
 /// screen reader's action. A range row clamping a value it was handed as it is drawn chooses nothing.
 pub(super) fn chosen(ui: &Ui) -> bool {
@@ -1332,6 +819,15 @@ pub(super) fn chosen(ui: &Ui) -> bool {
     })
 }
 
+/// Where the list of sections stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ListPlace {
+    /// Beside the rows, the open section marked.
+    Side,
+    /// A page of its own on a narrow window, each entry leading to its section's.
+    Page,
+}
+
 /// What a section's entry says on its right.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Badge {
@@ -1346,7 +842,7 @@ pub(super) enum Badge {
 pub(super) fn section_icon(name: &str) -> Icon {
     match name {
         n if n == en("Profiles") => Icon::Folder,
-        ESSENTIALS => Icon::Sliders,
+        ESSENTIALS => Icon::Bolt,
         n if n == en("Recommended") => Icon::Star,
         n if n == en("Video") => Icon::Video,
         n if n == en("Display & image") => Icon::Monitor,
@@ -1360,372 +856,216 @@ pub(super) fn section_icon(name: &str) -> Icon {
     }
 }
 
-/// An entry in the list beside the rows (a section, or Profiles above them): flat surface with a
-/// ruby left indicator bar and soft ruby tint when selected. `role` is what a screen reader calls it.
+/// What a badge adds to a section's name for a screen reader.
+fn badge_said(words: &str, badge: Badge) -> String {
+    match badge {
+        Badge::Found(n) => trf("{}, {} found", &[&words, &n]),
+        Badge::Set(n) if n > 0 => trf("{}, {} set here", &[&words, &n]),
+        Badge::None | Badge::Set(_) => words.to_owned(),
+    }
+}
+
+/// The number a badge shows, if it has one to show.
+fn badge_count(badge: Badge) -> Option<usize> {
+    match badge {
+        Badge::Found(n) | Badge::Set(n) if n > 0 => Some(n),
+        _ => None,
+    }
+}
+
+/// A line of the list of sections: an icon, a name and a count at its end. Beside the rows the current one
+/// stands on the neutral selected fill; on a page of their own they share one surface and point onwards.
+#[allow(clippy::too_many_arguments)]
+fn list_item(
+    ui: &mut Ui,
+    icon: Icon,
+    words: &str,
+    current: bool,
+    ink: Color32,
+    count: Option<usize>,
+    place: ListPlace,
+    leads_on: bool,
+) -> Response {
+    const ICON: f32 = 20.0;
+    const GAP: f32 = 12.0;
+    const ONWARDS: f32 = 18.0;
+    let page = place == ListPlace::Page;
+    let pad = if page { 18.0 } else { 14.0 };
+    let rect = if page {
+        surface_row(ui, design_tokens::SIZE_ROW_HEIGHT, pad + ICON + GAP)
+    } else {
+        let width = ui.max_rect().width() - 2.0 * SIDE_INSET;
+        let (_, slot) = ui.allocate_space(vec2(ui.available_width(), SIDE_ITEM_H));
+        Rect::from_min_size(
+            Pos2::new(ui.max_rect().left() + SIDE_INSET, slot.top()),
+            vec2(width, SIDE_ITEM_H),
+        )
+    };
+    let response = ui
+        .interact(rect, ui.next_auto_id(), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    ui.skip_ahead_auto_ids(1);
+    let ctx = ui.ctx();
+    let feel = glass::feel(ctx, &response, 1.0, 1.0);
+    let lit = current || feel.hovered || feel.focused;
+    let ink = if lit || page { *ON_SURFACE } else { ink };
+    let r = f32::from(radius::CONTROL);
+    let mut shapes = Vec::new();
+    if current {
+        Tone::Selected.paint(&mut shapes, ctx, rect, r);
+    } else {
+        let lit = if page { rect.shrink(4.0) } else { rect };
+        paint_lift(&mut shapes, ctx, lit, r, feel.lift);
+    }
+    let y = rect.center().y;
+    let glyph = Rect::from_min_size(
+        Pos2::new(rect.left() + pad, y - ICON / 2.0),
+        Vec2::splat(ICON),
+    );
+    shapes.extend(icons::shapes(icon, glyph, ink));
+    let mut right = rect.right() - pad;
+    if page && leads_on {
+        let at = Rect::from_min_size(
+            Pos2::new(right - ONWARDS, y - ONWARDS / 2.0),
+            Vec2::splat(ONWARDS),
+        );
+        shapes.extend(icons::shapes(Icon::Right, at, *ON_SURFACE_VARIANT));
+        right = at.left() - GAP;
+    }
+    if let Some(count) = count {
+        let count = ui.painter().layout_no_wrap(
+            count.to_string(),
+            regular(text::LABEL),
+            *ON_SURFACE_VARIANT,
+        );
+        right -= count.size().x;
+        let at = Pos2::new(right, y - count.size().y / 2.0);
+        shapes.push(egui::Shape::galley(at, count, *ON_SURFACE_VARIANT));
+        right -= GAP;
+    }
+    let left = glyph.right() + GAP;
+    let font = if current && high_contrast() {
+        bold(text::CONTROL)
+    } else {
+        semibold(if page { text::BODY } else { text::CONTROL })
+    };
+    let mut job = egui::text::LayoutJob::simple_singleline(words.to_owned(), font, ink);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((right - left).max(1.0));
+    let name = ui.painter().layout_job(job);
+    let at = Pos2::new(left, y - name.size().y / 2.0);
+    shapes.push(egui::Shape::galley(at, name, ink));
+    ui.painter().extend(shapes);
+    let ring = if page { rect.shrink(4.0) } else { rect };
+    if page {
+        focused_surface_row(ui, &response);
+    }
+    focus_ring(ui, ring, &response, radius::CONTROL);
+    response
+}
+
+/// An entry in the list beside the rows (a section, or Profiles). `role` is what a screen reader calls it.
+/// While searching, one without a hit steps back.
 pub(super) fn section_item(
     ui: &mut Ui,
     name: &str,
     current: bool,
     badge: Badge,
     role: egui::Role,
+    place: ListPlace,
 ) -> Response {
-    let width = ui.max_rect().width() - 2.0 * SIDE_INSET;
-    let (_, slot) = ui.allocate_space(vec2(ui.available_width(), SIDE_ITEM_H));
-    let rect = Rect::from_min_size(
-        Pos2::new(ui.max_rect().left() + SIDE_INSET, slot.top()),
-        vec2(width, SIDE_ITEM_H),
-    );
-    let response = ui
-        .interact(rect, ui.next_auto_id(), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    ui.skip_ahead_auto_ids(1);
     let words = tr(name);
-    let spoken = match badge {
-        Badge::Found(n) => trf("{}, {} found", &[&words, &n]),
-        Badge::Set(n) if n > 0 => trf("{}, {} set here", &[&words, &n]),
-        _ => words.to_owned(),
+    let ink = match badge {
+        Badge::Found(0) => *OUTLINE,
+        Badge::Found(_) => *ON_SURFACE,
+        Badge::None | Badge::Set(_) => *ON_SURFACE_VARIANT,
     };
-    response.widget_info(|| egui::WidgetInfo::selected(role, true, current, &spoken));
-    let pressed = response.is_pointer_button_down_on();
-    let hovered = super::safe_area::shows_hover(ui.ctx(), response.hovered());
-    let round = CornerRadius::same(radius::CONTROL);
-    let painter = ui.painter();
-    if current {
-        painter.rect_filled(rect, round, *MOON_CONTAINER);
-        if high_contrast() {
-            painter.rect_stroke(
-                rect,
-                round,
-                Stroke::new(1.5, crate::theme::obsidian_ruby::HC_RIM),
-                StrokeKind::Inside,
-            );
-        } else {
-            let accent = Rect::from_min_size(
-                Pos2::new(rect.left() + 3.0, rect.top() + 9.0),
-                vec2(3.0, rect.height() - 18.0),
-            );
-            painter.rect_filled(accent, CornerRadius::same(2), *MOON);
-        }
-    } else if pressed {
-        painter.rect_filled(rect, round, *SURFACE_HIGHEST);
-    } else if hovered {
-        painter.rect_filled(rect, round, *SURFACE_HIGH);
-    }
-    // While searching, a section with rows found stands out; one without stays muted, with no count.
-    let found = matches!(badge, Badge::Found(n) if n > 0);
-    let zero_search = matches!(badge, Badge::Found(0));
-    let color = if current {
-        *ON_MOON_CONTAINER
-    } else if found {
-        *ON_SURFACE
-    } else if zero_search {
-        *OUTLINE
-    } else {
-        *ON_SURFACE_VARIANT
-    };
-    let font = if current {
-        semibold(text::BODY)
-    } else {
-        regular(text::BODY)
-    };
-    icons::paint(
-        painter,
+    let count = badge_count(badge);
+    let response = list_item(
+        ui,
         section_icon(name),
-        Rect::from_center_size(
-            Pos2::new(rect.left() + 22.0, rect.center().y),
-            Vec2::splat(20.0),
-        ),
-        color,
+        words,
+        current,
+        ink,
+        count,
+        place,
+        true,
     );
-    let galley = painter.layout_no_wrap(words.to_owned(), font, color);
-    painter.galley(
-        Pos2::new(rect.left() + 44.0, rect.center().y - galley.size().y / 2.0),
-        galley,
-        color,
-    );
-    let count = match badge {
-        Badge::Found(n) if n > 0 => Some((n.to_string(), *ON_SURFACE, Some(*SURFACE_HIGH))),
-        Badge::Set(n) if n > 0 => Some((n.to_string(), *ON_MOON_CONTAINER, Some(*MOON_CONTAINER))),
-        _ => None,
-    };
-    if let Some((count, color, pill)) = count {
-        let galley = painter.layout_no_wrap(count, semibold(text::CAPTION), color);
-        let size = vec2((galley.size().x + 12.0).max(22.0), 20.0);
-        let spot = Rect::from_center_size(
-            Pos2::new(rect.right() - 10.0 - size.x / 2.0, rect.center().y),
-            size,
-        );
-        if let Some(pill) = pill {
-            if high_contrast() {
-                painter.rect_stroke(
-                    spot,
-                    CornerRadius::same(10),
-                    Stroke::new(1.0, color),
-                    StrokeKind::Inside,
-                );
-            } else {
-                painter.rect_filled(spot, CornerRadius::same(10), pill);
-            }
-        }
-        painter.galley(spot.center() - galley.size() / 2.0, galley, color);
-    }
-    focus_ring(ui, rect, &response, radius::CONTROL);
+    let said = badge_said(words, badge);
+    response.widget_info(|| egui::WidgetInfo::selected(role, true, current, &said));
     response
 }
 
 /// "More settings" in the list beside the rows: an entry without a page, with a chevron where a
 /// section has its icon, down to unfold Profiles and the sections of detail and up to fold them.
-pub(super) fn rail_fold_item(ui: &mut Ui, open: bool) -> Response {
-    let width = ui.max_rect().width() - 2.0 * SIDE_INSET;
-    let (_, slot) = ui.allocate_space(vec2(ui.available_width(), SIDE_ITEM_H));
-    let rect = Rect::from_min_size(
-        Pos2::new(ui.max_rect().left() + SIDE_INSET, slot.top()),
-        vec2(width, SIDE_ITEM_H),
-    );
-    let response = ui
-        .interact(rect, ui.next_auto_id(), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    ui.skip_ahead_auto_ids(1);
+pub(super) fn rail_fold_item(ui: &mut Ui, open: bool, place: ListPlace) -> Response {
     let words = tr("More settings");
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, words));
-    let round = CornerRadius::same(radius::CONTROL);
-    let painter = ui.painter();
-    if response.is_pointer_button_down_on() {
-        painter.rect_filled(rect, round, *SURFACE_HIGHEST);
-    } else if super::safe_area::shows_hover(ui.ctx(), response.hovered()) {
-        painter.rect_filled(rect, round, *SURFACE_HIGH);
-    }
-    let color = if open {
-        *ON_SURFACE
-    } else {
-        *ON_SURFACE_VARIANT
-    };
-    let c = Pos2::new(rect.left() + 22.0, rect.center().y);
-    let (tip, wing) = if open { (-3.5, 3.5) } else { (3.5, -3.5) };
-    painter.add(egui::Shape::line(
-        vec![
-            c + vec2(-5.5, wing),
-            c + vec2(0.0, tip),
-            c + vec2(5.5, wing),
-        ],
-        Stroke::new(1.8, color),
-    ));
-    let galley = painter.layout_no_wrap(words.to_owned(), regular(text::BODY), color);
-    painter.galley(
-        Pos2::new(rect.left() + 44.0, rect.center().y - galley.size().y / 2.0),
-        galley,
-        color,
+    let icon = if open { Icon::Up } else { Icon::Down };
+    let response = list_item(
+        ui,
+        icon,
+        words,
+        false,
+        *ON_SURFACE_VARIANT,
+        None,
+        place,
+        false,
     );
-    focus_ring(ui, rect, &response, radius::CONTROL);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, words));
     response
 }
 
-/// A flat neutral chip for narrow section tabs and presets: solid neutral surface with subtle 1px
-/// hairline border, or ruby-tinted surface with ruby hairline when selected (high-contrast rim in HC).
+/// A preset or another choice of several in a line: the current one is a stronger neutral.
 pub(super) fn section_chip(ui: &mut Ui, name: &str, current: bool, size: Size) -> Response {
-    section_chip_with(ui, name, current, Badge::None, None, size)
-}
-
-/// Like [`section_chip`], with an optional override/match count badge or fold chevron.
-pub(super) fn section_chip_with(
-    ui: &mut Ui,
-    name: &str,
-    current: bool,
-    badge: Badge,
-    chevron: Option<bool>,
-    size: Size,
-) -> Response {
     let words = tr(name);
-    let zero_search = matches!(badge, Badge::Found(0));
-    let count_badge = match badge {
-        Badge::Found(n) if n > 0 => Some((n.to_string(), false)),
-        Badge::Set(n) if n > 0 => Some((n.to_string(), true)),
-        _ => None,
-    };
-    let ink = if current {
-        *ON_MOON_CONTAINER
-    } else if zero_search {
-        *OUTLINE
-    } else {
-        *ON_SURFACE
-    };
-    let font = semibold(size.font);
-    let galley = ui.painter().layout_no_wrap(words.to_owned(), font, ink);
-    let count_g = count_badge.as_ref().map(|(text, ruby)| {
-        let c = if *ruby {
-            *ON_MOON_CONTAINER
-        } else {
-            *ON_SURFACE
-        };
-        (
-            ui.painter()
-                .layout_no_wrap(text.clone(), semibold(text::CAPTION), c),
-            *ruby,
-            c,
-        )
-    });
-    let count_w = count_g
-        .as_ref()
-        .map_or(0.0, |(g, ..)| 6.0 + (g.size().x + 10.0).max(18.0));
-    let chevron_w = if chevron.is_some() { 14.0 } else { 0.0 };
-    let width = size.pad * 2.0 + galley.size().x + count_w + chevron_w;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, size.height), Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let spoken = match badge {
-        Badge::Found(n) => trf("{}, {} found", &[&words, &n]),
-        Badge::Set(n) if n > 0 => trf("{}, {} set here", &[&words, &n]),
-        _ => words.to_owned(),
-    };
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, current, &spoken));
-    if ui.is_rect_visible(rect) {
-        let hovered =
-            super::safe_area::shows_hover(ui.ctx(), response.hovered() || response.has_focus());
-        let pressed = response.is_pointer_button_down_on();
-        let round = CornerRadius::same(size.radius.min(radius::CONTROL));
-        let (fill, border) = if high_contrast() {
-            (
-                if current {
-                    *MOON_CONTAINER
-                } else {
-                    *SURFACE_LOWEST
-                },
-                Stroke::new(1.5, crate::theme::obsidian_ruby::HC_RIM),
-            )
-        } else if current {
-            (
-                if hovered || pressed {
-                    tint(*MOON_CONTAINER, *MOON, 0.14)
-                } else {
-                    *MOON_CONTAINER
-                },
-                Stroke::new(1.0, shade::TINT_SELECTED_RIM_TOP.get()),
-            )
-        } else {
-            let base = if pressed {
-                *SURFACE_HIGHEST
-            } else if hovered {
-                *SURFACE_HIGH
-            } else {
-                *SURFACE_LOW
-            };
-            (base, Stroke::new(1.0, *OUTLINE_VARIANT))
-        };
-        let painter = ui.painter();
-        painter.rect(rect, round, fill, border, StrokeKind::Inside);
-        let x = rect.left() + size.pad;
-        painter.galley(
-            Pos2::new(x, rect.center().y - galley.size().y / 2.0),
-            galley.clone(),
-            ink,
-        );
-        let mut right = x + galley.size().x;
-        if let Some((cg, ruby, cc)) = count_g {
-            let pill_w = (cg.size().x + 10.0).max(18.0);
-            let pill = Rect::from_center_size(
-                Pos2::new(right + 6.0 + pill_w / 2.0, rect.center().y),
-                vec2(pill_w, 18.0),
-            );
-            if high_contrast() {
-                painter.rect_stroke(
-                    pill,
-                    CornerRadius::same(9),
-                    Stroke::new(1.0, cc),
-                    StrokeKind::Inside,
-                );
-            } else {
-                let bg = if ruby { *MOON_CONTAINER } else { *SURFACE_HIGH };
-                painter.rect_filled(pill, CornerRadius::same(9), bg);
-            }
-            painter.galley(pill.center() - cg.size() / 2.0, cg, cc);
-            right = pill.right();
-        }
-        if let Some(open) = chevron {
-            let c = Pos2::new(right + 9.0, rect.center().y);
-            let (tip, wing) = if open { (-2.5, 2.5) } else { (2.5, -2.5) };
-            painter.add(egui::Shape::line(
-                vec![
-                    c + vec2(-4.0, wing),
-                    c + vec2(0.0, tip),
-                    c + vec2(4.0, wing),
-                ],
-                Stroke::new(1.6, *ON_SURFACE_VARIANT),
-            ));
-        }
-    }
-    focus_ring(ui, rect, &response, size.radius.min(radius::CONTROL));
+    let tone = if current { Tone::Selected } else { Tone::Quiet };
+    let response = button(ui, None, words, tone, size);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, current, words));
     response
 }
 
-/// A flat hairline strip above the rows: words on the left, an action on the right, aligned on
-/// their vertical center with a subtle ruby accent bar on the left.
+/// A fact above the rows on a surface of its own: words on the left, the button that deals with it
+/// on the right, or under them where there is no room.
 pub(super) fn banner(
     ui: &mut Ui,
     words: impl FnOnce(&mut Ui),
     action: impl FnOnce(&mut Ui) -> Response,
 ) -> Response {
     let mut out = None;
-    let width = ui.available_width().min(SETTINGS_W);
-    let fill = if high_contrast() {
-        *SURFACE_LOWEST
-    } else {
-        *SURFACE_LOW
-    };
-    let border = if high_contrast() {
-        Stroke::new(1.5, crate::theme::obsidian_ruby::HC_RIM)
-    } else {
-        Stroke::new(1.0, shade::TINT_SEPARATOR.get())
-    };
-    let frame = Frame::new()
-        .fill(fill)
-        .stroke(border)
-        .corner_radius(CornerRadius::same(radius::PANEL))
-        .inner_margin(Margin::symmetric(16, 10))
-        .show(ui, |ui| {
-            ui.set_width((width - 32.0).max(180.0));
-            if ui.available_width() < 520.0 || safe_area::duo_narrow(ui.ctx()) {
-                ui.vertical(|ui| {
-                    words(ui);
-                    ui.add_space(space::XS);
-                    out = Some(action(ui));
-                });
-                return;
-            }
-            // The words take the action's middle. A column starts at its top, so how far down
-            // comes from their height, known from the last pass.
-            let memory = ui.next_auto_id().with("banner-words");
-            let tall = ui.ctx().data(|d| d.get_temp::<f32>(memory)).unwrap_or(0.0);
-            let size = vec2(ui.available_width(), CONTROL_HEIGHT);
-            ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
-                ui.vertical(|ui| {
-                    ui.set_width((ui.available_width() - 300.0).max(200.0));
-                    ui.add_space(((CONTROL_HEIGHT - tall) / 2.0).max(0.0));
-                    let height = ui.vertical(words).response.rect.height();
-                    if (height - tall).abs() > 0.5 {
-                        ui.ctx().data_mut(|d| d.insert_temp(memory, height));
-                        ui.ctx().request_repaint();
-                    }
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    out = Some(action(ui))
-                });
+    group_row(ui, |ui| {
+        if ui.available_width() < 520.0 || safe_area::duo_narrow(ui.ctx()) {
+            ui.vertical(|ui| {
+                words(ui);
+                ui.add_space(space::S);
+                out = Some(action(ui));
             });
-        })
-        .response
-        .rect;
-    let bar_color = if high_contrast() { *ACCENT_TEXT } else { *MOON };
-    ui.painter().rect_filled(
-        Rect::from_min_size(
-            Pos2::new(frame.left() + 4.0, frame.top() + 8.0),
-            vec2(3.0, (frame.height() - 16.0).max(8.0)),
-        ),
-        CornerRadius::same(2),
-        bar_color,
-    );
-    ui.add_space(space::M);
+            return;
+        }
+        // The words take the action's middle. A column starts at its top, so how far down
+        // comes from their height, known from the last pass.
+        let memory = ui.next_auto_id().with("banner-words");
+        let tall = ui.ctx().data(|d| d.get_temp::<f32>(memory)).unwrap_or(0.0);
+        let size = vec2(ui.available_width(), CONTROL_HEIGHT);
+        ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+            ui.vertical(|ui| {
+                ui.set_width((ui.available_width() - 240.0).max(200.0));
+                ui.add_space(((CONTROL_HEIGHT - tall) / 2.0).max(0.0));
+                let height = ui.vertical(words).response.rect.height();
+                if (height - tall).abs() > 0.5 {
+                    ui.ctx().data_mut(|d| d.insert_temp(memory, height));
+                    ui.ctx().request_repaint();
+                }
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                out = Some(action(ui))
+            });
+        });
+    });
+    flush_group_run(ui.ctx());
+    ui.add_space(space::L);
     out.expect("action drawn")
 }
 
-/// A flat inline notice above the main settings, with the button that deals with it.
+/// A notice above the main settings' rows, with the button that deals with it.
 pub(super) fn notice(ui: &mut Ui, text: &str, button: &'static str) -> Response {
     banner(
         ui,
@@ -1738,62 +1078,4 @@ pub(super) fn notice(ui: &mut Ui, text: &str, button: &'static str) -> Response 
         },
         |ui| quiet_button(ui, button),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Runs `build` for two frames in `ctx` (one to take focus, one to settle) and returns
-    /// `focus_in_row(ui, row)` from the second frame.
-    fn reveals(ctx: &egui::Context, row: Rect, build: impl Fn(&mut Ui)) -> bool {
-        let mut revealed = false;
-        for settle in [false, true] {
-            let input = egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0))),
-                ..Default::default()
-            };
-            let mut output = ctx.run_ui(input, |ui| {
-                build(ui);
-                if settle {
-                    revealed = focus_in_row(ui, row);
-                }
-            });
-            output.textures_delta.clear();
-        }
-        revealed
-    }
-
-    /// An open list keeps its options in a popup layer, so a focused option sitting over a row
-    /// behind it does not reveal that row's hint; a control in the row's own layer still does.
-    #[test]
-    fn focus_reveals_a_row_only_from_its_own_layer() {
-        let row = Rect::from_min_size(Pos2::ZERO, vec2(300.0, 60.0));
-        // A focused option in a popup layer (an Area) over the row: the row behind stays hidden.
-        let popup = egui::Context::default();
-        let over = reveals(&popup, row, |ui| {
-            egui::Area::new(egui::Id::unique("list"))
-                .fixed_pos(row.center())
-                .show(ui.ctx(), |ui| {
-                    ui.button("option").request_focus();
-                });
-        });
-        assert!(
-            !over,
-            "a list's option over the row must not reveal the row's hint behind it"
-        );
-        // A focused control in the row's own layer, over the row: the row's hint shows.
-        let same = egui::Context::default();
-        let here = reveals(&same, row, |ui| {
-            ui.put(
-                Rect::from_center_size(row.center(), vec2(40.0, 20.0)),
-                egui::Button::new("here"),
-            )
-            .request_focus();
-        });
-        assert!(
-            here,
-            "a control in the row's own layer must reveal the row's hint"
-        );
-    }
 }

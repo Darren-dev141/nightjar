@@ -10,11 +10,14 @@ import android.widget.TextView;
 import com.limelight.R;
 
 /**
- * The digits of a PIN as slots, the next one ringed. A PIN that may run longer than its least gains slots as it is typed.
- * A saved PIN's digits never come here: a masked entry is only a count.
+ * The digits of a PIN. One to type stands in slots, the next one ringed, and gains slots as it runs longer than its least. One to
+ * read here and type elsewhere is only its digits, large and evenly spread. A saved PIN's digits never come here: a masked entry
+ * is only a count.
  */
 public final class PinSlots extends LinearLayout {
     private static final String DOT = "\u2022";
+    /** A read digit's line against its size: the figures have nothing below them. */
+    private static final float READ_LINE = 1.2f;
     private int least = 4;
     private int most = 4;
     private int gap;
@@ -40,14 +43,10 @@ public final class PinSlots extends LinearLayout {
         tall = getResources().getDimensionPixelSize(R.dimen.pin_slot_height);
     }
 
-    /**
-     * Cells for a PIN that is shown to be read and typed elsewhere: this wide and tall at most, with digits of this size, and
-     * none of them ringed, since nothing is typed here.
-     */
-    public void setCells(int width, int height, float textSize) {
-        widest = width;
-        tall = height;
+    /** For a PIN that is read here and typed elsewhere: digits of this size at most share the whole width, with nothing around them. */
+    public void setReading(float textSize) {
         digitSize = textSize;
+        gap = 0;
         toRead = true;
         removeAllViews();
     }
@@ -96,12 +95,13 @@ public final class PinSlots extends LinearLayout {
 
     private TextView newSlot() {
         TextView slot = new TextView(getContext());
-        slot.setTextAppearance(getContext(), R.style.TextAppearance_Nightjar_PinKey);
+        slot.setTextAppearance(getContext(), toRead ? R.style.TextAppearance_Nightjar_Stage : R.style.TextAppearance_Nightjar_PinKey);
+        if (toRead) slot.setLetterSpacing(0f);
         slot.setGravity(Gravity.CENTER);
         // Every digit takes the same room, so a 1 stands in the middle of its cell as an 8 does.
         slot.setFontFeatureSettings("tnum");
         slot.setIncludeFontPadding(false);
-        slot.setBackgroundResource(R.drawable.pin_slot);
+        if (!toRead) slot.setBackgroundResource(R.drawable.pin_slot);
         slot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LayoutParams params = new LayoutParams(widest, tall);
         slot.setLayoutParams(params);
@@ -115,7 +115,7 @@ public final class PinSlots extends LinearLayout {
         int width = widest;
         // Eight slots share the room four had.
         if (slots > 0 && MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
-            width = cellWidth(room - getPaddingLeft() - getPaddingRight(), slots, widest, gap);
+            width = cellWidth(room - getPaddingLeft() - getPaddingRight(), slots, toRead ? Integer.MAX_VALUE : widest, gap);
         }
         for (int i = 0; i < slots; i++) {
             TextView slot = (TextView) getChildAt(i);
@@ -127,7 +127,7 @@ public final class PinSlots extends LinearLayout {
                 // four tabular figures together and restore their requested size when space returns.
                 float size = Math.min(digitSize, width * 1.15f);
                 if (size != slot.getTextSize()) slot.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size);
-                params.height = Math.min(tall, width * 2);
+                params.height = Math.round(size * READ_LINE);
             }
         }
         super.onMeasure(widthSpec, heightSpec);

@@ -1,22 +1,22 @@
 package com.limelight.preferences;
 
 import android.os.Bundle;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 
-import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
 import com.limelight.binding.input.WheelSlots;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.ui.NightjarActivity;
 import com.limelight.ui.RadialQuickWheelView;
+import com.limelight.ui.RowGroup;
 import com.limelight.ui.StreamMenu;
 import com.limelight.ui.SubPageFocus;
 import com.limelight.ui.TopAppBar;
+import com.limelight.ui.WrapRow;
 import com.limelight.utils.UiHelper;
 
 import java.util.ArrayList;
@@ -36,30 +36,26 @@ public final class RadialWheelActivity extends NightjarActivity {
     private static final int WIDE_DP = 600;
     private static final int WHEEL_DP = 300;
 
-    private final MaterialButton[] rows = new MaterialButton[WheelSlots.COUNT];
+    private final View[] rows = new View[WheelSlots.COUNT];
     private WheelSlots.Seat[] seats;
     private RadialQuickWheelView wheel;
     private TextView lastWayOut;
-    private MaterialButton reset;
+    private View reset;
     private AlertDialog dialog;
-
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         UiHelper.setLocale(this);
-        android.widget.FrameLayout page = TopAppBar.setUpPage(this, R.string.wheel_places_title, this::finish);
+        android.widget.FrameLayout frame = SubPage.inFrame(this, R.string.wheel_places_title, this::finish);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        TopAppBar.addScrollingBody(page, content);
-        content.addView(text(R.string.wheel_places_help, R.style.TextAppearance_Nightjar_Body));
+        TopAppBar.addScrollingBody(frame, content);
+        new RowPage(content).text(getText(R.string.wheel_places_help));
 
         boolean wide = getResources().getConfiguration().screenWidthDp >= WIDE_DP;
         LinearLayout columns = new LinearLayout(this);
         columns.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        columns.setClipChildren(false);
         content.addView(columns);
         wheel = new RadialQuickWheelView(this);
         wheel.setEditing(true);
@@ -71,29 +67,33 @@ public final class RadialWheelActivity extends NightjarActivity {
         });
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        columns.addView(wheel, wide ? new LinearLayout.LayoutParams(0, dp(WHEEL_DP), 1)
-                : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(WHEEL_DP)));
+        LinearLayout.LayoutParams beside = wide ? new LinearLayout.LayoutParams(0, dp(WHEEL_DP), 1)
+                : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(WHEEL_DP));
+        beside.topMargin = getResources().getDimensionPixelSize(R.dimen.settings_group_gap);
+        if (wide) beside.setMarginEnd(getResources().getDimensionPixelSize(R.dimen.space_l));
+        columns.addView(wheel, beside);
         columns.addView(list, wide ? new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1)
                 : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        RowPage page = new RowPage(list);
+        RowGroup places = page.group(null);
         for (int i = 0; i < rows.length; i++) {
             int place = i;
-            rows[i] = button(list, () -> choose(place));
-            rows[i].setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            rows[i] = page.choice(places, getString(PLACES[i]), "", () -> choose(place));
             rows[i].setOnFocusChangeListener((view, focused) -> { if (focused) wheel.setSelectedSector(place); });
         }
-        lastWayOut = text(R.string.wheel_places_last_way_out, R.style.TextAppearance_Nightjar_Supporting);
-        list.addView(lastWayOut);
-        button(list, () -> {
+        lastWayOut = page.text(getText(R.string.wheel_places_last_way_out));
+        WrapRow buttons = page.buttons();
+        View windows = page.button(buttons, R.string.wheel_places_windows, false, () -> {
             WheelSlots.useWindowsSuggestion(this);
             show();
-        }).setText(R.string.wheel_places_windows);
-        reset = button(list, () -> {
+        });
+        RowPage.downTo(rows[rows.length - 1], windows);
+        reset = page.button(buttons, R.string.stream_hotkey_reset, false, () -> {
             WheelSlots.reset(this);
             show();
             // The button is off now, and focus would leave the page with it.
             if (!rows[0].isInTouchMode()) rows[0].requestFocus();
         });
-        reset.setText(R.string.stream_hotkey_reset);
         show();
         SubPageFocus.apply(this, findViewById(R.id.page_content));
         UiHelper.notifyNewRootView(this);
@@ -113,7 +113,7 @@ public final class RadialWheelActivity extends NightjarActivity {
         boolean last = false;
         for (int i = 0; i < seats.length; i++) {
             last |= seats[i].lastWayOut;
-            rows[i].setText(getString(PLACES[i]) + " · " + name(seats[i]));
+            rows[i].<TextView>findViewById(android.R.id.summary).setText(name(seats[i]));
         }
         lastWayOut.setVisibility(last ? View.VISIBLE : View.GONE);
         reset.setEnabled(!WheelSlots.saved(this).isEmpty());
@@ -195,23 +195,5 @@ public final class RadialWheelActivity extends NightjarActivity {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
-    private TextView text(int value, int appearance) {
-        TextView view = new TextView(this);
-        view.setTextAppearance(this, appearance);
-        view.setText(value);
-        return view;
-    }
-
-    private MaterialButton button(LinearLayout list, Runnable action) {
-        MaterialButton button = new MaterialButton(this, null, R.attr.nightjarButtonTonalStyle);
-        button.setAllCaps(false);
-        button.setOnClickListener(view -> action.run());
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(4);
-        list.addView(button, params);
-        return button;
     }
 }

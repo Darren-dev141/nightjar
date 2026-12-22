@@ -1,33 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- One destination in the shell bar (Home, PCs, Settings); the current one is selected. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- One destination in the shell bar (Games, Work, PCs, Settings); the current one is selected. ShellItem sets a phone's. -->
     <style name="Widget.Nightjar.ShellItem" parent="Widget.Material3.Button.TextButton.Icon">
+        <item name="android:background">@drawable/shell_item</item>
+        <item name="backgroundTint">@null</item>
+        <item name="rippleColor">@null</item>
         <item name="android:minHeight">@dimen/touch_target</item>
-        <item name="android:maxLines">1</item>
-        <item name="android:textColor">@color/shell_item_text</item>
-        <item name="iconTint">@color/shell_item_text</item>
-        <item name="backgroundTint">@color/shell_item_background</item>
-        <item name="strokeColor">@color/shell_item_stroke</item>
-        <item name="strokeWidth">?attr/nightjarFocusRingWidth</item>
-        <item name="iconSize">20dp</item>
-        <item name="iconPadding">6dp</item>
-        <item name="android:paddingStart">14dp</item>
-        <item name="android:paddingEnd">16dp</item>
-    </style>
-    <style name="Widget.Nightjar.HomeDestination" parent="Widget.Nightjar.ShellItem">
-        <item name="backgroundTint">@color/home_destination_fill</item>
-        <item name="android:textColor">@color/home_destination_text</item>
-        <item name="android:textSize">18sp</item>
-        <item name="android:letterSpacing">-0.01</item>
-        <item name="android:paddingBottom">9dp</item>
-        <item name="strokeColor">@color/home_destination_stroke</item>
-        <item name="strokeWidth">@dimen/glass_ring_width</item>
-        <item name="cornerRadius">@dimen/nj_radius_control</item>
+        <item name="android:minWidth">0dp</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
-        <item name="android:paddingStart">@dimen/space_s</item>
-        <item name="android:paddingEnd">@dimen/space_s</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingLeft">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:paddingRight">12dp</item>
         <item name="android:paddingTop">0dp</item>
-        <item name="android:fontFamily">?attr/nightjarFaceStrong</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textAppearance">@style/TextAppearance.Nightjar.Label</item>
+        <item name="android:textColor">@color/shell_item_text</item>
+        <item name="iconTint">@color/shell_item_text</item>
+        <item name="iconSize">20dp</item>
+        <item name="iconPadding">8dp</item>
+        <item name="iconGravity">textStart</item>
+    </style>
+    <!-- The word under a phone's destination. -->
+    <style name="TextAppearance.Nightjar.Tab" parent="TextAppearance.Nightjar.Label">
+        <item name="android:textSize">@dimen/nj_type_tab_size</item>
+        <item name="android:lineHeight" tools:targetApi="p">@dimen/nj_type_tab_line</item>
+        <item name="lineHeight">@dimen/nj_type_tab_line</item>
+        <item name="android:letterSpacing">0.008</item>
+    </style>
+    <!-- The app's name beside its mark. -->
+    <style name="TextAppearance.Nightjar.Brand" parent="TextAppearance.Nightjar.Title">
+        <item name="android:textSize">17sp</item>
+        <item name="android:lineHeight" tools:targetApi="p">24sp</item>
+        <item name="lineHeight">24sp</item>
+        <item name="android:letterSpacing">-0.018</item>
     </style>
 </resources>

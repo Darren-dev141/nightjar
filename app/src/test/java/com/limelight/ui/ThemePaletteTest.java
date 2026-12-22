@@ -47,10 +47,10 @@ public class ThemePaletteTest {
         int surface = color(theme, com.google.android.material.R.attr.colorSurface);
         int onSurface = color(theme, com.google.android.material.R.attr.colorOnSurface);
         int container = color(theme, com.google.android.material.R.attr.colorSurfaceContainerHigh);
-        assertTrue("text on amber", ColorUtils.calculateContrast(
+        assertTrue("text on ruby", ColorUtils.calculateContrast(
                 color(theme, com.google.android.material.R.attr.colorOnPrimary), primary) >= TEXT);
-        assertTrue("amber text and icons on the surface", ColorUtils.calculateContrast(primary, surface) >= TEXT);
-        assertTrue("amber text in dialogs", ColorUtils.calculateContrast(primary, container) >= TEXT);
+        assertTrue("ruby text and icons on the surface", ColorUtils.calculateContrast(primary, surface) >= TEXT);
+        assertTrue("ruby text in dialogs", ColorUtils.calculateContrast(primary, container) >= TEXT);
         assertTrue("body text", ColorUtils.calculateContrast(onSurface, surface) >= TEXT);
         assertTrue("secondary text", ColorUtils.calculateContrast(
                 color(theme, com.google.android.material.R.attr.colorOnSurfaceVariant), container) >= TEXT);
@@ -68,7 +68,7 @@ public class ThemePaletteTest {
                 ((android.widget.TextView) row.findViewById(android.R.id.summary)).getCurrentTextColor());
         assertEquals(color(theme, R.attr.glassRing), androidx.appcompat.content.res.AppCompatResources.getColorStateList(theme, R.color.card_stroke)
                 .getColorForState(new int[] {android.R.attr.state_focused}, 0));
-        assertEquals(color(theme, com.google.android.material.R.attr.colorOnPrimaryContainer),
+        assertEquals(color(theme, R.attr.glassOnSelected),
                 androidx.appcompat.content.res.AppCompatResources.getColorStateList(theme, R.color.chip_text)
                         .getColorForState(new int[] {android.R.attr.state_checked}, 0));
         android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888);
@@ -89,9 +89,9 @@ public class ThemePaletteTest {
     @Config(qualifiers = "night")
     public void nightThemeIsRubyOnObsidianAndReadable() {
         Context app = themed(R.style.AppTheme);
-        assertEquals(0xFF090A0D, color(app, com.google.android.material.R.attr.colorSurface));
-        assertEquals(0xFFFF7596, color(app, androidx.appcompat.R.attr.colorPrimary));
-        assertEquals(0xFFF5F7FA, color(app, R.attr.glassRing));
+        assertEquals(0xFF0B0A0E, color(app, com.google.android.material.R.attr.colorSurface));
+        assertEquals(0xFFFA809A, color(app, androidx.appcompat.R.attr.colorPrimary));
+        assertEquals(0xFFF6F5F8, color(app, R.attr.glassRing));
         assertContrast("ruby CTA white ink", res(app, R.color.nj_color_on_moon), res(app, R.color.nj_color_moon), TEXT);
         assertContrast("outlined soft danger", res(app, R.color.nj_color_danger_text), res(app, R.color.nj_color_danger_soft_fill), TEXT);
         assertReadable(app);
@@ -101,8 +101,8 @@ public class ThemePaletteTest {
     @Config(qualifiers = "notnight")
     public void dayThemeUsesDeepRubyThatStaysReadable() {
         Context app = themed(R.style.AppTheme);
-        assertEquals(0xFFC81942, color(app, androidx.appcompat.R.attr.colorPrimary));
-        assertEquals(0xFF111318, color(app, R.attr.glassRing));
+        assertEquals(0xFFB61441, color(app, androidx.appcompat.R.attr.colorPrimary));
+        assertEquals(0xFF18161D, color(app, R.attr.glassRing));
         assertReadable(app);
     }
 
@@ -111,8 +111,8 @@ public class ThemePaletteTest {
     public void streamThemeStaysDarkWhenTheSystemThemeIsLight() {
         Context stream = themed(R.style.StreamTheme);
         Context app = themed(R.style.AppTheme);
-        assertEquals(0xFF090A0D, color(stream, com.google.android.material.R.attr.colorSurface));
-        assertEquals(0xFFFF7596, color(stream, androidx.appcompat.R.attr.colorPrimary));
+        assertEquals(0xFF0B0A0E, color(stream, com.google.android.material.R.attr.colorSurface));
+        assertEquals(0xFFFA809A, color(stream, androidx.appcompat.R.attr.colorPrimary));
         assertNotEquals(color(app, com.google.android.material.R.attr.colorSurface),
                 color(stream, com.google.android.material.R.attr.colorSurface));
         TypedValue light = new TypedValue();
@@ -182,7 +182,7 @@ public class ThemePaletteTest {
         assertContrast("media ink", 0xffffffff, scrimOnWhite, TEXT);
         assertContrast("media ok", res(theme, R.color.tv_status_live), scrimOnWhite, TEXT);
         assertContrast("media warn", res(theme, R.color.night_status_warn), scrimOnWhite, TEXT);
-        assertContrast("media danger", res(theme, R.color.night_error), scrimOnWhite, TEXT);
+        assertContrast("media danger", res(theme, R.color.media_error), scrimOnWhite, TEXT);
         // Live dots sit on dark scrims in both themes, so they keep the night ok tone.
         assertEquals(res(theme, R.color.night_status_ok), res(theme, R.color.status_live));
         assertEquals(res(theme, R.color.night_status_ok), res(theme, R.color.tv_status_live));
@@ -192,8 +192,8 @@ public class ThemePaletteTest {
     @Config(qualifiers = "night")
     public void nightTokenPairsMeetTheirContrastFloors() {
         Context app = themed(R.style.AppTheme);
-        assertEquals(0xFF5FD38D, res(app, R.color.status_ok));
-        assertEquals(0xFFF5D06B, res(app, R.color.status_warn));
+        assertEquals(0xFF52DB9C, res(app, R.color.status_ok));
+        assertEquals(0xFFF1BF4E, res(app, R.color.status_warn));
         assertTokenPairs(app);
     }
 
@@ -201,8 +201,8 @@ public class ThemePaletteTest {
     @Config(qualifiers = "notnight")
     public void dayTokenPairsMeetTheirContrastFloors() {
         Context app = themed(R.style.AppTheme);
-        assertEquals(0xFF1D6B39, res(app, R.color.status_ok));
-        assertEquals(0xFF7A5200, res(app, R.color.status_warn));
+        assertEquals(0xFF006940, res(app, R.color.status_ok));
+        assertEquals(0xFF885500, res(app, R.color.status_warn));
         assertTokenPairs(app);
     }
 
@@ -237,7 +237,7 @@ public class ThemePaletteTest {
     @Test
     @Config(qualifiers = "notnight")
     public void darkOledAndHighContrastDrawablesStayDarkUnderLightSystemTheme() {
-        int[] drawables = {R.drawable.bg_detail_card, R.drawable.bg_search_sky, R.drawable.settings_search_background};
+        int[] drawables = {R.drawable.bg_search_sky, R.drawable.settings_search_background};
         Context dark = themed(R.style.DarkTheme);
         Context oled = themed(R.style.OledBlackTheme);
         Context hc = new ContextThemeWrapper(themed(R.style.DarkTheme), R.style.ThemeOverlay_Nightjar_HighContrast);

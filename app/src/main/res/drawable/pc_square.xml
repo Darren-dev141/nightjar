@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the PC's glyph stands on: a control's fill. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="@dimen/nj_radius_control" />
+    <solid android:color="?attr/glassControlFill" />
+</shape>

@@ -22,6 +22,7 @@ use nightjar_policy::radial_wheel::{
 use nightjar_policy::wheel_slots::Seat;
 
 use super::control_center_cards::{line, lines};
+use super::design_tokens as tokens;
 use super::safe_area;
 use crate::glyphs::{self, Icon};
 use crate::input_source::InputSource;
@@ -38,13 +39,10 @@ const EDITOR_MARGIN: f32 = 6.0;
 const EDITOR_FOCUS: f32 = 3.0;
 /// Tessellation subdivisions along each wedge's inner and outer arcs.
 const WEDGE_ARC_STEPS: usize = 16;
-/// Tessellation subdivisions along the selected sector's outer accent arc.
-const ACCENT_ARC_STEPS: usize = 18;
 
 /// Precomputed unit-circle directions for one place (eliminates ~430 `sincosf` calls/frame).
 struct SectorUnitGeom {
     arc: [Vec2; WEDGE_ARC_STEPS + 1],
-    accent: [Vec2; ACCENT_ARC_STEPS + 1],
     mid: Vec2,
 }
 
@@ -60,17 +58,9 @@ static WHEEL_UNIT_GEOM: LazyLock<[SectorUnitGeom; SECTOR_COUNT]> = LazyLock::new
             let (s, c) = (start_rad + (end_rad - start_rad) * t).sin_cos();
             vec2(c, s)
         });
-        let accent_start = (start_deg + 2.0).to_radians();
-        let accent_sweep = (end_deg - start_deg - 4.0).to_radians();
-        let accent = std::array::from_fn(|i| {
-            let t = i as f32 / ACCENT_ARC_STEPS as f32;
-            let (s, c) = (accent_start + accent_sweep * t).sin_cos();
-            vec2(c, s)
-        });
         let (ms, mc) = center_deg.to_radians().sin_cos();
         SectorUnitGeom {
             arc,
-            accent,
             mid: vec2(mc, ms),
         }
     })
@@ -175,7 +165,7 @@ pub enum Action {
     Cancel,
 }
 
-/// Zero-blur palette for the radial wheel (Night Smoked Obsidian vs High Contrast AAA).
+/// The wheel's colours, at night (it stands over a stream) and in high contrast.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Palette {
     scrim: Color32,
@@ -187,8 +177,6 @@ struct Palette {
     wedge_rim: Color32,
     wedge_unavailable_rim: Color32,
     wedge_rim_width: f32,
-    accent_arc: Color32,
-    accent_arc_width: f32,
     label_ink: Color32,
     icon_ink: Color32,
     unavailable_ink: Color32,
@@ -206,43 +194,32 @@ struct Palette {
     countdown_width: f32,
 }
 
-const fn pm_channel(c: u8, a: u8) -> u8 {
-    ((c as u16 * a as u16 + 127) / 255) as u8
-}
-
-const fn pm_rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
-    Color32::from_rgba_premultiplied(pm_channel(r, a), pm_channel(g, a), pm_channel(b, a), a)
-}
-
+/// The wheel over a stream: the HUD's fill, one ruby for the sector that is picked, no blur.
 fn palette(hc: bool) -> Palette {
     if hc {
         Palette {
-            scrim: pm_rgba(0x00, 0x00, 0x00, 0xCC),
-            wedge_fill: Color32::BLACK,
-            wedge_unavailable_fill: Color32::from_rgb(0x14, 0x14, 0x18),
-            // HC_RUBY_FILL (#9E0D32) with #FFFFFF ink = 8.21:1 (>= 7:1 AAA).
+            scrim: tokens::COLOR_SCRIM,
+            wedge_fill: ob::HC_CANVAS,
+            wedge_unavailable_fill: ob::HC_CANVAS,
             wedge_selected_fill: ob::HC_RUBY_FILL,
-            wedge_selected_unavailable_fill: Color32::from_rgb(0x28, 0x28, 0x30),
-            // Deep crimson (#8C1D18) with #FFFFFF ink = 9.11:1 (>= 7:1 AAA).
-            wedge_danger_fill: Color32::from_rgb(0x8C, 0x1D, 0x18),
-            wedge_rim: Color32::WHITE,
-            wedge_unavailable_rim: Color32::from_rgb(0xA6, 0xA6, 0xB2),
+            wedge_selected_unavailable_fill: ob::HC_CANVAS,
+            wedge_danger_fill: ob::HC_ERROR,
+            wedge_rim: ob::HC_ON_SURFACE,
+            wedge_unavailable_rim: ob::HC_RIM,
             wedge_rim_width: 2.0,
-            accent_arc: Color32::WHITE,
-            accent_arc_width: 3.5,
-            label_ink: Color32::WHITE,
-            icon_ink: Color32::WHITE,
-            unavailable_ink: Color32::from_rgb(0xB8, 0xB8, 0xC4),
-            selected_ink: Color32::WHITE,
-            danger_ink: Color32::WHITE,
+            label_ink: ob::HC_ON_SURFACE,
+            icon_ink: ob::HC_ON_SURFACE,
+            unavailable_ink: ob::HC_RIM,
+            selected_ink: ob::HC_RUBY_ON_FILL,
+            danger_ink: ob::HC_RUBY_ON_FILL,
             active_dot: ob::HC_RUBY_TEXT,
-            hub_fill: Color32::BLACK,
-            hub_rim_neutral: Color32::WHITE,
+            hub_fill: ob::HC_CANVAS,
+            hub_rim_neutral: ob::HC_ON_SURFACE,
             hub_rim_selected: ob::HC_RIM,
             hub_rim_width: 2.5,
-            hub_title_ink: Color32::WHITE,
+            hub_title_ink: ob::HC_ON_SURFACE,
             hub_sub_ink: ob::HC_RUBY_TEXT,
-            countdown_track: pm_rgba(0xFF, 0xFF, 0xFF, 0x66),
+            countdown_track: tokens::TINT_SEG_ON_FILL,
             countdown_arc: ob::HC_RUBY_TEXT,
             countdown_width: 4.5,
         }
@@ -250,31 +227,27 @@ fn palette(hc: bool) -> Palette {
         Palette {
             scrim: ob::DRAWER_SCRIM,
             wedge_fill: ob::SURFACE_HUD_FILL,
-            wedge_unavailable_fill: pm_rgba(0x0E, 0x10, 0x16, 0xB8),
-            // Opaque Rubylight Ruby (#CE1E49) at 92% alpha with crisp white ink.
-            wedge_selected_fill: pm_rgba(0xCE, 0x1E, 0x49, 0xEB),
-            wedge_selected_unavailable_fill: pm_rgba(0x26, 0x29, 0x36, 0xE6),
-            // Rich danger crimson (#B51936) at 92% alpha with crisp white ink.
-            wedge_danger_fill: pm_rgba(0xB5, 0x19, 0x36, 0xEB),
+            wedge_unavailable_fill: ob::SURFACE_HUD_FILL,
+            wedge_selected_fill: ob::RUBY_FILL,
+            wedge_selected_unavailable_fill: ob::DRAWER_CARD_FILL,
+            wedge_danger_fill: tokens::COLOR_DANGER_SOFT_FILL,
             wedge_rim: ob::SURFACE_HUD_RIM,
-            wedge_unavailable_rim: pm_rgba(0xFF, 0xFF, 0xFF, 0x24),
-            wedge_rim_width: 1.25,
-            accent_arc: ob::RUBY_TEXT,
-            accent_arc_width: 3.0,
+            wedge_unavailable_rim: ob::SURFACE_HUD_RIM,
+            wedge_rim_width: 1.0,
             label_ink: ob::SURFACE_HUD_LABEL,
             icon_ink: ob::DRAWER_LABEL_SECONDARY,
-            unavailable_ink: Color32::from_rgb(0x7C, 0x82, 0x94),
+            unavailable_ink: ob::NIGHT_OUTLINE,
             selected_ink: ob::RUBY_ON_FILL,
-            danger_ink: ob::RUBY_ON_FILL,
+            danger_ink: tokens::COLOR_DANGER_TEXT,
             active_dot: ob::RUBY_TEXT,
-            hub_fill: pm_rgba(0x0E, 0x10, 0x16, 0xF0),
-            hub_rim_neutral: ob::RUBY_TEXT,
+            hub_fill: ob::DRAWER_PANEL_FILL,
+            hub_rim_neutral: ob::SURFACE_HUD_RIM,
             hub_rim_selected: ob::SURFACE_HUD_RIM,
-            hub_rim_width: 1.8,
+            hub_rim_width: 1.0,
             hub_title_ink: ob::SURFACE_HUD_LABEL,
-            hub_sub_ink: ob::RUBY_TEXT,
-            countdown_track: pm_rgba(0xFF, 0x75, 0x96, 0x44),
-            countdown_arc: Color32::from_rgb(0xFF, 0x4F, 0x73),
+            hub_sub_ink: ob::DRAWER_LABEL_SECONDARY,
+            countdown_track: tokens::TINT_TRACK_FILL,
+            countdown_arc: ob::RUBY_TEXT,
             countdown_width: 4.5,
         }
     }
@@ -557,18 +530,6 @@ fn paint_places(
             Stroke::new(pal.wedge_rim_width, rim_color),
         ));
 
-        if is_selected && is_available {
-            let accent_r = geom.outer_r - pal.accent_arc_width * 0.5;
-            let mut pts = Vec::with_capacity(ACCENT_ARC_STEPS + 1);
-            for &dir in &ug.accent {
-                pts.push(geom.center + dir * accent_r);
-            }
-            painter.add(Shape::line(
-                pts,
-                Stroke::new(pal.accent_arc_width, pal.accent_arc),
-            ));
-        }
-
         let Some(icon) = shown.icon else {
             continue;
         };
@@ -664,6 +625,10 @@ pub fn editor(
     let focused = Place::ALL
         .into_iter()
         .find(|place| responses[place.index()].has_focus());
+    // Night behind it as over a stream, on a light page too.
+    let night = geom.outer_r + EDITOR_MARGIN / 2.0;
+    ui.painter()
+        .circle_filled(geom.center, night, ob::NIGHT_CANVAS);
     paint_places(ui, geom, &pal, places, Some(focused.unwrap_or(chosen)));
     let painter = ui.painter();
     painter.circle_filled(geom.center, geom.hub_r, pal.hub_fill);
@@ -920,7 +885,6 @@ pub fn draw(ctx: &Context, view: &View<'_>) -> Action {
 mod tests {
     use super::*;
     use crate::glyphs::Style as UiStyle;
-    use crate::ui::design_tokens as tokens;
 
     /// The wheel of someone who never changed it.
     fn usual(toggles: WheelToggles) -> [Shown<'static>; SECTOR_COUNT] {

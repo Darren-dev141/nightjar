@@ -142,7 +142,7 @@ def find(label, scroll=False):
                 if not (label.startswith(f"{PACKAGE}:id/shell_")
                         or label in (f"{PACKAGE}:id/settings_search_button", f"{PACKAGE}:id/pc_options_hint")):
                     bar_ids.update({
-                        f"{PACKAGE}:id/settings_bottom_row",
+                        f"{PACKAGE}:id/shell_bottom",
                         f"{PACKAGE}:id/home_bottom_row",
                         f"{PACKAGE}:id/pc_bottom_row",
                         f"{PACKAGE}:id/app_bottom_row",
@@ -197,7 +197,7 @@ def find_text(pattern, scroll=False):
     for _ in range(24 if scroll else 8):
         root = tree()
         bottom_bars = [bounds(b)[1] for b in root.iter("node")
-                       if b.get("resource-id") in ("android:id/navigationBarBackground", f"{PACKAGE}:id/settings_bottom_row")
+                       if b.get("resource-id") in ("android:id/navigationBarBackground", f"{PACKAGE}:id/shell_bottom")
                        and bounds(b)[1] > 0]
         bottom_limit = min(bottom_bars) if bottom_bars else None
         for node in root.iter("node"):

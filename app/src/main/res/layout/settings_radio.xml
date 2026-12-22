@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One of several choices as a row (RowPage, which puts its mark on the rows' inset): full width, so its name wraps and a remote moves straight from row to row. -->
+<com.google.android.material.radiobutton.MaterialRadioButton xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/settings_line_height"
+    android:paddingStart="@dimen/space_m" android:paddingEnd="@dimen/settings_row_inset"
+    android:paddingTop="@dimen/settings_line_padding" android:paddingBottom="@dimen/settings_line_padding"
+    android:drawablePadding="6dp" android:background="@drawable/settings_row_touch" android:foreground="@drawable/settings_row_focused" android:defaultFocusHighlightEnabled="false"
+    android:textAppearance="@style/TextAppearance.Nightjar.RowName" android:textColor="@color/text_on_surface" />

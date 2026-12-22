@@ -15,7 +15,6 @@ import android.provider.OpenableColumns;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.lifecycle.AndroidViewModel;
@@ -23,12 +22,13 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.google.android.material.appbar.MaterialToolbar;
-import com.google.android.material.button.MaterialButton;
-import com.google.android.material.materialswitch.MaterialSwitch;
 import com.limelight.R;
+import com.limelight.ui.GlassButton;
 import com.limelight.ui.NightjarActivity;
+import com.limelight.ui.RowGroup;
 import com.limelight.ui.SubPageFocus;
 import com.limelight.ui.TopAppBar;
+import com.limelight.ui.WrapRow;
 import com.limelight.utils.ColorLutStore;
 import com.limelight.utils.UiHelper;
 
@@ -42,11 +42,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class ColorLutSettings extends NightjarActivity {
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
     private static final int IMPORT_SDR = 1;
     private static final int IMPORT_HDR = 2;
     private static final String STATE_PENDING_DISPLAY_ID = "lut_pending_display_id";
@@ -76,6 +71,7 @@ public class ColorLutSettings extends NightjarActivity {
         setContentView(R.layout.activity_color_lut_settings);
         MaterialToolbar toolbar = TopAppBar.configure(this, R.id.color_lut_toolbar, getString(R.string.color_lut_title), 0);
         TopAppBar.setUpNavigation(toolbar, R.id.color_lut_back, view -> finish());
+        SubPage.place(this, toolbar, Runnable::run);
         work = new ViewModelProvider(this).get(LutWork.class);
         if (pendingPickerSeq > 0L) {
             work.restorePickerRevision(pendingPickerSeq);
@@ -83,15 +79,6 @@ public class ColorLutSettings extends NightjarActivity {
         work.busy.observe(this, ignored -> refresh());
         work.message.observe(this, ignored -> refresh());
         UiHelper.notifyNewRootView(this);
-        View root = findViewById(android.R.id.content);
-        View content = findViewById(R.id.color_lut_root);
-        root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (content.getLeft() != view.getPaddingLeft() || content.getTop() != view.getPaddingTop() ||
-                    content.getRight() != view.getWidth() - view.getPaddingRight() ||
-                    content.getBottom() != view.getHeight() - view.getPaddingBottom()) {
-                content.post(content::requestLayout);
-            }
-        });
     }
 
     @Override
@@ -118,6 +105,7 @@ public class ColorLutSettings extends NightjarActivity {
             focusKey = (String) focused.getTag(R.id.focus_key);
         }
         content.removeAllViews();
+        RowPage page = new RowPage(content);
 
         StreamScreen screen = StreamScreen.of(this);
         activeDisplayId = screen == null ? null : screen.id;
@@ -125,103 +113,75 @@ public class ColorLutSettings extends NightjarActivity {
 
         boolean busy = Boolean.TRUE.equals(work.busy.getValue());
         if (activeDisplayId == null) {
-            addText(content, getString(R.string.color_lut_unknown_display), false);
+            page.text(getString(R.string.color_lut_unknown_display));
             restoreFocus(content, busy);
             SubPageFocus.apply(this, content);
             return;
         }
         ColorLutStore.DisplayEntry entry = ColorLutStore.get(this, activeDisplayId);
 
-        addText(content, getString(R.string.color_lut_display_header, activeDisplayName), true);
-        addText(content, getString(R.string.color_lut_explanation), false);
+        page.text(getString(R.string.color_lut_display_header, activeDisplayName) + "\n" + getString(R.string.color_lut_explanation));
         if (entry != null && entry.isFallback) {
-            addText(content, getString(R.string.color_lut_inherited_note), false);
+            page.text(getString(R.string.color_lut_inherited_note));
         }
 
-        addSlotSection(content, ColorLutStore.Kind.SDR, R.string.color_lut_sdr_title,
+        addSlotSection(page, ColorLutStore.Kind.SDR, R.string.color_lut_sdr_title,
                 entry, busy);
-        addSlotSection(content, ColorLutStore.Kind.HDR, R.string.color_lut_hdr_title,
+        addSlotSection(page, ColorLutStore.Kind.HDR, R.string.color_lut_hdr_title,
                 entry, busy);
 
         String message = busy ? getString(R.string.color_lut_working) : work.message.getValue();
         if (message != null && !message.isEmpty()) {
-            addText(content, message, false);
+            page.text(message).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         }
 
         restoreFocus(content, busy);
         SubPageFocus.apply(this, content);
     }
 
-    private void addSlotSection(LinearLayout parent, ColorLutStore.Kind kind, int headingRes,
+    private void addSlotSection(RowPage page, ColorLutStore.Kind kind, int headingRes,
                                 ColorLutStore.DisplayEntry entry, boolean busy) {
-        addText(parent, getString(headingRes), true);
+        RowGroup group = page.group(getText(headingRes));
         ColorLutStore.Slot slot = entry == null ? null : entry.slot(kind);
         String targetKey = entry != null ? entry.matchedKey : activeDisplayId;
         boolean exactMatch = entry != null && !entry.isFallback;
 
         if (slot == null) {
-            addText(parent, getString(R.string.color_lut_not_assigned), false);
+            page.row(group, getText(R.string.color_lut_not_assigned), null, null);
         } else {
             boolean filePresent = ColorLutStore.assetExists(this, slot);
-            String stateText;
-            if (!filePresent) {
-                stateText = getString(R.string.color_lut_status_missing);
-            } else if (slot.enabled) {
-                stateText = getString(R.string.color_lut_status_enabled);
-            } else {
-                stateText = getString(R.string.color_lut_status_disabled);
-            }
-            addText(parent, getString(R.string.color_lut_slot_detail, slot.label, slot.gridSummary(), stateText), false);
-
-            MaterialSwitch enableSwitch = new MaterialSwitch(this);
-            enableSwitch.setText(R.string.color_lut_enable_toggle);
-            enableSwitch.setChecked(slot.enabled);
-            enableSwitch.setEnabled(!busy && filePresent);
-            enableSwitch.setTag(R.id.focus_key, "toggle:" + kind.wire);
-            enableSwitch.setMinHeight(getResources().getDimensionPixelSize(R.dimen.touch_target));
-            enableSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                Context app = getApplicationContext();
-                work.run(activeDisplayId + ":" + kind.wire, () -> {
-                    boolean saved = ColorLutStore.setEnabled(app, targetKey, kind, isChecked);
-                    return saved ? null : app.getString(R.string.color_lut_save_failed);
-                });
-            });
-            parent.addView(enableSwitch, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            int state = !filePresent ? R.string.color_lut_status_missing
+                    : slot.enabled ? R.string.color_lut_status_enabled : R.string.color_lut_status_disabled;
+            View enable = page.toggle(group, getText(R.string.color_lut_enable_toggle),
+                    getString(R.string.color_lut_slot_detail, slot.label, slot.gridSummary(), getString(state)), slot.enabled, isChecked -> {
+                        Context app = getApplicationContext();
+                        work.run(activeDisplayId + ":" + kind.wire, () -> {
+                            boolean saved = ColorLutStore.setEnabled(app, targetKey, kind, isChecked);
+                            return saved ? null : app.getString(R.string.color_lut_save_failed);
+                        });
+                    });
+            enable.setTag(R.id.focus_key, "toggle:" + kind.wire);
+            RowPage.enable(enable, !busy && filePresent);
         }
 
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
-        int gap = getResources().getDimensionPixelSize(R.dimen.space_s);
-
-        MaterialButton importButton = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonStyle);
-        importButton.setText(R.string.color_lut_import);
+        WrapRow buttons = page.buttons();
+        GlassButton importButton = page.button(buttons, R.string.color_lut_import, false, () -> launchPicker(kind));
         importButton.setEnabled(!busy);
         importButton.setTag(R.id.focus_key, "import:" + kind.wire);
-        importButton.setOnClickListener(v -> launchPicker(kind));
-        buttons.addView(importButton);
-
-        MaterialButton removeButton = new MaterialButton(this, null, R.attr.nightjarButtonDestructiveStyle);
-        removeButton.setText(R.string.color_lut_remove);
-        removeButton.setEnabled(!busy && slot != null && exactMatch);
-        removeButton.setTag(R.id.focus_key, "remove:" + kind.wire);
-        LinearLayout.LayoutParams removeParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        removeParams.setMarginStart(gap);
-        removeButton.setOnClickListener(v -> {
-            Context app = getApplicationContext();
-            String id = activeDisplayId;
-            work.run(id + ":" + kind.wire, () -> {
-                boolean removed = ColorLutStore.removeSlot(app, id, kind);
-                return app.getString(removed ? R.string.color_lut_removed : R.string.color_lut_save_failed);
+        // Only this screen's own table can be removed, not the one it takes from the built-in display.
+        if (slot != null && exactMatch) {
+            GlassButton removeButton = page.button(buttons, R.string.color_lut_remove, false, () -> {
+                Context app = getApplicationContext();
+                String id = activeDisplayId;
+                work.run(id + ":" + kind.wire, () -> {
+                    boolean removed = ColorLutStore.removeSlot(app, id, kind);
+                    return app.getString(removed ? R.string.color_lut_removed : R.string.color_lut_save_failed);
+                });
             });
-        });
-        buttons.addView(removeButton, removeParams);
-
-        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowParams.bottomMargin = getResources().getDimensionPixelSize(R.dimen.space_m);
-        parent.addView(buttons, rowParams);
+            removeButton.setDanger();
+            removeButton.setEnabled(!busy);
+            removeButton.setTag(R.id.focus_key, "remove:" + kind.wire);
+        }
     }
 
     private void launchPicker(ColorLutStore.Kind kind) {
@@ -300,18 +260,6 @@ public class ColorLutSettings extends NightjarActivity {
             // Fallback to URI last path segment or parsed .cube TITLE.
         }
         return uri.getLastPathSegment();
-    }
-
-    private void addText(LinearLayout content, String text, boolean heading) {
-        TextView view = new TextView(this);
-        view.setTextAppearance(this, heading
-                ? com.google.android.material.R.style.TextAppearance_Material3_TitleMedium
-                : R.style.TextAppearance_Nightjar_Body);
-        view.setText(text);
-        int top = Math.round((heading ? 14 : 6) * getResources().getDisplayMetrics().density);
-        int bottom = Math.round(6 * getResources().getDisplayMetrics().density);
-        view.setPadding(0, top, 0, bottom);
-        content.addView(view);
     }
 
     private void restoreFocus(LinearLayout content, boolean busy) {

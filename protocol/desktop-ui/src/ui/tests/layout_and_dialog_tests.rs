@@ -66,13 +66,13 @@ fn update_banner_fits_an_iphone_and_an_apple_tv() {
             vec2(320.0, 568.0),
             true,
             insets(0.0, 0.0),
-            BOTTOM_TAB_BAR_ROOM,
+            design_tokens::SIZE_TAB_BAR_HEIGHT,
         ),
         (
             vec2(393.0, 852.0),
             true,
             insets(0.0, 34.0),
-            BOTTOM_TAB_BAR_ROOM,
+            design_tokens::SIZE_TAB_BAR_HEIGHT,
         ),
         (vec2(1920.0, 1080.0), false, insets(80.0, 60.0), 0.0),
     ] {
@@ -677,7 +677,7 @@ fn the_details_page_lists_co_op_sessions_only_where_the_pc_offers_them_and_joins
     let mut commands = listed(&mut f);
     assert!(
         shows(&f, "Portal 2")
-            && shows(&f, "Free slots: 1")
+            && f.drawn.iter().any(|t| t.contains("Free slots: 1"))
             && shows(&f, "Player 1: Fold7")
             && shows(&f, "Player 2: Free"),
         "{:?}",

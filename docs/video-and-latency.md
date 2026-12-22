@@ -73,7 +73,7 @@ Where the hardware decoder has no native 4:4:4, **Automatic** uses packed full c
 
 - **Single display-output stage.** When enabled for the active display, the 3D LUT runs once on the displayed video image—after color conversion, upscaling, tone mapping, and Frame Warp, and before final output encoding or dithering—without modifying overlays, Control Center, or HUDs. When disabled or unassigned, zero extra passes or sampling cost are incurred.
 - **SDR vs. HDR10 routing.** SDR streams (including HDR-to-SDR tone-mapped output) use the SDR slot; HDR10 (BT.2020/PQ) streams use the HDR10 slot. Dolby Vision and HLG streams bypass 3D LUTs with an explicit stream notice rather than applying a mismatched color space.
-- **Instant A/B toggle.** While a LUT is loaded for the active stream, the Control Center **Picture** tab provides a **Color LUT** quick toggle for instant before/after comparison without reconnecting.
+- **Instant A/B toggle.** While a LUT is loaded for the active stream, the Control Center's **Picture** section provides a **Color LUT** quick toggle for instant before/after comparison without reconnecting.
 - **Platform support.** Works on Android (Vulkan renderer, PyroWave Vulkan renderer, and OpenGL ES 3.0 for SDR and packed 4:4:4; HDR10 3D LUTs negotiate the Vulkan renderer automatically), Windows (D3D11), Linux (GPU/Vulkan renderer via `SDL_GPU`, automatically promoted from Automatic renderer mode when needed), and macOS (Metal via `SDL_GPU`).
 
 ## Refresh rate and VRR

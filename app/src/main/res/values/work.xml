@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Work (client/design/README.md, "Work"). -->
+<resources>
+    <!-- Between two sections of the page, and from a section's name to its rows. -->
+    <dimen name="work_section_gap">@dimen/nj_space_xxl</dimen>
+    <dimen name="work_heading_gap">@dimen/nj_space_m</dimen>
+    <!-- The widest the page runs. -->
+    <dimen name="work_page_most">1200dp</dimen>
+    <!-- The narrowest a row's words get beside its controls; below it the controls stand under them. -->
+    <dimen name="work_row_words">132dp</dimen>
+    <!-- The narrowest a column gets before the overview's two stand under each other. -->
+    <dimen name="work_column">340dp</dimen>
+    <!-- Room for the focus ring inside what scrolls sideways. -->
+    <dimen name="work_ring_room">8dp</dimen>
+    <!-- The live picture of the session on the page. -->
+    <dimen name="work_surface_height">220dp</dimen>
+</resources>

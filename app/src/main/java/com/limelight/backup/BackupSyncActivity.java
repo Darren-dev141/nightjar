@@ -797,25 +797,25 @@ public class BackupSyncActivity extends NightjarActivity {
         EditText pass1 = new EditText(this);
         pass1.setHint(R.string.backup_password_hint);
         pass1.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(pass1);
+        box.addView(pass1, com.limelight.ui.FieldLook.row(this));
 
         EditText pass2 = new EditText(this);
         pass2.setHint(R.string.backup_password_confirm_hint);
         pass2.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(pass2);
+        box.addView(pass2, com.limelight.ui.FieldLook.row(this));
 
         final CheckBox includeKeys;
         if (allowIncludeKeys) {
             includeKeys = new CheckBox(this);
             includeKeys.setText(R.string.backup_include_keys_checkbox);
             includeKeys.setChecked(false);
-            box.addView(includeKeys);
+            box.addView(includeKeys, com.limelight.ui.FieldLook.row(this));
 
             TextView keyWarning = new TextView(this);
             keyWarning.setText(R.string.backup_include_keys_warning);
             keyWarning.setTextColor(getColor(R.color.on_surface_variant));
             keyWarning.setTextSize(12f);
-            box.addView(keyWarning);
+            box.addView(keyWarning, com.limelight.ui.FieldLook.row(this));
         } else {
             includeKeys = null;
         }
@@ -845,7 +845,7 @@ public class BackupSyncActivity extends NightjarActivity {
         EditText pass = new EditText(this);
         pass.setHint(R.string.backup_password_hint);
         pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(pass);
+        box.addView(pass, com.limelight.ui.FieldLook.row(this));
 
         return showPasswordDialog(R.string.backup_unlock_title, box, dialog -> {
             String value = pass.getText().toString();

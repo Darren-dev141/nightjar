@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 
 use egui::{Color32, ColorImage, Context, Id, TextureId};
 
-use crate::theme::shade;
 use crate::ui::design_tokens as t;
 
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
@@ -33,10 +32,17 @@ const HERO_BLUR_SIGMA: f32 = 16.0;
 /// blur radius is unchanged.
 const HERO_QUARTER_SIZE: [usize; 2] = [HERO_SIZE[0] / 4, HERO_SIZE[1] / 4];
 
+/// The thumbnail grid of wide art.
+const WIDE_SIZE: [usize; 2] = [96, 54];
+/// How soft the copy behind a stage is, in pixels of half a thumbnail: about 45 points on a window 1280 wide.
+const SOFT_SIGMA: f32 = 1.5;
+
 /// Keep the thumbnail and a quarter-resolution blur from the cover worker so the UI
 /// can grade the wash for either theme without rerunning the Gaussian passes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreparedCover {
+    /// The thumbnail's size: [`HERO_SIZE`] for a cover, [`WIDE_SIZE`] for wide art.
+    size: [usize; 2],
     thumb: Arc<[[u8; 3]]>,
     plain_margins: bool,
     /// Quarter-size (`HERO_SIZE / 4`) double-blurred hero wash base.
@@ -47,25 +53,46 @@ impl PreparedCover {
     /// Computes the `HERO_SIZE` thumbnail and double-blurred hero wash base off the UI thread.
     pub fn from_cover(cover: &ColorImage) -> Self {
         let small = squash_to(cover, HERO_SIZE);
-        let thumb: Vec<[u8; 3]> = small
-            .iter()
-            .map(|c| c.map(|v| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8))
-            .collect();
+        let thumb = bytes_of(&small);
         let hero_blur: Vec<[u16; 3]> = hero_blur_quarter(&small)
             .into_iter()
             .map(|c| c.map(|v| (v * 65535.0 + 0.5).clamp(0.0, 65535.0) as u16))
             .collect();
         Self {
+            size: HERO_SIZE,
             plain_margins: plain_margins(&thumb),
             thumb: thumb.into(),
             hero_blur: Some(hero_blur.into()),
         }
     }
 
+    /// What a stage needs of wide art beside the art itself, off the UI thread.
+    pub fn from_wide(art: &ColorImage) -> Self {
+        Self {
+            size: WIDE_SIZE,
+            thumb: bytes_of(&squash_to(art, WIDE_SIZE)).into(),
+            plain_margins: false,
+            hero_blur: None,
+        }
+    }
+
+    /// The picture out of focus, in its own colours.
+    fn soft(&self) -> ColorImage {
+        let small: Vec<[f32; 3]> = self
+            .thumb
+            .iter()
+            .map(|c| c.map(|v| f32::from(v) / 255.0))
+            .collect();
+        let half = [self.size[0] / 2, self.size[1] / 2];
+        let blurred = gaussian(&downsample(&small, self.size, 2), half, SOFT_SIGMA);
+        finish(&blurred, half)
+    }
+
     #[cfg(any(test, feature = "demo-library"))]
     fn thumb_only(cover: &ColorImage) -> Self {
         let thumb = thumb_bytes(cover);
         Self {
+            size: HERO_SIZE,
             plain_margins: plain_margins(&thumb),
             thumb,
             hero_blur: None,
@@ -122,6 +149,32 @@ struct CoverThumbs {
     by_art: HashMap<TextureId, Arc<PreparedCover>>,
     /// Squashed `HERO_SIZE` thumbnail (and optional worker-blurred hero wash) by Night ambient `TextureId`.
     by_ambient: HashMap<TextureId, Arc<PreparedCover>>,
+    /// The soft copies stages have shown, by the `TextureId` of their picture.
+    softs: HashMap<TextureId, egui::TextureHandle>,
+}
+
+fn bytes_of(pixels: &[[f32; 3]]) -> Vec<[u8; 3]> {
+    pixels
+        .iter()
+        .map(|c| c.map(|v| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8))
+        .collect()
+}
+
+/// The picture uploaded as `art` out of focus, for the stage it stands on: baked once, from the thumbnail
+/// its worker made. None for a picture nobody prepared.
+pub fn soft_texture(ctx: &Context, art: TextureId) -> Option<egui::TextureHandle> {
+    let cache = cover_cache(ctx);
+    let prepared = {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(soft) = guard.softs.get(&art) {
+            return Some(soft.clone());
+        }
+        guard.by_art.get(&art).cloned()?
+    };
+    let soft = ctx.load_texture("stage-soft", prepared.soft(), egui::TextureOptions::LINEAR);
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    guard.softs.insert(art, soft.clone());
+    Some(soft)
 }
 
 fn cover_cache(ctx: &Context) -> Arc<Mutex<CoverThumbs>> {
@@ -133,11 +186,7 @@ fn cover_cache(ctx: &Context) -> Arc<Mutex<CoverThumbs>> {
 
 #[cfg(any(test, feature = "demo-library"))]
 fn thumb_bytes(cover: &ColorImage) -> Arc<[[u8; 3]]> {
-    let vec: Vec<[u8; 3]> = squash_to(cover, HERO_SIZE)
-        .into_iter()
-        .map(|c| c.map(|v| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8))
-        .collect();
-    vec.into()
+    bytes_of(&squash_to(cover, HERO_SIZE)).into()
 }
 
 fn thumb_image(thumb: &[[u8; 3]]) -> ColorImage {
@@ -219,6 +268,7 @@ pub fn retain_covers(ctx: &Context, mut keep: impl FnMut(TextureId) -> bool) {
     let cache = cover_cache(ctx);
     let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     guard.by_art.retain(|&id, _| keep(id));
+    guard.softs.retain(|&id, _| keep(id));
     guard.by_ambient.retain(|&id, _| keep(id));
 }
 
@@ -553,85 +603,6 @@ pub fn glow_of(baked: &ColorImage) -> Color32 {
     let strength = GLOW_ALPHA * (brightest / GLOW_DARK_BELOW).min(1.0);
     let [r, g, b] = lit.map(|v| (v * strength * 255.0).round() as u8);
     Color32::from_rgba_premultiplied(r, g, b, (strength * 255.0).round() as u8)
-}
-
-/// The ambient of a game without art: its tile's gradient, under the Night luminance cap.
-pub fn bake_tile(top: Color32, bottom: Color32) -> ColorImage {
-    bake_tile_with(top, bottom, grade)
-}
-
-/// The Day-mode ambient of a game without art: its tile's gradient lifted to the Day pastel floor.
-pub fn bake_tile_day(top: Color32, bottom: Color32) -> ColorImage {
-    bake_tile_with(top, bottom, grade_day)
-}
-
-fn bake_tile_with(top: Color32, bottom: Color32, grade_fn: fn([f32; 3]) -> [f32; 3]) -> ColorImage {
-    let [w, h] = SIZE;
-    let channel = |c: Color32| [c.r(), c.g(), c.b()].map(|v| f32::from(v) / 255.0);
-    let (top, bottom) = (channel(top), channel(bottom));
-    // The tile's 165 degree gradient.
-    let (dx, dy) = (165f32.to_radians().sin(), -165f32.to_radians().cos());
-    let span = dx.abs() * w as f32 + dy.abs() * h as f32;
-    let mut pixels = vec![[0.0f32; 3]; w * h];
-    for y in 0..h {
-        for x in 0..w {
-            let along =
-                ((x as f32 - w as f32 / 2.0) * dx + (y as f32 - h as f32 / 2.0) * dy) / span + 0.5;
-            let mix = std::array::from_fn(|k| top[k] + (bottom[k] - top[k]) * along);
-            pixels[y * w + x] = grade_fn(mix);
-        }
-    }
-    finish(&pixels, SIZE)
-}
-
-/// The stage's bake. A cover's ambient is a blur, which hides how small it is; the stage is one
-/// wide, faint gradient, where a bake that coarse would show as bands in the dark. This fine, the
-/// noise [`finish`] adds stays near a pixel's size on screen and the gradient reads as continuous.
-const STAGE_SIZE: [usize; 2] = [640, 360];
-/// Where the stage reaches its middle colour, the page's canvas, top to bottom.
-const STAGE_MID_AT: f32 = 0.46;
-
-/// The stage light at `d` of its reach: full in the middle and nothing at its reach, where its
-/// slope and its curvature are nothing too, so there is no edge to see, neither a disc's nor a
-/// cone's.
-pub fn stage_light(d: f32) -> f32 {
-    let inside = (1.0 - d * d).max(0.0);
-    inside * inside * inside
-}
-
-/// The stage a page without art stands on: its colours, top to bottom, under one wide light around
-/// `light` (fractions of the bake, `reach` likewise), `strength` of the token's. What glass samples
-/// there.
-pub fn bake_stage(light: [f32; 2], reach: [f32; 2], strength: f32) -> ColorImage {
-    let [w, h] = STAGE_SIZE;
-    let channel = |c: Color32| [c.r(), c.g(), c.b(), c.a()].map(|v| f32::from(v) / 255.0);
-    let (top, mid, bottom, glow) = (
-        channel(shade::SKY_TOP.get()),
-        channel(shade::SKY_MID.get()),
-        channel(shade::SKY_BOTTOM.get()),
-        channel(shade::SKY_GLOW.get()),
-    );
-    let mut pixels = vec![[0.0f32; 3]; w * h];
-    for y in 0..h {
-        let v = (y as f32 + 0.5) / h as f32;
-        let (from, to, along) = if v < STAGE_MID_AT {
-            (top, mid, v / STAGE_MID_AT)
-        } else {
-            (mid, bottom, (v - STAGE_MID_AT) / (1.0 - STAGE_MID_AT))
-        };
-        // Eased, so the gradient has no crease where it reaches the canvas.
-        let along = along * along * (3.0 - 2.0 * along);
-        for x in 0..w {
-            let d = (((x as f32 + 0.5) / w as f32 - light[0]) / reach[0])
-                .hypot((v - light[1]) / reach[1]);
-            let lit = strength * stage_light(d);
-            pixels[y * w + x] = std::array::from_fn(|k| {
-                let floor = from[k] + (to[k] - from[k]) * along;
-                floor * (1.0 - glow[3] * lit) + glow[k] * lit
-            });
-        }
-    }
-    finish(&pixels, STAGE_SIZE)
 }
 
 #[cfg(test)]

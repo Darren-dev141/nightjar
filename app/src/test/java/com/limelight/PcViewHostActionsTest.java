@@ -308,7 +308,7 @@ public class PcViewHostActionsTest {
                     ((TextView) dialog.findViewById(R.id.pairing_cinema_where)).getText().toString());
             assertFalse(ReflectionHelpers.<Boolean>getField(screen, "runningPolling"));
 
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            dialog.findViewById(R.id.pairing_cinema_cancel).performClick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             worker.join(5000);
             assertFalse(worker.isAlive());
@@ -344,7 +344,7 @@ public class PcViewHostActionsTest {
             assertFalse("polling restarted during pairing", ReflectionHelpers.<Boolean>getField(screen, "runningPolling"));
 
             AlertDialog dialog = ReflectionHelpers.getField(screen.hostActions(), "pairingDialog");
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            dialog.findViewById(R.id.pairing_cinema_cancel).performClick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             worker.join(5000);
             assertTrue(ReflectionHelpers.<Boolean>getField(screen, "runningPolling"));
@@ -380,7 +380,7 @@ public class PcViewHostActionsTest {
             assertTrue("the pairing still runs", screen.hostActions().isPairing());
             assertTrue("its PIN still shows", dialog.isShowing());
 
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            dialog.findViewById(R.id.pairing_cinema_cancel).performClick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             worker.join(5000);
             assertFalse(screen.hostActions().isPairing());

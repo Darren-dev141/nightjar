@@ -1,0 +1,61 @@
+package com.limelight.ui;
+
+import android.content.Context;
+import android.graphics.Rect;
+import android.util.AttributeSet;
+import android.widget.ScrollView;
+
+import java.util.function.IntConsumer;
+
+/**
+ * The scroll of a page that runs under the frame's bars. What gets focus comes to stand between them, its ring included, and focus on
+ * the page's first part brings back its start.
+ */
+public final class PageScroll extends ScrollView {
+    private int over, under, first;
+    private final int reach;
+    private IntConsumer listener;
+
+    public PageScroll(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        FocusRing ring = new FocusRing(context);
+        reach = (int) Math.ceil(ring.outset()) + Math.round(4 * getResources().getDisplayMetrics().density);
+        setSmoothScrollingEnabled(!Motion.reduced(context));
+    }
+
+    /** What lies over the page at its top and foot, in pixels. */
+    public void setCovered(int over, int under) {
+        this.over = over;
+        this.under = under;
+    }
+
+    /** The page's first part, the stage, ends here: its controls are shown with everything over them. */
+    public void setFirst(int pixels) {
+        first = pixels;
+    }
+
+    /** Hears how far the page has scrolled, in pixels. */
+    public void setOnScrolled(IntConsumer listener) {
+        this.listener = listener;
+    }
+
+    @Override
+    protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+        super.onScrollChanged(l, t, oldl, oldt);
+        if (listener != null) listener.accept(Math.max(0, t));
+    }
+
+    @Override
+    protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect) {
+        if (getChildCount() == 0) return 0;
+        int from = getScrollY(), foot = getHeight() - under, to = from;
+        int most = Math.max(0, getChildAt(0).getHeight() - (getHeight() - getPaddingTop() - getPaddingBottom()));
+        if (rect.bottom + reach <= Math.min(first, foot)) {
+            to = 0;
+        } else {
+            if (rect.bottom + reach > from + foot) to = rect.bottom + reach - foot;
+            if (rect.top - reach < to + over) to = rect.top - reach - over;
+        }
+        return Math.max(0, Math.min(to, most)) - from;
+    }
+}

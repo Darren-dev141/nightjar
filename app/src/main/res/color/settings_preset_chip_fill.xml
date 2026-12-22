@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A preset chip: a control tint, the moon's fill on the preset in use. -->
+<!-- A choice: a control's fill, the neutral selected one on the choice in use. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_checked="true" android:color="?attr/glassSelectedFill" />
     <item android:color="?attr/glassControlFill" />

@@ -2,8 +2,6 @@ package com.limelight.ui;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.RectF;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -35,6 +33,7 @@ public final class TileGrid extends ViewGroup {
     /** {@code maxColumns} tiles to a row while each stays at least {@code minTileDp} wide at this font size. */
     public TileGrid(Context context, int gap, int maxColumns, int minTileDp) {
         super(context);
+        setChildrenDrawingOrderEnabled(true);
         this.gap = gap;
         this.maxColumns = maxColumns;
         float scale = context.getResources().getConfiguration().fontScale;
@@ -78,6 +77,15 @@ public final class TileGrid extends ViewGroup {
         setMeasuredDimension(width, height);
     }
 
+    /** The focused tile last: its ring lies over its neighbours. */
+    @Override
+    protected int getChildDrawingOrder(int count, int position) {
+        View focused = getFocusedChild();
+        int at = focused == null ? -1 : indexOfChild(focused);
+        if (at < 0 || position < at) return position;
+        return position == count - 1 ? at : position + 1;
+    }
+
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
@@ -97,29 +105,23 @@ public final class TileGrid extends ViewGroup {
     }
 
     /**
-     * A tile: its icon over a label of up to two lines, a quieter line under it (a shortcut's keys), and the controller
-     * button that runs it in the top start corner. On, it takes the selected tint and its ink; focused, the glass ring.
-     * Sized by {@code dimens_stream_menu}.
+     * A tile. In the Control Center its icon stands before its name and its state ({@link #setCard}); elsewhere the icon stands over a
+     * label of up to two lines. The controller button that runs it stands at the end of a Control Center's tile and of a way out under
+     * the pages; a tile too narrow for its name beside it has it under the icon. On, it takes the selected fill and its ink; focused, the app's ring.
      */
     public static final class Tile extends MaterialButton {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF box = new RectF();
+        private static final float[] NAME_STEPS = {1f, .933f, .867f};
+        private final KeyCap key;
         private final float dp;
-        private final float capText, cornerInset;
-        // A remote has no Y or RB: the caps only show while a controller is there to press them.
+        // A remote has no Y or RB: the keys only show while a controller is there to press them.
         private boolean capShown = true;
         private String hotkey;
-        private boolean hotkeyAtEnd;
-        private float endInset = -1;
-        private boolean inCorner;
         private boolean isSwitch;
-        // Control Center pill card chrome: leading icon, optional trailing chevron or hotkey cap.
-        private android.graphics.drawable.Drawable topStartIcon;
-        private android.graphics.drawable.Drawable trailingChevron;
-        private android.content.res.ColorStateList topStartTint;
-        private int topStartSize, topStartPad, sidePadPx, iconGapPx, chevronSizePx;
-        private boolean horizontalPill;
-        private int quietColor;
+        private boolean card, hotkeyAtEnd, keyUnder;
+        private android.graphics.drawable.Drawable cardIcon;
+        private android.content.res.ColorStateList cardTint;
+        private int iconSize, side, iconGap;
+        private float nameSize, leastName;
 
         public Tile(Context context) {
             this(context, com.google.android.material.R.attr.materialButtonOutlinedStyle);
@@ -127,171 +129,106 @@ public final class TileGrid extends ViewGroup {
 
         Tile(Context context, int style) {
             super(context, null, style);
-            android.content.res.Resources res = context.getResources();
-            dp = res.getDisplayMetrics().density;
-            capText = res.getDimension(R.dimen.stream_tile_cap_text);
-            cornerInset = res.getDimension(R.dimen.stream_tile_corner_inset);
-            resolveThemeColors();
+            dp = context.getResources().getDisplayMetrics().density;
+            key = new KeyCap(context);
         }
 
-        private void resolveThemeColors() {
-            quietColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, 0);
-        }
-
-        @Override
-        protected void onAttachedToWindow() {
-            super.onAttachedToWindow();
-            resolveThemeColors();
-        }
-
-        @Override
-        protected void onConfigurationChanged(android.content.res.Configuration newConfig) {
-            super.onConfigurationChanged(newConfig);
-            resolveThemeColors();
-        }
-
-        /** The controller button's cap, {@code "Y"}, or null. */
+        /** The controller button that runs it, {@code "Y"}, or null. */
         public void setHotkey(String hotkey) {
             this.hotkey = hotkey;
+            if (card) pad();
             invalidate();
         }
 
-        /** The cap at the end of a wide row, centred on its height, instead of in the top corner. */
-        void setHotkeyAtEnd(boolean atEnd) {
+        /** A way out has the button at its end, in the middle of its height; a tile whose icon stands over its label has it in the corner. */
+        public void setHotkeyAtEnd(boolean atEnd) {
             hotkeyAtEnd = atEnd;
             invalidate();
         }
 
-        /** The cap at the end, {@code inset} pixels in from it. */
-        void setHotkeyAtEnd(boolean atEnd, float inset) {
-            endInset = inset;
-            setHotkeyAtEnd(atEnd);
-        }
-
-        private float capWidth(float text) {
-            return Math.max(text + capText * 0.8f, capText * 1.6f);
-        }
-
-        private float capInset() {
-            if (!hotkeyAtEnd) return cornerInset;
-            return endInset >= 0 ? endInset : 2 * cornerInset + 4 * dp;
-        }
-
-        /** Horizontal pill card layout: leading icon, stacked title + subtitle, optional right chevron or hotkey cap. */
-        void setPillCard(int iconRes, int iconSize, android.content.res.ColorStateList tint, boolean showChevron,
-                         int sidePad, int vertPad, int iconGap) {
-            horizontalPill = true;
+        /** A tile of the Control Center: its icon before its words. {@code least} is the smallest its name may get to keep a word whole. */
+        void setCard(int iconRes, android.content.res.ColorStateList tint, int iconSize, int side, int iconGap, float least) {
+            card = true;
             super.setIcon(null);
-            android.graphics.drawable.Drawable raw = androidx.appcompat.content.res.AppCompatResources.getDrawable(getContext(), iconRes);
-            topStartIcon = raw == null ? null : raw.mutate();
-            topStartTint = tint;
-            topStartSize = iconSize;
-            sidePadPx = sidePad;
-            iconGapPx = iconGap;
-            topStartPad = vertPad;
-            chevronSizePx = showChevron ? Math.round(16 * dp) : 0;
-            if (showChevron) {
-                android.graphics.drawable.Drawable chev = androidx.appcompat.content.res.AppCompatResources.getDrawable(getContext(), R.drawable.ic_glass_right);
-                trailingChevron = chev == null ? null : chev.mutate();
-            } else {
-                trailingChevron = null;
-            }
-            applyPillPadding(sidePad, vertPad);
-            requestLayout();
-            invalidate();
+            cardTint = tint;
+            nameSize = getTextSize();
+            leastName = least;
+            this.iconSize = iconSize;
+            this.side = side;
+            this.iconGap = iconGap;
+            setIconResource(iconRes);
+            pad();
         }
 
-        private void applyPillPadding(int sidePad, int vertPad) {
-            int start = sidePad + topStartSize + iconGapPx;
-            int end = sidePad;
-            if (hotkey != null && capShown) {
-                end = Math.round(capReach()) + Math.round(6 * dp);
-                inCorner = false;
-            } else if (trailingChevron != null && chevronSizePx > 0) {
-                end = sidePad + chevronSizePx + Math.round(6 * dp);
-                inCorner = false;
-            }
-            setPaddingRelative(start, vertPad, end, vertPad);
+        private void pad() {
+            int above = Math.round(6 * dp);
+            // The words end before the key, as before the tile's edge.
+            setPaddingRelative(side + iconSize + iconGap, above, side + (keyUnder ? 0 : keyRoom()), above);
         }
 
-        void fitHeader(int height, int iconSize, int sidePad, int topPad, int iconGap, int bottomPad) {
+        private int keyRoom() {
+            return hotkey != null && capShown ? Math.round(key.width(hotkey) + 8 * dp) : 0;
+        }
+
+        /** The size at which no word of a tile's name is wider than {@code room}, or 0. */
+        private float nameSize(float room) {
+            for (float step : NAME_STEPS) {
+                float size = Math.max(leastName, nameSize * step);
+                if (wordsFit(size, room)) return size;
+            }
+            return 0f;
+        }
+
+        /** The height and the icon for a window as tall as it is now. */
+        void fit(int height, int iconSize) {
             setMinHeight(height);
             setMinimumHeight(height);
-            topStartSize = iconSize;
-            topStartPad = topPad;
-            sidePadPx = sidePad;
-            iconGapPx = iconGap;
-            if (horizontalPill) {
-                applyPillPadding(sidePad, topPad);
-            } else {
-                inCorner = hotkey != null && capShown;
-                int textTop = Math.max(topPad + iconSize + iconGap, inCorner ? capFoot() + Math.round(2 * dp) : 0);
-                setPaddingRelative(sidePad, textTop, sidePad, bottomPad);
-            }
+            if (this.iconSize == iconSize) return;
+            this.iconSize = iconSize;
+            pad();
             requestLayout();
             invalidate();
+        }
+
+        boolean isCard() {
+            return card;
         }
 
         @Override
         public void setIconResource(int iconResourceId) {
-            if (topStartIcon != null) {
-                android.graphics.drawable.Drawable raw = androidx.appcompat.content.res.AppCompatResources.getDrawable(getContext(), iconResourceId);
-                topStartIcon = raw == null ? null : raw.mutate();
-                invalidate();
+            if (!card) {
+                super.setIconResource(iconResourceId);
                 return;
             }
-            super.setIconResource(iconResourceId);
-        }
-
-        boolean hasTopStartHeader() {
-            return topStartIcon != null;
+            android.graphics.drawable.Drawable raw = androidx.appcompat.content.res.AppCompatResources.getDrawable(getContext(), iconResourceId);
+            cardIcon = raw == null ? null : raw.mutate();
+            invalidate();
         }
 
         @Override
         public android.graphics.drawable.Drawable getIcon() {
-            return topStartIcon != null ? topStartIcon : super.getIcon();
+            return cardIcon != null ? cardIcon : super.getIcon();
         }
 
-        /** Where the cap in the corner ends, in pixels from the top: the name starts under it. */
-        int capFoot() {
-            return Math.round(cornerInset - dp + capText * 1.45f);
-        }
-
-        private boolean wordsFit(float room) {
+        private boolean wordsFit(float size, float room) {
             CharSequence text = getText();
             int end = text.toString().indexOf('\n');
+            android.text.TextPaint paint = new android.text.TextPaint(getPaint());
+            paint.setTextSize(size);
             for (String word : text.subSequence(0, end < 0 ? text.length() : end).toString().split("\\s+")) {
-                if (getPaint().measureText(word) > room) return false;
+                if (paint.measureText(word) > room) return false;
             }
             return true;
         }
 
-        /** How far in from its edge the cap's far side stands, in pixels: what a label beside it must leave free. */
-        float capReach() {
-            if (hotkey == null) return 0;
-            paint.setTextSize(capText);
-            paint.setFakeBoldText(true);
-            float reach = capInset() + capWidth(paint.measureText(hotkey));
-            paint.setFakeBoldText(false);
-            return reach;
-        }
-
-        /** Whether the cap is drawn; its button works either way. */
+        /** Whether the button is shown; it works either way. */
         void setCapShown(boolean shown) {
             if (capShown == shown) return;
             capShown = shown;
-            if (horizontalPill) {
-                applyPillPadding(sidePadPx, topStartPad);
-                requestLayout();
-            } else if (topStartIcon != null) {
-                inCorner = hotkey != null && capShown;
-                int textTop = Math.max(topStartPad + topStartSize + iconGapPx, inCorner ? capFoot() + Math.round(2 * dp) : 0);
-                setPaddingRelative(sidePadPx, textTop, sidePadPx, getPaddingBottom());
-                requestLayout();
-            } else if (hotkeyAtEnd && hotkey != null) {
+            if (card) pad();
+            if (!card && hotkeyAtEnd && hotkey != null) {
                 int spacing = Math.round(8 * dp);
-                setPaddingRelative(getPaddingStart(), getPaddingTop(),
-                        capShown ? spacing * 5 : spacing * 3 / 2, getPaddingBottom());
+                setPaddingRelative(getPaddingStart(), getPaddingTop(), shown ? spacing * 5 : spacing * 3 / 2, getPaddingBottom());
                 requestLayout();
             }
             invalidate();
@@ -325,19 +262,28 @@ public final class TileGrid extends ViewGroup {
         }
 
         /**
-         * Words break at a syllable only when one alone is wider than the tile (Bildschirmtasten), so PC commands wraps
-         * between its words as desktop Nightjar's does, not inside one.
+         * A word wider than the tile (Bildschirmtasten) first makes the name a little smaller, and breaks at a syllable only when that
+         * is not enough. PC commands wraps between its words and not inside one.
          */
         @Override
         protected void onMeasure(int widthSpec, int heightSpec) {
             if (MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
-                int size = MeasureSpec.getSize(widthSpec);
-                if (horizontalPill) {
-                    inCorner = false;
-                } else if (topStartIcon != null) {
-                    inCorner = hotkey != null && capShown;
+                boolean fits;
+                if (card) {
+                    float room = MeasureSpec.getSize(widthSpec) - 2 * side - iconSize - iconGap;
+                    float size = nameSize(room - keyRoom());
+                    boolean under = size == 0f && keyRoom() > 0;
+                    if (under != keyUnder) {
+                        keyUnder = under;
+                        pad();
+                    }
+                    if (under) size = nameSize(room);
+                    fits = size > 0f;
+                    if (!fits) size = Math.max(leastName, nameSize * NAME_STEPS[NAME_STEPS.length - 1]);
+                    if (size != getTextSize()) setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size);
+                } else {
+                    fits = wordsFit(getTextSize(), MeasureSpec.getSize(widthSpec) - getCompoundPaddingLeft() - getCompoundPaddingRight());
                 }
-                boolean fits = wordsFit(size - getCompoundPaddingLeft() - getCompoundPaddingRight());
                 int frequency = fits ? android.text.Layout.HYPHENATION_FREQUENCY_NONE : android.text.Layout.HYPHENATION_FREQUENCY_FULL;
                 if (getHyphenationFrequency() != frequency) setHyphenationFrequency(frequency);
             }
@@ -348,63 +294,29 @@ public final class TileGrid extends ViewGroup {
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
-            if (topStartIcon != null && topStartSize > 0) {
-                int side = horizontalPill ? sidePadPx : getPaddingStart();
-                int ix = rtl ? getWidth() - side - topStartSize : side;
-                int iy = horizontalPill ? (getHeight() - topStartSize) / 2 : topStartPad;
-                if (topStartTint != null) {
-                    topStartIcon.setTint(topStartTint.getColorForState(getDrawableState(), getCurrentTextColor()));
-                }
-                topStartIcon.setBounds(ix, iy, ix + topStartSize, iy + topStartSize);
-                topStartIcon.draw(canvas);
+            boolean cap = hotkey != null && capShown;
+            int alpha = isEnabled() ? 255 : 102;
+            if (!card) {
+                if (!cap) return;
+                float in = 10 * dp + key.width(hotkey) / 2f;
+                key.draw(canvas, hotkey, rtl ? in : getWidth() - in, hotkeyAtEnd ? getHeight() / 2f : 8 * dp + key.height() / 2f, alpha);
+                return;
             }
-            int quiet = quietColor;
-            if (hotkey != null && capShown) {
-                paint.setStyle(Paint.Style.FILL);
-                paint.setTextSize(capText);
-                paint.setFakeBoldText(true);
-                float text = paint.measureText(hotkey);
-                float w = capWidth(text), h = capText * 1.45f;
-                boolean beside = hotkeyAtEnd && !inCorner;
-                float inset = horizontalPill ? sidePadPx : (topStartIcon != null ? getPaddingEnd() : (inCorner ? cornerInset : capInset()));
-                float left = rtl != hotkeyAtEnd ? getWidth() - inset - w : inset;
-                float top = horizontalPill ? (getHeight() - h) / 2f
-                        : topStartIcon != null ? Math.max(2 * dp, topStartPad + (topStartSize - h) / 2f)
-                        : (beside ? (getHeight() - h) / 2 : cornerInset - dp);
-                box.set(left, top, left + w, top + h);
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(dp);
-                paint.setColor(hotkeyAtEnd || isChecked() ? getCurrentTextColor() : quiet);
-                canvas.drawRoundRect(box, 3 * dp, 3 * dp, paint);
-                paint.setStyle(Paint.Style.FILL);
-                Paint.FontMetrics metrics = paint.getFontMetrics();
-                canvas.drawText(hotkey, box.centerX() - text / 2, box.centerY() - (metrics.ascent + metrics.descent) / 2, paint);
-                paint.setFakeBoldText(false);
-            } else if (horizontalPill && isCheckable() && getLayout() != null) {
-                // A visual indicator only. The whole card stays a single switch for touch and TalkBack.
-                // Drop it before sacrificing any text to large fonts or longer translations.
-                float room = getWidth() - getPaddingStart() - sidePadPx;
-                for (int i = 0; i < getLayout().getLineCount(); i++) {
-                    if (getLayout().getLineWidth(i) + 32 * dp > room) return;
-                }
-                float left = rtl ? sidePadPx : getWidth() - sidePadPx - 26 * dp;
-                float y = getHeight() / 2f;
-                int ink = isChecked() && topStartTint != null
-                        ? topStartTint.getColorForState(getDrawableState(), quiet) : quiet;
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(1.5f * dp);
-                box.set(left, y - 7 * dp, left + 26 * dp, y + 7 * dp);
-                paint.setColor(ink);
-                canvas.drawRoundRect(box, 7 * dp, 7 * dp, paint);
-                paint.setStyle(Paint.Style.FILL);
-                canvas.drawCircle(left + (rtl != isChecked() ? 19 : 7) * dp, y, 4 * dp, paint);
-            } else if (horizontalPill && trailingChevron != null && chevronSizePx > 0) {
-                int cx = rtl ? sidePadPx : getWidth() - sidePadPx - chevronSizePx;
-                int cy = (getHeight() - chevronSizePx) / 2;
-                trailingChevron.setTint((quiet & 0x00FFFFFF) | 0xA6000000);
-                trailingChevron.setBounds(cx, cy, cx + chevronSizePx, cy + chevronSizePx);
-                trailingChevron.draw(canvas);
+            float middle = side + iconSize / 2f;
+            if (rtl) middle = getWidth() - middle;
+            float below = cap && keyUnder ? 4 * dp + key.height() : 0f;
+            int top = Math.round((getHeight() - iconSize - below) / 2f);
+            if (cardIcon != null) {
+                int left = Math.round(middle - iconSize / 2f);
+                if (cardTint != null) cardIcon.setTint(cardTint.getColorForState(getDrawableState(), getCurrentTextColor()));
+                cardIcon.setAlpha(alpha);
+                cardIcon.setBounds(left, top, left + iconSize, top + iconSize);
+                cardIcon.draw(canvas);
             }
+            if (!cap) return;
+            float in = side + key.width(hotkey) / 2f;
+            if (keyUnder) key.draw(canvas, hotkey, middle, top + iconSize + below - key.height() / 2f, alpha);
+            else key.draw(canvas, hotkey, rtl ? in : getWidth() - in, getHeight() / 2f, alpha);
         }
     }
 
@@ -455,7 +367,7 @@ public final class TileGrid extends ViewGroup {
         // On a TV the ring grows the tile a little, as the sheet's toggles do.
         if ((res.getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
                 == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
-            tile.setStateListAnimator(Motion.controlFocus(context));
+            tile.setStateListAnimator(Motion.press(context));
         }
         if (hotkey != null) {
             tile.setContentDescription(label + (detail == null ? "" : ", " + detail) + ", " + hotkey);

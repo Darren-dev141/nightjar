@@ -1,0 +1,128 @@
+package com.limelight.ui;
+
+import android.content.Context;
+import android.util.AttributeSet;
+import android.view.View;
+import android.view.ViewGroup;
+
+import com.limelight.R;
+
+/**
+ * The bar of a wide window: Nightjar's mark and name, the destinations, then Search and the PC picker at the end side. Where a narrow
+ * window, a large font or a long translation leaves too little room, the name goes first, then the mark; the picker's name shortens
+ * before the destinations have to scroll.
+ */
+public final class ShellTopBar extends ViewGroup {
+    private static final int MAX_WIDTH = 1760, PICKER_LEAST = 120;
+    private final PageMetrics metrics;
+    private final int markGap, brandEnd, endGap;
+    private View mark, name, tabs, search, picker;
+
+    public ShellTopBar(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        metrics = PageMetrics.of(context);
+        markGap = metrics.px(metrics.large ? 10 : 8);
+        brandEnd = metrics.px(metrics.large ? 20 : 12);
+        endGap = metrics.px(8);
+        setClipChildren(false);
+        setClipToPadding(false);
+    }
+
+    @Override
+    protected void onFinishInflate() {
+        super.onFinishInflate();
+        mark = findViewById(R.id.shell_mark);
+        name = findViewById(R.id.shell_name);
+        tabs = findViewById(R.id.shell_bar);
+        search = findViewById(R.id.home_search);
+        picker = findViewById(R.id.home_pc);
+        if (!metrics.large) return;
+        mark.getLayoutParams().width = mark.getLayoutParams().height = metrics.px(30);
+        ((android.widget.TextView) name).setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 19);
+    }
+
+    /** The page's side margin; a window wider than the page centres it. */
+    private int side(int width) {
+        return Math.max(metrics.marginPx(), (width - metrics.px(MAX_WIDTH)) / 2 + metrics.marginPx());
+    }
+
+    /** The width the view asks for: the one its layout gives it, else what its content needs. */
+    private static int wish(View view) {
+        if (view.getVisibility() == GONE) return 0;
+        view.measure(sizeOf(view.getLayoutParams().width), heightOf(view));
+        return view.getMeasuredWidth();
+    }
+
+    private static int heightOf(View view) {
+        return sizeOf(view.getLayoutParams().height);
+    }
+
+    private static int sizeOf(int given) {
+        return given > 0 ? MeasureSpec.makeMeasureSpec(given, MeasureSpec.EXACTLY) : MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+    }
+
+    private static void give(View view, int width) {
+        view.measure(MeasureSpec.makeMeasureSpec(Math.max(0, width), MeasureSpec.EXACTLY), heightOf(view));
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        int width = MeasureSpec.getSize(widthSpec);
+        int room = width - getPaddingLeft() - getPaddingRight() - 2 * side(width - getPaddingLeft() - getPaddingRight());
+        int marks = wish(mark) + brandEnd, word = wish(name) + markGap, places = wish(tabs), find = wish(search), pc = wish(picker);
+        int end = (find > 0 ? find + endGap : 0) + (pc > 0 ? endGap : 0);
+        boolean showName = marks + word + places + end + pc <= room;
+        boolean showMark = showName || marks + places + end + Math.min(pc, metrics.px(PICKER_LEAST)) <= room;
+        int left = room - end - (showMark ? marks : 0) - (showName ? word : 0);
+        if (places + pc > left) pc = Math.max(Math.min(pc, metrics.px(PICKER_LEAST)), left - places);
+        give(mark, showMark ? marks - brandEnd : 0);
+        give(name, showName ? word - markGap : 0);
+        give(tabs, Math.min(places, left - pc));
+        if (pc > 0) give(picker, pc);
+        setMeasuredDimension(width, MeasureSpec.getSize(heightSpec));
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        int width = r - l, inner = width - getPaddingLeft() - getPaddingRight();
+        int side = side(inner);
+        boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+        int at = 0;
+        // What has no room now may have had some before: it must not stay standing under the destinations.
+        for (View brand : new View[] {mark, name}) if (brand.getMeasuredWidth() == 0) brand.layout(0, 0, 0, 0);
+        if (mark.getMeasuredWidth() > 0) {
+            at = place(mark, at, width, side, rtl);
+            if (name.getMeasuredWidth() > 0) at = place(name, at + markGap, width, side, rtl);
+            at += brandEnd;
+        }
+        // A destination's word starts at the margin where nothing stands before it.
+        else at = -((com.limelight.ui.GlassTabs) findViewById(R.id.shell_bar_items)).wordInset();
+        place(tabs, at, width, side, rtl);
+        int end = inner - 2 * side;
+        if (picker.getVisibility() != GONE) {
+            end -= picker.getMeasuredWidth();
+            place(picker, end, width, side, rtl);
+            end -= endGap;
+        }
+        if (search.getVisibility() != GONE) place(search, end - search.getMeasuredWidth(), width, side, rtl);
+    }
+
+    private int place(View view, int at, int width, int side, boolean rtl) {
+        int w = view.getMeasuredWidth(), h = view.getMeasuredHeight();
+        int start = side + at;
+        int left = rtl ? width - getPaddingRight() - start - w : getPaddingLeft() + start;
+        int top = getPaddingTop() + (getHeight() - getPaddingTop() - getPaddingBottom() - h) / 2;
+        view.layout(left, top, left + w, top + h);
+        return at + w;
+    }
+
+    @Override
+    public boolean shouldDelayChildPressedState() {
+        return false;
+    }
+
+    @Override
+    protected LayoutParams generateDefaultLayoutParams() {
+        return new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+    }
+}

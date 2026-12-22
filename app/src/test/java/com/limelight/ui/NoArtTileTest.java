@@ -21,31 +21,46 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
-/** Android and the desktop client give a title the same look: these values come from the design prototype's own hash. */
+/** Android, the desktop client and the console give a title the same look: the values are those of nightjar_policy::tile. */
 @RunWith(RobolectricTestRunner.class)
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @Config(sdk = 34, application = android.app.Application.class)
 public class NoArtTileTest {
-    private static void pinned(String title, int hash, int pair, int disc) {
+    /** {@code meet}, {@code start} and {@code end} are the steps of the title's hash that place the facets. */
+    private static void pinned(String title, int hash, int pair, int meet, int start, int end) {
         assertEquals(title, hash, NoArtTile.hash(title));
         assertEquals(title, pair, NoArtTile.pairOf(title));
-        assertEquals(title, disc, NoArtTile.discOf(title));
+        float[] at = MEET[meet];
+        float left = .62f + .04f * start, right = .66f + .04f * end;
+        float[][] expected = {{at[0], at[1], 0, 0, 1, 0}, {at[0], at[1], 0, 0, 0, left}, {at[0], at[1], 1, 0, 1, right},
+                {at[0], at[1], 0, left, 1, right}};
+        float[][] facets = NoArtTile.facets(title);
+        assertEquals(4, facets.length);
+        for (int i = 0; i < 4; i++) assertArrayEquals(title + " facet " + i, expected[i], facets[i], 1e-6f);
     }
 
+    private static final float[][] MEET = {{.64f, .30f}, {.34f, .36f}, {.72f, .42f}, {.44f, .24f}};
+
     @Test
-    public void theHashPicksWhatThePrototypeAndTheDesktopClientPick() {
-        pinned("", 0x811c9dc5, 1, 1);
-        pinned("a", 0xe40c292c, 4, 1);
-        pinned("Desktop", 0xdd8087b3, 3, 3);
-        pinned("Big Picture", 0x988584b3, 11, 0);
-        pinned("Photo Frame", 0x5eca700a, 10, 0);
-        pinned("Lunar Base", 0x72263bf0, 4, 3);
-        pinned("Karaoke Night", 0xdb5e012f, 7, 1);
-        pinned("Game Launcher", 0x6ef16931, 1, 1);
-        pinned("Media Center", 0xf6243618, 0, 2);
-        pinned("Studio PC", 0x92b89bf8, 4, 3);
-        pinned("Game-room PC", 0x44a970ca, 2, 0);
-        pinned("日本語", 0x805f5ce7, 3, 0);
+    public void theHashPicksWhatTheConsoleAndTheDesktopClientPick() {
+        pinned("", 0x811c9dc5, 3, 1, 3, 1);
+        pinned("a", 0xe40c292c, 5, 1, 2, 2);
+        pinned("Ashen Crown", 0x261a7d3b, 2, 1, 3, 3);
+        pinned("Starfall Vanguard", 0x3d59f562, 1, 1, 1, 3);
+        pinned("Skybound", 0x9069341e, 6, 0, 1, 3);
+        pinned("Tidebreaker", 0x47bc4ea3, 6, 2, 3, 0);
+        pinned("Frost Peak", 0x983f55c8, 6, 1, 1, 1);
+        pinned("Wayfarer", 0x1b53be86, 2, 2, 3, 3);
+        pinned("Desktop", 0xdd8087b3, 6, 3, 1, 0);
+        pinned("Lunar Base", 0x72263bf0, 7, 3, 2, 3);
+        pinned("Big Picture", 0x988584b3, 6, 0, 1, 0);
+        pinned("Photo Frame", 0x5eca700a, 2, 0, 0, 3);
+        pinned("Karaoke Night", 0xdb5e012f, 6, 1, 0, 0);
+        pinned("Game Launcher", 0x6ef16931, 0, 1, 2, 2);
+        pinned("Media Center", 0xf6243618, 0, 2, 1, 3);
+        pinned("Studio PC", 0x92b89bf8, 7, 3, 2, 1);
+        pinned("Game-room PC", 0x44a970ca, 4, 0, 0, 3);
+        pinned("日本語", 0x805f5ce7, 0, 0, 3, 1);
     }
 
     @Test
@@ -54,11 +69,11 @@ public class NoArtTileTest {
     }
 
     @Test
-    public void theDiscSitsWhereTheSpecPutsIt() {
-        assertArrayEquals(new float[]{.74f, .62f}, NoArtTile.discCentre("Big Picture"), 0f);
-        assertArrayEquals(new float[]{.26f, .7f}, NoArtTile.discCentre("Karaoke Night"), 0f);
-        assertArrayEquals(new float[]{.8f, .42f}, NoArtTile.discCentre("Media Center"), 0f);
-        assertArrayEquals(new float[]{.5f, .78f}, NoArtTile.discCentre("Lunar Base"), 0f);
+    public void onlyTheDesktopAndBigPictureShowAGlyph() {
+        assertEquals(R.drawable.ic_glass_pcs, NoArtTile.glyphOf(" Desktop"));
+        assertEquals(R.drawable.ic_gamepad, NoArtTile.glyphOf("Big Picture"));
+        assertEquals(R.drawable.ic_gamepad, NoArtTile.glyphOf("Steam Big Picture"));
+        assertEquals(0, NoArtTile.glyphOf("Desktop Tower"));
     }
 
     private static Context themed() {
@@ -100,9 +115,9 @@ public class NoArtTileTest {
         Bitmap ambient = NoArtTile.ambientSource(context, "Lunar Base");
         assertSame(ambient, NoArtTile.ambientSource(context, "Studio PC"));
         assertNotEquals(ambient, NoArtTile.ambientSource(context, "Big Picture"));
-        // Pair 4 from the top-left corner: close to the token, and not the page's colour.
+        // From the top-left corner: close to the pair's token, and not the page's colour.
         int topLeft = ambient.getPixel(0, 0);
-        int token = ContextCompat.getColor(context, R.color.nj_tile_pair4_top);
+        int token = ContextCompat.getColor(context, R.color.nj_tile_pair7_top);
         assertTrue(Math.abs(android.graphics.Color.red(topLeft) - android.graphics.Color.red(token)) < 40);
     }
 }

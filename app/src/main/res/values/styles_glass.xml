@@ -18,54 +18,6 @@
         <item name="android:fontWeight" tools:targetApi="p">700</item>
         <item name="android:letterSpacing">-0.02</item>
     </style>
-    <style name="TextAppearance.Nightjar.Glass.PageTitle" parent="">
-        <item name="android:textSize">@dimen/pcs_hero_title</item>
-        <item name="android:fontFamily">?attr/nightjarFaceBold</item>
-        <item name="fontFamily">?attr/nightjarFaceBold</item>
-        <item name="android:fontWeight" tools:targetApi="p">700</item>
-        <item name="android:letterSpacing">-0.02</item>
-    </style>
-    <style name="TextAppearance.Nightjar.Glass.PageStatus" parent="">
-        <item name="android:textSize">14sp</item>
-    </style>
-    <style name="TextAppearance.Nightjar.Glass.PcsTitle" parent="">
-        <item name="android:textSize">36sp</item>
-        <item name="android:lineHeight" tools:targetApi="p">42sp</item>
-        <item name="lineHeight">42sp</item>
-        <item name="android:fontFamily">?attr/nightjarFaceBold</item>
-        <item name="fontFamily">?attr/nightjarFaceBold</item>
-        <item name="android:fontWeight" tools:targetApi="p">700</item>
-        <item name="android:letterSpacing">-0.02</item>
-    </style>
-    <style name="TextAppearance.Nightjar.Glass.Size15" parent="">
-        <item name="android:textSize">15sp</item>
-    </style>
-    <style name="TextAppearance.Nightjar.Supporting.TileUpdate">
-        <item name="android:textSize">@dimen/tile_update_text</item>
-    </style>
-    <!-- The section's name over a two-pane page. -->
-    <style name="TextAppearance.Nightjar.Glass.PaneTitle" parent="">
-        <item name="android:textSize">@dimen/nj_type_title_size</item>
-        <item name="android:lineHeight" tools:targetApi="p">@dimen/nj_type_title_line</item>
-        <item name="lineHeight">@dimen/nj_type_title_line</item>
-        <item name="android:fontFamily">?attr/nightjarFaceBold</item>
-        <item name="fontFamily">?attr/nightjarFaceBold</item>
-        <item name="android:fontWeight" tools:targetApi="p">700</item>
-        <item name="android:letterSpacing">-0.015</item>
-    </style>
-    <!-- A row of a TV's rail. -->
-    <style name="TextAppearance.Nightjar.Glass.TvRailRow" parent="TextAppearance.Nightjar.Title">
-        <item name="android:textSize">20sp</item>
-    </style>
-    <style name="TextAppearance.Nightjar.Glass.Size17" parent="">
-        <item name="android:textSize">17sp</item>
-    </style>
-    <style name="TextAppearance.Nightjar.Glass.Size16" parent="">
-        <item name="android:textSize">16sp</item>
-    </style>
-    <style name="TextAppearance.Nightjar.Glass.Hint" parent="TextAppearance.Nightjar.Label">
-        <item name="android:textSize">14sp</item>
-    </style>
     <style name="TextAppearance.Nightjar.Glass.Tab" parent="TextAppearance.Nightjar.Label">
         <item name="android:textSize">@dimen/nj_type_tab_size</item>
         <item name="android:lineHeight" tools:targetApi="p">@dimen/nj_type_tab_line</item>
@@ -100,46 +52,71 @@
         <item name="lineHeight">@dimen/nj_type_title_line</item>
         <item name="android:letterSpacing">-0.015</item>
     </style>
-    <style name="Widget.Nightjar.Glass.Play" parent="Widget.Material3.Button">
-        <item name="android:minHeight">@dimen/nj_size_play_height</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
-        <item name="android:paddingStart">30dp</item>
-        <item name="android:paddingEnd">30dp</item>
-        <item name="android:textAppearance">@style/TextAppearance.Nightjar.Glass.Play</item>
+    <!-- The stage's ruby action and the quiet ones beside it: 52 high. -->
+    <style name="Widget.Nightjar.Glass.Play" parent="Widget.Nightjar.Glass.Control.Big">
+        <item name="android:paddingStart">23dp</item>
+        <item name="android:paddingLeft">23dp</item>
+        <item name="android:paddingEnd">26dp</item>
+        <item name="android:paddingRight">26dp</item>
         <item name="icon">@drawable/ic_glass_play</item>
-        <item name="iconSize">24dp</item>
-        <item name="iconPadding">12dp</item>
-        <item name="iconGravity">textStart</item>
         <item name="glassMoon">true</item>
-        <item name="elevation">0dp</item>
-        <item name="android:stateListAnimator">@null</item>
-        <item name="rippleColor">@color/shell_item_ripple</item>
     </style>
-    <style name="Widget.Nightjar.Glass.QuickPlay" parent="Widget.Nightjar.Glass.Play" />
-    <!-- Words alone until focus puts the ring around them. -->
+    <!-- Words alone until a pointer, a finger or focus is on them. -->
     <style name="Widget.Nightjar.Glass.Link" parent="Widget.Nightjar.Glass.Control">
-        <item name="android:paddingLeft">12dp</item>
-        <item name="android:paddingRight">12dp</item>
-        <item name="android:paddingStart">12dp</item>
-        <item name="android:paddingEnd">12dp</item>
-        <item name="android:textColor">?attr/colorPrimary</item>
         <item name="glassLink">true</item>
     </style>
+    <!-- Left and right stand beside start and end: without android:supportsRtl the ones Material's button brings would win. -->
     <style name="Widget.Nightjar.Glass.Control" parent="Widget.Material3.Button">
         <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:minWidth">0dp</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
         <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingLeft">18dp</item>
         <item name="android:paddingEnd">18dp</item>
-        <item name="android:textAppearance">@style/TextAppearance.Nightjar.Glass.Capsule</item>
+        <item name="android:paddingRight">18dp</item>
+        <item name="android:textAppearance">@style/TextAppearance.Nightjar.Label</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="iconTint">?attr/colorOnSurface</item>
         <item name="iconSize">20dp</item>
-        <item name="iconPadding">8dp</item>
+        <item name="iconPadding">9dp</item>
         <item name="iconGravity">textStart</item>
         <item name="elevation">0dp</item>
         <item name="android:stateListAnimator">@null</item>
-        <item name="rippleColor">@color/shell_item_ripple</item>
+        <item name="rippleColor">@null</item>
+    </style>
+    <!-- A square control with an icon, on a GlassSurface: the page's tools, as Search in the frame. -->
+    <style name="Widget.Nightjar.IconControl" parent="">
+        <item name="android:layout_width">@dimen/touch_target</item>
+        <item name="android:layout_height">@dimen/touch_target</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+        <item name="android:defaultFocusHighlightEnabled" tools:targetApi="o">false</item>
+    </style>
+    <style name="Widget.Nightjar.IconControl.Icon">
+        <item name="android:layout_width">22dp</item>
+        <item name="android:layout_height">22dp</item>
+        <item name="android:layout_gravity">center</item>
+        <item name="android:focusable">false</item>
+        <item name="android:clickable">false</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="tint">?attr/colorOnSurface</item>
+    </style>
+    <!-- A button that drops a menu (GlassFilterPopover): its word, then the chevron. -->
+    <style name="Widget.Nightjar.Trigger" parent="Widget.Nightjar.Glass.Control">
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingRight">14dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="icon">@drawable/ic_glass_down</item>
+        <item name="iconGravity">textEnd</item>
+        <item name="iconSize">17dp</item>
+        <item name="iconPadding">9dp</item>
+    </style>
+    <style name="Widget.Nightjar.Glass.Control.Big">
+        <item name="android:minHeight">@dimen/stage_action</item>
+        <item name="android:textAppearance">@style/TextAppearance.Nightjar.Action</item>
     </style>
 </resources>

@@ -55,7 +55,7 @@ public class SettingsRowCountTest {
         try (ActivityController<StreamSettings> controller = built.setup()) {
             StreamSettings screen = controller.get();
             int total = 0;
-            for (String section : StreamSettings.RAIL_SECTIONS) {
+            for (String section : StreamSettings.SECTIONS.keySet()) {
                 if (!listed(screen, section)) {
                     if (print) System.out.println("ROWS " + section + " not listed");
                     continue;

@@ -59,6 +59,10 @@ fn details_toggle<'a>(f: &'a Frames, label: &str) -> (&'a str, Rect) {
 }
 
 fn click_details_toggle(f: &mut Frames, label: &str, text: &str) {
+    // The row says its whole hint under the pointer, which can move the button down.
+    let (_, toggle) = details_toggle(f, label);
+    f.frame(vec![egui::Event::PointerMoved(toggle.center())]);
+    f.settle();
     let (state, toggle) = details_toggle(f, label);
     assert_eq!(state, text, "disclosure under {label}");
     f.click_at(toggle.center(), egui::PointerButton::Primary);
@@ -72,7 +76,8 @@ fn card_words<'f>(f: &'f Frames, label: &str) -> Vec<&'f str> {
         .find(|(t, ..)| t == label)
         .unwrap_or_else(|| panic!("{label} is not drawn: {:?}", f.drawn))
         .1;
-    let band = row.bottom() + 24.0..row.bottom() + 48.0 + crate::ui::settings_previews::CARD_H;
+    let toggle = details_toggle(f, label).1;
+    let band = toggle.bottom()..toggle.bottom() + 28.0 + crate::ui::settings_previews::CARD_H;
     f.placed
         .iter()
         .filter(|(t, r, _)| {
@@ -99,13 +104,8 @@ fn each_shape(shape: &egui::Shape, visit: &mut dyn FnMut(&egui::Shape)) {
 /// The video as the Video size card draws it: the frame under the row with a ruby line two
 /// points wide.
 fn video_drawn(f: &Frames) -> Rect {
-    let row = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "Video scaling")
-        .expect("the row")
-        .1;
-    let band = row.bottom() + 20.0..row.bottom() + 56.0 + crate::ui::settings_previews::CARD_H;
+    let toggle = details_toggle(f, "Video scaling").1;
+    let band = toggle.bottom()..toggle.bottom() + 28.0 + crate::ui::settings_previews::CARD_H;
     let mut found = None;
     for clipped in &f.shapes {
         each_shape(&clipped.shape, &mut |shape| {
@@ -332,6 +332,7 @@ fn the_cards_fit_a_narrow_window() {
         f.l.settings_view.section = "Display & image";
         f.l.go(Screen::Settings);
         f.settle();
+        open_page(&mut f, "Display & image");
         open_folds(&mut f);
         click_details_toggle(&mut f, "Frame pacing", "Show details");
         click_details_toggle(&mut f, "Upscaling", "Show details");
@@ -341,12 +342,7 @@ fn the_cards_fit_a_narrow_window() {
             f.drawn
         );
         assert_fits(&f, &format!("the cards at {width}"), false);
-        let row = f
-            .placed
-            .iter()
-            .find(|(t, ..)| t == "Frame pacing")
-            .expect("the row")
-            .1;
+        let toggle = details_toggle(&f, "Frame pacing").1;
         let words: Vec<Rect> = f
             .placed
             .iter()
@@ -358,9 +354,10 @@ fn the_cards_fit_a_narrow_window() {
         assert_eq!(words.len(), 3, "at {width}");
         for word in words {
             assert!(
-                word.top() > row.bottom()
-                    && word.bottom() < row.bottom() + 56.0 + crate::ui::settings_previews::CARD_H,
-                "at {width} the legend stays inside its card: {word:?} under {row:?}"
+                word.top() > toggle.bottom()
+                    && word.bottom()
+                        < toggle.bottom() + 28.0 + crate::ui::settings_previews::CARD_H,
+                "at {width} the legend stays inside its card: {word:?} under {toggle:?}"
             );
         }
     }

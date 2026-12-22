@@ -1,23 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A settings list's selector. The inset is the page's gutter: a list pads its rows by its selector's padding and widens the
-     selector by it again, so rows stand on the group's edge and the ring on the row, inside the group. -->
+<!-- A settings list's selector. The inset is the page's gutter: a list pads its rows by its selector's padding and widens the selector
+     by it again, so rows stand on their group's edge and the ring around the row, in the gutter. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_pressed="true">
+    <item android:state_focused="true" android:state_pressed="true">
         <inset android:insetLeft="@dimen/screen_gutter" android:insetRight="@dimen/screen_gutter">
-            <shape android:shape="rectangle">
-                <corners android:radius="@dimen/nj_radius_control" />
-                <solid android:color="?attr/colorControlHighlight" />
-            </shape>
+            <layer-list>
+                <item android:drawable="@drawable/settings_row_lift" />
+                <item android:drawable="@drawable/settings_row_ring" />
+            </layer-list>
         </inset>
     </item>
+    <item android:state_pressed="true">
+        <inset android:insetLeft="@dimen/screen_gutter" android:insetRight="@dimen/screen_gutter" android:drawable="@drawable/settings_row_lift" />
+    </item>
     <item android:state_focused="true">
-        <inset android:insetLeft="@dimen/screen_gutter" android:insetRight="@dimen/screen_gutter">
-            <shape android:shape="rectangle">
-                <corners android:radius="@dimen/nj_radius_control" />
-                <solid android:color="?attr/colorControlHighlight" />
-                <stroke android:width="?attr/nightjarFocusRingWidth" android:color="?attr/glassRing" />
-            </shape>
-        </inset>
+        <inset android:insetLeft="@dimen/screen_gutter" android:insetRight="@dimen/screen_gutter" android:drawable="@drawable/settings_row_ring" />
     </item>
     <item>
         <inset android:insetLeft="@dimen/screen_gutter" android:insetRight="@dimen/screen_gutter">

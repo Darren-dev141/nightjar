@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The stage's parts: the art, the sharp cover of a game without wide art, the words and the actions. GameStage places them. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <com.limelight.ui.StageArt android:id="@+id/stage_art" android:layout_width="match_parent" android:layout_height="match_parent" />
+    <LinearLayout android:id="@+id/stage_words" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:orientation="vertical">
+        <LinearLayout android:id="@+id/stage_status_line" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical">
+            <View android:id="@+id/stage_status_dot" android:layout_width="8dp" android:layout_height="8dp"
+                android:layout_marginEnd="8dp" android:visibility="gone" />
+            <TextView android:id="@+id/stage_status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:maxLines="1" android:ellipsize="end"
+                android:textAppearance="@style/TextAppearance.Nightjar.Body" android:textColor="?attr/colorOnSurface" />
+        </LinearLayout>
+        <TextView android:id="@+id/hero_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:includeFontPadding="false" android:maxLines="2" android:ellipsize="end" android:accessibilityHeading="true"
+            android:textAppearance="@style/TextAppearance.Nightjar.Stage" android:textColor="?attr/colorOnSurface" />
+        <LinearLayout android:id="@+id/stage_facts_line" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+            <View android:id="@+id/stage_facts_dot" android:layout_width="8dp" android:layout_height="8dp"
+                android:layout_marginEnd="8dp" android:visibility="gone" />
+            <TextView android:id="@+id/hero_line" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:maxLines="2" android:ellipsize="end"
+                android:textAppearance="@style/TextAppearance.Nightjar.Body" android:textColor="?attr/colorOnSurfaceVariant" />
+        </LinearLayout>
+    </LinearLayout>
+    <com.limelight.console.StageActions android:id="@+id/stage_actions" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical" android:clipChildren="false" android:clipToPadding="false">
+        <com.limelight.ui.GlassButton android:id="@+id/hero_play" style="@style/Widget.Nightjar.Glass.Play"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="2"
+            android:text="@string/library_play" />
+    </com.limelight.console.StageActions>
+    <com.limelight.ui.CoverCard android:id="@+id/hero_cover" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:visibility="gone" android:importantForAccessibility="noHideDescendants">
+        <com.limelight.ui.CoverFrame android:id="@+id/console_cover_frame" android:layout_width="match_parent" android:layout_height="match_parent">
+            <com.limelight.ui.PosterImageView android:id="@+id/hero_cover_image" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="centerCrop" />
+            <com.limelight.ui.NoArtTile android:id="@+id/hero_cover_text" android:layout_width="match_parent" android:layout_height="match_parent" />
+        </com.limelight.ui.CoverFrame>
+    </com.limelight.ui.CoverCard>
+</merge>

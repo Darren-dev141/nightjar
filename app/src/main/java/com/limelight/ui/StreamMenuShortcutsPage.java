@@ -82,28 +82,24 @@ final class StreamMenuShortcutsPage {
             failure = sheet.addNote(sheet.addGroup(), activity.getString(R.string.stream_menu_model_failed, e.getMessage()), true);
             builtIns = new ArrayList<>();
         }
-        TileGrid tiles = sheet.addTileGrid();
+        TileGrid tiles = sheet.addCardGrid();
         for (KeyboardShortcuts.Shortcut shortcut : saved) {
-            MaterialButton tile = tiles.addTile(R.drawable.ic_keyboard, shortcut.name, keysUnder(shortcut, hostPlatform), null, null);
-            tile.setOnClickListener(view -> shortcuts.send(shortcut.keys()));
-            if (tiles.getChildCount() == 1) sheet.setFirstAction(tile);
+            sheet.addCard(tiles, R.drawable.ic_keyboard, shortcut.name, keysUnder(shortcut, hostPlatform), null, null)
+                    .setOnClickListener(view -> shortcuts.send(shortcut.keys()));
         }
         for (StreamMenuModel.BuiltIn builtIn : builtIns) {
             int[] chord = KeyboardShortcuts.parseChord(String.join("+", builtIn.keys));
-            MaterialButton tile = tiles.addTile(R.drawable.ic_keyboard, activity.getString(StreamMenuCatalog.builtInLabel(builtIn.id)), builtIn.label, null, null);
-            tile.setOnClickListener(view -> shortcuts.send(chord));
-            if (tiles.getChildCount() == 1) sheet.setFirstAction(tile);
+            sheet.addCard(tiles, R.drawable.ic_keyboard, activity.getString(StreamMenuCatalog.builtInLabel(builtIn.id)), builtIn.label, null, null)
+                    .setOnClickListener(view -> shortcuts.send(chord));
         }
         if (saved.size() < KeyboardShortcuts.MAX_SHORTCUTS) {
-            MaterialButton add = tiles.addTile(R.drawable.ic_plus, activity.getString(R.string.keyboard_shortcuts_add), null, null, null);
-            add.setOnClickListener(view -> edit(null));
-            if (tiles.getChildCount() == 1) sheet.setFirstAction(add);
+            sheet.addCard(tiles, R.drawable.ic_plus, activity.getString(R.string.keyboard_shortcuts_add), null, null, null)
+                    .setOnClickListener(view -> edit(null));
         }
         if (saved.isEmpty()) return failure;
         sheet.addSection(R.string.desktop_controls_edit_shortcuts);
         for (KeyboardShortcuts.Shortcut shortcut : saved) {
-            MaterialButton row = sheet.addAction(R.drawable.ic_edit, shortcut.name, chordText(shortcut.keys(), hostPlatform));
-            row.setOnClickListener(view -> edit(shortcut));
+            sheet.addAction(shortcut.name, keysUnder(shortcut, hostPlatform)).setOnClickListener(view -> edit(shortcut));
         }
         return failure;
     }
@@ -111,8 +107,9 @@ final class StreamMenuShortcutsPage {
     // The editor: a name (the keys' text when left empty), the chord so far, the key picker, then Save, Cancel and Delete.
     TextView renderEditor() {
         TextView failure = null;
+        android.content.Context context = sheet.context();
         android.widget.LinearLayout group = sheet.addGroup();
-        com.google.android.material.textfield.TextInputLayout box = new com.google.android.material.textfield.TextInputLayout(activity);
+        com.google.android.material.textfield.TextInputLayout box = new com.google.android.material.textfield.TextInputLayout(context);
         box.setHint(activity.getString(R.string.keyboard_shortcuts_name));
         com.google.android.material.textfield.TextInputEditText name = new com.google.android.material.textfield.TextInputEditText(box.getContext());
         name.setSingleLine(true);
@@ -125,11 +122,10 @@ final class StreamMenuShortcutsPage {
         });
         box.addView(name);
         int spacing = sheet.spacing();
-        box.setPadding(spacing, spacing, spacing, 0);
         group.addView(box);
-        draftChord = new TextView(activity);
-        draftChord.setTextAppearance(activity, R.style.TextAppearance_Nightjar_ScreenTitle);
-        draftChord.setPadding(spacing, spacing * 2, spacing, spacing);
+        draftChord = new TextView(context);
+        draftChord.setTextAppearance(context, R.style.TextAppearance_Nightjar_ScreenTitle);
+        draftChord.setPadding(spacing / 2, spacing * 2, spacing / 2, spacing * 3 / 2);
         group.addView(draftChord);
         List<StreamMenuModel.Key> picker;
         try {
@@ -138,8 +134,10 @@ final class StreamMenuShortcutsPage {
             failure = sheet.addNote(group, activity.getString(R.string.stream_menu_model_failed, e.getMessage()), true);
             picker = new ArrayList<>();
         }
-        TileGrid caps = new TileGrid(activity, spacing / 2, 6, 44);
-        caps.setPadding(spacing, 0, spacing, spacing);
+        TileGrid caps = new TileGrid(context, spacing * 3 / 4, 6, 48);
+        caps.setPadding(0, 0, 0, spacing);
+        caps.setClipToPadding(false);
+        caps.setClipChildren(false);
         group.addView(caps);
         // Keys an older shortcut saved that the picker lacks (F13, a media key, an Android-only code): caps of their
         // own first, so they show and can be taken out.
@@ -152,14 +150,14 @@ final class StreamMenuShortcutsPage {
         draftError = sheet.addNote(group, "", true);
         draftError.setVisibility(android.view.View.GONE);
         showDraft();
-        MaterialButton save = sheet.addAction(R.drawable.ic_check, activity.getString(R.string.keyboard_shortcuts_save));
-        save.setOnClickListener(view -> saveDraft());
-        MaterialButton cancel = sheet.addAction(R.drawable.ic_close, activity.getString(R.string.applist_menu_cancel));
-        cancel.setOnClickListener(view -> onBack.run());
+        TileGrid ends = sheet.addCardGrid();
+        sheet.addCard(ends, R.drawable.ic_check, activity.getString(R.string.keyboard_shortcuts_save), null, null, null)
+                .setOnClickListener(view -> saveDraft());
+        sheet.addCard(ends, R.drawable.ic_close, activity.getString(R.string.applist_menu_cancel), null, null, null)
+                .setOnClickListener(view -> onBack.run());
         if (editing != null) {
             KeyboardShortcuts.Shortcut target = editing;
-            MaterialButton delete = sheet.addDestructiveAction(R.drawable.ic_delete, activity.getString(R.string.keyboard_shortcuts_delete));
-            delete.setOnClickListener(view -> {
+            sheet.addEndingCard(ends, R.drawable.ic_delete, activity.getString(R.string.keyboard_shortcuts_delete)).setOnClickListener(view -> {
                 List<KeyboardShortcuts.Shortcut> list = new ArrayList<>(shortcuts.saved());
                 list.removeIf(s -> s.id.equals(target.id));
                 shortcuts.save(list);
@@ -237,24 +235,24 @@ final class StreamMenuShortcutsPage {
     }
 
     private void addCap(TileGrid caps, String name, String label) {
-        MaterialButton cap = new MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        android.content.Context context = sheet.context();
+        android.content.res.Resources res = context.getResources();
+        TileGrid.Tile cap = new TileGrid.Tile(context);
         cap.setText(label);
         cap.setAllCaps(false);
-        cap.setTextAppearance(activity, R.style.TextAppearance_Nightjar_Label);
+        cap.setTextAppearance(context, R.style.TextAppearance_Nightjar_Label);
+        cap.setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.nj_surface_control_center_label));
         cap.setSingleLine(true);
         cap.setInsetTop(0);
         cap.setInsetBottom(0);
         cap.setMinWidth(0);
         cap.setMinimumWidth(0);
+        int touch = res.getDimensionPixelSize(R.dimen.nj_size_touch_min);
+        cap.setMinHeight(touch);
+        cap.setMinimumHeight(touch);
         cap.setPadding(0, 0, 0, 0);
-        cap.setCheckable(true);
-        int[][] states = {new int[] {android.R.attr.state_checked}, new int[] {}};
-        cap.setBackgroundTintList(new android.content.res.ColorStateList(states, new int[] {
-                com.google.android.material.color.MaterialColors.getColor(activity, com.google.android.material.R.attr.colorPrimaryContainer, 0),
-                android.graphics.Color.TRANSPARENT}));
-        cap.setTextColor(new android.content.res.ColorStateList(states, new int[] {
-                com.google.android.material.color.MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnPrimaryContainer, 0),
-                com.google.android.material.color.MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnSurface, 0)}));
+        cap.setBackground(new ControlCenterCards.Tint(context, ControlCenterCards.Tint.Kind.CARD, res.getDimension(R.dimen.nj_radius_tab_inset)));
+        cap.setOn(false);
         caps.addView(cap);
         keyCaps.put(name, cap);
         cap.setOnClickListener(view -> toggleKey(name));

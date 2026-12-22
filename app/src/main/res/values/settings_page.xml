@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings and the pages built like it (client/design/README.md, "Settings"): groups of rows on one surface. -->
+<resources>
+    <!-- A row: its name, one muted line, its control. -->
+    <dimen name="settings_line_height">62dp</dimen>
+    <dimen name="settings_line_padding">11dp</dimen>
+    <dimen name="settings_line_gap">2dp</dimen>
+    <!-- A row in a list of sections. -->
+    <dimen name="settings_entry_height">@dimen/nj_size_row_height</dimen>
+    <dimen name="settings_entry_icon">20dp</dimen>
+    <!-- What a row's value stands on. -->
+    <dimen name="settings_pill_height">40dp</dimen>
+    <dimen name="settings_pill_chevron">18dp</dimen>
+    <!-- A slider at the end of a wide row; on a narrow one it takes the row's width. -->
+    <dimen name="settings_slider_width">240dp</dimen>
+    <!-- Groups stand 32 apart and a heading 12 above its rows; a group without a heading belongs to the one above it. -->
+    <dimen name="settings_heading_top">@dimen/nj_space_xxl</dimen>
+    <dimen name="settings_heading_bottom">@dimen/nj_space_m</dimen>
+    <dimen name="settings_group_gap">@dimen/nj_space_l</dimen>
+    <!-- Between a page's title and its first group: with a heading, and without one. -->
+    <dimen name="settings_first_heading">20dp</dimen>
+    <dimen name="settings_first_gap">@dimen/nj_space_l</dimen>
+    <!-- The sections beside a wide page, and how far the page stands from them. -->
+    <dimen name="settings_side_width">240dp</dimen>
+    <dimen name="settings_side_gap">@dimen/nj_space_xxl</dimen>
+    <!-- A list reaches this far outside its rows, for their focus rings; what holds it gives the space back. -->
+    <dimen name="settings_list_inset">@dimen/nj_space_s</dimen>
+    <dimen name="settings_list_outset">-8dp</dimen>
+    <!-- The ring around a row whose corners are its group's (18 dp): focus_ring_shape.xml's is around 12 dp ones. -->
+    <dimen name="settings_group_gap_radius">19.5dp</dimen>
+    <dimen name="settings_group_ring_radius">22.5dp</dimen>
+</resources>

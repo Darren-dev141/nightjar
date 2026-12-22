@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The head of a page below the top level: a control for the way back, 48 dp square, the page's name in a large title and its tools.
+     Include it with the page's own android:id and hand it to com.limelight.preferences.SubPage. -->
+<com.google.android.material.appbar.MaterialToolbar xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/touch_target"
+    android:paddingStart="@dimen/screen_gutter" android:paddingLeft="@dimen/screen_gutter"
+    android:paddingEnd="@dimen/screen_gutter" android:paddingRight="@dimen/screen_gutter" android:clipChildren="false" android:clipToPadding="false"
+    app:maxButtonHeight="@dimen/touch_target" app:contentInsetStart="0dp" app:contentInsetStartWithNavigation="0dp"
+    app:titleMarginStart="@dimen/space_m" app:titleMarginEnd="@dimen/space_s" app:titleTextAppearance="@style/TextAppearance.Nightjar.Glass.LargeTitle" />

@@ -71,9 +71,10 @@
         <item name="android:textAppearance">@style/TextAppearance.Nightjar.CardChip.Small</item>
     </style>
 
-    <!-- A filter above All games: a shell-bar item (amber container when chosen, amber ring on focus) with the store's
-         glyph and the count. -->
+    <!-- A filter over the search's covers: the shell bar's words with the store's glyph. No GlassTabs stands behind the row, so
+         the chosen one's neutral fill and the focus ring are its own. -->
     <style name="Widget.Nightjar.FilterChip" parent="Widget.Nightjar.ShellItem">
+        <item name="android:background">@drawable/work_segment</item>
         <item name="iconSize">16dp</item>
         <item name="iconPadding">8dp</item>
         <item name="android:layout_marginEnd">@dimen/space_s</item>

@@ -26,9 +26,8 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 /**
- * nightjar#7 (Shield TV): Settings looked oversized on a TV next to Home and the library. On a TV Settings' screens lay
- * out at 85 % of the interface size, text, controls, spacing and dialogs alike; the shell bar and the TV's overscan
- * margin stay as large as on the other tabs, so switching tabs does not move them.
+ * nightjar#7 (Shield TV): Settings looked oversized on a TV next to Home and the library. Every page now has the design's own TV
+ * sizes at the interface size, and the frame's bar is the same on all of them, so switching destinations does not move it.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 34, application = Application.class, shadows = PcViewLifecycleTest.NoNativeMoonBridge.class,
@@ -57,10 +56,10 @@ public class TvSettingsScaleTest {
     }
 
     @Test
-    public void settingsOnATvAreEightyFivePercentAndThePcsStayFullSize() {
+    public void settingsOnATvHaveTheSizeOfThePcs() {
         try (var settings = Robolectric.buildActivity(StreamSettings.class).setup()) {
-            assertEquals(density() * 0.85f, settings.get().getResources().getDisplayMetrics().density, 0.02f);
-            assertEquals(Math.round(960 / 0.85f), settings.get().getResources().getConfiguration().screenWidthDp);
+            assertEquals(density(), settings.get().getResources().getDisplayMetrics().density, 0.02f);
+            assertEquals(960, settings.get().getResources().getConfiguration().screenWidthDp);
         }
         try (var pcs = Robolectric.buildActivity(PcViewLifecycleTest.Library.class, HomeSettings.pcList(context)).setup()) {
             assertEquals(density(), pcs.get().getResources().getDisplayMetrics().density, 0.02f);
@@ -68,10 +67,10 @@ public class TvSettingsScaleTest {
     }
 
     @Test
-    public void theCompactSizeComesOnTopOfTheInterfaceSize() {
+    public void settingsFollowTheInterfaceSize() {
         PreferenceManager.getDefaultSharedPreferences(context).edit().putString(AppTheme.UI_SCALE, "115").commit();
         try (var settings = Robolectric.buildActivity(StreamSettings.class).setup()) {
-            assertEquals(density() * 1.15f * 0.85f, settings.get().getResources().getDisplayMetrics().density, 0.02f);
+            assertEquals(density() * 1.15f, settings.get().getResources().getDisplayMetrics().density, 0.02f);
         }
     }
 
@@ -84,9 +83,9 @@ public class TvSettingsScaleTest {
     }
 
     @Test
-    public void theSettingsSubScreensAreCompactToo() {
+    public void theSettingsSubScreensHaveItToo() {
         try (var profiles = Robolectric.buildActivity(com.limelight.preferences.StreamProfilesActivity.class).setup()) {
-            assertEquals(density() * 0.85f, profiles.get().getResources().getDisplayMetrics().density, 0.02f);
+            assertEquals(density(), profiles.get().getResources().getDisplayMetrics().density, 0.02f);
         }
     }
 
@@ -95,7 +94,6 @@ public class TvSettingsScaleTest {
         int[] at = new int[2];
         tab.getLocationInWindow(at);
         // The first tab starts on the screen's inset, the edge of the rows below it (ShellNavigationTest).
-        // The tab's own resources: Settings' screen resources are compact, its shell bar is not.
         int x = at[0] - tab.getResources().getDimensionPixelSize(R.dimen.shell_inset);
         return new int[] {tab.getHeight(), Math.round(((TextView) tab).getTextSize()), x, at[1]};
     }

@@ -382,7 +382,7 @@ public class GameInfoModelTest {
                 .put("hastily", 72000).put("normally", 86400);
         List<String> lines = GameInfo.describe(context, facts);
         assertEquals(Arrays.asList("Genres: Shooter · Adventure", "Themes: Horror",
-                "Time to beat: Story 20 h · Story + extras 24 h"), lines);
+                "Time to beat: Story 20\u00a0h · Story + extras 24\u00a0h"), lines);
         assertTrue(GameInfo.describe(context, null).isEmpty());
     }
 

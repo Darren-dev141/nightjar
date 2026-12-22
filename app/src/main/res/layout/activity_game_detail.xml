@@ -1,186 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Editorial Portrait Game Detail: top ~44-46% pure unobstructed sharp hero art dissolving seamlessly into obsidian
-     (zero floating center poster, zero sheet border), floating translucent < (gamepad-only B) & star pills,
-     compact 56x84dp mini-cover beside bold 26sp Figtree-700 title + single-line metadata, full-width Ruby Play CTA,
-     exact 50/50 frosted glass secondary pills, and compact modular More details cards. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/detail_root"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:clipChildren="false" android:clipToPadding="false">
-
-    <com.limelight.ui.BackdropView android:id="@+id/detail_backdrop"
-        android:layout_width="match_parent" android:layout_height="match_parent"
-        android:importantForAccessibility="no" />
-
-    <com.limelight.ui.HeroStageView android:id="@+id/detail_hero_stage"
-        android:layout_width="match_parent" android:layout_height="match_parent"
-        android:importantForAccessibility="no" />
-
-    <include android:id="@+id/detail_toolbar" layout="@layout/view_top_app_bar" android:visibility="gone" />
-
-    <ScrollView android:id="@+id/detail_scroll" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:clipToPadding="false" android:clipChildren="false" android:fillViewport="true"
-        android:scrollbars="none">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
-            android:clipChildren="false" android:clipToPadding="false">
-
-            <!-- Room for Back. Only a wide image expands the header. -->
-            <View android:id="@+id/detail_hero_spacer"
-                android:layout_width="match_parent" android:layout_height="76dp"
-                android:importantForAccessibility="no" />
-
-            <!-- Seamless obsidian content flow directly over the hero dissolve: zero dialog curve or grey sheet outline. -->
-            <LinearLayout android:id="@+id/detail_sheet" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_weight="1" android:orientation="vertical" android:background="@android:color/transparent"
-                android:clipChildren="false" android:clipToPadding="false"
-                android:paddingStart="@dimen/space_xl" android:paddingEnd="@dimen/space_xl"
-                android:paddingTop="@dimen/space_xs" android:paddingBottom="@dimen/space_xl">
-
-                <!-- Editorial mini-cover (56x84dp) beside bold 26sp title + single-line metadata. -->
-                <LinearLayout android:id="@+id/detail_header_row"
-                    android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:orientation="horizontal" android:gravity="center_vertical"
-                    android:clipChildren="false" android:clipToPadding="false">
-                    <com.google.android.material.card.MaterialCardView android:id="@+id/detail_poster" style="@style/LibraryPoster"
-                        android:layout_width="56dp" android:layout_height="84dp"
-                        app:cardCornerRadius="10dp" app:strokeWidth="1dp" app:strokeColor="@color/nj_cover_rim_top"
-                        app:cardPreventCornerOverlap="false" app:cardBackgroundColor="@android:color/transparent"
-                        android:clipToOutline="true">
-                        <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent"
-                            android:background="?attr/colorSurfaceContainerHigh">
-                            <com.limelight.ui.PosterImageView android:id="@+id/detail_cover" android:layout_width="match_parent"
-                                android:layout_height="match_parent" android:scaleType="centerCrop"
-                                android:importantForAccessibility="no" />
-                            <com.limelight.ui.NoArtTile android:id="@+id/detail_cover_text" android:layout_width="match_parent"
-                                android:layout_height="match_parent" android:importantForAccessibility="no" />
-                        </FrameLayout>
-                    </com.google.android.material.card.MaterialCardView>
-
-                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                        android:layout_marginStart="14dp" android:orientation="vertical">
-                        <TextView android:id="@+id/detail_title" android:layout_width="match_parent" android:layout_height="wrap_content"
-                            android:textAppearance="@style/TextAppearance.Nightjar.Glass.SheetTitle"
-                            android:textColor="?attr/colorOnSurface"
-                            android:maxLines="3" android:ellipsize="end" android:accessibilityHeading="true" />
-
-                        <TextView android:id="@+id/detail_host" android:layout_width="match_parent" android:layout_height="wrap_content"
-                            android:layout_marginTop="3dp"
-                            android:gravity="center_vertical"
-                            android:textAppearance="@style/TextAppearance.Nightjar.Supporting" android:textColor="?attr/colorOnSurfaceVariant"
-                            android:maxLines="1" android:ellipsize="end" />
-
-                        <LinearLayout android:id="@+id/detail_chips" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:orientation="horizontal" android:layout_marginTop="5dp"
-                            android:visibility="gone" android:importantForAccessibility="yes">
-                            <TextView android:id="@+id/detail_status" style="@style/Widget.Nightjar.DetailChip"
-                                android:layout_marginEnd="6dp" android:visibility="gone" />
-                            <TextView android:id="@+id/detail_store" style="@style/Widget.Nightjar.DetailChip"
-                                android:layout_marginEnd="6dp" android:visibility="gone" />
-                            <TextView android:id="@+id/detail_installed" style="@style/Widget.Nightjar.DetailChip"
-                                android:layout_marginEnd="6dp" android:visibility="gone" />
-                            <TextView android:id="@+id/detail_hdr" style="@style/Widget.Nightjar.DetailChip"
-                                android:text="@string/host_profile_hdr" android:visibility="gone" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </LinearLayout>
-
-                <TextView android:id="@+id/detail_note" android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_s"
-                    android:textAppearance="@style/TextAppearance.Nightjar.Supporting" android:textColor="?attr/colorOnSurfaceVariant"
-                    android:accessibilityLiveRegion="polite" android:visibility="gone" />
-
-                <com.limelight.ui.GlassButton android:id="@+id/detail_play" style="@style/Widget.Nightjar.Glass.Play"
-                    android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp" android:minHeight="52dp"
-                    android:text="@string/library_play"
-                    android:nextFocusDown="@+id/detail_favourite" />
-
-                <com.limelight.console.GameDetailActions android:id="@+id/detail_actions"
-                    android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:orientation="horizontal" android:layout_marginTop="10dp" android:gravity="center_vertical"
-                    android:baselineAligned="false"
-                    android:clipChildren="false" android:clipToPadding="false">
-                    <com.limelight.ui.GlassButton android:id="@+id/detail_favourite" style="@style/Widget.Nightjar.Glass.Control"
-                        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                        android:minHeight="48dp" android:paddingStart="10dp" android:paddingEnd="10dp"
-                        android:text="@string/console_favourite_description" app:icon="@drawable/ic_star"
-                        android:nextFocusUp="@id/detail_play" />
-                    <com.limelight.ui.GlassButton android:id="@+id/detail_end" style="@style/Widget.Nightjar.Glass.Control"
-                        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                        android:layout_marginStart="10dp" android:minHeight="48dp"
-                        android:paddingStart="10dp" android:paddingEnd="10dp"
-                        android:text="@string/applist_menu_quit" app:icon="@drawable/ic_glass_power" android:visibility="gone"
-                        android:nextFocusUp="@id/detail_play" />
-                    <com.limelight.ui.GlassButton android:id="@+id/detail_stream_options" style="@style/Widget.Nightjar.Glass.Control"
-                        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                        android:layout_marginStart="10dp" android:minHeight="48dp"
-                        android:paddingStart="10dp" android:paddingEnd="10dp"
-                        android:visibility="gone"
-                        android:text="@string/settings" android:contentDescription="@string/game_settings_action"
-                        app:icon="@drawable/ic_tune"
-                        android:nextFocusUp="@id/detail_play" />
-                    <com.limelight.ui.GlassButton android:id="@+id/detail_update" style="@style/Widget.Nightjar.Glass.Control"
-                        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                        android:layout_marginStart="10dp" android:minHeight="48dp"
-                        android:paddingStart="10dp" android:paddingEnd="10dp"
-                        android:text="@string/game_update_now" app:icon="@drawable/ic_download" android:visibility="gone"
-                        android:nextFocusUp="@id/detail_play" />
-                </com.limelight.console.GameDetailActions>
-
-                <!-- Modular Stream & controls card. -->
-                <LinearLayout android:id="@+id/detail_studio_card" android:layout_width="match_parent"
-                    android:layout_height="wrap_content" android:layout_marginTop="@dimen/space_l"
-                    android:orientation="vertical" android:background="@drawable/bg_detail_card"
-                    android:clipToOutline="true">
-                    <include layout="@layout/view_detail_stream_settings" />
-                    <View android:id="@+id/detail_quit_divider" android:layout_width="match_parent" android:layout_height="1dp"
-                        android:layout_marginStart="@dimen/detail_row_padding" android:layout_marginEnd="@dimen/detail_row_padding"
-                        android:background="?attr/glassSeparator" android:visibility="gone" />
-                    <include layout="@layout/view_detail_quit_on_leave" android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-                    <View android:id="@+id/detail_copy_link_divider" android:layout_width="match_parent" android:layout_height="1dp"
-                        android:layout_marginStart="@dimen/detail_row_padding" android:layout_marginEnd="@dimen/detail_row_padding"
-                        android:background="?attr/glassSeparator" android:visibility="gone" />
-                    <include layout="@layout/view_detail_copy_link" android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-                    <View android:id="@+id/detail_controller_divider" android:layout_width="match_parent" android:layout_height="1dp"
-                        android:layout_marginStart="@dimen/detail_row_padding" android:layout_marginEnd="@dimen/detail_row_padding"
-                        android:background="?attr/glassSeparator" />
-                    <include layout="@layout/view_detail_controller" android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
-
-                <!-- Modular More details cards (Compact Horizontal IGDB Ratings, Editorial Synopsis, Metadata). -->
-                <include layout="@layout/view_detail_more_cards" />
-            </LinearLayout>
-        </LinearLayout>
-    </ScrollView>
-
-    <!-- Floating translucent liquid-glass top bar: clean circular < pill (plus · B only with gamepad) & circular star pill. -->
-    <LinearLayout android:id="@+id/detail_top_bar" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical"
-        android:paddingStart="@dimen/screen_gutter" android:paddingEnd="@dimen/screen_gutter"
-        android:paddingTop="@dimen/space_s" android:paddingBottom="@dimen/space_xs"
+<!-- A game's page on every form: the stage, how the game streams and what it is. GamePage places them, GameDetailView fills them, and
+     ShellFrame brings the bar and a phone's way back. -->
+<com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/glass_host"
+    android:layout_width="match_parent" android:layout_height="match_parent" app:shellOverStage="true" app:shellPhoneTop="back">
+    <FrameLayout android:id="@+id/detail_root" android:layout_width="match_parent" android:layout_height="match_parent"
         android:clipChildren="false" android:clipToPadding="false">
-        <com.limelight.ui.GlassButton android:id="@+id/detail_back" style="@style/Widget.Nightjar.Glass.Control"
-            android:layout_width="wrap_content" android:layout_height="48dp"
-            android:minWidth="48dp" android:minHeight="48dp"
-            android:paddingStart="0dp" android:paddingEnd="0dp"
-            android:singleLine="true" android:maxLines="1"
-            app:icon="@drawable/ic_arrow_back" app:iconGravity="textStart" app:iconPadding="0dp"
-            android:contentDescription="@string/sheet_back"
-            android:nextFocusDown="@+id/detail_play" />
-        <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
-        <com.limelight.ui.GlassButton android:id="@+id/detail_top_fav_pill" style="@style/Widget.Nightjar.Glass.Control"
-            android:layout_width="48dp" android:layout_height="48dp"
-            android:minWidth="48dp" android:minHeight="48dp"
-            android:paddingStart="0dp" android:paddingEnd="0dp"
-            app:icon="@drawable/ic_star" app:iconGravity="textStart" app:iconPadding="0dp"
-            android:visibility="gone"
-            android:contentDescription="@string/console_favourite_add" />
-    </LinearLayout>
-
-    <ProgressBar android:id="@+id/detail_loading" style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent" android:layout_height="3dp" android:indeterminate="true" />
-</FrameLayout>
+        <com.limelight.ui.PageScroll android:id="@+id/detail_scroll" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:clipToPadding="false" android:clipChildren="false" android:scrollbars="none" android:overScrollMode="never">
+            <com.limelight.console.GamePage android:id="@+id/detail_page" android:layout_width="match_parent" android:layout_height="wrap_content">
+                <com.limelight.console.GameStage android:id="@+id/detail_stage" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <com.limelight.ui.GlassButton android:id="@+id/detail_back" style="@style/Widget.Nightjar.Glass.Link"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+                    android:paddingStart="9dp" android:paddingLeft="9dp" android:paddingEnd="14dp" android:paddingRight="14dp" android:text="@string/home_games"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    app:icon="@drawable/ic_glass_left" app:iconPadding="4dp" />
+                <LinearLayout android:id="@+id/detail_rows" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="@dimen/nj_space_m"
+                        android:text="@string/detail_stream_controls" android:accessibilityHeading="true"
+                        android:textAppearance="@style/TextAppearance.Nightjar.Glass.Section" android:textColor="?attr/colorOnSurface" />
+                </LinearLayout>
+                <include layout="@layout/view_game_about" />
+            </com.limelight.console.GamePage>
+        </com.limelight.ui.PageScroll>
+        <ProgressBar android:id="@+id/detail_loading" style="@style/Widget.Nightjar.LoadingLine"
+            android:layout_width="match_parent" android:layout_height="2dp" android:visibility="visible" />
+        <!-- The keys of what has focus, on a fade of canvas the page scrolls under. -->
+        <TextView android:id="@+id/detail_hints" style="@style/Widget.Nightjar.Hints" />
+    </FrameLayout>
+</com.limelight.ui.ShellFrame>

@@ -227,7 +227,27 @@ public class GlassFilterPopoverTest {
         assertEquals("Cyberpunk 2077", ((ShelfAdapter) rv.getAdapter()).item(0).game.title);
     }
 
+    /** Whether focus changes what the view's background draws, the space around it included: the ring lies outside its bounds. */
+    private static boolean drawsForFocus(View view) {
+        android.graphics.Bitmap[] looks = new android.graphics.Bitmap[2];
+        for (int i = 0; i < 2; i++) {
+            // The app's own drawables have no constant state to copy from.
+            android.graphics.drawable.Drawable background = view.getBackground();
+            background.setBounds(0, 0, 200, 80);
+            background.setState(i == 0 ? new int[] {android.R.attr.state_enabled}
+                    : new int[] {android.R.attr.state_enabled, android.R.attr.state_focused});
+            background.jumpToCurrentState();
+            looks[i] = android.graphics.Bitmap.createBitmap(260, 140, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas = new android.graphics.Canvas(looks[i]);
+            canvas.translate(30, 30);
+            background.draw(canvas);
+        }
+        return !looks[0].sameAs(looks[1]);
+    }
+
+    // The ring is compared as it is painted, which needs real drawing.
     @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     public void dropdownTriggersMeet48dpFloorAndExposeFocusStates() throws Exception {
         AllGamesScreenTest.Grid grid = openPhoneLibrary();
         int touchTarget = grid.getResources().getDimensionPixelSize(R.dimen.touch_target);
@@ -241,17 +261,14 @@ public class GlassFilterPopoverTest {
             assertTrue("dropdown trigger minHeight >= 48dp", trigger.getMinimumHeight() >= touchTarget);
         }
         View platformTrigger = grid.findViewById(R.id.all_games_platform_trigger);
-        assertTrue("resting trigger carries stateful focus ring drawable",
-                platformTrigger.getBackground() instanceof android.graphics.drawable.StateListDrawable);
+        assertTrue("a trigger rings when the keys reach it", drawsForFocus(platformTrigger));
 
         grid.openPlatformPopover();
         shadowOf(Looper.getMainLooper()).idle();
-        assertTrue("active open trigger carries stateful focus ring drawable",
-                platformTrigger.getBackground() instanceof android.graphics.drawable.StateListDrawable);
+        assertTrue("and so while its list is open", drawsForFocus(platformTrigger));
         View overlay = grid.findViewById(R.id.glass_filter_popover_overlay);
         View allRow = overlay.findViewWithTag(HomeModel.FILTER_ALL);
         assertNotNull(allRow);
-        assertTrue("popover row uses stateful RippleDrawable with focused ring state",
-                allRow.getBackground() instanceof android.graphics.drawable.RippleDrawable);
+        assertTrue("a popover's row rings when the keys reach it", drawsForFocus(allRow));
     }
 }

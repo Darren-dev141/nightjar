@@ -1,23 +1,25 @@
-//! Reusable inverted crisp-white popover menu and dropdown trigger pill.
+//! A filter's or sort order's menu and the control that opens it.
 //!
-//! Matches high-contrast inverted popover craft: pure white card (`#FFFFFF`) with crisp dark
-//! charcoal selected pill (`#2B2F3A` + white ink, zero cramped checkmark), clean right-aligned
-//! tabular counts without parentheses, full-screen click-absorbing backdrop so outside clicks
-//! never pass through to cards underneath, and strict keyboard/gamepad focus trapping.
+//! The menu belongs to the theme it opens over (`popover.*`): one step up from the page with a
+//! hairline, the current row on the neutral selected fill, counts at the end in quieter ink. While it
+//! is open the page behind takes no clicks, and the keyboard's or pad's focus stays inside it.
 
 use egui::{
-    Color32, Context, CornerRadius, Id, Key, Modifiers, Order, Rect, Response, Sense, Shape,
-    Stroke, StrokeKind, Ui, pos2, vec2,
+    Color32, Context, Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Ui, pos2, vec2,
 };
 
 use super::design_tokens as t;
 use super::feedback_hook;
-use super::glass::{self, Material};
+use super::glass;
 use super::icons::{self, Icon};
 use super::store_badges::{self, StoreKind};
-use crate::theme::{Look, ON_SURFACE, high_contrast, look, regular, semibold};
+use super::widgets::{self, Size, Tone};
+use crate::theme::{
+    ERROR, ON_SURFACE, ON_SURFACE_VARIANT, high_contrast, radius, regular, semibold, shade, text,
+    tint,
+};
 
-/// Resolved palette for the inverted popover surface in the active [`Look`].
+/// The menu's colours in the look in use.
 #[derive(Clone, Copy, Debug)]
 pub struct PopoverPalette {
     pub fill: Color32,
@@ -25,44 +27,40 @@ pub struct PopoverPalette {
     pub ink_secondary: Color32,
     pub selected_fill: Color32,
     pub selected_ink: Color32,
-    pub selected_count_ink: Color32,
     pub hover_fill: Color32,
     pub separator: Color32,
 }
 
 impl PopoverPalette {
     pub fn current() -> Self {
-        match look() {
-            Look::HighContrast => Self {
-                fill: t::HC_POPOVER_FILL,
-                ink: t::HC_POPOVER_INK,
-                ink_secondary: t::HC_POPOVER_INK_SECONDARY,
-                selected_fill: t::HC_POPOVER_SELECTED_FILL,
-                selected_ink: t::HC_POPOVER_SELECTED_INK,
-                selected_count_ink: t::HC_POPOVER_SELECTED_INK,
-                hover_fill: Color32::from_gray(232),
-                separator: Color32::BLACK,
-            },
-            Look::Day => Self {
-                fill: Color32::from_rgb(0x14, 0x17, 0x20),
-                ink: Color32::from_rgb(0xF5, 0xF7, 0xFA),
-                ink_secondary: Color32::from_rgb(0x9A, 0xA3, 0xB5),
-                selected_fill: Color32::WHITE,
-                selected_ink: Color32::from_rgb(0x0B, 0x0D, 0x12),
-                selected_count_ink: Color32::from_rgb(0x4B, 0x55, 0x63),
-                hover_fill: Color32::from_rgb(0x1F, 0x24, 0x33),
-                separator: Color32::from_rgba_unmultiplied(255, 255, 255, 28),
-            },
-            Look::Night | Look::Oled => Self {
-                fill: Color32::WHITE,
-                ink: Color32::from_rgb(0x0B, 0x0D, 0x12),
-                ink_secondary: Color32::from_rgb(0x6B, 0x72, 0x80),
-                selected_fill: Color32::from_rgb(0x2B, 0x2F, 0x3A),
-                selected_ink: Color32::WHITE,
-                selected_count_ink: Color32::from_rgb(0xD5, 0xD9, 0xE2),
-                hover_fill: Color32::from_rgb(0xF1, 0xF3, 0xF7),
-                separator: Color32::from_rgba_unmultiplied(0, 0, 0, 22),
-            },
+        let (fill, ink, ink_secondary, selected_fill, selected_ink, separator) = if high_contrast()
+        {
+            (
+                t::HC_POPOVER_FILL,
+                t::HC_POPOVER_INK,
+                t::HC_POPOVER_INK_SECONDARY,
+                t::HC_POPOVER_SELECTED_FILL,
+                t::HC_POPOVER_SELECTED_INK,
+                t::HC_COLOR_RIM,
+            )
+        } else {
+            (
+                shade::POPOVER_FILL.get(),
+                *ON_SURFACE,
+                *ON_SURFACE_VARIANT,
+                shade::POPOVER_SELECTED_FILL.get(),
+                *ON_SURFACE,
+                shade::POPOVER_SEPARATOR.get(),
+            )
+        };
+        Self {
+            fill,
+            ink,
+            ink_secondary,
+            selected_fill,
+            selected_ink,
+            hover_fill: tint(fill, ink, if high_contrast() { 0.18 } else { 0.06 }),
+            separator,
         }
     }
 }
@@ -75,7 +73,7 @@ pub enum PopoverLeading {
     Store(StoreKind),
 }
 
-/// One selectable entry inside an inverted popover menu.
+/// One selectable entry of a menu.
 #[derive(Clone, Debug)]
 pub struct PopoverItem {
     pub id: String,
@@ -85,104 +83,95 @@ pub struct PopoverItem {
     pub leading: PopoverLeading,
 }
 
-/// Exact horizontal width of [`trigger`] for right-aligned header placement.
+/// The trigger's icon, the gap after it, and the chevron at its end.
+const TRIGGER_ICON: f32 = 18.0;
+const TRIGGER_GAP: f32 = 8.0;
+const TRIGGER_CHEVRON: f32 = 17.0;
+/// Before the first and after the last thing on the trigger: the chevron has air of its own.
+const TRIGGER_PAD: (f32, f32) = (14.0, 11.0);
+
+/// Exact width of [`trigger`], for a header that places it from its end.
 pub fn trigger_width(ui: &Ui, leading: PopoverLeading, label: &str) -> f32 {
-    let galley = ui
+    let words = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), semibold(14.0), *ON_SURFACE);
-    let leading_w = if leading == PopoverLeading::None {
+        .layout_no_wrap(
+            label.to_owned(),
+            semibold(Size::CONTROL.font),
+            Color32::PLACEHOLDER,
+        )
+        .size()
+        .x;
+    let icon = if leading == PopoverLeading::None {
         0.0
     } else {
-        22.0
+        TRIGGER_ICON + TRIGGER_GAP
     };
-    (16.0 + leading_w + galley.size().x + 32.0).max(96.0)
+    TRIGGER_PAD.0 + icon + words + TRIGGER_GAP + TRIGGER_CHEVRON + TRIGGER_PAD.1
 }
 
-/// Draws a filter/sort dropdown trigger pill.
-///
-/// When `open` or `inverted` is true, renders as a crisp pure-white inverted pill (`#FFFFFF` +
-/// `#0B0D12` ink) with an up-chevron `^` when open; otherwise renders as a frosted liquid-glass
-/// pill with a specular top bevel and down-chevron.
+fn leading_shapes(leading: PopoverLeading, at: Rect, ink: Color32) -> Vec<Shape> {
+    match leading {
+        PopoverLeading::None => Vec::new(),
+        PopoverLeading::Icon(icon) => icons::shapes(icon, at, ink),
+        PopoverLeading::Store(kind) => store_badges::glyph_shapes(at, kind, ink),
+    }
+}
+
+/// The control that opens a menu: its icon, what is chosen, a chevron. `open` or `chosen` (a filter
+/// that hides something) puts it on the stronger neutral fill.
 pub fn trigger(
     ui: &mut Ui,
     id: Id,
     leading: PopoverLeading,
     label: &str,
     open: bool,
-    inverted: bool,
+    chosen: bool,
 ) -> Response {
-    let palette = PopoverPalette::current();
-    let use_inverted = open || inverted;
-    let ink = if use_inverted {
-        palette.ink
-    } else {
-        *ON_SURFACE
-    };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), semibold(14.0), ink);
-    let height = 38.0;
-    let leading_w = if leading == PopoverLeading::None {
-        0.0
-    } else {
-        22.0
-    };
-    let width = (16.0 + leading_w + galley.size().x + 32.0).max(96.0);
-    let (slot, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let width = trigger_width(ui, leading, label);
+    let (slot, _) = ui.allocate_exact_size(vec2(width, Size::CONTROL.height), Sense::hover());
     let response = ui.interact(slot, id, Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-    let feel = glass::feel(ui.ctx(), &response, t::FOCUS_SCALE_CONTROL, 1.0);
+    let feel = glass::feel(ui.ctx(), &response, 1.0, 1.0);
     let rect = glass::scaled_rect(slot, feel.scale);
-    let r = t::RADIUS_CONTROL;
-
-    let mut shapes = Vec::new();
-    if use_inverted {
-        glass::solid(&mut shapes, ui.ctx(), rect, r, palette.fill);
-        if high_contrast() {
-            glass::rim(&mut shapes, ui.ctx(), rect, r, 2.0, &|_| Color32::BLACK);
-        }
+    let r = f32::from(radius::CONTROL);
+    let tone = if open || chosen {
+        Tone::Selected
     } else {
-        glass::without_backdrop(&mut shapes, ui.ctx(), rect, r, Material::Chip);
-        let lift = if feel.pressed {
-            crate::theme::shade::PRESS_FILL_LIFT.get()
-        } else if feel.hovered {
-            crate::theme::shade::HOVER_FILL_LIFT.get()
-        } else {
-            Color32::TRANSPARENT
-        };
-        if lift.a() > 0 {
-            glass::solid(&mut shapes, ui.ctx(), rect, r, lift);
-        }
+        Tone::Quiet
+    };
+    let ink = *ON_SURFACE;
+    let mut shapes = Vec::new();
+    tone.paint(&mut shapes, ui.ctx(), rect, r);
+    widgets::paint_lift(&mut shapes, ui.ctx(), rect, r, feel.lift);
+    let mut x = rect.left() + TRIGGER_PAD.0;
+    let middle = rect.center().y;
+    if leading != PopoverLeading::None {
+        let at = Rect::from_min_size(
+            pos2(x, middle - TRIGGER_ICON / 2.0),
+            egui::Vec2::splat(TRIGGER_ICON),
+        );
+        shapes.extend(leading_shapes(leading, at, ink));
+        x += TRIGGER_ICON + TRIGGER_GAP;
     }
+    let words = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), semibold(Size::CONTROL.font), ink);
+    shapes.push(Shape::galley(
+        pos2(x, middle - words.size().y / 2.0),
+        words,
+        ink,
+    ));
+    let chevron = Rect::from_center_size(
+        pos2(rect.right() - TRIGGER_PAD.1 - TRIGGER_CHEVRON / 2.0, middle),
+        egui::Vec2::splat(TRIGGER_CHEVRON),
+    );
+    shapes.extend(icons::shapes(
+        if open { Icon::Up } else { Icon::Down },
+        chevron,
+        *ON_SURFACE_VARIANT,
+    ));
     if feel.focused {
         glass::focus(&mut shapes, ui.ctx(), rect, r, false);
-    }
-
-    let mut cursor_x = rect.left() + 15.0;
-    match leading {
-        PopoverLeading::None => {}
-        PopoverLeading::Icon(ic) => {
-            let icon_r =
-                Rect::from_center_size(pos2(cursor_x + 7.5, rect.center().y), vec2(15.0, 15.0));
-            shapes.extend(icons::shapes(ic, icon_r, ink));
-            cursor_x += 22.0;
-        }
-        PopoverLeading::Store(kind) => {
-            let icon_r =
-                Rect::from_center_size(pos2(cursor_x + 7.5, rect.center().y), vec2(15.0, 15.0));
-            shapes.extend(store_badges::glyph_shapes(icon_r, kind, ink));
-            cursor_x += 22.0;
-        }
-    }
-
-    let text_pos = pos2(cursor_x, rect.center().y - galley.size().y / 2.0);
-    shapes.push(Shape::galley(text_pos, galley, ink));
-    let chevron_rect =
-        Rect::from_center_size(pos2(rect.right() - 17.0, rect.center().y), vec2(13.0, 13.0));
-    let chevron = if open { Icon::Up } else { Icon::Down };
-    shapes.extend(icons::shapes(chevron, chevron_rect, ink));
-
-    if feel.focused {
         glass::defer_focused(ui, shapes);
     } else {
         ui.painter().extend(shapes);
@@ -196,7 +185,7 @@ pub fn trigger(
     response
 }
 
-/// Renders an open inverted popover menu anchored under `anchor`.
+/// Renders an open menu anchored under `anchor`.
 ///
 /// - Renders a transparent full-screen `Order::Foreground` click-absorbing `Area` behind the
 ///   popover card so outside clicks ONLY dismiss the popover and NEVER hit cards underneath.
@@ -210,26 +199,38 @@ pub fn menu(
     items: &[PopoverItem],
     open: &mut bool,
 ) -> Option<usize> {
+    menu_with_danger(ctx, id, anchor, items, None, open)
+}
+
+/// [`menu`] whose entry `danger` can't be taken back: it stands in the error colour.
+pub fn menu_with_danger(
+    ctx: &Context,
+    id: Id,
+    anchor: Rect,
+    items: &[PopoverItem],
+    danger: Option<usize>,
+    open: &mut bool,
+) -> Option<usize> {
     if !*open || items.is_empty() {
         return None;
     }
     let palette = PopoverPalette::current();
     let screen = ctx.content_rect();
-    let row_h = 44.0;
-    let row_gap = 3.0;
-    let pad_y = 10.0;
-    let pad_x = 10.0;
+    let row_h = widgets::MENU_ROW_H;
+    let row_gap = 2.0;
+    // The rows' corners follow the menu's.
+    let pad = t::RADIUS_GROUP - t::RADIUS_CONTROL;
     let width = anchor.width().max(264.0).min(screen.width() - 24.0);
     let max_h = (screen.height() - 48.0).max(row_h * 3.0);
     let content_h =
-        items.len() as f32 * row_h + (items.len().saturating_sub(1) as f32) * row_gap + pad_y * 2.0;
+        items.len() as f32 * row_h + (items.len().saturating_sub(1) as f32) * row_gap + pad * 2.0;
     let height = content_h.min(max_h);
 
     // Inside the screen's safe area (a TV's overscan) as the pages are.
     let safe = super::safe_area::safe_area(ctx);
     let (left, right) = (
-        super::chrome::side_clear(safe.left),
-        super::chrome::side_clear(safe.right),
+        super::frame::side_clear(ctx, safe.left),
+        super::frame::side_clear(ctx, safe.right),
     );
     let (left, right) = (
         screen.left() + left.max(12.0),
@@ -340,44 +341,16 @@ pub fn menu(
         .show(ctx, |ui| {
             ui.set_min_size(popup_rect.size());
             ui.set_max_size(popup_rect.size());
-            let r = t::RADIUS_PANEL;
+            let r = t::RADIUS_GROUP;
             let mut bg = Vec::new();
-            if high_contrast() {
-                glass::solid(&mut bg, ui.ctx(), popup_rect, r, palette.fill);
-                glass::rim(&mut bg, ui.ctx(), popup_rect, r, 2.0, &|_| {
-                    palette.separator
-                });
-            } else if look() == Look::Day {
-                glass::solid(&mut bg, ui.ctx(), popup_rect, r, palette.fill);
-                let rim_grad = glass::gradient(
-                    popup_rect,
-                    180.0,
-                    &[
-                        (0.0, crate::theme::obsidian_ruby::DRAWER_PANEL_RIM_TOP),
-                        (0.3, palette.separator),
-                        (1.0, palette.separator),
-                    ],
-                );
-                glass::rim(&mut bg, ui.ctx(), popup_rect, r, 1.0, &rim_grad);
-            } else {
-                // Zero-blur crisp dark outer separation ring so the white popover reads clearly
-                // even over bright covers (Frost line, Bright water).
-                glass::rim(
-                    &mut bg,
-                    ui.ctx(),
-                    popup_rect.expand(1.0),
-                    r + 1.0,
-                    1.0,
-                    &|_| Color32::from_rgba_unmultiplied(5, 6, 8, 190),
-                );
-                glass::solid(&mut bg, ui.ctx(), popup_rect, r, palette.fill);
-                glass::rim(&mut bg, ui.ctx(), popup_rect, r, 1.0, &|_| {
-                    palette.separator
-                });
-            }
+            glass::solid(&mut bg, ui.ctx(), popup_rect, r, palette.fill);
+            let edge = if high_contrast() { 2.0 } else { 1.0 };
+            glass::rim(&mut bg, ui.ctx(), popup_rect, r, edge, &|_| {
+                palette.separator
+            });
             ui.painter().extend(bg);
 
-            let inner = popup_rect.shrink2(vec2(pad_x, pad_y));
+            let inner = popup_rect.shrink(pad);
             ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
                 let prev_focus = ui.ctx().data(|d| d.get_temp::<Id>(last_focus_id));
                 let mut focused_now = None;
@@ -408,7 +381,6 @@ pub fn menu(
                                 }
                             }
                             let hovered = resp.hovered();
-
                             let fill = if item.selected {
                                 Some(palette.selected_fill)
                             } else if hovered || focused {
@@ -416,75 +388,34 @@ pub fn menu(
                             } else {
                                 None
                             };
-                            if let Some(bg_fill) = fill {
-                                ui.painter()
-                                    .rect_filled(row_rect, CornerRadius::same(12), bg_fill);
+                            if let Some(fill) = fill {
+                                ui.painter().rect_filled(row_rect, radius::CONTROL, fill);
                             }
-                            // On a TV focus has to read from across the room, the chosen row too:
-                            // a ring outside the row in the popover's ink.
-                            if focused && cfg!(target_os = "tvos") {
-                                ui.painter().rect_stroke(
-                                    row_rect.expand(3.0),
-                                    CornerRadius::same(15),
-                                    Stroke::new(3.0, palette.ink),
-                                    StrokeKind::Outside,
+                            if focused {
+                                widgets::focus_ring_inside(ui.painter(), row_rect, radius::CONTROL);
+                            }
+                            let (ink, count_ink) = if item.selected && high_contrast() {
+                                (palette.selected_ink, palette.selected_ink)
+                            } else if danger == Some(idx) {
+                                (*ERROR, palette.ink_secondary)
+                            } else {
+                                (palette.ink, palette.ink_secondary)
+                            };
+                            let mut cursor_x = row_rect.left() + 12.0;
+                            if item.leading != PopoverLeading::None {
+                                let at = Rect::from_min_size(
+                                    pos2(cursor_x, row_rect.center().y - 9.0),
+                                    vec2(18.0, 18.0),
                                 );
-                            } else if focused && !item.selected {
-                                ui.painter().rect_stroke(
-                                    row_rect.shrink(1.0),
-                                    CornerRadius::same(12),
-                                    Stroke::new(
-                                        if high_contrast() { 3.0 } else { 2.0 },
-                                        palette.selected_fill,
-                                    ),
-                                    StrokeKind::Inside,
-                                );
-                            } else if focused && high_contrast() {
-                                ui.painter().rect_stroke(
-                                    row_rect.shrink(1.5),
-                                    CornerRadius::same(12),
-                                    Stroke::new(2.5, palette.selected_ink),
-                                    StrokeKind::Inside,
-                                );
+                                ui.painter().extend(leading_shapes(item.leading, at, ink));
+                                cursor_x += 28.0;
                             }
 
-                            let ink = if item.selected {
-                                palette.selected_ink
-                            } else {
-                                palette.ink
-                            };
-                            let count_ink = if item.selected {
-                                palette.selected_count_ink
-                            } else {
-                                palette.ink_secondary
-                            };
-                            let mut cursor_x = row_rect.left() + 14.0;
-                            match item.leading {
-                                PopoverLeading::None => {}
-                                PopoverLeading::Icon(ic) => {
-                                    let r = Rect::from_center_size(
-                                        pos2(cursor_x + 8.5, row_rect.center().y),
-                                        vec2(17.0, 17.0),
-                                    );
-                                    icons::paint(ui.painter(), ic, r, ink);
-                                    cursor_x += 28.0;
-                                }
-                                PopoverLeading::Store(kind) => {
-                                    let r = Rect::from_center_size(
-                                        pos2(cursor_x + 8.5, row_rect.center().y),
-                                        vec2(17.0, 17.0),
-                                    );
-                                    store_badges::paint_glyph(ui.painter(), r, kind, ink);
-                                    cursor_x += 28.0;
-                                }
-                            }
-
-                            // Right-aligned tabular count WITHOUT parentheses or cramped checkmark.
-                            let right_pad = 16.0;
+                            let right_pad = 12.0;
                             let count_w = if let Some(n) = item.count {
                                 let g = ui.painter().layout_no_wrap(
                                     n.to_string(),
-                                    regular(14.0),
+                                    regular(text::LABEL),
                                     count_ink,
                                 );
                                 let w = g.size().x;
@@ -501,7 +432,7 @@ pub fn menu(
                                 0.0
                             };
 
-                            let label_font = semibold(14.5);
+                            let label_font = semibold(text::CONTROL);
                             let max_label_w =
                                 (row_rect.right() - right_pad - count_w - cursor_x).max(40.0);
                             let mut job = egui::text::LayoutJob::single_section(

@@ -208,7 +208,8 @@ fn offline_recovery_is_readable_on_a_handheld_and_when_zoomed() {
         let id = f.hosts.list[0].id;
         f.l.pc_recheck_started(id, "");
         f.settle();
-        assert_fits(&f, "handheld retry", true);
+        // The page may scroll on to its last line; the card and what to do are in the window.
+        assert_fits(&f, "handheld retry", false);
         let retry = f
             .ctx
             .read_response(Id::unique(("pc-action", id)))
@@ -220,8 +221,26 @@ fn offline_recovery_is_readable_on_a_handheld_and_when_zoomed() {
             .unwrap()
             .rect;
         assert!(retry.height() >= 48. && more.width() >= 48. && !more.intersects(retry));
+        let advice = f.placed.iter().find(|(t, ..)| t == tr(OFFLINE_STEP));
+        let advice = advice.expect("what to do").1;
+        assert!(
+            retry.bottom() <= size.y && advice.bottom() <= size.y,
+            "{retry:?} {advice:?}"
+        );
+        let page: Vec<String> = f.drawn.clone();
         f.press(Key::F2);
-        assert_fits(&f, "handheld recovery menu", true);
+        assert_fits(&f, "handheld recovery menu", false);
+        // The page goes on under the window's edge as before; the menu over it is whole.
+        let screen = Rect::from_min_size(Pos2::ZERO, size);
+        let menu = |t: &str| !t.trim().is_empty() && !page.iter().any(|was| was == t);
+        for (text, rect, clip) in f.placed.iter().filter(|(t, ..)| menu(t)) {
+            assert!(
+                !must_stay_in_window(*rect, *clip, screen)
+                    || screen.expand(1.0).contains_rect(*rect),
+                "{text:?} leaves the window: {rect:?} in {screen:?}"
+            );
+        }
+        assert!(areas_past_window(&f.ctx, screen).is_empty());
         assert!(focus_shows(&f, tr("Check again")) && !shows(&f, tr("Pair")));
         f.select_pc_option(HostOption::Details);
         assert_eq!(f.l.screen, Screen::HostDetails(id));
@@ -326,17 +345,26 @@ fn freshly_paired_pc_options_prioritise_the_library_and_hide_locked_power_detail
     }
 }
 
-/// The hint offers Options on the gear too, so F2, X and a held OK open them there.
+/// The hint offers Options on the card's smaller buttons too, so F2, X and a held OK open them there.
 #[test]
-fn a_pcs_options_open_from_its_gear() {
-    let mut f = paired_menu_state(false).frames();
-    let gear = Id::unique(("pc-action", f.hosts.list[0].id)).with("settings");
-    assert!(f.ctx.read_response(gear).is_some(), "{:?}", f.drawn);
-    f.ctx.memory_mut(|m| m.request_focus(gear));
-    f.settle();
-    assert!(crate::ui::focus_has_options(&f.ctx));
-    f.press(Key::F2);
-    assert!(f.options_open(), "{:?}", f.drawn);
+fn a_pcs_options_open_from_its_gear_and_its_update_button() {
+    let offered = every_state()
+        .into_iter()
+        .find(|s| s.name == "power")
+        .unwrap()
+        .frames();
+    for (mut f, button) in [
+        (paired_menu_state(false).frames(), "settings"),
+        (offered, "update-host"),
+    ] {
+        let button = Id::unique(("pc-action", f.hosts.list[0].id)).with(button);
+        assert!(f.ctx.read_response(button).is_some(), "{:?}", f.drawn);
+        f.ctx.memory_mut(|m| m.request_focus(button));
+        f.settle();
+        assert!(crate::ui::focus_has_options(&f.ctx));
+        f.press(Key::F2);
+        assert!(f.options_open(), "{:?}", f.drawn);
+    }
 }
 
 #[test]
@@ -1736,54 +1764,43 @@ fn a_pc_that_never_reported_a_name_starts_the_rename_empty() {
     assert_eq!(f.hosts.list[0].record.alias, None);
 }
 
+/// The bar is the same on every page: the destinations beside the brand, then Search, the PC and the tools
+/// at the right edge, each one stop for Tab, in the order they are read.
 #[test]
-fn tab_walks_the_header_left_to_right_and_the_actions_sit_at_the_right_edge() {
-    // PCs: Home stays though no library is in yet, so the bar does not change under the pointer;
-    // the destinations sit together beside the brand, and Add PC at the right edge, where the
-    // search and the PC capsule are elsewhere.
-    let mut f = Frames::new(record("Paired", true, false), Reach::Online);
-    let stops = header_stops(&mut f);
-    assert_eq!(
-        stops.len(),
-        6,
-        "Home, PCs, Settings, Help, Add PC and Power: {stops:?}"
-    );
-    assert!(
-        stops.windows(2).all(|w| w[0].right() <= w[1].left()),
-        "in reading order: {stops:?}"
-    );
-    assert!(
-        stops[3].right() < 640.0,
-        "the destinations sit at the left: {stops:?}"
-    );
-    assert!(
-        1280.0 - stops[5].right() < 80.0,
-        "Power is at the right edge: {:?}",
-        stops[5]
-    );
-    assert!(shows(&f, "Add PC") && !shows(&f, "Ctrl K"), "{:?}", f.drawn);
-    // Hit targets a finger or a pointer finds: no destination is shorter than 36 points.
-    assert!(stops.iter().all(|r| r.height() >= 36.0), "{stops:?}");
-
-    // Home keeps a single set of tools. Help is available from Settings.
-    let mut f = Frames::new(record("Paired", true, false), Reach::Online);
-    f.l.go(Screen::Home);
-    f.settle();
-    let stops = header_stops(&mut f);
-    let tools = [
-        Id::unique("top-search-button"),
+fn tab_walks_the_same_bar_on_every_page() {
+    let bar = [
+        Id::unique(("nav", "Games")),
         Id::unique(("nav", "PCs")),
-        Id::unique("top-pc"),
         Id::unique(("nav", "Settings")),
+        Id::unique("top-search-button"),
+        Id::unique("top-pc"),
+        Id::unique(("nav", "Help")),
         Id::unique("top-power"),
     ];
-    assert_eq!(
-        stops,
-        tools.map(|id| f.ctx.read_response(id).unwrap().rect),
-        "one stop per tool, in reading order"
-    );
-    assert!(stops.windows(2).all(|w| w[0].right() < w[1].left()));
-    assert!(stops.iter().all(|r| r.height() >= 48.0));
+    for screen in [Screen::Hosts, Screen::Home] {
+        let mut f = Frames::new(record("Paired", true, false), Reach::Online);
+        f.l.go(screen);
+        f.settle();
+        let stops = header_stops(&mut f);
+        assert_eq!(
+            stops,
+            bar.map(|id| f.ctx.read_response(id).expect("in the bar").rect),
+            "{screen:?}: one stop per tool, in reading order"
+        );
+        assert!(
+            stops.windows(2).all(|w| w[0].right() <= w[1].left()),
+            "{screen:?}: {stops:?}"
+        );
+        assert!(
+            stops[2].right() < 640.0,
+            "the destinations sit at the left: {stops:?}"
+        );
+        assert!(
+            1280.0 - stops[6].right() < 80.0,
+            "Power is at the right edge: {stops:?}"
+        );
+        assert!(stops.iter().all(|r| r.height() >= 48.0), "{stops:?}");
+    }
 }
 
 /// The page shown marks its destination in the top bar, below the top level too: a PC's library
@@ -1796,10 +1813,10 @@ fn the_top_bar_marks_the_destination_of_the_page_shown() {
     assert_eq!(Screen::Game { host: 1, app: 2 }.destination(), Screen::Home);
     assert_eq!(Screen::AllGames.destination(), Screen::Home);
     assert_eq!(Screen::Profiles.destination(), Screen::Settings);
-    for (_, screen) in DESTINATIONS {
+    for screen in [Screen::Home, Screen::Hosts, Screen::Settings, Screen::Help] {
         assert_eq!(screen.destination(), screen, "a destination marks itself");
     }
-    // Drawn: the marked tab is filled, the others are not.
+    // Drawn: the marked destination is filled, the others are not.
     let mut f = Frames::new(record("Desk", true, true), Reach::Online);
     let id = f.hosts.list[0].id;
     f.l.open(Screen::HostDetails(id));
@@ -1814,7 +1831,7 @@ fn the_top_bar_marks_the_destination_of_the_page_shown() {
     let pcs = tab(&f, "PCs");
     let settings = tab(&f, "Settings");
     let filled = |f: &Frames, at: Rect| {
-        rects_filled(f, *SURFACE_HIGH)
+        meshes_holding(&f.shapes, shade::TINT_SELECTED_FILL.get())
             .iter()
             .any(|r| r.contains_rect(at))
     };
@@ -1940,6 +1957,8 @@ fn multiple_copies_on_same_or_other_pc_get_distinct_click_targets_and_labels() {
         ],
     }));
     f.hosts = hosts;
+    // Every copy is in the window, to be clicked.
+    f.size = vec2(1280.0, 1400.0);
     let pc0 = f.hosts.list[0].id;
     let pc1 = f.hosts.list[1].id;
     f.l.go(Screen::Game {
@@ -2026,11 +2045,7 @@ fn a_games_page_opens_the_controller_editor() {
     }));
     f.l.go(Screen::Game { host: pc, app: 100 });
     f.settle();
-    assert!(
-        shows(&f, "Sticks, triggers, motion, vibration and buttons"),
-        "{:?}",
-        f.drawn
-    );
+    assert!(shows(&f, "Applies to every game"), "{:?}", f.drawn);
     click_text(&mut f, "Controller");
     f.settle();
     assert_eq!(f.l.screen, Screen::Settings);

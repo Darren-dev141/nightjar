@@ -15,7 +15,7 @@ use crate::pin_lock::{
 use crate::strings::{en, tr, trf};
 use crate::theme::*;
 use crate::ui::{
-    BACK_SIZE, Combo, Command, PAGE_TITLE, SETTINGS_W, ToTop, column, group_row, page_scroll_from,
+    BACK_SIZE, Combo, Command, SETTINGS_W, ToTop, column, group_row, page_scroll_from,
     primary_button, quiet_button, row, section, toggle,
 };
 use crate::ui::{
@@ -664,7 +664,6 @@ impl PinLock {
 
         // The panel in the middle of the stage; in a short window its keys and slots give way.
         let screen = ui.max_rect();
-        glass::boundary(ui.painter(), vec![ui.ctx().content_rect()]);
         let edge = DIALOG_MARGIN + space::M;
         let head = TITLE_ROW
             + if subtitle.is_some() {
@@ -672,7 +671,7 @@ impl PinLock {
             } else {
                 0.0
             }
-            + space::M;
+            + space::L;
         let spare = screen.height() - 2.0 * edge - head - STATUS_ROW;
         let slot_height = (spare * 0.2).clamp(52.0, 76.0);
         let key_height = ((spare - slot_height - 3.0 * KEY_GAP) / 4.0).clamp(40.0, 64.0);
@@ -689,7 +688,7 @@ impl PinLock {
         glass_behind(
             &mut panel,
             glass::Material::Panel,
-            design_tokens::RADIUS_PANEL,
+            design_tokens::RADIUS_SHEET,
             DIALOG_MARGIN,
             |ui| {
                 ui.set_min_width(inner.width());
@@ -703,7 +702,7 @@ impl PinLock {
                         ui.add(
                             egui::Label::new(
                                 RichText::new(title)
-                                    .font(semibold(text::SECTION))
+                                    .font(bold(text::TITLE))
                                     .color(ON_SURFACE),
                             )
                             .truncate(),
@@ -723,7 +722,7 @@ impl PinLock {
                         },
                     );
                 }
-                ui.add_space(space::M);
+                ui.add_space(space::L);
                 let digits = vec!['*'; entered];
                 pin_slots(
                     ui,
@@ -858,7 +857,7 @@ impl PinLock {
                     }
                     ui.label(
                         RichText::new(tr("PIN lock"))
-                            .font(semibold(PAGE_TITLE))
+                            .font(bold(text::LARGE_TITLE))
                             .color(PAPER),
                     );
                 });

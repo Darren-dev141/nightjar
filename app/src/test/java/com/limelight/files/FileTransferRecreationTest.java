@@ -460,7 +460,12 @@ public class FileTransferRecreationTest {
     }
 
     private static View find(View view, String text) {
-        if (view instanceof TextView && text.contentEquals(((TextView) view).getText())) return view;
+        if (view instanceof TextView && text.contentEquals(((TextView) view).getText())) {
+            // A row is pressed as a whole: its name stands for it.
+            View pressed = view;
+            while (!pressed.isClickable() && pressed.getParent() instanceof ViewGroup) pressed = (View) pressed.getParent();
+            return pressed.isClickable() ? pressed : view;
+        }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) {

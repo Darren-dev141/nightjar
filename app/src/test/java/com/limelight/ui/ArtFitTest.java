@@ -92,8 +92,7 @@ public class ArtFitTest {
             assertCoverFrame(activity, R.layout.console_card_cover, R.id.console_cover);
             assertCoverFrame(activity, R.layout.app_grid_item, R.id.grid_image);
             assertCoverFrame(activity, R.layout.app_grid_item_small, R.id.grid_image);
-            assertCoverFrame(activity, R.layout.activity_game_detail, R.id.detail_cover);
-            assertCoverFrame(activity, R.layout.activity_game_detail_tv, R.id.detail_cover);
+            assertCoverFrame(activity, R.layout.activity_game_detail, R.id.hero_cover_image);
         }
     }
 
@@ -101,7 +100,7 @@ public class ArtFitTest {
     @Config(qualifiers = "land")
     public void theSidewaysGamePageCropsItsCover() {
         try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
-            assertCoverFrame(controller.get(), R.layout.activity_game_detail, R.id.detail_cover);
+            assertCoverFrame(controller.get(), R.layout.activity_game_detail, R.id.hero_cover_image);
         }
     }
 

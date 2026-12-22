@@ -19,14 +19,12 @@ import android.widget.TextView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.widget.SearchView;
 
-import com.google.android.material.appbar.MaterialToolbar;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.backup.ClientBackupManager;
 import com.limelight.binding.video.GpuDriverStore;
 import com.limelight.ui.NightjarActivity;
 import com.limelight.ui.ShellBar;
-import com.limelight.ui.TopAppBar;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.UiHelper;
 
@@ -47,16 +45,10 @@ import java.util.Set;
  * coordination, search, and preference panes.
  */
 public class StreamSettings extends NightjarActivity {
-    /** A TV lays out Settings' screens at {@link com.limelight.ui.AppTheme#TV_COMPACT_PERCENT} of the interface size. */
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
     static final int EXPORT_LATENCY_REQUEST = 1;
     private static final String STATE_SECTION = "section";
     private static final String STATE_MORE_OPEN = "more_open";
-    /** Opens this section of {@link #SECTIONS} instead of Essentials. Unknown sections also open Essentials. */
+    /** Opens this section of {@link #SECTIONS} instead of the list of sections, or Essentials for an unknown one. */
     public static final String EXTRA_SECTION = "com.limelight.preferences.SECTION";
     /** The key of the setting to scroll to and select once the section shows; see {@link #open}. */
     public static final String EXTRA_FOCUS_KEY = "com.limelight.preferences.FOCUS_KEY";
@@ -123,9 +115,6 @@ public class StreamSettings extends NightjarActivity {
     /** The overview's rows behind {@link #RAIL_MORE_KEY}, in their order: the presets, Profiles and the sections of detail. */
     static final List<String> RAIL_FOLDED = Arrays.asList(
             "stream_presets", "stream_profiles", "video", "display", "streaming", "advanced", "debug");
-    /** The sections in the overview's order, which the phone's chips follow: the ones that always show, then the folded ones. */
-    static final List<String> RAIL_SECTIONS = Arrays.asList(
-            "simple", "controller", "input", "audio", "app", "video", "display", "streaming", "advanced", "debug");
     /** The controller editor's section: the overview rail, a game page and the Control Center open it. */
     public static final String CONTROLLER_SECTION = "controller";
     /** The overview's Profiles row, under the presets: profiles hold values from every section. */
@@ -160,7 +149,6 @@ public class StreamSettings extends NightjarActivity {
     boolean hasMediaTekDecoder;
     /** This device has an AV1 hardware decoder a stream can use (probed with it). */
     boolean hasAv1Decoder;
-    MaterialToolbar toolbar;
     String searchQuery = "";
     SearchView searchView;
     String searchResultKey;
@@ -227,8 +215,8 @@ public class StreamSettings extends NightjarActivity {
 
     /**
      * Opens Settings on {@code section} (a key of {@link #SECTIONS}) with the setting {@code focusKey} selected.
-     * Without a (known) section the one that holds the key is used; with neither the list opens. Back returns to
-     * the caller.
+     * Without a (known) section the one that holds the key is used, or Essentials for an unknown key; with neither the list
+     * opens, beside Essentials on a wide screen. Back returns to the caller.
      */
     public static void open(Context context, String section, String focusKey) {
         Intent intent = intent(context, section, focusKey);
@@ -327,8 +315,8 @@ public class StreamSettings extends NightjarActivity {
     }
 
     /**
-     * Shows the search field under the top app bar and focuses it; search stays out of the way until asked for. A search
-     * left for a section or by Back comes back as it was, its query and its results.
+     * Focuses the search field, which a phone shows only then. A search left for a section or by Back comes back as it was, its
+     * query and its results.
      */
     public void openSearch() {
         nav.openSearch();
@@ -406,6 +394,9 @@ public class StreamSettings extends NightjarActivity {
         moreOpen.addAll(nav.rememberedMore());
         if (savedInstanceState != null) {
             section = normalizeSection(savedInstanceState.getString(STATE_SECTION));
+            nav.unpicked = savedInstanceState.getBoolean("unpicked");
+            // A wide page has to show something; one pane starts on the list.
+            if (nav.unpicked && !twoPane) section = null;
             searchQuery = savedInstanceState.getString("search", "");
             returnSearchQuery = savedInstanceState.getString("return_search");
             nav.returnSearchSection = normalizeSection(savedInstanceState.getString("return_section"));
@@ -426,7 +417,8 @@ public class StreamSettings extends NightjarActivity {
             else if (named != null && normalizeSection(named) == null) LimeLog.warning("Settings link to an unknown section: " + named);
             // A deep link names the setting to land on; it only makes sense inside a section.
             if (section != null) searchResultKey = focusKey;
-            else section = SettingsEssentials.SECTION;
+            else section = twoPane || focusKey != null ? SettingsEssentials.SECTION : null;
+            nav.unpicked = twoPane && named == null && focusKey == null;
             if (SettingRules.WHEN_ROWS.contains(focusKey)) revealed.add(focusKey);
             nav.unfoldFor(keySection, focusKey);
             nav.enterPane = focusRow = searchResultKey != null;
@@ -446,15 +438,11 @@ public class StreamSettings extends NightjarActivity {
                 if (!inTouchMode) nav.placeFirstFocus();
             });
         }
-        rail = SettingsRail.attach(this);
-        nav.dropMisplacedPanes();
-        toolbar = TopAppBar.configure(this, R.id.settings_toolbar, getString(R.string.settings), 0);
-        TopAppBar.setUpNavigation(toolbar, R.id.settings_back, v -> nav.navigateBack());
-        ui.setUpGlass();
-        // Search sits at the end of the tab row: Right from the last tab reaches it, also where the bar ends in a wall (TV).
-        findViewById(R.id.shell_settings).setNextFocusRightId(R.id.settings_search_button);
         contextLabel = findViewById(R.id.settings_context);
         searchView = findViewById(R.id.settings_search);
+        rail = SettingsRail.attach(this);
+        nav.dropMisplacedPanes();
+        ui.setUpGlass();
         nav.bindSearchView(searchView);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() { nav.navigateBack(); }

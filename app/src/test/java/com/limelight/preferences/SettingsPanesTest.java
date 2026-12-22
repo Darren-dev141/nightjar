@@ -91,12 +91,23 @@ public class SettingsPanesTest {
         return false;
     }
 
+    /** One pane starts on the list of sections. */
+    private static void assertShowsTheList(StreamSettings screen) {
+        assertTrue("the list of sections", screen.getFragmentManager().findFragmentById(R.id.stream_settings) instanceof StreamSettings.RootFragment);
+        assertNull(screen.section);
+        assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
+    }
+
     @Test
     public void aPhoneKeepsOnePane() {
         ActivityController<StreamSettings> controller = open();
         try {
-            assertNull(controller.get().findViewById(R.id.settings_sections));
-            assertEquals("essentials", shownSection(controller.get()));
+            StreamSettings screen = controller.get();
+            assertNull(screen.findViewById(R.id.settings_sections));
+            assertShowsTheList(screen);
+            screen.showSection("essentials");
+            settle(screen);
+            assertEquals("a section takes the list's place", "essentials", shownSection(screen));
         } finally { controller.pause().stop().destroy(); }
     }
 
@@ -116,8 +127,8 @@ public class SettingsPanesTest {
                     instanceof StreamSettings.RootFragment);
             assertEquals("essentials", shownSection(screen));
             assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
-            assertNull("the selected tab names the page", ((com.google.android.material.appbar.MaterialToolbar)
-                    screen.findViewById(R.id.settings_toolbar)).getTitle());
+            assertEquals("the page is headed by the section it shows", screen.getString(R.string.settings_essentials),
+                    ((android.widget.TextView) screen.findViewById(R.id.settings_title)).getText().toString());
             assertEquals(View.VISIBLE, screen.findViewById(R.id.shell_bar).getVisibility());
             ListView list = sections(screen);
             assertTrue("the section on the right is marked on the left", list.isItemChecked(row(list, "essentials")));
@@ -134,6 +145,18 @@ public class SettingsPanesTest {
             assertTrue("first focus is on content, not the toolbar", list.hasFocus());
             assertTrue("Essentials is marked on the left", list.isItemChecked(row(list, "essentials")));
             assertFalse(content(screen).hasFocus());
+        } finally { controller.pause().stop().destroy(); }
+    }
+
+    /** The search over the sections is the first thing on the page, but what a remote starts on is a section. */
+    @Test @Config(qualifiers = TV)
+    public void theWindowsOwnFirstFocusIsASectionAndNotTheSearch() {
+        ActivityController<StreamSettings> controller = open();
+        try {
+            StreamSettings screen = controller.get();
+            screen.getWindow().getDecorView().clearFocus();
+            assertTrue(screen.getWindow().getDecorView().restoreDefaultFocus());
+            assertTrue(sections(screen).hasFocus());
         } finally { controller.pause().stop().destroy(); }
     }
 
@@ -279,7 +302,8 @@ public class SettingsPanesTest {
                 if (summary != null) assertEquals(Integer.MAX_VALUE, summary.getMaxLines());
             }
             View row = screen.getLayoutInflater().inflate(R.layout.settings_section, list, false);
-            assertEquals(Math.round(56 * screen.getResources().getDisplayMetrics().density), row.getMinimumHeight());
+            assertEquals(screen.getResources().getDimensionPixelSize(R.dimen.settings_entry_height), row.getMinimumHeight());
+            assertTrue(row.getMinimumHeight() >= screen.getResources().getDimensionPixelSize(R.dimen.touch_target));
         } finally { controller.pause().stop().destroy(); }
     }
 
@@ -305,11 +329,10 @@ public class SettingsPanesTest {
     }
 
     @Test @Config(qualifiers = WIDE)
-    public void theCapsuleSearchOpensAndResultsFillTheRightPane() {
+    public void theSearchOverTheSectionsIsAlwaysThereAndResultsFillTheRightPane() {
         ActivityController<StreamSettings> controller = open();
         try {
             StreamSettings screen = controller.get();
-            assertTrue(screen.findViewById(R.id.settings_search_button).performClick());
             SearchView view = screen.findViewById(R.id.settings_search);
             assertEquals(View.VISIBLE, view.getVisibility());
             view.setQuery("bitrate", false);
@@ -447,7 +470,7 @@ public class SettingsPanesTest {
     }
 
     @Test @Config(qualifiers = WIDE)
-    public void narrowingTheScreenKeepsEssentialsWhenNoSectionWasPicked() {
+    public void narrowingTheScreenShowsTheListWhenNoSectionWasPicked() {
         ActivityController<StreamSettings> wide = open();
         assertEquals("essentials", shownSection(wide.get()));
         ActivityController<StreamSettings> phone = restore(PHONE, save(wide));
@@ -455,8 +478,7 @@ public class SettingsPanesTest {
             StreamSettings screen = phone.get();
             assertNull("one pane", screen.findViewById(R.id.settings_sections));
             assertNull("the pane of the wide layout is gone", screen.getFragmentManager().findFragmentById(R.id.settings_sections));
-            assertEquals("essentials", shownSection(screen));
-            assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
+            assertShowsTheList(screen);
         } finally { phone.pause().stop().destroy(); }
     }
 
@@ -534,8 +556,7 @@ public class SettingsPanesTest {
             settle(screen);
             assertEquals("the query is back", "bitrate", view.getQuery().toString());
             assertEquals("the results are showing", screen.getString(R.string.settings_search_results),
-                    ((com.google.android.material.appbar.MaterialToolbar) screen.findViewById(R.id.settings_toolbar))
-                            .getTitle().toString());
+                    screen.getTitle().toString());
             screen.getOnBackPressedDispatcher().onBackPressed();
             settle(screen);
             assertEquals("the section it came from", "audio", shownSection(screen));

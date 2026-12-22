@@ -114,7 +114,11 @@ public class ScopedStreamSettingsTest {
     }
 
     private String value(String key) {
-        return ((TextView) row(key).findViewById(android.R.id.summary)).getText().toString();
+        View row = row(key);
+        TextView note = row.findViewById(R.id.settings_note);
+        String value = ((TextView) row.findViewById(android.R.id.summary)).getText().toString();
+        // The value stands on the row's control, whose it is on the line under the name.
+        return note == null || note.getVisibility() != View.VISIBLE ? value : value + "\n" + note.getText();
     }
 
     private void click(String key) {

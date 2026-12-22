@@ -11,7 +11,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -49,25 +48,13 @@ public final class WorkWindowSwitcher extends LinearLayout {
         super(context);
         this.state = state;
         setOrientation(VERTICAL);
-        setBackground(WorkStyle.rounded(context, WorkStyle.surface(context),
-                WorkStyle.separator(context), 12, 1));
-        setPadding(WorkStyle.dp(context, 8), WorkStyle.dp(context, 8),
-                WorkStyle.dp(context, 8), WorkStyle.dp(context, 8));
+        setClipChildren(false);
+        setClipToPadding(false);
         setSaveEnabled(false);
         setSaveFromParentEnabled(false);
 
-        HorizontalScrollView scroll = new HorizontalScrollView(context);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setFocusable(false);
-        scroll.setSaveEnabled(false);
-        strip = new LinearLayout(context);
-        strip.setOrientation(HORIZONTAL);
-        strip.setSaveEnabled(false);
-        strip.setSaveFromParentEnabled(false);
-        scroll.addView(strip, new HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addView(scroll, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        strip = WorkStyle.row(context);
+        addView(WorkStyle.strip(context, strip));
 
         emptyView = WorkStyle.supporting(context, "");
         addView(emptyView, new LayoutParams(
@@ -89,10 +76,9 @@ public final class WorkWindowSwitcher extends LinearLayout {
         int surfaces = 0;
 
         for (WorkHostState.App app : state.apps()) {
-            MaterialButton button = WorkStyle.smallButton(context,
+            MaterialButton button = WorkStyle.segment(context,
                     context.getString(R.string.ws_apps_item_id, app.appId)
-                            + " · " + WorkSubViews.localizedAppState(context, app.state),
-                    false);
+                            + " · " + WorkSubViews.localizedAppState(context, app.state));
             button.setSelected(selectedAppId != null && selectedAppId == app.appId);
             final WorkHostState.App target = app;
             button.setOnClickListener(v -> {
@@ -109,7 +95,7 @@ public final class WorkWindowSwitcher extends LinearLayout {
             surfaces++;
 
             if (supportsFreeformWindows(context)) {
-                MaterialButton window = WorkStyle.smallButton(context,
+                MaterialButton window = WorkStyle.button(context,
                         context.getString(R.string.ws_apps_open_in_window), false);
                 window.setOnClickListener(v -> launchInFreeformWindow(context, target.appId, null));
                 LinearLayout.LayoutParams windowParams = new LinearLayout.LayoutParams(
@@ -122,7 +108,7 @@ public final class WorkWindowSwitcher extends LinearLayout {
         for (WorkHostState.Display display : state.displays()) {
             String label = context.getString(R.string.ws_displays_item_title, display.id)
                     + " · " + display.width + "×" + display.height;
-            MaterialButton button = WorkStyle.smallButton(context, label, false);
+            MaterialButton button = WorkStyle.segment(context, label);
             button.setSelected(selectedDisplayId != null && selectedDisplayId == display.id);
             final WorkHostState.Display target = display;
             button.setOnClickListener(v -> {
@@ -139,11 +125,11 @@ public final class WorkWindowSwitcher extends LinearLayout {
         }
 
         if (surfaces == 0) {
-            MaterialButton apps = WorkStyle.smallButton(context,
+            MaterialButton apps = WorkStyle.button(context,
                     context.getString(R.string.ws_switcher_load_apps), false);
             apps.setOnClickListener(v -> state.refreshApps());
             strip.addView(apps);
-            MaterialButton displays = WorkStyle.smallButton(context,
+            MaterialButton displays = WorkStyle.button(context,
                     context.getString(R.string.ws_switcher_load_displays), false);
             displays.setOnClickListener(v -> state.refreshDisplays());
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(

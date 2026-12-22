@@ -201,3 +201,28 @@ fn a_game_that_is_not_installed_only_wakes_the_pc() {
     f.settle();
     assert!(shows(&f, "Wake up") && !shows(&f, BOTH), "{:?}", f.drawn);
 }
+
+/// A phone gives the words the whole width: Favourite and Options go under them.
+#[test]
+fn on_a_phone_the_button_keeps_its_words_and_the_others_go_under_it() {
+    let (mut f, _) = asleep(false);
+    let at = |f: &Frames, id: &str| f.ctx.read_response(Id::unique(id)).expect(id).rect;
+    let wide = (at(&f, "game-play"), at(&f, "game-star"));
+    assert_eq!(wide.0.top(), wide.1.top(), "beside it in a window");
+    f.size = vec2(390.0, 844.0);
+    f.settle();
+    assert!(shows(&f, BOTH), "{:?}", f.drawn);
+    let (play, star, options) = (
+        at(&f, "game-play"),
+        at(&f, "game-star"),
+        at(&f, "game-options"),
+    );
+    assert!(play.bottom() < star.top() && star.top() == options.top());
+    assert!(star.right() < options.left() && options.right() <= play.right() + 0.5);
+    for home in [false, true] {
+        let (mut f, _) = asleep(home);
+        f.size = vec2(390.0, 844.0);
+        f.settle();
+        assert!(shows(&f, BOTH), "home {home}: {:?}", f.drawn);
+    }
+}

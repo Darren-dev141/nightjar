@@ -3,7 +3,6 @@ package com.limelight.files;
 import android.content.Context;
 import android.text.format.DateUtils;
 import android.text.format.Formatter;
-import android.util.TypedValue;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -11,11 +10,13 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import com.google.android.material.button.MaterialButton;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.PairingManager;
+import com.limelight.preferences.RowPage;
+import com.limelight.ui.WrapRow;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +32,7 @@ import java.util.function.LongConsumer;
  */
 final class FileTransferViews {
     private final Context context;
+    private RowPage page;
 
     TextView status;
     LinearLayout pcs;
@@ -59,44 +61,43 @@ final class FileTransferViews {
 
     View buildPage(Runnable onSend, Runnable onRefresh, Runnable onClearFinished) {
         ScrollView scroll = new ScrollView(context);
-        LinearLayout page = new LinearLayout(context);
-        page.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(16);
-        page.setPadding(pad, pad, pad, pad);
-        scroll.addView(page);
+        scroll.setFillViewport(true);
+        LinearLayout column = new LinearLayout(context);
+        column.setOrientation(LinearLayout.VERTICAL);
+        int gutter = context.getResources().getDimensionPixelSize(R.dimen.screen_gutter);
+        column.setPadding(gutter, context.getResources().getDimensionPixelSize(R.dimen.space_s), gutter,
+                context.getResources().getDimensionPixelSize(R.dimen.space_xl));
+        scroll.addView(column);
+        page = new RowPage(column);
 
-        status = text(page, android.R.style.TextAppearance_Material_Body1);
-        pcs = new LinearLayout(context);
-        pcs.setOrientation(LinearLayout.VERTICAL);
-        page.addView(pcs);
+        status = page.text("");
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        pcs = page.group(null);
+        pcs.setVisibility(View.GONE);
 
-        LinearLayout actions = new LinearLayout(context);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        page.addView(actions);
-        send = button(actions, R.string.files_send);
-        send.setOnClickListener(v -> onSend.run());
-        refresh = button(actions, R.string.files_refresh);
-        refresh.setOnClickListener(v -> onRefresh.run());
+        WrapRow actions = page.buttons();
+        send = page.button(actions, R.string.files_send, true, onSend);
+        refresh = page.button(actions, R.string.files_refresh, false, onRefresh);
 
-        transfersHeading = text(page, android.R.style.TextAppearance_Material_Title);
-        transfersHeading.setText(R.string.files_transfers);
-        transfers = new LinearLayout(context);
-        transfers.setOrientation(LinearLayout.VERTICAL);
-        page.addView(transfers);
-        clearFinished = button(page, R.string.files_clear_finished);
-        clearFinished.setOnClickListener(v -> onClearFinished.run());
+        transfersHeading = page.heading(context.getText(R.string.files_transfers));
+        transfers = page.surface();
+        transfers.setVisibility(View.GONE);
+        clearFinished = page.button(page.buttons(), R.string.files_clear_finished, false, onClearFinished);
 
-        filesHeading = text(page, android.R.style.TextAppearance_Material_Title);
-        filesHeading.setText(R.string.files_on_pc);
-        folder = text(page, android.R.style.TextAppearance_Material_Body1);
-        files = new LinearLayout(context);
-        files.setOrientation(LinearLayout.VERTICAL);
-        page.addView(files);
+        filesHeading = page.heading(context.getText(R.string.files_on_pc));
+        files = page.surface();
+        folder = page.text("");
         return scroll;
+    }
+
+    /** A surface without rows is not there. */
+    private static void showIfFilled(LinearLayout group) {
+        group.setVisibility(group.getChildCount() > 0 ? View.VISIBLE : View.GONE);
     }
 
     void clearPcs() {
         pcs.removeAllViews();
+        showIfFilled(pcs);
         shownPcs.clear();
     }
 
@@ -123,10 +124,10 @@ final class FileTransferViews {
         shownPcs.addAll(keys);
         for (ComputerDetails details : online) {
             // By name: the label used to be the string resource 0, which crashed every share.
-            Button pick = button(pcs, details.displayName());
-            pick.setTag("pc:" + details.uuid);
-            pick.setOnClickListener(v -> onPick.accept(details.uuid, details));
+            page.action(pcs, details.displayName(), null, page.open(pcs), () -> onPick.accept(details.uuid, details))
+                    .setTag("pc:" + details.uuid);
         }
+        showIfFilled(pcs);
         // A PC that went away hands the focus to its neighbour. When the list first shows, the first PC takes
         // the focus: it was on the Up button, and a remote's first OK closed the screen.
         restoreFocus(pcs, focused, null);
@@ -161,9 +162,9 @@ final class FileTransferViews {
             shownRows.addAll(keys);
             for (FileRow row : rows) transfers.addView(transferRow(row, onCancel, onRetry));
             for (String name : work.leftovers) {
-                text(transfers, android.R.style.TextAppearance_Material_Body1)
-                        .setText(context.getString(R.string.files_partial_left, name));
+                page.row(transfers, context.getString(R.string.files_partial_left, name), null, null);
             }
+            showIfFilled(transfers);
             restoreFocus(transfers, focused, clearFinished.getVisibility() == View.VISIBLE ? clearFinished : send,
                     otherButton(focused));
         }
@@ -193,26 +194,19 @@ final class FileTransferViews {
         shownFiles.clear();
         shownFiles.addAll(keys);
         if (keys.isEmpty() || list.files.isEmpty()) {
-            if (!keys.isEmpty()) text(files, android.R.style.TextAppearance_Material_Body1).setText(R.string.files_empty);
+            if (!keys.isEmpty()) page.row(files, context.getText(R.string.files_empty), null, null);
+            showIfFilled(files);
             restoreFocus(files, focused, refresh);
             return;
         }
         for (RemoteFiles.Entry entry : list.files) {
-            LinearLayout item = new LinearLayout(context);
-            item.setOrientation(LinearLayout.VERTICAL);
-            TextView name = text(item, android.R.style.TextAppearance_Material_Subhead);
-            name.setText(entry.name);
-            TextView detail = text(item, android.R.style.TextAppearance_Material_Body1);
-            detail.setText(context.getString(R.string.files_entry, Formatter.formatShortFileSize(context, entry.size),
-                    DateUtils.formatDateTime(context, entry.modifiedUnixMs,
-                            DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME)));
             LinearLayout actions = new LinearLayout(context);
-            item.addView(actions);
-            Button download = button(actions, R.string.files_download);
-            download.setTag("download:" + entry.name);
-            download.setOnClickListener(v -> onDownload.accept(entry));
-            files.addView(item);
+            page.button(actions, R.string.files_download, false, () -> onDownload.accept(entry)).setTag("download:" + entry.name);
+            page.row(files, entry.name, context.getString(R.string.files_entry, Formatter.formatShortFileSize(context, entry.size),
+                    DateUtils.formatDateTime(context, entry.modifiedUnixMs,
+                            DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME)), actions);
         }
+        showIfFilled(files);
         restoreFocus(files, focused, refresh);
     }
 
@@ -257,32 +251,6 @@ final class FileTransferViews {
             default:
                 return context.getString(FileProblems.text(row.problem));
         }
-    }
-
-    private int dp(int value) {
-        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.getResources().getDisplayMetrics());
-    }
-
-    private TextView text(LinearLayout parent, int appearance) {
-        TextView view = new TextView(context);
-        view.setTextAppearance(context, appearance);
-        view.setPadding(0, dp(8), 0, dp(4));
-        parent.addView(view);
-        return view;
-    }
-
-    private Button button(LinearLayout parent, int label) {
-        return button(parent, context.getText(label));
-    }
-
-    private Button button(LinearLayout parent, CharSequence label) {
-        Button button = new MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        button.setText(label);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.setMarginEnd(dp(8));
-        parent.addView(button, params);
-        return button;
     }
 
     /** The focus in {@code group}, or null when it is elsewhere. */
@@ -344,31 +312,31 @@ final class FileTransferViews {
     }
 
     private View transferRow(FileRow row, LongConsumer onCancel, Consumer<FileRow> onRetry) {
-        LinearLayout item = new LinearLayout(context);
-        item.setOrientation(LinearLayout.VERTICAL);
-        item.setPadding(0, dp(6), 0, dp(6));
-        RowViews views = new RowViews();
-        item.setTag(views);
-        views.title = text(item, android.R.style.TextAppearance_Material_Subhead);
-        views.detail = text(item, android.R.style.TextAppearance_Material_Body1);
-        if (row.state == FileRow.State.RUNNING) {
-            views.bar = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
-            views.bar.setMax(100);
-            item.addView(views.bar);
-        }
-        updateRow(views, row);
         LinearLayout actions = new LinearLayout(context);
-        item.addView(actions);
         if (!row.isFinished() && !row.cancelling) {
-            Button cancel = button(actions, android.R.string.cancel);
-            cancel.setTag("cancel:" + row.id);
-            cancel.setOnClickListener(v -> onCancel.accept(row.id));
+            page.button(actions, android.R.string.cancel, false, () -> onCancel.accept(row.id)).setTag("cancel:" + row.id);
         }
         if (row.canRetry) {
-            Button retry = button(actions, R.string.files_retry);
-            retry.setTag("retry:" + row.id);
-            retry.setOnClickListener(v -> onRetry.accept(row));
+            page.button(actions, R.string.files_retry, false, () -> onRetry.accept(row)).setTag("retry:" + row.id);
         }
+        LinearLayout item = new LinearLayout(context);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setClipChildren(false);
+        // The line under the name is there from the start: it says how far the transfer is.
+        View line = page.row(item, rowTitle(row), describe(context, row), actions.getChildCount() == 0 ? null : actions);
+        RowViews views = new RowViews();
+        item.setTag(views);
+        views.title = line.findViewById(android.R.id.title);
+        views.detail = line.findViewById(android.R.id.summary);
+        if (row.state == FileRow.State.RUNNING) {
+            views.bar = new LinearProgressIndicator(context);
+            views.bar.setMax(100);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            int inset = context.getResources().getDimensionPixelSize(R.dimen.settings_row_inset);
+            params.setMargins(inset, 0, inset, context.getResources().getDimensionPixelSize(R.dimen.space_m));
+            item.addView(views.bar, params);
+        }
+        updateRow(views, row);
         return item;
     }
 }

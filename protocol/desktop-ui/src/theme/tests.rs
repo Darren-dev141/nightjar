@@ -1,4 +1,5 @@
 use super::*;
+use crate::theme::obsidian_ruby as ob;
 
 /// The moon fill and thumb stand where egui's own hit area does: equal ratios for bitrate.
 #[test]
@@ -10,6 +11,15 @@ fn a_rail_places_its_thumb_by_the_scale_it_runs_in() {
     // A range from zero cannot run in ratios, and an empty one has nowhere to go.
     assert_eq!(rail_position(5.0, 0.0, 10.0, true), 0.5);
     assert_eq!(rail_position(5.0, 5.0, 5.0, false), 0.0);
+}
+
+/// The rail's ruby starts with the first step: at the lowest value none stands beside the thumb.
+#[test]
+fn a_rail_at_its_lowest_value_has_no_fill() {
+    let bar = egui::Rect::from_min_max(egui::pos2(10.0, 0.0), egui::pos2(210.0, 8.0));
+    assert_eq!(filled_rail(bar, 29.0, 0.0), None);
+    let some = filled_rail(bar, 110.0, 0.5).expect("a fill up to the thumb");
+    assert_eq!((some.left(), some.right()), (10.0, 110.0));
 }
 
 /// nightjar#61: the value floats over the thumb while it moves, then goes.
@@ -530,13 +540,13 @@ fn oled_is_the_night_palette_on_black() {
 
 #[test]
 fn by_day_every_role_has_its_own_colour_and_text_is_dark_on_light() {
-    // White ink on the Rubylight Ruby action fill stays white in Night and Day.
-    let on_ruby = usize::from(ON_MOON.0);
+    // The ruby action and its white ink are the brand's, the same by day.
+    let brand = [MOON, ON_MOON].map(|role| usize::from(role.0));
     assert_ne!(
         color(Look::Day, ERROR_CONTAINER),
         color(Look::Night, ERROR_CONTAINER)
     );
-    for i in (0..COUNT).filter(|i| *i != on_ruby) {
+    for i in (0..COUNT).filter(|i| !brand.contains(i)) {
         assert_ne!(DAY[i], NORMAL[i], "role {i} has a day colour of its own");
     }
     for ground in [NIGHT, SURFACE_LOWEST, SURFACE, SURFACE_HIGHEST] {
@@ -628,21 +638,21 @@ fn the_look_follows_the_console_type_space_and_shape() {
             size(TextStyle::Small),
             size(TextStyle::Monospace)
         ],
-        [22.0, 16.0, 14.0, 12.0, 12.0]
+        [22.0, 16.0, 15.0, 12.0, 12.0]
     );
     assert_eq!(style.spacing.item_spacing, egui::vec2(8.0, 8.0));
     assert_eq!(style.spacing.button_padding.x, 16.0);
     assert_eq!(
         style.visuals.widgets.inactive.corner_radius,
-        egui::CornerRadius::same(6)
+        egui::CornerRadius::same(12)
     );
     assert_eq!(
         style.visuals.window_corner_radius,
-        egui::CornerRadius::same(8)
+        egui::CornerRadius::same(24)
     );
     assert_eq!(
         style.visuals.menu_corner_radius,
-        egui::CornerRadius::same(6)
+        egui::CornerRadius::same(18)
     );
     assert_eq!(
         [
@@ -656,7 +666,7 @@ fn the_look_follows_the_console_type_space_and_shape() {
         ],
         [4.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0]
     );
-    assert_eq!(CONTROL_HEIGHT, 44.0);
+    assert_eq!(CONTROL_HEIGHT, 48.0);
 }
 
 #[test]
@@ -674,10 +684,52 @@ fn an_unchecked_box_shows_on_a_window_and_on_a_page() {
                 let ratio = contrast(box_.bg_fill, ground);
                 assert!(ratio >= 1.3, "{look:?}: box on {ground:?} is {ratio:.2}:1");
             }
-            // Buttons keep their own fill.
-            assert_eq!(box_.weak_bg_fill, color(look, SURFACE_HIGH), "{look:?}");
+            // Buttons keep the controls' own fill.
+            let control = shade::TINT_CONTROL_FILL.of(look);
+            assert_eq!(box_.weak_bg_fill, control, "{look:?}");
         }
     }
+}
+
+/// A switch shows in either state (issue #217): off, its track stands apart from the surface and
+/// its knob reads on the track, with an edge in high contrast; on, the track is solid ruby.
+#[test]
+fn a_switch_shows_whether_it_is_on_or_off() {
+    let ctx = egui::Context::default();
+    let size = egui::vec2(t::SIZE_SWITCH_W, t::SIZE_SWITCH_H);
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    for (look, _) in LOOKS {
+        own_look(look);
+        let drawn = |along: f32| {
+            let mut shapes = Vec::new();
+            crate::ui::switch_shapes(&mut shapes, &ctx, rect, along);
+            let track = shapes.iter().find_map(|s| match s {
+                egui::Shape::Mesh(m) => m.vertices.iter().map(|v| v.color).max_by_key(|c| c.a()),
+                _ => None,
+            });
+            let knob = shapes.iter().find_map(|s| match s {
+                egui::Shape::Circle(c) => Some(c.fill),
+                _ => None,
+            });
+            (track.expect("a track"), knob.expect("a knob"), shapes.len())
+        };
+        let (off, off_knob, parts) = drawn(0.0);
+        for ground in [SURFACE, SURFACE_HIGH].map(|role| color(look, role)) {
+            let track = over(off, ground);
+            let ratio = contrast(off_knob, track);
+            assert!(ratio >= 3.0, "{look:?}: the off knob is {ratio:.2}:1");
+            let ratio = contrast(track, ground);
+            assert!(
+                ratio >= 1.3 || (look == Look::HighContrast && parts == 3),
+                "{look:?}: the off track on {ground:?} is {ratio:.2}:1"
+            );
+        }
+        let (on, on_knob, _) = drawn(1.0);
+        assert_eq!(on, color(look, MOON), "{look:?}: on is solid ruby");
+        let ratio = contrast(on_knob, on);
+        assert!(ratio >= 3.0, "{look:?}: the on knob is {ratio:.2}:1");
+    }
+    own_palette();
 }
 
 /// `top` (maybe translucent) painted over the opaque `ground`, as egui blends it.
@@ -962,6 +1014,42 @@ fn definitions_insert_emoji_fallback_after_figtree_and_script_faces() {
             "{family:?}: {list:?}"
         );
     }
+}
+
+/// Hack with a line gap as large as Yu Gothic's: its Cyrillic stands on the line of Figtree's Latin.
+#[test]
+fn a_system_faces_letters_stand_on_figtrees_line() {
+    let mut bytes = egui::FontDefinitions::default().font_data["Hack"]
+        .bytes()
+        .to_vec();
+    let tables = u16::from_be_bytes([bytes[4], bytes[5]]);
+    let hhea = (0..usize::from(tables))
+        .map(|n| 12 + 16 * n)
+        .find(|at| &bytes[*at..at + 4] == b"hhea")
+        .map(|at| u32::from_be_bytes(bytes[at + 8..at + 12].try_into().unwrap()) as usize)
+        .expect("a table with the face's row");
+    bytes[hhea + 8..hhea + 10].copy_from_slice(&1700i16.to_be_bytes());
+
+    let ctx = egui::Context::default();
+    ctx.set_fonts(fonts::definitions(SystemFonts {
+        regular: Some(egui::FontData::from_owned(bytes)),
+        ..SystemFonts::default()
+    }));
+    ctx.run_ui(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .clear();
+    let row = ctx.fonts_mut(|fonts| {
+        fonts.layout_no_wrap("HЖ".to_owned(), regular(40.0), egui::Color32::WHITE)
+    });
+    let feet: Vec<f32> = row.rows[0]
+        .glyphs
+        .iter()
+        .map(|glyph| glyph.pos.y + glyph.uv_rect.offset.y + glyph.uv_rect.size.y)
+        .collect();
+    assert!(
+        (feet[0] - feet[1]).abs() <= 2.0,
+        "Latin and Cyrillic end at {feet:?}"
+    );
 }
 
 #[test]

@@ -34,8 +34,8 @@ public class StreamProfileSummaryTest {
 
     @Test
     public void theValuesLineNamesResolutionFrameRateAndBitrate() {
-        assertEquals("1920 × 1080, 60 FPS, 40 Mbps", StreamProfileSummary.values(context, 1920, 1080, 60, 40000));
-        assertEquals("1280 × 720, 120 FPS, 12.5 Mbps", StreamProfileSummary.values(context, 1280, 720, 120, 12500));
+        assertEquals("1920\u00a0×\u00a01080, 60\u00a0FPS, 40\u00a0Mbps", StreamProfileSummary.values(context, 1920, 1080, 60, 40000));
+        assertEquals("1280\u00a0×\u00a0720, 120\u00a0FPS, 12.5\u00a0Mbps", StreamProfileSummary.values(context, 1280, 720, 120, 12500));
     }
 
     @Test

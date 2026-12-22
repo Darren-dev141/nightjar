@@ -5,17 +5,20 @@
 //! network state, never logs or stores workspace names in egui memory, and drops every edit and
 //! confirmation when the version changes, the panel is cleared, or the host leaves `Ready`.
 
-use egui::{Align, Context, Frame, Id, Key, Label, Layout, Margin, RichText, Sense, Ui};
+use egui::{Context, Id, Key, Ui};
 use nightjar_policy::workstation::panel::{Action, Intent, Item, State, View};
 use rubylight_native_api::workspace::{Template, Workspace};
 
-use crate::strings::{en, tr};
+use crate::strings::tr;
 use crate::theme::*;
-use crate::ui::{design_tokens as t, glass, glass_behind, lift_shapes, spinner_turn};
+use crate::ui::work::overview::{template_label, workspace_facts};
+use crate::ui::work::rows::{self, Act, Item as Entry, Line};
+use crate::ui::{Icon, Tone, group_row};
 
-const MAX_PANEL_WIDTH: f32 = t::LAYOUT_SETTINGS_MAX_WIDTH;
-const NARROW_WIDTH: f32 = 480.0;
-
+/// Opens the form for a new workspace.
+const ADD_ID: &str = "nightjar-workspaces-add";
+const ADD_CANCEL_ID: &str = "nightjar-workspaces-add-cancel";
+const TEMPLATE_ID: &str = "nightjar-workspaces-template";
 const NEW_NAME_ID: &str = "nightjar-workspaces-new-name";
 const RENAME_NAME_ID: &str = "nightjar-workspaces-rename-name";
 const REFRESH_ID: &str = "nightjar-workspaces-refresh";
@@ -59,17 +62,25 @@ enum ConfirmOutcome {
     Intent(Intent),
 }
 
+/// What a workspace's menu offers.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ButtonKind {
-    Primary,
-    Quiet,
-    Danger,
+enum More {
+    Update,
+    Autosave,
+    StopAutosave,
+    Rename,
+    Delete,
 }
 
 /// The workspace manager for one authenticated Work owner.
 pub struct WorkspacePanel {
     version: Option<String>,
     last_state: Option<State>,
+    /// The form for a new workspace is open, and its field still waits for the focus.
+    adding: bool,
+    add_focus: bool,
+    /// The person did something here, so the focus stays here when the answer comes.
+    acted: bool,
     save_name: String,
     template: Template,
     rename_key: Option<String>,
@@ -86,6 +97,9 @@ impl Default for WorkspacePanel {
         Self {
             version: None,
             last_state: None,
+            adding: false,
+            add_focus: false,
+            acted: false,
             save_name: String::new(),
             template: Template::General,
             rename_key: None,
@@ -126,7 +140,7 @@ impl WorkspacePanel {
                 self.reset_edits();
             }
             self.last_state = Some(view.state);
-            self.focus_ready = view.state == State::Ready;
+            self.focus_ready = view.state == State::Ready && self.acted;
             if view.state == State::Ready {
                 self.focus_state_action = false;
             }
@@ -134,7 +148,7 @@ impl WorkspacePanel {
                 self.focus_state_action = true;
             }
         } else if version_changed {
-            self.focus_ready = view.state == State::Ready;
+            self.focus_ready = view.state == State::Ready && self.acted;
             if matches!(view.state, State::Retry | State::Conflict | State::Failed) {
                 self.focus_state_action = true;
             }
@@ -153,20 +167,19 @@ impl WorkspacePanel {
             forget_focus(ui.ctx());
         }
 
-        let width = ui.available_width().min(MAX_PANEL_WIDTH);
-        let narrow = width < NARROW_WIDTH;
         let mut intent: Option<Intent> = None;
         ui.scope(|ui| {
-            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = 0.0;
             if view.state == State::Ready {
-                self.show_ready(ui, view, narrow, new_name_id, rename_name_id, &mut intent);
+                self.show_ready(ui, view, &mut intent);
                 self.show_confirm(ui.ctx(), view, &mut intent);
             } else {
-                self.show_state(ui, view, narrow, &mut intent);
+                self.show_state(ui, view, &mut intent);
             }
         });
 
         if intent.is_some() {
+            self.acted = true;
             self.confirm = None;
             self.confirm_focus = false;
             forget_focus(ui.ctx());
@@ -177,23 +190,25 @@ impl WorkspacePanel {
         })
     }
 
+    /// Whether a question is open over the page.
+    pub(crate) fn is_asking(&self) -> bool {
+        self.confirm.is_some()
+    }
+
     /// Clears every transient edit, confirmation, focus flag and version, so the next `show`
     /// starts fresh. Drawing no longer happens until a view is supplied.
     pub fn clear(&mut self) {
         self.version = None;
         self.last_state = None;
-        self.save_name.clear();
-        self.template = Template::General;
-        self.rename_key = None;
-        self.rename_name.clear();
-        self.rename_focus = false;
-        self.confirm = None;
-        self.confirm_focus = false;
+        self.acted = false;
+        self.reset_edits();
         self.focus_ready = false;
         self.focus_state_action = false;
     }
 
     fn reset_edits(&mut self) {
+        self.adding = false;
+        self.add_focus = false;
         self.save_name.clear();
         self.template = Template::General;
         self.rename_key = None;
@@ -204,7 +219,8 @@ impl WorkspacePanel {
     }
 
     fn has_edits(&self) -> bool {
-        !self.save_name.is_empty()
+        self.adding
+            || !self.save_name.is_empty()
             || self.template != Template::General
             || self.rename_key.is_some()
             || !self.rename_name.is_empty()
@@ -236,15 +252,22 @@ impl WorkspacePanel {
         self.confirm_focus = true;
     }
 
-    fn show_ready(
-        &mut self,
-        ui: &mut Ui,
-        view: &View,
-        narrow: bool,
-        new_name_id: Id,
-        rename_name_id: Id,
-        intent: &mut Option<Intent>,
-    ) {
+    fn begin_add(&mut self, ctx: &Context) {
+        self.cancel_rename(ctx);
+        self.adding = true;
+        self.add_focus = true;
+    }
+
+    fn end_add(&mut self, ctx: &Context) {
+        self.adding = false;
+        self.add_focus = false;
+        self.save_name.clear();
+        self.template = Template::General;
+        forget_text_state(ctx, Id::unique(NEW_NAME_ID));
+        forget_focus(ctx);
+    }
+
+    fn show_ready(&mut self, ui: &mut Ui, view: &View, intent: &mut Option<Intent>) {
         if self
             .rename_key
             .as_ref()
@@ -252,421 +275,154 @@ impl WorkspacePanel {
         {
             self.cancel_rename(ui.ctx());
         }
-
-        let focus_ready = std::mem::take(&mut self.focus_ready);
-        let focus_name = focus_ready && view.can_save;
-        let focus_refresh = focus_ready && !view.can_save;
-
-        let title = |ui: &mut Ui| {
-            ui.add(
-                Label::new(
-                    RichText::new(tr("Workspaces"))
-                        .font(semibold(text::SECTION))
-                        .color(*ON_SURFACE),
-                )
-                .wrap(),
-            );
-        };
-        let refresh = |ui: &mut Ui| {
-            action_button(
-                ui,
-                Id::unique(REFRESH_ID),
-                tr("Refresh"),
-                ButtonKind::Quiet,
-                true,
-                narrow,
-            )
-        };
-        let response = if narrow {
-            title(ui);
-            ui.add_space(space::S);
-            refresh(ui)
-        } else {
-            ui.horizontal(|ui| {
-                title(ui);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), t::SIZE_TOUCH_MIN),
-                    Layout::right_to_left(Align::Center),
-                    refresh,
-                )
-                .inner
-            })
-            .inner
-        };
-        if response.clicked() {
-            *intent = Some(Intent::Refresh {});
-        }
-        if focus_refresh {
-            response.request_focus();
-            response.scroll_to_me(None);
+        if self.adding && !view.can_save {
+            self.end_add(ui.ctx());
         }
 
-        ui.add_space(space::M);
-        self.show_save_card(ui, view, narrow, new_name_id, focus_name, intent);
+        let refresh = Act::lone(Id::unique(REFRESH_ID), Icon::Refresh, tr("Refresh"));
+        let add = Act::new(Id::unique(ADD_ID), tr("Save workspace")).enabled(view.can_save);
+        let acts = [refresh, add];
+        let shown = if self.adding { &acts[..1] } else { &acts[..] };
+        match rows::heading(ui, tr("Workspaces"), shown) {
+            Some(0) => *intent = Some(Intent::Refresh {}),
+            Some(_) => self.begin_add(ui.ctx()),
+            None => {}
+        }
+        if std::mem::take(&mut self.focus_ready) {
+            self.acted = false;
+            let id = if view.can_save { ADD_ID } else { REFRESH_ID };
+            focus_if_free(ui.ctx(), Id::unique(id));
+        }
 
-        ui.add_space(space::L);
+        if self.adding {
+            self.show_add(ui, intent);
+        }
         if view.entries.is_empty() {
-            group_card(ui, |ui| {
-                ui.add(
-                    Label::new(
-                        RichText::new(tr("No saved workspaces"))
-                            .font(regular(text::BODY))
-                            .color(*ON_SURFACE_VARIANT),
-                    )
-                    .wrap(),
-                );
-            });
-        } else {
-            for (index, item) in view.entries.iter().enumerate() {
-                if index > 0 {
-                    ui.add_space(space::M);
-                }
-                self.show_item(ui, view, item, narrow, rename_name_id, intent);
+            rows::note_row(ui, tr("No saved workspaces"));
+        }
+        for item in &view.entries {
+            if self.rename_key.as_deref() == Some(item.key.as_str()) {
+                self.show_rename(ui, item, intent);
+            } else {
+                self.show_item(ui, view, item, intent);
             }
         }
     }
 
-    fn show_save_card(
-        &mut self,
-        ui: &mut Ui,
-        view: &View,
-        narrow: bool,
-        name_id: Id,
-        focus_name: bool,
-        intent: &mut Option<Intent>,
-    ) {
+    /// The form for a new workspace: its name, what it is for, and Save.
+    fn show_add(&mut self, ui: &mut Ui, intent: &mut Option<Intent>) {
+        let id = Id::unique(NEW_NAME_ID);
+        let focus = std::mem::take(&mut self.add_focus);
         let mut entered = false;
-        let mut save_clicked = false;
-        group_card(ui, |ui| {
-            let label = ui.label(
-                RichText::new(tr("Workspace name"))
-                    .font(semibold(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            );
-            ui.add_space(space::XS);
-            let editing = ui.memory(|m| m.has_focus(name_id));
-            let edit = egui::TextEdit::singleline(&mut self.save_name)
-                .id(name_id)
-                .min_size(egui::Vec2::splat(t::SIZE_TOUCH_MIN))
-                .font(regular(text::BODY))
-                .text_color(*ON_SURFACE)
-                .desired_width(f32::INFINITY)
-                .margin(Margin::symmetric(12, 10))
-                .event_filter(egui::EventFilter {
-                    horizontal_arrows: true,
-                    ..Default::default()
-                });
-            let response = ui.add_enabled(view.can_save, edit).labelled_by(label.id);
-            scrub_undoer(ui.ctx(), name_id);
-            if focus_name && response.enabled() {
-                response.request_focus();
-                response.scroll_to_me(None);
-            }
-            entered = editing && response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-
-            ui.add_space(space::S);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = space::S;
-                for template in TEMPLATES {
-                    let selected = self.template == template;
-                    let chip = chip_button(
-                        ui,
-                        template_chip_id(template),
-                        tr(template_label(template)),
-                        selected,
-                        view.can_save,
-                    );
-                    if chip.clicked() && view.can_save {
-                        self.template = template;
-                    }
-                }
-            });
+        let mut used = None;
+        group_row(ui, |ui| {
+            entered = name_field(ui, id, &mut self.save_name, focus);
             ui.add_space(space::M);
-            let can_submit = view.can_save && valid_draft(ui, &self.save_name);
-            if narrow || ui.available_width() < 360.0 {
-                let save = action_button(
-                    ui,
-                    Id::unique(SAVE_ID),
-                    tr("Save workspace"),
-                    ButtonKind::Primary,
-                    can_submit,
-                    true,
-                );
-                save_clicked = save.clicked();
-            } else {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), t::SIZE_TOUCH_MIN),
-                    Layout::right_to_left(Align::Center),
-                    |ui| {
-                        let save = action_button_sized(
-                            ui,
-                            Id::unique(SAVE_ID),
-                            tr("Save workspace"),
-                            ButtonKind::Primary,
-                            can_submit,
-                            false,
-                            160.0,
-                        );
-                        save_clicked = save.clicked();
-                    },
-                );
+            let labels = TEMPLATES.map(|template| tr(template_label(template)));
+            let current = TEMPLATES.iter().position(|t| *t == self.template);
+            if let Some(n) = rows::choices(ui, Id::unique(TEMPLATE_ID), &labels, current) {
+                self.template = TEMPLATES[n];
             }
+            ui.add_space(space::M);
+            let valid = valid_draft(ui, &self.save_name);
+            let acts = [
+                Act::new(Id::unique(SAVE_ID), tr("Save workspace"))
+                    .tone(Tone::Primary)
+                    .enabled(valid),
+                Act::new(Id::unique(ADD_CANCEL_ID), tr("Cancel")),
+            ];
+            used = rows::acts(ui, &acts, false);
         });
-        if (entered || save_clicked) && view.can_save {
-            let trimmed = self.save_name.trim();
-            if Workspace::validate_name(trimmed).is_ok() {
-                let name = trimmed.to_owned();
+        if used == Some(1) {
+            self.end_add(ui.ctx());
+            ui.ctx()
+                .memory_mut(|memory| memory.request_focus(Id::unique(ADD_ID)));
+        } else if used.is_some() || entered {
+            let name = self.save_name.trim();
+            if Workspace::validate_name(name).is_ok() {
                 if intent.is_none() {
                     *intent = Some(Intent::Save {
-                        name,
+                        name: name.to_owned(),
                         template: self.template,
                     });
                 }
-                self.save_name.clear();
-                self.template = Template::General;
-                forget_text_state(ui.ctx(), name_id);
-                forget_focus(ui.ctx());
+                self.end_add(ui.ctx());
             }
         }
     }
 
-    fn show_item(
-        &mut self,
-        ui: &mut Ui,
-        view: &View,
-        item: &Item,
-        narrow: bool,
-        rename_name_id: Id,
-        intent: &mut Option<Intent>,
-    ) {
-        if self.rename_key.as_deref() == Some(item.key.as_str()) {
-            self.show_rename_card(ui, item, narrow, rename_name_id, intent);
+    fn show_item(&mut self, ui: &mut Ui, view: &View, item: &Item, intent: &mut Option<Intent>) {
+        let mut lines = vec![Line::facts(workspace_facts(
+            item.template,
+            item.apps,
+            item.displays,
+        ))];
+        if item.autosave {
+            let words = format!("{}: {}", tr("Autosave layout"), tr("On"));
+            lines.push(Line::state(true, words));
+        }
+        let menu = row_button_id(&item.key, "more");
+        let acts = [
+            Act::new(row_button_id(&item.key, "restore"), tr("Restore")).enabled(view.can_restore),
+            Act::lone(menu, Icon::Dots, tr("More")),
+        ];
+        let used = rows::row(ui, &item.name, &lines, &acts);
+
+        let more = offered(view, item);
+        let entries: Vec<Entry<'_>> = more.iter().map(|more| entry(*more)).collect();
+        let picked = rows::menu(ui.ctx(), menu, used == Some(1), &entries).map(|n| more[n]);
+        if intent.is_some() {
             return;
         }
-
-        let mut restore_clicked = false;
-        let mut update_clicked = false;
-        let mut autosave_clicked = false;
-        let mut rename_clicked = false;
-        let mut delete_clicked = false;
-        let autosave_label = if item.autosave {
-            tr("Stop autosaving")
-        } else {
-            tr("Autosave layout")
-        };
-        let autosave_enabled = item.autosave || view.can_update;
-        group_card(ui, |ui| {
-            ui.add(
-                Label::new(
-                    RichText::new(item.name.as_str())
-                        .font(semibold(text::CARD_TITLE))
-                        .color(*ON_SURFACE),
-                )
-                .wrap(),
-            );
-            ui.add_space(space::XS);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = space::M;
-                template_badge(ui, item.template);
-                count_stat(ui, tr("Apps"), item.apps);
-                count_stat(ui, tr("Displays"), item.displays);
-            });
-            ui.add_space(space::S);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = space::S;
-                restore_clicked = action_button(
-                    ui,
-                    row_button_id(&item.key, "restore"),
-                    tr("Restore"),
-                    ButtonKind::Primary,
-                    view.can_restore,
-                    false,
-                )
-                .clicked();
-                update_clicked = action_button(
-                    ui,
-                    row_button_id(&item.key, "update"),
-                    tr("Update layout"),
-                    ButtonKind::Quiet,
-                    view.can_update,
-                    false,
-                )
-                .clicked();
-                autosave_clicked = action_button(
-                    ui,
-                    row_button_id(&item.key, "autosave"),
-                    autosave_label,
-                    ButtonKind::Quiet,
-                    autosave_enabled,
-                    false,
-                )
-                .clicked();
-                rename_clicked = action_button(
-                    ui,
-                    row_button_id(&item.key, "rename"),
-                    tr("Rename"),
-                    ButtonKind::Quiet,
-                    true,
-                    false,
-                )
-                .clicked();
-                delete_clicked = action_button(
-                    ui,
-                    row_button_id(&item.key, "delete"),
-                    tr("Delete"),
-                    ButtonKind::Danger,
-                    true,
-                    false,
-                )
-                .clicked();
-            });
-        });
-
-        if view.state == State::Ready && intent.is_none() {
-            if restore_clicked && view.can_restore {
-                self.open_confirm(
-                    ui.ctx(),
-                    Confirm::Restore {
-                        key: item.key.clone(),
-                    },
-                );
-            } else if update_clicked && view.can_update {
-                self.open_confirm(
-                    ui.ctx(),
-                    Confirm::Update {
-                        key: item.key.clone(),
-                    },
-                );
-            } else if autosave_clicked {
-                if item.autosave {
-                    self.cancel_rename(ui.ctx());
-                    self.confirm = None;
-                    self.confirm_focus = false;
-                    *intent = Some(Intent::Autosave {
-                        key: item.key.clone(),
-                        enabled: false,
-                    });
-                } else if view.can_update {
-                    self.open_confirm(
-                        ui.ctx(),
-                        Confirm::Autosave {
-                            key: item.key.clone(),
-                        },
-                    );
-                }
-            } else if rename_clicked {
-                self.begin_rename(ui.ctx(), item);
-            } else if delete_clicked {
-                self.open_confirm(
-                    ui.ctx(),
-                    Confirm::Delete {
-                        key: item.key.clone(),
-                    },
-                );
+        let key = item.key.clone();
+        if used == Some(0) && view.can_restore {
+            self.open_confirm(ui.ctx(), Confirm::Restore { key });
+            return;
+        }
+        match picked {
+            Some(More::Update) => self.open_confirm(ui.ctx(), Confirm::Update { key }),
+            Some(More::Autosave) => self.open_confirm(ui.ctx(), Confirm::Autosave { key }),
+            Some(More::StopAutosave) => {
+                self.cancel_rename(ui.ctx());
+                *intent = Some(Intent::Autosave {
+                    key,
+                    enabled: false,
+                });
             }
+            Some(More::Rename) => self.begin_rename(ui.ctx(), item),
+            Some(More::Delete) => self.open_confirm(ui.ctx(), Confirm::Delete { key }),
+            None => {}
         }
     }
 
-    fn show_rename_card(
-        &mut self,
-        ui: &mut Ui,
-        item: &Item,
-        narrow: bool,
-        rename_name_id: Id,
-        intent: &mut Option<Intent>,
-    ) {
+    fn show_rename(&mut self, ui: &mut Ui, item: &Item, intent: &mut Option<Intent>) {
+        let id = Id::unique(RENAME_NAME_ID);
+        let focus = std::mem::take(&mut self.rename_focus);
         let mut entered = false;
-        let mut save_clicked = false;
-        let mut cancel_clicked = false;
-        group_card(ui, |ui| {
-            let label = ui.label(
-                RichText::new(tr("Workspace name"))
-                    .font(semibold(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            );
-            ui.add_space(space::XS);
-            let editing = ui.memory(|m| m.has_focus(rename_name_id));
-            let edit = egui::TextEdit::singleline(&mut self.rename_name)
-                .id(rename_name_id)
-                .min_size(egui::Vec2::splat(t::SIZE_TOUCH_MIN))
-                .font(regular(text::BODY))
-                .text_color(*ON_SURFACE)
-                .desired_width(f32::INFINITY)
-                .margin(Margin::symmetric(12, 10))
-                .event_filter(egui::EventFilter {
-                    horizontal_arrows: true,
-                    ..Default::default()
-                });
-            let response = ui.add(edit).labelled_by(label.id);
-            scrub_undoer(ui.ctx(), rename_name_id);
-            if self.rename_focus && response.enabled() {
-                response.request_focus();
-                response.scroll_to_me(None);
-                self.rename_focus = false;
-            }
-            entered = editing && response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            ui.add_space(space::S);
-            let can_submit = valid_draft(ui, &self.rename_name);
-            if narrow || ui.available_width() < 300.0 {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = space::S;
-                    cancel_clicked = action_button(
-                        ui,
-                        Id::unique(RENAME_CANCEL_ID),
-                        tr("Cancel"),
-                        ButtonKind::Quiet,
-                        true,
-                        false,
-                    )
-                    .clicked();
-                    save_clicked = action_button(
-                        ui,
-                        Id::unique(RENAME_SAVE_ID),
-                        tr("Save"),
-                        ButtonKind::Primary,
-                        can_submit,
-                        false,
-                    )
-                    .clicked();
-                });
-            } else {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), t::SIZE_TOUCH_MIN),
-                    Layout::right_to_left(Align::Center),
-                    |ui| {
-                        save_clicked = action_button(
-                            ui,
-                            Id::unique(RENAME_SAVE_ID),
-                            tr("Save"),
-                            ButtonKind::Primary,
-                            can_submit,
-                            false,
-                        )
-                        .clicked();
-                        cancel_clicked = action_button(
-                            ui,
-                            Id::unique(RENAME_CANCEL_ID),
-                            tr("Cancel"),
-                            ButtonKind::Quiet,
-                            true,
-                            false,
-                        )
-                        .clicked();
-                    },
-                );
-            }
+        let mut used = None;
+        group_row(ui, |ui| {
+            entered = name_field(ui, id, &mut self.rename_name, focus);
+            ui.add_space(space::M);
+            let valid = valid_draft(ui, &self.rename_name);
+            let acts = [
+                Act::new(Id::unique(RENAME_SAVE_ID), tr("Save"))
+                    .tone(Tone::Primary)
+                    .enabled(valid),
+                Act::new(Id::unique(RENAME_CANCEL_ID), tr("Cancel")),
+            ];
+            used = rows::acts(ui, &acts, false);
         });
-
-        if cancel_clicked {
+        if used == Some(1) {
             self.cancel_rename(ui.ctx());
-        } else if (save_clicked || entered)
+            let menu = row_button_id(&item.key, "more");
+            ui.ctx().memory_mut(|memory| memory.request_focus(menu));
+        } else if (used.is_some() || entered)
             && Workspace::validate_name(self.rename_name.trim()).is_ok()
         {
-            let name = self.rename_name.trim().to_owned();
             if intent.is_none() {
                 *intent = Some(Intent::Rename {
                     key: item.key.clone(),
-                    name,
+                    name: self.rename_name.trim().to_owned(),
                 });
             }
             self.cancel_rename(ui.ctx());
@@ -701,7 +457,15 @@ impl WorkspacePanel {
         let focus_cancel = std::mem::take(&mut self.confirm_focus);
         match confirm_modal(ctx, &confirm, name, focus_cancel) {
             ConfirmOutcome::Keep => self.confirm = Some(confirm),
-            ConfirmOutcome::Cancel => {}
+            ConfirmOutcome::Cancel => {
+                // Back to where the question came from.
+                let from = match confirm {
+                    Confirm::Restore { .. } => "restore",
+                    _ => "more",
+                };
+                let from = row_button_id(&item.key, from);
+                ctx.memory_mut(|memory| memory.request_focus(from));
+            }
             ConfirmOutcome::Intent(action) => {
                 if intent.is_none() {
                     *intent = Some(action);
@@ -710,91 +474,106 @@ impl WorkspacePanel {
         }
     }
 
-    fn show_state(&mut self, ui: &mut Ui, view: &View, narrow: bool, intent: &mut Option<Intent>) {
-        ui.add(
-            Label::new(
-                RichText::new(tr("Workspaces"))
-                    .font(semibold(text::SECTION))
-                    .color(*ON_SURFACE),
-            )
-            .truncate(),
-        );
-        ui.add_space(space::M);
-        group_card(ui, |ui| {
-            let (message, spinner, action) = match view.state {
-                State::Loading => (en("Loading workspaces…"), true, None),
-                State::Saving => (en("Saving changes…"), true, None),
-                State::Retry => (
-                    en("Connection interrupted"),
-                    false,
-                    Some((en("Retry"), Intent::Retry {})),
-                ),
-                State::Conflict => (
-                    en("Workspaces changed. Refresh to continue."),
-                    false,
-                    Some((en("Refresh"), Intent::Refresh {})),
-                ),
-                State::Failed => (
-                    en("Could not sync workspaces"),
-                    false,
-                    Some((en("Refresh"), Intent::Refresh {})),
-                ),
-                State::Ready => return,
-            };
-            ui.horizontal_wrapped(|ui| {
-                if spinner {
-                    status_spinner(ui, 9.0);
-                }
-                ui.add(
-                    Label::new(
-                        RichText::new(tr(message))
-                            .font(regular(text::BODY))
-                            .color(*ON_SURFACE),
-                    )
-                    .wrap(),
-                );
-            });
-            if let Some((label, action_intent)) = action {
-                ui.add_space(space::M);
-                let id = match &action_intent {
-                    Intent::Refresh {} => Id::unique(REFRESH_ID),
-                    _ => Id::unique(RETRY_ID),
-                };
-                let response = action_button(
-                    ui,
-                    id,
-                    tr(label),
-                    ButtonKind::Primary,
-                    true,
-                    narrow || ui.available_width() < 320.0,
-                );
-                if response.clicked() && intent.is_none() {
-                    *intent = Some(action_intent);
-                }
-                if self.focus_state_action {
-                    response.request_focus();
-                    response.scroll_to_me(None);
-                    self.focus_state_action = false;
-                }
-            }
-        });
+    fn show_state(&mut self, ui: &mut Ui, view: &View, intent: &mut Option<Intent>) {
+        rows::heading(ui, tr("Workspaces"), &[]);
+        let (message, id, words, action) = match view.state {
+            State::Loading => return rows::busy_row(ui, tr("Loading workspaces…")),
+            State::Saving => return rows::busy_row(ui, tr("Saving changes…")),
+            State::Ready => return,
+            State::Retry => (
+                tr("Connection interrupted"),
+                RETRY_ID,
+                tr("Retry"),
+                Intent::Retry {},
+            ),
+            State::Conflict => (
+                tr("Workspaces changed. Refresh to continue."),
+                REFRESH_ID,
+                tr("Refresh"),
+                Intent::Refresh {},
+            ),
+            State::Failed => (
+                tr("Could not sync workspaces"),
+                REFRESH_ID,
+                tr("Refresh"),
+                Intent::Refresh {},
+            ),
+        };
+        let id = Id::unique(id);
+        let used = rows::row(ui, message, &[], &[Act::new(id, words)]);
+        if used.is_some() && intent.is_none() {
+            *intent = Some(action);
+        }
+        if std::mem::take(&mut self.focus_state_action) {
+            focus_if_free(ui.ctx(), id);
+        }
     }
 }
 
+/// Gives `id` the focus that went with what stood here, but takes it from nothing the person moved on to.
+fn focus_if_free(ctx: &Context, id: Id) {
+    ctx.memory_mut(|memory| {
+        if memory.focused().is_none() {
+            memory.request_focus(id);
+        }
+    });
+}
+
+/// The field for a workspace's name. Answers whether Enter was pressed in it.
+fn name_field(ui: &mut Ui, id: Id, name: &mut String, focus: bool) -> bool {
+    // A name's bytes are counted, so it never has more characters than this.
+    const MOST: usize = 128;
+    let label = rows::line(ui, &Line::facts(tr("Workspace name")));
+    ui.add_space(space::S);
+    let editing = ui.memory(|memory| memory.has_focus(id));
+    let response = rows::field(ui, id, name, "", MOST).labelled_by(label.id);
+    scrub_undoer(ui.ctx(), id);
+    if focus {
+        response.request_focus();
+        response.scroll_to_me(None);
+    }
+    editing && response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+}
+
+/// What can be done with a workspace now, besides restoring it.
+fn offered(view: &View, item: &Item) -> Vec<More> {
+    let mut more = Vec::new();
+    if view.can_update {
+        more.push(More::Update);
+    }
+    if item.autosave {
+        more.push(More::StopAutosave);
+    } else if view.can_update {
+        more.push(More::Autosave);
+    }
+    more.extend([More::Rename, More::Delete]);
+    more
+}
+
+fn entry(more: More) -> Entry<'static> {
+    let (key, icon, words) = match more {
+        More::Update => ("update", Icon::Monitor, tr("Update layout")),
+        More::Autosave => ("autosave", Icon::Refresh, tr("Autosave layout")),
+        More::StopAutosave => ("autosave", Icon::Stop, tr("Stop autosaving")),
+        More::Rename => ("rename", Icon::Pencil, tr("Rename")),
+        More::Delete => ("delete", Icon::Trash, tr("Delete")),
+    };
+    Entry { key, icon, words }
+}
+
+/// Whether `draft` can be a name. Says why not once something is typed.
 fn valid_draft(ui: &mut Ui, draft: &str) -> bool {
     if draft.is_empty() {
         return false;
     }
     if Workspace::validate_name(draft.trim()).is_err() {
-        ui.add(
-            egui::Label::new(
-                RichText::new(tr(
-                    "Use a name of up to 128 UTF-8 bytes without control characters.",
-                ))
-                .color(*ERROR),
-            )
-            .wrap(),
+        rows::line(
+            ui,
+            &Line::bad(tr(
+                "Use a name of up to 128 UTF-8 bytes without control characters.",
+            )),
         );
+        ui.add_space(space::M);
         return false;
     }
     true
@@ -824,353 +603,8 @@ fn scrub_undoer(ctx: &Context, id: Id) {
     }
 }
 
-fn template_label(template: Template) -> &'static str {
-    match template {
-        Template::Development => en("Development"),
-        Template::Office => en("Office"),
-        Template::Creative => en("Creative"),
-        Template::General => en("General"),
-    }
-}
-
-fn template_chip_id(template: Template) -> Id {
-    let index = match template {
-        Template::Development => 0,
-        Template::Office => 1,
-        Template::Creative => 2,
-        Template::General => 3,
-    };
-    Id::unique(("nightjar-workspaces-template", index))
-}
-
 fn row_button_id(key: &str, action: &'static str) -> Id {
     Id::unique(("nightjar-workspaces-row", key, action))
-}
-
-fn group_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let width = ui.available_width();
-    let pad_x = space::L;
-    let pad_y = space::M;
-    let inner_width = (width - 2.0 * pad_x).max(0.0);
-    let place = ui.painter().add(egui::Shape::Noop);
-    let rect = Frame::new()
-        .inner_margin(Margin::symmetric(pad_x as i8, pad_y as i8))
-        .show(ui, |ui| {
-            ui.set_width(inner_width);
-            add(ui);
-        })
-        .response
-        .rect;
-    let fill = if high_contrast() {
-        *SURFACE
-    } else {
-        shade::TINT_GROUP_FILL.get()
-    };
-    let mut shapes = Vec::new();
-    glass::group(&mut shapes, ui.ctx(), rect, t::RADIUS_GROUP, fill);
-    ui.painter().set(place, egui::Shape::Vec(shapes));
-}
-
-fn action_button(
-    ui: &mut Ui,
-    id: Id,
-    label: &str,
-    kind: ButtonKind,
-    enabled: bool,
-    full_width: bool,
-) -> egui::Response {
-    action_button_sized(ui, id, label, kind, enabled, full_width, 0.0)
-}
-
-fn action_button_sized(
-    ui: &mut Ui,
-    id: Id,
-    label: &str,
-    kind: ButtonKind,
-    enabled: bool,
-    full_width: bool,
-    min_width: f32,
-) -> egui::Response {
-    ui.add_enabled(enabled, |ui: &mut Ui| {
-        action_button_inner(ui, id, label, kind, full_width, min_width)
-    })
-}
-
-fn action_button_inner(
-    ui: &mut Ui,
-    id: Id,
-    label: &str,
-    kind: ButtonKind,
-    full_width: bool,
-    min_width: f32,
-) -> egui::Response {
-    let enabled = ui.is_enabled();
-    let ink = match kind {
-        ButtonKind::Primary if enabled => glass::on_play(),
-        ButtonKind::Danger if enabled => {
-            if high_contrast() {
-                *ERROR
-            } else {
-                shade::COLOR_ON_DANGER_FILL.get()
-            }
-        }
-        ButtonKind::Primary | ButtonKind::Quiet | ButtonKind::Danger => *ON_SURFACE,
-    };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), semibold(text::LABEL), ink);
-    let natural = galley.size().x + 2.0 * space::L;
-    let available = if ui.layout().main_wrap {
-        ui.max_rect().width()
-    } else {
-        ui.available_width()
-    }
-    .max(0.0);
-    let width = if full_width {
-        available
-    } else {
-        natural.max(min_width).min(available)
-    };
-    let height = CONTROL_HEIGHT.max(t::SIZE_TOUCH_MIN);
-    let (_, rect) = ui.allocate_space(egui::vec2(width, height));
-    let response = ui.interact(rect, id, Sense::click());
-    let response = if enabled {
-        response.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        response
-    };
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
-    if !ui.is_rect_visible(rect) {
-        return response;
-    }
-    let hovered = response.hovered() || response.has_focus();
-    let pressed = response.is_pointer_button_down_on();
-    let radius = height / 2.0;
-    let mut shapes = Vec::new();
-    let ctx = ui.ctx();
-    match kind {
-        ButtonKind::Primary if enabled => {
-            glass::play(&mut shapes, ctx, rect, radius);
-            lift_shapes(&mut shapes, ctx, rect, radius, hovered, pressed);
-        }
-        ButtonKind::Danger if enabled => {
-            if high_contrast() {
-                glass::solid(&mut shapes, ctx, rect, radius, *SURFACE_LOWEST);
-                glass::rim(&mut shapes, ctx, rect, radius, 2.0, &|_| *ERROR);
-            } else {
-                glass::solid(
-                    &mut shapes,
-                    ctx,
-                    rect,
-                    radius,
-                    shade::COLOR_DANGER_FILL.get(),
-                );
-                let line = shade::COLOR_DANGER_LINE.get();
-                glass::rim(&mut shapes, ctx, rect, radius, 1.0, &|_| line);
-            }
-            lift_shapes(&mut shapes, ctx, rect, radius, hovered, pressed);
-        }
-        _ => {
-            glass::control(&mut shapes, ctx, rect, radius);
-            lift_shapes(
-                &mut shapes,
-                ctx,
-                rect,
-                radius,
-                hovered && enabled,
-                pressed && enabled,
-            );
-        }
-    }
-    ui.painter().extend(shapes);
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, ink);
-    if response.has_focus() {
-        let mut focus_shapes = Vec::new();
-        glass::focus(
-            &mut focus_shapes,
-            ctx,
-            rect,
-            radius,
-            kind == ButtonKind::Primary && enabled,
-        );
-        ui.painter().extend(focus_shapes);
-    }
-    if response.clicked() {
-        crate::ui::feedback_hook::report(
-            ui.ctx(),
-            nightjar_policy::ui_feedback_contract::Event::Confirm,
-        );
-    }
-    response
-}
-
-fn chip_button(ui: &mut Ui, id: Id, label: &str, selected: bool, enabled: bool) -> egui::Response {
-    ui.add_enabled(enabled, |ui: &mut Ui| {
-        chip_button_inner(ui, id, label, selected)
-    })
-}
-
-fn chip_button_inner(ui: &mut Ui, id: Id, label: &str, selected: bool) -> egui::Response {
-    let enabled = ui.is_enabled();
-    let ink = if selected {
-        if high_contrast() {
-            *SURFACE_LOWEST
-        } else {
-            *ON_MOON_CONTAINER
-        }
-    } else {
-        *ON_SURFACE
-    };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), semibold(text::LABEL), ink);
-    let available = if ui.layout().main_wrap {
-        ui.max_rect().width()
-    } else {
-        ui.available_width()
-    }
-    .max(0.0);
-    let width = (galley.size().x + 2.0 * space::L).min(available);
-    let height = t::SIZE_TOUCH_MIN;
-    let (_, rect) = ui.allocate_space(egui::vec2(width, height));
-    let response = ui.interact(rect, id, Sense::click());
-    let response = if enabled {
-        response.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        response
-    };
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, selected, label)
-    });
-    if !ui.is_rect_visible(rect) {
-        return response;
-    }
-    let hovered = response.hovered() || response.has_focus();
-    let pressed = response.is_pointer_button_down_on();
-    let radius = height / 2.0;
-    let mut shapes = Vec::new();
-    let ctx = ui.ctx();
-    if selected {
-        if high_contrast() {
-            glass::solid(&mut shapes, ctx, rect, radius, *ON_SURFACE);
-        } else {
-            let fill = if hovered || pressed {
-                tint(*MOON_CONTAINER, *MOON, 0.14)
-            } else {
-                shade::TINT_SELECTED_FILL.get()
-            };
-            glass::solid(&mut shapes, ctx, rect, radius, fill);
-            let hairline = shade::TINT_SELECTED_RIM_TOP.get();
-            glass::rim(&mut shapes, ctx, rect, radius, 1.0, &|_| hairline);
-        }
-        lift_shapes(
-            &mut shapes,
-            ctx,
-            rect,
-            radius,
-            hovered && enabled,
-            pressed && enabled,
-        );
-    } else {
-        glass::control(&mut shapes, ctx, rect, radius);
-        lift_shapes(
-            &mut shapes,
-            ctx,
-            rect,
-            radius,
-            hovered && enabled,
-            pressed && enabled,
-        );
-    }
-    ui.painter().extend(shapes);
-    if selected {
-        // Keep selection distinct from the focus ring without relying on hue.
-        ui.painter().hline(
-            rect.center().x - space::S..=rect.center().x + space::S,
-            rect.bottom() - space::S,
-            egui::Stroke::new(2.0, ink),
-        );
-    }
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, ink);
-    if response.has_focus() {
-        let mut focus_shapes = Vec::new();
-        glass::focus(&mut focus_shapes, ctx, rect, radius, false);
-        ui.painter().extend(focus_shapes);
-    }
-    response
-}
-
-fn template_badge(ui: &mut Ui, template: Template) {
-    let text = tr(template_label(template));
-    let ink = *ON_MOON_CONTAINER;
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), semibold(text::CAPTION), ink);
-    let height = 26.0;
-    let width = galley.size().x + 2.0 * space::S;
-    let (id, rect) = ui.allocate_space(egui::vec2(width, height));
-    ui.interact(rect, id, Sense::hover())
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
-    if !ui.is_rect_visible(rect) {
-        return;
-    }
-    let radius = height / 2.0;
-    let mut shapes = Vec::new();
-    let ctx = ui.ctx();
-    if high_contrast() {
-        glass::solid(&mut shapes, ctx, rect, radius, *SURFACE_LOWEST);
-        glass::rim(&mut shapes, ctx, rect, radius, 1.5, &|_| {
-            crate::theme::obsidian_ruby::HC_RIM
-        });
-    } else {
-        glass::solid(&mut shapes, ctx, rect, radius, *MOON_CONTAINER);
-        let hairline = shade::TINT_SELECTED_RIM_TOP.get();
-        glass::rim(&mut shapes, ctx, rect, radius, 1.0, &|_| hairline);
-    }
-    ui.painter().extend(shapes);
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, ink);
-}
-
-fn count_stat(ui: &mut Ui, label: &str, value: u32) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = space::XS;
-        ui.label(
-            RichText::new(label)
-                .font(regular(text::CAPTION))
-                .color(*ON_SURFACE_VARIANT),
-        );
-        ui.label(
-            RichText::new(value.to_string())
-                .font(semibold(text::CAPTION))
-                .color(*ON_SURFACE),
-        );
-    });
-}
-
-fn status_spinner(ui: &mut Ui, radius: f32) {
-    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(radius * 2.0), Sense::hover());
-    let still = ui.style().animation_time <= 0.0;
-    let start = if still {
-        0.0
-    } else {
-        spinner_turn(ui.input(|i| i.time))
-    };
-    let center = rect.center();
-    let points: Vec<egui::Pos2> = (0..=24)
-        .map(|index| {
-            let angle = start + index as f32 / 24.0 * std::f32::consts::PI * 1.4;
-            center + radius * 0.8 * egui::vec2(angle.cos(), angle.sin())
-        })
-        .collect();
-    let ring = if high_contrast() { *ACCENT_TEXT } else { *MOON };
-    ui.painter()
-        .add(egui::Shape::line(points, egui::Stroke::new(2.5, ring)));
-    if !still {
-        ui.ctx().request_repaint();
-    }
 }
 
 fn confirm_modal(
@@ -1193,106 +627,26 @@ fn confirm_modal(
         Confirm::Restore { .. } => tr("Restore"),
         Confirm::Delete { .. } => tr("Delete"),
     };
-    let kind = match confirm {
-        Confirm::Delete { .. } => ButtonKind::Danger,
-        Confirm::Update { .. } | Confirm::Autosave { .. } | Confirm::Restore { .. } => {
-            ButtonKind::Primary
-        }
+    let tone = match confirm {
+        Confirm::Delete { .. } => Tone::Danger,
+        _ => Tone::Primary,
     };
-    let screen = ctx.content_rect();
-    let margin = crate::ui::DIALOG_MARGIN;
-    let inner_width = (screen.width() - 2.0 * (margin + space::M)).clamp(80.0, 420.0);
-    let stack = inner_width < 300.0;
-    let mut confirm_clicked = false;
-    let mut cancel_clicked = false;
-    let modal = egui::Modal::new(Id::unique(CONFIRM_MODAL_ID))
-        .backdrop_color(t::COLOR_PAGE_DIM)
-        .frame(Frame::new().inner_margin(Margin::same(margin as i8)))
-        .show(ctx, |ui| {
-            glass_behind(ui, glass::Material::Panel, t::RADIUS_PANEL, margin, |ui| {
-                ui.set_width(inner_width);
-                ui.add(
-                    Label::new(
-                        RichText::new(question)
-                            .font(semibold(text::BODY))
-                            .color(*ON_SURFACE),
-                    )
-                    .wrap(),
-                );
-                if !workspace_name.is_empty() {
-                    ui.add_space(space::S);
-                    ui.add(
-                        Label::new(
-                            RichText::new(workspace_name)
-                                .font(regular(text::BODY))
-                                .color(*ON_SURFACE_VARIANT),
-                        )
-                        .wrap(),
-                    );
-                }
-                ui.add_space(space::L);
-                if stack {
-                    let confirm_response = action_button(
-                        ui,
-                        Id::unique(CONFIRM_ACTION_ID),
-                        action_label,
-                        kind,
-                        true,
-                        true,
-                    );
-                    confirm_clicked = confirm_response.clicked();
-                    ui.add_space(space::S);
-                    let cancel_response = action_button(
-                        ui,
-                        Id::unique(CONFIRM_CANCEL_ID),
-                        tr("Cancel"),
-                        ButtonKind::Quiet,
-                        true,
-                        true,
-                    );
-                    cancel_clicked = cancel_response.clicked();
-                    if focus_cancel {
-                        cancel_response.request_focus();
-                        cancel_response.scroll_to_me(None);
-                    }
-                } else {
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(ui.available_width(), t::SIZE_TOUCH_MIN),
-                        Layout::right_to_left(Align::Center),
-                        |ui| {
-                            confirm_clicked = action_button_sized(
-                                ui,
-                                Id::unique(CONFIRM_ACTION_ID),
-                                action_label,
-                                kind,
-                                true,
-                                false,
-                                0.0,
-                            )
-                            .clicked();
-                            let cancel_response = action_button(
-                                ui,
-                                Id::unique(CONFIRM_CANCEL_ID),
-                                tr("Cancel"),
-                                ButtonKind::Quiet,
-                                true,
-                                false,
-                            );
-                            cancel_clicked = cancel_response.clicked();
-                            if focus_cancel {
-                                cancel_response.request_focus();
-                                cancel_response.scroll_to_me(None);
-                            }
-                        },
-                    );
-                }
-            });
-        });
-    let should_close = modal.should_close();
-    if cancel_clicked || should_close {
+    let mut answer = None;
+    let should_close = rows::question(ctx, CONFIRM_MODAL_ID, |ui| {
+        rows::asks(ui, question);
+        if !workspace_name.is_empty() {
+            rows::body(ui, workspace_name, *ON_SURFACE_VARIANT);
+        }
+        let acts = [
+            Act::new(Id::unique(CONFIRM_CANCEL_ID), tr("Cancel")),
+            Act::new(Id::unique(CONFIRM_ACTION_ID), action_label).tone(tone),
+        ];
+        answer = rows::answers(ui, &acts, focus_cancel);
+    });
+    if answer == Some(0) || (answer.is_none() && should_close) {
         return ConfirmOutcome::Cancel;
     }
-    if confirm_clicked {
+    if answer.is_some() {
         let intent = match confirm {
             Confirm::Update { key } => Intent::Update { key: key.clone() },
             Confirm::Autosave { key } => Intent::Autosave {

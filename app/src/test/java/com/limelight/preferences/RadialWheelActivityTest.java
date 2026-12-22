@@ -6,7 +6,6 @@ import android.view.View;
 import android.widget.ListView;
 import android.widget.TextView;
 
-import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
 import com.limelight.binding.input.StartRadialWheelState;
 import com.limelight.binding.input.WheelSlots;
@@ -44,12 +43,12 @@ public class RadialWheelActivityTest {
     }
 
     private String row(int place) {
-        MaterialButton[] rows = ReflectionHelpers.getField(controller.get(), "rows");
-        return rows[place].getText().toString();
+        View[] rows = ReflectionHelpers.getField(controller.get(), "rows");
+        return rows[place].<TextView>findViewById(android.R.id.summary).getText().toString();
     }
 
     private void press(int place) {
-        MaterialButton[] rows = ReflectionHelpers.getField(controller.get(), "rows");
+        View[] rows = ReflectionHelpers.getField(controller.get(), "rows");
         rows[place].performClick();
     }
 
@@ -69,7 +68,7 @@ public class RadialWheelActivityTest {
         press(TOP);
         pick(R.string.wheel_places_built_in);
         pick(R.string.keyboard_switch_window);
-        assertTrue(row(TOP), row(TOP).endsWith(controller.get().getString(R.string.keyboard_switch_window)));
+        assertEquals(controller.get().getString(R.string.keyboard_switch_window), row(TOP));
         assertFalse(WheelSlots.saved(controller.get()).isEmpty());
     }
 
@@ -85,7 +84,7 @@ public class RadialWheelActivityTest {
     @Test public void resetBringsTheUsualEightBack() {
         String[] usual = new String[StartRadialWheelState.SECTOR_COUNT];
         for (int i = 0; i < usual.length; i++) usual[i] = row(i);
-        MaterialButton reset = ReflectionHelpers.getField(controller.get(), "reset");
+        View reset = ReflectionHelpers.getField(controller.get(), "reset");
         assertFalse(reset.isEnabled());
         press(TOP);
         pick(R.string.controller_mapping_disabled);

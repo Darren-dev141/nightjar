@@ -198,7 +198,10 @@ public abstract class NightjarActivity extends AppCompatActivity {
     private int blockingOverlays;
 
     void setShellDestination(ShellBar.Destination destination) {
+        boolean first = shellDestination == null;
         shellDestination = destination;
+        // Games and Work switch on the page they are on: the pull that did it is still the same pull, also on its other channel.
+        if (!first) return;
         shoulderStepping = false;
         resetTriggers();
     }

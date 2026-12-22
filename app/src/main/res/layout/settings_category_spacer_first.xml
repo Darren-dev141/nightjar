@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Above a page's first group when it has no heading: room for the first row's focus ring. -->
+<View xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="@dimen/settings_first_gap"
+    android:importantForAccessibility="no" />

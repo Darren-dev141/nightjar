@@ -60,6 +60,9 @@ public class QrScanActivity extends NightjarActivity {
         status = findViewById(R.id.qr_scan_status);
         preview = findViewById(R.id.qr_scan_preview);
         frameView = findViewById(R.id.qr_scan_frame);
+        com.limelight.ui.RoundFrame picture = findViewById(R.id.qr_scan_picture);
+        picture.setClipToOutline(true);
+        picture.setRadius(getResources().getDimension(R.dimen.nj_radius_group));
 
         if (savedInstanceState != null && savedInstanceState.getBoolean("qr_found", false)) {
             pendingLink = savedInstanceState.getString("qr_link");

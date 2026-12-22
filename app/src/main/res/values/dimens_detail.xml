@@ -1,16 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Balanced compact 7.0 game detail cover sizes (2:3 aspect), keeping Play and profile card above the fold. -->
-    <dimen name="detail_cover_width">108dp</dimen>
-    <dimen name="detail_cover_height">162dp</dimen>
-    <!-- The cover on the page held sideways (a handheld): 2:3, balanced beside the title and actions. -->
-    <dimen name="detail_cover_land_width">118dp</dimen>
-    <dimen name="detail_cover_land_height">177dp</dimen>
-    <!-- The cover above the sheet on a phone held upright: 2:3, compact so Play and stream settings sit above the fold. -->
-    <dimen name="detail_cover_sheet_width">108dp</dimen>
-    <dimen name="detail_cover_sheet_height">162dp</dimen>
-    <!-- The game page's rows line up with the text inside its stream settings panel. -->
-    <dimen name="detail_row_padding">16dp</dimen>
     <!-- The widest the text of Home's set-up card runs before it wraps; a phone's screen caps it sooner. -->
     <dimen name="home_setup_card_text">300dp</dimen>
 </resources>

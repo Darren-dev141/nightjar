@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-        Nightjar palette: smoked obsidian surfaces and Rubylight Ruby, from the design tokens
-        (design_tokens.xml) where a token exists.
-        Rubylight Ruby (#CE1E49 / #AB153B fills with #FFFFFF ink, #FF7596 ruby text-on-dark, #C81942 light)
-        marks primary actions and selection; focus rings use pure crisp white (#F5F7FA dark / #111318 day).
-        Contrast (WCAG): night primary text #FF7596 on surface 7.76:1 (5.92:1 on highest container),
-        dark ink on #FF7596 7.43:1, white on #CE1E49 5.38:1, day ruby #C81942 on surface 5.33:1 (4.53:1 on
-        highest container), white on #C81942 5.72:1. Outlines clear 3:1 on their surfaces.
+        Nightjar palette: ink-violet neutrals and Rubylight Ruby, all from the design tokens (design_tokens.xml)
+        except the outlines, which only draw 3:1 lines. Ruby marks the one primary action and what is on. A selected
+        tab, row or chip is neutral, so secondary and tertiary are neutrals too.
     -->
 
     <!-- Night (default) -->
@@ -19,18 +15,20 @@
     <color name="night_danger_border">@color/nj_color_danger_border</color>
     <color name="night_danger_text">@color/nj_color_danger_text</color>
     <color name="night_primary_container">@color/nj_color_ruby_soft</color>
-    <color name="night_on_primary_container">#FFD6E0</color>
+    <color name="night_on_primary_container">@color/nj_color_moon_ink</color>
     <color name="night_inverse_primary">@color/nj_day_color_moon_ink</color>
-    <color name="night_secondary">#C2C6D6</color>
-    <color name="night_on_secondary">#2B303F</color>
-    <color name="night_secondary_container">#343A4B</color>
-    <color name="night_on_secondary_container">#DEE2F3</color>
-    <color name="night_tertiary">#AFC8E9</color>
-    <color name="night_on_tertiary">#18304B</color>
-    <color name="night_tertiary_container">#304763</color>
-    <color name="night_on_tertiary_container">#D2E4FF</color>
+    <color name="night_secondary">@color/nj_color_label_secondary</color>
+    <color name="night_on_secondary">@color/nj_color_night</color>
+    <color name="night_secondary_container">@color/nj_tint_control_fill</color>
+    <color name="night_on_secondary_container">@color/nj_color_label</color>
+    <color name="night_tertiary">@color/nj_color_label_secondary</color>
+    <color name="night_on_tertiary">@color/nj_color_night</color>
+    <color name="night_tertiary_container">@color/nj_tint_selected_fill</color>
+    <color name="night_on_tertiary_container">@color/nj_color_label</color>
     <color name="night_error">@color/nj_color_error</color>
-    <color name="night_on_error">#690005</color>
+    <!-- The same tone where it stands over video: lighter, so it reads on the stats' fill over a white frame too. -->
+    <color name="media_error">#FFA588</color>
+    <color name="night_on_error">@color/nj_color_danger_soft_fill</color>
     <color name="night_error_container">@color/nj_color_danger_fill</color>
     <color name="night_on_error_container">@color/nj_color_on_danger_fill</color>
     <color name="night_surface">@color/nj_color_night</color>
@@ -43,75 +41,74 @@
     <color name="night_surface_container_highest">@color/nj_color_surface_highest</color>
     <color name="night_on_surface">@color/nj_color_label</color>
     <color name="night_on_surface_variant">@color/nj_color_label_secondary</color>
-    <color name="night_outline">#8B8E9C</color>
-    <color name="night_outline_variant">#333847</color>
+    <color name="night_outline">#8A8791</color>
+    <color name="night_outline_variant">@color/nj_tint_separator</color>
     <color name="night_inverse_surface">@color/nj_color_label</color>
-    <color name="night_inverse_on_surface">#181B24</color>
-    <!-- Status roles shared with the Rubylight console (ok = live or ready, warn = a problem worth a look).
-         Warn is never a filled shape: it is an icon plus a word, or text on its container, so it never reads
-         as the amber action colour. -->
+    <color name="night_inverse_on_surface">@color/nj_day_color_label</color>
+    <!-- Status roles shared with the Rubylight console (ok = live or ready, warn = a problem worth a look): a word
+         with a dot or an icon, never a filled shape. -->
     <color name="night_status_ok">@color/nj_color_ok</color>
-    <color name="night_status_ok_container">#0F3A22</color>
-    <color name="night_on_status_ok_container">#A6F2C2</color>
+    <color name="night_status_ok_container">#12301F</color>
+    <color name="night_on_status_ok_container">@color/nj_color_ok</color>
     <color name="night_status_warn">@color/nj_color_warn</color>
-    <color name="night_status_warn_container">#3D2F00</color>
-    <color name="night_on_status_warn_container">#FFE69C</color>
+    <color name="night_status_warn_container">#33270B</color>
+    <color name="night_on_status_warn_container">@color/nj_color_warn</color>
 
     <!-- Day -->
     <color name="day_primary">@color/nj_day_color_moon_ink</color>
     <color name="day_on_primary">#FFFFFF</color>
-    <color name="day_filled_cta">@color/nj_day_color_moon_ink</color>
+    <color name="day_filled_cta">@color/nj_color_moon</color>
     <color name="day_on_filled_cta">@color/nj_color_on_moon</color>
     <color name="day_danger_soft_fill">@color/nj_day_color_danger_soft_fill</color>
     <color name="day_danger_border">@color/nj_day_color_danger_border</color>
     <color name="day_danger_text">@color/nj_day_color_danger_text</color>
     <color name="day_primary_container">#FCE7EC</color>
-    <color name="day_on_primary_container">#7A0C27</color>
+    <color name="day_on_primary_container">@color/nj_day_color_moon_ink</color>
     <color name="day_inverse_primary">@color/nj_color_moon_ink</color>
-    <color name="day_secondary">#565E71</color>
+    <color name="day_secondary">@color/nj_day_color_label_secondary</color>
     <color name="day_on_secondary">#FFFFFF</color>
-    <color name="day_secondary_container">#DDE2F4</color>
-    <color name="day_on_secondary_container">#141B2C</color>
-    <color name="day_tertiary">#3F5F80</color>
+    <color name="day_secondary_container">@color/nj_day_tint_control_fill</color>
+    <color name="day_on_secondary_container">@color/nj_day_color_label</color>
+    <color name="day_tertiary">@color/nj_day_color_label_secondary</color>
     <color name="day_on_tertiary">#FFFFFF</color>
-    <color name="day_tertiary_container">#D2E4FF</color>
-    <color name="day_on_tertiary_container">#001D36</color>
+    <color name="day_tertiary_container">@color/nj_day_tint_selected_fill</color>
+    <color name="day_on_tertiary_container">@color/nj_day_color_label</color>
     <color name="day_error">@color/nj_day_color_error</color>
     <color name="day_on_error">#FFFFFF</color>
-    <color name="day_error_container">#FFDAD6</color>
-    <color name="day_on_error_container">#410002</color>
+    <color name="day_error_container">@color/nj_day_color_danger_soft_fill</color>
+    <color name="day_on_error_container">@color/nj_day_color_danger_text</color>
     <color name="day_surface">@color/nj_day_color_canvas</color>
-    <color name="day_surface_dim">#D5DAE2</color>
-    <color name="day_surface_bright">@color/nj_day_color_canvas</color>
-    <color name="day_surface_container_lowest">#FFFFFF</color>
-    <color name="day_surface_container_low">#F1F4F8</color>
-    <color name="day_surface_container">#ECEFF4</color>
-    <color name="day_surface_container_high">#E6EAF1</color>
-    <color name="day_surface_container_highest">#E1E5ED</color>
+    <color name="day_surface_dim">@color/nj_day_tint_selected_fill</color>
+    <color name="day_surface_bright">@color/nj_day_color_surface</color>
+    <color name="day_surface_container_lowest">@color/nj_day_color_surface</color>
+    <color name="day_surface_container_low">@color/nj_day_color_surface</color>
+    <color name="day_surface_container">@color/nj_day_color_surface</color>
+    <color name="day_surface_container_high">@color/nj_day_color_surface_high</color>
+    <color name="day_surface_container_highest">@color/nj_day_tint_control_fill</color>
     <color name="day_on_surface">@color/nj_day_color_label</color>
     <color name="day_on_surface_variant">@color/nj_day_color_label_secondary</color>
-    <color name="day_outline">#757887</color>
-    <color name="day_outline_variant">#C5C7D3</color>
-    <color name="day_inverse_surface">#2F3037</color>
-    <color name="day_inverse_on_surface">#F0F0F7</color>
+    <color name="day_outline">#76737E</color>
+    <color name="day_outline_variant">@color/nj_day_tint_separator</color>
+    <color name="day_inverse_surface">@color/nj_color_orbit</color>
+    <color name="day_inverse_on_surface">@color/nj_color_label</color>
     <color name="day_status_ok">@color/nj_day_color_ok</color>
-    <color name="day_status_ok_container">#C4EFD2</color>
-    <color name="day_on_status_ok_container">#00210E</color>
+    <color name="day_status_ok_container">#D3F2E1</color>
+    <color name="day_on_status_ok_container">@color/nj_day_color_ok</color>
     <color name="day_status_warn">@color/nj_day_color_warn</color>
-    <color name="day_status_warn_container">#FFE7A3</color>
-    <color name="day_on_status_warn_container">#231A00</color>
+    <color name="day_status_warn_container">#FBEBCB</color>
+    <color name="day_on_status_warn_container">#7A4C00</color>
 
     <!-- Fixed roles keep the same tone in both themes. -->
     <color name="primary_fixed">#FCE7EC</color>
     <color name="primary_fixed_dim">@color/nj_color_moon_ink</color>
     <color name="on_primary_fixed">#400012</color>
-    <color name="on_primary_fixed_variant">#7A0C27</color>
-    <color name="secondary_fixed">#DDE2F4</color>
-    <color name="secondary_fixed_dim">#C2C6D6</color>
-    <color name="on_secondary_fixed">#141B2C</color>
-    <color name="on_secondary_fixed_variant">#3F4759</color>
-    <color name="tertiary_fixed">#D2E4FF</color>
-    <color name="tertiary_fixed_dim">#AFC8E9</color>
-    <color name="on_tertiary_fixed">#001D36</color>
-    <color name="on_tertiary_fixed_variant">#2D4865</color>
+    <color name="on_primary_fixed_variant">@color/nj_day_color_moon_ink</color>
+    <color name="secondary_fixed">@color/nj_day_tint_control_fill</color>
+    <color name="secondary_fixed_dim">@color/nj_color_label_secondary</color>
+    <color name="on_secondary_fixed">@color/nj_day_color_label</color>
+    <color name="on_secondary_fixed_variant">@color/nj_day_color_label_secondary</color>
+    <color name="tertiary_fixed">@color/nj_day_tint_selected_fill</color>
+    <color name="tertiary_fixed_dim">@color/nj_color_label_secondary</color>
+    <color name="on_tertiary_fixed">@color/nj_day_color_label</color>
+    <color name="on_tertiary_fixed_variant">@color/nj_day_color_label_secondary</color>
 </resources>

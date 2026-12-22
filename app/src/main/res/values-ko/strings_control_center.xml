@@ -5,7 +5,6 @@
     <string name="control_center_audio">오디오</string>
     <string name="control_center_clips">클립</string>
     <string name="control_center_pc">PC</string>
-    <string name="control_center_controls_pc">조작 및 PC</string>
     <string name="control_center_controller">컨트롤러</string>
     <string name="control_center_guests">게스트</string>
     <string name="control_center_power">전원</string>

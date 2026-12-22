@@ -1,17 +1,8 @@
-//! Interactive studio-grade preview visualizers for the settings whose effects are easier to see
-//! than to read (`client/design/README.md`, Settings):
-//! - Frame pacing & VRR as a calibrated dark oscilloscope + live gliding motion-target stage.
-//! - HDR as a studio reference sunset calibration plate + live tone curve with an interactive
-//!   Before/After split loupe.
-//! - Upscaling & sharpness as an optical micro-detail split-lens comparator over enlarged stream
-//!   pixels.
-//! - Video scaling & position as an anodized display bezel framing an atmospheric widescreen game
-//!   viewport with targeting reticle and corner mini-HUD brackets.
-//!
-//! Every visualizer springs smoothly to new values, animates fluidly at 60 fps while hovered or
-//! scrubbed, freezes cleanly to an iconic rest frame when idle or under Reduced Motion, and drops
-//! to crisp pure-vector line schematics in High Contrast. The words come translated from the
-//! caller.
+//! Small pictures for the settings whose effect is easier to see than to read
+//! (`client/design/README.md`, Settings): Frame pacing, HDR, Upscaling and Video scaling. Flat lines
+//! and fills in the page's own colours: ruby for what the player gets, neutral for what it is measured
+//! against. They move to a new value on a short spring, play only under the pointer, stand still under
+//! reduced motion and are lines alone in high contrast. The words come translated from the caller.
 
 use super::*;
 use crate::config::{FramePacing, Upscaling, VideoScaling};
@@ -21,6 +12,8 @@ mod edge;
 mod pacing;
 mod screen;
 mod strip;
+mod tone;
+
 fn target_split_for(
     picture: Picture,
     dragging: bool,
@@ -29,17 +22,17 @@ fn target_split_for(
     pinned_split: Option<f32>,
 ) -> f32 {
     if dragging {
-        pointer_x.or(pinned_split).unwrap_or(DEFAULT_SPLIT)
+        pointer_x.or(pinned_split).unwrap_or(picture.rest_split())
     } else if let Some(pinned) = pinned_split {
         pinned
     } else if picture.has_split() {
         if hovered {
-            pointer_x.unwrap_or(DEFAULT_SPLIT)
+            pointer_x.unwrap_or(picture.rest_split())
         } else {
-            DEFAULT_SPLIT
+            picture.rest_split()
         }
     } else {
-        pointer_x.unwrap_or(DEFAULT_SPLIT)
+        pointer_x.unwrap_or(picture.rest_split())
     }
 }
 
@@ -85,11 +78,11 @@ mod preview_polish_tests {
         );
         assert_eq!(target_split_for(tone, false, true, Some(0.8), None), 0.8);
 
-        // Continuous phase clock is enabled ONLY for animated previews (Pacing/Screen), never Tone/Edge.
+        // Only Frame pacing moves: the others ask for no frames while the pointer rests on them.
         assert!(!preview_uses_live_clock(tone, true, false, true, false));
         assert!(!preview_uses_live_clock(edge, true, false, true, true));
         assert!(preview_uses_live_clock(pacing, true, false, true, false));
-        assert!(preview_uses_live_clock(screen, true, false, true, false));
+        assert!(!preview_uses_live_clock(screen, true, false, true, false));
         assert!(!preview_uses_live_clock(pacing, true, true, true, false));
         assert!(!preview_uses_live_clock(pacing, false, false, true, false));
     }
@@ -97,7 +90,6 @@ mod preview_polish_tests {
 
 #[cfg(test)]
 mod tests;
-mod tone;
 
 pub(in crate::ui) use strip::{recommended_hdr_picture, recommended_pacing_picture};
 
@@ -105,15 +97,14 @@ pub(in crate::ui) use strip::{recommended_hdr_picture, recommended_pacing_pictur
 pub(in crate::ui) type Pose = [f32; POSE];
 pub(in crate::ui) const POSE: usize = 16;
 
-/// The studio viewport's widest width, and the minimum room reserved for the caption and legend.
+/// The picture's widest width, and the least its words keep beside it.
 const PICTURE_W: f32 = 460.0;
 const WORDS_MIN: f32 = 164.0;
-const PAD: f32 = 12.0;
 
-/// Default Before/After split position at rest.
+/// Where a comparison is split at rest.
 const DEFAULT_SPLIT: f32 = 0.48;
 
-/// Live pointer/playback state passed into each preview visualizer.
+/// What the pointer does to a picture.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::ui) struct Interaction {
     /// Continuous motion clock in seconds (`0.0` at idle rest or under Reduced Motion).
@@ -124,8 +115,6 @@ pub(in crate::ui) struct Interaction {
     pub active: bool,
     /// Pointer is actively dragging inside the viewport.
     pub dragging: bool,
-    /// Smooth `0.0..=1.0` hover lift.
-    pub hover: f32,
     /// User clicked to pause live playback on Pacing.
     pub paused: bool,
     /// User toggled alignment/safe-guide overlay on Screen.
@@ -139,7 +128,6 @@ impl Default for Interaction {
             split: DEFAULT_SPLIT,
             active: false,
             dragging: false,
-            hover: 0.0,
             paused: false,
             guide: false,
         }
@@ -176,7 +164,7 @@ pub(in crate::ui) enum Picture {
     Pacing(FramePacing, bool),
     /// VRR: frames shown evenly as the game draws them.
     PacingVrr,
-    /// A highlight ramp & calibration plate: clipped without HDR, full headroom with it.
+    /// What the screen shows of each brightness: the highlights cut off without HDR, whole with it.
     Tone { hdr: bool },
     /// An edge on the stream's pixels, as soft as the upscaler leaves it; `sharpness` is 0 to 1.
     Edge {
@@ -212,21 +200,34 @@ impl Picture {
         }
     }
 
-    /// Whether this picture hosts a horizontal Before/After split comparator.
+    /// Whether the pointer moves a comparison across this picture.
     fn has_split(self) -> bool {
         matches!(self, Picture::Tone { .. } | Picture::Edge { .. })
     }
 
-    /// Whether this picture uses the continuous animation phase clock (`Pacing`, `PacingVrr`,
-    /// `Screen`). Static split comparators (`Tone`, `Edge`) do not read `interaction.phase`.
+    /// Whether frames run through this picture while the pointer is on it.
     fn has_animation(self) -> bool {
-        !self.has_split()
+        matches!(self, Picture::Pacing(..) | Picture::PacingVrr)
+    }
+
+    /// Where the comparison or the reading stands until the pointer moves it: HDR is read among the
+    /// highlights, where the two curves part.
+    fn rest_split(self) -> f32 {
+        if matches!(self, Picture::Tone { .. }) {
+            0.82
+        } else {
+            DEFAULT_SPLIT
+        }
     }
 
     /// Canonical rest frame of the picture at `pose`, inside `rect`.
     #[cfg(test)]
     pub(in crate::ui) fn paint(self, pose: &Pose, rect: Rect, ink: &Ink, out: &mut Vec<Shape>) {
-        self.paint_interactive(pose, rect, ink, Interaction::default(), out);
+        let rest = Interaction {
+            split: self.rest_split(),
+            ..Interaction::default()
+        };
+        self.paint_interactive(pose, rect, ink, rest, out);
     }
 
     /// Live interactive frame of the picture at `pose`, inside `rect`.
@@ -239,11 +240,11 @@ impl Picture {
         out: &mut Vec<Shape>,
     ) {
         match self {
-            Picture::Pacing(_, vsync) => {
-                pacing::paint_interactive(pose, rect, ink, false, !vsync, interaction, out)
+            Picture::Pacing(..) => {
+                pacing::paint_interactive(pose, rect, ink, false, interaction, out)
             }
             Picture::PacingVrr => {
-                pacing::paint_interactive(pose, rect, ink, true, false, interaction, out)
+                pacing::paint_interactive(pose, rect, ink, true, interaction, out)
             }
             Picture::Tone { .. } => tone::paint_interactive(pose, rect, ink, interaction, out),
             Picture::Edge { .. } => edge::paint_interactive(pose, rect, ink, interaction, out),
@@ -252,12 +253,10 @@ impl Picture {
     }
 }
 
-/// The colours a picture is drawn in, for the look in use.
-///
-/// Field layout is shared with `controller_studio.rs`.
+/// The colours a picture is drawn in, for the look in use. The controller studio's plot shares them.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::ui) struct Ink {
-    /// What the player gets: Rubylight Ruby (or high-contrast accent).
+    /// What the player gets: ruby.
     pub get: Color32,
     /// Translucent accent wash inside a shape or under a line. Clear in high contrast.
     pub wash: Color32,
@@ -290,168 +289,23 @@ impl Ink {
         }
     }
 
-    pub(super) fn is_day(&self) -> bool {
-        !self.high && look() == Look::Day
-    }
-
-    /// Deep calibrated studio monitor stage base (always dark obsidian/slate except HC pure black).
-    pub(super) fn studio_bg(&self) -> Color32 {
-        if self.high {
-            Color32::BLACK
-        } else if self.is_day() {
-            Color32::from_rgb(16, 20, 30)
-        } else {
-            Color32::from_rgb(7, 9, 15)
-        }
-    }
-
-    /// Subtle upper ambient studio stage tone for depth gradient.
-    pub(super) fn studio_bg_top(&self) -> Color32 {
-        if self.high {
-            Color32::BLACK
-        } else if self.is_day() {
-            Color32::from_rgb(24, 30, 44)
-        } else {
-            Color32::from_rgb(15, 19, 30)
-        }
-    }
-
-    /// Luminous pearl-white ink inside the dark calibrated studio viewport.
-    pub(super) fn stage_ink(&self) -> Color32 {
-        if self.high {
-            self.reference
-        } else {
-            Color32::from_rgb(235, 240, 248)
-        }
-    }
-
-    /// Muted cool slate ink for secondary calibration ticks inside the dark viewport.
-    pub(super) fn stage_muted(&self) -> Color32 {
-        if self.high {
-            self.reference
-        } else {
-            Color32::from_rgb(142, 154, 176)
-        }
-    }
-
-    /// Quiet hairline grid colour inside the dark viewport.
-    pub(super) fn stage_quiet(&self) -> Color32 {
-        if self.high {
-            self.quiet
-        } else {
-            Color32::from_rgba_unmultiplied(154, 168, 196, 46)
-        }
-    }
-
-    /// Luminous bright ruby highlight (for studio specular rims and glowing edges on dark glass).
-    pub(super) fn ruby_bright(&self) -> Color32 {
-        if self.high {
-            self.get
-        } else {
-            Color32::from_rgb(255, 86, 126)
-        }
-    }
-
-    /// Adaptive-sync cyan accent (VRR cadence / precision reticle detail).
-    pub(super) fn cyan(&self) -> Color32 {
-        if self.high {
-            self.reference
-        } else {
-            Color32::from_rgb(86, 204, 242)
-        }
-    }
-
-    /// Smooth-lock emerald accent (VRR sync dot / optimal lock indicator).
-    pub(super) fn mint(&self) -> Color32 {
-        if self.high {
-            self.reference
-        } else {
-            Color32::from_rgb(74, 222, 168)
-        }
-    }
-
-    /// Warm sunlit dawn gold (matching Rubylight's `--media-dawn` horizon palette).
-    pub(super) fn dawn(&self) -> Color32 {
-        if self.high {
-            self.reference
-        } else {
-            Color32::from_rgb(252, 226, 196)
-        }
-    }
-
-    /// Atmospheric twilight rose.
-    pub(super) fn rose(&self) -> Color32 {
-        if self.high {
-            self.get
-        } else {
-            Color32::from_rgb(214, 58, 98)
-        }
-    }
-
-    /// Deep silhouetted mountain wine.
-    pub(super) fn wine(&self) -> Color32 {
-        if self.high {
-            Color32::BLACK
-        } else {
-            Color32::from_rgb(56, 18, 38)
-        }
-    }
-
     /// A shape of what the player gets: filled, or outlined where nothing is filled.
     pub(super) fn block(&self, rect: Rect, round: u8, out: &mut Vec<Shape>) {
-        if self.high {
-            out.push(Shape::rect_stroke(
-                rect,
-                CornerRadius::same(round),
-                Stroke::new(1.5, self.get),
-                StrokeKind::Inside,
-            ));
+        let round = CornerRadius::same(round);
+        out.push(if self.high {
+            Shape::rect_stroke(rect, round, Stroke::new(1.5, self.get), StrokeKind::Inside)
         } else {
-            out.push(Shape::rect_filled(
-                rect,
-                CornerRadius::same(round),
-                self.get,
-            ));
-        }
+            Shape::rect_filled(rect, round, self.get)
+        });
     }
 }
 
-// ---------------------------------------------------------------------------
-// Shared vector / mesh rendering primitives for studio visualizers
-// ---------------------------------------------------------------------------
-
-/// Linearly blends two opaque or premultiplied `Color32`s in sRGB channel space.
+/// The colour between two, premultiplied as they are blended.
 pub(super) fn mix_color(a: Color32, b: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let inv = 1.0 - t;
-    let ch = |x: u8, y: u8| {
-        ((f32::from(x) * inv + f32::from(y) * t)
-            .round()
-            .clamp(0.0, 255.0)) as u8
-    };
-    Color32::from_rgba_premultiplied(
-        ch(a.r(), b.r()),
-        ch(a.g(), b.g()),
-        ch(a.b(), b.b()),
-        ch(a.a(), b.a()),
-    )
+    a.lerp_to_gamma(b, t.clamp(0.0, 1.0))
 }
 
-/// Pushes a 2-triangle vertical gradient rectangle mesh (caller ensures `!ink.high`).
-pub(super) fn push_vgrad(mesh: &mut Mesh, rect: Rect, top: Color32, bottom: Color32) {
-    if !rect.is_positive() {
-        return;
-    }
-    let first = mesh.vertices.len() as u32;
-    mesh.colored_vertex(rect.left_top(), top);
-    mesh.colored_vertex(rect.right_top(), top);
-    mesh.colored_vertex(rect.right_bottom(), bottom);
-    mesh.colored_vertex(rect.left_bottom(), bottom);
-    mesh.add_triangle(first, first + 1, first + 2);
-    mesh.add_triangle(first, first + 2, first + 3);
-}
-
-/// Pushes a 2-triangle horizontal gradient rectangle mesh (caller ensures `!ink.high`).
+/// Adds a rectangle that runs from one colour to another, start to end.
 pub(super) fn push_hgrad(mesh: &mut Mesh, rect: Rect, left: Color32, right: Color32) {
     if !rect.is_positive() {
         return;
@@ -564,181 +418,55 @@ pub(super) fn push_tri_clipped_x(
     }
 }
 
-/// Pushes a smooth radial feathered glow disc clipped to `[clip_x.0, clip_x.1]` (caller ensures `!ink.high`).
-pub(super) fn push_radial_glow_clipped(
-    mesh: &mut Mesh,
-    center: Pos2,
-    radius: f32,
-    inner: Color32,
-    outer: Color32,
-    segments: usize,
-    clip_x: (f32, f32),
-) {
-    let (x_min, x_max) = clip_x;
-    if radius <= 0.5
-        || segments < 6
-        || x_max <= x_min
-        || center.x + radius <= x_min
-        || center.x - radius >= x_max
-    {
-        return;
-    }
-    let step = std::f32::consts::TAU / segments as f32;
-    let (sin_d, cos_d) = step.sin_cos();
-
-    // Unclipped fast path: emit a single shared-center triangle fan (1 + segments vertices).
-    if center.x - radius >= x_min && center.x + radius <= x_max {
-        let center_idx = mesh.vertices.len() as u32;
-        mesh.colored_vertex(center, inner);
-        let mut rx = radius;
-        let mut ry = 0.0_f32;
-        for _ in 0..segments {
-            mesh.colored_vertex(pos2(center.x + rx, center.y + ry), outer);
-            let nx = rx * cos_d - ry * sin_d;
-            let ny = rx * sin_d + ry * cos_d;
-            rx = nx;
-            ry = ny;
-        }
-        let seg_u32 = segments as u32;
-        for i in 0..seg_u32 {
-            let next = if i + 1 == seg_u32 { 0 } else { i + 1 };
-            mesh.add_triangle(center_idx, center_idx + 1 + i, center_idx + 1 + next);
-        }
-        return;
-    }
-
-    let mut rx = radius;
-    let mut ry = 0.0_f32;
-    let mut p0 = pos2(center.x + radius, center.y);
-    for i in 0..segments {
-        let p1 = if i + 1 == segments {
-            pos2(center.x + radius, center.y)
-        } else {
-            let nx = rx * cos_d - ry * sin_d;
-            let ny = rx * sin_d + ry * cos_d;
-            rx = nx;
-            ry = ny;
-            pos2(center.x + rx, center.y + ry)
-        };
-        push_tri_clipped_x(
-            mesh,
-            [(center, inner), (p0, outer), (p1, outer)],
-            x_min,
-            x_max,
-        );
-        p0 = p1;
-    }
-}
-
-/// Pushes a smooth vertical studio backdrop inside `rect` (non-HC only).
-pub(super) fn paint_studio_backdrop(rect: Rect, ink: &Ink, out: &mut Vec<Shape>) {
-    if ink.high {
-        return;
-    }
-    let mut mesh = Mesh::default();
-    mesh.vertices.reserve(4);
-    mesh.indices.reserve(6);
-    push_vgrad(&mut mesh, rect, ink.studio_bg_top(), ink.studio_bg());
-    out.push(Shape::mesh(mesh));
-    // Subtle top studio specular catchlight rim.
-    out.push(Shape::line_segment(
-        [
-            pos2(rect.left() + 6.0, rect.top() + 1.0),
-            pos2(rect.right() - 6.0, rect.top() + 1.0),
-        ],
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 22)),
-    ));
-}
-
-/// Draws an interactive vertical Before/After split comparator line with a tactile circular `< >`
-/// loupe handle. Respects High Contrast (opaque strokes only).
-pub(super) fn paint_split_handle(
-    x: f32,
-    rect: Rect,
+/// The knob of a picture that is compared or read at one place, and the line it moves: neutral, as a
+/// slider's thumb, so the ruby stays with what the player gets.
+pub(super) fn paint_handle(
+    knob: Pos2,
+    line: egui::Rangef,
     interaction: Interaction,
     ink: &Ink,
     out: &mut Vec<Shape>,
 ) {
-    let x = x.clamp(rect.left() + 10.0, rect.right() - 10.0);
-    let cy = rect.center().y;
-    let r = if interaction.dragging {
-        9.5
+    const R: f32 = 9.0;
+    let ink_line = if ink.high {
+        ink.reference
     } else {
-        8.5 + interaction.hover * 0.8
-    };
-    if ink.high {
-        out.push(Shape::line_segment(
-            [pos2(x, rect.top() + 2.0), pos2(x, cy - r - 1.0)],
-            Stroke::new(2.0, ink.reference),
-        ));
-        out.push(Shape::line_segment(
-            [pos2(x, cy + r + 1.0), pos2(x, rect.bottom() - 2.0)],
-            Stroke::new(2.0, ink.reference),
-        ));
-        out.push(Shape::circle_filled(pos2(x, cy), r, Color32::BLACK));
-        out.push(Shape::circle_stroke(
-            pos2(x, cy),
-            r,
-            Stroke::new(1.8, ink.get),
-        ));
-        // Crisp < > chevrons
-        for dir in [-1.0_f32, 1.0] {
-            let bx = x + dir * 2.0;
-            let tip = x + dir * 4.5;
-            out.push(Shape::line(
-                vec![pos2(bx, cy - 2.8), pos2(tip, cy), pos2(bx, cy + 2.8)],
-                Stroke::new(1.5, ink.reference),
-            ));
-        }
-        return;
-    }
-    // Dark casing behind the hairline for crisp readability over bright HDR sun or highlights.
-    let casing = Color32::from_rgba_unmultiplied(5, 7, 12, 175);
-    out.push(Shape::line_segment(
-        [pos2(x, rect.top() + 2.0), pos2(x, rect.bottom() - 2.0)],
-        Stroke::new(3.2, casing),
-    ));
-    let line_col = if interaction.dragging || interaction.active {
-        Color32::from_rgb(255, 255, 255)
-    } else {
-        Color32::from_rgba_unmultiplied(245, 247, 250, 215)
+        *ON_SURFACE_VARIANT
     };
     out.push(Shape::line_segment(
-        [pos2(x, rect.top() + 2.0), pos2(x, rect.bottom() - 2.0)],
-        Stroke::new(1.3, line_col),
+        [pos2(knob.x, line.min), pos2(knob.x, line.max)],
+        Stroke::new(1.5, ink_line),
     ));
-    // Tactile anodized loupe knob.
-    let halo_alpha =
-        (28.0 + interaction.hover * 52.0 + if interaction.dragging { 40.0 } else { 0.0 }) as u8;
-    out.push(Shape::circle_filled(
-        pos2(x, cy),
-        r + 3.0,
-        Color32::from_rgba_unmultiplied(
-            ink.ruby_bright().r(),
-            ink.ruby_bright().g(),
-            ink.ruby_bright().b(),
-            halo_alpha,
-        ),
-    ));
-    out.push(Shape::circle_filled(
-        pos2(x, cy),
-        r,
-        Color32::from_rgb(18, 22, 32),
-    ));
-    let rim = if interaction.dragging || interaction.active {
-        ink.ruby_bright()
+    let (fill, mark) = if ink.high {
+        (*SURFACE_LOWEST, ink.reference)
     } else {
-        Color32::from_rgba_unmultiplied(238, 242, 250, 220)
+        (knob_fill(interaction.active), *ON_SURFACE)
     };
-    out.push(Shape::circle_stroke(pos2(x, cy), r, Stroke::new(1.5, rim)));
-    // Crisp < > chevrons
+    out.push(Shape::Circle(egui::epaint::CircleShape {
+        center: knob,
+        radius: R,
+        fill,
+        stroke: Stroke::new(1.5, ink_line),
+    }));
     for dir in [-1.0_f32, 1.0] {
-        let bx = x + dir * 2.0;
-        let tip = x + dir * 4.5;
+        let (base, tip) = (knob.x + dir * 1.8, knob.x + dir * 4.4);
         out.push(Shape::line(
-            vec![pos2(bx, cy - 2.6), pos2(tip, cy), pos2(bx, cy + 2.6)],
-            Stroke::new(1.4, Color32::from_rgb(245, 247, 250)),
+            vec![
+                pos2(base, knob.y - 2.6),
+                pos2(tip, knob.y),
+                pos2(base, knob.y + 2.6),
+            ],
+            Stroke::new(1.4, mark),
         ));
+    }
+}
+
+/// The knob is a control: its fill lifts a step under the pointer.
+fn knob_fill(active: bool) -> Color32 {
+    if active {
+        shade::TINT_SELECTED_FILL.get()
+    } else {
+        shade::TINT_CONTROL_FILL.get()
     }
 }
 
@@ -749,17 +477,17 @@ pub(in crate::ui) enum Mark {
     Bar,
     /// Ruby curve: what you see.
     Line,
-    /// Ruby viewport frame: the video.
+    /// Ruby frame: the video.
     Box,
-    /// Neutral luminous node: a frame arriving.
+    /// Neutral dot: a frame arriving.
     Dot,
-    /// Neutral calibration tick: a refresh.
+    /// Neutral tick: a refresh.
     Tick,
     /// Neutral dashed ramp: what the game draws.
     Dashed,
-    /// Neutral pixel calibration grid: the stream's pixels.
+    /// Neutral grid: the stream's pixels.
     Grid,
-    /// Neutral display bezel: the screen.
+    /// Neutral outline: the screen.
     Outline,
 }
 
@@ -770,16 +498,7 @@ impl Mark {
         match self {
             Mark::Bar => {
                 let pill = Rect::from_center_size(c, vec2(rect.width(), 8.0));
-                ink.block(pill, 4, out);
-                if !ink.high {
-                    out.push(Shape::line_segment(
-                        [
-                            pos2(pill.left() + 3.0, pill.top() + 1.5),
-                            pos2(pill.right() - 3.0, pill.top() + 1.5),
-                        ],
-                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 110)),
-                    ));
-                }
+                ink.block(pill, 3, out);
             }
             Mark::Line => {
                 let pts = [
@@ -787,8 +506,7 @@ impl Mark {
                     pos2(c.x - 1.5, c.y - 1.0),
                     pos2(rect.right(), c.y - 3.0),
                 ];
-                out.push(Shape::line(pts.to_vec(), Stroke::new(2.2, ink.get)));
-                out.push(Shape::circle_filled(pts[2], 2.0, ink.get));
+                out.push(Shape::line(pts.to_vec(), Stroke::new(2.0, ink.get)));
             }
             Mark::Box => {
                 let frame = Rect::from_center_size(c, vec2(rect.width(), 11.0));
@@ -803,16 +521,7 @@ impl Mark {
                 ));
                 out.push(Shape::circle_stroke(c, 2.4, Stroke::new(1.1, ink.get)));
             }
-            Mark::Dot => {
-                if !ink.high {
-                    out.push(Shape::circle_filled(
-                        c,
-                        5.2,
-                        ink.reference.gamma_multiply(0.24),
-                    ));
-                }
-                out.push(Shape::circle_filled(c, 3.0, ink.reference));
-            }
+            Mark::Dot => out.push(Shape::circle_filled(c, 3.0, ink.reference)),
             Mark::Tick => {
                 out.push(Shape::line_segment(
                     [pos2(c.x, rect.top() + 1.0), pos2(c.x, rect.bottom() - 1.0)],
@@ -842,22 +551,12 @@ impl Mark {
                     Stroke::new(1.0, ink.reference),
                 ));
             }
-            Mark::Outline => {
-                let frame = Rect::from_center_size(c, vec2(rect.width(), 11.0));
-                out.push(Shape::rect_stroke(
-                    frame,
-                    CornerRadius::same(3),
-                    Stroke::new(1.5, ink.reference),
-                    StrokeKind::Inside,
-                ));
-                out.push(Shape::line_segment(
-                    [
-                        pos2(c.x - 3.5, frame.bottom() + 2.0),
-                        pos2(c.x + 3.5, frame.bottom() + 2.0),
-                    ],
-                    Stroke::new(1.2, ink.reference),
-                ));
-            }
+            Mark::Outline => out.push(Shape::rect_stroke(
+                Rect::from_center_size(c, vec2(rect.width(), 11.0)),
+                CornerRadius::same(3),
+                Stroke::new(1.5, ink.reference),
+                StrokeKind::Inside,
+            )),
         }
     }
 }
@@ -876,24 +575,12 @@ pub(in crate::ui) struct Card<'a> {
     pub picture: Picture,
 }
 
-/// Neutral surface for contextual inline preview cards (zero stream-time glass/blur).
-fn fill() -> Color32 {
-    if high_contrast() {
-        *SURFACE_LOWEST
-    } else if look() == Look::Oled {
-        Color32::from_rgb(8, 10, 15)
-    } else {
-        *SURFACE_LOW
-    }
-}
+/// A card's height: the picture's.
+pub(in crate::ui) const CARD_H: f32 = 136.0;
 
-/// Flagship studio visualizer card height: generous enough for crisp layered calibration artwork
-/// and interactive split loupes while keeping narrow layouts compact and clean.
-pub(in crate::ui) const CARD_H: f32 = 152.0;
-
-/// The interactive preview card: studio visualizer viewport on the left, value caption and legend
-/// beside it. Does not steal keyboard focus from the setting row above; supports live pointer
-/// hover, drag-scrubbing, and click play/pause or guide toggles.
+/// The card under a row: the picture on a recessed field, the value's name and the legend beside it, on
+/// the row's own surface. It takes no keyboard focus from the row's control; a pointer or finger moves
+/// the comparison, scrubs the frames or shows the guides.
 pub(in crate::ui) fn card(ui: &mut Ui, card: &Card<'_>) -> Response {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), CARD_H), Sense::hover());
@@ -912,12 +599,10 @@ pub(in crate::ui) fn card(ui: &mut Ui, card: &Card<'_>) -> Response {
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    let inner = rect.shrink(PAD);
-    let width = (inner.width() - space::L - WORDS_MIN).clamp(112.0, PICTURE_W);
-    let picture = Rect::from_min_size(inner.min, vec2(width, inner.height()));
+    let width = (rect.width() - space::L - WORDS_MIN).clamp(112.0, PICTURE_W);
+    let picture = Rect::from_min_size(rect.min, vec2(width, rect.height()));
 
-    // Interactive pointer handling directly on the studio viewport (never steals keyboard focus).
-    let stage_id = card.id.with("studio-stage");
+    let stage_id = card.id.with("picture");
     let stage = ui.interact(picture, stage_id, Sense::click_and_drag());
     let stage_cursor = match card.picture {
         Picture::Tone { .. } | Picture::Edge { .. } => egui::CursorIcon::ResizeHorizontal,
@@ -986,15 +671,7 @@ pub(in crate::ui) fn card(ui: &mut Ui, card: &Card<'_>) -> Response {
         )
     };
 
-    let hover = spring::animate(
-        ui.ctx(),
-        card.id.with("hover-spring"),
-        if hovered || dragging { 1.0 } else { 0.0 },
-        spring::FOCUS,
-    );
-
-    // Fluid 60 fps phase clock ONLY for animated picture types while hovered/active
-    // (never spin static Tone/Edge comparators on hover).
+    // Frames are asked for only while the pointer is on a picture that moves.
     let live_clock =
         preview_uses_live_clock(card.picture, motion_on, state.paused, hovered, dragging);
     if live_clock {
@@ -1019,73 +696,35 @@ pub(in crate::ui) fn card(ui: &mut Ui, card: &Card<'_>) -> Response {
         split,
         active: hovered || dragging,
         dragging,
-        hover,
         paused: state.paused,
         guide: state.guide,
     };
 
     let ink = Ink::now();
     let round = CornerRadius::same(radius::CONTROL);
-    let border = if high_contrast() {
-        Stroke::new(1.5, crate::theme::obsidian_ruby::HC_RIM)
-    } else if hovered || dragging {
-        Stroke::new(1.0, tint(shade::TINT_SEPARATOR.get(), *MOON, 0.45))
-    } else {
-        Stroke::new(1.0, shade::TINT_SEPARATOR.get())
-    };
-    ui.painter()
-        .rect(rect, round, fill(), border, StrokeKind::Inside);
-
-    // Calibrated recessed studio viewport container.
-    let stage_round = CornerRadius::same(radius::SMALL);
-    let stage_border = if high_contrast() {
-        Stroke::new(1.5, crate::theme::obsidian_ruby::HC_RIM)
-    } else if hovered || dragging {
-        Stroke::new(
-            1.2,
-            tint(Color32::from_rgb(66, 76, 98), ink.ruby_bright(), 0.42),
-        )
-    } else if ink.is_day() {
-        Stroke::new(1.2, Color32::from_rgb(168, 176, 192))
-    } else {
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 24))
-    };
     ui.painter().rect(
         picture,
-        stage_round,
-        ink.studio_bg(),
-        stage_border,
+        round,
+        *NIGHT,
+        if ink.high {
+            Stroke::new(2.0, *OUTLINE_VARIANT)
+        } else {
+            Stroke::NONE
+        },
         StrokeKind::Inside,
     );
-
     let mut drawn = Vec::new();
-    let paint_rect = if high_contrast() {
-        picture.shrink(2.0)
-    } else {
-        picture
-    };
     card.picture
-        .paint_interactive(&pose, paint_rect, &ink, interaction, &mut drawn);
+        .paint_interactive(&pose, picture.shrink(2.0), &ink, interaction, &mut drawn);
     ui.painter()
-        .with_clip_rect(picture.shrink(0.5).intersect(ui.clip_rect()))
+        .with_clip_rect(picture.shrink(1.0).intersect(ui.clip_rect()))
         .extend(drawn);
 
-    // Subtle crisp inset glass rim on top of the painted artwork for studio polish.
-    if !high_contrast() {
-        ui.painter()
-            .rect_stroke(picture, stage_round, stage_border, StrokeKind::Inside);
-    }
-
-    words(
-        ui,
-        card,
-        Rect::from_min_max(pos2(picture.right() + space::L, inner.top()), inner.max),
-        &ink,
-    );
+    words(ui, card, rect.with_min_x(picture.right() + space::L), &ink);
     response
 }
 
-/// The value's name and the legend, centred beside the studio viewport.
+/// The value's name and the legend, centred beside the picture.
 fn words(ui: &Ui, card: &Card<'_>, rect: Rect, ink: &Ink) {
     const SWATCH: Vec2 = vec2(20.0, 14.0);
     const LINE_GAP: f32 = 6.0;
@@ -1112,29 +751,14 @@ fn words(ui: &Ui, card: &Card<'_>, rect: Rect, ink: &Ink) {
             )
         })
         .collect();
-    let divider_h = 8.0;
     let tall = name.size().y
-        + divider_h
         + lines
             .iter()
-            .map(|(_, g)| g.size().y.max(SWATCH.y) + LINE_GAP)
-            .sum::<f32>()
-        - LINE_GAP;
+            .map(|(_, g)| LINE_GAP + g.size().y.max(SWATCH.y))
+            .sum::<f32>();
     let mut y = (rect.center().y - tall / 2.0).max(rect.top());
     painter.galley(pos2(rect.left(), y), name.clone(), *ON_SURFACE);
-    y += name.size().y + 3.0;
-    // Crisp short hairline accent divider beneath the value title.
-    let rule_w = (rect.width() * 0.45).clamp(32.0, 96.0);
-    let rule_col = if ink.high {
-        ink.quiet
-    } else {
-        shade::TINT_SEPARATOR.get()
-    };
-    painter.line_segment(
-        [pos2(rect.left(), y), pos2(rect.left() + rule_w, y)],
-        Stroke::new(1.0, rule_col),
-    );
-    y += divider_h - 3.0;
+    y += name.size().y + LINE_GAP;
     let mut marks = Vec::new();
     for (mark, meaning) in lines {
         let first = meaning
