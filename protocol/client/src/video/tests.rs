@@ -145,6 +145,32 @@ fn h264_frames_in_order() {
 }
 
 #[test]
+fn only_large_frames_count_for_the_speed_of_the_way() {
+    let mut host = Host::new();
+    let mut rx = VideoReceiver::new(config(0x1));
+    let mut events = Vec::new();
+    let mut now_us = 1_000_000;
+    let mut arrived_us = 0;
+    for (payload, kind) in [(h264_idr(), 2), (h264_p(5_000), 1), (h264_p(60_000), 1)] {
+        let first_us = now_us;
+        for packet in host.frame(&payload, kind) {
+            rx.receive(&packet, now_us, &mut events);
+            now_us += 100;
+        }
+        arrived_us = now_us - first_us;
+    }
+    let frames = frames(&events);
+    let stats = rx.stats();
+    assert_eq!(stats.large_frame_bytes, frames[2].data().len() as u64);
+    // From its first packet to the one that completed it.
+    assert!(
+        stats.large_frame_us > 0 && stats.large_frame_us < arrived_us,
+        "{} of {arrived_us}",
+        stats.large_frame_us
+    );
+}
+
+#[test]
 fn repaired_interior_shards_use_the_tunnels_wire_size() {
     let payload: Vec<u8> = (0..18_000u32).map(|i| (i * 7) as u8).collect();
     for (wire, announced) in [(1280, 1360), (1264, 1360), (1312, 1392), (1392, 1392)] {
