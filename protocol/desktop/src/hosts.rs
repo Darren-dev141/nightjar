@@ -862,14 +862,13 @@ impl Hosts {
         known(old) && !known(new) && offered
     }
 
-    /// Whether the paired PC `id` answers right now where `old` was. A card added there that nobody
-    /// answered for can stand for a PC that only used the address once.
+    /// Whether PC `id` answers right now where `old` was. A card added there that nobody answered
+    /// for can stand for a PC that only used the address once.
     pub fn answers_at_address_of(&self, id: u64, old: u64) -> bool {
         let (Some(pc), Some(old)) = (self.get(id), self.get(old)) else {
             return false;
         };
-        pc.paired()
-            && pc.reach == Reach::Online
+        pc.reach == Reach::Online
             && pc
                 .connect_address()
                 .eq_ignore_ascii_case(&old.record.address)

@@ -490,6 +490,4 @@ fn a_pc_that_only_used_the_address_once_does_not_take_the_place_of_its_card() {
 
     hosts.list[0].record.address = HERE.into();
     assert!(hosts.answers_at_address_of(other, old));
-    hosts.list[0].record.server_certificate = None;
-    assert!(!hosts.answers_at_address_of(other, old), "not paired");
 }

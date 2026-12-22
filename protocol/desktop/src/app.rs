@@ -540,7 +540,9 @@ impl App {
             return;
         };
         self.pair_again = None;
-        self.take_over_soon(old, id);
+        if self.hosts.answers_at_address_of(id, old) {
+            self.take_over_soon(old, id);
+        }
     }
 
     /// PC `id` takes the place of the card `old` once [`Self::take_over_step`] knows it is that PC.
@@ -626,9 +628,7 @@ impl App {
             }
             // It may be a PC that was paired all along and only now found at this address.
             AddedStep::Done => {
-                if let Some((old, _)) = self.pair_again
-                    && self.hosts.answers_at_address_of(id, old)
-                {
+                if self.hosts.get(id).is_some_and(hosts::Host::paired) {
                     self.hosts.refresh_native(id, true);
                     self.paired_again(id);
                 }
