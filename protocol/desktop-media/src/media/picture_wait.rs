@@ -24,11 +24,7 @@ pub struct PictureWait {
 
 impl PictureWait {
     pub(super) fn new(device: Option<i32>) -> Self {
-        Self {
-            device,
-            answered: false,
-            pictures: 0,
-        }
+        Self { device, answered: false, pictures: 0 }
     }
 
     /// Returns once the driver has something for the next `receive`, after `left_us` at the latest,
@@ -59,11 +55,7 @@ impl PictureWait {
 /// Whether `device` has a picture or an event, or cannot be asked, within `left_us`.
 #[cfg(target_os = "linux")]
 fn device_answers(device: i32, left_us: u64) -> bool {
-    let mut poll = libc::pollfd {
-        fd: device,
-        events: libc::POLLIN | libc::POLLPRI,
-        revents: 0,
-    };
+    let mut poll = libc::pollfd { fd: device, events: libc::POLLIN | libc::POLLPRI, revents: 0 };
     let left = libc::timespec {
         tv_sec: (left_us / 1_000_000) as libc::time_t,
         tv_nsec: ((left_us % 1_000_000) * 1_000) as _,
@@ -156,20 +148,13 @@ mod tests {
     fn an_earlier_frames_picture_does_not_slow_the_wait_for_the_next() {
         assert_eq!(
             steps(Some(7), &[(true, 0), (true, 1), (true, 2)]),
-            [
-                Did::Device(7, 8_000),
-                Did::Device(7, 8_000),
-                Did::Device(7, 8_000)
-            ]
+            [Did::Device(7, 8_000), Did::Device(7, 8_000), Did::Device(7, 8_000)]
         );
     }
 
     #[test]
     fn without_a_device_the_decoder_is_asked_every_250_us() {
-        assert_eq!(
-            steps(None, &[(true, 0), (true, 1)]),
-            [Did::Slept(250), Did::Slept(250)]
-        );
+        assert_eq!(steps(None, &[(true, 0), (true, 1)]), [Did::Slept(250), Did::Slept(250)]);
     }
 
     #[test]
@@ -192,9 +177,6 @@ mod tests {
         assert!(started.elapsed() >= Duration::from_micros(3_000));
         write.write_all(&[1]).unwrap();
         assert!(device_answers(read.as_raw_fd(), 60_000_000));
-        assert!(
-            !open_devices().contains(&read.as_raw_fd()),
-            "a socket is no V4L2 device"
-        );
+        assert!(!open_devices().contains(&read.as_raw_fd()), "a socket is no V4L2 device");
     }
 }

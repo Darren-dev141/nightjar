@@ -255,7 +255,10 @@ fn launch_flow_options(intent: LaunchIntent, hdr: bool) -> LaunchFlowOptions {
 
 enum ConnectError {
     /// Why it failed, and whether an automatic reconnect tries again.
-    Message { text: String, retry: bool },
+    Message {
+        text: String,
+        retry: bool,
+    },
     /// The PC still has the stream before this one. A reconnect tries again and names `why` when it
     /// gives up; a start the player made shows the PC's `refusal`.
     StillOpen {
@@ -562,14 +565,14 @@ fn flow_error_text(e: LaunchFlowError) -> String {
         LaunchFlowError::QuitFailed => {
             tr("Could not quit the previous session. End it on the PC and try again.").into()
         }
-        LaunchFlowError::SessionOwnerDenied => tr(
-            "Another device owns this session. End it on that device or on the PC, then try again.",
-        )
-        .into(),
-        LaunchFlowError::AppMinimized => tr(
-            "The app is minimized. Restore it on the PC, or quit the session and start it again.",
-        )
-        .into(),
+        LaunchFlowError::SessionOwnerDenied => {
+            tr("Another device owns this session. End it on that device or on the PC, then try again.")
+                .into()
+        }
+        LaunchFlowError::AppMinimized => {
+            tr("The app is minimized. Restore it on the PC, or quit the session and start it again.")
+                .into()
+        }
         // A way back into a game that is gone: the card then offers the PC's apps.
         LaunchFlowError::SessionEnded
         | LaunchFlowError::Local(
