@@ -1382,6 +1382,7 @@ impl App {
         }
         let had_pending_end = self.pending_end.is_some();
         self.show_pending_end();
+        self.tip_step();
         if had_pending_end && self.pending_end.is_none() {
             state_changed = true;
         }
@@ -1632,7 +1633,7 @@ impl App {
                     app,
                     device: Some(device),
                 } if self.streaming.is_none() && !self.launch_pending() => {
-                    eprintln!("nightjar: the stream moved to {device}");
+                    eprintln!("nightjar: the stream moved to {device:?}");
                     self.show_moved(id, app, device);
                 }
                 HostEvent::MoveWatched {

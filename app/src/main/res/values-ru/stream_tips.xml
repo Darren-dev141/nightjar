@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_tip_sooner">На этом устройстве кадры %1$s появляются на %2$s мс раньше, чем с %3$s.</string>
+    <string name="stream_tip_sooner_pacing">На этом устройстве «%1$s» показывает кадры на %2$s мс раньше, чем «%3$s», и так же плавно.</string>
+    <string name="stream_tip_steadier">На этом устройстве картинка стабильнее с %1$s, чем с %2$s.</string>
+    <string name="stream_tip_loss">Кадры терялись в %1$s из последних %2$s трансляций при %3$s.</string>
+    <string name="stream_tip_decoder">Этому устройству нужно %1$s мс на один кадр %2$s, а новый приходит каждые %3$s мс.</string>
+    <string name="stream_tip_heat">Это устройство сильно нагревается через %1$s мин при %2$s.</string>
+    <string name="stream_tip_heat_steady">Это устройство сильно нагревается через %1$s мин при %2$s. С %3$s всё было стабильно.</string>
+    <string name="stream_tip_room_wifi">Ваша сеть Wi-Fi передаёт %1$s без потерь. Вы используете %2$s.</string>
+    <string name="stream_tip_room">Ваша сеть передаёт %1$s без потерь. Вы используете %2$s.</string>
+    <string name="stream_tip_missed">%1$s не дало здесь ожидаемого результата. Вернуть %2$s?</string>
+    <string name="stream_tip_heading">Совет по трансляции</string>
+    <string name="stream_tip_switch">Перейти на %1$s</string>
+    <string name="stream_tip_try">Попробовать %1$s</string>
+    <string name="stream_tip_back">Вернуть %1$s</string>
+    <string name="stream_tip_keep">Оставить %1$s</string>
+    <string name="stream_tip_no">Нет, спасибо</string>
+    <string name="stream_tip_why">Почему?</string>
+    <string name="stream_tip_why_title">Почему такой совет?</string>
+    <string name="stream_tip_side">%1$s · Трансляции: %2$s · %3$s мин</string>
+    <string name="stream_tip_shown">Показ через %1$s мс</string>
+    <string name="stream_tip_decoded">Декодирование за %1$s мс</string>
+    <string name="stream_tip_uneven">Пропущенные кадры в %1$s %% секунд</string>
+    <string name="stream_tip_lossy">Потерянные кадры в %1$s %% секунд</string>
+    <string name="stream_tip_hot">Перегрев через %1$s мин</string>
+    <string name="stream_tip_large">Большие кадры приходили со скоростью %1$s</string>
+    <string name="stream_tip_source">Измерено этим устройством в ваших трансляциях с %1$s. Никуда ничего не отправлялось.</string>
+    <string name="stream_tip_promise">Изменение действует для %1$s со следующей трансляции. Затем Nightjar проверит, помогло ли оно.</string>
+    <string name="stream_tip_done">Для %2$s теперь установлено: %1$s.</string>
+    <string name="stream_tip_undo">Отменить</string>
+    <string name="stream_tip_mbps">%1$s Мбит/с</string>
+    <string name="title_stream_tips">Советы по трансляции</string>
+    <string name="summary_stream_tips">После нескольких трансляций Nightjar предлагает настройку, которая лучше работает на этом устройстве, и показывает цифры. Измерения остаются на устройстве, само ничего не меняется. При выключении измерения удаляются.</string>
+    <string name="stream_tip_router">Wi-Fi-роутер каждые %1$s с уходит со своего канала, чтобы проверить другие, и картинка каждый раз замирает.</string>
+    <string name="stream_tip_router_hint">Фиксированный канал Wi-Fi в настройках роутера может это исправить.</string>
+    <string name="stream_tip_seen">Замечено в трансляциях: %1$s из %2$s</string>
+</resources>

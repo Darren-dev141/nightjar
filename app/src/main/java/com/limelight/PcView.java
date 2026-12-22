@@ -199,6 +199,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         findViewById(R.id.pc_list_help).setOnClickListener(v -> viewActions.showPairingGuide());
         viewChrome.updateEmptyState();
         pcGridAdapter.notifyDataSetChanged();
+        if (inForeground) viewChrome.resumeTip();
     }
 
     /** Its chrome follows the form: a rotation into another form lays it out again. */
@@ -456,6 +457,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
 
         inForeground = true;
         viewChrome.onResume();
+        viewChrome.resumeTip();
         if (completeOnCreateCalled) {
             // A host's library can arrive while this screen is away, which makes Home available.
             ShellBar.refresh(this);
@@ -481,6 +483,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         super.onPause();
 
         inForeground = false;
+        viewChrome.pauseTip();
         if (transfersButton != null) { transfersButton.run(); transfersButton = null; }
         if (pcMenu != null) pcMenu.dismiss();
         // Pairing keeps running: people leave to type the PIN into the host's web page on this
@@ -492,6 +495,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
     protected void onStop() {
         super.onStop();
 
+        viewChrome.stopTip();
         Dialog.closeDialogs(PcView.this);
     }
 

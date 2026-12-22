@@ -497,7 +497,9 @@ impl<'a> App<'a> {
                 self.save_settings();
                 self.pads.configure(&self.launcher.settings);
                 self.pads_view = self.pads.view();
+                self.tip_due.now = true;
             }
+            Command::Tip(action) => self.tip_action(action),
             Command::ControllerSettings => {
                 self.command(Command::SaveSettings);
                 self.launcher.open(Screen::Controllers);
@@ -815,6 +817,7 @@ impl<'a> App<'a> {
                 if let Some(h) = self.model.get_mut(host) {
                     h.record.settings = (!overrides.is_empty()).then(|| overrides.clone());
                 }
+                self.tip_due.now = true;
             }
             Command::SaveAppSettings(host) => {
                 if let (Some(h), Some(app)) =
@@ -847,7 +850,8 @@ impl<'a> App<'a> {
         self.save_records();
     }
 
-    fn save_records(&mut self) {
+    /// Writes the PCs' records, which the engine's host manager then reads again.
+    pub(super) fn save_records(&mut self) {
         let records: Vec<_> = self.model.list.iter().map(|h| h.record.clone()).collect();
         let saved = self
             .hosts
@@ -960,9 +964,11 @@ impl<'a> App<'a> {
         }
         let is_legacy_ndl = crate::ndl::media_path() == crate::ndl::MediaPath::Legacy;
         let legacy_adjusted = is_legacy_ndl && options.limit_to_legacy_for(&settings);
+        let saved_kbps = options.bitrate_kbps;
         if let Some(recovery) = &recovery {
             options.bitrate_kbps = recovery.bitrate_kbps;
         }
+        self.tip_due.temporary_bitrate = options.bitrate_kbps != saved_kbps;
         let recovering = recovery.is_some();
         // Chosen on another device: the TV has no PyroWave decoder, and says so (below).
         let pyrowave = settings.codec.is_pyrowave();

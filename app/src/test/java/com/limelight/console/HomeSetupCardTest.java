@@ -371,7 +371,7 @@ public class HomeSetupCardTest {
     /** Where the focus stands, by what is on the page from top to bottom. */
     private static String place(HomeShellTest.Home home, View at) {
         if (inside(home.findViewById(R.id.shell_bar), at)) return at.isSelected() ? "tab" : "another tab";
-        if (at.getId() == R.id.home_setup_dismiss) return "close";
+        if (at.getId() == R.id.home_setup_dismiss || inside(home.findViewById(R.id.stream_tip_card), at)) return "close";
         if (at.getId() == R.id.home_search || at.getId() == R.id.home_pc) return "top row";
         if (inside(home.findViewById(R.id.home_stage), at)) return "stage";
         return inside(home.findViewById(R.id.console_list), at) ? "games" : at.toString();
@@ -382,12 +382,26 @@ public class HomeSetupCardTest {
      * the card's close button too. Without the card's own rule Up went from Play to the button under it and back, and never to the tabs.
      */
     private void theKeysPassEachPartInItsOrder(String... fromTheTop) throws Exception {
-        SetupCard.offer(context, "tower", 0);
+        theKeysPassEachPart(false, fromTheTop);
+        theKeysPassEachPart(true, fromTheTop);
+    }
+
+    /** {@code tip}: a stream tip stands in the set-up card's place. */
+    private void theKeysPassEachPart(boolean tip, String... fromTheTop) throws Exception {
+        if (tip) SetupCard.dismiss(context);
+        else SetupCard.offer(context, "tower", 0);
         ActivityController<HomeShellTest.Home> controller = home();
         try {
             HomeShellTest.Home home = controller.get();
             View card = cardAfter(home, nativeHost("tower", "Tower", true));
             showGames(home);
+            if (tip) {
+                assertEquals(View.GONE, card.getVisibility());
+                card = home.findViewById(R.id.stream_tip_card);
+                com.limelight.tips.TipCardTestSupport.say((com.limelight.tips.TipCard) card, "Tower");
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600));
+            }
+            View entry = card.findViewById(tip ? R.id.stream_tip_main : R.id.home_setup_dismiss);
             assertEquals(View.VISIBLE, card.getVisibility());
             android.view.ViewGroup list = home.findViewById(R.id.console_list);
             com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(home);
@@ -425,7 +439,7 @@ public class HomeSetupCardTest {
             assertEquals("on the way down", passed, down);
 
             // The game Up left is gone: Down from the button finds a game or Play all the same.
-            card.findViewById(R.id.home_setup_dismiss).requestFocus();
+            entry.requestFocus();
             ReflectionHelpers.setField(home, "setupCardCameFrom", new java.lang.ref.WeakReference<>(new View(context)));
             String next = place(home, press(home, android.view.KeyEvent.KEYCODE_DPAD_DOWN));
             assertTrue(next, next.equals("games") || next.equals("stage"));

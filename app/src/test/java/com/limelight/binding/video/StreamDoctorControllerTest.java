@@ -381,7 +381,7 @@ public class StreamDoctorControllerTest {
         StreamHealth health = new StreamHealth();
         for (int i = 1; i <= 20; i++) {
             health.add(new StreamHealth.Sample(i * 1000L, true, 60, 0f, 1f, 4f, 5f, 3f, 60f, 60f, 60f, 0, true, 0, -1f,
-                    new ChannelScan.Beat(5_013, 225, 28)));
+                    StreamHealth.Pictures.NONE, new ChannelScan.Beat(5_013, 225, 28)));
         }
         host.facts.report = health.report(20_000);
         controller.open(view);

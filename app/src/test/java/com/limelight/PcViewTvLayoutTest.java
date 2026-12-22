@@ -26,6 +26,8 @@ import com.limelight.grid.TvPcTilesTest;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.TestHosts;
+import com.limelight.tips.TipCard;
+import com.limelight.tips.TipCardTestSupport;
 import com.limelight.ui.AppTheme;
 import com.limelight.ui.FastTravel;
 import com.limelight.ui.InputSource;
@@ -144,6 +146,65 @@ public class PcViewTvLayoutTest {
             assertTrue(grid.hasFocus());
             assertEquals(View.VISIBLE, hint.getVisibility());
         }
+    }
+
+    /** Between Add PC and the PCs, in both directions; the rows start under it, and it goes without leaving a gap. */
+    private void theKeysPassAStreamTip() throws Exception {
+        InputSource.remember(InputSource.REMOTE);
+        try (var controller = support.emptyScreen(new CountDownLatch(0))) {
+            Library screen = controller.get();
+            TvScreensPreviewTest.leaveTouchMode(screen);
+            support.report(pc("first", "Wohnzimmer", ONLINE, PAIRED));
+            support.report(pc("second", "Studio", ONLINE, PAIRED));
+            idle();
+            GridView grid = screen.findViewById(R.id.fragmentView);
+            grid.requestFocus();
+            grid.setSelection(0);
+            idle();
+            int before = bounds(grid.getChildAt(0)).top;
+            TipCard tip = screen.findViewById(R.id.stream_tip_card);
+            TipCardTestSupport.say(tip, "Wohnzimmer");
+            idle();
+            assertTrue("the page's head has the card", tip.getHeight() > 0 && bounds(tip).height() == tip.getHeight());
+            assertTrue(bounds(tip) + " over " + bounds(grid.getChildAt(0)), bounds(tip).bottom <= bounds(grid.getChildAt(0)).top);
+            assertTrue("under the title", bounds(screen.findViewById(R.id.pc_title)).bottom <= bounds(tip).top);
+
+            View add = screen.findViewById(R.id.manuallyAddPc);
+            assertTrue("the selection stayed", grid.hasFocus());
+            TvScreensPreviewTest.key(screen, KeyEvent.KEYCODE_DPAD_UP);
+            assertTrue("Up from the first row", tip.hasFocus());
+            TvScreensPreviewTest.key(screen, KeyEvent.KEYCODE_DPAD_UP);
+            assertTrue("Up from the card", add.isFocused());
+            TvScreensPreviewTest.key(screen, KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue("Down from Add PC", tip.hasFocus());
+            for (int lines = 0; lines < 3 && tip.hasFocus(); lines++) TvScreensPreviewTest.key(screen, KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue("Down from the card", grid.hasFocus());
+
+            TvScreensPreviewTest.key(screen, KeyEvent.KEYCODE_DPAD_UP);
+            tip.findViewById(R.id.stream_tip_leave).performClick();
+            idle();
+            assertEquals(View.GONE, tip.getVisibility());
+            assertTrue("the PCs have the focus of the button that went", grid.hasFocus());
+            assertEquals(before, bounds(grid.getChildAt(0)).top);
+        }
+    }
+
+    private static void idle() {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(600, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    @Test public void onATvTheKeysPassAStreamTip() throws Exception {
+        theKeysPassAStreamTip();
+    }
+
+    @Test @Config(qualifiers = "de-w411dp-h891dp-port-notnight-xhdpi")
+    public void onAPhoneTheKeysPassAStreamTip() throws Exception {
+        theKeysPassAStreamTip();
+    }
+
+    @Test @Config(qualifiers = "de-w800dp-h400dp-land-notnight-xhdpi")
+    public void onAHandheldTheKeysPassAStreamTip() throws Exception {
+        theKeysPassAStreamTip();
     }
 
     @Test @Config(qualifiers = "en-w1280dp-h720dp-land-television-notnight-hdpi")
