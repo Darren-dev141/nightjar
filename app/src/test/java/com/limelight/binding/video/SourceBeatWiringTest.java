@@ -274,7 +274,7 @@ public class SourceBeatWiringTest {
         assertFalse("a faster screen: at once", renderer.keepsSlowerGamesRhythm());
         renderer.vsyncIntervalNs = REFRESH;
         assertTrue(renderer.keepsSlowerGamesRhythm());
-        renderer.resetPacingOnRecovery();
+        renderer.vsyncPacer.resetPacingOnRecovery();
         assertTrue("a new decoder", renderer.keepsSlowerGamesRhythm());
     }
 
