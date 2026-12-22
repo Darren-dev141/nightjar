@@ -3,11 +3,13 @@
 use super::super::launch_scene::{CardTest, Failure};
 use super::*;
 use crate::conn_test::Outcome;
+use crate::input_source::InputSource;
 
 fn interrupted() -> (Frames, ConnectingView) {
     let (mut f, mut launch) = launching();
     f.ctx.enable_accesskit();
     f.l.reconnecting = true;
+    f.l.input_source = InputSource::Pad(crate::glyphs::Style::Xbox);
     launch.stage = "Starting the app on the PC".into();
     f.connecting = Some(launch.clone());
     f.settle();
@@ -44,23 +46,48 @@ fn presses_meant_for_the_dropped_game_do_not_stop_the_reconnect() {
     ));
 }
 
+/// A network that stays away for 30 seconds under a player who goes on pressing.
 #[test]
-fn a_player_who_keeps_pressing_gets_out_of_the_reconnect_after_five_seconds() {
+fn steady_tapping_never_stops_the_reconnect() {
     let (mut f, _) = interrupted();
     let dropped = f.time;
-    // A press every 0.4 seconds.
-    let press = |f: &mut Frames| {
-        let commands = f.frame(tap_key(Key::Escape).to_vec());
-        for _ in 0..7 {
+    let mut tap = 0;
+    while f.time - dropped < 30.0 {
+        // A, B, then buttons that mean nothing here: A and B alone are more than a second apart.
+        let key = [Some(Key::Enter), Some(Key::Escape), None, None, None, None][tap % 6];
+        f.l.pad_pressed = true;
+        let events = key.map_or(Vec::new(), |k| tap_key(k).to_vec());
+        assert!(f.frame(events).is_empty(), "tap {tap} counted");
+        for _ in 0..4 {
             assert!(f.frame(Vec::new()).is_empty());
         }
-        commands
-    };
-    while f.time - dropped < 4.0 {
-        assert!(press(&mut f).is_empty());
+        tap += 1;
     }
-    let stopped = (0..4).any(|_| matches!(press(&mut f).as_slice(), [Command::CancelConnect]));
-    assert!(stopped, "still in the scene {} s later", f.time - dropped);
+    assert!(tap > 60, "{tap} taps");
+    rest(&mut f);
+    assert!(matches!(
+        f.press(Key::Escape).as_slice(),
+        [Command::CancelConnect]
+    ));
+}
+
+#[test]
+fn a_remotes_back_and_a_fresh_escape_stop_the_reconnect_at_once() {
+    for source in [InputSource::Remote, InputSource::Keyboard] {
+        let (mut f, _) = interrupted();
+        f.l.input_source = source;
+        assert!(
+            matches!(f.press(Key::Escape).as_slice(), [Command::CancelConnect]),
+            "{source:?}"
+        );
+    }
+    // Among the game's own keys Escape is one of them; a remote has none.
+    for (source, stops) in [(InputSource::Keyboard, false), (InputSource::Remote, true)] {
+        let (mut f, _) = interrupted();
+        f.l.input_source = source;
+        assert!(f.press(Key::W).is_empty());
+        assert_eq!(!f.press(Key::Escape).is_empty(), stops, "{source:?}");
+    }
 }
 
 #[test]

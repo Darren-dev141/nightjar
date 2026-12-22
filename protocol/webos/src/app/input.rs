@@ -341,6 +341,7 @@ impl<'a> App<'a> {
                     // The Controller test page shows what the controller sends.
                     self.pads.observe_button(which, button, down);
                     if down && !self.in_controller_test() {
+                        self.launcher.pad_pressed = true;
                         self.set_input_source(self.pad_input_source(which));
                         if matches!(button, sdl::pad::LEFTSHOULDER | sdl::pad::RIGHTSHOULDER) {
                             let forward = button == sdl::pad::RIGHTSHOULDER;

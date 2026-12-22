@@ -7,15 +7,15 @@ use super::frame::{self, Form};
 use super::stage::{self, Picture, Stage};
 use super::*;
 use crate::conn_test;
+use crate::input_source::InputSource;
 
 mod words;
 pub(super) use words::{Lead, Line, Placed, Under, Words, column as words_column};
 
 /// A dropped connection puts the scene in front of a player who goes on pressing, and what the
-/// reconnect ends on too: OK and Back count once none has come for this many seconds.
+/// reconnect ends on too: OK and Back count once no button came for this many seconds, as in
+/// Android's `ConnectingScreen`.
 const QUIET_BEFORE_PRESS: f64 = 1.0;
-/// Once it has been up for this many seconds, every press counts: that player wants out.
-const PRESSES_COUNT_AFTER: f64 = 5.0;
 /// While it reconnects the scene draws at least this often, without motion too. After four times
 /// as long without a frame it was away, and this is another drop.
 const RECONNECT_FRAME: std::time::Duration = std::time::Duration::from_millis(500);
@@ -109,10 +109,11 @@ pub(super) fn curtain_words(words: nightjar_policy::launch_curtain::Words) -> &'
 /// The OK and Back presses since a dropped connection brought the scene up, or a dialog after it.
 #[derive(Clone, Copy)]
 struct Presses {
-    /// When the last frame was, the scene or dialog came up, and the last press came.
+    /// When the last frame was, and the last press, or the scene or dialog came up.
     drawn: f64,
-    shown: f64,
     last: f64,
+    /// A press came since then.
+    pressed: bool,
     /// A dialog took the scene's place.
     dialog: bool,
     /// The last frame's press was still meant for the game.
@@ -188,9 +189,11 @@ impl Launcher {
 
     /// Takes this frame's OK and Back away while they are still meant for the game that dropped:
     /// in the scene that reconnects, and in the dialog or card that takes its place. A pointer or
-    /// a screen reader presses no key, so it always counts.
+    /// a screen reader presses no key, so it always counts. So do a remote's Back, which is no
+    /// button of a game, and a keyboard's Escape that is the first key here.
     pub(super) fn drop_presses_for_the_game(&mut self, ctx: &egui::Context, view: &View<'_>) {
         let id = Id::unique("reconnect-presses");
+        let button = std::mem::take(&mut self.pad_pressed);
         let meant = |key: Key| matches!(key, Key::Enter | Key::Space | Key::Escape);
         let now = ctx.input(|i| i.time);
         let away = 4.0 * RECONNECT_FRAME.as_secs_f64();
@@ -208,21 +211,41 @@ impl Launcher {
         }
         let mut presses = before.filter(|p| p.dialog == dialog).unwrap_or(Presses {
             drawn: f64::NEG_INFINITY,
-            shown: now,
             last: now,
+            pressed: false,
             dialog,
             for_the_game: false,
         });
         // egui draws a frame twice when its layout changed: the second time it means the same.
         if presses.drawn != now {
-            let (escape, pressed) = ctx.input(|i| {
+            let (escape, pressed, any) = ctx.input(|i| {
                 let escape = i.key_pressed(Key::Escape);
                 let ok = i.key_pressed(Key::Enter) || i.key_pressed(Key::Space);
-                (escape, escape || ok)
+                // A held stick comes as arrows too; the D-pad's are buttons of the controller.
+                let any = i.events.iter().any(|e| {
+                    let egui::Event::Key {
+                        key,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    } = e
+                    else {
+                        return false;
+                    };
+                    !matches!(
+                        key,
+                        Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight
+                    )
+                });
+                (escape, escape || ok, any)
             });
-            presses.for_the_game = pressed
-                && now - presses.last < QUIET_BEFORE_PRESS
-                && now - presses.shown < PRESSES_COUNT_AFTER;
+            let leaves = escape
+                && match self.input_source {
+                    InputSource::Remote => true,
+                    InputSource::Pad(_) => false,
+                    InputSource::Keyboard | InputSource::None => !presses.pressed,
+                };
+            presses.for_the_game = pressed && !leaves && now - presses.last < QUIET_BEFORE_PRESS;
             if pressed && dialog && !presses.for_the_game {
                 // The player answers it: what comes next is theirs too.
                 ctx.data_mut(|d| d.remove::<Presses>(id));
@@ -232,8 +255,9 @@ impl Launcher {
             if escape && dialog {
                 self.focus_dialog = true;
             }
-            if pressed {
+            if any || button {
                 presses.last = now;
+                presses.pressed = true;
             }
             presses.drawn = now;
         }

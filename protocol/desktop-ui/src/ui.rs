@@ -160,6 +160,8 @@ pub struct Launcher {
     test_exit_hold: Option<(u8, f64)>,
     /// The device in the hand: what the button hints name.
     pub input_source: crate::input_source::InputSource,
+    /// A controller's button went down since the last frame, whatever it does here.
+    pub pad_pressed: bool,
     pub shortcuts: crate::shortcuts::Shortcuts,
     /// The controller combos of the saved shortcuts; None hides their row (webOS has none).
     pub pad_shortcuts: Option<nightjar_policy::shortcuts::pad::PadShortcuts>,
@@ -448,6 +450,7 @@ impl Launcher {
             controller_test: false,
             test_exit_hold: None,
             input_source: crate::input_source::InputSource::None,
+            pad_pressed: false,
             shortcuts,
             pad_shortcuts: None,
             recents: Vec::new(),

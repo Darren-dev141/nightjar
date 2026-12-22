@@ -366,6 +366,7 @@ impl App {
         unsafe {
             match SDL_EventType(event.r#type) {
                 SDL_EVENT_GAMEPAD_BUTTON_DOWN => {
+                    self.launcher.pad_pressed = true;
                     let swap = if self.streaming.is_some() {
                         self.pads.swap_face_buttons
                     } else {
