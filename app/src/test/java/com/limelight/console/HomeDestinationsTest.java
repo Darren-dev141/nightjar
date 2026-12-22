@@ -587,7 +587,7 @@ public class HomeDestinationsTest extends HomeShellCase {
     private WorkSessionController attachedSession(HomeShellTest.Home screen, ComputerDetails pc,
                                                   HomeDestinations pages) throws Exception {
         show(screen, pc);
-        screen.findViewById(R.id.home_work).performClick();
+        screen.findViewById(R.id.shell_work).performClick();
         WorkSessionController session = pages.sessionController();
         assertNotNull(session);
         session.start();
