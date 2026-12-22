@@ -425,7 +425,7 @@
     <color name="nj_tile_pair11_top">#096C90</color>
     <color name="nj_tile_pair11_bottom">#021A26</color>
     <color name="nj_day_color_canvas">#F5F4F7</color>
-    <color name="nj_day_color_canvas_tv">#EBE9EE</color>
+    <color name="nj_day_color_canvas_tv">#F5F4F7</color>
     <color name="nj_day_color_surface">#FFFFFF</color>
     <color name="nj_day_color_surface_high">#EFEEF2</color>
     <color name="nj_day_color_night">#F5F4F7</color>
