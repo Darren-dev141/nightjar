@@ -45,7 +45,7 @@ PLATFORMS = {
 }
 TVOS_TOOLCHAIN = os.environ.get("NIGHTJAR_TVOS_TOOLCHAIN", "nightly")
 # Obsidian Ruby, the launch screen's colour, behind the Apple TV icon and Top Shelf art.
-BACKGROUND_RGB = (0x14, 0x16, 0x1F)
+BACKGROUND_RGB = (0x0B, 0x0A, 0x0E)
 
 
 def parse_version_tuple(version):

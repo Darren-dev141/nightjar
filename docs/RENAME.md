@@ -16,9 +16,9 @@ reconfiguration and others) when a host advertises them. See the [host feature m
 - **One brand source.** `brandName=Nightjar` in `gradle.properties` generates the `app_name`
   string, the launcher labels (Nightjar, Nightjar (Root) and their Debug variants) and
   `BuildConfig.BRAND_NAME`.
-- **Icon and graphics.** A nightjar crossing an amber moon (`brand_night` #14161F,
-  `brand_moon` #F2A93B in `values/brand_colors.xml`): adaptive and themed launcher icon, TV
-  banner and channel logo, store icon and graphics, README banner, website images.
+- **Icon and graphics.** A folded ruby nightjar (`site/assets/nightjar.svg`) on the app's canvas:
+  adaptive and themed launcher icon, TV banner and channel logo, store icon and graphics, README
+  banner, website images. `scripts/make_icons.py` draws the icons.
 - **Text.** English and German strings, docs, website and store listing call the app Nightjar
   and send users to "your host's settings or web UI" instead of one host's pages.
 - **Files the app writes for you.** `nightjar-problem.txt`, `nightjar-keyboard-shortcuts.json`,

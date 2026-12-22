@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Nightjar brand: a nightjar crossing an amber moon. The launcher icon and the brand mark keep these;
-         the interface takes its colours from the design tokens. -->
-    <color name="brand_night">#14161F</color>
-    <color name="brand_moon">#F2A93B</color>
+    <!-- The launcher icon's ground, the night canvas of design/tokens.json in every palette. The bird on it is drawn
+         by scripts/make_icons.py. -->
+    <color name="brand_night">#0B0A0E</color>
     <!-- The TV screens' canvas: deeper than brand_night so the library's backdrop has range. -->
     <color name="tv_canvas">@color/nj_color_canvas_tv</color>
     <color name="ic_launcher_background">@color/brand_night</color>

@@ -1208,7 +1208,9 @@ pub(crate) fn open_window_and_renderer(
     // the app bundle; calling SDL_SetWindowIcon on macOS overwrites the Retina Dock icon with a
     // 64x64 bitmap (nightjar#270).
     #[cfg(target_os = "linux")]
-    sdl::set_icon(window, &theme::logo_rgba(64), 64);
+    if let Ok(icon) = image::load_from_memory(include_bytes!("../packaging/icons/64.png")) {
+        sdl::set_icon(window, &icon.to_rgba8(), 64);
+    }
     sdl::exclude_from_capture_if_asked(window);
     // Before the window shows, so its first frame already has the dark bar; again when the palette changes.
     blend_title_bar(window, *theme::NIGHT, *theme::ON_SURFACE);

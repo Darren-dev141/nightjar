@@ -167,19 +167,6 @@ fn dragging_a_slider_floats_its_value_and_letting_go_hides_it() {
     assert!(!drawn.contains(&shown), "and goes when let go: {drawn:?}");
 }
 
-#[test]
-fn bird_parses_into_a_closed_shape_inside_the_moon() {
-    let bird = bird_polygon();
-    assert!(bird.len() > 100);
-    assert!(
-        bird.iter()
-            .all(|&(x, y)| (27.0..=81.0).contains(&x) && (27.0..=81.0).contains(&y))
-    );
-    // The body is solid, the sky above the wings is not.
-    assert!(inside(&bird, 54.5, 60.0));
-    assert!(!inside(&bird, 54.0, 32.0));
-}
-
 /// A button, a stepped number field and a button in one column, in a headless egui context.
 struct Column {
     ctx: egui::Context,
@@ -888,16 +875,19 @@ fn high_contrast_outlines_are_visible_against_the_surfaces() {
 }
 
 #[test]
-fn logo_is_a_moon_with_a_night_bird() {
+fn the_tray_shows_the_ruby_bird_on_a_clear_ground() {
     let size = 64;
     let px = logo_rgba(size);
     let at = |x: usize, y: usize| &px[(y * size + x) * 4..(y * size + x) * 4 + 4];
-    assert_eq!(at(0, 0)[3], 0, "corners are transparent");
-    let moon = NORMAL[Index::MOON as usize];
-    assert_eq!(at(32, 10), &[moon.r(), moon.g(), moon.b(), 255]);
-    // The bird's body, just below the centre.
-    let body = at(33, 40);
-    assert!(body[0] < 80, "bird pixels are dark: {body:?}");
+    for (x, y) in [(0, 0), (12, 36), (63, 63)] {
+        assert_eq!(at(x, y), &[0; 4], "beside the bird");
+    }
+    // A bright and a dark face, both ruby.
+    for (x, y) in [(34, 25), (30, 36)] {
+        let face = at(x, y);
+        assert_eq!(face[3], 255);
+        assert!(face[0] > 3 * face[1], "ruby: {face:?}");
+    }
 }
 
 /// build.rs embeds this file as nightjar.exe's icon; the shell picks the size it needs from
