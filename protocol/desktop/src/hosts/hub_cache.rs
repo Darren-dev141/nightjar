@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use nightjar_core::hosts::io::write_atomic;
 use nightjar_core::http::native_api::hub::HubSnapshot;
 use nightjar_policy::hub_sync::OutboxOp;
 
@@ -129,7 +130,7 @@ fn take_over_outbox(old: &Path, target: &Path) -> std::io::Result<()> {
     });
     let taken = old.join("outbox.taken.json");
     std::fs::rename(&from, &taken)?;
-    write_json(&to, &ops).inspect_err(|_| {
+    write_outbox(&to, &ops).inspect_err(|_| {
         let _ = std::fs::rename(&taken, &from);
     })?;
     let _ = std::fs::remove_file(&taken);
@@ -164,6 +165,13 @@ fn write_json<T: serde::Serialize + ?Sized>(path: &Path, value: &T) -> std::io::
     let bytes = serde_json::to_vec(value)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     atomic_write(path, &bytes)
+}
+
+/// The changes the player made that the PC doesn't have yet exist only here, unlike the caches beside
+/// them: flushed to disk, and never without the earlier file in between. The interface and the sync
+/// thread can both save at once.
+fn write_outbox(path: &Path, outbox: &[OutboxOp]) -> std::io::Result<()> {
+    write_atomic(path, &serde_json::to_vec(outbox)?, true)
 }
 
 pub fn load_host_cache(store_dir: &Path, unique_id: &str) -> CachedHub {
@@ -216,7 +224,7 @@ pub fn save_outbox(store_dir: &Path, unique_id: &str, outbox: &[OutboxOp]) -> st
             Err(e) => Err(e),
         };
     }
-    write_json(&path, outbox)
+    write_outbox(&path, outbox)
 }
 
 pub fn save_cover_etags(
@@ -415,6 +423,31 @@ mod tests {
         clear_host_cache(&dir, "pc#123");
         migrate_host_caches(&store, [&mut pc]);
         assert!(load_host_cache(&dir, "pc#123").outbox.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The interface queues a change while the sync thread saves what is left of the queue: the two
+    /// must not write the same temporary file, or one of them takes the queue away.
+    #[test]
+    fn a_queued_change_is_saved_beside_another_save_in_progress() {
+        let dir = std::env::temp_dir().join(format!("nightjar-hub-two-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let change = OutboxOp::Put {
+            id: "couch".into(),
+            base_revision: 0,
+            base: None,
+            write: ProfileWrite {
+                scope: ProfileScope::Device,
+                name: "Couch".into(),
+                ..Default::default()
+            },
+            queued_unix_ms: 1,
+        };
+        save_outbox(&dir, "pc-1", std::slice::from_ref(&change)).unwrap();
+        // A folder in its place stands for the other save's file, whole on every system.
+        std::fs::create_dir(host_dir(&dir, "pc-1").join("outbox.json.tmp")).unwrap();
+        save_outbox(&dir, "pc-1", &[change.clone(), change]).unwrap();
+        assert_eq!(load_host_cache(&dir, "pc-1").outbox.len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
