@@ -295,7 +295,7 @@ mod tests {
         let expected: &[u16] = &[
             0x5554, // numbered input
             0x5559, // motion cover
-            0x5558, // screen change
+            0x555E, // screen change
         ];
         assert_eq!(new, expected);
     }

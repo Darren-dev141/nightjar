@@ -1,4 +1,4 @@
-//! Screen change (`0x5558`), both ways, reliable and in order: a foldable tells the PC which of
+//! Screen change (`0x555E`), both ways, reliable and in order: a foldable tells the PC which of
 //! its two screens it plays on now, so the PC's virtual display takes that size too.
 //!
 //! The client names both sizes before the stream starts: the one it launches with is panel A, the
@@ -15,7 +15,7 @@ use alloc::format;
 use alloc::string::String;
 
 /// Control-stream message type (`client/protocol/core/src/ids.rs`).
-pub const SCREEN_CHANGE_MESSAGE_TYPE: u16 = 0x5558;
+pub const SCREEN_CHANGE_MESSAGE_TYPE: u16 = 0x555E;
 /// The serverinfo element of a host whose virtual display can take a second size.
 pub const SERVERINFO_FIELD: &str = "ScreenChangeVersion";
 /// Its value: this message version.
