@@ -15,6 +15,8 @@ pub(super) enum Rule {
         /// Fields that are one choice together: a change of one takes all of them along.
         together: &'static [&'static [&'static str]],
     },
+    /// Every field by the same rule.
+    Each(&'static Rule),
     /// A list whose entries are told apart by their ID, each by the same rule.
     Entries {
         id: fn(&Value) -> String,
@@ -48,6 +50,13 @@ pub(super) fn merge(
                     .map(|(_, rule)| rule)
             },
             together,
+            was.and_then(Value::as_object),
+            new.as_object(),
+            saved.as_object(),
+        ),
+        Rule::Each(rule) => fields(
+            |_| Some(*rule),
+            &[],
             was.and_then(Value::as_object),
             new.as_object(),
             saved.as_object(),

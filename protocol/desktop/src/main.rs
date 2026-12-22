@@ -83,7 +83,6 @@ struct App {
     /// on; null while they are on `renderer`.
     gui_overlay: *mut SDL_Renderer,
     store: Store,
-    host_store: nightjar_core::hosts::HostStore,
     identity_store: nightjar_core::hosts::IdentityStore,
     hosts: Hosts,
     launcher: Launcher,
@@ -816,8 +815,6 @@ fn init_app_inner(
     } else {
         store
     };
-    let host_store =
-        nightjar_core::hosts::HostStore::open(store.dir()).with_read_only(store.is_read_only());
     let identity_store =
         nightjar_core::hosts::IdentityStore::open(store.dir()).with_read_only(store.is_read_only());
     let new_install = cfg!(target_os = "ios") && store.is_new();
@@ -837,8 +834,7 @@ fn init_app_inner(
     stream::scan_sync::restore(&store.scan_untrusted().displays);
     let profiles = store.profiles();
     let mappings = store.controller_mappings();
-    let hosts =
-        host_store.load_records::<config::HostRecord, _>(config::keep_readable_settings_value);
+    let hosts = store.hosts();
     let (gpu, vulkan_video) = startup::choose_renderer_gpu(&settings, &hosts, &profiles);
 
     // The GPU before the renderer: Windows applies Nightjar's graphics preference at a start, so
@@ -969,8 +965,7 @@ fn init_app_inner(
         })
     };
     #[cfg(not(feature = "demo-library"))]
-    let records =
-        host_store.load_records::<config::HostRecord, _>(config::keep_readable_settings_value);
+    let records = store.hosts();
     #[cfg(feature = "demo-library")]
     let records = ui::demo::records();
     // An install from before Home's setup card that has a PC paired made its first pairing long ago.
@@ -1159,7 +1154,6 @@ fn init_app_inner(
         gui,
         gui_overlay: std::ptr::null_mut(),
         store,
-        host_store,
         identity_store,
         hosts,
         launcher,

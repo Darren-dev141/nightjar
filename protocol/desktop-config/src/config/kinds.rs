@@ -57,6 +57,46 @@ pub(super) static PROFILES: Kind = Kind {
     keep: None,
 };
 
+pub(super) static HOSTS: Kind = Kind {
+    name: "hosts.json",
+    rule: Rule::Entries {
+        id: pc_id,
+        entry: &Rule::Fields {
+            named: &[
+                ("settings", SETTINGS_RULE),
+                ("app_settings", Rule::Each(&SETTINGS_RULE)),
+                ("quit_on_leave", NAMES),
+                ("notices", NAMES),
+            ],
+            together: &[
+                &[
+                    "address",
+                    "http_port",
+                    "https_port",
+                    "other_addresses",
+                    "other_http_ports",
+                    "remote_address",
+                    "local_endpoint",
+                    "remote_endpoint",
+                    "manual_endpoint",
+                    "ipv6_endpoint",
+                ],
+                &["pinned_address", "pinned_endpoint"],
+            ],
+        },
+        comes_back: paired_again,
+    },
+    tidy: Some(tidy_hosts),
+    keep: None,
+};
+
+/// A list of names, each there or not.
+const NAMES: Rule = Rule::Entries {
+    id: |name| name.to_string(),
+    entry: &Rule::Whole,
+    comes_back: |_, _| true,
+};
+
 /// Downgrade retention, as the stream hotkeys keep unread entries (`save_hotkeys`): keys a newer
 /// Nightjar wrote that this version's `Settings` does not know are carried through the save instead
 /// of being dropped, and a newer `settings_version` is kept. Retired keys are not carried:
@@ -87,4 +127,31 @@ fn keep_newer_settings(saved: &Value, now: &mut Value) {
 
 fn tidy_profiles(profiles: &mut Value) {
     each_profiles_settings(profiles, tidy_layer);
+}
+
+fn tidy_hosts(hosts: &mut Value) {
+    for host in hosts.as_array_mut().into_iter().flatten() {
+        if let Some(settings) = host.get_mut("settings") {
+            tidy_layer(settings);
+        }
+        let games = host.get_mut("app_settings").and_then(Value::as_object_mut);
+        for settings in games.into_iter().flat_map(|games| games.values_mut()) {
+            tidy_layer(settings);
+        }
+    }
+}
+
+/// A PC by its ID, or by its address while nothing has answered there yet.
+fn pc_id(pc: &Value) -> String {
+    match pc["unique_id"].as_str() {
+        None | Some("") => format!("{} {}", pc["address"], pc["http_port"]),
+        Some(id) => id.to_owned(),
+    }
+}
+
+/// A PC removed in another window stays away, although each poll here changes something about it:
+/// its address, its name. Only pairing it here brings it back.
+fn paired_again(was: &Value, now: &Value) -> bool {
+    let certificate = &now["server_certificate"];
+    certificate.is_string() && *certificate != was["server_certificate"]
 }

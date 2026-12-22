@@ -1,6 +1,7 @@
 //! Two Nightjar windows on one config folder: each has a store of its own, as two processes do, and
 //! neither loses what the other saved.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -177,5 +178,71 @@ fn profiles_made_and_changed_in_two_windows_are_all_kept() {
     assert_eq!(ids, [couch, guest, travel]);
     assert_eq!(saved.active, Some(couch));
     assert_eq!(saved.entries[0].settings, theirs.entries[0].settings);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+fn pc(id: &str, certificate: Option<&str>) -> HostRecord {
+    HostRecord {
+        unique_id: id.into(),
+        name: id.into(),
+        address: format!("{id}.example"),
+        server_certificate: certificate.map(Into::into),
+        ..HostRecord::default()
+    }
+}
+
+#[test]
+fn the_pc_list_keeps_what_both_windows_did_to_it() {
+    let (dir, launcher, stream) = windows("hosts");
+    let first = [
+        pc("den", Some("den's")),
+        pc("attic", Some("attic's")),
+        // Added by its address; nothing has answered there yet.
+        HostRecord {
+            manual: true,
+            ..pc("", None)
+        },
+    ];
+    launcher.save_hosts(&first).unwrap();
+    let (mut ours, mut theirs) = (launcher.hosts(), stream.hosts());
+
+    // Here one PC gets a name and a game setting, one is removed and one is paired.
+    ours[0].alias = Some("Living room".into());
+    ours[0].quit_on_leave.insert("id:1".into());
+    let game = ours[0].app_settings.entry("id:1".into()).or_default();
+    *game = layer(r#"{"fps":60}"#);
+    ours.remove(1);
+    ours.push(pc("new", Some("new's")));
+    launcher.save_hosts(&ours).unwrap();
+    // There a stream writes what its poll brought, a setting of the same PC and of another game.
+    theirs[0].address = "den.other.example".into();
+    theirs[0].settings = Some(layer(r#"{"hdr":false}"#));
+    theirs[0].quit_on_leave.insert("id:2".into());
+    let game = theirs[0].app_settings.entry("id:2".into()).or_default();
+    *game = layer(r#"{"fps":30}"#);
+    theirs[1].address = "attic.other.example".into();
+    theirs[2].unique_id = "found".into();
+    stream.save_hosts(&theirs).unwrap();
+
+    let saved = Store::at(dir.clone()).unwrap().hosts();
+    let ids: Vec<&str> = saved.iter().map(|pc| pc.unique_id.as_str()).collect();
+    assert_eq!(ids, ["den", "found", "new"], "the removed PC stays away");
+    let expected = HostRecord {
+        address: "den.other.example".into(),
+        settings: theirs[0].settings.clone(),
+        quit_on_leave: BTreeSet::from(["id:1".to_owned(), "id:2".to_owned()]),
+        app_settings: BTreeMap::from([
+            ("id:1".to_owned(), layer(r#"{"fps":60}"#)),
+            ("id:2".to_owned(), layer(r#"{"fps":30}"#)),
+        ]),
+        ..ours[0].clone()
+    };
+    assert_eq!(saved[0], expected);
+
+    // Pairing the removed PC again in the window that still lists it brings it back.
+    theirs[1].server_certificate = Some("attic's new one".into());
+    stream.save_hosts(&theirs).unwrap();
+    let saved = Store::at(dir.clone()).unwrap().hosts();
+    assert!(saved.contains(&theirs[1]));
     std::fs::remove_dir_all(dir).ok();
 }

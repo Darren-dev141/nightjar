@@ -8,7 +8,7 @@ use nightjar_policy::http::NativeLibrary;
 use serde::{Deserialize, Serialize};
 
 use super::files::{Files, Kind};
-use super::kinds::{PROFILES, SETTINGS};
+use super::kinds::{HOSTS, PROFILES, SETTINGS};
 use super::{HostRecord, Identity, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
 pub use crate::{downloads_dir, register_internet_hook};
@@ -451,7 +451,12 @@ impl Store {
         if !self.read_only
             && let Err(e) = back_up(&path, "bad")
         {
-            eprintln!("nightjar: could not keep a copy of {}: {e}", path.display());
+            // Without the copy the next save would cost what this version can't read.
+            eprintln!(
+                "nightjar: could not keep a copy of {}, so it is left as it is: {e}",
+                path.display()
+            );
+            self.leave_as_it_is(&path);
         }
         let Ok(mut value) = serde_json::from_str::<serde_json::Value>(text) else {
             return T::default();
@@ -914,11 +919,11 @@ impl Store {
     }
 
     pub fn hosts(&self) -> Vec<HostRecord> {
-        self.read_or_keep_readable("hosts.json", keep_readable_hosts)
+        self.read_shared(&HOSTS, keep_readable_hosts)
     }
 
     pub fn save_hosts(&self, hosts: &[HostRecord]) -> std::io::Result<()> {
-        self.write(&self.dir.join("hosts.json"), &hosts)
+        self.save(&HOSTS, &hosts)
     }
 
     pub fn recents(&self) -> Vec<Recent> {
