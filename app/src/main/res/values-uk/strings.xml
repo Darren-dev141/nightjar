@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">Збереження кліпу…</string>
     <string name="stream_dvr_clip_saved">Кліп збережено (%1$d с, %2$s)</string>
     <string name="stream_dvr_recording_saved">Запис збережено (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">Миттєвий повтор вимкнено на хост-ПК. Увімкніть Stream DVR у налаштуваннях хост-ПК, щоб зберігати кліпи.</string>
-    <string name="stream_dvr_reason_pyrowave">Під час стримінгу з PyroWave кліпи зберегти не можна. Перейдіть на H.264, HEVC або AV1, щоб користуватися Stream DVR.</string>
+    <string name="stream_dvr_reason_disabled">Миттєвий повтор вимкнено на хост-ПК. Увімкніть «Instant replay &amp; clips» у налаштуваннях хост-ПК, щоб зберігати кліпи.</string>
+    <string name="stream_dvr_reason_pyrowave">Під час стримінгу з PyroWave кліпи зберегти не можна. Перейдіть на H.264, HEVC або AV1, щоб користуватися «Instant replay &amp; clips».</string>
     <string name="stream_dvr_reason_disk">На диску хост-ПК недостатньо вільного місця, щоб зберегти цей кліп. Звільніть місце або видаліть старі кліпи.</string>
     <string name="stream_dvr_reason_no_keyframe">Очікування, поки потік захопить повний кадр. Спробуйте зберегти ще раз за мить.</string>
     <string name="stream_dvr_reason_audio">Для кліпів потрібен звук Opus. Перемкніть аудіокодек з passthrough на Opus, щоб записувати кліпи.</string>

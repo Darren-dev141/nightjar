@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">Klip kaydediliyor…</string>
     <string name="stream_dvr_clip_saved">Klip kaydedildi (%1$d sn, %2$s)</string>
     <string name="stream_dvr_recording_saved">Kayıt kaydedildi (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">Anında Tekrar ana bilgisayarda kapalı. Klip kaydetmek için ana bilgisayarın ayarlarında Stream DVR’ı açın.</string>
-    <string name="stream_dvr_reason_pyrowave">PyroWave ile yayın yaparken klip kaydedilemez. Stream DVR’ı kullanmak için H.264, HEVC veya AV1’e geçin.</string>
+    <string name="stream_dvr_reason_disabled">Anında Tekrar ana bilgisayarda kapalı. Klip kaydetmek için ana bilgisayarın ayarlarında “Instant replay &amp; clips” ayarını açın.</string>
+    <string name="stream_dvr_reason_pyrowave">PyroWave ile yayın yaparken klip kaydedilemez. “Instant replay &amp; clips” özelliğini kullanmak için H.264, HEVC veya AV1’e geçin.</string>
     <string name="stream_dvr_reason_disk">Ana bilgisayarda bu klibi kaydetmek için yeterli boş disk alanı yok. Yer açın veya eski klipleri silin.</string>
     <string name="stream_dvr_reason_no_keyframe">Yayının tam bir kare yakalaması bekleniyor. Birazdan yeniden kaydetmeyi deneyin.</string>
     <string name="stream_dvr_reason_audio">Klipler Opus ses gerektirir. Klip kaydetmek için ses codec’ini passthrough’dan Opus’a değiştirin.</string>

@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">Đang lưu clip…</string>
     <string name="stream_dvr_clip_saved">Đã lưu clip (%1$d giây, %2$s)</string>
     <string name="stream_dvr_recording_saved">Đã lưu bản ghi (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">Phát lại tức thì đang tắt trên PC chủ. Bật Stream DVR trong cài đặt của PC chủ để lưu clip.</string>
-    <string name="stream_dvr_reason_pyrowave">Không thể lưu clip khi đang stream bằng PyroWave. Chuyển sang H.264, HEVC hoặc AV1 để dùng Stream DVR.</string>
+    <string name="stream_dvr_reason_disabled">Phát lại tức thì đang tắt trên PC chủ. Bật “Instant replay &amp; clips” trong cài đặt của PC chủ để lưu clip.</string>
+    <string name="stream_dvr_reason_pyrowave">Không thể lưu clip khi đang stream bằng PyroWave. Chuyển sang H.264, HEVC hoặc AV1 để dùng “Instant replay &amp; clips”.</string>
     <string name="stream_dvr_reason_disk">PC chủ không đủ dung lượng đĩa trống để lưu clip này. Hãy giải phóng dung lượng hoặc xóa các clip cũ.</string>
     <string name="stream_dvr_reason_no_keyframe">Đang chờ luồng chụp được một khung hình đầy đủ. Hãy thử lưu lại sau giây lát.</string>
     <string name="stream_dvr_reason_audio">Clip cần âm thanh Opus. Hãy đổi codec âm thanh từ passthrough sang Opus để ghi clip.</string>
