@@ -47,6 +47,8 @@ const FOOTER_GAP: f32 = super::space::L;
 /// The least a page shows over a footer that stays put. With less (a big interface in a low window) the
 /// footer scrolls with the page, at its end.
 const LEAST_PAGE: f32 = 72.0;
+/// The footer's height until it has been drawn once: two rows of buttons.
+const FOOTER_H: f32 = 104.0;
 /// The least room a module's name keeps at each side.
 const CELL_AIR: f32 = 5.0;
 
@@ -719,7 +721,7 @@ pub fn show(
                     track.bottom()
                 };
             let footer_id = Id::unique("control-center-footer-height");
-            let footer_height: f32 = ctx.data(|d| d.get_temp(footer_id)).unwrap_or(104.0);
+            let footer_height: f32 = ctx.data(|d| d.get_temp(footer_id)).unwrap_or(FOOTER_H);
             let footer_rect = Rect::from_min_max(
                 pos2(g.content.left(), g.content.bottom() - footer_height),
                 g.content.max,
@@ -763,8 +765,12 @@ pub fn show(
                     ob::DRAWER_PANEL_FILL
                 };
                 ui.scope_builder(UiBuilder::new().max_rect(page_rect), |ui| {
+                    // The bar stands in the ring's margin, so a page that scrolls is as wide as the
+                    // footer under it.
                     ui.spacing_mut().scroll = egui::style::ScrollStyle {
                         foreground_color: true,
+                        bar_width: ring,
+                        floating_allocated_width: 0.0,
                         ..egui::style::ScrollStyle::thin()
                     };
                     let list = egui::ScrollArea::vertical()

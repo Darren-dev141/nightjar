@@ -292,7 +292,7 @@ fn percent_slider(
     focus: bool,
 ) -> (bool, bool) {
     row_slider(ui, id, label, None, enabled, focus, |ui| {
-        theme::slider(
+        theme::column_slider(
             ui,
             value,
             range,
@@ -314,7 +314,7 @@ fn pan_slider(
 ) -> (bool, bool) {
     let badge = pan_short_label(*pan);
     row_slider(ui, id, label, Some(&badge), enabled, false, |ui| {
-        theme::slider(
+        theme::column_slider(
             ui,
             pan,
             -100..=100,

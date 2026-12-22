@@ -267,13 +267,21 @@ impl Demo {
                         on,
                         enabled: true,
                     };
-                    let app = match tab {
+                    let own = match tab {
                         _ if !self.desktop_demo => Vec::new(),
                         Module::Quick => vec![tile("screenshot", glyphs::Icon::Image, tr("Screenshot"), None)],
                         Module::Audio => vec![tile("mute_audio", glyphs::Icon::Speaker, tr("Mute audio"), Some(false))],
                         Module::Pc => vec![tile("privacy_curtain", glyphs::Icon::Screen, tr("Privacy curtain"), Some(true))],
                         _ => Vec::new(),
                     };
+                    // As the app's page: rows that do something at once are tiles.
+                    let app: Vec<_> = dock
+                        .page(tab)
+                        .into_iter()
+                        .flat_map(|page| page.rows.iter())
+                        .filter_map(|id| stream_menu::row_tile(id))
+                        .chain(own)
+                        .collect();
                     chosen = stream_menu::tab_cards_for_platform(
                         ui,
                         &dock,
@@ -311,7 +319,7 @@ impl Demo {
                     if tab == Module::Audio && self.desktop_demo {
                         let mut volume = 75u32;
                         cards::wide(ui, glyphs::Icon::Speaker, tr("Stream volume"), None, |ui| {
-                            theme::slider(ui, &mut volume, 0..=100, 5.0, theme::percent, |rail| rail, |field| field.suffix("%"));
+                            theme::column_slider(ui, &mut volume, 0..=100, 5.0, theme::percent, |rail| rail, |field| field.suffix("%"));
                         });
                     }
                     if tab == Module::Clips && self.desktop_demo {
@@ -327,6 +335,7 @@ impl Demo {
                         .page(tab)
                         .into_iter()
                         .flat_map(|p| p.rows.iter().copied())
+                        .filter(|id| stream_menu::row_tile(id).is_none())
                         .collect();
                     if rows.is_empty() {
                         return;
@@ -354,12 +363,6 @@ impl Demo {
                                         menu_style::switch(ui, glyphs::Icon::Speaker, tr("Headphone surround"), headphone_surround);
                                     }
                                 }
-                                "image_clipboard_send" => {
-                                    menu_style::action(ui, glyphs::Icon::Image, tr("Send image to PC"), None);
-                                }
-                                "image_clipboard_receive" => {
-                                    menu_style::action(ui, glyphs::Icon::Image, tr("Copy PC image here"), None);
-                                }
                                 "controller_audio" => {
                                     menu_style::fold(
                                         ui,
@@ -383,7 +386,7 @@ impl Demo {
                                             crate::stream_overlay_widgets::usb_show(ui, panel);
                                         });
                                     } else {
-                                        menu_style::action(ui, glyphs::Icon::Usb, tr("USB devices"), None);
+                                        menu_style::fold(ui, "usb", tr("USB devices"), |_| {});
                                     }
                                 }
                                 "controller_settings" => {
@@ -391,7 +394,7 @@ impl Demo {
                                         menu_style::note(ui, tr("Opening controller settings leaves the stream; the game keeps running on the PC."));
                                         menu_style::action(ui, glyphs::Icon::Controller, tr("Leave and open controller settings"), None);
                                     } else {
-                                        menu_style::action(ui, glyphs::Icon::Controller, tr("Controller settings"), None);
+                                        menu_style::lead(ui, stream_menu::card_id("controller_settings"), tr("Controller settings"), None, None);
                                     }
                                 }
                                 "session" => {
@@ -404,12 +407,6 @@ impl Demo {
                                         !guests.guests.is_empty(),
                                         crate::stream_overlay_widgets::GuestsInviteView::None,
                                     );
-                                }
-                                "reconnect" => {
-                                    menu_style::action(ui, glyphs::Icon::Reconnect, tr("Reconnect"), None);
-                                }
-                                "end_host_session" => {
-                                    menu_style::action(ui, glyphs::Icon::Power, tr("End session"), None);
                                 }
                                 other => panic!("unhandled Control Center row in Demo: {other}"),
                             }
@@ -521,6 +518,22 @@ fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, Color32)> {
     shapes
         .iter()
         .for_each(|clipped| walk(&clipped.shape, &mut out));
+    out
+}
+
+/// Every text drawn, with where it stands.
+fn texts_at(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, Rect)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+        match shape {
+            egui::Shape::Vec(list) => list.iter().for_each(|shape| walk(shape, out)),
+            egui::Shape::Text(t) => {
+                out.push((t.galley.text().to_owned(), t.visual_bounding_rect()));
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    shapes.iter().for_each(|c| walk(&c.shape, &mut out));
     out
 }
 
@@ -810,6 +823,54 @@ fn the_header_says_how_the_stream_runs_and_only_picture_has_the_bitrate() {
         let here = tab == Module::Picture;
         assert_eq!(bitrate("Bitrate"), here, "{tab:?}: {all:?}");
         assert_eq!(bitrate("40 Mbps"), here, "{tab:?}: {all:?}");
+    }
+}
+
+/// The ring around Return to stream stays clear of the ways out under it.
+#[test]
+fn the_ring_around_return_to_stream_touches_nothing() {
+    let ctx = context();
+    let mut demo = Demo::new();
+    demo.down_to_return(&ctx);
+    let back = ctx.read_response(focused(&ctx).unwrap()).unwrap().rect;
+    let out: Vec<Rect> = texts_at(&demo.settle(&ctx))
+        .into_iter()
+        .filter(|(text, _)| ["Disconnect", "Quit game"].contains(&text.as_str()))
+        .map(|(_, rect)| rect)
+        .collect();
+    assert_eq!(out.len(), 2);
+    let reach = glass::focus_reach(&ctx);
+    for words in out {
+        let top = words.center().y - tokens::LAYOUT_TOUCH_MIN / 2.0;
+        assert!(
+            top - back.bottom() >= reach + 3.0,
+            "{back:?} with a ring of {reach} over a button at {top}"
+        );
+    }
+}
+
+/// Reconnect, End session and the clipboard's images are done at once, so they are tiles; what opens
+/// more keeps its row.
+#[test]
+fn what_is_done_at_once_is_a_tile() {
+    let ctx = context();
+    let mut demo = Demo::new();
+    for (module, ids) in [
+        (Module::Power, ["reconnect", "end_host_session"]),
+        (
+            Module::Pc,
+            ["image_clipboard_send", "image_clipboard_receive"],
+        ),
+    ] {
+        demo.state.select(&ctx, module);
+        demo.settle(&ctx);
+        for id in ids {
+            let tile = ctx.read_response(stream_menu::card_id(id)).expect(id);
+            assert_eq!(tile.rect.height(), cards::CARD_H, "{id}");
+        }
+    }
+    for id in ["usb_devices", "controller_settings", "help", "picture"] {
+        assert!(stream_menu::row_tile(id).is_none(), "{id}");
     }
 }
 
@@ -1229,22 +1290,13 @@ fn spanish_german_and_japanese_control_center_tabs_and_rows_stay_inside_panel() 
                 }
 
                 // Every drawn text bounding rect stays inside the drawer panel horizontally.
-                fn walk_texts(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
-                    match shape {
-                        egui::Shape::Vec(list) => list.iter().for_each(|s| walk_texts(s, out)),
-                        egui::Shape::Text(t) => {
-                            out.push((t.galley.text().to_owned(), t.visual_bounding_rect()))
-                        }
-                        _ => {}
-                    }
-                }
-                let mut drawn = Vec::new();
-                shapes.iter().for_each(|c| walk_texts(&c.shape, &mut drawn));
+                let drawn = texts_at(&shapes);
                 assert!(
                     !drawn.is_empty(),
                     "{lang:?} {size:?} {tab:?}: expected text shapes"
                 );
-                for (text, bounds) in &drawn {
+                // An empty text has no bounds.
+                for (text, bounds) in drawn.iter().filter(|(text, _)| !text.is_empty()) {
                     assert!(
                         bounds.left() >= g.panel.left() - 1.0
                             && bounds.right() <= g.panel.right() + 1.0,
@@ -1636,7 +1688,7 @@ fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
         let g = geometry(Rect::from_min_size(egui::Pos2::ZERO, size));
         let footer_h: f32 = ctx
             .data(|d| d.get_temp(Id::unique("control-center-footer-height")))
-            .unwrap_or(108.0);
+            .unwrap_or(FOOTER_H);
         let footer_top = g.content.bottom() - footer_h;
 
         fn walk_fades(shape: &egui::Shape, out: &mut Vec<Rect>) {

@@ -179,7 +179,22 @@ pub fn slider<N: egui::emath::Numeric>(
     rail: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>,
     field: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> egui::Response {
-    slider_along(ui, value, range, step, false, shown, rail, field)
+    slider_along(ui, value, range, step, (false, false), shown, rail, field)
+}
+
+/// [`slider`] across a column of its own: the rail starts at the column's left edge and the number box
+/// ends at its right one. The box keeps the width of its longest value, so the rail holds still while
+/// the number changes.
+pub fn column_slider<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    step: f64,
+    shown: impl Fn(f64) -> String,
+    rail: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>,
+    field: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> egui::Response {
+    slider_along(ui, value, range, step, (false, true), shown, rail, field)
 }
 
 /// [`slider`] whose rail runs in equal ratios, for a value across orders of magnitude. The rail
@@ -193,7 +208,7 @@ pub fn log_slider<N: egui::emath::Numeric>(
     rail: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>,
     field: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> egui::Response {
-    slider_along(ui, value, range, step, true, shown, rail, field)
+    slider_along(ui, value, range, step, (true, false), shown, rail, field)
 }
 
 /// A whole percent as a slider's value shows it, `50%`.
@@ -260,16 +275,32 @@ fn slider_along<N: egui::emath::Numeric>(
     value: &mut N,
     range: std::ops::RangeInclusive<N>,
     step: f64,
-    ratios: bool,
+    (ratios, fills): (bool, bool),
     shown: impl Fn(f64) -> String,
     rail: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>,
     field: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> egui::Response {
     ui.horizontal(|ui| {
         let (low, high) = (range.start().to_f64(), range.end().to_f64());
-        // Fill the available width up to 240 pt (e.g. Control Center Bitrate card), while
-        // shrinking cleanly in narrow rows so the typed field never overflows the row's right edge.
-        let rail_width = (ui.available_width() - FIELD_ROOM).clamp(48.0, 240.0);
+        // Across a column the box takes its longest value's width and the rail all the rest.
+        let boxed = fills.then(|| {
+            let font = ui.style().drag_value_text_style.resolve(ui.style());
+            let widest = [low, value.to_f64(), high]
+                .map(|value| {
+                    ui.painter()
+                        .layout_no_wrap(shown(value), font.clone(), Color32::PLACEHOLDER)
+                        .size()
+                        .x
+                })
+                .into_iter()
+                .fold(0.0, f32::max);
+            (widest + 2.0 * ui.spacing().button_padding.x).ceil()
+        });
+        let rail_width = match boxed {
+            Some(boxed) => (ui.available_width() - boxed - ui.spacing().item_spacing.x).max(48.0),
+            // Up to 240 points, less in a narrow row, so the field never leaves the row.
+            None => (ui.available_width() - FIELD_ROOM).clamp(48.0, 240.0),
+        };
         // egui's slider keeps the input; the rail and thumb are ours, a ruby fill and a white
         // thumb, which egui's one colour for rail and thumb cannot draw.
         let slid = ui
@@ -336,6 +367,9 @@ fn slider_along<N: egui::emath::Numeric>(
                 *value = N::from_f64(clamped);
                 slid.mark_changed();
             }
+        }
+        if let Some(boxed) = boxed {
+            ui.spacing_mut().interact_size.x = boxed;
         }
         let typed = step_value(ui, value, range, step, field);
         let along = rail_position(value.to_f64(), low, high, ratios);
