@@ -608,24 +608,30 @@ impl Ndl {
     }
 
     /// Loads the running stream's media once more, for a TV that stopped taking its frames: another
-    /// app had the decoder. The audio stays as the renderer sends it, without [`Self::reload`]'s
-    /// fallbacks. After an `Err` nothing is loaded and the next call tries again; `Ok(false)` when
+    /// app had the decoder. After an `Err` nothing is loaded and the next call tries again; `Ok(false)` when
     /// the stream of `generation` is over.
     pub fn load_again(&self, generation: u64, on_loaded: impl FnOnce()) -> Result<bool, String> {
         let mut state = self.write();
         if generation == 0 || state.load_gen != generation {
             return Ok(false);
         }
+        self.reload_same(&mut state)?;
+        on_loaded();
+        Ok(true)
+    }
+
+    /// Loads the same picture and sound again. In a running stream the audio renderer keeps sending
+    /// what the first load took, and Opus played as PCM is loud noise: no fallbacks here.
+    fn reload_same(&self, state: &mut State) -> Result<(), String> {
         if state.loaded {
             // SAFETY: plain call; NDL tolerates an unload of what it loaded.
             unsafe { (self.api.unload)() };
             state.loaded = false;
         }
         let mut info = Self::build_data_info(state.video, state.audio_mode);
-        self.try_load(&mut state, &mut info)?;
-        self.after_load(&mut state);
-        on_loaded();
-        Ok(true)
+        self.try_load(state, &mut info)?;
+        self.after_load(state);
+        Ok(())
     }
 
     /// Reloads with another audio channel count when the stream's differs from the load's.
@@ -807,7 +813,7 @@ impl Ndl {
             .is_some();
         // Without a load there is nothing to reload; `load_again` then starts without HDR.
         if had && state.loaded {
-            self.reload(&mut state)?;
+            self.reload_same(&mut state)?;
             on_reloaded();
         }
         Ok(())
@@ -1289,6 +1295,29 @@ mod tests {
         assert!(unload_thread.join().expect("unload join"));
         assert!(!UNLOAD_SAW_VIDEO_IN_FLIGHT.load(Ordering::SeqCst));
         assert_eq!(UNLOAD_CALLS.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn leaving_hdr_never_changes_the_sound_a_running_stream_sends() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let ndl = fake_ndl();
+        let generation = ndl.load(3840, 2160, VIDEO_H265, 6).expect("load");
+        let opus = AudioMode::Opus { channels: 6 };
+        assert_eq!(ndl.audio_mode(), opus);
+        ndl.set_hdr_generation(generation, Some(HdrInfo::default()));
+
+        // The TV takes no Opus now: an error, never PCM behind the renderer's back.
+        REJECT_OPUS_LOAD.store(true, Ordering::SeqCst);
+        assert!(
+            ndl.set_hdr_generation_then(generation, None, || {})
+                .is_err()
+        );
+        assert_eq!(ndl.audio_mode(), opus);
+
+        REJECT_OPUS_LOAD.store(false, Ordering::SeqCst);
+        assert_eq!(ndl.load_again(generation, || {}), Ok(true));
+        assert_eq!(ndl.audio_mode(), opus);
+        assert!(ndl.play_video(&[0u8; 8]).is_ok());
     }
 
     #[test]
