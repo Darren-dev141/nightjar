@@ -311,7 +311,7 @@ pub(super) fn draw_controls_sections(
             )
         } else if cfg!(any(target_os = "ios", target_os = "tvos")) {
             en(
-                "Send system shortcuts like Command+Tab and the Command key to the PC instead of this device. In full screen only captures them when full screen. macOS keeps some system shortcuts (such as Command+Tab) on this device; those cannot be captured.",
+                "Send system shortcuts like Command+W and the Command key to the PC instead of this device. In full screen only captures them when full screen. iOS keeps some system shortcuts (such as Command+Tab) on this device; those cannot be captured.",
             )
         } else if video_driver() == "wayland" {
             en(
