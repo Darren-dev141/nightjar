@@ -3126,7 +3126,7 @@
 ["A tap with three fingers opens the Control Center", "Üç parmakla dokunma Kontrol Merkezini açar"]
 ["A tap with four fingers opens the Control Center", "Dört parmakla dokunma Kontrol Merkezini açar"]
 ["Windows keeps these touches for its own gestures. To use them here, turn off Three- and four-finger touch gestures in Windows Settings under Bluetooth & devices, Touch.", "Windows bu dokunuşları kendi hareketleri için kullanır. Burada kullanmak için Windows Ayarları’nda Bluetooth ve cihazlar, Dokunma altından üç ve dört parmaklı dokunma hareketlerini kapatın."]
-["Installed with {0}. You can also update it with: {1}", "{0} ile yüklendi. Şu komutla da güncelleyebilirsin: {1}"]
+["Installed with {0}. You can also update it with: {1}", "{0} ile yüklendi. Şu komutla da güncelleyebilirsiniz: {1}"]
 ["Installed with {0}. Update it with: {1}", "{0} ile yüklendi. Şu komutla güncelle: {1}"]
 ["The PCs Moonlight knows can work here without pairing again.", "Moonlight’ın tanıdığı bilgisayarlar burada yeniden eşleştirilmeden çalışabilir."]
 ["Each PC then sees Moonlight and Nightjar as one device with one set of permissions. Unpairing one unpairs both.", "Bu durumda her bilgisayar Moonlight ve Nightjar’ı aynı izinlere sahip tek bir cihaz olarak görür. Birinin eşleştirmesini kaldırmak ikisininkini de kaldırır."]
