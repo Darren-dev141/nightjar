@@ -195,8 +195,9 @@ class Plugin:
     async def disconnect(self) -> dict[str, Any]:
         return await self._json("disconnect")
 
-    async def quit_game(self, host: str | None = None) -> dict[str, Any]:
-        return await self._json("quit", *([host] if host else []), timeout=QUIT_TIMEOUT)
+    async def quit_game(self, host: str, game: str) -> dict[str, Any]:
+        """Quits the game the panel showed, and nothing when the PC runs another one by now."""
+        return await self._json("quit", host, game, timeout=QUIT_TIMEOUT)
 
     async def get_settings(self) -> dict[str, Any]:
         return await self._json("settings")

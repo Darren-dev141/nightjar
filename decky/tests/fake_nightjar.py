@@ -46,12 +46,14 @@ def main(args):
         case ["state", *watch]:
             for second in range(600 if watch else 1):
                 live = {"shown_fps": 60.0 + second // 2}
-                say(open=True, starting=False, stream={"host": "u1", "game_name": "Hades II", "live": live})
+                say(open=True, starting=False, stream={"host": "u1", "game": "app-7", "game_id": 7, "game_name": "Hades II", "live": live})
                 if watch:
                     time.sleep(0.02)
             return 0
         case ["settings", *change]:
             return say(settings={"width": 0, "height": 0, "fps": 90, "bitrate_kbps": 0, "hdr": True}, change=change)
+        case ["quit", "u1", game] if game not in ("app-7", "7"):
+            return say(error={"code": "other_game", "message": "another game runs now; nothing was quit"})
         case ["wake" | "disconnect" | "quit", *_]:
             return say()
         case [_, host, *_]:

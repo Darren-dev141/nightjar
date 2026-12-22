@@ -33,7 +33,7 @@ export const getState = callable<[], Answer<NightjarState>>("get_state");
 export const watchState = callable<[], Done>("watch_state");
 export const unwatchState = callable<[], Done>("unwatch_state");
 export const disconnect = callable<[], Done>("disconnect");
-export const quitGame = callable<[host: string | null], Done>("quit_game");
+export const quitGame = callable<[host: string, game: string], Done>("quit_game");
 export const getSettings = callable<[], Answer<{ settings: StreamSettings }>>("get_settings");
 export const setSettings = callable<
   [change: Partial<StreamSettings>],

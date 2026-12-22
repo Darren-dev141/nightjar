@@ -50,7 +50,9 @@ export interface Live {
 export interface Stream {
   host: string;
   host_name: string;
+  /** Its uuid, empty where the PC has none. */
   game: string;
+  game_id: number;
   game_name: string;
   width: number;
   height: number;

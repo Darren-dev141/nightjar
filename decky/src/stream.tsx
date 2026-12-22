@@ -81,7 +81,7 @@ export function StreamSection({ stream }: { stream: Stream }) {
       <Button disabled={busy !== null} onClick={() => void work("leave", leave(disconnect))}>
         {busy === "leave" ? "Disconnecting…" : "Disconnect"}
       </Button>
-      <Button disabled={busy !== null} onClick={() => void work("quit", leave(() => quitGame(null)))}>
+      <Button disabled={busy !== null} onClick={() => void work("quit", leave(() => quitGame(stream.host, stream.game || String(stream.game_id))))}>
         {busy === "quit" ? "Quitting…" : "Quit game on the PC"}
       </Button>
     </PanelSection>

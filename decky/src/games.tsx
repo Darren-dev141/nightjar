@@ -147,11 +147,12 @@ export function HostPage({ host, onBack }: { host: Host; onBack: () => void }) {
             disabled={busy !== null}
             onClick={() =>
               void work("quit", async () => {
-                const answer = await quitGame(host.id);
+                const answer = await quitGame(host.id, running.uuid || String(running.id));
+                // Another game may run by now: show it.
+                await read(false);
                 if (!answer.ok) {
                   throw new Error(answer.error.message);
                 }
-                await read(false);
               })
             }
           >

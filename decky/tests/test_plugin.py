@@ -113,9 +113,9 @@ class PluginTests(unittest.TestCase):
 
     def test_leaving_and_quitting(self) -> None:
         self.call("disconnect")
-        self.call("quit_game")
-        self.call("quit_game", "u1")
-        self.assertEqual(self.calls()[-3:], [["json", "disconnect"], ["json", "quit"], ["json", "quit", "u1"]])
+        self.assertTrue(self.call("quit_game", "u1", "app-7")["ok"])
+        self.assertEqual(self.calls()[-2:], [["json", "disconnect"], ["json", "quit", "u1", "app-7"]])
+        self.assertEqual(self.call("quit_game", "u1", "8")["error"]["code"], "other_game")
 
     def test_live_state_comes_as_events_from_one_process_until_the_panel_leaves(self) -> None:
         heard = []

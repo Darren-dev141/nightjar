@@ -61,7 +61,7 @@
     get_cover: (name) => ({ url: drawing(name) }),
   };
   const stream = {
-    host: "u1", host_name: "Living room PC", game: "g1", game_name: "Amber Harbor", width: 1280, height: 800, fps: 90,
+    host: "u1", host_name: "Living room PC", game: "g1", game_id: 1, game_name: "Amber Harbor", width: 1280, height: 800, fps: 90,
     hdr: true, codec: "HEVC", bitrate_kbps: 30000, seconds: 640,
     live: { shown_fps: 89.6, received_fps: 90, mbps: 27.4, network_ms: 3.1, host_ms: 4.2, decode_ms: 2.2, loss_percent: 0 },
   };
