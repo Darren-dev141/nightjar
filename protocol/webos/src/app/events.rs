@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use nightjar_core::control::ClientMessage;
 use nightjar_core::http::NativeLibrary;
 use nightjar_desktop_config::config::ClassicApps;
+use nightjar_desktop_config::strings::notice_shown;
 use nightjar_desktop_ui::hosts_model::{Apps, Art, merge_native};
 use nightjar_desktop_ui::ui::{Command, Dialog};
 
@@ -34,7 +35,7 @@ impl<'a> App<'a> {
             .overlay
             .toast
             .as_ref()
-            .is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(4))
+            .is_some_and(|(text, at)| at.elapsed() > notice_shown(text))
         {
             self.overlay.toast = None;
             self.dirty = true;

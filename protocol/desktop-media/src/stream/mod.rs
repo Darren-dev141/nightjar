@@ -259,8 +259,8 @@ use state::*;
 use types::*;
 pub use types::{
     Display, Exit, Facts, HostDiagnostics, LATENCY_CSV, LaunchPlan, Overlay, OverlayChange, Sheet,
-    SheetChord, TOAST_SHOWN, Teardown, Wait, host_client_for, prune_teardowns, reap_session,
-    sheet_chord, spawn_background, spawn_background_checked,
+    SheetChord, Teardown, Wait, host_client_for, prune_teardowns, reap_session, sheet_chord,
+    spawn_background, spawn_background_checked,
 };
 
 // Kept in `stream/mod.rs` so `desktop-config`'s `strings::tests` scans every marked stream literal.

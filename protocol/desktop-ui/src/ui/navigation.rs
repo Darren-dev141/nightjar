@@ -438,11 +438,11 @@ impl Launcher {
     }
 
     pub(super) fn draw_toast(&mut self, ctx: &egui::Context) {
-        const SHOWN: std::time::Duration = std::time::Duration::from_secs(4);
         let Some((notice, at)) = &self.toast else {
             return;
         };
-        let Some(left) = SHOWN.checked_sub(at.elapsed()) else {
+        let shown = crate::strings::notice_shown(tr(notice));
+        let Some(left) = shown.checked_sub(at.elapsed()) else {
             self.toast = None;
             ctx.request_repaint();
             return;

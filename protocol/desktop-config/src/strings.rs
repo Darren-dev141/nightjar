@@ -220,6 +220,13 @@ pub fn translate(lang: Lang, text: &str) -> &str {
 /// parentheses.
 pub const PAIRING_KEY_UNREADABLE: &str = en("This device’s pairing key cannot be read. Restore or remove identity.json, then start Nightjar again.");
 
+/// How long a notice shows: four seconds, and longer the more there is to read, up to twelve.
+/// A Chinese, Japanese or Korean character says about as much as two letters.
+pub fn notice_shown(text: &str) -> std::time::Duration {
+    let letters: u64 = text.chars().map(|c| if c >= '\u{2e80}' { 2 } else { 1 }).sum();
+    std::time::Duration::from_millis((letters * 70).clamp(4_000, 12_000))
+}
+
 /// `text` in the language in use.
 pub fn tr(text: &str) -> &str {
     translate(current(), text)
