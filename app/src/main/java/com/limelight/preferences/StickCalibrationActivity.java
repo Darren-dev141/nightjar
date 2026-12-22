@@ -27,6 +27,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.core.view.ViewCompat;
+
 import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
 import com.limelight.binding.input.ControllerTestModel;
@@ -38,6 +40,7 @@ import com.limelight.nvstream.input.ControllerPacket;
 import com.limelight.ui.NightjarActivity;
 import com.limelight.ui.StickCalibrationView;
 import com.limelight.ui.TopAppBar;
+import com.limelight.ui.WrapRow;
 import com.limelight.utils.UiHelper;
 
 import java.util.Locale;
@@ -116,11 +119,6 @@ public class StickCalibrationActivity extends NightjarActivity
     };
 
     @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
-    @Override
     protected void onCreate(Bundle savedInstanceState) {
         UiHelper.setLocale(this);
         super.onCreate(savedInstanceState);
@@ -133,13 +131,13 @@ public class StickCalibrationActivity extends NightjarActivity
         root.setOrientation(LinearLayout.VERTICAL);
 
         deviceView = new TextView(this);
-        deviceView.setTextAppearance(this, R.style.TextAppearance_Nightjar_Label);
+        deviceView.setTextAppearance(this, R.style.TextAppearance_Nightjar_Supporting);
         deviceView.setPadding(0, 0, 0, gap / 2);
         root.addView(deviceView);
 
         stepBadgeView = new TextView(this);
-        stepBadgeView.setTextAppearance(this, R.style.TextAppearance_Nightjar_Label);
-        stepBadgeView.setTextColor(0xFFFF7596);
+        stepBadgeView.setTextAppearance(this, R.style.TextAppearance_Nightjar_Glass_Section);
+        ViewCompat.setAccessibilityHeading(stepBadgeView, true);
         stepBadgeView.setPadding(0, 0, 0, gap / 3);
         root.addView(stepBadgeView);
 
@@ -159,22 +157,11 @@ public class StickCalibrationActivity extends NightjarActivity
         readoutView.setPadding(0, 0, 0, gap);
         root.addView(readoutView);
 
-        primaryButton = new MaterialButton(this);
-        primaryButton.setOnClickListener(v -> onPrimaryAction());
-        root.addView(primaryButton);
-
-        resetButton = new MaterialButton(this, null, R.attr.nightjarButtonTonalStyle);
-        resetButton.setText(R.string.stick_calibration_reset);
-        resetButton.setOnClickListener(v -> onResetAction());
-        LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        btnParams.topMargin = gap / 2;
-        root.addView(resetButton, btnParams);
-
-        MaterialButton closeButton = new MaterialButton(this, null, R.attr.nightjarButtonTonalStyle);
-        closeButton.setText(R.string.stick_calibration_close);
-        closeButton.setOnClickListener(v -> finish());
-        root.addView(closeButton, btnParams);
+        RowPage rows = new RowPage(root);
+        WrapRow buttons = rows.buttons();
+        primaryButton = rows.button(buttons, R.string.stick_calibration_capture_center, true, this::onPrimaryAction);
+        resetButton = rows.button(buttons, R.string.stick_calibration_reset, false, this::onResetAction);
+        rows.button(buttons, R.string.stick_calibration_close, false, this::finish);
 
         TopAppBar.addScrollingBody(page, root);
         UiHelper.notifyNewRootView(this);

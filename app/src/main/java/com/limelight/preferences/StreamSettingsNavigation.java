@@ -45,6 +45,8 @@ final class StreamSettingsNavigation {
     /** The row each section's pane had selected when focus last left it, so entering it again returns there. */
     private final Map<String, Integer> paneSelection = new HashMap<>();
     String returnSearchSection;
+    /** The section Back just left for a phone's list, whose row takes the focus there. */
+    String leftSection;
     /** The query search showed last, which opening search again brings back with its results; empty once cleared. */
     String lastSearchQuery = "";
     private boolean changingQuery;
@@ -109,7 +111,7 @@ final class StreamSettingsNavigation {
         if (fragment instanceof StreamSettings.RootFragment) ((StreamSettings.RootFragment) fragment).applyFold();
     }
 
-    /** The section the right pane shows before one is picked: Essentials, the first row of the list across all form factors. */
+    /** The section the right pane shows before one is picked: Essentials, the first row of the list. */
     private String defaultSection() {
         return SettingsEssentials.SECTION;
     }
@@ -385,13 +387,13 @@ final class StreamSettingsNavigation {
         activity.searchView.setQuery(query, false);
         changingQuery = false;
         activity.searchView.clearFocus();
-        activity.searchView.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
+        activity.ui.showSearch(!query.isEmpty());
         reloadSettings(false);
     }
 
     /**
-     * Shows the search field under the top app bar and focuses it; search stays out of the way until asked for. A search
-     * left for a section or by Back comes back as it was, its query and its results.
+     * Focuses the search field, which a phone shows only then. A search left for a section or by Back comes back as it was, its
+     * query and its results.
      */
     void openSearch() {
         if (activity.searchQuery.isEmpty() && !lastSearchQuery.isEmpty()) {
@@ -399,9 +401,8 @@ final class StreamSettingsNavigation {
             returnSearchSection = null;
             setSearchQuery(lastSearchQuery);
         }
-        activity.searchView.setVisibility(View.VISIBLE);
+        activity.ui.showSearch(true);
         activity.ui.updateNavigation();
-        activity.ui.linkListsToSearch();
         activity.searchView.setIconified(false);
         activity.searchView.requestFocus();
     }
@@ -425,7 +426,7 @@ final class StreamSettingsNavigation {
     }
 
     void bindSearchView(SearchView searchView) {
-        searchView.setVisibility(activity.searchQuery.isEmpty() ? View.GONE : View.VISIBLE);
+        activity.ui.showSearch(!activity.searchQuery.isEmpty());
         searchView.setIconifiedByDefault(false);
         searchView.setQueryHint(activity.getString(R.string.settings_search_hint));
         searchView.setQuery(activity.searchQuery, false);
@@ -451,7 +452,10 @@ final class StreamSettingsNavigation {
             }
         });
         // Once the focus has moved: while it moves, the field still counts as holding it.
+        com.limelight.ui.GlassSurface field = activity.findViewById(R.id.settings_search_field);
         searchView.setOnQueryTextFocusChangeListener((view, focused) -> {
+            // The ring stands around the whole field, not around the text in it.
+            field.setFocusShown(focused);
             if (!focused) searchView.post(activity.ui::closeEmptySearch);
         });
     }
@@ -495,11 +499,10 @@ final class StreamSettingsNavigation {
     }
 
     void navigateBack() {
-        if (activity.searchQuery.isEmpty() && activity.searchView.getVisibility() == View.VISIBLE) {
+        if (!activity.twoPane && activity.searchQuery.isEmpty() && activity.searchView.getVisibility() == View.VISIBLE) {
             activity.searchView.clearFocus();
-            activity.searchView.setVisibility(View.GONE);
+            activity.ui.showSearch(false);
             activity.ui.updateNavigation();
-            activity.ui.linkListsToSearch();
             // Back to what opened it. By touch this asks for nothing: the button takes no focus there.
             activity.findViewById(R.id.settings_search_button).requestFocus();
         } else if (!activity.searchQuery.isEmpty()) {
@@ -512,8 +515,9 @@ final class StreamSettingsNavigation {
             setSearchQuery(query);
         } else if (activity.twoPane && inContentPane(focusOwner())) {
             focusSectionList();
-        } else if (!activity.twoPane && !SettingsEssentials.SECTION.equals(activity.section)) {
-            showSection(activity.section == null ? SettingsEssentials.SECTION : null);
+        } else if (!activity.twoPane && activity.section != null) {
+            leftSection = activity.section;
+            showSection(null);
         } else {
             finishSettings();
         }

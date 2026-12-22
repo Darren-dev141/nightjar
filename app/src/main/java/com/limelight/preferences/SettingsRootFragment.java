@@ -91,22 +91,19 @@ public abstract class SettingsRootFragment extends PreferenceFragment {
         super.onCreate(savedInstanceState);
         // The landing page is a view of existing keys, separate from the catalog sections.
         addPreferencesFromResource(R.xml.preferences_root);
-        StreamSettingsChrome.stylePreferences(getPreferenceScreen(), getActivity());
-        if (((StreamSettings) getActivity()).twoPane) {
-            Preference essentials = new Preference(getActivity());
-            essentials.setPersistent(false);
-            essentials.setKey(SettingsEssentials.SECTION);
-            essentials.setTitle(R.string.settings_essentials);
-            essentials.setIcon(SettingsRail.iconOf(SettingsEssentials.SECTION));
-            essentials.setLayoutResource(StreamSettingsChrome.sectionLayout(getActivity()));
-            essentials.setOrder(-1);
-            essentials.setOnPreferenceClickListener(row -> {
-                ListView list = getView().findViewById(android.R.id.list);
-                ((StreamSettings) getActivity()).activateSection(SettingsEssentials.SECTION, list.hasFocus());
-                return true;
-            });
-            getPreferenceScreen().addPreference(essentials);
-        }
+        Preference essentials = new Preference(getActivity());
+        essentials.setPersistent(false);
+        essentials.setKey(SettingsEssentials.SECTION);
+        essentials.setTitle(R.string.settings_essentials);
+        essentials.setIcon(SettingsRail.iconOf(SettingsEssentials.SECTION));
+        essentials.setLayoutResource(StreamSettingsChrome.sectionLayout(getActivity()));
+        essentials.setOrder(-1);
+        essentials.setOnPreferenceClickListener(row -> {
+            ListView list = getView().findViewById(android.R.id.list);
+            ((StreamSettings) getActivity()).activateSection(SettingsEssentials.SECTION, list.hasFocus());
+            return true;
+        });
+        getPreferenceScreen().addPreference(essentials);
         for (int i = 0; i < getPreferenceScreen().getPreferenceCount(); i++) {
             Preference row = getPreferenceScreen().getPreference(i);
             // A row taken out keeps its place for when it comes back.
@@ -209,6 +206,14 @@ public abstract class SettingsRootFragment extends PreferenceFragment {
             activity.markSection();
         } else {
             activity.searchResultKey = null;
+            // Back from a section returns to its row.
+            ListView list = getView().findViewById(android.R.id.list);
+            String left = activity.nav.leftSection;
+            activity.nav.leftSection = null;
+            if (left != null) list.post(() -> {
+                int position = positionOf(list, left);
+                if (position >= 0 && !list.isInTouchMode()) StreamSettingsNavigation.selectInPlace(list, position);
+            });
         }
     }
 

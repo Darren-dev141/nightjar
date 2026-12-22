@@ -56,12 +56,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public class ControllerTestActivity extends NightjarActivity implements UsbDriverListener,
         SensorEventListener, InputManager.InputDeviceListener {
-    /** A TV lays out Settings' screens at {@link com.limelight.ui.AppTheme#TV_COMPACT_PERCENT} of the interface size. */
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
     private static final long HOLD_TO_LEAVE_MS = 1000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());

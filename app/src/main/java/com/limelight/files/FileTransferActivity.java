@@ -517,7 +517,7 @@ public class FileTransferActivity extends NightjarActivity implements FileTransf
         boolean listed = open && (uploadAccess == FileProblems.Access.READY || downloadAccess == FileProblems.Access.READY);
         views.filesHeading.setVisibility(listed ? View.VISIBLE : View.GONE);
         views.folder.setVisibility(listed ? View.VISIBLE : View.GONE);
-        views.files.setVisibility(listed ? View.VISIBLE : View.GONE);
+        views.files.setVisibility(listed && views.files.getChildCount() > 0 ? View.VISIBLE : View.GONE);
         showTransfers(open ? work.controller.rows() : Collections.emptyList());
         // The chosen PC's button is gone: Send files, or Check again while sending is not allowed, takes the
         // focus once shown, instead of the Up button.

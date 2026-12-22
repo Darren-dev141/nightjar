@@ -1,15 +1,7 @@
-<TextView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    android:id="@android:id/title"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:minHeight="52dp"
-    android:gravity="bottom"
-    android:paddingStart="@dimen/space_xs"
-    android:paddingEnd="@dimen/space_xs"
-    android:paddingTop="@dimen/space_l"
-    android:paddingBottom="@dimen/space_s"
-    android:fontFamily="?attr/nightjarFaceStrong"
-    android:textAppearance="@style/TextAppearance.Nightjar.Glass.Section"
-    android:textColor="?attr/colorOnSurface"
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A group's heading: 32 under the group before it, 12 above its rows (client/design/README.md, "Type, shape, space"). -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" android:id="@android:id/title"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:paddingTop="@dimen/settings_heading_top" android:paddingBottom="@dimen/settings_heading_bottom"
+    android:fontFamily="?attr/nightjarFaceBold" android:textAppearance="@style/TextAppearance.Nightjar.Glass.Section" android:textColor="?attr/colorOnSurface"
     android:accessibilityHeading="true" tools:targetApi="p" />

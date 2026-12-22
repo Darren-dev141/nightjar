@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A pressable row outside a list: its lift under a finger or a pointer; RowPage sets the level by the row's place in its group. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true" android:drawable="@drawable/settings_row_lift" />
+    <item android:state_hovered="true" android:drawable="@drawable/settings_row_lift" />
+    <item android:drawable="@android:color/transparent" />
+</selector>

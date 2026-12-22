@@ -63,12 +63,6 @@ import java.util.Objects;
  * a value not set there comes from the layers below it ({@link StreamLayers}).
  */
 public class HostStreamSettings extends NightjarActivity {
-    /** A TV lays out Settings' screens at {@link com.limelight.ui.AppTheme#TV_COMPACT_PERCENT} of the interface size. */
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
     static final String EXTRA_MODE = "mode";
     static final String EXTRA_PROFILE_ID = "profile_id";
     static final String EXTRA_APP_UUID = "app_uuid";
@@ -930,8 +924,7 @@ public class HostStreamSettings extends NightjarActivity {
         @Override
         public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle state) {
             View view = super.onCreateView(inflater, container, state);
-            ListView list = GroupedListView.adopt(view);
-            com.limelight.ui.UiNavigation.bindPreferencesWhenReady(list);
+            ListView list = GroupedListView.adoptPage(view);
             list.setNextFocusUpId(R.id.host_profile_back);
             list.setNextFocusDownId(R.id.host_profile_save);
             // A remote need not cross every row to save one change. The opposite direction returns to the list.
@@ -943,10 +936,6 @@ public class HostStreamSettings extends NightjarActivity {
                 list.setNextFocusRightId(R.id.host_profile_save);
                 save.setNextFocusLeftId(android.R.id.list);
             }
-            list.setDivider(null);
-            list.setFadingEdgeLength(getResources().getDimensionPixelSize(R.dimen.space_s));
-            list.setSelector(R.drawable.settings_row_focus);
-            list.setPadding(0, 0, 0, getResources().getDimensionPixelSize(R.dimen.space_s));
             return view;
         }
     }
