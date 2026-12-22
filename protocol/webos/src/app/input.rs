@@ -164,6 +164,8 @@ impl<'a> App<'a> {
             sdl::APP_WILL_ENTER_BACKGROUND => self.went_to_background(),
             sdl::APP_DID_ENTER_FOREGROUND => {
                 self.dirty = true;
+                // It may have changed in the TV's settings.
+                crate::locale::ask(&self.tx);
                 for uuid in self.ids.keys() {
                     self.hosts.refresh(uuid);
                 }

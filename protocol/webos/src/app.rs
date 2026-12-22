@@ -76,6 +76,8 @@ pub enum Event {
     HostsChanged,
     /// What the TV says of its panel, which "native" streams follow.
     Panel(Display),
+    /// The TV's menu language, which "System default" follows.
+    SystemLanguage(String),
     /// The answer to a PC added by hand, with the address as it was typed.
     Added { address: String, result: Result<AddedPc, String> },
     Paired { uuid: String, result: Result<(), String> },
@@ -286,6 +288,7 @@ impl<'a> App<'a> {
             );
             send_event(&panel_tx, Event::Panel(display));
         });
+        crate::locale::ask(&tx);
         let display = crate::settings::tv_display(None, None, webos_major);
         let dir = crate::paths::data_dir();
         // The TV app's own settings before the shared catalog: cleared, not carried over.

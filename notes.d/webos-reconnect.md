@@ -5,3 +5,5 @@
 - LG TVs: **Play** right after a cancelled start no longer sends the PC two starts at once.
 - LG TVs: a controller's long rumble no longer stops after five seconds.
 - LG TVs: a mouse wheel that also scrolls sideways does so on the PC.
+- LG TVs: **System default** now follows the language of the TV's menus instead of always meaning English.
+- LG TVs: the address you choose for a PC is kept.
