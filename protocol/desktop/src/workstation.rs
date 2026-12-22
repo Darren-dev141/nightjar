@@ -39,7 +39,6 @@ use nightjar_desktop_media::workstation::audio::{
 use nightjar_desktop_media::workstation::clipboard::{
     FileOfferState, PendingFileOffer, SdlWorkClipboard, WorkClipboardBackend,
 };
-use nightjar_desktop_media::workstation::clipboard_note::NotedClipboard;
 use nightjar_desktop_media::workstation::input::{
     is_release_input_chord, is_sdl_pen_proximity_out, is_synthetic_pen_mouse,
     sdl_mouse_button_to_work, sdl_pen_window_id,
@@ -559,6 +558,8 @@ pub struct WorkCoordinator {
     /// Latest synced desktop `work_shortcut_mode` applied to `runtime.media_input_mut()`.
     shortcut_mode: nightjar_desktop_media::workstation::input::WorkShortcutMode,
     local_clipboard_dirty: bool,
+    /// Copies from Work come to this device's clipboard.
+    clipboard_read_on: bool,
     clipboard_upload_route_held: bool,
     /// Suppresses Workstation's stereo SDL audio sink while a GameStream is connecting or active
     /// so SDL3 releases the 2-channel physical device before surround GameStream audio opens (#299).
@@ -606,13 +607,6 @@ impl WorkCoordinator {
             Box::new(SdlWorkMicSource::new()),
             Box::new(SdlWorkClipboard::new()),
         )
-    }
-
-    /// As [`Self::new`], with a note in `dir` while something from Work is on the clipboard.
-    pub fn noting_in(dir: &std::path::Path) -> Self {
-        let mut work = Self::new();
-        work.clipboard_backend = Box::new(NotedClipboard::new(SdlWorkClipboard::new(), dir));
-        work
     }
 
     #[cfg(test)]
@@ -686,6 +680,7 @@ impl WorkCoordinator {
             clipboard_backend,
             shortcut_mode: nightjar_desktop_media::workstation::input::WorkShortcutMode::Smart,
             local_clipboard_dirty: false,
+            clipboard_read_on: false,
             clipboard_upload_route_held: false,
             stream_audio_suppressed: false,
             #[cfg(test)]
@@ -3925,6 +3920,10 @@ impl WorkCoordinator {
         let os_write_allowed = auto_write || !file_write_grants;
         rt.set_os_clipboard_sync(os_read_allowed, os_write_allowed);
         rt.sync_clipboard_grant(access);
+        if std::mem::replace(&mut self.clipboard_read_on, auto_read) && !auto_read {
+            // What may no longer come from Work doesn't stay either.
+            self.clipboard_backend.clear_session_state();
+        }
         if !access.read && !access.write {
             rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
             self.local_clipboard_dirty = false;
@@ -5328,6 +5327,9 @@ impl WorkCoordinator {
     }
 
     fn poll_runtime_mode(&mut self, media_fast: bool) -> WorkMediaPoll {
+        if !media_fast {
+            self.clipboard_backend.retry_clear(Instant::now());
+        }
         let Some(rt) = self.runtime.as_mut() else {
             return WorkMediaPoll {
                 state_changed: if media_fast {
@@ -5705,15 +5707,15 @@ impl WorkCoordinator {
     /// H3: Emergency `Ctrl+Alt+Shift+R` (`ReleaseInput`) is intercepted BEFORE
     /// toolbar/GUI modal dispatch so no open dialog or text box can ever swallow it.
     pub fn handle_sdl_event(&mut self, event: &SDL_Event) -> bool {
-        // SAFETY: every SDL event starts with its type.
-        if SDL_EventType(unsafe { event.r#type }) == SDL_EVENT_WINDOW_FOCUS_GAINED {
-            self.clipboard_backend.clear_left_over();
-        }
-        let Some(rt) = self.runtime.as_mut() else {
-            return false;
-        };
         // SAFETY: `SDL_Event` union's common `r#type` header is valid for every SDL event.
         let kind = SDL_EventType(unsafe { event.r#type });
+        let Some(rt) = self.runtime.as_mut() else {
+            // Work was left, but clearing its copy may still wait: another program's stays.
+            if kind == SDL_EVENT_CLIPBOARD_UPDATE {
+                self.clipboard_backend.note_external_clipboard_update();
+            }
+            return false;
+        };
         if kind == SDL_EVENT_CLIPBOARD_UPDATE {
             // H5: Record external OS clipboard change even in receive-only mode so a stale
             // inbound clipboard update arriving after a newer local copy can NEVER overwrite

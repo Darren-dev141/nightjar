@@ -1,7 +1,6 @@
 //! Unit tests for the desktop workstation coordinator (`workstation`).
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
 
 use super::*;
 use nightjar_core::http::native_api::workstation::{
@@ -967,6 +966,23 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
         Some("work-copy")
     );
     assert_eq!(clip_state.lock().unwrap().sets, 1);
+    assert!(clip_state.lock().unwrap().owned);
+
+    // The PC takes the right to read back and leaves the one to write: the text goes at once.
+    let mut read_on = |coord: &mut WorkCoordinator, on: bool| {
+        let work = hosts.get_mut(id).unwrap().native.work.as_mut().unwrap();
+        work.device_settings.clipboard_write_enabled = true;
+        work.device_settings.clipboard_read_enabled = on;
+        assert!(work.grants.can_clipboard_read() && work.grants.can_clipboard_write());
+        coord.sync_clipboard_access(id, &hosts);
+    };
+    read_on(&mut coord, true);
+    assert!(clip_state.lock().unwrap().owned);
+    read_on(&mut coord, false);
+    assert!(!clip_state.lock().unwrap().owned);
+    // Only at that moment: a code copied since stays.
+    clip_state.lock().unwrap().owned = true;
+    read_on(&mut coord, false);
     assert!(clip_state.lock().unwrap().owned);
 
     // Another app in front: sound stops, but the text can still be pasted there.
@@ -7309,10 +7325,15 @@ fn zero_generation_idle_status_tears_down_live_runtime_and_clears_cached_display
     }
 }
 
-/// Without Work running, a Nightjar window that gets the focus still looks for an earlier session's copy.
+/// The clipboard calls that a coordinator without a session still makes.
 #[test]
-fn a_focused_window_clears_what_an_earlier_session_left() {
-    struct Left(Arc<AtomicU64>);
+fn clearing_the_clipboard_goes_on_after_work_was_left() {
+    #[derive(Default)]
+    struct Calls {
+        retries: u32,
+        updates: u32,
+    }
+    struct Left(Arc<Mutex<Calls>>);
     impl WorkClipboardBackend for Left {
         fn get_text(&self) -> Result<Option<String>, String> {
             Ok(None)
@@ -7320,21 +7341,28 @@ fn a_focused_window_clears_what_an_earlier_session_left() {
         fn set_text(&mut self, _: &str) -> Result<(), String> {
             Ok(())
         }
-        fn clear_left_over(&mut self) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+        fn retry_clear(&mut self, _: Instant) {
+            self.0.lock().unwrap().retries += 1;
+        }
+        fn note_external_clipboard_update(&mut self) {
+            self.0.lock().unwrap().updates += 1;
         }
     }
-    let looks = Arc::new(AtomicU64::new(0));
+    let calls = Arc::new(Mutex::new(Calls::default()));
     let mut coord = WorkCoordinator::new();
-    coord.clipboard_backend = Box::new(Left(Arc::clone(&looks)));
-    let window = |kind: SDL_EventType| {
-        // SAFETY: `SDL_Event` is a C union; zero-initializing and setting its type is sound.
-        let mut event: SDL_Event = unsafe { std::mem::zeroed() };
-        event.window.r#type = kind;
-        event
-    };
-    assert!(!coord.handle_sdl_event(&window(SDL_EVENT_WINDOW_FOCUS_LOST)));
-    assert_eq!(looks.load(Ordering::SeqCst), 0);
-    assert!(!coord.handle_sdl_event(&window(SDL_EVENT_WINDOW_FOCUS_GAINED)));
-    assert_eq!(looks.load(Ordering::SeqCst), 1);
+    coord.clipboard_backend = Box::new(Left(Arc::clone(&calls)));
+    let _ = coord.poll_runtime_media_step();
+    assert_eq!(
+        calls.lock().unwrap().retries,
+        0,
+        "sound and picture don't wait"
+    );
+    let _ = coord.poll_runtime();
+    assert_eq!(calls.lock().unwrap().retries, 1);
+
+    // SAFETY: `SDL_Event` is a plain C union; zero-initializing and setting `r#type` is sound.
+    let mut event: SDL_Event = unsafe { std::mem::zeroed() };
+    event.r#type = SDL_EVENT_CLIPBOARD_UPDATE.0;
+    assert!(!coord.handle_sdl_event(&event));
+    assert_eq!(calls.lock().unwrap().updates, 1);
 }

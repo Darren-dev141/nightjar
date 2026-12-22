@@ -15,6 +15,7 @@ import android.view.ViewTreeObserver;
 
 import com.limelight.GameSecondary;
 
+import java.io.File;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -31,9 +32,10 @@ import androidx.annotation.Nullable;
 public final class WorkClipboardLeftovers implements Application.ActivityLifecycleCallbacks {
     private static final String OWNER_KEY = "com.limelight.workstation.CLIP_OWNER";
     /** Sessions of this process that still own what they put on the clipboard. */
-    private static final Set<String> LIVE = ConcurrentHashMap.newKeySet();
+    static final Set<String> LIVE = ConcurrentHashMap.newKeySet();
 
     private final Map<Activity, ViewTreeObserver.OnWindowFocusChangeListener> watched = new WeakHashMap<>();
+    private boolean started;
 
     private WorkClipboardLeftovers() {
     }
@@ -64,6 +66,19 @@ public final class WorkClipboardLeftovers implements Application.ActivityLifecyc
         else manager.setPrimaryClip(ClipData.newPlainText("", ""));
     }
 
+    /** The folder of the one picture from Work that is on the clipboard. */
+    static File pictures(@NonNull Context context) {
+        return new File(new File(context.getCacheDir(), "clipboard"), "work");
+    }
+
+    static void deletePictures(@NonNull Context context) {
+        File[] files = pictures(context).listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            if (file.isFile()) file.delete();
+        }
+    }
+
     static void clear(@NonNull Context context) {
         try {
             ClipboardManager manager = context.getSystemService(ClipboardManager.class);
@@ -79,6 +94,14 @@ public final class WorkClipboardLeftovers implements Application.ActivityLifecyc
     public void onActivityResumed(@NonNull Activity activity) {
         // The second screen's stream is a process of its own and knows nothing of the sessions here.
         if (activity instanceof GameSecondary || watched.containsKey(activity)) return;
+        if (!started) {
+            started = true;
+            // A picture that a Nightjar which was killed left in its folder.
+            Context app = activity.getApplicationContext();
+            WorkFileStore.ioExecutor().execute(() -> {
+                if (LIVE.isEmpty()) deletePictures(app);
+            });
+        }
         View view = activity.getWindow().getDecorView();
         ViewTreeObserver.OnWindowFocusChangeListener listener = focused -> {
             if (focused) clear(activity);

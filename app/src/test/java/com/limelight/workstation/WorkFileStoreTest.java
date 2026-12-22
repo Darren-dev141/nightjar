@@ -225,6 +225,27 @@ public class WorkFileStoreTest {
         }
     }
 
+    @Test
+    public void aPictureOfAKilledNightjarGoesWithItsNextStartAndOneInUseStays() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        File folder = WorkClipboardLeftovers.pictures(app);
+        assertTrue(folder.isDirectory() || folder.mkdirs());
+        File picture = new File(folder, "work-clipboard-1.png");
+        for (boolean inUse : new boolean[]{true, false}) {
+            write(picture);
+            WorkClipboardLeftovers.LIVE.clear();
+            if (inUse) WorkClipboardLeftovers.LIVE.add("a session");
+            WorkClipboardLeftovers.install(app); // As a new process does.
+            try (ActivityController<Activity> window = Robolectric.buildActivity(Activity.class).setup()) {
+                java.util.concurrent.FutureTask<Void> before = new java.util.concurrent.FutureTask<>(() -> null);
+                WorkFileStore.ioExecutor().execute(before);
+                before.get();
+                assertEquals(inUse, picture.exists());
+            }
+            WorkClipboardLeftovers.LIVE.clear();
+        }
+    }
+
     public static final class DiscardingStreamProvider extends android.content.ContentProvider {
         @Override public boolean onCreate() { return true; }
         @Override public android.database.Cursor query(Uri u, String[] p, String s, String[] sa, String o) { return null; }

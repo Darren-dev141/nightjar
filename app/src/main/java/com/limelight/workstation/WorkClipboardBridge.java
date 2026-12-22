@@ -629,10 +629,6 @@ public final class WorkClipboardBridge {
             return text == null || text.isEmpty() ? 0L : text.hashCode() & 0xFFFFFFFFL;
         }
 
-        private File workClipboardDir() {
-            return new File(new File(context.getCacheDir(), "clipboard"), "work");
-        }
-
         @Override
         @Nullable
         public String readText() {
@@ -770,14 +766,9 @@ public final class WorkClipboardBridge {
                 Bitmap bitmap = Bitmap.createBitmap(argb, image.width, image.height,
                         Bitmap.Config.ARGB_8888);
                 try {
-                    File directory = workClipboardDir();
+                    File directory = WorkClipboardLeftovers.pictures(context);
                     if (!directory.isDirectory() && !directory.mkdirs()) return false;
-                    File[] old = directory.listFiles();
-                    if (old != null) {
-                        for (File stale : old) {
-                            if (stale.isFile()) stale.delete();
-                        }
-                    }
+                    WorkClipboardLeftovers.deletePictures(context);
                     png = File.createTempFile("work-clipboard-", ".png", directory);
                     try (FileOutputStream out = new FileOutputStream(png)) {
                         if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
@@ -819,15 +810,7 @@ public final class WorkClipboardBridge {
                 }
             }
             revokeOwnedImage();
-            if (context != null) {
-                File dir = workClipboardDir();
-                File[] files = dir.listFiles();
-                if (files != null) {
-                    for (File file : files) {
-                        if (file.isFile()) file.delete();
-                    }
-                }
-            }
+            if (context != null) WorkClipboardLeftovers.deletePictures(context);
             // Not readable without the focus: WorkClipboardLeftovers looks again.
             WorkClipboardLeftovers.retire(sessionOwnerMarker);
             sessionOwnerMarker = UUID.randomUUID().toString();

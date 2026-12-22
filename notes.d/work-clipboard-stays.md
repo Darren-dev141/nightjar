@@ -1,2 +1,3 @@
 ## en
-- Text and pictures copied from Work stay on your clipboard while another window is in front, and go when you leave Work.
+- On a computer, text and pictures copied from Work stay on your clipboard while another window is in front. They go when you leave Work.
+- On Windows, text copied from Work stays out of the clipboard history and the cloud clipboard.
