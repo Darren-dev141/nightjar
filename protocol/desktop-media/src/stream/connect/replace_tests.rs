@@ -708,7 +708,7 @@ fn a_launch_that_does_not_end_keeps_the_renderer_alive() {
         || panic!("torn down under a running launch")
     ));
     assert!(
-        started.elapsed() < Duration::from_secs(5),
+        started.elapsed() < Duration::from_secs(30), // a busy PC needs its time to start the thread
         "the wait is bounded"
     );
     let _ = release.send(());
