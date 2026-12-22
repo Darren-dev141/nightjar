@@ -273,9 +273,11 @@ impl<'a> App<'a> {
         let (Some(running), Some(spec)) = (&self.running, self.running_launch) else {
             return false;
         };
-        self.model
-            .get(spec.host)
-            .is_some_and(|host| leaving_quits(&host.record, &running.app_uuid, spec))
+        running.role == AppRole::Stream
+            && self
+                .model
+                .get(spec.host)
+                .is_some_and(|host| leaving_quits(&host.record, &running.app_uuid, spec))
     }
 
     /// The player leaves the stream, with Disconnect in the Control Center or with the quit combo:
@@ -618,7 +620,15 @@ impl<'a> App<'a> {
 
     /// The ways out that end the PC's session or game: a native host's End session and Close
     /// game as its session allows them (`session_page::actions`), else the classic Quit game.
+    /// A remote monitor and an input-only session run beside a game and leave it alone.
     pub(super) fn exits(&self) -> Vec<HostExit> {
+        if self
+            .running
+            .as_ref()
+            .is_some_and(|r| r.role != AppRole::Stream)
+        {
+            return Vec::new();
+        }
         let host = self.running_launch.and_then(|spec| self.model.get(spec.host));
         match host {
             Some(h) if h.native_api() => {

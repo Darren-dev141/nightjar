@@ -36,6 +36,7 @@ use crate::hosts::{Refusal, SelectedClient, request_text};
 use crate::logf;
 use crate::media::{self, MediaShared};
 use crate::settings::{Codec, StreamOptions};
+use crate::ten_bit;
 
 /// Serialises detached [`stop`] media teardowns against a subsequent [`start`], so a reconnecting
 /// stream never calls `NDL_DirectMediaLoad` while the previous stream is still stopping/unloading.
@@ -161,6 +162,9 @@ pub struct LaunchIntent {
     pub continue_here: bool,
     /// The player picked a game: ask first when another device plays it (`PlayedElsewhere`).
     pub ask_first: bool,
+    /// One of the PC's control tiles (Remote Monitor, Remote Input, Resume). It runs beside a game,
+    /// so the way back into it starts it again; there is nothing to resume.
+    pub control_tile: bool,
 }
 
 /// What a stream needs to start.
@@ -192,6 +196,8 @@ pub struct Running {
     pub height: u32,
     pub fps: u32,
     pub codec: &'static str,
+    /// What the player asked for and this stream goes without.
+    pub notice: Option<String>,
     pub media: Arc<MediaShared>,
     /// The PC's HTTP client for requests during the stream (bitrate).
     pub client: HostClient,
@@ -491,6 +497,15 @@ impl Listener for EventListener {
                     Event::Curtain {
                         session_id: self.session_id,
                         state,
+                    },
+                );
+            }
+            ControlEvent::TextInput(notice) => {
+                send_event(
+                    &self.events,
+                    Event::TextField {
+                        session_id: self.session_id,
+                        kind: notice.kind,
                     },
                 );
             }
@@ -952,6 +967,12 @@ fn connect(
     if settings.hdr && !hdr {
         logf!("HDR is off for this stream: the PC does not offer a 10-bit format of this codec");
     }
+    let offer = ten_bit::offer(
+        offered_formats(settings.codec, hdr),
+        settings.sdr_10bit,
+        hdr,
+        scm,
+    );
     let (width, height, fps) = (settings.width, settings.height, settings.fps);
     let audio = if settings.surround {
         AudioConfiguration::SURROUND_51
@@ -964,15 +985,17 @@ fn connect(
         &settings.emulated_controller,
         info.capabilities.has(Feature::GamepadOverride),
     );
+    let role = request.app.role(false);
     let launch = LaunchRequest {
         app_id: request.app.id,
         app_uuid: request.app.uuid.clone(),
-        role: AppRole::Stream,
+        role,
         width,
         height,
         fps,
         client_refresh_rate_x100: fps * 100,
         hdr,
+        ten_bit_sdr: offer.sdr10.is_ok(),
         audio,
         ri_key,
         ri_key_id,
@@ -986,7 +1009,7 @@ fn connect(
         host_display: settings.host_display.into(),
         gamepad: emulated_controller.map(str::to_owned),
         // A host that follows a game's start keeps its desktop behind the curtain until then.
-        launch_curtain: true,
+        launch_curtain: role == AppRole::Stream,
         // So the PC takes a changed bitrate as it takes the start's, and a reconnect keeps it.
         rate_change: true,
         ..Default::default()
@@ -995,9 +1018,9 @@ fn connect(
         app_id: request.app.id,
         app_uuid: request.app.uuid.clone(),
         app_name: request.app.name.clone(),
-        control: AppControl::None,
-        role: AppRole::Stream,
-        monitor_resume: false,
+        control: request.app.control,
+        role,
+        monitor_resume: request.app.monitor_resume,
         small_stream_input_only: false,
         mic_only: false,
     };
@@ -1059,7 +1082,7 @@ fn connect(
         return Err("Cancelled.".to_owned().into());
     }
 
-    let formats = offered_formats(settings.codec, hdr);
+    let formats = offer.formats;
     let mut iv = [0u8; 16];
     iv[..4].copy_from_slice(&ri_key_id.to_be_bytes());
     let stream = StreamConfig {
@@ -1099,6 +1122,8 @@ fn connect(
         unbatched_input: true,
         decode_queue_bound: 2,
         timeline,
+        input_only: role == AppRole::InputOnly,
+        remote_monitor: role == AppRole::RemoteMonitor,
         ..Default::default()
     };
     let host = HostInfo {
@@ -1156,12 +1181,20 @@ fn connect(
         ConnectError::Message { text, retry }
     })?;
     let codec = shared.codec_name();
+    let format = shared.format.load(Ordering::Relaxed);
+    if settings.sdr_10bit {
+        logf!(
+            "10-bit SDR: offered {:?}, the stream's format is 0x{format:x}",
+            offer.sdr10
+        );
+    }
     let server_commands = if info.capabilities.has(Feature::ServerCommands) {
         info.server_commands.clone()
     } else {
         Vec::new()
     };
-    let runtime_bitrate = info.capabilities.has(Feature::RuntimeBitrate);
+    let runtime_bitrate =
+        role != AppRole::InputOnly && info.capabilities.has(Feature::RuntimeBitrate);
     let one_byte_commands = info.capabilities.one_byte_server_commands();
     Ok(Running {
         session_id,
@@ -1169,11 +1202,12 @@ fn connect(
         uuid: request.uuid.clone(),
         app_name: request.app.name.clone(),
         app_uuid: request.app.uuid.clone(),
-        role: request.app.role(false),
+        role,
         width,
         height,
         fps,
         codec,
+        notice: ten_bit::notice(&offer, format),
         media: shared,
         client,
         runtime_bitrate,
@@ -1182,6 +1216,55 @@ fn connect(
         one_byte_commands,
         recovery: None,
     })
+}
+
+/// Carries out a tile that changes the PC's session and starts no stream (Disconnect Monitor,
+/// Disconnect Input, Terminate), which the player confirmed. Blocks until the PC answered.
+pub fn control_action(client: &SelectedClient, app: &App) -> Result<(), String> {
+    let (client, info) = client.verify()?;
+    // The tile may stand for something else by now.
+    let listed = client
+        .app_list(&info.capabilities)
+        .map_err(|e| request_text(&e))?;
+    let same = |a: &App| a.id == app.id && a.uuid == app.uuid && a.control == app.control;
+    if !app.is_control_action() || !listed.iter().any(same) {
+        return Err(tr("The PC action changed. Refresh the library and try again.").to_owned());
+    }
+    let role = app.role(false);
+    let transport = HostClientLaunch {
+        client: &client,
+        request: LaunchRequest {
+            app_id: app.id,
+            app_uuid: app.uuid.clone(),
+            role,
+            ..Default::default()
+        },
+        info: &info,
+        interrupt: &Interrupt::default(),
+    };
+    let target = LaunchTarget {
+        app_id: app.id,
+        app_uuid: app.uuid.clone(),
+        app_name: app.name.clone(),
+        control: app.control,
+        role,
+        monitor_resume: false,
+        small_stream_input_only: false,
+        mic_only: false,
+    };
+    let confirmed = LaunchIntent {
+        confirm_replace: true,
+        ..Default::default()
+    };
+    execute_launch_or_resume(
+        &transport,
+        &info,
+        &target,
+        launch_flow_options(confirmed, false),
+        &ReplacePolicy { allow: true },
+    )
+    .map(drop)
+    .map_err(flow_error_text)
 }
 
 /// Runs `task` on a detached worker thread registered with [`stop_gate`] before returning, so an

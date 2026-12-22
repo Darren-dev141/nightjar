@@ -90,6 +90,8 @@ pub struct StreamOptions {
     pub bitrate_kbps: u32,
     pub codec: Codec,
     pub hdr: bool,
+    /// 10-bit color without HDR (10-bit SDR color); HDR wins where both are on.
+    pub sdr_10bit: bool,
     pub surround: bool,
     pub play_audio_on_host: bool,
     pub sops: bool,
@@ -129,6 +131,7 @@ impl StreamOptions {
             bitrate_kbps,
             codec,
             hdr: settings.hdr,
+            sdr_10bit: settings.sdr_10bit,
             surround: multichannel && settings.audio != AudioChannels::Stereo,
             play_audio_on_host: settings.play_audio_on_host,
             sops: false,
@@ -145,6 +148,14 @@ impl StreamOptions {
         }
     }
 
+    /// Remote Input shows no picture: the plainest stream, as on the desktop, which every TV and
+    /// PC takes. The PC's display and sound settings stay the player's.
+    pub fn for_input_only(&mut self) {
+        (self.width, self.height, self.fps) = (1280, 720, 60);
+        self.codec = Codec::H264;
+        (self.hdr, self.sdr_10bit, self.surround) = (false, false, false);
+    }
+
     /// Caps the stream at what the legacy NDL v1 path decodes (webOS 4 and earlier): H.264
     /// through 1920x1080 at 60 fps, stereo, no HDR. Applied before stream notices and negotiation
     /// so explicit 4K/HEVC/HDR/surround settings still stream and the user sees a notice when an
@@ -158,6 +169,7 @@ impl StreamOptions {
             self.codec,
             self.hdr,
             self.surround,
+            self.sdr_10bit,
         );
         let scaled = self.width > 1920 || self.height > 1080;
         if scaled {
@@ -172,6 +184,7 @@ impl StreamOptions {
         let codec_narrowed = !matches!(self.codec, Codec::Auto | Codec::H264);
         self.codec = Codec::H264;
         self.hdr = false;
+        self.sdr_10bit = false;
         self.surround = false;
         if scaled {
             // A bitrate chosen for the bigger picture would swamp the old decoder and the
@@ -187,6 +200,7 @@ impl StreamOptions {
             || codec_narrowed
             || self.hdr != before.5
             || self.surround != before.6
+            || self.sdr_10bit != before.7
     }
 
     /// Like [`Self::limit_to_legacy`], but also checks the user's original settings so preferences
@@ -413,6 +427,15 @@ mod tests {
             (small.width, small.height, small.fps, small.bitrate_kbps),
             (1280, 720, 30, 5_000)
         );
+
+        // Remote Input asks for nothing a legacy TV would have to narrow.
+        let mut input = small;
+        (input.width, input.height, input.fps) = (3840, 2160, 120);
+        (input.codec, input.hdr, input.surround) = (Codec::Av1, true, true);
+        input.for_input_only();
+        assert_eq!((input.width, input.height, input.fps), (1280, 720, 60));
+        assert_eq!(input.codec, Codec::H264);
+        assert!(!input.limit_to_legacy());
 
         // Surround-only preference with multichannel=false (as on legacy init) still reports adjustment.
         let surround_only = Settings {
