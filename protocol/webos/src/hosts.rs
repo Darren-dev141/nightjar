@@ -12,12 +12,15 @@ use std::time::SystemTime;
 use nightjar_core::hosts::manager::{HostManager, HostSnapshot};
 use nightjar_core::hosts::pairing::{PairSecret, execute_pair_for_entry};
 use nightjar_core::hosts::{EndpointSlot, HostEntry};
-use nightjar_core::http::HostClient;
+use nightjar_core::http::{Error as HttpError, HostClient};
+use nightjar_desktop_config::failure_text;
+use nightjar_desktop_config::strings::tr;
+use nightjar_desktop_ui::hosts as words;
 use nightjar_policy::hosts::DEFAULT_HTTP_PORT;
 use nightjar_policy::hosts::pairing::PairFailureKind;
 use nightjar_policy::http::{App, ServerInfo};
 
-use crate::app::{Event, send_event};
+use crate::app::{AddedPc, Event, send_event};
 use crate::logf;
 
 /// Disk budget for cached box-art thumbnails under `<data_dir>/covers/` (40 MiB).
@@ -53,18 +56,34 @@ impl SelectedClient {
         let info = self
             .client
             .server_info_https()
-            .map_err(|e| format!("The PC could not be reached: {e}"))?;
+            .map_err(|e| request_text(&e))?;
         verify_identity(&self.server_id, &info)?;
         Ok((self.client, info))
     }
 }
 
+const NOT_PAIRED: &str = "This PC is not paired.";
+const NO_PC_THERE: &str = "No PC answered at this address. Check it, and that the PC is on and its streaming app is running.";
+
+/// A request to the PC that failed, for the player; the error itself goes to the log.
+pub fn request_text(error: &HttpError) -> String {
+    logf!("the request to the PC failed: {error}");
+    match error {
+        HttpError::CertificateMismatch => {
+            tr("The PC presented a different certificate. Pair it again.").into()
+        }
+        HttpError::NotPaired => tr(NOT_PAIRED).into(),
+        HttpError::Status { code, message } => failure_text::refused_text(*code, message),
+        _ => failure_text::unreachable_text().into(),
+    }
+}
+
 fn verify_identity(server_id: &str, info: &ServerInfo) -> Result<(), String> {
     if server_id.is_empty() || info.unique_id != server_id {
-        return Err("The PC's identity changed.".into());
+        return Err("Another PC answered at this address. Check the address of this PC.".into());
     }
     if !info.paired {
-        return Err("This TV is no longer paired with the PC. Pair it again.".into());
+        return Err(tr(NOT_PAIRED).into());
     }
     Ok(())
 }
@@ -483,11 +502,13 @@ fn add_in_background(
         );
         if manual {
             let result = added
-                .map(|s| s.entry.shared.name)
-                .ok_or_else(|| {
-                    format!("No PC answered at {address}. Check that Sunshine (or another Moonlight host) runs on it and that the address is right.")
-                });
-            send_event(&events, Event::Added { result });
+                .map(|s| AddedPc {
+                    uuid: s.entry.shared.unique_id,
+                    name: s.entry.shared.name,
+                })
+                .ok_or_else(|| NO_PC_THERE.to_owned());
+            let address = typed_address(&endpoint);
+            send_event(&events, Event::Added { address, result });
         }
         send_event(&events, Event::HostsChanged);
     });
@@ -716,29 +737,33 @@ fn split_port(text: &str) -> (String, u16) {
     (text.to_owned(), DEFAULT_HTTP_PORT)
 }
 
+/// The address as it was typed, for the field it goes back to.
+fn typed_address(endpoint: &EndpointSlot) -> String {
+    if endpoint.port == DEFAULT_HTTP_PORT {
+        endpoint.address.clone()
+    } else {
+        format!("{}:{}", endpoint.address, endpoint.port)
+    }
+}
+
+/// The desktop's words for a failed pairing. The TV shows a PIN and never reads a link, so a PC
+/// with another certificate is one that failed its identity check.
 fn pair_failure_text(kind: PairFailureKind) -> String {
-    match kind {
+    tr(match kind {
         PairFailureKind::PinWrong
         | PairFailureKind::OneTimePinWrong
-        | PairFailureKind::LinkPinWrong => {
-            "The PIN did not match. Start pairing again and type the PIN shown on the TV.".into()
+        | PairFailureKind::LinkPinWrong => words::PAIR_PIN_WRONG,
+        PairFailureKind::AlreadyInProgress => words::PAIR_IN_PROGRESS,
+        PairFailureKind::InGame => words::PAIR_IN_GAME,
+        PairFailureKind::Network => words::PAIR_NETWORK,
+        PairFailureKind::ServerUnverified | PairFailureKind::LinkCertMismatch => {
+            words::PAIR_UNVERIFIED
         }
-        PairFailureKind::AlreadyInProgress => {
-            "The PC is pairing with another device. Try again in a moment.".into()
+        PairFailureKind::Declined | PairFailureKind::Refused | PairFailureKind::Failed => {
+            words::PAIR_DECLINED
         }
-        PairFailureKind::InGame => {
-            "The PC is streaming a game. Quit it on the PC, then pair.".into()
-        }
-        PairFailureKind::Network => "The PC could not be reached while pairing.".into(),
-        PairFailureKind::ServerUnverified => "The PC's answer could not be verified.".into(),
-        PairFailureKind::Declined | PairFailureKind::Refused => {
-            "The PC refused to pair. Allow new devices in the host's settings, then try again."
-                .into()
-        }
-        PairFailureKind::LinkCertMismatch | PairFailureKind::Failed => {
-            "Pairing failed. Try again; if it keeps failing, restart the host on the PC.".into()
-        }
-    }
+    })
+    .into()
 }
 
 /// Each IPv4 adapter's broadcast address, for Wake-on-LAN.
@@ -785,7 +810,19 @@ mod tests {
         assert!(verify_identity("pc#48989", &info).is_err());
         assert!(verify_identity("PC", &info).is_err());
         info.paired = false;
-        assert!(verify_identity("pc", &info).is_err());
+        // The failure card reads these words and offers Pair.
+        assert_eq!(
+            verify_identity("pc", &info).unwrap_err(),
+            "This PC is not paired."
+        );
+    }
+
+    #[test]
+    fn an_address_that_nobody_answered_goes_back_as_it_was_typed() {
+        for typed in ["192.168.1.5", "192.168.1.5:48989", "gaming-pc", "fe80::1"] {
+            let (address, port) = split_port(typed);
+            assert_eq!(typed_address(&EndpointSlot { address, port }), typed);
+        }
     }
 
     #[test]

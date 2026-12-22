@@ -12,7 +12,8 @@ use super::events::tv_decoder_behind_tick;
 use super::input::{StreamInputMode, apply_text_input};
 use super::render::{WaitSchedule, duration_to_wait_ms, should_draw_frame};
 use super::session::{server_command_payload, stream_controls_hint};
-use super::{Event, host_record_from_entry};
+use super::{Event, LaunchSpec, host_record_from_entry};
+use crate::stream::LaunchIntent;
 
 #[test]
 fn wake_command_applies_the_active_profile_and_the_selected_pcs_override() {
@@ -151,6 +152,32 @@ fn key_text_pending_survives_unrelated_events_and_avoids_doubled_chars() {
 }
 
 #[test]
+fn the_way_back_into_a_stream_only_resumes_it() {
+    let ended = |join_running| LaunchSpec {
+        host: 3,
+        app: 9,
+        intent: LaunchIntent {
+            join_running,
+            confirm_replace: true,
+            continue_here: true,
+            ..Default::default()
+        },
+    };
+    for join_running in [false, true] {
+        let again = ended(join_running).again();
+        assert_eq!((again.host, again.app), (3, 9));
+        assert_eq!(
+            again.intent,
+            LaunchIntent {
+                resume_only: true,
+                join_running,
+                ..Default::default()
+            }
+        );
+    }
+}
+
+#[test]
 fn early_stream_events_carry_session_id_for_buffering() {
     assert_eq!(
         Event::ConnectionPoor {
@@ -163,7 +190,7 @@ fn early_stream_events_carry_session_id_for_buffering() {
     assert_eq!(
         Event::StreamEnded {
             session_id: 7,
-            message: "ended".into(),
+            reason: Some("ended".into()),
         }
         .stream_session_id(),
         Some(7)

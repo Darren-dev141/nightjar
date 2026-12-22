@@ -1,107 +1,15 @@
-//! What a start that failed tells the player: what happened, and what to do about it. The same
-//! sentences as Nightjar Android's (`NvConnectionLaunch.launchFailure`, `GameStatusText`), so the
-//! translations are shared. The engine's own words go to the log, or under them as a detail where
-//! nothing here explains the failure.
+//! What a start that failed tells the player, from the engine's own errors to the sentences in
+//! `nightjar_desktop_config::failure_text`. The engine's words go to the log, or under them as a
+//! detail where nothing explains the failure.
 
 use super::*;
 use nightjar_core::http::{Error as HttpError, LaunchUnanswered};
-use nightjar_policy::connect_text::{
-    LaunchFailureKind, StartupFailureKind, classify_launch_failure, classify_startup_failure,
+#[cfg(test)]
+use nightjar_desktop_config::failure_text::no_video_text;
+use nightjar_desktop_config::failure_text::{
+    self as shared, app_did_not_start_text, unreachable_text,
 };
-
-/// The ports of the stream's own connections, as moonlight-common-c names them for a stage
-/// (`LiGetPortFlagsFromStage`, without the UDP RTSP port only an old host uses), counted from the PC's HTTP port.
-fn stage_ports(stage: Stage, http_port: u16) -> Vec<String> {
-    let port = |transport: &str, default: u16| {
-        let offset = i32::from(default) - i32::from(nightjar_core::http::DEFAULT_HTTP_PORT);
-        u16::try_from(i32::from(http_port) + offset)
-            .ok()
-            .map(|port| format!("{transport} {port}"))
-    };
-    match stage {
-        Stage::RtspHandshake => vec![port("TCP", 48010), port("UDP", 48000)],
-        Stage::ControlStreamStart => vec![port("UDP", 47999)],
-        _ => Vec::new(),
-    }
-    .into_iter()
-    .flatten()
-    .collect()
-}
-
-/// `lead` with the ports a firewall has to let through, one per line.
-fn with_ports(lead: &str, ports: &[String]) -> String {
-    if ports.is_empty() {
-        return lead.to_owned();
-    }
-    format!(
-        "{lead}\n\n{}\n{}",
-        tr(
-            "Ports to allow in the PC’s firewall, and to forward on the router if you play over the internet:"
-        ),
-        ports.join("\n")
-    )
-}
-
-/// The stream started and no video packet ever came. The ports are the default ones: an ended
-/// stream's code says nothing about the PC it came from.
-pub(super) fn no_video_text() -> String {
-    with_ports(
-        tr("The PC answered, but no video arrived. A firewall is probably blocking the stream."),
-        &["UDP 47998".to_owned(), "UDP 48000".to_owned()],
-    )
-}
-
-fn unreachable_text() -> &'static str {
-    tr(
-        "Could not connect to the PC. Check that its streaming app is running, both devices can reach each other, and the PC firewall allows streaming. Then try again.",
-    )
-}
-
-fn app_did_not_start_text() -> &'static str {
-    tr("Could not start the app. Check that it opens on the PC, then try again.")
-}
-
-/// The PC answered without starting the app and gave no reason.
-pub(super) fn declined_text() -> String {
-    app_did_not_start_text().to_owned()
-}
-
-/// A launch or resume the PC refused with a status `code` and its own `message`.
-pub(super) fn refused_text(code: i32, message: &str) -> String {
-    let message = message.trim();
-    match classify_launch_failure(false, code, message) {
-        LaunchFailureKind::PermissionDenied { has_reason } => {
-            let denied = tr(
-                "The PC denied this request. In the PC’s web UI, enable this device and allow viewing or launching apps.",
-            );
-            if has_reason {
-                format!("{denied}\n\n{message}")
-            } else {
-                denied.to_owned()
-            }
-        }
-        LaunchFailureKind::HostMessage { code } => trf(
-            "The PC could not start this stream: {} (error {})",
-            &[&message, &code],
-        ),
-        LaunchFailureKind::HostError { code } => host_error_text(code),
-        LaunchFailureKind::LocalOverride => app_did_not_start_text().to_owned(),
-    }
-}
-
-fn host_error_text(code: i32) -> String {
-    trf(
-        "The PC could not start this stream (error {}). Check the status in the PC’s web UI, refresh the app list and try again.",
-        &[&code],
-    )
-}
-
-fn not_started_text(code: i32) -> String {
-    trf(
-        "The stream could not start (error {}). Try again. If it keeps happening, update Nightjar and the PC’s streaming app.",
-        &[&nightjar_policy::connect_text::format_error_code(code)],
-    )
-}
+pub(super) use nightjar_desktop_config::failure_text::{declined_text, refused_text};
 
 /// A request to the PC that failed before the stream's own connections were made.
 pub(super) fn request_text(error: &HttpError) -> String {
@@ -134,45 +42,14 @@ pub(super) fn request_text(error: &HttpError) -> String {
     }
 }
 
-/// A stage of the stream's own start that failed with `code`, on a PC whose HTTP port is
-/// `http_port`. `reason` asks the PC why it refused the stream; a failure it had no part in does
-/// not ask.
+/// [`shared::stage_failed_text`] for a stage of the engine.
 pub(super) fn stage_failed_text(
     stage: Stage,
     code: i32,
     http_port: u16,
     reason: impl FnOnce() -> Option<String>,
 ) -> String {
-    let reason = nightjar_policy::launch::refused_in_handshake(Some(stage.name()))
-        .then(reason)
-        .flatten()
-        .filter(|reason| !reason.trim().is_empty());
-    let body = match classify_startup_failure(false, Some(stage.name()), false, code) {
-        StartupFailureKind::ConnectionFailed => unreachable_text().to_owned(),
-        // A PC that says why it gave up was reached: the ports are open.
-        StartupFailureKind::StreamBlocked if reason.is_some() => not_started_text(code),
-        StartupFailureKind::StreamBlocked => with_ports(
-            tr(
-                "The PC answered, but the stream could not connect to it. A firewall is probably blocking the stream.",
-            ),
-            &stage_ports(stage, http_port),
-        ),
-        StartupFailureKind::VideoStart => tr(
-            "Video could not start on this device. Choose a lower resolution or another video codec in the settings, then try again.",
-        )
-        .to_owned(),
-        StartupFailureKind::AudioStart => {
-            tr("Audio could not start on this device. Check its sound output, then try again.")
-                .to_owned()
-        }
-        StartupFailureKind::HostError(code) => host_error_text(code),
-        StartupFailureKind::NotStarted(code) => not_started_text(code),
-        // This device's decoder failures and connection messages have their own notices here.
-        StartupFailureKind::DecoderFailure | StartupFailureKind::ConnectionMessage => {
-            unreachable_text().to_owned()
-        }
-    };
-    doctor::with_host_reason(body, reason.as_deref())
+    shared::stage_failed_text(stage.name(), code, http_port, reason)
 }
 
 #[cfg(test)]

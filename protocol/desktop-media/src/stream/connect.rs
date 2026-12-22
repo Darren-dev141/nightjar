@@ -6,9 +6,7 @@ use super::*;
 use nightjar_core::connect::{
     launch as core_launch, lifecycle as core_lifecycle, preflight as core_preflight,
 };
-use nightjar_policy::connect_text::{
-    self, HttpCauseKey, StageKey, StartCauseKey, TerminationTextKey,
-};
+use nightjar_policy::connect_text::{HttpCauseKey, StageKey, StartCauseKey};
 
 mod attempts;
 pub use attempts::Attempts;
@@ -79,48 +77,7 @@ fn stage_text(stage: Stage) -> &'static str {
     }
 }
 
-pub fn termination_text(code: i32) -> Option<String> {
-    // nightjar-core reports a lost connection with DISCONNECTED (-1, also passed as FAILED) or
-    // this device's own socket error, while the shared classifier's Disconnected case is -105:
-    // read those here, or a real disconnect is called an error of the PC's.
-    if nightjar_policy::recovery::transport_termination(code) {
-        return Some(en("The connection to the PC was lost.").into());
-    }
-    Some(match connect_text::classify_termination(code) {
-        TerminationTextKey::Graceful => return None,
-        TerminationTextKey::NoVideoTraffic => {
-            failure_text::no_video_text()
-        }
-        TerminationTextKey::NoVideoFrame => {
-            en("Video arrived, but no complete picture. Lower the bitrate or use a faster network, then try again.").into()
-        }
-        TerminationTextKey::UnexpectedEarly => {
-            en("The PC ended the stream before the first picture. The game may have closed; start it again.").into()
-        }
-        TerminationTextKey::ProtectedContent => en("The PC is showing protected video, which can’t be streamed. Close it on the PC, then start the stream again.").into(),
-        TerminationTextKey::FrameConversion => en("Video encoding failed on the PC.\nTurn off HDR or change the resolution.").into(),
-        TerminationTextKey::HostGone | TerminationTextKey::Disconnected => {
-            // Android has no disconnected case and falls back to its generic text with the
-            // code; desktop keeps the explicit words (the follow-up is Android's case).
-            en("The connection to the PC was lost.").into()
-        }
-        TerminationTextKey::VulkanRenderer => {
-            // The renderer's own failure reason is not in this code-only text's reach on
-            // desktop (Android reads it from its renderer); the code itself is.
-            let other = connect_text::format_error_code(code);
-            trf("The video renderer failed on this device (error {}).", &[&other])
-        }
-        TerminationTextKey::Decoder => {
-            let other = connect_text::format_error_code(code);
-            trf("The video decoder failed on this device (error {}).", &[&other])
-        }
-        TerminationTextKey::Unexpected(_) => {
-            let other = connect_text::format_error_code(code);
-            trf("The PC ended the stream with an error ({}). Check the PC’s screen and its streaming app, then connect again.", &[&other])
-        }
-    })
-}
-
+pub use nightjar_desktop_config::failure_text::termination_text;
 pub use nightjar_policy::launch::host_ended_stream;
 
 pub fn connect_timeout_text() -> String {

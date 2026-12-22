@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use nightjar_core::session::Interrupt;
 use nightjar_desktop_ui::hosts_model::Apps;
-use nightjar_desktop_ui::ui::{Command, ConnectingView, Dialog, Screen};
+use nightjar_desktop_ui::ui::{Command, ConnectingView, Dialog, Screen, settings_line};
 
 use crate::logf;
 use crate::settings::StreamOptions;
@@ -357,7 +357,7 @@ impl<'a> App<'a> {
         }
     }
 
-    fn host_name(&self, id: u64) -> String {
+    pub(super) fn host_name(&self, id: u64) -> String {
         self.model
             .get(id)
             .map(|h| h.display_name().to_owned())
@@ -551,6 +551,7 @@ impl<'a> App<'a> {
                 app: app_id,
                 intent,
             },
+            mode: settings_line((width, height, fps, bitrate_kbps)),
             pending_events: Vec::new(),
         });
         let request = stream::Request {
