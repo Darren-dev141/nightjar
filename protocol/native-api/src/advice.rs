@@ -17,7 +17,7 @@ mod verdict;
 mod words;
 
 pub use book::{Answer, Book};
-pub use words::{Arg, Sentence, Template};
+pub use words::{Arg, English, Sentence, Template};
 
 /// A stream shorter than this shows too little to count.
 pub const MIN_SECONDS: u32 = 5 * 60;

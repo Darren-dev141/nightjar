@@ -190,7 +190,7 @@ impl Case<'_> {
             .copied()
             .filter(|rate| (LOWEST_FPS..self.setup.fps).contains(rate))
             // 120 to 119 is no step.
-            .filter(|rate| rate * 10 <= self.setup.fps * 9)
+            .filter(|&rate| u64::from(rate) * 10 <= u64::from(self.setup.fps) * 9)
             .max()
     }
 
@@ -275,7 +275,7 @@ impl Case<'_> {
         let now = summary(&judged, bad);
         let hot_after = now.hot_after_minutes?.saturating_mul(60);
         let from = self.setup.fps;
-        let mut steady = None;
+        let mut steady: Option<(u32, Side)> = None;
         for &to in &self.here.frame_rates {
             if !(LOWEST_FPS..from).contains(&to) || steady.is_some_and(|(best, _)| best >= to) {
                 continue;
@@ -338,7 +338,7 @@ impl Case<'_> {
             .min(u64::from(from) * 2)
             .min(u64::from(self.here.usual_kbps) * ENOUGH_BITRATE / 10);
         let to = round_down(to);
-        if u64::from(to) * 2 < u64::from(from) * 3 {
+        if from == 0 || u64::from(to) * 2 < u64::from(from) * 3 {
             return None;
         }
         let mut now = summary(judged, 0);
@@ -432,7 +432,7 @@ impl Case<'_> {
 }
 
 fn id(kind: Kind, change: Change) -> String {
-    fn name(value: impl serde::Serialize + std::fmt::Debug) -> String {
+    fn name(value: impl std::fmt::Debug) -> String {
         format!("{value:?}").to_ascii_lowercase()
     }
     let (from, to) = match change {

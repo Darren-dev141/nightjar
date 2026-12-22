@@ -234,7 +234,8 @@ impl Book {
             self.settle(&place.peer, change.back(), true, now);
             return;
         }
-        match verdict::of(&trial.finding, &self.since(&trial)) {
+        let verdict = verdict::of(&trial.finding, &self.since(&trial));
+        match verdict {
             None => {}
             Some(Ok(())) => {
                 self.trial = None;
