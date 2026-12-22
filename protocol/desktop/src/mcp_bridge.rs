@@ -375,7 +375,7 @@ impl BridgeShared {
                 quality,
                 raw_rgba,
             } => {
-                {
+                let expected_epoch = {
                     let mut guard = self.lock_guard();
                     if let Err(err) = self.check_lease_owner(conn_id) {
                         return OutgoingResponse::plain(McpIpcResponse::err(
@@ -393,10 +393,11 @@ impl BridgeShared {
                             err.message,
                         ));
                     }
-                }
+                    guard.preempt_epoch()
+                };
                 self.pending_capture_count.fetch_add(1, Ordering::AcqRel);
                 let slot = CaptureSlot(Arc::clone(&self.pending_capture_count));
-                self.dispatch_and_wait(
+                let out = self.dispatch_and_wait(
                     req.id,
                     CAPTURE_REPLY_TIMEOUT,
                     |reply, deadline, cancelled| {
@@ -414,7 +415,8 @@ impl BridgeShared {
                             reply,
                         })
                     },
-                )
+                );
+                self.unless_control_ended(expected_epoch, out)
             }
             McpOp::MouseAction(action) => {
                 let summary = format!("{:?}", action.kind);
@@ -561,13 +563,14 @@ impl BridgeShared {
                     }
                     guard.preempt_epoch()
                 };
-                self.dispatch_and_wait(req.id, MAIN_REPLY_TIMEOUT, |reply, _, _| {
+                let out = self.dispatch_and_wait(req.id, MAIN_REPLY_TIMEOUT, |reply, _, _| {
                     BridgeCommand::ClipboardGet {
                         id: req.id,
                         expected_epoch,
                         reply,
                     }
-                })
+                });
+                self.unless_control_ended(expected_epoch, out)
             }
             McpOp::ClipboardSet { text } => {
                 let redacted = redact_clipboard_summary(text.len());
@@ -745,6 +748,23 @@ impl BridgeShared {
             ),
             Err(err) => McpIpcResponse::err(id, err.code, err.message),
         }
+    }
+
+    /// A screenshot or clipboard read waits for a frame or for the PC. When the human
+    /// denied, paused or took over meanwhile, what it got is not handed to the agent.
+    fn unless_control_ended(&self, expected_epoch: u64, out: OutgoingResponse) -> OutgoingResponse {
+        if !out.resp.ok {
+            return out;
+        }
+        let guard = self.lock_guard();
+        if guard.preempt_epoch() == expected_epoch && guard.state(now_ms()) == AgentState::Active {
+            return out;
+        }
+        OutgoingResponse::plain(McpIpcResponse::err(
+            out.resp.id,
+            McpErrorCode::Preempted,
+            "agent control ended before the result was ready",
+        ))
     }
 
     fn dispatch_and_wait(
@@ -2426,6 +2446,82 @@ mod tests {
         // 8. Local UI reset_killed() succeeds -> Idle.
         bridge.reset_killed();
         assert_eq!(bridge.hud_snapshot().state, AgentState::Idle);
+    }
+
+    #[test]
+    fn a_screenshot_or_clipboard_read_that_ends_after_deny_is_not_handed_out() {
+        for (op, deny) in [
+            (McpOp::ClipboardGet, false),
+            (McpOp::ClipboardGet, true),
+            (capture_op(), false),
+            (capture_op(), true),
+        ] {
+            let (_woken, wake) = test_waker();
+            let mut bridge = McpBridge::new_for_test(
+                AgentGuardConfig {
+                    enabled: true,
+                    require_session_approval: false,
+                    ..AgentGuardConfig::default()
+                },
+                wake,
+            );
+            let request = |id, op| McpIpcRequest {
+                id,
+                version: IPC_PROTOCOL_VERSION,
+                profile: McpProfile::ComputerUse,
+                op,
+            };
+            let control = McpOp::AgentControl {
+                action: AgentControlAction::RequestControl,
+                reason: None,
+                limit: None,
+            };
+            assert!(bridge.dispatch_ipc_for_test(request(1, control)).ok);
+
+            let shared = Arc::clone(&bridge.shared);
+            let req = request(2, op);
+            let agent = std::thread::spawn(move || shared.handle_request(None, req).resp);
+            let queued = loop {
+                if let Some(queued) = bridge.drain_commands().pop() {
+                    break queued;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            if deny {
+                let _ = bridge.deny_session();
+            }
+            match queued.cmd {
+                BridgeCommand::ClipboardGet { id, reply, .. } => {
+                    let text = "private".to_owned();
+                    let read = McpIpcResponse::ok(id, McpResult::Clipboard { text });
+                    reply.send(OutgoingResponse::plain(read)).unwrap();
+                }
+                BridgeCommand::CaptureFrame(cap) => {
+                    let geometry = McpBridge::idle_geometry();
+                    let frame = encode_capture_response(&cap, 1, 1, &[0; 4], &geometry, 1, 1);
+                    assert!(frame.resp.ok);
+                    cap.reply.send(frame).unwrap();
+                }
+                _ => panic!("unexpected command"),
+            }
+            let resp = agent.join().unwrap();
+            assert_eq!(resp.ok, !deny);
+            if deny {
+                assert!(resp.result.is_none());
+                assert_eq!(resp.error.unwrap().code, McpErrorCode::Preempted);
+            }
+        }
+    }
+
+    fn capture_op() -> McpOp {
+        McpOp::ScreenCapture {
+            crop: None,
+            max_width: None,
+            max_height: None,
+            format: None,
+            quality: None,
+            raw_rgba: true,
+        }
     }
 
     #[test]
