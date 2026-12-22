@@ -30,6 +30,9 @@ import com.limelight.ui.GlassForm;
 import com.limelight.ui.PageMetrics;
 import com.limelight.ui.StageArt;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * The stage a game stands on: its art from edge to edge and up behind the bar, a status line, its title, one line of facts and its
  * actions at the start side, and the sharp cover at the end side when there is no wide art (client/design/README.md, "The stage").
@@ -51,7 +54,7 @@ public final class GameStage extends ViewGroup {
     private final View words;
     private final TextView status, title, facts;
     private final View statusLine, factsLine, statusDot, factsDot;
-    private final LinearLayout actions;
+    private final StageActions actions;
     private final MaterialButton play;
     private final CoverCard cover;
     private final ImageView coverImage;
@@ -60,7 +63,7 @@ public final class GameStage extends ViewGroup {
     private final int canvasColor;
     private final float wordsStrength;
     private float titleSize;
-    private int insetLeft, insetRight, windowTop, barFoot, follow;
+    private int insetLeft, insetRight, windowTop, barFoot, over, follow;
     private int stageFoot, actionsFoot, scrimTop = -1;
     private boolean coverShown;
 
@@ -90,6 +93,8 @@ public final class GameStage extends ViewGroup {
         coverImage = findViewById(R.id.hero_cover_image);
         coverText = findViewById(R.id.hero_cover_text);
         TextViewCompat.setTextAppearance(title, titleStyle(metrics));
+        // The appearance brings Material's own ink.
+        title.setTextColor(MaterialColors.getColor(title, com.google.android.material.R.attr.colorOnSurface));
         titleSize = title.getTextSize();
         ((LinearLayout.LayoutParams) title.getLayoutParams()).topMargin = metrics.px(metrics.titleTop);
         ((LinearLayout.LayoutParams) factsLine.getLayoutParams()).topMargin = metrics.px(metrics.factsTop);
@@ -148,13 +153,13 @@ public final class GameStage extends ViewGroup {
         button.setTag(R.id.stage_actions, word);
         ((LinearLayout.LayoutParams) button.getLayoutParams()).setMarginStart(actionGap);
         actions.addView(button);
-        word(button, word);
+        word(button, metrics.phone() ? null : word);
         return button;
     }
 
     /** A button's word, or its icon alone in a square; nothing changes when it has that already. */
     private void word(MaterialButton button, CharSequence word) {
-        boolean alone = word == null || word.length() == 0 || metrics.phone();
+        boolean alone = word == null || word.length() == 0;
         String next = alone ? "" : word.toString();
         if (next.equals(button.getTag(R.id.stage_words))) return;
         button.setTag(R.id.stage_words, next);
@@ -172,7 +177,8 @@ public final class GameStage extends ViewGroup {
     void setActionWord(MaterialButton button, CharSequence word, CharSequence description) {
         button.setTag(R.id.stage_actions, word);
         button.setContentDescription(description);
-        word(button, word);
+        // A phone's has its word only where the row under Play gave it one.
+        if (!metrics.phone() || button.length() > 0) word(button, word);
         requestLayout();
     }
 
@@ -224,8 +230,15 @@ public final class GameStage extends ViewGroup {
         requestLayout();
     }
 
+    /** What stands over the words under the bar, in pixels: a page's way back. The cover keeps its place beside it. */
+    void setOver(int pixels) {
+        if (over == pixels) return;
+        over = pixels;
+        requestLayout();
+    }
+
     /** The page's margin inside a window this wide: a very wide one centres the page. */
-    private int side(int width) {
+    int side(int width) {
         int inner = width - insetLeft - insetRight;
         return Math.max(metrics.marginPx(), (inner - metrics.px(MAX_PAGE)) / 2 + metrics.marginPx());
     }
@@ -245,13 +258,13 @@ public final class GameStage extends ViewGroup {
         int wordsRoom = phone ? content : Math.round(Math.min(metrics.px(MAX_WORDS), content * WORDS_SHARE));
         stageFoot = windowTop + metrics.px(metrics.stage);
         actionsFoot = phone ? stageFoot + metrics.px(PHONE_BELOW_ART) : stageFoot - metrics.px(metrics.underActions);
-        int least = barFoot + metrics.px(phone ? 24 : 4);
+        int least = barFoot + over + metrics.px(phone ? 24 : 4);
         int room = actionsFoot - least - gap - actions.getMeasuredHeight();
         fitTitle(wordsRoom, room);
-        int over = words.getMeasuredHeight() - room;
-        if (over > 0) {
-            stageFoot += over;
-            actionsFoot += over;
+        int missing = words.getMeasuredHeight() - room;
+        if (missing > 0) {
+            stageFoot += missing;
+            actionsFoot += missing;
         }
         if (coverShown) {
             int top = phone ? barFoot + metrics.px(PHONE_COVER_TOP) : barFoot + metrics.px(COVER_UNDER_BAR);
@@ -266,32 +279,43 @@ public final class GameStage extends ViewGroup {
     }
 
     /**
-     * The quiet actions give up their words, the last one first, before the row would run past its room. Decided from the words
-     * themselves and not by trying them on: a view that changes while it is measured would be measured for ever.
+     * The quiet actions give up their words, the last one first and Quit game after them, before the row would run past its room.
+     * Where even their icons leave Play too little, they stand under it. Decided from the words themselves and not by trying them on: a
+     * view that changes while it is measured would be measured for ever.
      */
     private void fitActions(int room, boolean phone) {
-        int height = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-        if (!phone) {
-            play.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), height);
-            int count = actions.getChildCount(), icon = metrics.px(STAGE_ACTION), words = count;
-            while (words > 1) {
-                int needed = play.getMeasuredWidth();
-                for (int i = 1; i < count; i++) {
-                    CharSequence word = (CharSequence) actions.getChildAt(i).getTag(R.id.stage_actions);
-                    needed += actionGap + (word == null || i >= words ? icon : wide((MaterialButton) actions.getChildAt(i), word));
-                }
-                if (needed <= room) break;
-                words--;
-            }
-            for (int i = 1; i < count; i++) {
-                MaterialButton button = (MaterialButton) actions.getChildAt(i);
-                word(button, i < words ? (CharSequence) button.getTag(R.id.stage_actions) : null);
+        int free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+        List<GlassButton> quiet = new ArrayList<>();
+        for (int i = 1; i < actions.getChildCount(); i++) {
+            if (actions.getChildAt(i).getVisibility() != GONE) quiet.add((GlassButton) actions.getChildAt(i));
+        }
+        int icon = metrics.px(STAGE_ACTION), between = actionGap, icons = quiet.size() * (between + icon);
+        play.measure(free, free);
+        boolean under = !quiet.isEmpty() && play.getMeasuredWidth() + icons > room;
+        actions.setUnder(under, phone, between);
+        if (phone) {
+            // Beside Play they are icons; under it all of them have their words or none.
+            boolean words = under;
+            int cell = (room + between) / Math.max(1, quiet.size()) - between;
+            for (GlassButton button : quiet) words &= wide(button, wordOf(button)) <= cell;
+            for (GlassButton button : quiet) word(button, words ? wordOf(button) : null);
+        } else {
+            int spare = (under ? room + between : room - play.getMeasuredWidth()) - icons;
+            quiet.sort((a, b) -> Boolean.compare(b.isDanger(), a.isDanger()));
+            for (GlassButton button : quiet) {
+                spare -= wide(button, wordOf(button)) - icon;
+                word(button, spare >= 0 ? wordOf(button) : null);
             }
         }
-        actions.measure(MeasureSpec.makeMeasureSpec(room, phone ? MeasureSpec.EXACTLY : MeasureSpec.AT_MOST), height);
+        actions.measure(MeasureSpec.makeMeasureSpec(room, phone ? MeasureSpec.EXACTLY : MeasureSpec.AT_MOST), free);
+    }
+
+    private static CharSequence wordOf(MaterialButton button) {
+        return (CharSequence) button.getTag(R.id.stage_actions);
     }
 
     private int wide(MaterialButton button, CharSequence word) {
+        if (word == null) return metrics.px(STAGE_ACTION);
         return Math.round(button.getPaint().measureText(word.toString())) + button.getIconSize() + metrics.px(9 + 15 + 18) + 1;
     }
 
@@ -320,7 +344,7 @@ public final class GameStage extends ViewGroup {
     }
 
     private int lineOf(float size) {
-        return Math.round(size * (metrics.phone() ? 38f / 32f : 1.09f));
+        return Math.round(size * (metrics.phone() ? 38f / 32f : 1.15f));
     }
 
     private static boolean whole(CharSequence text, TextPaint paint, int width) {

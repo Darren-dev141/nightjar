@@ -74,7 +74,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     private static final long DEBOUNCE_MS = 250;
     /** Follow-up refresh after returning from another screen so host session teardown is reflected on Home. */
     private static final long RESUME_REFRESH_MS = 1500;
-    private static final int COVER_WIDTH_DP = 140;
+    static final int COVER_WIDTH_DP = 140;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {

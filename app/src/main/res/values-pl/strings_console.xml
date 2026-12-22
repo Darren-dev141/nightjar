@@ -25,8 +25,8 @@
     <string name="console_empty_body">Sparuj Nightjar z komputerem, aby zobaczyć tutaj jego gry.</string>
     <string name="console_empty_open_hosts">Przejdź do komputerów</string>
     <string name="console_detail_profile">Ustawienia strumienia</string>
-    <string name="console_detail_replaces">Gra %1$s jest uruchomiona. Uruchomienie tej gry ją zamknie.</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
+    <string name="console_detail_replaces">Gra %1$s jest uruchomiona. Uruchomienie tej gry ją zakończy.</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <string name="console_profile_main">Ustawienia główne</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Ostatnio grane</string>

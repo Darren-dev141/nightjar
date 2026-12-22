@@ -730,7 +730,7 @@ public class ShellNavigationTest {
         } finally {
             controller.pause().stop().destroy();
         }
-        // All games and the TV game page start their headings and covers on the same keyline edge.
+        // All games and the game page start their headings and rows on the same keyline edge.
         try (var other = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
             android.app.Activity activity = other.get();
             android.widget.FrameLayout allHost = new android.widget.FrameLayout(activity);
@@ -741,12 +741,11 @@ public class ShellNavigationTest {
             assertEquals("activity_all_games", keyline, contentLeft(allHost, allGames.findViewById(R.id.page_title)));
 
             android.widget.FrameLayout detailHost = new android.widget.FrameLayout(activity);
-            ViewGroup detailTv = (ViewGroup) android.view.LayoutInflater.from(activity).inflate(R.layout.activity_game_detail_tv, detailHost, false);
+            ViewGroup detailTv = (ViewGroup) android.view.LayoutInflater.from(activity).inflate(R.layout.activity_game_detail, detailHost, false);
             detailHost.addView(detailTv);
             layOut(detailHost);
             assertNotNull("the frame is the same on every page", detailTv.findViewById(R.id.shell_bar));
-            View poster = detailTv.findViewById(R.id.detail_poster);
-            assertEquals("activity_game_detail_tv", keyline, contentLeft(detailHost, poster) - poster.getPaddingStart());
+            assertEquals("activity_game_detail", keyline, contentLeft(detailHost, detailTv.findViewById(R.id.detail_rows)));
         }
     }
 

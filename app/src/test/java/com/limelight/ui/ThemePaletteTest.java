@@ -237,7 +237,7 @@ public class ThemePaletteTest {
     @Test
     @Config(qualifiers = "notnight")
     public void darkOledAndHighContrastDrawablesStayDarkUnderLightSystemTheme() {
-        int[] drawables = {R.drawable.bg_detail_card, R.drawable.bg_search_sky, R.drawable.settings_search_background};
+        int[] drawables = {R.drawable.bg_search_sky, R.drawable.settings_search_background};
         Context dark = themed(R.style.DarkTheme);
         Context oled = themed(R.style.OledBlackTheme);
         Context hc = new ContextThemeWrapper(themed(R.style.DarkTheme), R.style.ThemeOverlay_Nightjar_HighContrast);

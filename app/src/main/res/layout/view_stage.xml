@@ -24,12 +24,12 @@
                 android:textAppearance="@style/TextAppearance.Nightjar.Body" android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
     </LinearLayout>
-    <LinearLayout android:id="@+id/stage_actions" android:layout_width="wrap_content" android:layout_height="wrap_content"
+    <com.limelight.console.StageActions android:id="@+id/stage_actions" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center_vertical" android:clipChildren="false" android:clipToPadding="false">
         <com.limelight.ui.GlassButton android:id="@+id/hero_play" style="@style/Widget.Nightjar.Glass.Play"
-            android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="2"
             android:text="@string/library_play" />
-    </LinearLayout>
+    </com.limelight.console.StageActions>
     <com.limelight.ui.CoverCard android:id="@+id/hero_cover" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:visibility="gone" android:importantForAccessibility="noHideDescendants">
         <com.limelight.ui.CoverFrame android:id="@+id/console_cover_frame" android:layout_width="match_parent" android:layout_height="match_parent">

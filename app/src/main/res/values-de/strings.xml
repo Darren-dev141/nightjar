@@ -467,7 +467,7 @@
     <string name="game_info_story">Hauptstory</string>
     <string name="game_info_extras">Hauptstory + Extras</string>
     <string name="game_info_everything">Alles</string>
-    <string name="game_info_hours">%1$s Std.</string>
+    <string name="game_info_hours">%1$s Std.</string>
     <string name="game_info_genre">Genre</string>
     <string name="game_info_any_genre">Alle Genres</string>
     <string name="game_info_length">Länge</string>

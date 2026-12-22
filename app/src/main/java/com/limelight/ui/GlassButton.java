@@ -105,6 +105,10 @@ public class GlassButton extends MaterialButton {
         applyLook();
     }
 
+    public boolean isDanger() {
+        return danger;
+    }
+
     @Override
     protected void onFocusChanged(boolean gainFocus, int direction, android.graphics.Rect previously) {
         super.onFocusChanged(gainFocus, direction, previously);

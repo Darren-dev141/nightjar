@@ -25,8 +25,8 @@
     <string name="console_empty_body">将 Nightjar 与 PC 配对后，可在此查看其游戏。</string>
     <string name="console_empty_open_hosts">前往电脑</string>
     <string name="console_detail_profile">串流设置</string>
-    <string name="console_detail_replaces">%1$s 正在运行。开始此游戏会将其关闭。</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
+    <string name="console_detail_replaces">%1$s 正在运行。启动此游戏会将其退出。</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <string name="console_profile_main">主要设置</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">最近玩过</string>

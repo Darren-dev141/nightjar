@@ -12,7 +12,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
+import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import com.limelight.PcViewLifecycleTest;
 import com.limelight.R;
@@ -36,8 +38,9 @@ import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.time.Instant;
-import java.util.List;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -91,7 +94,7 @@ public class ConsoleLowFixesTest {
     }
 
     @Test
-    public void aau57_gameDetailFactsBinderAcceptsPreparsedDetailsWithoutDoubleLookup() throws Exception {
+    public void aau57_gamePageShowsPreparsedDetailsWithoutDoubleLookup() throws Exception {
         Context app = RuntimeEnvironment.getApplication();
         GlPreferences gl = GlPreferences.readPreferences(app);
         gl.savedFingerprint = Build.FINGERPRINT;
@@ -106,7 +109,6 @@ public class ConsoleLowFixesTest {
         try (ActivityController<GameDetailShellTest.Detail> controller =
                      Robolectric.buildActivity(GameDetailShellTest.Detail.class, intent).setup()) {
             GameDetailShellTest.Detail activity = controller.get();
-            GameDetailFactsBinder binder = new GameDetailFactsBinder(activity);
 
             JSONObject rich = new JSONObject()
                     .put("summary", "Think with portals.")
@@ -124,11 +126,21 @@ public class ConsoleLowFixesTest {
             GameInfoModel.Details details = GameInfoModel.details(rich);
             assertNotNull(details);
 
-            binder.bind(rich, details);
+            activity.bindFactsForTest(rich);
+            assertEquals(View.VISIBLE, activity.findViewById(R.id.detail_about).getVisibility());
+            assertEquals("Think with portals.", ((TextView) activity.findViewById(R.id.detail_synopsis)).getText().toString());
+            assertTrue(activity.findViewById(R.id.detail_rating_members).getContentDescription().toString().contains("92 / 100"));
+            assertEquals("nobody rated it for the press", View.GONE, activity.findViewById(R.id.detail_rating_critics).getVisibility());
+            Map<String, String> facts = new HashMap<>();
+            for (GameAbout.Fact fact : GameAbout.factsOf(activity, details)) facts.put(fact.name, fact.value);
+            assertEquals("Valve", facts.get(activity.getString(R.string.game_info_publisher)));
+            assertEquals("2007", facts.get(activity.getString(R.string.game_info_released)));
+            assertEquals("Puzzle", facts.get(activity.getString(R.string.game_info_genres)));
+            assertEquals("Sci-fi", facts.get(activity.getString(R.string.game_info_themes)));
+            assertTrue(facts.get(activity.getString(R.string.game_info_time_to_beat)).contains("8"));
 
-            List<String> described = GameInfo.describe(activity, rich, details.timeToBeat);
-            assertFalse(described.isEmpty());
-            assertTrue(described.get(0).contains("Puzzle"));
+            activity.bindFactsForTest(null);
+            assertEquals("nothing known, nothing shown", View.GONE, activity.findViewById(R.id.detail_about).getVisibility());
         }
     }
 

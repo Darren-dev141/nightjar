@@ -30,4 +30,14 @@
     <item name="home_stage" type="id" />
     <item name="hero_more" type="id" />
     <item name="console_view" type="id" />
+    <!-- A game's page: the stage's quiet actions and the rows under it, which only code creates. -->
+    <item name="detail_check" type="id" />
+    <item name="detail_favourite" type="id" />
+    <item name="detail_options" type="id" />
+    <item name="detail_end" type="id" />
+    <item name="detail_profile" type="id" />
+    <item name="detail_controller" type="id" />
+    <item name="detail_profile_choose" type="id" />
+    <item name="detail_quit_on_leave" type="id" />
+    <item name="detail_hide" type="id" />
 </resources>

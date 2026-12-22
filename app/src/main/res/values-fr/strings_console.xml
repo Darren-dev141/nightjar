@@ -25,8 +25,8 @@
     <string name="console_empty_body">Associez Nightjar à un PC pour voir ici ses jeux.</string>
     <string name="console_empty_open_hosts">Aller aux PC</string>
     <string name="console_detail_profile">Paramètres du flux</string>
-    <string name="console_detail_replaces">%1$s est en cours. Lancer ce jeu le fermera.</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
+    <string name="console_detail_replaces">%1$s est en cours. Lancer ce jeu le quittera.</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <string name="console_profile_main">Paramètres principaux</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Joués récemment</string>

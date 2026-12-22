@@ -467,7 +467,7 @@
     <string name="game_info_story">Сюжет</string>
     <string name="game_info_extras">Сюжет + доп. задания</string>
     <string name="game_info_everything">Всё</string>
-    <string name="game_info_hours">%1$s ч</string>
+    <string name="game_info_hours">%1$s ч</string>
     <string name="game_info_genre">Жанр</string>
     <string name="game_info_any_genre">Любой жанр</string>
     <string name="game_info_length">Длительность</string>

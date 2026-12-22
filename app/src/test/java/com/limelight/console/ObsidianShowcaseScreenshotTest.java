@@ -37,7 +37,6 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.StreamSettings;
-import com.limelight.ui.HeroStageView;
 import com.limelight.ui.InputSource;
 import com.limelight.ui.ScreenShots;
 import com.limelight.ui.ShellBar;
@@ -693,10 +692,9 @@ public class ObsidianShowcaseScreenshotTest {
             GameDetailShellTest.Detail detail = controller.get();
             covers = new CoverLoaders(detail, "unique", 200);
             ReflectionHelpers.setField(detail, "covers", covers);
-            HeroStageView stage = detail.heroStageForTest();
-            stage.setWorker(Runnable::run);
             detail.render(model, tower);
-            stage.show(illustratedArt(0, 960, 540, false), false);
+            ((GameStage) detail.findViewById(R.id.detail_stage)).art()
+                    .show("wide", illustratedArt(0, 960, 540, false), null, model.title, false);
             JSONObject facts = new JSONObject()
                     .put("summary", "An open-world action-adventure RPG set in Night City, a megalopolis obsessed with power, glamour, and body modification.")
                     .put("rating", 87.6)

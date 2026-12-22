@@ -260,9 +260,11 @@ public class FocusVisibilityTest {
     @Test @Config(qualifiers = "television")
     public void theGamePagesSwitchRowShowsFocusOnTelevision() {
         try (var screen = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
-            View row = LayoutInflater.from(screen.get()).inflate(R.layout.view_detail_quit_on_leave, null);
-            ((ViewGroup) screen.get().findViewById(android.R.id.content)).addView(row);
-            row.setVisibility(View.VISIBLE);
+            android.widget.LinearLayout column = new android.widget.LinearLayout(screen.get());
+            column.setOrientation(android.widget.LinearLayout.VERTICAL);
+            ((ViewGroup) screen.get().findViewById(android.R.id.content)).addView(column);
+            com.limelight.preferences.RowPage page = new com.limelight.preferences.RowPage(column);
+            View row = page.toggle(page.surface(), "Quit the game when I leave", "Off", false, on -> { });
             assertEveryStopShowsFocus("game page switch row", row);
         }
     }

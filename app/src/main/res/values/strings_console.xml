@@ -32,8 +32,8 @@
     <string name="console_pc_off_body">Check that the PC is awake, connected and running its streaming app.</string>
     <string name="console_empty_wake_pc">Wake up</string>
     <string name="console_detail_profile">Stream settings</string>
-    <string name="console_detail_replaces">%1$s is running. Playing this game closes it.</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
+    <string name="console_detail_replaces">%1$s is running. Playing this game quits it.</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <string name="console_profile_main">Main settings</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Recently played</string>

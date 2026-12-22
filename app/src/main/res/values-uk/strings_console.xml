@@ -25,8 +25,8 @@
     <string name="console_empty_body">Зв’яжіть Nightjar із ПК, щоб бачити тут його ігри.</string>
     <string name="console_empty_open_hosts">Перейти до ПК</string>
     <string name="console_detail_profile">Налаштування трансляції</string>
-    <string name="console_detail_replaces">%1$s запущено. Якщо почати цю гру, її буде закрито.</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
+    <string name="console_detail_replaces">%1$s запущено. Запуск цієї гри завершить її.</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <string name="console_profile_main">Основні налаштування</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Нещодавно запускалися</string>

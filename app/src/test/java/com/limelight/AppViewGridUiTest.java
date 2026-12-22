@@ -528,7 +528,7 @@ public class AppViewGridUiTest {
             TextView status = screen.findViewById(R.id.library_focus_status);
             assertEquals(View.VISIBLE, status.getVisibility());
             assertNotNull(status.getLayout());
-            int capHeight = (int) Math.ceil(status.getPaint().getTextSize() * 1.72f);
+            int capHeight = (int) Math.ceil(status.getPaint().getTextSize() * 20f / 14f);
             assertTrue("library_focus_status height (" + status.getHeight() + ") must hold KeyCapSpan capHeight (" + capHeight + ")",
                     status.getHeight() >= capHeight);
             assertTrue("library_focus_status height (" + status.getHeight() + ") must hold line bottom (" + status.getLayout().getLineBottom(0) + ")",

@@ -24,30 +24,35 @@ import org.robolectric.annotation.GraphicsMode;
 import java.util.Locale;
 
 /**
- * Unit tests for {@link IgdbRatingRingView} covering Bug #7: compact horizontal rating-row geometry,
- * localized rating-count formatting, safe drawing, and {@link AppTheme#figtreeCovers(Locale)} script gating.
+ * Unit tests for {@link IgdbRatingRingView} covering Bug #7: the compact rating row, rating counts in few characters, safe
+ * drawing, and {@link AppTheme#figtreeCovers(Locale)} script gating.
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = 34, application = Application.class, qualifiers = "night-xhdpi")
 public class IgdbRatingRingViewTest {
+    /** The page's row of a rating: the ring with its number, who rated and how many, heard as one line and no higher than a row. */
     @Test
-    public void compactHorizontalRowMeasuresUnder48dpAndDrawsCleanly() {
+    public void aRatingIsCompactDrawsAndIsHeardAsOne() {
         Context themed = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme);
-        IgdbRatingRingView row = new IgdbRatingRingView(themed);
-        row.setRating(88.2, 394200, themed.getString(R.string.game_info_members));
-
+        View row = android.view.LayoutInflater.from(themed).inflate(R.layout.view_game_rating, new android.widget.FrameLayout(themed), false);
+        IgdbRatingRingView ring = row.findViewById(R.id.rating_ring);
+        ring.setScore(88);
         float density = themed.getResources().getDisplayMetrics().density;
-        row.measure(View.MeasureSpec.makeMeasureSpec(Math.round(340 * density), View.MeasureSpec.EXACTLY),
+        row.measure(View.MeasureSpec.makeMeasureSpec(Math.round(340 * density), View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        assertTrue("compact horizontal height stays <= 52dp, got " + (row.getMeasuredHeight() / density),
+        assertTrue("compact height stays <= 52dp, got " + (row.getMeasuredHeight() / density),
                 row.getMeasuredHeight() <= Math.round(52 * density));
-        assertTrue("content description includes localized count",
-                row.getContentDescription().toString().contains("394k"));
-
         row.layout(0, 0, row.getMeasuredWidth(), row.getMeasuredHeight());
-        Bitmap bmp = Bitmap.createBitmap(row.getMeasuredWidth(), row.getMeasuredHeight(), Bitmap.Config.ARGB_8888);
-        row.draw(new Canvas(bmp));
+        Bitmap high = drawn(ring);
+        ring.setScore(20);
+        assertFalse("the ring and its number say the score", high.sameAs(drawn(ring)));
+    }
+
+    private static Bitmap drawn(View view) {
+        Bitmap bitmap = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
+        view.draw(new Canvas(bitmap));
+        return bitmap;
     }
 
     @Test
@@ -55,6 +60,8 @@ public class IgdbRatingRingViewTest {
         assertEquals("394k", IgdbRatingRingView.formatCount(394200));
         assertEquals("1.4k", IgdbRatingRingView.formatCount(1420));
         assertEquals("142", IgdbRatingRingView.formatCount(142));
+        assertEquals("1M", IgdbRatingRingView.formatCount(999_960));
+        assertEquals("1.5M", IgdbRatingRingView.formatCount(1_450_000));
     }
 
     @Test

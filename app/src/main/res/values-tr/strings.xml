@@ -467,7 +467,7 @@
     <string name="game_info_story">Hikâye</string>
     <string name="game_info_extras">Hikâye + ekstralar</string>
     <string name="game_info_everything">Her şey</string>
-    <string name="game_info_hours">%1$s sa</string>
+    <string name="game_info_hours">%1$s sa</string>
     <string name="game_info_genre">Tür</string>
     <string name="game_info_any_genre">Tüm türler</string>
     <string name="game_info_length">Uzunluk</string>
