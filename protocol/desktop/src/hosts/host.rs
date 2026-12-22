@@ -559,9 +559,11 @@ impl Target {
         }
     }
 
-    /// The PC forgot this device after the snapshot was taken: nothing else about it changed.
-    pub(super) fn unpaired_as(&mut self, now: &Self) {
-        self.entry.shared.server_certificate = None;
+    /// The PC forgot or paired this device after the snapshot was taken: nothing else about it
+    /// changed.
+    pub(super) fn paired_as(&mut self, now: &Self) {
+        let pin = &now.entry.shared.server_certificate;
+        self.entry.shared.server_certificate.clone_from(pin);
         self.epoch = now.epoch;
     }
 

@@ -6,7 +6,7 @@ use std::sync::mpsc::channel;
 use std::time::Instant;
 
 use nightjar_core::http::native_api::session::{ActionId, Session};
-use nightjar_core::http::{App, InfoPath, PcPower, ServerInfo, StreamMove};
+use nightjar_core::http::{App, InfoPath, PcPower, ServerInfo, StreamMove, certificate_sha256};
 
 use super::{
     ANOTHER_PC_ANSWERS, Art, Hosts, Lane, MDNS_SERVICE, NativeRead, PcJob, PcPowerStep,
@@ -84,18 +84,34 @@ impl Selection {
             fn paired(target: &Target) -> bool {
                 target.entry.shared.server_certificate.is_some()
             }
+            // A PIN and an invite for the same PC can both be under way. Whichever ends second
+            // brings the certificate the first one saved, which is no other PC's.
+            let brought = match event {
+                Event::Paired {
+                    result: Ok(pem), ..
+                } => Some(pem),
+                Event::Invited { result: Ok(r), .. } => Some(&r.server_certificate_pem),
+                _ => None,
+            };
+            let brought = brought.and_then(|pem| certificate_sha256(pem).ok());
+            let agrees = |target: &Target| {
+                let pin = target.entry.shared.server_certificate.as_deref();
+                brought.is_some() && pin.and_then(|pem| certificate_sha256(pem).ok()) == brought
+            };
             // A card that has just identified itself holds nothing an accepted invite could
             // replace. `apply_invite` looks for other services with its ID once more.
             if matches!(event, Event::Invited { .. }) {
-                current
-                    .peers
-                    .retain(|now| paired(now) || self.peers.iter().any(|old| old.id == now.id));
+                current.peers.retain(|now| {
+                    (paired(now) && !agrees(now)) || self.peers.iter().any(|old| old.id == now.id)
+                });
             }
             // An old pairing that a poll found to be gone meanwhile is what this one replaces.
             for old in self.source.iter_mut().chain(&mut self.peers) {
                 let mut cards = current.source.iter().chain(&current.peers);
-                if let Some(now) = cards.find(|now| now.id == old.id && !paired(now)) {
-                    old.unpaired_as(now);
+                if let Some(now) = cards.find(|now| now.id == old.id)
+                    && (!paired(now) || agrees(now))
+                {
+                    old.paired_as(now);
                 }
             }
             let by_port = [&*self, &current].iter().all(|s| {
