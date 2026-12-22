@@ -52,6 +52,8 @@ final class MediaCodecTelemetry {
     volatile float judgedPyroWaveLossPercent;
     final LossWindow lossWindow = new LossWindow();
     final LossWindow pyroWaveLossWindow = new LossWindow();
+    // Overlay updates in a row that found frames received and none shown.
+    int unshownTicks;
     final AtomicLong receivedVideoBytes = new AtomicLong();
     private long bitrateWindowStartNs;
     private long bitrateWindowStartBytes;

@@ -107,7 +107,7 @@ fn verdicts(losses: impl Iterator<Item = Option<f32>>) -> (usize, usize, usize) 
     let (mut marked, mut cuts, mut now_ms) = (0, 0, 0);
     for loss_percent in losses {
         now_ms += 1000;
-        let mark = health(None, None, None, Some(8.0), loss_percent, None);
+        let mark = health(None, None, None, Some(8.0), loss_percent, None, 0);
         marked += usize::from(mark != Health::Good);
         let stats = Stats {
             now_ms,

@@ -25,6 +25,9 @@ pub struct Measures {
     /// The loss the mark goes by, `None` while too few frames came to judge it
     /// ([`nightjar_policy::stats::LossWindow`]).
     pub judged_loss_percent: Option<f32>,
+    /// Seconds in a row that brought frames and showed none
+    /// ([`nightjar_policy::overlay::unshown_ticks`]).
+    pub unshown_ticks: u32,
     pub network_ms: Option<f32>,
     pub variance_ms: Option<f32>,
     /// The video header's processing time, the number Artemis and Moonlight show.
@@ -185,6 +188,7 @@ pub fn compact(m: &Measures) -> Compact {
             m.network_ms,
             m.judged_loss_percent,
             m.decode_ms,
+            m.unshown_ticks,
         ),
         text: values.join(" · "),
     }
@@ -216,6 +220,7 @@ pub fn micro(m: &Measures) -> Compact {
             m.network_ms,
             m.judged_loss_percent,
             m.decode_ms,
+            m.unshown_ticks,
         ),
         text: values.join(" · "),
     }
@@ -516,6 +521,7 @@ mod tests {
             wire_mbps: None,
             loss_percent: Some(0.12),
             judged_loss_percent: Some(0.12),
+            unshown_ticks: 0,
             network_ms: Some(7.6),
             variance_ms: Some(1.2),
             host_ms: Some(3.24),
@@ -694,6 +700,14 @@ mod tests {
             ..still
         };
         assert_eq!(compact(&judged).health, Health::Poor);
+        // Frames that come and are not shown, second after second.
+        let stuck = Measures {
+            rendered_fps: Some(0.0),
+            unshown_ticks: 3,
+            ..still
+        };
+        assert_eq!(compact(&stuck).health, Health::Poor);
+        assert_eq!(micro(&stuck).health, Health::Poor);
     }
 
     #[test]

@@ -1,8 +1,9 @@
 //! The performance overlay: the Compact line's health mark and when to ask the host for its
 //! hardware readings.
 //!
-//! Android's `PerformanceOverlay.health` and `healthGlyph`, `NvConnection.pollHardwareMetrics`
-//! and `Game.receiveHardwareMetrics`.
+//! Android calls [`health`] and [`unshown_ticks`] over JNI. The rest follows its
+//! `PerformanceOverlay.healthGlyph`, `NvConnection.pollHardwareMetrics` and
+//! `Game.receiveHardwareMetrics`.
 
 /// The stream's health as the Compact line's mark shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +41,20 @@ pub fn faster_than_screen(received_fps: Option<f32>, refresh_hz: Option<f32>) ->
 }
 
 /// Below this many received frames a second the picture stands still, or nearly.
-pub const STILL_FPS: f32 = 5.0;
+const STILL_FPS: f32 = 5.0;
+/// Ticks in a row that brought frames and showed none, from which on the mark is poor.
+const UNSHOWN_TICKS: u32 = 3;
+
+/// How many ticks in a row, this one included, brought frames and showed none, for [`health`].
+/// `before` is the count at the last tick. A tick without frames, or without a reading of the
+/// shown ones, leaves it as it is.
+pub fn unshown_ticks(before: u32, shown_fps: Option<f32>, received_fps: Option<f32>) -> u32 {
+    match (known(shown_fps), known(received_fps)) {
+        (Some(shown), _) if shown > 0.0 => 0,
+        (Some(_), Some(received)) if received > 0.0 => before.saturating_add(1),
+        _ => before,
+    }
+}
 
 /// Poor for loss of 5 % or more, a round trip of 80 ms or more, or a quarter of the frames the
 /// screen can show not shown; Fair from 1 % loss, 40 ms, a tenth of those frames not shown, or
@@ -49,9 +63,10 @@ pub const STILL_FPS: f32 = 5.0;
 /// one. The frames the screen can show are the received ones, but at most `refresh_hz`, the
 /// panel's refresh rate when known: a stream faster than the screen is not a fault.
 ///
-/// A host may send a picture that stands still only twice a second. Below [`STILL_FPS`] the rate
-/// is no fault, however few frames were shown, and only loss and the round trip count. Android's
-/// `PerformanceOverlay.health` does not do this yet.
+/// A host may send a picture that stands still only twice a second. Below 5 received frames a
+/// second a low shown rate is no fault. Only frames that come and are not shown for three ticks
+/// ([`unshown_ticks`]) are, at any rate. `loss_percent` is the loss that may be judged
+/// ([`LossWindow`](crate::stats::LossWindow)).
 pub fn health(
     shown_fps: Option<f32>,
     received_fps: Option<f32>,
@@ -59,6 +74,7 @@ pub fn health(
     network_ms: Option<f32>,
     loss_percent: Option<f32>,
     decode_ms: Option<f32>,
+    unshown_ticks: u32,
 ) -> Health {
     let (shown, received, network, loss, decode) = (
         known(shown_fps),
@@ -82,6 +98,7 @@ pub fn health(
     if loss.is_some_and(|l| l >= 5.0)
         || network.is_some_and(|n| n >= 80.0)
         || frames.is_some_and(|(s, r)| s < r * 0.75)
+        || unshown_ticks >= UNSHOWN_TICKS
     {
         return Health::Poor;
     }
@@ -276,6 +293,26 @@ fn short_gpu_name(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The mark of a stream whose frames are shown.
+    fn health(
+        shown_fps: Option<f32>,
+        received_fps: Option<f32>,
+        refresh_hz: Option<f32>,
+        network_ms: Option<f32>,
+        loss_percent: Option<f32>,
+        decode_ms: Option<f32>,
+    ) -> Health {
+        super::health(
+            shown_fps,
+            received_fps,
+            refresh_hz,
+            network_ms,
+            loss_percent,
+            decode_ms,
+            0,
+        )
+    }
 
     #[test]
     fn statistics_distinguish_duplicates_after_shortening_without_exposing_host_ids() {
@@ -477,6 +514,33 @@ mod tests {
         assert_eq!(still(Some(8.0), Some(5.0)), Health::Poor);
         assert_eq!(still(Some(40.0), None), Health::Fair);
         assert_eq!(still(Some(80.0), None), Health::Poor);
+    }
+
+    #[test]
+    fn frames_that_come_and_are_never_shown_are_marked_on_a_still_picture_too() {
+        let mut unshown = 0;
+        let mut tick = |shown, received| {
+            unshown = unshown_ticks(unshown, shown, received);
+            super::health(shown, received, None, Some(8.0), Some(0.0), None, unshown)
+        };
+        let (none, two) = (Some(0.0), Some(2.0));
+        // The decoder is stuck. A second without a frame changes nothing.
+        assert_eq!(tick(none, two), Health::Good);
+        assert_eq!(tick(None, None), Health::Good);
+        assert_eq!(tick(none, two), Health::Good);
+        assert_eq!(tick(none, two), Health::Poor);
+        assert_eq!(tick(None, None), Health::Poor);
+        assert_eq!(tick(none, two), Health::Poor);
+        // One frame on the screen ends it, and frames shown a tick late never add up to it.
+        for _ in 0..5 {
+            assert_eq!(tick(two, two), Health::Good);
+            assert_eq!(tick(none, two), Health::Good);
+            assert_eq!(tick(none, two), Health::Good);
+        }
+        // Without a reading of the shown frames nothing is known.
+        assert_eq!(unshown_ticks(2, None, two), 2);
+        assert_eq!(unshown_ticks(2, Some(-1.0), two), 2);
+        assert_eq!(unshown_ticks(2, none, Some(-1.0)), 2);
     }
 
     #[test]

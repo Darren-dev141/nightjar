@@ -621,9 +621,12 @@ impl Streaming {
                 8
             },
         );
+        let rendered_fps =
+            (w.shown > 0 || received > 0).then(|| (f64::from(w.shown) / secs) as f32);
+        let received_fps = (received > 0).then(|| (received as f64 / secs) as f32);
         let measures = overlay::Measures {
-            rendered_fps: (w.shown > 0 || received > 0).then(|| (f64::from(w.shown) / secs) as f32),
-            received_fps: (received > 0).then(|| (received as f64 / secs) as f32),
+            rendered_fps,
+            received_fps,
             refresh_hz: self.plan.display.reported_refresh_hz(),
             video_mbps: (received > 0)
                 .then(|| {
@@ -635,6 +638,11 @@ impl Streaming {
                 .flatten(),
             loss_percent: measured_loss,
             judged_loss_percent: judged_loss,
+            unshown_ticks: nightjar_policy::overlay::unshown_ticks(
+                self.last_measures.unshown_ticks,
+                rendered_fps,
+                received_fps,
+            ),
             network_ms: stats
                 .rtt
                 .map(|(rtt, _)| (rtt.as_secs_f64() * 1000.0) as f32),
