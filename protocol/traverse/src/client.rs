@@ -265,6 +265,11 @@ impl ClientTunnel {
         status
     }
 
+    /// True for handles to the same connection attempt, including while it starts.
+    pub fn same_attempt(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.shared, &other.shared)
+    }
+
     pub fn is_active(&self) -> bool {
         matches!(
             self.status(),

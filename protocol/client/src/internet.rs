@@ -7,6 +7,7 @@
 //! of this device; the caller then talks to that address exactly as to the host, so streams,
 //! pairing pins and Moonlight's engine stay as they are.
 
+use crate::hosts::poll::PollCancel;
 use crate::http::InternetPlay;
 use rubylight_traverse::{
     client::{CONNECT_WAIT, ClientConfig, ClientTunnel, Status},
@@ -95,6 +96,15 @@ fn tunnel_with(
     info: &InternetPlay,
     configure: impl FnOnce(ClientConfig) -> ClientConfig,
 ) -> Result<ClientTunnel, String> {
+    reserve_tunnel(host_id, info, None, configure)
+}
+
+fn reserve_tunnel(
+    host_id: &str,
+    info: &InternetPlay,
+    poll: Option<&PollCancel>,
+    configure: impl FnOnce(ClientConfig) -> ClientConfig,
+) -> Result<ClientTunnel, String> {
     let secret = info.secret.ok_or_else(|| {
         "connect once on the PC's network with Play over the internet on".to_owned()
     })?;
@@ -105,6 +115,12 @@ fn tunnel_with(
     // then retire this attempt even if its caller is delayed during launch.
     let (tunnel, launch, expired) = {
         let mut tunnels = TUNNELS.lock().unwrap();
+        // A poll may still have been trying direct addresses when the PC
+        // renewed its credentials. Check before both reuse and reservation,
+        // under the same lock as retire_for_invite, even for an empty slot.
+        if poll.is_some_and(PollCancel::is_cancelled) {
+            return Err("cancelled".into());
+        }
         if !enabled() {
             return Err(INTERNET_PLAY_OFF.into());
         }
@@ -242,6 +258,19 @@ pub(crate) fn take(host_id: &str) -> Option<ClientTunnel> {
     TUNNELS.lock().unwrap().remove(host_id).map(|e| e.tunnel)
 }
 
+/// A delayed cancellation can only detach the attempt it was waiting on.
+fn stop_attempt(host_id: &str, attempt: &ClientTunnel) {
+    let mut tunnels = TUNNELS.lock().unwrap();
+    if tunnels
+        .get(host_id)
+        .is_some_and(|e| e.tunnel.same_attempt(attempt))
+    {
+        let old = tunnels.remove(host_id);
+        drop(tunnels);
+        stop_taken(old.map(|e| e.tunnel));
+    }
+}
+
 /// Stops a tunnel previously detached via [`take`]. Call with no manager locks held.
 pub(crate) fn stop_taken(tunnel: Option<ClientTunnel>) {
     if let Some(tunnel) = tunnel {
@@ -344,7 +373,7 @@ fn reach_with(
             if probe(at) {
                 Ok(at)
             } else {
-                stop_taken(take(slot));
+                stop_attempt(slot, &tunnel);
                 Err(Outcome::Failed(
                     "the PC did not answer over the direct path".into(),
                 ))
@@ -410,6 +439,28 @@ pub fn punch_cancellable(
     host_id: &str,
     reply: &InternetPlay,
     tried: Tried,
+    cancelled: impl FnMut() -> bool,
+) -> Result<SocketAddr, String> {
+    punch_with(host_id, reply, tried, None, cancelled)
+}
+
+/// A host poll must still own its credentials when it reserves a tunnel.
+pub fn punch_for_poll(
+    host_id: &str,
+    reply: &InternetPlay,
+    tried: Tried,
+    poll: Option<&PollCancel>,
+) -> Result<SocketAddr, String> {
+    punch_with(host_id, reply, tried, poll, || {
+        poll.is_some_and(PollCancel::is_cancelled)
+    })
+}
+
+fn punch_with(
+    host_id: &str,
+    reply: &InternetPlay,
+    tried: Tried,
+    poll: Option<&PollCancel>,
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<SocketAddr, String> {
     if cancelled() {
@@ -419,11 +470,17 @@ pub fn punch_cancellable(
         return Err(unreachable(reply, tried, None));
     }
     let tunnel =
-        tunnel(host_id, reply).map_err(|reason| unreachable(reply, tried, Some(reason)))?;
+        reserve_tunnel(host_id, reply, poll, std::convert::identity).map_err(|reason| {
+            if reason == "cancelled" {
+                reason
+            } else {
+                unreachable(reply, tried, Some(reason))
+            }
+        })?;
     match wait_while(&tunnel, PUNCH_WAIT, &mut cancelled) {
         Ok(ip) => Ok(SocketAddr::new(ip, reply.ports.http)),
         Err(reason) if reason == "cancelled" || cancelled() => {
-            stop_taken(take(host_id));
+            stop_attempt(host_id, &tunnel);
             Err("cancelled".into())
         }
         Err(reason) => Err(unreachable(reply, tried, Some(reason))),
@@ -841,6 +898,34 @@ mod tests {
     }
 
     #[test]
+    fn a_poll_still_trying_direct_addresses_cannot_reserve_or_reuse_after_renewal() {
+        let _restore = test_lock_enabled(true);
+        let id = "delayed-direct-probe";
+        let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let old_reply = loopback_info(id, &peer);
+        let previous = PollCancel::new();
+        let worker = previous.clone();
+        // The old poll has a reply but has not reached the tunnel registry.
+        previous.cancel();
+        assert!(retire_for_invite(id).is_none());
+        let stale = || {
+            reserve_tunnel(id, &old_reply, Some(&worker), |_| {
+                panic!("a stale poll started a tunnel")
+            })
+        };
+        assert_eq!(stale().err().as_deref(), Some("cancelled"));
+        assert!(!active(id));
+        let mut reply = old_reply.clone();
+        reply.secret = Some([5; 32]);
+        let current = PollCancel::new();
+        let renewed = reserve_tunnel(id, &reply, Some(&current), offline).unwrap();
+        assert_bound(&renewed);
+        assert_eq!(stale().err().as_deref(), Some("cancelled"));
+        assert!(active(id));
+        stop(id);
+    }
+
+    #[test]
     fn a_poll_delayed_at_launch_cannot_overwrite_a_renewed_tunnel_or_its_failure() {
         let _restore = test_lock_enabled(true);
         let id = "delayed-start";
@@ -860,6 +945,8 @@ mod tests {
             })
             .unwrap();
             assert_eq!(old.status(), Status::Stopped);
+            // Delayed cancellation must not detach the new attempt or cooldown.
+            stop_attempt(id, &old);
             assert_eq!(active(id), !failed);
             let current = tunnel_with(id, &info, |_| panic!("lost the newer attempt"));
             if failed {

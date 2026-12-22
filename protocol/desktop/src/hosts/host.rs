@@ -78,6 +78,8 @@ pub struct Host {
     pub classic: Option<Arc<Library>>,
     /// Unpairing or changing PCs invalidates both native reads and app lists in flight.
     pub(super) native_epoch: u64,
+    /// Direct probes can outlive the credentials they would use for a tunnel.
+    pub(super) internet_polls: nightjar_core::hosts::poll::PollCancel,
     /// Counts native reads and actions, in the order they started or landed.
     pub(super) native_seq: u64,
     /// Reads started through this number belong to a connection the PC has since lost.
@@ -122,6 +124,11 @@ pub struct Host {
 }
 
 impl Host {
+    pub(super) fn invalidate_identity(&mut self) {
+        self.native_epoch += 1;
+        std::mem::take(&mut self.internet_polls).cancel();
+    }
+
     pub(super) fn reset_hub_state(&mut self) {
         self.hub_engine = nightjar_policy::hub_sync::SyncEngine::default();
         self.hub_cover_etags.clear();

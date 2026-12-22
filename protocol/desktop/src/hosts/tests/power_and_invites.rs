@@ -199,6 +199,7 @@ fn a_punched_invite_keeps_the_lan_address_and_supersedes_an_old_internet_read() 
     host.native.loading = true;
     host.native.full_at = Some(std::time::Instant::now());
     host.hub_inflight = true;
+    let direct_probe = host.internet_polls.clone();
     let persist = host
         .hub_persist_epoch
         .load(std::sync::atomic::Ordering::Acquire);
@@ -219,6 +220,8 @@ fn a_punched_invite_keeps_the_lan_address_and_supersedes_an_old_internet_read() 
     assert_eq!(host.record.http_port, 48989);
     assert_eq!(host.record.internet_play.as_ref(), Some(&redeemed.reply));
     assert_eq!(host.reach, Reach::Offline);
+    assert!(direct_probe.is_cancelled());
+    assert!(!host.internet_polls.is_cancelled());
     assert!(!host.native.loading);
     assert!(host.native.full_at.is_none());
     assert!(!host.hub_inflight);

@@ -972,6 +972,7 @@ impl Hosts {
             Lane::Background => host.background_poll = Some(seq),
         }
         let record = host.record.clone();
+        let internet_polls = host.internet_polls.clone();
         let announced = host.announced.clone();
         let likely_online = host.reach == Reach::Online;
         let away = host.reach == Reach::Offline;
@@ -1059,17 +1060,22 @@ impl Hosts {
                     ipv6: reply.ipv6.iter().any(|ip| asked(ip.to_string())),
                     mapped: reply.external_ipv4.is_some_and(|ip| asked(ip.to_string())),
                 };
-                let punched = nightjar_core::internet::punch(&record.unique_id, &reply, tried)
-                    .and_then(|at| {
-                        let address = at.ip().to_string();
-                        client_for(&identity, &record, &address)
-                            .and_then(|c| c.server_info_checked(true).map_err(|e| poll_error(&e)))
-                            .map(|info| (address, info))
-                            .map_err(|e| {
-                                failure.another_pc |= e == ANOTHER_PC_ANSWERS;
-                                nightjar_core::internet::unreachable(&reply, tried, Some(e))
-                            })
-                    });
+                let punched = nightjar_core::internet::punch_for_poll(
+                    &record.unique_id,
+                    &reply,
+                    tried,
+                    Some(&internet_polls),
+                )
+                .and_then(|at| {
+                    let address = at.ip().to_string();
+                    client_for(&identity, &record, &address)
+                        .and_then(|c| c.server_info_checked(true).map_err(|e| poll_error(&e)))
+                        .map(|info| (address, info))
+                        .map_err(|e| {
+                            failure.another_pc |= e == ANOTHER_PC_ANSWERS;
+                            nightjar_core::internet::unreachable(&reply, tried, Some(e))
+                        })
+                });
                 match punched {
                     Ok((address, (info, path))) => {
                         return Some(Event::Info {

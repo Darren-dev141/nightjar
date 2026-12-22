@@ -719,13 +719,12 @@ pub fn poll_over_the_internet_cancellable(
         });
     }
 
-    let addr =
-        internet::punch_cancellable(uuid, &reply, tried, is_cancelled).map_err(|reason| {
-            InternetPollFailure {
-                reason,
-                another_certificate,
-            }
-        })?;
+    let addr = internet::punch_for_poll(uuid, &reply, tried, cancel).map_err(|reason| {
+        InternetPollFailure {
+            reason,
+            another_certificate,
+        }
+    })?;
     let candidate = ProbeCandidate {
         slot: CandidateSlot::Remote,
         address: addr.ip().to_string(),
