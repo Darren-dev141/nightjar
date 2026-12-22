@@ -1,5 +1,6 @@
 //! Profile selection, saved stream settings and optional screen and network rules.
 
+use super::shortcut_pages::with_more;
 use super::*;
 use crate::network_types::Kind;
 
@@ -42,41 +43,17 @@ fn profile_row<R>(
 ) -> R {
     let mut result = None;
     group_row(ui, |ui| {
-        let width = ui.available_width();
-        let words = |ui: &mut Ui, space: f32| {
-            ui.vertical(|ui| {
-                ui.set_width(space);
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(
-                    RichText::new(title)
-                        .font(semibold(text::BODY))
-                        .color(ON_SURFACE),
-                );
-                // The one in use says so in full ink.
-                ui.label(if current {
-                    RichText::new(detail)
-                        .font(semibold(text::LABEL))
-                        .color(ON_SURFACE)
-                } else {
-                    RichText::new(detail)
-                        .font(regular(text::LABEL))
-                        .color(ON_SURFACE_VARIANT)
-                });
-            });
+        let sharing = Sharing::of(ui, title, true);
+        let words = |ui: &Ui, width: f32| {
+            // The one in use says so in full ink.
+            let detail = if current {
+                WordLine::new(ui, detail, semibold(text::LABEL), *ON_SURFACE, width)
+            } else {
+                WordLine::muted(ui, detail, width)
+            };
+            vec![WordLine::name(ui, title, width), detail]
         };
-        result = Some(if width < 500.0 {
-            words(ui, width);
-            ui.add_space(space::XS);
-            ui.horizontal_wrapped(controls).inner
-        } else {
-            let room = (width * 0.44).clamp(258.0, 360.0);
-            ui.horizontal(|ui| {
-                words(ui, width - room - ui.spacing().item_spacing.x);
-                ui.with_layout(Layout::right_to_left(Align::Center), controls)
-                    .inner
-            })
-            .inner
-        });
+        result = Some(words_and_control(ui, &sharing, words, controls));
     });
     result.expect("profile row drawn")
 }
@@ -103,7 +80,12 @@ fn profile_choice(
         .iter()
         .find(|p| Some(p.id) == *selected)
         .map_or(tr(fallback), |p| p.name.as_str());
-    let width = ui.available_width().min(300.0);
+    // Beside the words the lists are all as wide as each other, under them as wide as the row.
+    let width = if ui.layout().prefer_right_to_left() {
+        300.0
+    } else {
+        ui.spacing().combo_width
+    };
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
     let response = Combo::from_id_salt(id)
         .selected_text(name)
@@ -155,6 +137,7 @@ impl Launcher {
     }
 
     pub(in crate::ui) fn profiles_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
+        self.close_row_menu_on_arrival();
         // As wide as the settings' rows.
         if !cfg!(target_os = "tvos") {
             ui.set_max_width(
@@ -338,10 +321,15 @@ impl Launcher {
         returning: Option<u64>,
         commands: &mut Vec<Command>,
     ) -> bool {
-        let mut forget = None;
-        let mut dialog = None;
+        #[derive(Clone, Copy)]
+        enum Do {
+            Forget,
+            Rename,
+            Duplicate,
+            Delete,
+        }
         let mut return_focus = None;
-        let mut openers = Vec::new();
+        let mut rows = Vec::new();
         for profile in &self.profiles.entries {
             let id = profile.id;
             let current = selected == Some(id);
@@ -359,81 +347,81 @@ impl Launcher {
                 state.push_str(" · ");
                 state.push_str(&trf("Kept for {}", &[&screen.name]));
             }
-            ui.push_id(id, |ui| {
-                profile_row(ui, &profile.name, &state, current, |ui| {
-                    let edit = button(
-                        ui,
-                        Some(Icon::Pencil),
-                        tr("Edit"),
-                        Tone::Quiet,
-                        Size::CONTROL,
-                    );
-                    if edit.clicked() {
-                        commands.push(Command::ProfileSettings(id));
-                    }
-                    let more = button(ui, Some(Icon::Dots), "", Tone::Quiet, Size::CONTROL);
-                    egui::Popup::menu(&more).show(|ui| {
-                        if profile.display_matcher.is_some()
-                            && ui.button(tr("Forget screen")).clicked()
-                        {
-                            forget = Some(id);
-                            ui.close();
-                        }
-                        if ui.button(tr("Rename")).clicked() {
-                            dialog = Some(Dialog::ProfileName {
-                                id: Some(id),
-                                name: profile.name.clone(),
-                                settings: Overrides::default(),
-                                error: None,
-                            });
-                            ui.close();
-                        }
-                        if ui.button(tr("Duplicate")).clicked() {
-                            dialog = Some(Dialog::ProfileName {
-                                id: None,
-                                name: String::new(),
-                                settings: profile.settings.clone(),
-                                error: None,
-                            });
-                            ui.close();
-                        }
-                        if ui.button(tr("Delete")).clicked() {
-                            dialog = Some(Dialog::DeleteProfile {
-                                id,
-                                name: profile.name.clone(),
-                            });
-                            ui.close();
-                        }
-                    });
-                    for (response, label) in [(&edit, tr("Edit")), (&more, tr("More"))] {
-                        ui.ctx().accesskit_node_builder(response.id, |node| {
-                            node.set_label(format!("{label}, {}", profile.name));
-                            node.set_description(state.as_str());
-                        });
-                    }
-                    openers.push((format!("profile-more:{id}"), more));
-                    if returning == Some(id) {
-                        return_focus = Some(edit);
-                    }
-                });
+            let more = |ui: &mut Ui| more_button(ui, Id::unique(("profile-more", id)), &state);
+            let edit = |ui: &mut Ui| {
+                button_with(
+                    ui,
+                    Some(Id::unique(("profile-edit", id))),
+                    Some(Icon::Pencil),
+                    tr("Edit"),
+                    None,
+                    Tone::Quiet,
+                    Size::CONTROL,
+                )
+            };
+            let (edit, more) = profile_row(ui, &profile.name, &state, current, |ui| {
+                with_more(ui, Some(more), edit)
             });
+            let more = more.expect("asked for");
+            if edit.clicked() {
+                commands.push(Command::ProfileSettings(id));
+            }
+            for (response, label) in [(&edit, tr("Edit")), (&more, tr("More"))] {
+                ui.ctx().accesskit_node_builder(response.id, |node| {
+                    node.set_label(format!("{label}, {}", profile.name));
+                    node.set_description(state.as_str());
+                });
+            }
+            rows.push((profile.clone(), more));
+            if returning == Some(id) {
+                return_focus = Some(edit);
+            }
         }
-        // Rename, Duplicate and Delete give the focus back to the menu they were chosen from.
-        for (key, more) in openers {
-            self.focus_item(&more, &key, false);
+        let mut chosen = None;
+        for (profile, more) in rows {
+            // Rename, Duplicate and Delete give the focus back to the menu they were chosen from.
+            self.focus_item(&more, &format!("profile-more:{}", profile.id), false);
+            let mut acts = Vec::new();
+            if profile.display_matcher.is_some() {
+                acts.push(RowAct::new(Do::Forget, Icon::Monitor, en("Forget screen")));
+            }
+            acts.push(RowAct::new(Do::Rename, Icon::Pencil, en("Rename")));
+            acts.push(RowAct::new(Do::Duplicate, Icon::Plus, en("Duplicate")));
+            acts.push(RowAct::new(Do::Delete, Icon::Trash, en("Delete")).danger());
+            if let Some(act) = self.row_menu(ui, &more, &acts) {
+                chosen = Some((profile, act));
+            }
         }
         if let Some(edit) = return_focus {
             self.focus_screen = false;
             edit.request_focus();
             self.reveal(&edit);
         }
-        if let Some(dialog) = dialog {
-            self.ask(dialog);
-        }
-        if let Some(id) = forget {
-            self.profiles.keep_for_screen(id, None);
-        }
-        forget.is_some()
+        let Some((profile, act)) = chosen else {
+            return false;
+        };
+        let (id, name) = (profile.id, profile.name);
+        let dialog = match act {
+            Do::Forget => {
+                self.profiles.keep_for_screen(id, None);
+                return true;
+            }
+            Do::Rename => Dialog::ProfileName {
+                id: Some(id),
+                name,
+                settings: Overrides::default(),
+                error: None,
+            },
+            Do::Duplicate => Dialog::ProfileName {
+                id: None,
+                name: String::new(),
+                settings: profile.settings,
+                error: None,
+            },
+            Do::Delete => Dialog::DeleteProfile { id, name },
+        };
+        self.ask(dialog);
+        false
     }
 
     fn profile_rules(&mut self, ui: &mut Ui) -> bool {

@@ -13,6 +13,9 @@ pub(in crate::ui) struct SettingsView {
     /// Escape closed the menu: its control takes the focus back.
     pub(super) scope_refocus: bool,
     pub(super) scope_next: Option<(Screen, scope::Scope)>,
+    /// The "…" button whose menu is open (`row_menu`), and one whose menu Escape closed.
+    pub(super) row_menu: Option<Id>,
+    pub(super) row_menu_left: Option<Id>,
     /// The edited profile and the main settings search that led to Profiles.
     pub(super) profile_editor: Option<(u64, String)>,
     /// The section shown while not searching; empty for the first.
@@ -58,13 +61,13 @@ pub(in crate::ui) struct SettingsView {
     /// The rows the last frame drew, by id (a setting's first key, an action's name), each with
     /// whether it sits behind its section's fold.
     pub(in crate::ui) drawn: Vec<(&'static str, bool)>,
-    /// The PC chosen for the main settings' Connection test and PyroWave frame pace, until
-    /// Nightjar closes.
-    pub(in crate::ui) test_pc: Option<u64>,
     /// The Reset and Keep buttons of those rows, each with its row's control, and the control that Up or
     /// Down just left (`keep_to_values`).
     pub(super) actions: Vec<(Id, Id)>,
     pub(super) vertical_from: Option<Id>,
+    /// The PC chosen for the main settings' Connection test and PyroWave frame pace, until
+    /// Nightjar closes.
+    pub(in crate::ui) test_pc: Option<u64>,
     /// The display's HDR state was read for this visit to the Recommended section.
     pub(in crate::ui) hdr_probed: bool,
     /// Previewable rows whose visual details diagram is currently expanded.
@@ -147,13 +150,13 @@ impl SettingsView {
         if self.rail_open() {
             self.rail_more = false;
             if rail_folded(self.section) {
-                self.open(ESSENTIALS);
-            }
-        } else {
                 // A narrow window that shows the list goes on showing it.
                 let page_open = self.page_open;
-            self.rail_more = true;
+                self.open(ESSENTIALS);
                 self.page_open = page_open;
+            }
+        } else {
+            self.rail_more = true;
         }
     }
 }

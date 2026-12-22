@@ -1,156 +1,11 @@
-//! A PC's own pages (details, address, co-op sessions, shared folders) and the shortcut
-//! and controller pages.
+//! A PC's own pages (details, address, co-op sessions, shared folders) and the controller page.
 
 use super::host_details_limiter::value_row;
+use super::settings::{RowAct, more_button};
 use super::*;
 use nightjar_policy::{away::Advice, internet_path::InternetPath};
 
 impl Launcher {
-    pub(super) fn shortcuts_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
-        button_line(ui, |ui| {
-            let button = primary_button(ui, "New shortcut");
-            self.focus_item(&button, "new-shortcut", true);
-            if button.clicked() {
-                self.dialog = Dialog::Shortcut {
-                    id: None,
-                    name: String::new(),
-                    chord: String::new(),
-                    error: None,
-                };
-                self.focus_dialog = true;
-            }
-            if self.has_files() {
-                if quiet_button(ui, "Import…").clicked() {
-                    commands.push(Command::ImportShortcuts);
-                }
-                if quiet_button(ui, "Export…").clicked() {
-                    commands.push(Command::ExportShortcuts);
-                }
-            }
-        });
-        ui.add_space(16.0);
-        column(ui, SETTINGS_W, |ui| {
-            let mut moved = None;
-            // What opens a dialog, for the focus to come back to.
-            let mut openers: Vec<(String, Response)> = Vec::new();
-            let last = self.shortcuts.data.len().saturating_sub(1);
-            for (index, shortcut) in self.shortcuts.data.iter().enumerate() {
-                row(ui, &shortcut.name, &shortcut.keys.join(" + "), |ui| {
-                    button_line(ui, |ui| {
-                        let up = ui
-                            .add_enabled_ui(index > 0, |ui| quiet_button(ui, "Move up"))
-                            .inner;
-                        name_for_item(ui, &up, &shortcut.name);
-                        if up.clicked() {
-                            moved = Some((shortcut.id.clone(), index - 1));
-                        }
-                        let down = ui
-                            .add_enabled_ui(index < last, |ui| quiet_button(ui, "Move down"))
-                            .inner;
-                        name_for_item(ui, &down, &shortcut.name);
-                        if down.clicked() {
-                            moved = Some((shortcut.id.clone(), index + 1));
-                        }
-                        let edit = quiet_button(ui, "Edit");
-                        name_for_item(ui, &edit, &shortcut.name);
-                        openers.push((format!("shortcut-edit:{}", shortcut.id), edit.clone()));
-                        if edit.clicked() {
-                            self.dialog = Dialog::Shortcut {
-                                id: Some(shortcut.id.clone()),
-                                name: shortcut.name.clone(),
-                                chord: shortcut.keys.join(" + "),
-                                error: None,
-                            };
-                            self.focus_dialog = true;
-                        }
-                        let button = quiet_button(ui, "Delete");
-                        name_for_item(ui, &button, &shortcut.name);
-                        openers.push((format!("shortcut-delete:{}", shortcut.id), button.clone()));
-                        if button.clicked() {
-                            self.dialog = Dialog::DeleteShortcut {
-                                id: shortcut.id.clone(),
-                                name: shortcut.name.clone(),
-                            };
-                            self.focus_dialog = true;
-                        }
-                        button
-                    })
-                    .inner
-                });
-            }
-            for (key, response) in openers {
-                self.focus_item(&response, &key, false);
-            }
-            if let Some((id, to)) = moved {
-                match self.shortcuts.move_to(&id, to) {
-                    Ok(()) => commands.push(Command::SaveShortcuts),
-                    Err(error) => eprintln!("nightjar: could not move a shortcut: {error}"),
-                }
-            }
-        });
-    }
-
-    /// Settings → Controls → Stream hotkeys: each of the desktop's stream hotkeys with its chord,
-    /// changed, turned off or reset here. A change applies at once, in a running stream too.
-    pub(super) fn stream_hotkeys_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
-        use crate::shortcuts::{self, Action, Chord};
-        column(ui, SETTINGS_W, |ui| {
-            for (n, bound) in shortcuts::hotkeys().into_iter().enumerate() {
-                let Some(action) = Action::from_hotkey(bound.id) else {
-                    continue;
-                };
-                let keys = match (&bound.keys, bound.taken) {
-                    (Some(keys), _) => Chord::of_keys(keys).text(),
-                    // A file with two actions on one chord: the earlier one has it.
-                    (None, Some(other)) => trf(
-                        "Already used by {}",
-                        &[&Action::from_hotkey(other).map_or(other, |a| tr(a.label()))],
-                    ),
-                    (None, None) => tr("Off").to_owned(),
-                };
-                row(ui, action.label(), &keys, |ui| {
-                    button_line(ui, |ui| {
-                        let change = quiet_button(ui, "Change");
-                        self.focus_item(&change, &format!("hotkey:{}", bound.id), n == 0);
-                        let name = tr(action.label());
-                        name_for_item(ui, &change, &format!("{name}, {keys}"));
-                        if change.clicked() {
-                            self.dialog = Dialog::StreamHotkey {
-                                id: bound.id,
-                                error: None,
-                            };
-                            self.focus_dialog = true;
-                        }
-                        // A refusal (the last way out, a default another action has now) is said in
-                        // a toast; nothing changes.
-                        let off = ui
-                            .add_enabled_ui(bound.keys.is_some(), |ui| quiet_button(ui, "Off"))
-                            .inner;
-                        name_for_item(ui, &off, name);
-                        if off.clicked() {
-                            match shortcuts::turn_off_hotkey(bound.id) {
-                                Ok(()) => commands.push(Command::SaveHotkeys),
-                                Err(message) => self.toast(message),
-                            }
-                        }
-                        let reset = ui
-                            .add_enabled_ui(bound.changed, |ui| quiet_button(ui, "Reset"))
-                            .inner;
-                        name_for_item(ui, &reset, name);
-                        if reset.clicked() {
-                            match shortcuts::reset_hotkey(bound.id) {
-                                Ok(()) => commands.push(Command::SaveHotkeys),
-                                Err(message) => self.toast(message),
-                            }
-                        }
-                        change
-                    })
-                    .inner
-                });
-            }
-        });
-    }
-
     pub(super) fn controllers_page(
         &mut self,
         ui: &mut Ui,
@@ -171,41 +26,58 @@ impl Launcher {
         } else {
             self.test_exit_hold = None;
         }
+        self.close_row_menu_on_arrival();
         let selected = if self.controller_key.is_empty() {
             tr("Choose a controller")
         } else {
             &self.controller_mapping.name
         };
-        let chooser = Combo::from_id_salt("controller-model")
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
-                for pad in &pads.pads {
-                    if ui
-                        .selectable_label(pad.key == self.controller_key, &pad.name)
-                        .clicked()
-                    {
-                        commands.push(Command::EditController {
-                            key: pad.key.clone(),
-                            name: pad.name.clone(),
-                        });
-                    }
-                }
-                for (key, mapping) in &pads.mappings {
-                    if !pads.pads.iter().any(|p| &p.key == key)
-                        && ui
-                            .selectable_label(
-                                *key == self.controller_key,
-                                trf("{} (disconnected)", &[&mapping.name]),
-                            )
-                            .clicked()
-                    {
-                        commands.push(Command::EditController {
-                            key: key.clone(),
-                            name: mapping.name.clone(),
-                        });
-                    }
-                }
-            });
+        // The controller, and what can be done with all of its mapping at the end of its name.
+        let (chooser, more) = ui
+            .horizontal(|ui| {
+                let end = CONTROL_HEIGHT + ui.spacing().item_spacing.x;
+                let room = vec2(ui.available_width() - end, CONTROL_HEIGHT);
+                let across = Layout::left_to_right(Align::Center);
+                let chooser = ui.allocate_ui_with_layout(room, across, |ui| {
+                    ui.set_max_width(room.x);
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                    Combo::from_id_salt("controller-model")
+                        .selected_text(selected)
+                        .show_ui(ui, |ui| {
+                            for pad in &pads.pads {
+                                if ui
+                                    .selectable_label(pad.key == self.controller_key, &pad.name)
+                                    .clicked()
+                                {
+                                    commands.push(Command::EditController {
+                                        key: pad.key.clone(),
+                                        name: pad.name.clone(),
+                                    });
+                                }
+                            }
+                            for (key, mapping) in &pads.mappings {
+                                if !pads.pads.iter().any(|p| &p.key == key)
+                                    && ui
+                                        .selectable_label(
+                                            *key == self.controller_key,
+                                            trf("{} (disconnected)", &[&mapping.name]),
+                                        )
+                                        .clicked()
+                                {
+                                    commands.push(Command::EditController {
+                                        key: key.clone(),
+                                        name: mapping.name.clone(),
+                                    });
+                                }
+                            }
+                        })
+                });
+                let name = &self.controller_mapping.name;
+                let more = (!self.controller_key.is_empty())
+                    .then(|| more_button(ui, Id::unique("controller-more"), name));
+                (chooser.inner, more)
+            })
+            .inner;
         if std::mem::take(&mut self.focus_screen) {
             chooser.response.request_focus();
         }
@@ -224,12 +96,16 @@ impl Launcher {
             ui.label(tr("Connect a controller to create a mapping."));
             return;
         }
-        if quiet_button(ui, "Reset mapping").clicked() {
+        let acts = [RowAct::new((), Icon::Refresh, en("Reset mapping"))];
+        if let Some(more) = more
+            && self.row_menu(ui, &more, &acts).is_some()
+        {
             self.controller_mapping = Mapping {
                 name: self.controller_mapping.name.clone(),
                 ..Default::default()
             };
         }
+        ui.add_space(space::S);
         // Rows whose label says it all: the list beside each names what it is set to.
         const NO_HINT: &str = "";
         let mapping = &mut self.controller_mapping;
@@ -1281,7 +1157,7 @@ pub(super) fn folder_line(
 
 /// Tells a screen reader which row a button is for, where every row has the same ones. `name` is as
 /// the PC or the player wrote it, never translated.
-fn name_for_item(ui: &Ui, button: &Response, name: &str) {
+pub(super) fn name_for_item(ui: &Ui, button: &Response, name: &str) {
     if button.sense.senses_click() {
         ui.ctx()
             .accesskit_node_builder(button.id, |node| node.set_description(name));

@@ -17,7 +17,9 @@ use nightjar_policy::simple_profile as simple;
 use nightjar_policy::stream_menu::{Hotkey, NO_TILE};
 
 mod essentials;
+mod shortcut_pages;
 use essentials::ESSENTIALS;
+pub(super) use shortcut_pages::{RowAct, more_button};
 
 pub(super) const STREAM_RESET_LINK: &str = "stream-reset-link";
 pub(super) const COLOR_LUT_LINK: &str = "color-lut-link";
@@ -519,6 +521,16 @@ impl Launcher {
     /// confirmation, the search field, its results, then on a narrow window a section's page for the
     /// list. True when the page stays.
     pub(super) fn escape_search(&mut self) -> bool {
+        // A row's "…" menu, whose button takes the focus back.
+        if let Some(menu) = self.settings_view.row_menu.take()
+            && matches!(
+                self.screen,
+                Screen::Profiles | Screen::Shortcuts | Screen::StreamHotkeys | Screen::Controllers
+            )
+        {
+            self.settings_view.row_menu_left = Some(menu);
+            return true;
+        }
         if !matches!(
             self.screen,
             Screen::Settings
@@ -673,6 +685,7 @@ impl Launcher {
         layered: bool,
         commands: &mut Vec<Command>,
     ) {
+        let screen = self.screen;
         // A page of one section, in place of the list, leads back to it instead.
         let page_of = self.settings_view.stacked && self.settings_view.page_open;
         if !page_of || self.settings_view.searching() {
@@ -685,7 +698,6 @@ impl Launcher {
         if self.settings_view.stacked == wide {
             self.settings_view.stacked = !wide;
             ui.ctx().request_repaint();
-        let screen = self.screen;
         }
         // A window made narrow keeps the page it shows.
         self.settings_view.page_open |= wide;
@@ -751,6 +763,10 @@ impl Launcher {
             let rest = ui.available_rect_before_wrap();
             Rect::from_min_max(rest.min, page.max)
         };
+        if self.screen != screen {
+            // The menu of who the settings are for led to Profiles, which takes the focus.
+            return;
+        }
         if profiles {
             self.focused_key = Some("profiles-link".into());
             commands.push(Command::SaveSettings);
@@ -758,15 +774,13 @@ impl Launcher {
             return;
         }
         if !rows_shown {
+            self.settings_view.drawn.clear();
+            self.settings_view.actions.clear();
             // The page just chosen comes next frame; its rows take the focus then.
             if !self.settings_view.page_open
                 && std::mem::take(&mut self.settings_view.focus_rows)
                 && let Some(&(_, entry)) = entries
                     .iter()
-        if self.screen != screen {
-            // The menu of who the settings are for led to Profiles, which takes the focus.
-            return;
-        }
                     .find(|&&(name, _)| name == self.settings_view.section)
             {
                 ui.memory_mut(|m| m.request_focus(entry));
@@ -774,8 +788,6 @@ impl Launcher {
             return;
         }
         let mut column = ui.new_child(
-            self.settings_view.drawn.clear();
-            self.settings_view.actions.clear();
             UiBuilder::new()
                 .id_salt("settings-rows")
                 .max_rect(rows_rect)
@@ -837,6 +849,7 @@ impl Launcher {
             {
                 ui.memory_mut(|m| m.request_focus(entry));
             }
+            self.keep_to_values(ui);
             if wide {
                 self.left_to_sections(ui, rows_rect, &entries);
                 self.right_to_rows(ui, &entries);
@@ -849,7 +862,6 @@ impl Launcher {
     /// before it replaces them (`Dialog::ConfirmPreset`). The chips are one line beside the label
     /// where the row has room for both and under it where it has not: one line while they fit,
     /// then two lines of two with shared columns as on a phone, then a chip a line.
-            self.keep_to_values(ui);
     fn presets_row(&mut self, ui: &mut Ui) {
         /// The least the label keeps beside the chips.
         const LABEL_MIN: f32 = 120.0;
@@ -1213,6 +1225,8 @@ impl Launcher {
             section: "",
             group: "",
             heading: None,
+            only: &[],
+            actions: Vec::new(),
             found: [0; SECTION_COUNT],
             shown: true,
             more: self.settings_view.more,
@@ -1225,8 +1239,6 @@ impl Launcher {
             focus_first,
             reset_drawn: Vec::new(),
             defaults: default_settings(),
-            only: &[],
-            actions: Vec::new(),
             display,
             style,
             drawn: Vec::new(),
@@ -1458,6 +1470,7 @@ impl Launcher {
         }
         self.settings_view.found = found;
         self.settings_view.drawn = drawn;
+        self.settings_view.actions = actions;
         // Still waiting when no row was drawn to take it.
         self.settings_view.focus_rows &= focus_first;
         if let Some(at) = toggled {
@@ -1470,7 +1483,6 @@ impl Launcher {
         }
         if let Some(test) = open_controllers {
             self.controller_test = test;
-        self.settings_view.actions = actions;
             commands.push(Command::ControllerSettings);
         }
         if open_help {

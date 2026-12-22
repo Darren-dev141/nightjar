@@ -491,18 +491,33 @@ fn a_kept_shortcut_gives_the_focus_back_and_a_deleted_one_passes_it_on() {
     f.l.go(Screen::Shortcuts);
     f.settle();
     let new = f.ctx.memory(|m| m.focused()).expect("New shortcut");
-    let key = format!("shortcut-delete:{id}");
+    let key = format!("shortcut-more:{id}");
     f.l.restore_key = Some(key.clone());
     f.settle();
-    let delete = f.ctx.memory(|m| m.focused()).expect("Delete");
+    let more = f.ctx.memory(|m| m.focused()).expect("the \"…\" button");
     assert_eq!(f.l.focused_key.as_deref(), Some(key.as_str()));
+    // Escape closes the menu alone.
     f.press(Key::Enter);
+    assert!(
+        shows(&f, "Move up") && !shows(&f, "Move down"),
+        "{:?}",
+        f.drawn
+    );
+    f.press(Key::Escape);
+    assert!(f.l.screen == Screen::Shortcuts && !shows(&f, "Move up"));
+    assert_eq!(f.ctx.memory(|m| m.focused()), Some(more));
+    let choose_delete = |f: &mut Frames| {
+        f.press(Key::Enter);
+        f.press(Key::ArrowDown);
+        f.press(Key::Enter);
+    };
+    choose_delete(&mut f);
     assert!(matches!(f.l.dialog, Dialog::DeleteShortcut { .. }));
     // Cancel has the focus.
     f.press(Key::Enter);
     assert!(f.no_dialog() && f.l.shortcuts.data.len() == 2);
-    assert_eq!(f.ctx.memory(|m| m.focused()), Some(delete));
-    f.press(Key::Enter);
+    assert_eq!(f.ctx.memory(|m| m.focused()), Some(more));
+    choose_delete(&mut f);
     click_in_dialog(&mut f, "Delete");
     f.settle();
     assert!(f.no_dialog() && f.l.shortcuts.data.len() == 1);
@@ -526,15 +541,18 @@ fn a_screen_reader_hears_which_shortcut_and_hotkey_a_button_is_for() {
     };
     f.l.go(Screen::Shortcuts);
     f.settle();
-    for button in ["Move up", "Move down", "Edit", "Delete"] {
+    for button in ["Edit", "More"] {
         assert!(said(&f, button, "Task manager"), "{button}");
     }
+    // Its keys as caps, and to a screen reader with the row.
+    assert!(shows(&f, "Ctrl") && shows(&f, "A"), "{:?}", f.drawn);
+    assert!(said(&f, "Edit", "Task manager, Ctrl+A"));
     f.l.go(Screen::StreamHotkeys);
     f.settle();
     let row = tr(crate::shortcuts::Action::from_hotkey("overlay")
         .expect("a hotkey")
         .label());
-    for button in ["Change", "Off", "Reset"] {
+    for button in ["Change", "More"] {
         assert!(said(&f, button, row), "{button}");
     }
 }

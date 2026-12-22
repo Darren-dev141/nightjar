@@ -15,7 +15,8 @@ use super::icons::{self, Icon};
 use super::store_badges::{self, StoreKind};
 use super::widgets::{self, Size, Tone};
 use crate::theme::{
-    ON_SURFACE, ON_SURFACE_VARIANT, high_contrast, radius, regular, semibold, shade, text, tint,
+    ERROR, ON_SURFACE, ON_SURFACE_VARIANT, high_contrast, radius, regular, semibold, shade, text,
+    tint,
 };
 
 /// The menu's colours in the look in use.
@@ -196,6 +197,18 @@ pub fn menu(
     id: Id,
     anchor: Rect,
     items: &[PopoverItem],
+    open: &mut bool,
+) -> Option<usize> {
+    menu_with_danger(ctx, id, anchor, items, None, open)
+}
+
+/// [`menu`] whose entry `danger` can't be taken back: it stands in the error colour.
+pub fn menu_with_danger(
+    ctx: &Context,
+    id: Id,
+    anchor: Rect,
+    items: &[PopoverItem],
+    danger: Option<usize>,
     open: &mut bool,
 ) -> Option<usize> {
     if !*open || items.is_empty() {
@@ -383,6 +396,8 @@ pub fn menu(
                             }
                             let (ink, count_ink) = if item.selected && high_contrast() {
                                 (palette.selected_ink, palette.selected_ink)
+                            } else if danger == Some(idx) {
+                                (*ERROR, palette.ink_secondary)
                             } else {
                                 (palette.ink, palette.ink_secondary)
                             };
