@@ -26,12 +26,7 @@ public final class NightjarPinJni {
     public static native int hasherScale(long probeNanos);
     public static native boolean hasherConstantTimeEquals(byte[] a, byte[] b);
 
-    // PinGate pure + stateful
-    public static native boolean gateAppNeeded(boolean pinSet, String mode, boolean unlocked);
-    public static native boolean gateStreamNeeded(boolean pinSet, String mode, String pcsJson,
-                                                  String uuid, boolean unlocked, boolean grantValid);
     public static native boolean gateContains(String pcsJson, String uuid);
-    public static native boolean gateWithinGrace(boolean sameBoot, long leftAt, long now, int graceMinutes);
     public static native void gateInstall(long storeHandle, long elapsed, long boot);
     public static native boolean gateNeedsPinForApp(long storeHandle);
     public static native boolean gateNeedsPinForStream(long storeHandle, String uuid, long elapsed);

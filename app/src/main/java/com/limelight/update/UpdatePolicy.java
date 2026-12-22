@@ -22,11 +22,6 @@ public final class UpdatePolicy {
         return NightjarPolicyJni.updatePolicyShouldOffer(release.toJson(), currentVersion, skippedVersion);
     }
 
-    /** Google Play and Obtainium update the app they installed. */
-    public static boolean isManagedByStore(String installerPackage) {
-        return NightjarPolicyJni.updatePolicyIsManagedByStore(installerPackage);
-    }
-
     /** Whether this build updates itself: not installed from a store and not built for one. */
     public static boolean isSelfUpdateAvailable(String installerPackage, boolean githubDistribution) {
         return NightjarPolicyJni.updatePolicyIsSelfUpdateAvailable(installerPackage, githubDistribution);

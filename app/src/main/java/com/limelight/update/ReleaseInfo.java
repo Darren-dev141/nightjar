@@ -107,16 +107,4 @@ public final class ReleaseInfo {
     public boolean isUpdateFor(String currentVersion) {
         return currentVersion != null && NightjarPolicyJni.releaseInfoIsUpdateFor(toJson(), currentVersion);
     }
-
-    /** The APK for this build: nightjar-X.Y.Z.apk, or nightjar-X.Y.Z-root.apk for the root flavor. */
-    public Asset apkAsset(boolean root) {
-        String raw = NightjarPolicyJni.releaseInfoApkAsset(toJson(), root);
-        return raw == null ? null : Asset.fromJsonObj(Json.parseObject(raw));
-    }
-
-    /** SHA256SUMS-X.Y.Z.txt, or null when the release has none. */
-    public Asset checksumAsset() {
-        String raw = NightjarPolicyJni.releaseInfoChecksumAsset(toJson());
-        return raw == null ? null : Asset.fromJsonObj(Json.parseObject(raw));
-    }
 }

@@ -29,11 +29,6 @@ public class FoundationAbrTest {
     public void answersReadAsFoundationWritesThem() throws Exception {
         assertTrue(FoundationAbr.supported("{\"supported\":true,\"version\":1,\"features\":[\"llm_ai\"],\"llmEnabled\":false,\"hostMaxBitrate\":80000}"));
         assertFalse(FoundationAbr.supported("{\"supported\":false}"));
-        assertEquals(35000, FoundationAbr.initialBitrate("{\"success\":true,\"enabled\":true,\"mode\":\"balanced\",\"minBitrate\":0," +
-                "\"maxBitrate\":40000,\"initialBitrate\":35000,\"bitrateApplied\":true}"));
-        IOException refused = assertThrows(IOException.class, () ->
-                FoundationAbr.initialBitrate("{\"success\":false,\"error\":\"No active streaming session for this client\"}"));
-        assertEquals("No active streaming session for this client", refused.getMessage());
         assertThrows(IOException.class, () -> FoundationAbr.supported("not json"));
     }
 

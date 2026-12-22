@@ -93,10 +93,6 @@ public final class PyroWavePace {
     }
     public static boolean measured(Result r) { return r != null && NightjarPolicyJni.paceMeasured(r.toJson()); }
     public static boolean qualified(Result r) { return r != null && NightjarPolicyJni.paceQualified(r.toJson()); }
-    public static int jumboProbeSize(int configured) { return NightjarPolicyJni.paceJumboProbeSize(configured); }
-    public static boolean jumboPasses(Result jumbo, Result control) {
-        return jumbo != null && NightjarPolicyJni.paceJumboPasses(jumbo.toJson(), control == null ? null : control.toJson());
-    }
     public static int wireKbps(int imageKbps, int fps, int packetSize, int fec, int minParity) {
         return NightjarPolicyJni.paceWireKbps(imageKbps, fps, packetSize, fec, minParity);
     }

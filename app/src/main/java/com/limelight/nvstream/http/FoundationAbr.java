@@ -61,16 +61,6 @@ public final class FoundationAbr implements AutoCloseable {
         catch (JSONException e) { throw new IOException("Invalid ABR capabilities", e); }
     }
 
-    public static int initialBitrate(String configured) throws IOException {
-        try {
-            JSONObject obj = new JSONObject(configured);
-            if (!obj.optBoolean("success", false)) {
-                throw new IOException(obj.optString("error", "ABR configuration rejected"));
-            }
-            return Math.max(0, obj.optInt("initialBitrate", 0));
-        } catch (JSONException e) { throw new IOException("Invalid ABR configuration", e); }
-    }
-
     @Override public void close() { reaper.close(); }
     public void destroy() { close(); }
 }
