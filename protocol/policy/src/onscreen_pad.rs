@@ -104,6 +104,15 @@ impl ControlId {
     }
 }
 
+/// The sizes "On-screen controls size" offers, in percent: what a stream draws and takes touches at.
+pub const PAD_SIZES: std::ops::RangeInclusive<u32> = 60..=160;
+
+/// The scale of all controls for the size saved, `percent`: an older file may hold one outside
+/// [`PAD_SIZES`], which is drawn and touched at the nearest.
+pub fn pad_scale(percent: u32) -> f32 {
+    percent.clamp(*PAD_SIZES.start(), *PAD_SIZES.end()) as f32 / 100.0
+}
+
 /// Normalized placement of one virtual control inside the safe-area rectangle (`0.0..=1.0`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ControlPlacement {
@@ -573,6 +582,15 @@ mod tests {
         w: 844.0,
         h: 390.0,
     };
+
+    /// Every size the setting offers changes the controls; none past the ends is offered.
+    #[test]
+    fn every_size_offered_is_the_size_drawn() {
+        for percent in PAD_SIZES {
+            assert_eq!(pad_scale(percent), percent as f32 / 100.0);
+        }
+        assert_eq!((pad_scale(50), pad_scale(180)), (0.6, 1.6));
+    }
 
     #[test]
     fn simultaneous_multitouch_stick_face_and_trigger() {
