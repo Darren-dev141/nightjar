@@ -158,7 +158,17 @@ public class HomeTvGridFocusTest {
 
     @Test
     public void aFocusedPosterRestsWithItsRingInsideTheListAndItsTitleAboveTheFirstRow() throws Exception {
-        prefs.edit().putString(HomeView.KEY_LAYOUT, "grid").putString(HomeView.KEY_GROUP, "store").commit();
+        restsWhole("medium");
+    }
+
+    /** Large covers had more height than the space under the stage: foot, ring or title was cut. */
+    @Test
+    public void soDoesALargeOneUnderTheLowerStage() throws Exception {
+        restsWhole("large");
+    }
+
+    private void restsWhole(String size) throws Exception {
+        prefs.edit().putString(HomeView.KEY_LAYOUT, "grid").putString(HomeView.KEY_GROUP, "store").putString(HomeView.KEY_SIZE, size).commit();
         ActivityController<HomeShellTest.Home> controller = Robolectric.buildActivity(HomeShellTest.Home.class).setup().visible();
         ConsoleRig rig = new ConsoleRig(temporary.newFolder());
         try {
