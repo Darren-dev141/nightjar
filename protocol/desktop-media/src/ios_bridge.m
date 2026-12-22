@@ -1785,8 +1785,17 @@ bool nj_ios_bonjour_start(void) {
                 }
             );
             nw_browser_set_state_changed_handler(browser, ^(nw_browser_state_t state, nw_error_t error) {
-                (void)state;
                 (void)error;
+                // A failed browse never finds a PC again. iOS ends one so when it takes back its
+                // connection while the app is suspended, so another starts in its place.
+                if (state != nw_browser_state_failed) {
+                    return;
+                }
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC), q, ^{
+                    if (gen == g_bonjour_generation) {
+                        nj_ios_bonjour_start();
+                    }
+                });
             });
             g_bonjour_browser = browser;
             nw_browser_start(browser);
