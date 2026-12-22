@@ -241,11 +241,19 @@ fn write_cover_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Age after which a `.img.tmp` beside the art cache is an orphan of an
-/// interrupted save, not one still landing.
+/// Age after which a `.img.tmp` or a cover's part file beside the art cache is an orphan of
+/// an interrupted save, not one still landing.
 const STALE_COVER_TMP_AGE: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
-/// Deletes stale `.img.tmp` files in `dir`; a fresh one may still be renamed into place.
+/// Whether `name` is a part file of the launcher's own cover downloads
+/// (`covers::cover_part_path`): `<app>[-<version>].img.<pid>.<n>.part`.
+fn is_cover_part_name(name: &str) -> bool {
+    name.strip_suffix(".part")
+        .and_then(|name| name.split_once(".img."))
+        .is_some_and(|(_, ids)| ids.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+}
+
+/// Deletes stale `.img.tmp` and part files in `dir`; a fresh one may still be renamed into place.
 fn sweep_cover_tmps_at(dir: &Path, now: std::time::SystemTime) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -255,7 +263,7 @@ fn sweep_cover_tmps_at(dir: &Path, now: std::time::SystemTime) {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if !name.ends_with(".img.tmp") {
+        if !name.ends_with(".img.tmp") && !is_cover_part_name(name) {
             continue;
         }
         let stale = entry
@@ -525,12 +533,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let tmp = dir.join("1042-v1.img.tmp");
-        std::fs::write(&tmp, b"half a cover").unwrap();
+        // What `covers::cover_part_path` names the launcher's own downloads.
+        let part = super::super::covers::cover_part_path(&dir.join("1042-v1.img"));
+        let cover = dir.join("1042-v1.img");
+        for path in [&tmp, &part, &cover] {
+            std::fs::write(path, b"half a cover").unwrap();
+        }
         let now = std::time::SystemTime::now();
         sweep_cover_tmps_at(&dir, now);
         assert!(tmp.exists(), "a fresh tmp may still be landing");
+        assert!(part.exists(), "a fresh part may still be landing");
         sweep_cover_tmps_at(&dir, now + std::time::Duration::from_secs(60 * 60 + 1));
         assert!(!tmp.exists(), "a stale tmp is an orphan");
+        assert!(!part.exists(), "a stale part is an orphan");
+        assert!(cover.exists(), "a finished cover stays");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

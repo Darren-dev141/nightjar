@@ -676,7 +676,7 @@ static COVER_PART_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 
 /// Builds a collision-free sibling temp path by appending `.<pid>.<seq>.part` to the full filename
 /// rather than replacing the final extension.
-fn cover_part_path(cache: &std::path::Path) -> std::path::PathBuf {
+pub(super) fn cover_part_path(cache: &std::path::Path) -> std::path::PathBuf {
     let seq = COVER_PART_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut name = cache.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{}.{seq}.part", std::process::id()));
