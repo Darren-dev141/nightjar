@@ -1056,6 +1056,70 @@ public class WorkSessionControllerMediaTest {
         fixture.controller.release();
     }
 
+    /** The PC ends the visit before it answers, so the lost connection can be noticed first. */
+    @Test
+    public void whoAskedToLeaveHasLeftWhenTheConnectionGoesBeforeTheAnswer() {
+        String none = "{\"error\":{\"kind\":\"network\",\"message\":\"timed out\"}}";
+        String refused = NativeApiFixtures.ok("{\"result\":\"refused\",\"request_id\":2,"
+                + "\"reason\":\"revision_conflict\",\"message\":\"Look again.\"}");
+        String released = NativeApiFixtures.ok(HANDOFF_RELEASED_JSON);
+        String lost = "Connection lost. Resume to reconnect.";
+        String disconnected = "Disconnected; work keeps running.";
+        // What was asked, the PC's answer, whether it comes before the loss, whether Work was left, what is said.
+        Object[][] cases = {
+                {"disconnect", released, false, true, disconnected},
+                {"disconnect", none, false, true, disconnected},
+                {"disconnect", none, true, true, disconnected},
+                {"handoff", released, false, true, "Control handed off."},
+                {"end", released, false, true, lost},
+                {"disconnect", refused, true, false, lost},
+                {"disconnect, and Work went on", none, true, false, lost},
+        };
+        bridge.reconnectSupported = true;
+        for (Object[] c : cases) {
+            String name = c[0] + " " + c[1] + " " + c[2];
+            List<Runnable> answers = new ArrayList<>();
+            Runnable hear = () -> {
+                while (!answers.isEmpty()) answers.remove(0).run();
+            };
+            Fixture fixture = createController(answers::add);
+            fixture.controller.setLaterForTest((step, delayMs) -> { });
+            WorkHostState state = fixture.controller.state();
+            transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE));
+            fixture.controller.refresh(true);
+            hear.run();
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+            fixture.controller.start();
+            hear.run();
+            assertTrue(name, fixture.controller.isConnected());
+            int before = clipboard.clears;
+            transport.reply("pc", "workstation.session", (String) c[1]);
+            if ("handoff".equals(c[0])) state.handoff();
+            else if ("end".equals(c[0])) state.end(true);
+            else state.disconnect();
+            assertEquals(name, 1, answers.size());
+            if ((boolean) c[2]) hear.run();
+            if (((String) c[0]).endsWith("went on")) {
+                state.refreshStatus();
+                hear.run();
+            }
+            assertTrue(name, fixture.controller.isConnected());
+            assertEquals(name, before, clipboard.clears);
+            bridge.connected = false;
+            fixture.controller.pollLive();
+            for (int i = 0; i < 2; i++) {
+                boolean left = (boolean) c[3];
+                assertEquals(name, left, clipboard.clears > before);
+                assertEquals(name, c[4], state.lastMessage());
+                assertTrue(name, state.isDetached());
+                assertEquals(name, !"handoff".equals(c[0]), state.hasRetainedResumeState());
+                // The answer comes late and changes nothing.
+                hear.run();
+            }
+            fixture.controller.release();
+        }
+    }
+
     @Test
     public void onlyAMissingNetworkKeepsTheOfferToReconnect() {
         for (String kind : new String[]{"network", "tls"}) {

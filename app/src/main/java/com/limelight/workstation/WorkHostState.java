@@ -783,6 +783,13 @@ public final class WorkHostState {
     @Nullable private String lastError;
     private long requestId;
     private long latestAttachRequest;
+    /**
+     * Disconnect, handoff or end, asked on this visit and not answered yet. When the connection goes
+     * before the answer, that is no dropout: the PC ends a visit before it says so.
+     */
+    @Nullable private String leaving;
+    /** That question got no answer. The PC's next answer to another one shows that the visit goes on. */
+    private boolean leavingFailed;
     private long latestStatusRequest;
     private boolean statusAsked;
 
@@ -1258,6 +1265,16 @@ public final class WorkHostState {
      */
     public boolean isLossOpen() {
         return lossOpen && retainedContinuity != null;
+    }
+
+    /** Somebody asked to leave this visit, or the one whose connection was lost before the PC's answer. */
+    boolean isLeaving() {
+        return leaving != null;
+    }
+
+    private void leave(String action) {
+        leaving = action;
+        leavingFailed = false;
     }
 
     /** Fingerprint of the paired host, pinned certificate and local client identity. */
@@ -2037,8 +2054,17 @@ public final class WorkHostState {
         lastTicket = null;
         phase = "detached";
         presentationKind = PresentationKind.APPS;
-        lastMessage = text("ws_msg_connection_lost_resume",
-                "Connection lost. Resume to reconnect.");
+        if ("disconnect".equals(leaving) || "handoff".equals(leaving)) {
+            // The visit is over either way, as somebody wanted.
+            boolean handoff = "handoff".equals(leaving);
+            if (handoff) discardRetainedResumeState();
+            lastError = null;
+            lastMessage = handoff ? text("ws_msg_handed_off", "Control handed off.")
+                    : text("ws_msg_disconnected", "Disconnected; work keeps running.");
+        } else {
+            lastMessage = text("ws_msg_connection_lost_resume",
+                    "Connection lost. Resume to reconnect.");
+        }
         inputReleased = false;
         notifyChanged();
     }
@@ -3124,6 +3150,7 @@ public final class WorkHostState {
                             attachment, gen, request, expectedGen, expectedRevision)),
                     reply -> applySessionReply(reply, "handoff"));
         } else {
+            leave("handoff");
             run("handoff", () -> client.workstationSession(NativeWorkstation.SessionRequest.handoff(
                     attachment, gen, request, expectedGen, expectedRevision)),
                     reply -> applySessionReply(reply, "handoff"));
@@ -3140,6 +3167,7 @@ public final class WorkHostState {
         latestAttachRequest = 0;
         final long request = nextRequestId();
         final long gen = generation != 0 ? generation : 1;
+        leave("disconnect");
         run("disconnect", () -> client.workstationSession(NativeWorkstation.SessionRequest.disconnect(
                 attachment, gen, request, generation, revision)),
                 reply -> applySessionReply(reply, "disconnect"));
@@ -3169,6 +3197,7 @@ public final class WorkHostState {
         latestAttachRequest = 0;
         final long request = nextRequestId();
         final long gen = generation != 0 ? generation : 1;
+        leave("end");
         run("end", () -> client.workstationSession(NativeWorkstation.SessionRequest.end(
                 attachment, gen, request, generation, revision, confirmEnd)),
                 reply -> applySessionReply(reply, "end"));
@@ -3843,6 +3872,7 @@ public final class WorkHostState {
                         return;
                     }
                     lastError = null;
+                    if (leavingFailed && hasAttachment()) leaving = null;
                     onSuccess.accept(result);
                 });
             } catch (NativeApiException error) {
@@ -3894,6 +3924,10 @@ public final class WorkHostState {
     }
 
     private void reportError(String action, NativeApiException error) {
+        if (action.equals(leaving) && hasAttachment()) {
+            leavingFailed = error.isUnreachable();
+            if (!leavingFailed) leaving = null;
+        }
         // No answer is part of the lost connection, and that message already says what to do.
         if (!("status".equals(action) && isLossOpen()
                 && error.getKind() == NativeApiException.Kind.NETWORK)) {
@@ -3946,6 +3980,8 @@ public final class WorkHostState {
     }
 
     private void applySessionReply(NativeWorkstation.SessionReply reply, String action) {
+        // After a refusal nobody leaves; after a ticket they have left, or are back.
+        leaving = null;
         if (reply.isTicket() && reply.ticket != null) {
             NativeWorkstation.AttachmentTicket ticket = reply.ticket;
             boolean callerRelease = "handoff".equals(action) && isReleasedTicket(ticket);

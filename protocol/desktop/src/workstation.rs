@@ -460,6 +460,17 @@ impl QueuedFileTransferOp {
     }
 }
 
+/// Somebody asked to leave Work, and the PC has not answered yet. When the connection goes before
+/// the answer, that is no dropout: the PC ends a visit before it says so.
+struct Leaving {
+    host_id: u64,
+    request_id: u64,
+    /// Control was given away, so there is nothing to resume.
+    handed_over: bool,
+    /// The question failed. The next status of the PC shows that the visit goes on.
+    failed: bool,
+}
+
 #[derive(Default)]
 struct HostWorkState {
     request_ids: RequestIdGenerator,
@@ -564,6 +575,7 @@ pub struct WorkCoordinator {
     clipboard_read_allowed: bool,
     /// The PC whose lost connection Work offers to resume: its copies stay until that is over.
     clipboard_kept_for: Option<u64>,
+    leaving: Option<Leaving>,
     clipboard_upload_route_held: bool,
     /// Suppresses Workstation's stereo SDL audio sink while a GameStream is connecting or active
     /// so SDL3 releases the 2-channel physical device before surround GameStream audio opens (#299).
@@ -686,6 +698,7 @@ impl WorkCoordinator {
             local_clipboard_dirty: false,
             clipboard_read_allowed: false,
             clipboard_kept_for: None,
+            leaving: None,
             clipboard_upload_route_held: false,
             stream_audio_suppressed: false,
             #[cfg(test)]
@@ -1360,9 +1373,14 @@ impl WorkCoordinator {
         self.pause_local_media();
     }
 
-    /// The connection to `host_id` was lost. While Work offers to resume, nobody has left it.
+    /// The connection to `host_id` was lost. While Work offers to resume, nobody has left it, unless
+    /// they had asked to.
     fn flush_local_media_lost(&mut self, host_id: u64) {
-        if self.detached_sessions.contains_key(&host_id) {
+        let leaving = self.leaving.take().filter(|l| l.host_id == host_id);
+        if leaving.as_ref().is_some_and(|l| l.handed_over) {
+            self.detached_sessions.remove(&host_id);
+        }
+        if leaving.is_none() && self.detached_sessions.contains_key(&host_id) {
             self.pause_local_media();
             self.clipboard_kept_for = Some(host_id);
         } else {
@@ -1374,6 +1392,7 @@ impl WorkCoordinator {
     fn flush_local_media_teardown(&mut self) {
         self.pause_local_media();
         self.clipboard_kept_for = None;
+        self.leaving = None;
         if let Some(rt) = self.runtime.as_mut() {
             rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
         } else {
@@ -2873,7 +2892,11 @@ impl WorkCoordinator {
         }
         match dispatch {
             DispatchedWorkAction::Api(api) => {
+                let leaving = self.note_leaving(host_id, &api);
                 let dispatched = self.send_api_request(host_id, api, hosts);
+                if !dispatched && let Some(request_id) = leaving {
+                    self.leaving_failed(host_id, request_id);
+                }
                 if !dispatched
                     && let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut())
                 {
@@ -2889,6 +2912,41 @@ impl WorkCoordinator {
                 }
                 launcher.toast(message);
             }
+        }
+    }
+
+    /// Remembers that `request` leaves the attached Work, and returns its number.
+    fn note_leaving(&mut self, host_id: u64, request: &WorkApiRequest) -> Option<u64> {
+        let WorkApiRequest::Session(req) = request else {
+            return None;
+        };
+        let identity = self
+            .active_identity
+            .as_ref()
+            .filter(|identity| identity.host_id == host_id)?;
+        let handed_over = matches!(req.action, SessionAction::Handoff {});
+        // Without control of its own, this device asks for it with a handoff.
+        let leaves = matches!(
+            req.action,
+            SessionAction::Disconnect {} | SessionAction::End { .. }
+        ) || (handed_over && self.is_live_controller(identity));
+        if !leaves {
+            return None;
+        }
+        self.leaving = Some(Leaving {
+            host_id,
+            request_id: req.request_id,
+            handed_over,
+            failed: false,
+        });
+        Some(req.request_id)
+    }
+
+    fn leaving_failed(&mut self, host_id: u64, request_id: u64) {
+        if let Some(leaving) = self.leaving.as_mut()
+            && (leaving.host_id, leaving.request_id) == (host_id, request_id)
+        {
+            leaving.failed = true;
         }
     }
 
@@ -3960,6 +4018,7 @@ impl WorkCoordinator {
 
         match reply {
             WorkstationEvent::Status(Ok(status)) => {
+                self.leaving.take_if(|l| l.host_id == host_id && l.failed);
                 let known_before = self.known_status_revision(host_id, hosts);
                 if let Some((prev_gen, prev_rev)) = known_before
                     && status.generation == prev_gen
@@ -4276,6 +4335,9 @@ impl WorkCoordinator {
                     if origin_req_id != 0 && request_id != origin_req_id {
                         return;
                     }
+                    // The PC refused, so nobody leaves.
+                    self.leaving
+                        .take_if(|l| (l.host_id, l.request_id) == (host_id, request_id));
                     let pending = self
                         .hosts
                         .get_mut(&host_id)
@@ -4353,6 +4415,7 @@ impl WorkCoordinator {
                     // so a delayed `Unknown` for an invalidated request can NEVER consume a fresh
                     // same-action request!
                     let req_id = origin_req_id;
+                    self.leaving_failed(host_id, req_id);
                     let Some(pending) = self
                         .hosts
                         .get_mut(&host_id)
@@ -4400,6 +4463,7 @@ impl WorkCoordinator {
                     // so a delayed `Err` for an invalidated request can NEVER consume a fresh
                     // same-action request!
                     let req_id = origin_req_id;
+                    self.leaving_failed(host_id, req_id);
                     let Some(pending) = self
                         .hosts
                         .get_mut(&host_id)
@@ -5071,6 +5135,7 @@ impl WorkCoordinator {
                 self.active_identity = Some(new_identity.clone());
                 self.runtime = Some(rt);
                 self.clipboard_kept_for = None;
+                self.leaving = None;
                 self.sync_work_input_settings(launcher, hosts);
                 self.sync_runtime_capabilities_and_peripherals(host_id, hosts);
                 self.sync_clipboard_access(host_id, hosts);

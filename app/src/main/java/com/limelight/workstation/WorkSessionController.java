@@ -3587,8 +3587,15 @@ public final class WorkSessionController implements WorkHostState.Listener {
         microphoneHostStopped = false;
     }
 
-    /** The connection is gone, but Work offers to resume: nobody has left it, so its copies stay. */
+    /**
+     * The connection is gone, but Work offers to resume: nobody has left it, so its copies stay,
+     * unless somebody had asked to leave and only the PC's answer was missing.
+     */
     private void stopLiveMediaToResume() {
+        if (state.isLeaving()) {
+            clearLiveMediaOnLoss();
+            return;
+        }
         stopLiveMedia();
         clipboardKeptToResume = true;
     }

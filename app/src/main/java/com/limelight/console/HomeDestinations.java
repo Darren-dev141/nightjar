@@ -175,7 +175,9 @@ public final class HomeDestinations {
                 choose(false);
             }
             @Override public void onPcs() {
-                ComputerDetails pc = activeWorkPc();
+                // Another PC can be chosen also while Work waits for its own.
+                ComputerDetails waiting = shown();
+                ComputerDetails pc = awaited(waiting) ? waiting : activeWorkPc();
                 if (pc != null && HomeDestinations.this.actions.canOpenPcs()) {
                     HomeDestinations.this.actions.openPcs(pc);
                 }
@@ -372,8 +374,13 @@ public final class HomeDestinations {
      * open Work stays with its own PC until somebody chooses another.
      */
     private ComputerDetails shown() {
-        ComputerDetails own = workOpen() ? actions.hostUnlessOtherChosen(controllerUuid) : null;
+        ComputerDetails own = openWorkPc();
         return own != null ? own : current.get();
+    }
+
+    /** The PC of the open Work, or null without one or once another PC was chosen. */
+    ComputerDetails openWorkPc() {
+        return workOpen() ? actions.hostUnlessOtherChosen(controllerUuid) : null;
     }
 
     private ComputerDetails activeWorkPc() {
