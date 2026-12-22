@@ -43,7 +43,7 @@ public final class GameStage extends ViewGroup {
     private static final int MAX_WORDS = 600, MAX_PAGE = 1760, BETWEEN = 48;
     private static final float WORDS_SHARE = .40f;
     /** A low stage gives up this much of its height; its words have a line each and more of the width for it. */
-    private static final int LOW = 31;
+    private static final int LOW = 34;
     private static final float LOW_WORDS_SHARE = .62f;
     /** A phone's words end this far below the art, and carry a scrim of their own from this far above the status line. */
     private static final int PHONE_BELOW_ART = 74, WORDS_SCRIM = 104;

@@ -56,6 +56,8 @@ public class KeyWalkTest {
     private static final String[] PAGES = {
             "state=home host=native", "state=home host=native view=grid,store,medium", "state=home host=native view=list,none,medium",
             "state=home host=native view=grid,store,large", "state=home host=native view=rows,store,large",
+            "state=home host=native view=grid,store,medium font=1.3", "state=home host=native view=rows,store,medium font=1.3",
+            "state=home host=native view=grid,store,large font=1.3", "state=home host=native view=rows,store,large font=1.3",
             "state=allgames host=native", "state=detail host=native app=3", "state=library host=native", "state=hosts",
             "state=settings", "state=settings page=simple", "state=settings page=video", "state=settings page=display",
             "state=settings page=input", "state=settings page=controller", "state=settings page=audio", "state=settings page=streaming",
@@ -251,7 +253,8 @@ public class KeyWalkTest {
         stop.getLocationInWindow(at);
         StringBuilder said = new StringBuilder("stands at " + at[1] + " to " + (at[1] + stop.getHeight()));
         View child = stop;
-        while (child.getParent() instanceof View && !(child.getParent() instanceof RecyclerView && ((RecyclerView) child.getParent()).canScrollVertically(1))
+        while (child.getParent() instanceof View && !(child.getParent() instanceof RecyclerView && (((RecyclerView) child.getParent()).canScrollVertically(1)
+                || ((RecyclerView) child.getParent()).canScrollVertically(-1)))
                 && !(child.getParent() instanceof ScrollView) && !(child.getParent() instanceof AbsListView)) child = (View) child.getParent();
         if (!(child.getParent() instanceof ViewGroup)) return said.toString();
         ViewGroup list = (ViewGroup) child.getParent();

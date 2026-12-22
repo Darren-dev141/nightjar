@@ -31,6 +31,8 @@ final class HomeChrome {
     private static final int INTO_STAGE_DP = 12;
     /** A stream tip over a TV's art: it keeps to the half without the stage's words. */
     private static final int TV_TIP_DP = 380;
+    /** A heading's words are gone once this much of their line is over a TV's list: no more than the air over their letters. */
+    static final int HEADING_FADE_DP = 4;
 
     private final Activity activity;
     private final PageMetrics metrics;
@@ -291,6 +293,7 @@ final class HomeChrome {
         RecyclerView.LayoutManager rows = list.getLayoutManager();
         View start = rows == null ? null : rows.findViewByPosition(0);
         boolean empty = list.getChildCount() == 0 || list.getVisibility() != View.VISIBLE || destinations.showingWork();
+        if (fixedStage != null) fadeHeadings();
         if (fixedStage == null) {
             frame.setScroll(empty ? 0 : start == null ? Integer.MAX_VALUE
                     : Math.max(0, list.getPaddingTop() + (page.hasStageRow() ? 0 : cardRoom) - start.getTop() + topMargin(start)));
@@ -305,6 +308,19 @@ final class HomeChrome {
         card.offsetTopAndBottom(cardTop - card.getTop());
         // A remote does not land on a button that is under the bar or the search.
         setCardReachable(!searching() && (at + card.getHeight() / 2f > top || empty));
+    }
+
+    /** Under a TV's stage a heading shows whole or not at all: with larger type the covers may need its place. */
+    private void fadeHeadings() {
+        Rect at = new Rect();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View row = list.getChildAt(i), line = shelves ? row.findViewById(R.id.shelf_line) : row;
+            View words = row.findViewById(shelves ? R.id.shelf_title : R.id.section_title);
+            if (line == null || words == null) continue;
+            at.set(0, 0, words.getWidth(), words.getHeight());
+            list.offsetDescendantRectToMyCoords(words, at);
+            line.setAlpha(Math.max(0f, Math.min(1f, 1f + (float) at.top / metrics.px(HEADING_FADE_DP))));
+        }
     }
 
     private boolean searching() {

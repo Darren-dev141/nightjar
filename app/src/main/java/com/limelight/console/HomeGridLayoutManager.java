@@ -7,8 +7,8 @@ import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.limelight.R;
-import com.limelight.ui.AppTheme;
 import com.limelight.ui.GlassForm;
+import com.limelight.ui.PageMetrics;
 
 import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
@@ -55,8 +55,7 @@ final class HomeGridLayoutManager extends GridLayoutManager {
         this.television = GlassForm.of(context) == GlassForm.TELEVISION;
         android.content.res.Resources res = context.getResources();
         focusScale = androidx.core.content.res.ResourcesCompat.getFloat(res, R.dimen.nj_focus_scale_cover_tv);
-        ring = res.getDimensionPixelSize(R.dimen.glass_ring_gap) + res.getDimensionPixelSize(
-                AppTheme.isHighContrast(context) ? R.dimen.nj_hc_focus_ring_width : R.dimen.glass_ring_width);
+        ring = PageMetrics.ringReach(context);
     }
 
     /**
@@ -107,6 +106,11 @@ final class HomeGridLayoutManager extends GridLayoutManager {
     /** The grid row of the adapter position. */
     private int row(int position) {
         return getSpanSizeLookup().getSpanGroupIndex(position, getSpanCount());
+    }
+
+    boolean inLastRow(int position) {
+        int last = getItemCount() - 1;
+        return position + getSpanCount() > last && row(position) == row(last);
     }
 
     @Override

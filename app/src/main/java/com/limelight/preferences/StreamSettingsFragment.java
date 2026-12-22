@@ -148,6 +148,8 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
         }
         StreamSettings activity = (StreamSettings) getActivity();
         if (activity == null) return;
+        // The same list shows another page now.
+        activity.listedPage = activity.shownPage();
         if (!"simple".equals(newSection) || !activity.searchQuery.isEmpty()) dismissRecommendedReset();
         SharedPreferences prefs = getPreferenceManager().getSharedPreferences();
         if (refreshOptions) {
