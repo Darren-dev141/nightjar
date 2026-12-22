@@ -791,6 +791,32 @@ public class SettingsPanesTest {
         } finally { controller.pause().stop().destroy(); }
     }
 
+    /** With the list the keys were on gone, the window gave the focus to Back over the section, and to Search over the list again. */
+    @Test @Config(qualifiers = "w832dp-h468dp-land-xhdpi")
+    public void withKeysOnePaneGoesToTheSectionsRowsAndBackToItsRow() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false);
+        try {
+            ActivityController<StreamSettings> controller = open();
+            try {
+                StreamSettings screen = controller.get();
+                settle(screen);
+                assertTrue("the list has the keys", content(screen).hasFocus());
+                screen.activateSection("audio", true);
+                settle(screen);
+                assertEquals("audio", screen.section);
+                assertTrue("the section's rows have them, not " + screen.findViewById(android.R.id.content).findFocus(), content(screen).hasFocus());
+                screen.onBackPressed();
+                settle(screen);
+                assertNull(screen.section);
+                ListView list = content(screen);
+                assertTrue("the list again, not " + screen.findViewById(android.R.id.content).findFocus(), list.hasFocus());
+                assertEquals("on the row it was left by", row(list, "audio"), list.getSelectedItemPosition());
+            } finally { controller.pause().stop().destroy(); }
+        } finally {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
+        }
+    }
+
     /** What the window does itself with the first touch or key. */
     private static void touchMode(StreamSettings screen, boolean touch) {
         Object window = org.robolectric.util.ReflectionHelpers.callInstanceMethod(screen.getWindow().getDecorView(), "getViewRootImpl");

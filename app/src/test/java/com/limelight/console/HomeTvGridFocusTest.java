@@ -131,6 +131,10 @@ public class HomeTvGridFocusTest {
     private static void assertRingOverFoot(RecyclerView list, View card) {
         float foot = card.getTop() + card.getHeight() + card.getTop() - ringTop(card);
         assertTrue("the ring's foot at " + foot + " in a list cut at " + list.getClipBounds().bottom, foot <= list.getClipBounds().bottom);
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View other = list.getChildAt(i);
+            if (other.getTop() > card.getTop()) assertTrue("the next row at " + other.getTop() + " covers the ring's foot at " + foot, other.getTop() >= foot);
+        }
     }
 
     /** As a key does: the window's focus search and the move, then the scroll it starts runs to its end. */
@@ -158,7 +162,17 @@ public class HomeTvGridFocusTest {
 
     @Test
     public void aFocusedPosterRestsWithItsRingInsideTheListAndItsTitleAboveTheFirstRow() throws Exception {
-        prefs.edit().putString(HomeView.KEY_LAYOUT, "grid").putString(HomeView.KEY_GROUP, "store").commit();
+        restsWhole("medium");
+    }
+
+    /** Large covers had more height than the space under the stage: foot, ring or title was cut. */
+    @Test
+    public void soDoesALargeOneUnderTheLowerStage() throws Exception {
+        restsWhole("large");
+    }
+
+    private void restsWhole(String size) throws Exception {
+        prefs.edit().putString(HomeView.KEY_LAYOUT, "grid").putString(HomeView.KEY_GROUP, "store").putString(HomeView.KEY_SIZE, size).commit();
         ActivityController<HomeShellTest.Home> controller = Robolectric.buildActivity(HomeShellTest.Home.class).setup().visible();
         ConsoleRig rig = new ConsoleRig(temporary.newFolder());
         try {

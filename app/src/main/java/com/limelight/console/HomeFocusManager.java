@@ -183,7 +183,7 @@ final class HomeFocusManager {
         list.setItemAnimator(null);
         list.setItemViewCacheSize(2);
         shelves.setGroup(host.view().group);
-        shelves.setCardScale(host.view().size.scale);
+        shelves.setCardScale(host.view().coverScale(activity));
         shelves.setTelevision(host.isTelevision());
         shelves.setWithStage(!host.isTelevision());
         list.setAdapter(shelves);
@@ -196,6 +196,7 @@ final class HomeFocusManager {
                 ? host.shelves().isFastTravel() : host.adapter().isFastTravel();
         // A TV's stage stands over the list and follows the keys; elsewhere it is the list's first row.
         GameStage fixed = host.isTelevision() ? activity.findViewById(R.id.home_stage) : null;
+        if (fixed != null) fixed.setLow(host.view().lowStage(activity));
         HomeAmbience ambience = new HomeAmbience(fixed == null ? null : new HomeStage(fixed, listener, host::covers, host.feed()::host), fast);
         host.setAmbience(ambience);
         InputSource start = InputSource.last() != null ? InputSource.last() : host.isTelevision()
@@ -239,7 +240,7 @@ final class HomeFocusManager {
         RecyclerView list = host.list();
         int content = widthPx - list.getPaddingLeft() - list.getPaddingRight();
         PageMetrics metrics = PageMetrics.of(activity);
-        int card = metrics.px(metrics.cover * host.view().size.scale) + 2 * activity.getResources().getDimensionPixelSize(R.dimen.cover_inset);
+        int card = metrics.px(metrics.cover * host.view().coverScale(activity)) + 2 * activity.getResources().getDimensionPixelSize(R.dimen.cover_inset);
         int count = columnsFor(content, card);
         int columnWidth = content / count;
         list.post(() -> {

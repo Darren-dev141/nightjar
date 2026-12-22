@@ -55,6 +55,7 @@ import java.util.concurrent.TimeUnit;
 public class KeyWalkTest {
     private static final String[] PAGES = {
             "state=home host=native", "state=home host=native view=grid,store,medium", "state=home host=native view=list,none,medium",
+            "state=home host=native view=grid,store,large", "state=home host=native view=rows,store,large",
             "state=allgames host=native", "state=detail host=native app=3", "state=library host=native", "state=hosts",
             "state=settings", "state=settings page=simple", "state=settings page=video", "state=settings page=display",
             "state=settings page=input", "state=settings page=controller", "state=settings page=audio", "state=settings page=streaming",
@@ -235,13 +236,33 @@ public class KeyWalkTest {
         String problem = (most == 0 ? "no ring" : "the ring has no" + best) + " at " + name(stop);
         if (seen.contains(problem)) return;
         seen.add(problem);
-        problems.add(where + ": " + problem);
+        problems.add(where + ": " + problem + " (" + edges(stop) + ")");
         String output = System.getenv("NIGHTJAR_PREVIEW_OUTPUT");
         if (output == null || output.isBlank()) return;
         try (FileOutputStream to = new FileOutputStream(new File(output, (screen.getResources().getConfiguration().screenWidthDp + "-"
                 + where + ".png").replaceAll("[ =.]+(?!png$)", "-")))) {
             drawn.compress(Bitmap.CompressFormat.PNG, 100, to);
         }
+    }
+
+    /** Where it and the list that holds it stand in the window, what the list cuts, and what comes after it there. */
+    private static String edges(View stop) {
+        int[] at = new int[2];
+        stop.getLocationInWindow(at);
+        StringBuilder said = new StringBuilder("stands at " + at[1] + " to " + (at[1] + stop.getHeight()));
+        View child = stop;
+        while (child.getParent() instanceof View && !(child.getParent() instanceof RecyclerView && ((RecyclerView) child.getParent()).canScrollVertically(1))
+                && !(child.getParent() instanceof ScrollView) && !(child.getParent() instanceof AbsListView)) child = (View) child.getParent();
+        if (!(child.getParent() instanceof ViewGroup)) return said.toString();
+        ViewGroup list = (ViewGroup) child.getParent();
+        list.getLocationInWindow(at);
+        said.append(", its list at ").append(at[1]).append(" to ").append(at[1] + list.getHeight());
+        Rect clip = list.getClipBounds();
+        if (clip != null) said.append(", cut at ").append(at[1] + clip.top).append(" and ").append(at[1] + clip.bottom);
+        int next = Integer.MAX_VALUE;
+        for (int i = 0; i < list.getChildCount(); i++) if (list.getChildAt(i).getTop() > child.getTop()) next = Math.min(next, list.getChildAt(i).getTop());
+        if (next != Integer.MAX_VALUE) said.append(", the next row from ").append(at[1] - list.getScrollY() + next);
+        return said.toString();
     }
 
     private void parts(View view, int depth, List<View> into) {

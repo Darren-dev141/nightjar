@@ -42,6 +42,9 @@ import java.util.List;
 public final class GameStage extends ViewGroup {
     private static final int MAX_WORDS = 600, MAX_PAGE = 1760, BETWEEN = 48;
     private static final float WORDS_SHARE = .40f;
+    /** A low stage gives up this much of its height; its words have a line each and more of the width for it. */
+    private static final int LOW = 31;
+    private static final float LOW_WORDS_SHARE = .62f;
     /** A phone's words end this far below the art, and carry a scrim of their own from this far above the status line. */
     private static final int PHONE_BELOW_ART = 74, WORDS_SCRIM = 104;
     private static final int PHONE_COVER = 148, PHONE_COVER_TOP = 12, COVER_UNDER_BAR = 8, STAGE_ACTION = 52;
@@ -65,7 +68,7 @@ public final class GameStage extends ViewGroup {
     private float titleSize;
     private int insetLeft, insetRight, windowTop, barFoot, over, follow;
     private int stageFoot, actionsFoot, scrimTop = -1;
-    private boolean coverShown;
+    private boolean coverShown, low;
 
     public GameStage(Context context) {
         this(context, null);
@@ -230,6 +233,15 @@ public final class GameStage extends ViewGroup {
         requestLayout();
     }
 
+    /** A TV's Home with large covers: the shelves under the stage need more of the screen. The art behind keeps its size. */
+    void setLow(boolean low) {
+        if (this.low == low) return;
+        this.low = low;
+        title.setMaxLines(low ? 1 : 2);
+        facts.setMaxLines(low ? 1 : 2);
+        requestLayout();
+    }
+
     /** What stands over the words under the bar, in pixels: a page's way back. The cover keeps its place beside it. */
     void setOver(int pixels) {
         if (over == pixels) return;
@@ -255,8 +267,8 @@ public final class GameStage extends ViewGroup {
         int gap = metrics.px(metrics.actionsTop);
         // The actions first: what they need is fixed, the words take what is left.
         fitActions(phone ? content : content - (coverShown ? metrics.px(BETWEEN + PHONE_COVER) : 0), phone);
-        int wordsRoom = phone ? content : Math.round(Math.min(metrics.px(MAX_WORDS), content * WORDS_SHARE));
-        stageFoot = windowTop + metrics.px(metrics.stage);
+        int wordsRoom = phone ? content : Math.round(Math.min(metrics.px(MAX_WORDS), content * (low ? LOW_WORDS_SHARE : WORDS_SHARE)));
+        stageFoot = windowTop + metrics.px(low ? metrics.stage - LOW : metrics.stage);
         actionsFoot = phone ? stageFoot + metrics.px(PHONE_BELOW_ART) : stageFoot - metrics.px(metrics.underActions);
         int least = barFoot + over + metrics.px(phone ? 24 : 4);
         int room = actionsFoot - least - gap - actions.getMeasuredHeight();
@@ -273,7 +285,7 @@ public final class GameStage extends ViewGroup {
             high = Math.max(0, high);
             cover.measure(MeasureSpec.makeMeasureSpec(high * 2 / 3, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(high, MeasureSpec.EXACTLY));
         }
-        int artHeight = stageFoot + (phone ? 0 : metrics.px(StageArt.BELOW_DP));
+        int artHeight = stageFoot + (phone ? 0 : metrics.px(low ? StageArt.BELOW_DP + LOW : StageArt.BELOW_DP));
         art.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(artHeight, MeasureSpec.EXACTLY));
         setMeasuredDimension(width, (phone ? actionsFoot : stageFoot) + metrics.px(follow));
     }
@@ -321,7 +333,7 @@ public final class GameStage extends ViewGroup {
         return Math.round(button.getPaint().measureText(word.toString())) + button.getIconSize() + metrics.px(9 + 15 + 18) + 1;
     }
 
-    /** The largest step of the title that keeps it on two lines, breaks no word and leaves the bar free. */
+    /** The largest step of the title that keeps it on two lines (one on a low stage), breaks no word and leaves the bar free. */
     private void fitTitle(int width, int room) {
         int high = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
         int around = 0;
@@ -338,7 +350,7 @@ public final class GameStage extends ViewGroup {
             size = titleSize * step;
             paint.setTextSize(size);
             StaticLayout set = StaticLayout.Builder.obtain(text, 0, text.length(), paint, width).build();
-            if (set.getLineCount() <= 2 && whole(text, paint, width) && around + set.getLineCount() * lineOf(size) <= room) break;
+            if (set.getLineCount() <= (low ? 1 : 2) && whole(text, paint, width) && around + set.getLineCount() * lineOf(size) <= room) break;
         }
         if (title.getTextSize() != size) title.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
         if (title.getLineHeight() != lineOf(size)) {

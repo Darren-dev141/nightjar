@@ -441,14 +441,16 @@ final class StreamSettingsChrome {
             });
         } else if (!contentPane || !((StreamSettings) activity).twoPane) {
             // Opened with keys, a handheld starts on the sections as well. The window has picked something over them by then: a tab,
-            // Search or a wide page's empty field. Later only a list that comes back to no focus at all takes it.
-            boolean opening = settings.opening;
-            settings.opening = false;
+            // Search or a wide page's empty field. So it is from the list to a section and back: with the list the keys were on gone, the
+            // window goes to Back or Search. The same page's list made anew takes only a focus nobody has.
+            String page = settings.twoPane ? "" : String.valueOf(settings.section);
+            boolean entered = !page.equals(settings.listedPage);
+            settings.listedPage = page;
             list.post(() -> {
                 if (!list.isAttachedToWindow() || list.isInTouchMode()) return;
                 View owner = activity.findViewById(android.R.id.content).findFocus();
                 boolean free = search != null && search.hasFocus() ? !searchHolds(settings, search, contentPane)
-                        : owner == null || opening && yieldsFirstFocus(activity, owner);
+                        : owner == null || entered && yieldsFirstFocus(activity, owner);
                 if (free) list.requestFocus();
             });
         }
