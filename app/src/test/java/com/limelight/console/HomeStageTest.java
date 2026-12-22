@@ -531,6 +531,34 @@ public class HomeStageTest {
         });
     }
 
+    /** The words' box is as wide as its widest line: beside a short name the lines above and below it were cut to the name's width. */
+    @Test
+    @Config(qualifiers = TV)
+    public void theLinesAroundAShortNameAreShownWhole() throws Exception {
+        onHome(home -> {
+            show(home, NOBODY, true);
+            GameStage stage = stage(home);
+            for (boolean low : new boolean[] {false, true}) {
+                stage.setLow(low);
+                for (String name : new String[] {"Hue", "Salt Flats Rally", "Hue"}) {
+                    stage.setStatus("Steam · Living-room PC", 0);
+                    stage.setTitle(name);
+                    stage.setFacts("Action · 42 h played · Played yesterday", 0);
+                    settle(home);
+                    for (int id : new int[] {R.id.stage_status, R.id.hero_title, R.id.hero_line}) {
+                        TextView line = stage.findViewById(id);
+                        String what = line.getText() + " beside " + name + (low ? ", low" : "");
+                        android.text.Layout set = line.getLayout();
+                        assertTrue(what, line.isShown());
+                        assertEquals(what + " on one line", 1, set.getLineCount());
+                        assertEquals(what + " is cut", 0, set.getEllipsisCount(0));
+                        assertTrue(what + " in " + line.getWidth(), line.getWidth() >= line.getPaint().measureText(line.getText().toString()));
+                    }
+                }
+            }
+        });
+    }
+
     /** From a short name to a longer one the box kept the short one's width: "Cinde…" for Cinder Road on a real TV with large covers. */
     @Test
     @Config(qualifiers = TV)
