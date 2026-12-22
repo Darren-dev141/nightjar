@@ -41,6 +41,8 @@ struct Tick {
     /// Totals since the stream started.
     large_bytes: u64,
     large_us: u64,
+    /// The router keeps leaving its Wi-Fi channel, once in so many milliseconds.
+    router_scan_ms: Option<u32>,
     setup: Setup,
 }
 
@@ -62,6 +64,7 @@ impl StreamMeter {
             shown_at: tick.shown_at,
             large_kbps: self.large.tick(tick.large_bytes, tick.large_us),
             thermal: tick.thermal.is_some(),
+            router_scan_ms: tick.router_scan_ms,
         };
         self.meter.tick(&stats, &extra, tick.setup);
     }
@@ -200,6 +203,7 @@ mod tests {
             tick["now_ms"] = json!(second * 1_000);
             tick["large_bytes"] = json!(second * 100_000);
             tick["large_us"] = json!(second * 10_000);
+            tick["router_scan_ms"] = json!(5_000);
             assert!(meter_tick(handle, &tick.to_string()));
         }
         let record = meter_finish(handle).unwrap();
@@ -212,6 +216,8 @@ mod tests {
         assert_eq!((record.lossy, record.uneven), (Some(0), Some(0)));
         assert_eq!(record.room_kbps, Some(80_000));
         assert!(record.heat.is_some());
+        assert_eq!(record.router_scan_ms, Some(5_000));
+        assert!(!record.own_settings);
         assert!(meter_finish(handle).is_none(), "it starts over");
         METER_SLAB.remove(handle);
         assert!(!meter_tick(handle, &contract["tick"].to_string()));

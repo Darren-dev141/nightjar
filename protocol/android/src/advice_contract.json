@@ -25,6 +25,7 @@
             "peer": "pc-1",
             "network": "n1",
             "screen": "s",
+            "system": "v",
             "decoder": "d",
             "link": "wifi"
           },
@@ -59,6 +60,7 @@
             "peer": "pc-1",
             "network": "n1",
             "screen": "s",
+            "system": "v",
             "decoder": "d",
             "link": "wifi"
           },
@@ -93,6 +95,7 @@
             "peer": "pc-1",
             "network": "n1",
             "screen": "s",
+            "system": "v",
             "decoder": "d",
             "link": "wifi"
           },
@@ -127,6 +130,7 @@
             "peer": "pc-1",
             "network": "n1",
             "screen": "s",
+            "system": "v",
             "decoder": "d",
             "link": "wifi"
           },
@@ -256,6 +260,219 @@
       },
       "response": {
         "change": null
+      }
+    },
+    {
+      "name": "router stream 1",
+      "request": {
+        "do": "add",
+        "now": 1796428800,
+        "record": {
+          "seconds": 1800,
+          "setup": {
+            "codec": "hevc",
+            "width": 1920,
+            "height": 1080,
+            "fps": 60,
+            "hdr": false,
+            "bitrate_kbps": 20000,
+            "pacing": "balanced"
+          },
+          "shown_at": "hand_off",
+          "decode_ms": 5,
+          "lossy": 0,
+          "room_kbps": 60000,
+          "ended": 1796428800,
+          "place": {
+            "peer": "pc-1",
+            "network": "n1",
+            "screen": "s",
+            "system": "v",
+            "decoder": "d",
+            "link": "wifi"
+          },
+          "settings": "s1",
+          "own_settings": false,
+          "router_scan_ms": 5000
+        }
+      },
+      "response": {}
+    },
+    {
+      "name": "router stream 2",
+      "request": {
+        "do": "add",
+        "now": 1796515200,
+        "record": {
+          "seconds": 1800,
+          "setup": {
+            "codec": "hevc",
+            "width": 1920,
+            "height": 1080,
+            "fps": 60,
+            "hdr": false,
+            "bitrate_kbps": 20000,
+            "pacing": "balanced"
+          },
+          "shown_at": "hand_off",
+          "decode_ms": 5,
+          "lossy": 0,
+          "room_kbps": 60000,
+          "ended": 1796515200,
+          "place": {
+            "peer": "pc-1",
+            "network": "n1",
+            "screen": "s",
+            "system": "v",
+            "decoder": "d",
+            "link": "wifi"
+          },
+          "settings": "s1",
+          "own_settings": false,
+          "router_scan_ms": 5000
+        }
+      },
+      "response": {}
+    },
+    {
+      "name": "router stream 3",
+      "request": {
+        "do": "add",
+        "now": 1796601600,
+        "record": {
+          "seconds": 1800,
+          "setup": {
+            "codec": "hevc",
+            "width": 1920,
+            "height": 1080,
+            "fps": 60,
+            "hdr": false,
+            "bitrate_kbps": 20000,
+            "pacing": "balanced"
+          },
+          "shown_at": "hand_off",
+          "decode_ms": 5,
+          "lossy": 0,
+          "room_kbps": 60000,
+          "ended": 1796601600,
+          "place": {
+            "peer": "pc-1",
+            "network": "n1",
+            "screen": "s",
+            "system": "v",
+            "decoder": "d",
+            "link": "wifi"
+          },
+          "settings": "s1",
+          "own_settings": false,
+          "router_scan_ms": 5000
+        }
+      },
+      "response": {}
+    },
+    {
+      "name": "router stream 4",
+      "request": {
+        "do": "add",
+        "now": 1796688000,
+        "record": {
+          "seconds": 1800,
+          "setup": {
+            "codec": "hevc",
+            "width": 1920,
+            "height": 1080,
+            "fps": 60,
+            "hdr": false,
+            "bitrate_kbps": 20000,
+            "pacing": "balanced"
+          },
+          "shown_at": "hand_off",
+          "decode_ms": 5,
+          "lossy": 0,
+          "room_kbps": 60000,
+          "ended": 1796688000,
+          "place": {
+            "peer": "pc-1",
+            "network": "n1",
+            "screen": "s",
+            "system": "v",
+            "decoder": "d",
+            "link": "wifi"
+          },
+          "settings": "s1",
+          "own_settings": false,
+          "router_scan_ms": 5000
+        }
+      },
+      "response": {}
+    },
+    {
+      "name": "Home shows a hint without a setting",
+      "request": {
+        "do": "show",
+        "now": 1796688000,
+        "here": {
+          "settings": "s1",
+          "codecs": [
+            "h264",
+            "hevc",
+            "av1"
+          ],
+          "frame_rates": [
+            30,
+            60
+          ],
+          "pacings": [
+            "latency",
+            "balanced",
+            "capped",
+            "smoothest"
+          ],
+          "usual_kbps": 36000,
+          "automatic_bitrate": false
+        }
+      },
+      "response": {
+        "tip": {
+          "id": "router",
+          "kind": "router",
+          "missed": false,
+          "peer": "pc-1",
+          "template": "router",
+          "args": [
+            {
+              "is": "count",
+              "value": 5
+            }
+          ],
+          "sides": [
+            {
+              "streams": 5,
+              "minutes": 150,
+              "shown_at": "hand_off",
+              "decode_ms": 5.0,
+              "lossy": 0,
+              "room_kbps": 60000,
+              "router_scan_ms": 5000,
+              "troubled": 4
+            }
+          ],
+          "change": {
+            "setting": "router"
+          }
+        }
+      }
+    },
+    {
+      "name": "the player got it",
+      "request": {
+        "do": "answer",
+        "now": 1796688000,
+        "id": "router",
+        "answer": "not_now"
+      },
+      "response": {
+        "done": true
       }
     }
   ],
