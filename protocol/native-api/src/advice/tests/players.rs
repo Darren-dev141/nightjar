@@ -1,5 +1,5 @@
 //! Simulated players. Every stream is noisy: games differ, evenings differ, some streams are odd.
-//! The numbers here are the design's promise (docs/designs/37-stream-advice.md).
+//! The numbers here are the design's promise (docs/designs/39-stream-advice.md).
 use super::*;
 
 /// xorshift64*: the same players on every run.
