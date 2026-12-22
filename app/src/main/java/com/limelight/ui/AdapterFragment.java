@@ -35,9 +35,7 @@ public class AdapterFragment extends Fragment {
     public void onActivityCreated(Bundle savedInstanceState) {
         super.onActivityCreated(savedInstanceState);
         AdaptiveGridView grid = getView().findViewById(R.id.fragmentView);
-        int layout = callbacks.getAdapterFragmentLayoutId();
-        grid.setColumnPolicy(layout == R.layout.pc_grid_view || layout == R.layout.pc_grid_cards,
-                PreferenceConfiguration.readPreferences(getActivity()).smallIconMode);
+        if (!(grid instanceof PcGrid)) grid.setColumnPolicy(false, PreferenceConfiguration.readPreferences(getActivity()).smallIconMode);
         callbacks.receiveAbsListView(grid);
         UiNavigation.bindGrid(grid);
     }

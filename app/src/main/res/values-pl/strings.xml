@@ -471,7 +471,7 @@
     <string name="game_info_story">Fabuła</string>
     <string name="game_info_extras">Fabuła + dodatki</string>
     <string name="game_info_everything">Wszystko</string>
-    <string name="game_info_hours">%1$s godz.</string>
+    <string name="game_info_hours">%1$s godz.</string>
     <string name="game_info_genre">Gatunek</string>
     <string name="game_info_any_genre">Każdy gatunek</string>
     <string name="game_info_length">Długość</string>

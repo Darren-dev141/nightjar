@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The crisp focus ring a text, tonal or dialog button draws while focused or hovered; readable at 3 m on TV. -->
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_focused="true" android:color="?attr/glassRing" />
-    <item android:state_hovered="true" android:color="?attr/glassRing" />
-    <item android:color="@android:color/transparent" />
-</selector>

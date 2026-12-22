@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false" android:state_checked="true" android:alpha="0.6" android:color="?attr/nightjarFilledCtaText" />
+    <item android:state_checked="true" android:color="?attr/nightjarFilledCtaText" />
+    <item android:state_enabled="false" android:alpha="0.5" android:color="?attr/glassOffline" />
+    <item android:color="?attr/glassOffline" />
+</selector>

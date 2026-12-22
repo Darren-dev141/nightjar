@@ -79,7 +79,7 @@
                     android:layout_marginTop="@dimen/space_xs"
                     android:text="@string/hdr_calibration_sdr_preview"
                     android:textAppearance="@style/TextAppearance.Nightjar.Caption"
-                    android:textColor="#FFF5B041"
+                    android:textColor="@color/nj_color_warn"
                     android:visibility="gone" />
 
                 <TextView
@@ -111,7 +111,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/space_m"
-                android:textAppearance="@style/TextAppearance.Nightjar.Mono"
+                android:fontFeatureSettings="tnum"
+                android:textAppearance="@style/TextAppearance.Nightjar.Caption"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
             <TextView
@@ -123,7 +124,8 @@
                 android:ellipsize="end"
                 android:gravity="end"
                 android:maxLines="1"
-                android:textAppearance="@style/TextAppearance.Nightjar.Mono"
+                android:fontFeatureSettings="tnum"
+                android:textAppearance="@style/TextAppearance.Nightjar.Caption"
                 android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
 
@@ -140,10 +142,10 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:contentDescription="@string/hdr_calibration_coarse_down_cd"
-                android:minWidth="44dp"
+                android:minWidth="@dimen/touch_target"
                 android:minHeight="@dimen/touch_target"
-                android:paddingStart="@dimen/space_s"
-                android:paddingEnd="@dimen/space_s"
+                android:paddingStart="@dimen/space_s" android:paddingLeft="@dimen/space_s"
+                android:paddingEnd="@dimen/space_s" android:paddingRight="@dimen/space_s"
                 android:text="@string/hdr_calibration_step_coarse_down" />
 
             <com.google.android.material.button.MaterialButton
@@ -153,10 +155,10 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/space_xs"
                 android:contentDescription="@string/hdr_calibration_fine_down_cd"
-                android:minWidth="44dp"
+                android:minWidth="@dimen/touch_target"
                 android:minHeight="@dimen/touch_target"
-                android:paddingStart="@dimen/space_s"
-                android:paddingEnd="@dimen/space_s"
+                android:paddingStart="@dimen/space_s" android:paddingLeft="@dimen/space_s"
+                android:paddingEnd="@dimen/space_s" android:paddingRight="@dimen/space_s"
                 android:text="@string/hdr_calibration_step_fine_down" />
 
             <SeekBar
@@ -175,10 +177,10 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:contentDescription="@string/hdr_calibration_fine_up_cd"
-                android:minWidth="44dp"
+                android:minWidth="@dimen/touch_target"
                 android:minHeight="@dimen/touch_target"
-                android:paddingStart="@dimen/space_s"
-                android:paddingEnd="@dimen/space_s"
+                android:paddingStart="@dimen/space_s" android:paddingLeft="@dimen/space_s"
+                android:paddingEnd="@dimen/space_s" android:paddingRight="@dimen/space_s"
                 android:text="@string/hdr_calibration_step_fine_up" />
 
             <com.google.android.material.button.MaterialButton
@@ -188,10 +190,10 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/space_xs"
                 android:contentDescription="@string/hdr_calibration_coarse_up_cd"
-                android:minWidth="44dp"
+                android:minWidth="@dimen/touch_target"
                 android:minHeight="@dimen/touch_target"
-                android:paddingStart="@dimen/space_s"
-                android:paddingEnd="@dimen/space_s"
+                android:paddingStart="@dimen/space_s" android:paddingLeft="@dimen/space_s"
+                android:paddingEnd="@dimen/space_s" android:paddingRight="@dimen/space_s"
                 android:text="@string/hdr_calibration_step_coarse_up" />
         </LinearLayout>
 

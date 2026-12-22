@@ -441,8 +441,13 @@ public class SettingsInteractionTest {
                     android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY));
             decor.layout(0, 0, 1920, 1080);
             android.view.ViewGroup content = screen.findViewById(android.R.id.content);
-            assertTrue("the TV margin is there", content.getPaddingLeft() > 0);
-            assertNotNull("the page has a flat neutral background", content.getBackground());
+            android.graphics.Rect head = new android.graphics.Rect();
+            android.view.View toolbar = screen.findViewById(R.id.host_profile_toolbar);
+            toolbar.getDrawingRect(head);
+            content.offsetDescendantRectToMyCoords(toolbar, head);
+            assertTrue("the TV margin is there", head.left + toolbar.getPaddingLeft() >= 2 * 48);
+            assertTrue("the page has a flat neutral background",
+                    screen.findViewById(R.id.glass_host).getBackground() instanceof android.graphics.drawable.ColorDrawable);
             assertFalse("no sky glow behind the page", content.getChildAt(0) instanceof com.limelight.ui.StageView);
 
             HostStreamSettings.SettingsFragment fragment = (HostStreamSettings.SettingsFragment)

@@ -5,17 +5,18 @@
     <dimen name="glass_cover_radius">@dimen/nj_radius_cover</dimen>
     <dimen name="glass_ring_width">@dimen/nj_focus_ring_width</dimen>
     <dimen name="glass_ring_gap">@dimen/nj_focus_gap</dimen>
-    <dimen name="glass_halo_blur">@dimen/nj_focus_halo_blur</dimen>
     <dimen name="glass_status_disc">22dp</dimen>
     <dimen name="glass_status_dot">9dp</dimen>
-    <dimen name="glass_tab_inset">4dp</dimen>
     <dimen name="glass_play_glow">28dp</dimen>
     <dimen name="glass_edge">16dp</dimen>
-    <dimen name="glass_capsule">48dp</dimen>
-    <dimen name="shelf_card_width_handheld">146dp</dimen>
-    <!-- A dialog's capsule buttons: the ring and its gap lie inside the button. -->
-    <dimen name="dialog_button_ring">2dp</dimen>
-    <dimen name="dialog_button_gap">4dp</dimen>
-    <!-- Keep the More glyph 20dp from the tile corner inside a full-size target. -->
-    <dimen name="pc_more_inset">8dp</dimen>
+    <!-- focus_ring_shape.xml: how far the gap and the ring reach outside a control, and their corners around its 12 dp ones. -->
+    <dimen name="focus_gap_outset">-3dp</dimen>
+    <dimen name="focus_gap_radius">13.5dp</dimen>
+    <dimen name="focus_ring_outset">-6dp</dimen>
+    <dimen name="focus_ring_radius">16.5dp</dimen>
+    <!-- A row on a surface: its sides, and where its text starts behind an icon. -->
+    <dimen name="row_padding">18dp</dimen>
+    <dimen name="slider_knob">22dp</dimen>
+    <!-- Play and the actions beside it on the stage. -->
+    <dimen name="stage_action">52dp</dimen>
 </resources>

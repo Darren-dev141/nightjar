@@ -126,7 +126,7 @@ public class ControlCenter80FeaturesTest {
         assertTrue(updated.active);
         assertEquals("{\"mode\":\"blank\"}", transport.arguments.get(1));
 
-        // Verify Control Center Controls & PC card updates in place and keeps menu open on click.
+        // Verify Control Center PC card updates in place and keeps menu open on click.
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
             Activity activity = controller.get();
             StreamMenu.Options state = options(nativeWith, NvApp.Role.STREAM);
@@ -137,8 +137,8 @@ public class ControlCenter80FeaturesTest {
             layOut(activity, menu);
 
             MaterialButton tile = menu.reveal(PRIVACY_CURTAIN);
-            assertNotNull("Privacy curtain card rendered on Controls & PC tab", tile);
-            assertEquals(ControlCenterModel.CONTROLS_PC, menu.module());
+            assertNotNull("Privacy curtain card rendered on PC", tile);
+            assertEquals(ControlCenterModel.PC, menu.module());
             int minTouch = activity.getResources().getDimensionPixelSize(R.dimen.nj_size_touch_min);
             assertTrue("Privacy curtain tile meets >=48dp touch floor", tile.getMinimumHeight() >= minTouch);
             assertFalse(tile.isChecked());
@@ -341,7 +341,7 @@ public class ControlCenter80FeaturesTest {
 
     @Test
     @Config(qualifiers = "w640dp-h360dp-land-night-xxhdpi")
-    public void captureAllFour80ControlCenterTabsForVisualReview() throws Exception {
+    public void captureEveryControlCenterModuleForVisualReview() throws Exception {
         String outDir = System.getenv("NIGHTJAR_PREVIEW_OUTPUT");
         if (outDir == null || outDir.isBlank()) return;
         java.io.File dir = ScreenShots.directory("cc-80");
@@ -366,8 +366,7 @@ public class ControlCenter80FeaturesTest {
 
             StreamMenu menu = open(activity, state, new ArrayList<>(), null);
             android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
-            for (String tab : Arrays.asList(ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                    ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC)) {
+            for (String tab : menu.modules()) {
                 menu.select(tab);
                 ScreenShots.capture(activity, menu.sheet(), dm.widthPixels, dm.heightPixels,
                         new java.io.File(dir, "handheld-" + tab + ".png"));
@@ -400,9 +399,9 @@ public class ControlCenter80FeaturesTest {
             menu.select(ControlCenterModel.AUDIO);
             ScreenShots.capture(activity, menu.sheet(), dm.widthPixels, dm.heightPixels,
                     new java.io.File(dir, "tv-hc-audio.png"));
-            menu.select(ControlCenterModel.CONTROLS_PC);
+            menu.select(ControlCenterModel.PC);
             ScreenShots.capture(activity, menu.sheet(), dm.widthPixels, dm.heightPixels,
-                    new java.io.File(dir, "tv-hc-controls-pc.png"));
+                    new java.io.File(dir, "tv-hc-pc.png"));
             menu.sheet().dismiss();
         }
     }

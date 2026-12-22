@@ -471,7 +471,7 @@
     <string name="game_info_story">Cốt truyện</string>
     <string name="game_info_extras">Cốt truyện + nội dung phụ</string>
     <string name="game_info_everything">Tất cả</string>
-    <string name="game_info_hours">%1$s giờ</string>
+    <string name="game_info_hours">%1$s giờ</string>
     <string name="game_info_genre">Thể loại</string>
     <string name="game_info_any_genre">Mọi thể loại</string>
     <string name="game_info_length">Độ dài</string>

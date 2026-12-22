@@ -246,7 +246,7 @@ public class TvSettingsFocusTest {
         StreamSettings screen = open();
         ListView list = sections(screen);
         assertEquals("essentials", keyAt(list, list.getCheckedItemPosition()));
-        openSearchFromTheCapsule(screen);
+        openSearch(screen);
         androidx.appcompat.widget.SearchView field = screen.findViewById(R.id.settings_search);
         assertEquals(View.VISIBLE, field.getVisibility());
         field.setQuery("controller", true);
@@ -263,18 +263,17 @@ public class TvSettingsFocusTest {
         assertTrue("Left lands on the rail", list.hasFocus());
     }
 
-    /** Search is reached by keys from the top row: Up from the rail to the tabs, then Right along them to the search. */
-    private static void openSearchFromTheCapsule(StreamSettings screen) {
-        View search = screen.findViewById(R.id.settings_search_button);
+    /** Search stands over the sections: Up from the first row reaches its field, and Select opens it. */
+    private static void openSearch(StreamSettings screen) {
+        View search = screen.findViewById(R.id.settings_search);
         StringBuilder walk = new StringBuilder();
         for (int i = 0; i < sections(screen).getCount() + 5 && !search.hasFocus(); i++) {
-            ViewGroup tabs = screen.findViewById(R.id.shell_bar);
-            press(screen, tabs.hasFocus() ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_UP);
+            press(screen, KeyEvent.KEYCODE_DPAD_UP);
             View focus = screen.getWindow().getDecorView().findFocus();
             walk.append(focus == null ? "none" : focus.getId() == View.NO_ID ? focus.getClass().getSimpleName()
                     : screen.getResources().getResourceEntryName(focus.getId())).append(' ');
         }
-        assertTrue("the keys reach the capsule's search: " + walk, search.hasFocus());
+        assertTrue("the keys reach the search: " + walk, search.hasFocus());
         press(screen, KeyEvent.KEYCODE_DPAD_CENTER);
     }
 
@@ -413,53 +412,43 @@ public class TvSettingsFocusTest {
         assertEquals(key, keyAt(list, list.getSelectedItemPosition()));
     }
 
-    /**
-     * nightjar#7 (Shield TV): with nothing typed the field stayed open under the bar when the D-pad went back to the rail,
-     * so the screen showed search twice. An empty field closes as focus leaves it.
-     */
+    /** The one field stands over the sections for good: with nothing typed, Down goes back to the rail and no result stays. */
     @Test
-    public void anEmptySearchFieldClosesWhenFocusLeavesIt() {
+    public void anEmptySearchFieldGivesTheFocusBackToTheRail() {
         StreamSettings screen = open();
-        openSearchFromTheCapsule(screen);
+        openSearch(screen);
         androidx.appcompat.widget.SearchView field = screen.findViewById(R.id.settings_search);
-        assertEquals("Select on the capsule's search opens the field", View.VISIBLE, field.getVisibility());
+        assertEquals(View.VISIBLE, field.getVisibility());
         assertTrue(field.hasFocus());
         press(screen, KeyEvent.KEYCODE_DPAD_DOWN);
         assertFalse("focus left the field", field.hasFocus());
-        assertEquals("the empty field closed", View.GONE, field.getVisibility());
+        assertEquals("the section shown stays", "essentials", shownSection(screen));
         assertTrue("focus is on the rail", sections(screen).hasFocus());
     }
 
     /**
-     * nightjar#7: picking a section ends the search and closes its field, and the capsule's search brings it back as
-     * it was left, its query and its results. A field with a query stays open while focus is elsewhere: that is the
-     * search still on screen.
+     * nightjar#7: picking a section ends the search and empties its field. A field with a query keeps it while focus is
+     * elsewhere: that is the search still on screen.
      */
     @Test
-    public void theCapsuleSearchBringsBackTheQueryAndResultsASectionLeft() {
+    public void aSectionEndsTheSearchAndAQueryStaysUntilThen() {
         StreamSettings screen = open();
-        openSearchFromTheCapsule(screen);
+        openSearch(screen);
         androidx.appcompat.widget.SearchView field = screen.findViewById(R.id.settings_search);
         field.setQuery("controller", false);
         settle(screen);
         sections(screen).requestFocus();
         settle(screen);
-        assertEquals("a field with a query stays while the search shows", View.VISIBLE, field.getVisibility());
-        goToRow(screen, "video");
-        press(screen, KeyEvent.KEYCODE_DPAD_CENTER);
-        assertEquals("a section ends the search and closes the field", View.GONE, field.getVisibility());
-        ListView list = sections(screen);
-        assertEquals("video", keyAt(list, list.getCheckedItemPosition()));
-        press(screen, KeyEvent.KEYCODE_DPAD_LEFT);
-        openSearchFromTheCapsule(screen);
-        assertEquals(View.VISIBLE, field.getVisibility());
-        assertEquals("the query is back", "controller", field.getQuery().toString());
-        assertEquals("and its results", "controller", org.robolectric.util.ReflectionHelpers.getField(screen, "searchQuery"));
-        list = sections(screen);
-        assertEquals("no row stands for the results", ListView.INVALID_POSITION, list.getCheckedItemPosition());
+        assertEquals("the query stays while the results show", "controller", field.getQuery().toString());
         TextView context = screen.findViewById(R.id.settings_context);
         String none = screen.getResources().getQuantityString(R.plurals.settings_search_count, 0, 0);
         assertFalse("results are listed: " + context.getText(), none.contentEquals(context.getText()));
+        goToRow(screen, "video");
+        press(screen, KeyEvent.KEYCODE_DPAD_CENTER);
+        assertEquals("a section ends the search", "", field.getQuery().toString());
+        ListView list = sections(screen);
+        assertEquals("video", keyAt(list, list.getCheckedItemPosition()));
+        assertEquals(View.GONE, context.getVisibility());
     }
 
     private static android.graphics.Bitmap render(Drawable drawable, StreamSettings screen, int[] from, int[] to) {

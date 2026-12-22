@@ -4,18 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
-import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Rect;
-import android.graphics.Shader;
-import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.graphics.drawable.StateListDrawable;
-import android.os.Build;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -30,7 +19,6 @@ import android.widget.TextView;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.DrawableRes;
-import androidx.core.content.res.ResourcesCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -44,19 +32,11 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * Crisp inverted dropdown popover for Library platform, sort, genre, and length selection.
- *
- * <p>Uses inverted pure-white contrast ({@code #FFFFFF} surface, {@code #111319} dark ink, and crisp dark charcoal
- * {@code #2B2F3A} selected pill with white text/count) in Night and OLED themes, inverted dark obsidian in Day mode,
- * and AAA monochrome in High Contrast. Traps D-pad focus and accessibility strictly inside the popover, absorbs outside
- * taps without leaking to covers behind, suspends {@link NightjarActivity} shoulder/trigger tab switching while open,
- * flips its anchor trigger to pure-white with an up-chevron, and restores focus to {@code anchor} on dismiss.
+ * The menu a filter or sort button drops: rows on one floating panel in the page's own theme, the chosen one on the selected fill
+ * with a check. It keeps D-pad focus and accessibility inside, takes taps beside it without passing them to the covers behind,
+ * stops {@link NightjarActivity}'s shoulder and trigger tab switching while open and gives focus back to its button.
  */
 public final class GlassFilterPopover {
-    private static final int SELECTED_CHARCOAL_NIGHT = 0xFF2B2F3A;
-    private static final int SELECTED_LIGHT_DAY = 0xFFFFFFFF;
-    private static final int SECONDARY_INK_NIGHT = 0xFF707582;
-
     /** One selectable option row inside the popover. */
     public static final class Option {
         public final String key;
@@ -105,125 +85,30 @@ public final class GlassFilterPopover {
         this.onDismiss = onDismiss;
     }
 
-    /**
-     * Styles a dropdown trigger button: translucent sculpted liquid glass with a down-chevron at rest,
-     * flipping to crisp pure-white (#FFFFFF) with dark ink and an up-chevron (^) while its popover is open.
-     */
-    public static void styleTrigger(MaterialButton button, boolean openActive) {
+    /** The button that drops the menu: a control with a chevron, on the selected fill while its menu is open. */
+    public static void styleTrigger(MaterialButton button, boolean open) {
         Context context = button.getContext();
-        Resources res = context.getResources();
-        AppTheme.Look look = AppTheme.look(context);
-        boolean hc = look == AppTheme.Look.HIGH_CONTRAST;
-        boolean day = look == AppTheme.Look.DAY;
-        float density = res.getDisplayMetrics().density;
-        float radius = res.getDimension(R.dimen.nj_radius_capsule);
-
+        int ink = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0);
         button.setBackgroundTintList(null);
-        button.setIconResource(openActive ? R.drawable.ic_glass_up : R.drawable.ic_glass_down);
-        int focusStroke = Math.max(Math.round(density * (hc ? 4f : 2.5f)),
-                res.getDimensionPixelSize(hc ? R.dimen.nj_hc_focus_ring_width : R.dimen.dialog_button_ring));
-
-        if (openActive) {
-            int fill = hc ? ResourcesCompat.getColor(res, R.color.nj_hc_popover_fill, null)
-                    : day ? 0xFF141720 : 0xFFFFFFFF;
-            int ink = hc ? ResourcesCompat.getColor(res, R.color.nj_hc_popover_ink, null)
-                    : day ? 0xFFF5F7FA : 0xFF0B0D12;
-            int focusRing = hc ? ink : day ? 0xFFFFFFFF : ResourcesCompat.getColor(res, R.color.nj_color_moon, null);
-            GradientDrawable restShape = new GradientDrawable();
-            restShape.setCornerRadius(radius);
-            restShape.setColor(fill);
-            if (hc) {
-                restShape.setStroke(Math.max(1, Math.round(density * 2f)), ink);
-            }
-            GradientDrawable focusedShape = new GradientDrawable();
-            focusedShape.setCornerRadius(radius);
-            focusedShape.setColor(fill);
-            focusedShape.setStroke(focusStroke, focusRing);
-            StateListDrawable triggerStates = new StateListDrawable();
-            triggerStates.addState(new int[] {android.R.attr.state_focused}, focusedShape);
-            triggerStates.addState(new int[] {}, restShape);
-            button.setBackground(triggerStates);
-            button.setTextColor(ink);
-            button.setIconTint(ColorStateList.valueOf(ink));
-            button.setElevation(8f * density);
-            return;
-        }
-
-        int ink = ResourcesCompat.getColor(res, hc ? R.color.nj_hc_color_label
-                : day ? R.color.nj_day_color_label : R.color.nj_color_label, null);
-        int restRing = MaterialColors.getColor(context, R.attr.glassRing, day ? 0xFF0B0D12 : 0xFFFFFFFF);
-        if (hc) {
-            int solidFill = ResourcesCompat.getColor(res, R.color.nj_glass_chrome_solid_fill, null);
-            GradientDrawable solid = new GradientDrawable();
-            solid.setCornerRadius(radius);
-            solid.setColor(solidFill);
-            solid.setStroke(Math.max(1, Math.round(density * 2f)),
-                    ResourcesCompat.getColor(res, R.color.nj_hc_color_rim, null));
-            GradientDrawable focusedSolid = new GradientDrawable();
-            focusedSolid.setCornerRadius(radius);
-            focusedSolid.setColor(solidFill);
-            focusedSolid.setStroke(focusStroke, restRing);
-            StateListDrawable triggerStates = new StateListDrawable();
-            triggerStates.addState(new int[] {android.R.attr.state_focused}, focusedSolid);
-            triggerStates.addState(new int[] {}, solid);
-            button.setBackground(triggerStates);
-        } else {
-            // Sculpted translucent liquid-glass resting trigger with curved top catchlight and crisp focus ring.
-            Drawable rest = liquidTriggerLayer(density, radius, day, false, focusStroke, restRing);
-            Drawable focused = liquidTriggerLayer(density, radius, day, true, focusStroke, restRing);
-            StateListDrawable triggerStates = new StateListDrawable();
-            triggerStates.addState(new int[] {android.R.attr.state_focused}, focused);
-            triggerStates.addState(new int[] {}, rest);
-            button.setBackground(triggerStates);
-        }
+        button.setIconResource(open ? R.drawable.ic_glass_up : R.drawable.ic_glass_down);
+        GlassControlDrawable background = new GlassControlDrawable(context, GlassControlDrawable.Kind.CONTROL,
+                context.getResources().getDimension(R.dimen.nj_radius_control));
+        background.setHeld(open);
+        button.setBackground(background);
+        button.setStateListAnimator(Motion.press(context));
         button.setTextColor(ink);
         button.setIconTint(ColorStateList.valueOf(ink));
-        button.setElevation(4f * density);
+        button.setElevation(0f);
     }
 
-    private static Drawable liquidTriggerLayer(float density, float radius, boolean day, boolean focused,
-                                               int focusStroke, int focusRing) {
-        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                day ? new int[] {0xD8FFFFFF, 0xCCEEF2F8} : new int[] {0xC8282E40, 0xB8171B26});
-        base.setCornerRadius(radius);
-        base.setStroke(focused ? focusStroke : Math.max(1, Math.round(density)),
-                focused ? focusRing : (day ? 0x260F172A : 0x45FFFFFF));
-
-        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {day ? 0x40FFFFFF : 0x2EFFFFFF, 0x00FFFFFF});
-        sheen.setCornerRadius(radius);
-
-        LayerDrawable layered = new LayerDrawable(new Drawable[] {base, sheen});
-        int inset = focused ? focusStroke : Math.max(1, Math.round(density));
-        layered.setLayerInset(1, inset, inset, inset, inset);
-        return layered;
-    }
-
-    /** Shows the inverted popover anchored below {@code anchor}. */
+    /** Shows the menu below {@code anchor}. */
     public static GlassFilterPopover show(Activity activity, View anchor, List<Option> options,
                                           Consumer<Option> onChoose, Runnable onDismiss) {
         FrameLayout root = activity.findViewById(android.R.id.content);
         Resources res = activity.getResources();
         float density = res.getDisplayMetrics().density;
-        AppTheme.Look look = AppTheme.look(activity);
-        boolean hc = look == AppTheme.Look.HIGH_CONTRAST;
-        boolean day = look == AppTheme.Look.DAY;
-
-        int bgColor = hc ? ResourcesCompat.getColor(res, R.color.nj_hc_popover_fill, null)
-                : day ? 0xFF141720 : 0xFFFFFFFF;
-        int ink = hc ? ResourcesCompat.getColor(res, R.color.nj_hc_popover_ink, null)
-                : day ? 0xFFF5F7FA : 0xFF111319;
-        int inkSecondary = hc ? ResourcesCompat.getColor(res, R.color.nj_hc_popover_ink_secondary, null)
-                : day ? 0xFFA3AAB8 : SECONDARY_INK_NIGHT;
-        int selectedFill = hc ? 0xFF000000
-                : day ? SELECTED_LIGHT_DAY : SELECTED_CHARCOAL_NIGHT;
-        int selectedInk = hc ? 0xFFFFFFFF
-                : day ? 0xFF0B0D12 : 0xFFFFFFFF;
-        int selectedCountInk = hc ? 0xFFFFFFFF
-                : day ? 0xFF3A404D : 0xFFE8ECF4;
-        int hoverFill = hc ? 0xFFD6DAE4 : day ? 0x26FFFFFF : 0x14111319;
-        int separatorColor = ResourcesCompat.getColor(res, day ? R.color.nj_day_popover_separator
-                : R.color.nj_popover_separator, null);
+        int ink = MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnSurface, 0);
+        int inkSecondary = MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0);
 
         // Block focus & accessibility on background siblings so D-pad / screen reader stays strictly trapped in popover.
         List<BlockedSibling> blocked = new ArrayList<>();
@@ -243,41 +128,10 @@ public final class GlassFilterPopover {
 
         final GlassFilterPopover[] holder = new GlassFilterPopover[1];
         final LinearLayout card = new LinearLayout(activity);
-        final int scrimColor = day ? 0x240F172A : 0x52000000;
-        final float anchorCornerRadius = res.getDimension(R.dimen.nj_radius_capsule);
 
-        // Custom overlay absorbs all outside touches & Back/B/Esc keys so nothing leaks through to covers behind,
-        // while clipping out the active anchor trigger pill so the pure-white active trigger shines un-dimmed.
+        // Takes all outside touches and the Back, B and Esc keys, so nothing reaches the covers behind.
         FrameLayout overlay = new FrameLayout(activity) {
             private final Rect cardHit = new Rect();
-            private final android.graphics.Path anchorCutout = new android.graphics.Path();
-            private final android.graphics.RectF anchorRect = new android.graphics.RectF();
-            private final int[] selfLoc = new int[2];
-            private final int[] aLoc = new int[2];
-
-            @Override
-            protected void onDraw(android.graphics.Canvas canvas) {
-                if (anchor != null && anchor.getWidth() > 0 && anchor.getHeight() > 0) {
-                    getLocationInWindow(selfLoc);
-                    anchor.getLocationInWindow(aLoc);
-                    float left = aLoc[0] - selfLoc[0];
-                    float top = aLoc[1] - selfLoc[1];
-                    anchorRect.set(left, top, left + anchor.getWidth(), top + anchor.getHeight());
-                    anchorCutout.reset();
-                    float r = Math.min(anchorCornerRadius, Math.min(anchorRect.width(), anchorRect.height()) * 0.5f);
-                    anchorCutout.addRoundRect(anchorRect, r, r, android.graphics.Path.Direction.CW);
-                    int saved = canvas.save();
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        canvas.clipOutPath(anchorCutout);
-                    } else {
-                        canvas.clipPath(anchorCutout, android.graphics.Region.Op.DIFFERENCE);
-                    }
-                    canvas.drawColor(scrimColor);
-                    canvas.restoreToCount(saved);
-                } else {
-                    canvas.drawColor(scrimColor);
-                }
-            }
 
             @Override
             public boolean dispatchTouchEvent(MotionEvent ev) {
@@ -315,7 +169,6 @@ public final class GlassFilterPopover {
         overlay.setId(R.id.glass_filter_popover_overlay);
         overlay.setClickable(true);
         overlay.setFocusable(false);
-        overlay.setWillNotDraw(false);
 
         GlassFilterPopover popover = new GlassFilterPopover(activity, root, overlay, anchor, blocked, onDismiss);
         holder[0] = popover;
@@ -326,38 +179,25 @@ public final class GlassFilterPopover {
 
         card.setId(R.id.glass_filter_popover_card);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setElevation(24f * density);
-        int padV = Math.round(8f * density);
-        card.setPadding(0, padV, 0, padV);
-
-        GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setCornerRadius(20f * density);
-        cardBg.setColor(bgColor);
-        cardBg.setStroke(Math.max(1, Math.round(density * (hc ? 2f : 0.75f))), hc ? ink : separatorColor);
-        card.setBackground(cardBg);
-        card.setClipToOutline(true);
+        int pad = Math.round(8f * density);
+        card.setBackground(GlassPanelDrawable.menuOnPage(activity));
+        card.setElevation(12f * density);
 
         ScrollView scroll = new ScrollView(activity);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout list = new LinearLayout(activity);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(pad, pad, pad, pad);
+        list.setClipToPadding(false);
+        list.setClipChildren(false);
         scroll.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         card.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         View firstFocus = null;
         int rowHeight = Math.round(48f * density);
-        int rowPadH = Math.round(14f * density);
-        int rowMarginH = Math.round(8f * density);
+        int rowPadH = Math.round(12f * density);
         List<View> rows = new ArrayList<>(options.size());
-
-        int rowFocusStroke = Math.max(Math.round(density * (hc ? 4f : 2.5f)),
-                res.getDimensionPixelSize(hc ? R.dimen.nj_hc_focus_ring_width : R.dimen.dialog_button_ring));
-        // >= 5.3:1 focus rings on both selected and unselected inverted rows across Night, Day, OLED, and HC.
-        int selectedFocusRing = hc ? 0xFFFFFFFF
-                : day ? 0xFF0B0D12 : ResourcesCompat.getColor(res, R.color.nj_color_moon_ink, null);
-        int unselectedFocusRing = hc ? 0xFF000000
-                : day ? 0xFFFFFFFF : ResourcesCompat.getColor(res, R.color.nj_color_moon, null);
         CharSequence paneTitle = anchor instanceof TextView && ((TextView) anchor).getText().length() > 0
                 ? ((TextView) anchor).getText()
                 : (anchor != null && anchor.getContentDescription() != null
@@ -376,17 +216,12 @@ public final class GlassFilterPopover {
             row.setFocusable(true);
             row.setTag(option.key);
             row.setSelected(option.selected);
-            row.setBackground(rowBackground(density, option.selected ? selectedFill : Color.TRANSPARENT,
-                    option.selected ? selectedFill : hoverFill,
-                    option.selected ? selectedFocusRing : unselectedFocusRing, rowFocusStroke));
-
-            int rowInk = option.selected ? selectedInk : ink;
-            int rowCountInk = option.selected ? selectedCountInk : inkSecondary;
+            row.setBackground(new GlassControlDrawable(activity, GlassControlDrawable.Kind.ROW, res.getDimension(R.dimen.nj_radius_control)));
 
             if (option.iconRes != 0) {
                 ImageView icon = new ImageView(activity);
                 icon.setImageResource(option.iconRes);
-                icon.setImageTintList(ColorStateList.valueOf(rowInk));
+                icon.setImageTintList(ColorStateList.valueOf(ink));
                 icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
                         Math.round(19f * density), Math.round(19f * density));
@@ -396,22 +231,19 @@ public final class GlassFilterPopover {
 
             TextView label = new TextView(activity);
             label.setText(option.label);
-            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-            label.setTextColor(rowInk);
+            label.setTextAppearance(activity, R.style.TextAppearance_Nightjar_Label);
+            label.setTextColor(ink);
             label.setSingleLine(true);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            label.setTypeface(label.getTypeface(), option.selected ? Typeface.BOLD : Typeface.NORMAL);
             LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             row.addView(label, labelLp);
 
             if (option.badge != null && !option.badge.isEmpty()) {
                 TextView count = new TextView(activity);
                 count.setText(option.badge);
-                count.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-                count.setTextColor(rowCountInk);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    count.setFontFeatureSettings("tnum");
-                }
+                count.setTextAppearance(activity, R.style.TextAppearance_Nightjar_Supporting);
+                count.setTextColor(inkSecondary);
+                count.setFontFeatureSettings("tnum");
                 count.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
                 LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -431,7 +263,7 @@ public final class GlassFilterPopover {
 
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rowLp.setMargins(rowMarginH, Math.round(2f * density), rowMarginH, Math.round(2f * density));
+            if (i > 0) rowLp.topMargin = Math.round(2f * density);
             list.addView(row, rowLp);
             rows.add(row);
 
@@ -462,7 +294,7 @@ public final class GlassFilterPopover {
         int minTop = safe.top + margin;
         int maxTop = Math.max(minTop, screenH - safe.bottom - Math.round(180f * density));
         int top = anchor == null ? Math.max(minTop, Math.round(96f * density))
-                : Math.max(minTop, Math.min(anchorLoc[1] - rootLoc[1] + anchor.getHeight() + Math.round(10f * density), maxTop));
+                : Math.max(minTop, Math.min(anchorLoc[1] - rootLoc[1] + anchor.getHeight() + Math.round(8f * density), maxTop));
         int maxH = Math.min(Math.round(screenH * 0.58f),
                 Math.max(Math.round(180f * density), screenH - safe.bottom - top - margin));
 
@@ -503,33 +335,6 @@ public final class GlassFilterPopover {
             firstFocus.requestFocus();
         }
         return popover;
-    }
-
-    private static Drawable rowBackground(float density, int restFill, int activeFill,
-                                          int focusRingColor, int focusStrokePx) {
-        float r = 12f * density;
-        GradientDrawable normal = new GradientDrawable();
-        normal.setCornerRadius(r);
-        normal.setColor(restFill);
-
-        GradientDrawable hovered = new GradientDrawable();
-        hovered.setCornerRadius(r);
-        hovered.setColor(activeFill);
-
-        GradientDrawable focused = new GradientDrawable();
-        focused.setCornerRadius(r);
-        focused.setColor(activeFill);
-        focused.setStroke(focusStrokePx, focusRingColor);
-
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[] {android.R.attr.state_focused}, focused);
-        states.addState(new int[] {android.R.attr.state_hovered}, hovered);
-        states.addState(new int[] {}, normal);
-
-        GradientDrawable mask = new GradientDrawable();
-        mask.setCornerRadius(r);
-        mask.setColor(Color.WHITE);
-        return new RippleDrawable(ColorStateList.valueOf(activeFill), states, mask);
     }
 
     /** True while this popover overlay is attached and showing. */

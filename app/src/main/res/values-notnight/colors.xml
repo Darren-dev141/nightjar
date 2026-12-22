@@ -43,7 +43,5 @@
     <color name="status_warn">@color/day_status_warn</color>
     <color name="status_warn_container">@color/day_status_warn_container</color>
     <color name="on_status_warn_container">@color/day_on_status_warn_container</color>
-    <!-- 12% of the error colour, for the press state of destructive buttons. -->
-    <color name="error_ripple">#1FBA1A1A</color>
     <bool name="light_system_bars">true</bool>
 </resources>

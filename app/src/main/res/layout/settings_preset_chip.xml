@@ -1,5 +1,4 @@
-<!-- A preset chip (PresetChips): a control tint with its rim, the amber container on the preset in use. At least a touch
-     target tall; a long name wraps inside the chip instead of being cut. -->
+<!-- A preset to choose (PresetChips). At least a touch target tall; a long name wraps inside the chip instead of being cut. -->
 <CheckedTextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="0dp"
     android:layout_height="match_parent"
@@ -7,8 +6,9 @@
     android:minHeight="@dimen/nj_size_touch_min"
     android:gravity="center"
     android:textAlignment="center"
-    android:paddingStart="@dimen/space_m"
-    android:paddingEnd="@dimen/space_m"
+    android:hyphenationFrequency="normal"
+    android:paddingStart="@dimen/space_xs"
+    android:paddingEnd="@dimen/space_xs"
     android:paddingTop="@dimen/space_s"
     android:paddingBottom="@dimen/space_s"
     android:background="@drawable/settings_preset_chip"

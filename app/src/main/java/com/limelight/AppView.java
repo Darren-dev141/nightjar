@@ -490,7 +490,6 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
         UiHelper.setLocale(this);
 
         setContentView(R.layout.activity_app_view);
-        viewChrome.bindSearch();
         viewChrome.setUpChrome();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() { viewChrome.navigateBack(); }
@@ -916,10 +915,7 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
         // the connection adds a fresh fragment once it does.
         if (appGridAdapter == null) return;
         viewChrome.applyGridPadding();
-        if (GlassForm.of(this) == GlassForm.PHONE) {
-            listView.setNextFocusUpId(findViewById(R.id.home_destinations).isShown() ? R.id.home_games : R.id.library_back);
-            listView.setAccessibilityTraversalAfter(R.id.library_back);
-        }
+        listView.setAccessibilityTraversalAfter(R.id.library_games_header);
         listView.setAdapter(appGridAdapter);
         viewChrome.bindAmbience(listView);
         if (appGridAdapter.getCount() > 0) viewChrome.playEnterOnce(listView);

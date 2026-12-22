@@ -16,28 +16,32 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.IdRes;
 import androidx.core.view.ViewCompat;
 
-import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
 import com.limelight.console.ConsoleHomeActivity;
 import com.limelight.console.HomeSettings;
+import com.limelight.console.PcPicker;
+import com.limelight.console.ShellPc;
 import com.limelight.nativeapi.ConsoleRepository;
 import com.limelight.preferences.StreamSettings;
 
 /**
- * The shell bar: Home, PCs and Settings under the top app bar of a top-level screen (layout/view_shell_bar.xml,
- * buttons from menu/shell.xml). It also holds the navigation rules the three destinations share:
+ * The shell bar of the frame ({@link ShellFrame}): Games, Work, PCs and Settings, the same on every page. It also holds the
+ * navigation rules the destinations share:
  * <ul>
- * <li>The root is Home when the app opens on Home ({@link HomeSettings#opensOnHome}), otherwise PCs.
+ * <li>The root is Home, the page of Games and Work, when the app opens on it ({@link HomeSettings#opensOnHome}), otherwise PCs.
  * <li>Back from a destination that is not the root goes to the root; Back on the root leaves the app.
  * <li>Switching destinations replaces the current one instead of stacking: the root is brought back with
  *     CLEAR_TOP and SINGLE_TOP, and a screen that is not the root finishes when it opens a sibling.
- * <li>Home is hidden while no host has games to show ({@link #homeAvailable}), except on Home's own screens. A host
+ * <li>Games is hidden while no host has games to show ({@link #homeAvailable}), except on Home's own screens. A host
  *     without the native API shows its games there but does not make Home the root.
+ * <li>Work is shown while the PC the frame names offers it ({@link ShellPc}). Games and Work are one page: on it a press switches in
+ *     place, from anywhere else it opens that page on the one pressed.
+ * <li>A page below Games (a game, All games) marks Games, and a press on it goes back up there.
  * </ul>
  */
 public final class ShellBar {
     public enum Destination {
-        HOME(R.id.shell_home), PCS(R.id.shell_pcs), SETTINGS(R.id.shell_settings);
+        HOME(R.id.shell_home), WORK(R.id.shell_work), PCS(R.id.shell_pcs), SETTINGS(R.id.shell_settings);
 
         @IdRes public final int buttonId;
 
@@ -73,6 +77,8 @@ public final class ShellBar {
         switch (destination) {
             case HOME:
                 return new Intent(context, ConsoleHomeActivity.class);
+            case WORK:
+                return new Intent(context, ConsoleHomeActivity.class).putExtra(ConsoleHomeActivity.EXTRA_OPEN_WORK, true);
             case SETTINGS:
                 return new Intent(context, StreamSettings.class).putExtra(EXTRA_FROM_SHELL, true);
             default:
@@ -82,78 +88,124 @@ public final class ShellBar {
     }
 
     /**
-     * Fills {@code R.id.shell_bar} (from layout/view_shell_bar.xml) and marks {@code current}. Each button
-     * keeps the id of its menu item, so tests and the smoke run can find it.
+     * Fills the frame's bar and marks {@code current}. Each button keeps the id of its menu item, so tests and the smoke run can
+     * find it. The PC picker and Search get what a page without PCs or a search of its own does; Home and a library set theirs after.
      */
     public static void install(Activity activity, Destination current) {
         View bar = activity.findViewById(R.id.shell_bar);
-        LinearLayout items = bar.findViewById(R.id.shell_bar_items);
+        GlassTabs items = bar.findViewById(R.id.shell_bar_items);
         items.removeAllViews();
         ViewCompat.setAccessibilityPaneTitle(bar, activity.getString(R.string.shell_destinations));
+        boolean stacked = GlassForm.of(activity) == GlassForm.PHONE;
+        boolean large = PageMetrics.of(activity).large;
 
         Menu menu = new PopupMenu(activity, bar).getMenu();
         activity.getMenuInflater().inflate(R.menu.shell, menu);
         // The bar's own context: on a screen that is compact on a TV the bar keeps the full size (NightjarActivity.fullSizeContext).
         LayoutInflater inflater = LayoutInflater.from(bar.getContext());
-        int gap = bar.getResources().getDimensionPixelSize(R.dimen.space_s);
+        float density = bar.getResources().getDisplayMetrics().density;
         for (int i = 0; i < menu.size(); i++) {
             MenuItem item = menu.getItem(i);
-            MaterialButton button = (MaterialButton) inflater.inflate(R.layout.view_shell_item, items, false);
+            ShellItem button = (ShellItem) inflater.inflate(R.layout.view_shell_item, items, false);
             button.setId(item.getItemId());
             button.setText(item.getTitle());
             button.setIcon(item.getIcon());
             Destination destination = destinationOf(item.getItemId());
-            boolean selected = destination == current;
-            button.setSelected(selected);
-            if (selected) {
-                ViewCompat.setStateDescription(button, activity.getString(R.string.shell_current_page));
-            }
             button.setOnClickListener(v -> {
                 Haptics.perform(v, Haptics.Kind.NAVIGATION);
-                open(activity, current, destination);
+                open(activity, currentOf(activity), destination);
             });
-            ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) button.getLayoutParams();
-            params.setMarginEnd(gap);
+            LinearLayout.LayoutParams params;
+            if (stacked) {
+                button.setStacked();
+                params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            } else {
+                if (large) button.setPaddingRelative(Math.round(14 * density), 0, Math.round(14 * density), 0);
+                params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, bar.getResources().getDimensionPixelSize(R.dimen.touch_target));
+                params.setMarginStart(i == 0 ? 0 : Math.round(2 * density));
+            }
             items.addView(button, params);
-            // On a TV, Right past the last tab found the first card below it (a PC tile, where Select starts pairing).
-            // The bar's end is a wall there, as on a TV launcher's tab row; Down still reaches the content.
-            if (i == menu.size() - 1 && isTelevision(activity)) button.setNextFocusRightId(button.getId());
         }
-        if (activity instanceof NightjarActivity) ((NightjarActivity) activity).setShellDestination(current);
+        select(activity, current);
+        View search = activity.findViewById(R.id.home_search);
+        if (search != null) {
+            search.setOnClickListener(v -> activity.startActivity(new Intent(activity, ConsoleHomeActivity.class)
+                    .putExtra(ConsoleHomeActivity.EXTRA_SEARCH, true)));
+        }
+        View back = activity.findViewById(R.id.shell_back);
+        if (back != null && activity instanceof ComponentActivity) {
+            back.setOnClickListener(v -> {
+                Haptics.perform(v, Haptics.Kind.NAVIGATION);
+                UiSoundscape.play(v.getContext(), Haptics.Event.BACK);
+                ((ComponentActivity) activity).getOnBackPressedDispatcher().onBackPressed();
+            });
+        }
+        PcPicker.attach(activity);
         refresh(activity);
+        // A phone's bar is at the foot of the page, away from its top row.
+        if (!stacked) linkTopRow(activity, R.id.home_search, R.id.home_pc);
+    }
+
+    /** Marks {@code current} as the destination shown: when the page is made, and when Games and Work switch in place. */
+    public static void select(Activity activity, Destination current) {
+        GlassTabs items = activity.findViewById(R.id.shell_bar_items);
+        if (items == null) return;
+        items.setTag(R.id.shell_bar, current);
+        for (int i = 0; i < items.getChildCount(); i++) {
+            View item = items.getChildAt(i);
+            boolean selected = item.getId() == current.buttonId;
+            item.setSelected(selected);
+            ViewCompat.setStateDescription(item, selected ? activity.getString(R.string.shell_current_page) : null);
+        }
+        items.followSelection();
+        if (activity instanceof NightjarActivity) ((NightjarActivity) activity).setShellDestination(current);
+    }
+
+    private static Destination currentOf(Activity activity) {
+        View items = activity.findViewById(R.id.shell_bar_items);
+        Object current = items == null ? null : items.getTag(R.id.shell_bar);
+        return current instanceof Destination ? (Destination) current : Destination.PCS;
     }
 
     /**
-     * The destination L1 ({@code forward} false) or R1 leads to from {@code current}: the bar's next tab, round from
-     * the last to the first. Home counts only while the bar shows it.
+     * The destination L1 or L2 ({@code forward} false) or R1 or R2 leads to from {@code current}: the bar's next item, round from
+     * the last to the first. Games and Work count only while the bar shows them.
      */
-    public static Destination next(Destination current, boolean forward, boolean homeShown) {
+    public static Destination next(Destination current, boolean forward, boolean homeShown, boolean workShown) {
         Destination[] all = Destination.values();
         int at = current.ordinal();
         for (int i = 1; i < all.length; i++) {
             Destination candidate = all[Math.floorMod(at + (forward ? i : -i), all.length)];
-            if (candidate != Destination.HOME || homeShown) return candidate;
+            if ((candidate != Destination.HOME || homeShown) && (candidate != Destination.WORK || workShown)) return candidate;
         }
         return current;
     }
 
-    /** Opens the destination L1 or R1 leads to from {@code current}, as its tab would; false when there is none. */
+    /** Presses the item L1 or R1 leads to from {@code current}; true when that leaves this screen for another. */
     public static boolean step(Activity activity, Destination current, boolean forward) {
-        Destination target = next(current, forward, current == Destination.HOME || homeAvailable(activity));
-        open(activity, current, target);
-        return target != current;
+        View home = activity.findViewById(R.id.shell_home), work = activity.findViewById(R.id.shell_work);
+        Destination target = next(current, forward, home != null && home.getVisibility() == View.VISIBLE,
+                work != null && work.getVisibility() == View.VISIBLE);
+        View button = activity.findViewById(target.buttonId);
+        if (target == current || button == null) return false;
+        button.performClick();
+        return currentOf(activity) != target;
     }
 
     /**
-     * Shows or hides Home; screens call it when they come back, since a library can appear while they are away.
-     * On Home's own screens the tab stays: Home opens before its first library is saved (a new PC, cleared data), and
+     * Shows or hides Games and Work; screens call it when they come back, since a library can appear while they are away.
+     * On Home's own screens Games stays: Home opens before its first library is saved (a new PC, cleared data), and
      * a hidden current tab left the bar without it and sent Up from the shelves to PCs.
      */
     public static void refresh(Activity activity) {
+        Destination current = currentOf(activity);
+        boolean own = current == Destination.HOME || current == Destination.WORK;
         View home = activity.findViewById(R.id.shell_home);
-        if (home != null) {
-            home.setVisibility(home.isSelected() || homeAvailable(activity) ? View.VISIBLE : View.GONE);
-        }
+        if (home != null) home.setVisibility(own || homeAvailable(activity) ? View.VISIBLE : View.GONE);
+        // Home and a library read what their PC offers themselves (HomeDestinations).
+        View work = activity.findViewById(R.id.shell_work);
+        if (work != null && !switchesInPlace(activity)) work.setVisibility(ShellPc.offersWork() ? View.VISIBLE : View.GONE);
+        PcPicker.refresh(activity);
     }
 
     /**
@@ -162,12 +214,21 @@ public final class ShellBar {
      * so call it again when that one comes or goes.
      */
     public static void linkTopRow(Activity activity, int... ids) {
-        ViewGroup tabs = activity.findViewById(R.id.shell_bar_items);
+        linkTopRow(activity.getWindow().getDecorView(), ids);
+    }
+
+    /** The PC picker came or went: the top row's end is another one. */
+    public static void onPicker(View picker) {
+        if (picker.getParent() instanceof ShellTopBar) linkTopRow((View) picker.getParent(), R.id.home_search, R.id.home_pc);
+    }
+
+    private static void linkTopRow(View top, int... ids) {
+        ViewGroup tabs = top.findViewById(R.id.shell_bar_items);
         if (tabs == null || tabs.getChildCount() == 0) return;
         View previous = tabs.getChildAt(tabs.getChildCount() - 1);
         View wall = previous;
         for (int id : ids) {
-            View next = activity.findViewById(id);
+            View next = top.findViewById(id);
             if (next == null) continue;
             previous.setNextFocusRightId(id);
             next.setNextFocusLeftId(previous.getId());
@@ -181,7 +242,8 @@ public final class ShellBar {
     public static View nearestInTopRow(Activity activity, View from, int... ids) {
         ViewGroup tabs = activity.findViewById(R.id.shell_bar_items);
         View best = null;
-        if (tabs != null) {
+        // A phone has its destinations at the foot, not over the page.
+        if (tabs != null && GlassForm.of(activity) != GlassForm.PHONE) {
             for (int i = 0; i < tabs.getChildCount(); i++) {
                 if (tabs.getChildAt(i).isSelected()) best = tabs.getChildAt(i);
             }
@@ -206,11 +268,6 @@ public final class ShellBar {
         return where[0] + view.getWidth() / 2;
     }
 
-    private static boolean isTelevision(Context context) {
-        return (context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
-                == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
-    }
-
     private static Destination destinationOf(@IdRes int id) {
         for (Destination destination : Destination.values()) {
             if (destination.buttonId == id) return destination;
@@ -218,27 +275,60 @@ public final class ShellBar {
         throw new IllegalArgumentException("Not a destination: " + id);
     }
 
+    /** Games and Work are one page. */
+    private static Destination page(Destination destination) {
+        return destination == Destination.WORK ? Destination.HOME : destination;
+    }
+
+    /** Home and a PC's library have both Games and Work; the pages below them have neither. */
+    private static boolean switchesInPlace(Activity activity) {
+        return activity.findViewById(R.id.home_work_area) != null;
+    }
+
     /** Opens {@code target} from {@code current}, replacing the current screen unless it is the root. */
     public static void open(Activity activity, Destination current, Destination target) {
-        if (target == current) return;
-        Destination root = root(activity);
+        if (page(target) != page(current)) {
+            go(activity, current, target, asked(activity, target));
+        } else if (page(target) == Destination.HOME && !switchesInPlace(activity)) {
+            up(activity, target);
+        }
+    }
+
+    /** From a page below Games up to every PC's games. */
+    public static void up(Activity activity) {
+        up(activity, Destination.HOME);
+    }
+
+    private static void up(Activity activity, Destination target) {
+        // The page is under this one, or starts now.
+        activity.startActivity(asked(activity, target).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        activity.finish();
+    }
+
+    /** The press says Games, whichever of the two the PC had last. */
+    private static Intent asked(Activity activity, Destination target) {
         Intent intent = intentFor(activity, target);
-        if (target == root) {
+        return target == Destination.HOME ? intent.putExtra(ConsoleHomeActivity.EXTRA_OPEN_GAMES, true) : intent;
+    }
+
+    private static void go(Activity activity, Destination current, Destination target, Intent intent) {
+        Destination root = root(activity);
+        if (page(target) == root) {
             intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         }
         activity.startActivity(intent);
         // The root stays under whatever it opens; any other destination makes way for the next.
-        if (current != root) {
+        if (page(current) != root) {
             activity.finish();
         }
     }
 
     /** Back from {@code current}: to the root, or out of the app when {@code current} is the root. */
     public static void leave(Activity activity, Destination current) {
-        if (current == root(activity)) {
+        if (page(current) == root(activity)) {
             activity.finish();
         } else {
-            open(activity, current, root(activity));
+            go(activity, current, root(activity), intentFor(activity, root(activity)));
         }
     }
 
@@ -250,7 +340,7 @@ public final class ShellBar {
         activity.getOnBackPressedDispatcher().addCallback(activity, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (current == root(activity)) {
+                if (page(current) == root(activity)) {
                     // Let the activity's own Back run, then take Back over again for the next press.
                     setEnabled(false);
                     activity.getOnBackPressedDispatcher().onBackPressed();

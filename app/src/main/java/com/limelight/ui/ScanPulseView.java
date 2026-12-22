@@ -3,38 +3,48 @@ package com.limelight.ui;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
 
-import androidx.core.content.res.ResourcesCompat;
-
+import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 
 /**
- * The Nightjar mark stays still while discovery sends rings out around it. The rings move only while
- * the view is visible and searching. Reduced motion keeps the rings still and high contrast uses one ring.
+ * The scan behind the first run's page: still rings around the nightjar, a ruby one that runs outwards while the network is
+ * searched, and a green dot on them for each PC found. {@link #place} says where the bird stands. Only the ruby ring moves, and
+ * only while the view is shown and the search runs; under reduced motion and in high contrast it stands.
  */
 public class ScanPulseView extends View {
-    static final int RINGS = 3;
-    /** One ring's way from the point to the rim. */
-    static final long LOOP_MS = 2400;
-    /** The rings at their strongest, against full ink: the design's ring colour is that of still lines, a moving one needs more. */
-    static final float PEAK = .34f;
-    /** Where a ring is strongest on its way, and where the still rings stand: each fainter than the one inside it. */
-    private static final float PEAK_AT = .3f;
-    private static final float[] STILL = {.08f, .35f, .7f};
+    static final int RINGS = 10;
+    /** The ruby ring's way from the bird's own ring to the last one. */
+    static final long LOOP_MS = 4200;
+    /** Where the ruby ring stands without motion. */
+    static final float REST = .5f;
+    static final float SWEEP_STRENGTH = .75f;
+    private static final float RING_DP = 1.25f, SWEEP_DP = 1.75f, HIGH_CONTRAST_DP = 2f, DOT_DP = 6f, DOT_GAP_DP = 4f;
+    /** The bird's width in steps between two rings. */
+    private static final float BIRD = 1.68f;
+    /** Thirty pictures a second carry a ring this slow and leave a battery alone. */
+    private static final long FRAME_MS = 33;
+    /** Where the found PCs' dots stand: which ring, and the turn clockwise from the right. */
+    private static final float[][] DOTS = {{1f, .528f}, {2f, .902f}, {2f, .36f}};
 
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Drawable mark;
+    private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Drawable bird;
     private final boolean highContrast;
-    private final int ink;
+    private final int line, ruby, green, canvasColor;
+    private final float density;
     private ValueAnimator loop;
     private boolean scanning;
     private boolean windowVisible = true;
-    private float time;
+    private float along = REST;
+    private int found;
+    private float centerX, centerY, step;
 
     public ScanPulseView(Context context) {
         this(context, null);
@@ -42,64 +52,63 @@ public class ScanPulseView extends View {
 
     public ScanPulseView(Context context, AttributeSet attrs) {
         super(context, attrs);
-        float density = getResources().getDisplayMetrics().density;
-        AppTheme.Look look = AppTheme.look(context);
-        highContrast = look == AppTheme.Look.HIGH_CONTRAST;
-        mark = context.getDrawable(R.drawable.ic_home_nightjar).mutate();
-        if (highContrast) mark.setTint(context.getColor(R.color.nj_hc_color_moon));
-        ink = ResourcesCompat.getColor(getResources(), highContrast ? R.color.nj_hc_color_rim
-                : look == AppTheme.Look.DAY ? R.color.nj_day_color_moon_ink : R.color.nj_color_on_selected, null) | 0xFF000000;
+        density = getResources().getDisplayMetrics().density;
+        highContrast = AppTheme.look(context) == AppTheme.Look.HIGH_CONTRAST;
+        bird = context.getDrawable(R.drawable.ic_home_nightjar).mutate();
+        line = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOutlineVariant, Color.GRAY);
+        ruby = MaterialColors.getColor(context, androidx.appcompat.R.attr.colorPrimary, Color.RED);
+        green = MaterialColors.getColor(context, R.attr.glassOk, Color.GREEN);
+        canvasColor = MaterialColors.getColor(context, R.attr.glassCanvas, Color.BLACK);
         ring.setStyle(Paint.Style.STROKE);
-        ring.setStrokeWidth(density * (highContrast ? 2f : 1.5f));
-        ring.setColor(ink);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    /** Where ring {@code index} is on its way at {@code time} of the loop, both 0 to 1: the rings leave a third of a loop apart. */
-    static float phase(float time, int index) {
-        float at = time + index / (float) RINGS;
-        return at - (float) Math.floor(at);
+    /** How much of a ring shows, {@code along} its way out: 0 at the bird, 1 at the last ring. */
+    static float strength(float along) {
+        return (float) Math.pow(1f - Math.max(0f, Math.min(1f, along)), .8f);
     }
 
-    /** A ring's radius on its way: fast out of the point, slower toward the rim. */
-    static float radius(float phase, float rim) {
-        float left = 1f - phase;
-        return rim * (1f - left * left);
+    /** The ruby ring's radius. It leaves the bird's own ring, so nothing ruby crosses the bird. */
+    static float sweep(float along, float step) {
+        return step * (1f + along * (RINGS - 1));
     }
 
-    /** A ring's strength on its way: it comes out of nothing, is strongest early and is gone at the rim. */
-    static float strength(float phase) {
-        if (phase <= 0f || phase >= 1f) return 0f;
-        if (phase < PEAK_AT) {
-            float in = phase / PEAK_AT;
-            return PEAK * in * in * (3f - 2f * in);
-        }
-        float out = (1f - phase) / (1f - PEAK_AT);
-        return PEAK * out * out;
+    /** Puts the bird at a point of this view, in pixels, with the rings {@code step} apart. A step of 0 leaves the page empty. */
+    public void place(float x, float y, float step) {
+        if (centerX == x && centerY == y && this.step == step) return;
+        centerX = x;
+        centerY = y;
+        this.step = step;
+        float half = step * BIRD / 2f;
+        bird.setBounds(Math.round(x - half), Math.round(y - half), Math.round(x + half), Math.round(y + half));
+        invalidate();
     }
 
-    /** The rim the rings reach in a view of this size: the shorter side, with the stroke inside it. */
-    static float rim(int width, int height, float stroke) {
-        return Math.max(0f, Math.min(width, height) / 2f - stroke);
-    }
-
-    /**
-     * The side of the square the pulse takes where {@code width} and {@code room} are free: as much as it is given up to
-     * {@code most}, and nothing where it would be smaller than {@code least}, a mark too small to read as a search.
-     */
-    public static int side(int width, int room, int most, int least) {
-        int side = Math.min(most, Math.min(width, room));
-        return side < least ? 0 : side;
-    }
-
-    /** Starts the pulse, or brings it to rest: discovery stopped, or a PC was found. */
+    /** Starts the ruby ring, or takes it away: discovery stopped, or a PC was found. */
     public void setScanning(boolean scanning) {
         if (this.scanning == scanning) return;
         this.scanning = scanning;
+        invalidate();
         updateMotion();
     }
 
-    /** Whether the rings move now. */
+    /** How many PCs the search has found: each of the first few is a dot. */
+    public void setFound(int found) {
+        if (this.found == found) return;
+        this.found = found;
+        invalidate();
+    }
+
+    /** For tests: the bird's foot and its middle across, in this view's pixels. */
+    public float birdFoot() {
+        return centerY + step * BIRD / 2f;
+    }
+
+    public float birdMiddle() {
+        return centerX;
+    }
+
+    /** Whether the ruby ring moves now. */
     public boolean isPulsing() {
         return shouldRun();
     }
@@ -144,7 +153,9 @@ public class ScanPulseView extends View {
             loop.setInterpolator(new LinearInterpolator());
             loop.setRepeatCount(ValueAnimator.INFINITE);
             loop.addUpdateListener(animation -> {
-                time = animation.getAnimatedFraction();
+                float now = animation.getAnimatedFraction();
+                if (Math.abs(now - along) * LOOP_MS < FRAME_MS) return;
+                along = now;
                 invalidate();
             });
             loop.start();
@@ -155,36 +166,39 @@ public class ScanPulseView extends View {
         if (loop == null) return;
         loop.cancel();
         loop = null;
+        along = REST;
         invalidate();
     }
 
     @Override
-    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
-        super.onSizeChanged(width, height, oldWidth, oldHeight);
-        int half = Math.round(Math.min(width, height) * .2f);
-        mark.setBounds(width / 2 - half, height / 2 - half, width / 2 + half, height / 2 + half);
+    protected void onDraw(Canvas canvas) {
+        if (step <= 0f) return;
+        ring.setStrokeWidth(density * (highContrast ? HIGH_CONTRAST_DP : RING_DP));
+        // High contrast has no faint lines: one plain ring says where the search is.
+        for (int i = 0; i < (highContrast ? 1 : RINGS); i++) {
+            circle(canvas, (i + 1) * step, line, strength(i / (float) RINGS));
+        }
+        if (scanning && !highContrast) {
+            float cameIn = loop == null ? 1f : Math.min(1f, along / .08f);
+            ring.setStrokeWidth(density * SWEEP_DP);
+            circle(canvas, sweep(along, step), ruby, SWEEP_STRENGTH * cameIn * strength(along));
+        }
+        for (int i = 0; i < Math.min(found, DOTS.length); i++) {
+            // High contrast draws only the first ring.
+            float reach = step * (highContrast ? 1f : DOTS[i][0]);
+            double turn = DOTS[i][1] * 2 * Math.PI;
+            float x = centerX + reach * (float) Math.cos(turn), y = centerY + reach * (float) Math.sin(turn);
+            dot.setColor(canvasColor);
+            canvas.drawCircle(x, y, density * (DOT_DP + DOT_GAP_DP), dot);
+            dot.setColor(green);
+            canvas.drawCircle(x, y, density * DOT_DP, dot);
+        }
+        bird.draw(canvas);
     }
 
-    @Override
-    protected void onDraw(Canvas canvas) {
-        float cx = getWidth() / 2f;
-        float cy = getHeight() / 2f;
-        float rim = rim(getWidth(), getHeight(), ring.getStrokeWidth());
-        if (rim <= 0f) return;
-        mark.draw(canvas);
-        if (highContrast) {
-            ring.setAlpha(255);
-            canvas.drawCircle(cx, cy, .8f * rim, ring);
-            return;
-        }
-        boolean moving = loop != null;
-        for (int i = 0; i < RINGS; i++) {
-            float phase = moving ? phase(time, i) : STILL[i];
-            int alpha = Math.round(255 * (moving ? strength(phase) : PEAK * (1f - i / (float) RINGS)));
-            if (alpha == 0) continue;
-            ring.setAlpha(alpha);
-            // The ring clears both wingtips even at the beginning of a sweep.
-            canvas.drawCircle(cx, cy, .58f * rim + radius(phase, .42f * rim), ring);
-        }
+    private void circle(Canvas canvas, float radius, int color, float strength) {
+        ring.setColor(color);
+        ring.setAlpha(Math.round(Color.alpha(color) * strength));
+        canvas.drawCircle(centerX, centerY, radius, ring);
     }
 }

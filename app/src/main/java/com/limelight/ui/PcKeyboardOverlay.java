@@ -2,7 +2,6 @@ package com.limelight.ui;
 
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -70,7 +69,7 @@ public final class PcKeyboardOverlay extends LinearLayout {
         TextView title = new TextView(context);
         title.setText(R.string.pc_keyboard_title);
         title.setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.nj_color_label));
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(AppTheme.boldFace(context));
         title.setTextSize(13);
         header.addView(title, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 

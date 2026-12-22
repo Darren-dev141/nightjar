@@ -28,6 +28,7 @@ public final class StreamPresentation extends Presentation {
     public StreamPresentation(Context context, Display display, boolean texture) {
         super(context, display);
         Context displayContext = new ContextThemeWrapper(getContext(), R.style.StreamTheme);
+        AppTheme.applyFace(displayContext);
         root = new FrameLayout(displayContext);
         root.setBackgroundColor(android.graphics.Color.BLACK);
         videoView = new StreamView(getContext());

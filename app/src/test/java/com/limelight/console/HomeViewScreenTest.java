@@ -354,7 +354,7 @@ public class HomeViewScreenTest {
                     if (method.getName().equals("onGameMenu")) menus.add(((HomeModel.GameCard) args[0]).title);
                     return method.getReturnType() == boolean.class ? false : null;
                 });
-        ConsoleHomeListAdapter adapter = new ConsoleHomeListAdapter(home, null, uuid -> null, recorder, true);
+        ConsoleHomeListAdapter adapter = new ConsoleHomeListAdapter(home, null, uuid -> null, recorder);
         adapter.setListLayout(true);
         // Home's span lookup reads its adapter field: this one, with a listener that records.
         ReflectionHelpers.setField(home, "adapter", adapter);
@@ -648,15 +648,20 @@ public class HomeViewScreenTest {
     }
 
     @Test
-    public void aPhonesListFadesOutUnderTheTopRowOnlyAtTheTop() {
+    public void aPhonesTopRowLeavesWithTheRowsAndTheCanvasStandsBehindTheStatusBar() {
         HomeShellTest.Home home = home().get();
         shadowOf(Looper.getMainLooper()).idle();
-        HomeList list = home.findViewById(R.id.console_list);
-        assertTrue("scrolled rows fade under the PC capsule instead of passing whole under it", list.isVerticalFadingEdgeEnabled());
-        assertTrue(list.getPaddingTop() > 0);
-        assertEquals("the fade covers the top row, down to where the list rests", list.getPaddingTop(), list.getVerticalFadingEdgeLength());
-        assertEquals("the foot has its own fade over the tabs", 0f,
-                (float) ReflectionHelpers.callInstanceMethod(list, "getBottomFadingEdgeStrength"), 0f);
+        com.limelight.ui.ShellFrame frame = home.findViewById(R.id.glass_host);
+        com.limelight.ui.ScreenShots.fit(home, 824, 1830);
+        View row = frame.topRow(), shade = ReflectionHelpers.getField(frame, "shade");
+        frame.setScroll(0);
+        assertEquals("at the start the art reaches the window's edge", 0f, shade.getAlpha(), 0f);
+        assertEquals(0f, row.getTranslationY(), 0f);
+        frame.setScroll(40);
+        assertEquals("the PC picker moves with the rows, so nothing passes under it", -40f, row.getTranslationY(), 0f);
+        frame.setScroll(4000);
+        assertEquals("scrolled, no row shows through the clock", 1f, shade.getAlpha(), 0f);
+        assertTrue("and the top row has left", row.getBottom() + row.getTranslationY() <= 0f);
     }
 
     @Test
@@ -671,22 +676,16 @@ public class HomeViewScreenTest {
         assertNull(prefs.getString(HomeView.KEY_SIZE, null));
     }
 
-    /** nightjar#7 (TCL C6K): a TV grid of five left PCs one per row in a narrow card; counts pair up from four on. */
+    /** nightjar#7 (TCL C6K): a TV grid left PCs one per row in a narrow card; from four columns on two stand beside each other. */
     @Test
-    public void aTvGridKeepsAnEvenCountAndPairsItsPcs() {
-        assertEquals(4, ConsoleHomeActivity.tvColumnsFor(1800, 360));
-        assertEquals(3, ConsoleHomeActivity.tvColumnsFor(1800, 600));
-        assertEquals(6, ConsoleHomeActivity.tvColumnsFor(1800, 257));
-        for (int columns : new int[]{2, 3, 4, 6, 8, 10}) {
-            int wide = ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.HOST, columns, true);
-            assertEquals(wide, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.WIDE_GAME, columns, true));
-            assertEquals("wide cards fill rows evenly", 0, columns % wide);
-            assertTrue("at most two PCs across", columns / wide <= 2);
-            assertEquals(columns, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.HEADER, columns, true));
-            assertEquals(1, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.COVER_GAME, columns, true));
+    public void aTvGridPairsItsPcs() {
+        for (int columns : new int[]{4, 5, 6, 7, 8, 10}) {
+            int pc = HomeFocusManager.spanOf(ConsoleHomeListAdapter.HOST, columns);
+            assertEquals("two PCs across " + columns, 2, columns / pc);
+            assertEquals(columns, HomeFocusManager.spanOf(ConsoleHomeListAdapter.HEADER, columns));
+            assertEquals(1, HomeFocusManager.spanOf(ConsoleHomeListAdapter.COVER_GAME, columns));
         }
-        // A phone and a tablet keep their wide cards as they were.
-        assertEquals(2, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.HOST, 6));
+        for (int columns : new int[]{2, 3}) assertEquals("a narrow grid gives a PC the row", columns, HomeFocusManager.spanOf(ConsoleHomeListAdapter.HOST, columns));
     }
 
     @Test

@@ -81,7 +81,11 @@ public class LibraryRecoveryPreviewTest extends HomeShellCase {
 
     private void showActions(Home screen, String name) throws IOException {
         capture(screen, name);
-        View last = screen.findViewById(R.id.console_empty_hosts);
+        // The last action the state offers.
+        View last = null;
+        for (int id : new int[] {R.id.library_retry, R.id.console_empty_hosts, R.id.console_empty_add, R.id.library_check_again}) {
+            if (screen.findViewById(id).getVisibility() == View.VISIBLE) last = screen.findViewById(id);
+        }
         last.requestRectangleOnScreen(new Rect(0, 0, last.getWidth(), last.getHeight()), true);
         capture(screen, name + "-actions");
         Rect visible = new Rect();
@@ -183,8 +187,11 @@ public class LibraryRecoveryPreviewTest extends HomeShellCase {
             capture(home, "handheld-ja-offline");
             WorkDestinationTest.press(home, KeyEvent.KEYCODE_DPAD_CENTER);
             settle(home);
+            // A PC that cannot be woken is asked again, itself and nothing else.
+            assertEquals(home.getString(R.string.files_refresh), label(home, R.id.library_retry));
+            await(() -> !home.polls.isEmpty());
+            assertEquals(java.util.List.of("studio"), home.polls);
             assertTrue(home.woken.isEmpty());
-            assertEquals(java.util.List.of("studio"), home.invalidated);
         }
     }
 
@@ -208,10 +215,10 @@ public class LibraryRecoveryPreviewTest extends HomeShellCase {
             WorkDestinationTest.press(home, KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue(home.findViewById(R.id.library_retry).isFocused());
             capture(home, "tv-offline-wake");
-            WorkDestinationTest.press(home, KeyEvent.KEYCODE_DPAD_RIGHT);
+            com.limelight.ui.TvScreensPreviewTest.key(home, KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue(home.findViewById(R.id.console_empty_hosts).isFocused());
             capture(home, "tv-offline-pcs");
-            WorkDestinationTest.press(home, KeyEvent.KEYCODE_DPAD_LEFT);
+            com.limelight.ui.TvScreensPreviewTest.key(home, KeyEvent.KEYCODE_DPAD_LEFT);
             WorkDestinationTest.press(home, KeyEvent.KEYCODE_DPAD_CENTER);
             await(() -> !home.woken.isEmpty());
             assertEquals(java.util.List.of("studio"), home.woken);

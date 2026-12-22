@@ -104,12 +104,13 @@ public class GpuDriverTvFocusTest {
         assertEquals("System, two drivers, Import, Remove", 5, stops.size());
         assertSame("the first focus is the first choice", stops.get(0), focus(screen));
         for (int i = 1; i < stops.size(); i++) {
-            TvScreensPreviewTest.key(screen, KeyEvent.KEYCODE_DPAD_DOWN);
+            // The two buttons share a line, and Down leads to the first of them.
+            TvScreensPreviewTest.key(screen, i == stops.size() - 1 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_DOWN);
             TvScreensPreviewTest.settle(screen);
             assertSame("Down " + i, stops.get(i), focus(screen));
         }
         for (int i = stops.size() - 2; i >= 0; i--) {
-            TvScreensPreviewTest.key(screen, KeyEvent.KEYCODE_DPAD_UP);
+            TvScreensPreviewTest.key(screen, i == stops.size() - 2 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_UP);
             TvScreensPreviewTest.settle(screen);
             assertSame("Up to " + i, stops.get(i), focus(screen));
         }
@@ -161,22 +162,26 @@ public class GpuDriverTvFocusTest {
     }
 
     private static RadioGroup choices(GpuDriverSettings screen) {
-        LinearLayout content = screen.findViewById(R.id.gpu_driver_content);
-        for (int i = 0; i < content.getChildCount(); i++) {
-            if (content.getChildAt(i) instanceof RadioGroup) return (RadioGroup) content.getChildAt(i);
-        }
-        throw new AssertionError("no choices");
+        RadioGroup found = find(screen.findViewById(R.id.gpu_driver_content), RadioGroup.class, new ArrayList<>()).get(0);
+        assertNotNull("no choices", found);
+        return found;
     }
 
-    /** The page's focus stops from top to bottom: each choice, then each button. */
+    private static <T extends View> List<T> find(View view, Class<T> type, List<T> into) {
+        if (type.isInstance(view)) into.add(type.cast(view));
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) find(group.getChildAt(i), type, into);
+        }
+        return into;
+    }
+
+    /** The page's focus stops: each choice from top to bottom, then the buttons beside each other. */
     private static List<View> stops(GpuDriverSettings screen) {
         List<View> stops = new ArrayList<>();
         RadioGroup group = choices(screen);
         for (int i = 0; i < group.getChildCount(); i++) stops.add(group.getChildAt(i));
-        LinearLayout content = screen.findViewById(R.id.gpu_driver_content);
-        for (int i = 0; i < content.getChildCount(); i++) {
-            if (content.getChildAt(i) instanceof MaterialButton) stops.add(content.getChildAt(i));
-        }
+        stops.addAll(find(screen.findViewById(R.id.gpu_driver_content), MaterialButton.class, new ArrayList<>()));
         return stops;
     }
 

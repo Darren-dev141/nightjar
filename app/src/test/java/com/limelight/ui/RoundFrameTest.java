@@ -48,16 +48,6 @@ public class RoundFrameTest {
         return picture;
     }
 
-    /** Where a view lies in an ancestor. */
-    private static int[] placeIn(View view, View ancestor) {
-        int[] at = new int[2];
-        for (View v = view; v != ancestor; v = (View) v.getParent()) {
-            at[0] += v.getLeft();
-            at[1] += v.getTop();
-        }
-        return at;
-    }
-
     @Test
     public void aFrameWithARadiusOfItsOwnIsRoundInAPicture() {
         try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
@@ -84,31 +74,6 @@ public class RoundFrameTest {
     }
 
     @Test
-    public void aPcsBlockOnHomeTakesTheShapeOfItsCard() {
-        try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
-            Activity activity = controller.get();
-            FrameLayout root = new FrameLayout(activity);
-            activity.setContentView(root);
-            View card = LayoutInflater.from(activity).inflate(R.layout.console_card_host, root, false);
-            root.addView(card);
-            assertTrue("the screen clips the block to the card's outline", card.getClipToOutline());
-            View block = card.findViewById(R.id.console_thumb_frame);
-            assertTrue(block instanceof RoundFrame);
-            block.setBackgroundColor(FILL);
-            card.findViewById(R.id.console_thumb_text).setVisibility(View.GONE);
-            Bitmap picture = pictureOf(card, 640, 0);
-            int[] at = placeIn(block, card);
-            assertEquals("the block starts in the card's corner", 0, at[0]);
-            assertEquals(0, at[1]);
-            assertTrue("the block is painted", isFill(picture.getPixel(block.getWidth() / 2, block.getHeight() / 2)));
-            assertFalse("the card's top corner is round", isFill(picture.getPixel(0, 0)));
-            assertFalse("and its bottom corner", isFill(picture.getPixel(0, card.getHeight() - 1)));
-            // The block's other side lies inside the card: square, as on the screen.
-            assertTrue("the inner side stays square", isFill(picture.getPixel(block.getWidth() - 2, 10)));
-        }
-    }
-
-    @Test
     public void aPcsCoverOnThePcsPageHasItsOwnRadiusInAPicture() {
         try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
             Activity activity = controller.get();
@@ -119,8 +84,7 @@ public class RoundFrameTest {
             View cover = row.findViewById(R.id.grid_cover_frame);
             assertTrue(cover instanceof RoundFrame);
             assertTrue("the screen clips the cover to its outline", cover.getClipToOutline());
-            float density = activity.getResources().getDisplayMetrics().density;
-            assertEquals("a picture clips it to the same radius", 14 * density, ((RoundFrame) cover).shape(new RectF()), 0f);
+            assertEquals("a picture clips it to the same radius", activity.getResources().getDimension(R.dimen.nj_radius_control), ((RoundFrame) cover).shape(new RectF()), 0f);
         }
     }
 }

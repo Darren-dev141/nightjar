@@ -2,12 +2,9 @@
 package com.limelight.workstation;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
-import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,6 +18,7 @@ import androidx.annotation.Nullable;
 import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
 import com.limelight.ui.AppTheme;
+import com.limelight.ui.GlassButton;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -69,6 +67,8 @@ public final class WorkToolbar extends LinearLayout {
     private final MaterialButton restartButton;
     private final MaterialButton endButton;
     private boolean autoHidden;
+    /** The page has Disconnect, Hand off and End in its head: the bar leaves them to it. */
+    private boolean actionsInHead;
     private boolean agentFeedExpanded;
     private int lastAgentVisualState = -1;
     private boolean lastHighContrast;
@@ -81,10 +81,11 @@ public final class WorkToolbar extends LinearLayout {
         this.state = state;
         this.callbacks = callbacks;
         setOrientation(VERTICAL);
-        setBackground(WorkStyle.rounded(context, WorkStyle.surface(context),
-                WorkStyle.separator(context), 12, 1));
-        setPadding(WorkStyle.dp(context, 8), WorkStyle.dp(context, 6),
-                WorkStyle.dp(context, 8), WorkStyle.dp(context, 6));
+        setBackground(surface(context, false, false));
+        int pad = getResources().getDimensionPixelSize(R.dimen.nj_space_m);
+        setPadding(pad, pad, pad, pad);
+        setClipChildren(false);
+        setClipToPadding(false);
         setSaveEnabled(false);
         setSaveFromParentEnabled(false);
         setFocusable(false);
@@ -93,8 +94,8 @@ public final class WorkToolbar extends LinearLayout {
         handler = looper == null ? null : new Handler(looper);
 
         compactRow = WorkStyle.row(context);
-        releaseButton = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_toolbar_release_input), true);
+        releaseButton = WorkStyle.button(context,
+                context.getString(R.string.ws_toolbar_release_input), false);
         releaseButton.setId(View.generateViewId());
         releaseButton.setContentDescription(
                 context.getString(R.string.ws_toolbar_release_input_desc));
@@ -107,8 +108,7 @@ public final class WorkToolbar extends LinearLayout {
         agentBadge = WorkStyle.text(context,
                 context.getString(R.string.ws_toolbar_agent_active));
         agentBadge.setId(View.generateViewId());
-        agentBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        agentBadge.setTypeface(AppTheme.uiTypeface(context, true, Typeface.DEFAULT_BOLD));
+        agentBadge.setTextAppearance(context, R.style.TextAppearance_Nightjar_Name);
         agentBadge.setSingleLine(true);
         agentBadge.setEllipsize(TextUtils.TruncateAt.END);
         agentBadge.setGravity(Gravity.CENTER_VERTICAL);
@@ -118,10 +118,10 @@ public final class WorkToolbar extends LinearLayout {
         agentBadge.setVisibility(View.GONE);
         LayoutParams agentBadgeParams = new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        agentBadgeParams.setMarginStart(WorkStyle.dp(context, 6));
+        agentBadgeParams.setMarginStart(WorkStyle.dp(context, 8));
         compactRow.addView(agentBadge, agentBadgeParams);
 
-        agentTakeOverButton = WorkStyle.smallButton(context,
+        agentTakeOverButton = WorkStyle.button(context,
                 context.getString(R.string.ws_toolbar_agent_take_over), false);
         agentTakeOverButton.setId(View.generateViewId());
         agentTakeOverButton.setContentDescription(
@@ -137,11 +137,11 @@ public final class WorkToolbar extends LinearLayout {
         });
         LayoutParams takeOverParams = new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        takeOverParams.setMarginStart(WorkStyle.dp(context, 6));
+        takeOverParams.setMarginStart(WorkStyle.dp(context, 8));
         compactRow.addView(agentTakeOverButton, takeOverParams);
 
-        agentFeedToggleButton = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_toolbar_agent_actions), false);
+        agentFeedToggleButton = WorkStyle.segment(context,
+                context.getString(R.string.ws_toolbar_agent_actions));
         agentFeedToggleButton.setId(View.generateViewId());
         agentFeedToggleButton.setContentDescription(
                 context.getString(R.string.ws_toolbar_agent_actions_desc));
@@ -149,11 +149,11 @@ public final class WorkToolbar extends LinearLayout {
         agentFeedToggleButton.setOnClickListener(v -> setAgentFeedExpanded(!agentFeedExpanded));
         LayoutParams feedToggleParams = new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        feedToggleParams.setMarginStart(WorkStyle.dp(context, 6));
+        feedToggleParams.setMarginStart(WorkStyle.dp(context, 8));
         compactRow.addView(agentFeedToggleButton, feedToggleParams);
 
-        toggleButton = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_toolbar_hide_controls), false);
+        toggleButton = WorkStyle.link(context,
+                context.getString(R.string.ws_toolbar_hide_controls));
         toggleButton.setId(View.generateViewId());
         toggleButton.setOnClickListener(v -> {
             if (autoHidden) showControls(); else hideControls();
@@ -163,7 +163,7 @@ public final class WorkToolbar extends LinearLayout {
         });
         LayoutParams toggleParams = new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        toggleParams.setMarginStart(WorkStyle.dp(context, 6));
+        toggleParams.setMarginStart(WorkStyle.dp(context, 8));
         compactRow.addView(toggleButton, toggleParams);
 
         sharingIndicator = WorkStyle.supporting(context,
@@ -179,7 +179,7 @@ public final class WorkToolbar extends LinearLayout {
         recordingIndicator.setSingleLine(true);
         LayoutParams recordingParams = new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        recordingParams.setMarginStart(WorkStyle.dp(context, 6));
+        recordingParams.setMarginStart(WorkStyle.dp(context, 8));
         compactRow.addView(recordingIndicator, recordingParams);
 
         audienceIndicator = WorkStyle.supporting(context,
@@ -187,18 +187,12 @@ public final class WorkToolbar extends LinearLayout {
         audienceIndicator.setSingleLine(true);
         LayoutParams audienceParams = new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        audienceParams.setMarginStart(WorkStyle.dp(context, 6));
+        audienceParams.setMarginStart(WorkStyle.dp(context, 8));
         compactRow.addView(audienceIndicator, audienceParams);
-        HorizontalScrollView compactScroll = new HorizontalScrollView(context);
-        compactScroll.setHorizontalScrollBarEnabled(false);
+        HorizontalScrollView compactScroll = WorkStyle.strip(context, compactRow);
         compactScroll.setHorizontalFadingEdgeEnabled(true);
-        compactScroll.setFadingEdgeLength(WorkStyle.dp(context, 16));
-        compactScroll.setFocusable(false);
-        compactScroll.setSaveEnabled(false);
-        compactScroll.addView(compactRow, new HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addView(compactScroll, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        compactScroll.setFadingEdgeLength(getResources().getDimensionPixelSize(R.dimen.nj_space_l));
+        addView(compactScroll);
 
         agentFeedContainer = new LinearLayout(context);
         agentFeedContainer.setId(View.generateViewId());
@@ -214,22 +208,14 @@ public final class WorkToolbar extends LinearLayout {
         feedParams.topMargin = WorkStyle.dp(context, 6);
         addView(agentFeedContainer, feedParams);
 
-        controlsScroll = new HorizontalScrollView(context);
-        controlsScroll.setHorizontalScrollBarEnabled(false);
+        controlsRow = WorkStyle.row(context);
+        controlsScroll = WorkStyle.strip(context, controlsRow);
         controlsScroll.setHorizontalFadingEdgeEnabled(true);
-        controlsScroll.setFadingEdgeLength(WorkStyle.dp(context, 16));
-        controlsScroll.setFocusable(false);
-        controlsScroll.setSaveEnabled(false);
-        controlsRow = new LinearLayout(context);
-        controlsRow.setOrientation(HORIZONTAL);
-        controlsRow.setGravity(Gravity.CENTER_VERTICAL);
-        controlsRow.setSaveEnabled(false);
-        controlsRow.setSaveFromParentEnabled(false);
-        controlsRow.setPadding(0, WorkStyle.dp(context, 6), 0, 0);
+        controlsScroll.setFadingEdgeLength(getResources().getDimensionPixelSize(R.dimen.nj_space_l));
 
-        switcherButton = addControl(context.getString(R.string.ws_toolbar_switch_window), false);
+        switcherButton = addControl(context.getString(R.string.ws_toolbar_switch_window));
         switcherButton.setOnClickListener(v -> callbacks.onToggleWindowSwitcher());
-        continueButton = addControl(context.getString(R.string.ws_toolbar_continue_here), true);
+        continueButton = addControl(context.getString(R.string.ws_toolbar_continue_here));
         continueButton.setOnClickListener(v -> {
             if (!state.hasStatus() || state.isEnded()) {
                 state.start();
@@ -245,11 +231,11 @@ public final class WorkToolbar extends LinearLayout {
                 state.watch();
             }
         });
-        disconnectButton = addControl(context.getString(R.string.ws_toolbar_disconnect), false);
+        disconnectButton = addControl(context.getString(R.string.ws_toolbar_disconnect));
         disconnectButton.setContentDescription(
                 context.getString(R.string.ws_toolbar_disconnect_desc));
         disconnectButton.setOnClickListener(v -> state.disconnect());
-        restartButton = addControl(context.getString(R.string.ws_toolbar_restart), false);
+        restartButton = addControl(context.getString(R.string.ws_toolbar_restart));
         restartButton.setOnClickListener(v -> {
             List<String> affected = new ArrayList<>();
             for (WorkHostState.App app : state.apps()) {
@@ -261,14 +247,16 @@ public final class WorkToolbar extends LinearLayout {
             }
             WorkLifecycleDialogs.confirmRestart(getContext(), affected, () -> state.restart(true));
         });
-        endButton = addControl(context.getString(R.string.ws_toolbar_end), false);
+        endButton = addControl(context.getString(R.string.ws_toolbar_end));
+        ((GlassButton) endButton).setDanger();
         endButton.setOnClickListener(v ->
                 WorkLifecycleDialogs.confirmEnd(getContext(), () -> state.end(true)));
 
-        controlsScroll.addView(controlsRow, new HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addView(controlsScroll, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LayoutParams controlsParams = new LayoutParams(controlsScroll.getLayoutParams().width,
+                controlsScroll.getLayoutParams().height);
+        int ring = getResources().getDimensionPixelSize(R.dimen.work_ring_room);
+        controlsParams.setMargins(-ring, 0, -ring, -ring);
+        addView(controlsScroll, controlsParams);
 
         setOnFocusChangeListener((v, hasFocus) -> {
             if (hasFocus) {
@@ -281,8 +269,15 @@ public final class WorkToolbar extends LinearLayout {
         scheduleAutoHide();
     }
 
-    private MaterialButton addControl(String label, boolean primary) {
-        MaterialButton button = WorkStyle.smallButton(getContext(), label, primary);
+    /** The bar's fill, with a coloured rim while an AI agent has or had the input. */
+    private static android.graphics.drawable.Drawable surface(Context context, boolean agent, boolean paused) {
+        boolean rimmed = agent || AppTheme.isHighContrast(context);
+        return WorkStyle.rounded(context, WorkStyle.color(context, R.attr.glassGroupFill, WorkStyle.surface(context)),
+                agent ? WorkStyle.agentBorder(context, paused) : WorkStyle.separator(context), 18, rimmed ? 2 : 0);
+    }
+
+    private MaterialButton addControl(String label) {
+        MaterialButton button = WorkStyle.button(getContext(), label, false);
         button.setId(View.generateViewId());
         button.setOnFocusChangeListener((v, hasFocus) -> {
             if (hasFocus) {
@@ -293,9 +288,22 @@ public final class WorkToolbar extends LinearLayout {
         });
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.setMarginEnd(WorkStyle.dp(getContext(), 6));
+        params.setMarginEnd(WorkStyle.dp(getContext(), 8));
         controlsRow.addView(button, params);
         return button;
+    }
+
+    /** For a page that has the session's actions in its head ({@link WorkOverviewView#releaseActions}). */
+    public void setActionsInHead() {
+        actionsInHead = true;
+        disconnectButton.setVisibility(View.GONE);
+        endButton.setVisibility(View.GONE);
+        render();
+    }
+
+    /** Whether the bar has anything to do or to say: nothing of it works before this device is in the session. */
+    public boolean isNeeded() {
+        return state.hasAttachment() || state.isRecording() || state.isMicrophoneActive() || state.isSharing() || isAgentBorderActive();
     }
 
     /** Updates indicators and labels without touching visibility or blur. */
@@ -304,8 +312,7 @@ public final class WorkToolbar extends LinearLayout {
         sharingIndicator.setText(state.isSharing()
                 ? context.getString(R.string.ws_toolbar_sharing_count, state.audienceCount())
                 : context.getString(R.string.ws_toolbar_not_sharing));
-        sharingIndicator.setTextColor(state.isSharing()
-                ? WorkStyle.accentInk(context) : WorkStyle.onSurfaceVariant(context));
+        sharingIndicator.setTextColor(WorkStyle.onSurface(context));
         boolean recording = state.isRecording() || state.isMicrophoneActive();
         recordingIndicator.setText(context.getString(
                 recording ? R.string.ws_toolbar_recording : R.string.ws_toolbar_not_recording));
@@ -318,10 +325,14 @@ public final class WorkToolbar extends LinearLayout {
                 ? WorkStyle.accentInk(context) : WorkStyle.onSurfaceVariant(context));
         audienceIndicator.setText(context.getString(R.string.ws_toolbar_audience_count,
                 state.audienceCount()));
+        // Only what is going on is worth a word.
+        sharingIndicator.setVisibility(state.isSharing() ? View.VISIBLE : View.GONE);
+        recordingIndicator.setVisibility(recording ? View.VISIBLE : View.GONE);
+        audienceIndicator.setVisibility(!state.isSharing() && state.audienceCount() > 0 ? View.VISIBLE : View.GONE);
         releaseButton.setText(context.getString(state.isInputReleased()
                 ? R.string.ws_toolbar_input_released : R.string.ws_toolbar_release_input));
         boolean canContinue = state.hasAttachment() ? state.canReleaseControl() : state.grants().control;
-        continueButton.setVisibility(canContinue ? View.VISIBLE : View.GONE);
+        continueButton.setVisibility(canContinue && !actionsInHead ? View.VISIBLE : View.GONE);
         String continueLabel;
         if (!state.hasStatus() || state.isEnded()) {
             continueLabel = context.getString(R.string.ws_overview_start);
@@ -350,21 +361,15 @@ public final class WorkToolbar extends LinearLayout {
         if (visualState != lastAgentVisualState || highContrast != lastHighContrast) {
             lastAgentVisualState = visualState;
             lastHighContrast = highContrast;
-            if (!showAgent) {
-                setBackground(WorkStyle.rounded(context, WorkStyle.surface(context),
-                        WorkStyle.separator(context), 12, 1));
-            } else {
-                int border = WorkStyle.agentBorder(context, paused);
+            setBackground(surface(context, showAgent, paused));
+            if (showAgent) {
                 int fill = WorkStyle.agentFill(context, paused);
                 int rim = WorkStyle.agentRim(context, paused);
                 int ink = WorkStyle.agentInk(context, paused);
-                setBackground(WorkStyle.rounded(context, WorkStyle.surface(context),
-                        border, 12, 2));
-                agentBadge.setBackground(WorkStyle.rounded(context, fill, rim, 8, 1));
+                int stroke = highContrast ? 2 : 0;
+                agentBadge.setBackground(WorkStyle.rounded(context, fill, rim, 12, stroke));
                 agentBadge.setTextColor(ink);
-                styleAgentChip(agentTakeOverButton, context, paused);
-                styleAgentToggleChip(agentFeedToggleButton, context, paused);
-                agentFeedContainer.setBackground(WorkStyle.rounded(context, fill, rim, 8, 1));
+                agentFeedContainer.setBackground(WorkStyle.rounded(context, fill, rim, 12, stroke));
             }
         }
 
@@ -447,72 +452,6 @@ public final class WorkToolbar extends LinearLayout {
             if (i > 0) rowParams.topMargin = WorkStyle.dp(context, 2);
             agentFeedContainer.addView(row, rowParams);
         }
-    }
-
-    private static void styleAgentChip(MaterialButton button, Context context, boolean paused) {
-        int border = WorkStyle.agentBorder(context, paused);
-        int fill = WorkStyle.agentFill(context, paused);
-        int ink = WorkStyle.agentInk(context, paused);
-        int ring = WorkStyle.color(context, R.attr.glassRing, border);
-        button.setBackgroundTintList(new ColorStateList(
-                new int[][]{
-                        {android.R.attr.state_enabled, android.R.attr.state_focused},
-                        {android.R.attr.state_enabled, android.R.attr.state_pressed},
-                        {-android.R.attr.state_enabled},
-                        {}
-                },
-                new int[]{border, border, WorkStyle.surfaceVariant(context), fill}));
-        button.setTextColor(new ColorStateList(
-                new int[][]{
-                        {android.R.attr.state_enabled, android.R.attr.state_focused},
-                        {android.R.attr.state_enabled, android.R.attr.state_pressed},
-                        {-android.R.attr.state_enabled},
-                        {}
-                },
-                new int[]{fill, fill, WorkStyle.onSurfaceVariant(context), ink}));
-        button.setStrokeColor(new ColorStateList(
-                new int[][]{
-                        {android.R.attr.state_enabled, android.R.attr.state_focused},
-                        {}
-                },
-                new int[]{ring, border}));
-        button.setStrokeWidth(WorkStyle.dp(context, AppTheme.isHighContrast(context) ? 2 : 1));
-    }
-
-    /** Neutral at rest; uses the autonomous-agent teal/amber palette (never Ruby Play) when expanded/selected. */
-    private static void styleAgentToggleChip(MaterialButton button, Context context, boolean paused) {
-        int border = WorkStyle.agentBorder(context, paused);
-        int fill = WorkStyle.agentFill(context, paused);
-        int ink = WorkStyle.agentInk(context, paused);
-        int ring = WorkStyle.color(context, R.attr.glassRing, border);
-        int restStroke = WorkStyle.color(context, R.attr.glassControlRim, WorkStyle.separator(context));
-        button.setBackgroundTintList(new ColorStateList(
-                new int[][]{
-                        {android.R.attr.state_enabled, android.R.attr.state_focused},
-                        {android.R.attr.state_enabled, android.R.attr.state_selected},
-                        {android.R.attr.state_enabled, android.R.attr.state_pressed},
-                        {-android.R.attr.state_enabled},
-                        {}
-                },
-                new int[]{border, fill, WorkStyle.surfaceVariant(context), WorkStyle.surfaceVariant(context),
-                        WorkStyle.surfaceContainer(context)}));
-        button.setTextColor(new ColorStateList(
-                new int[][]{
-                        {android.R.attr.state_enabled, android.R.attr.state_focused},
-                        {android.R.attr.state_enabled, android.R.attr.state_selected},
-                        {-android.R.attr.state_enabled},
-                        {}
-                },
-                new int[]{fill, ink, WorkStyle.onSurfaceVariant(context), WorkStyle.onSurface(context)}));
-        button.setStrokeColor(new ColorStateList(
-                new int[][]{
-                        {android.R.attr.state_enabled, android.R.attr.state_focused},
-                        {android.R.attr.state_enabled, android.R.attr.state_selected},
-                        {-android.R.attr.state_enabled},
-                        {}
-                },
-                new int[]{ring, border, WorkStyle.separator(context), restStroke}));
-        button.setStrokeWidth(WorkStyle.dp(context, AppTheme.isHighContrast(context) ? 2 : 1));
     }
 
     /**

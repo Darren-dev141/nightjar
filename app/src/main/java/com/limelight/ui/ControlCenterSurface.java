@@ -302,7 +302,7 @@ final class ControlCenterSurface {
             rim.setStyle(Paint.Style.STROKE);
         }
 
-        /** The corners, as {@link Path#addRoundRect} takes them: a dock's four, a sheet's upper two. */
+        /** The corners, as {@link Path#addRoundRect} takes them, all alike. */
         void setRadii(float[] radii) {
             this.radii = radii.clone();
             onBoundsChange(getBounds());
@@ -364,11 +364,7 @@ final class ControlCenterSurface {
 
         @Override
         public void getOutline(Outline outline) {
-            Rect b = getBounds();
-            float top = radii[0], bottom = radii[4];
-            // A sheet rounds only its upper corners: the round rect runs on below the view, which cuts it square there.
-            if (bottom == 0f && top > 0f) outline.setRoundRect(b.left, b.top, b.right, b.bottom + Math.round(top), top);
-            else outline.setRoundRect(b, top);
+            outline.setRoundRect(getBounds(), radii[0]);
         }
 
         @Override

@@ -1,4 +1,5 @@
 <com.limelight.ui.ContentFrame xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto" android:maxWidth="@dimen/pair_form_width"
     android:layout_width="match_parent" android:layout_height="match_parent">
     <LinearLayout
         android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
@@ -6,7 +7,7 @@
         <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
             android:fillViewport="true" android:clipToPadding="false">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:orientation="vertical"
+                android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false"
                 android:paddingStart="@dimen/screen_gutter" android:paddingEnd="@dimen/screen_gutter"
                 android:paddingTop="@dimen/space_s" android:paddingBottom="@dimen/space_xl">
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -15,7 +16,7 @@
                 <com.google.android.material.textfield.TextInputLayout android:id="@+id/host_input"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_xl" android:hint="@string/ip_hint"
-                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
+                    style="@style/Widget.Nightjar.Field">
                     <com.google.android.material.textfield.TextInputEditText android:id="@+id/hostTextView"
                         android:nextFocusUp="@id/add_pc_back" android:nextFocusDown="@+id/addPcButton"
                         android:nextFocusForward="@id/addPcButton" android:accessibilityTraversalAfter="@id/add_pc_back"
@@ -25,21 +26,22 @@
                         <requestFocus />
                     </com.google.android.material.textfield.TextInputEditText>
                 </com.google.android.material.textfield.TextInputLayout>
-                <com.google.android.material.button.MaterialButton android:id="@+id/addPcButton"
+                <com.limelight.ui.GlassButton android:id="@+id/addPcButton"
+                    style="@style/Widget.Nightjar.Glass.Control.Big" app:glassMoon="true"
                     android:nextFocusUp="@id/hostTextView" android:accessibilityTraversalAfter="@id/hostTextView"
-                    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_l" android:text="@string/addpc_button" />
                 <!-- Shown only on devices with a camera. -->
-                <com.google.android.material.button.MaterialButton android:id="@+id/scanQrButton"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                <com.limelight.ui.GlassButton android:id="@+id/scanQrButton"
+                    style="@style/Widget.Nightjar.Glass.Control.Big"
                     android:nextFocusUp="@id/addPcButton" android:accessibilityTraversalAfter="@id/addPcButton"
-                    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp"
-                    android:layout_marginTop="@dimen/space_m" android:text="@string/addpc_scan_qr"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_s" android:text="@string/addpc_scan_qr"
                     android:visibility="gone" />
                 <TextView android:id="@+id/scanQrHint"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_s"
-                    android:text="@string/addpc_qr_hint" android:textAppearance="@style/TextAppearance.Nightjar.Body"
+                    android:text="@string/addpc_qr_hint" android:textAppearance="@style/TextAppearance.Nightjar.Supporting"
                     android:textColor="?attr/colorOnSurfaceVariant" android:visibility="gone" />
             </LinearLayout>
         </ScrollView>

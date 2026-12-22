@@ -43,6 +43,16 @@ public class ConnectingPreviewTest {
 
     private void capture(Activity activity, ConnectingScreen screen, String name) throws IOException {
         DisplayMetrics size = activity.getResources().getDisplayMetrics();
+        ScreenShots.fit(activity, size.widthPixels, size.heightPixels);
+        // The layer behind the art is baked on a worker.
+        for (int i = 0; i < 10; i++) {
+            try {
+                Thread.sleep(30);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        }
         ScreenShots.capture(activity, screen.dialog(), size.widthPixels, size.heightPixels, new File(directory, name + ".png"));
     }
 

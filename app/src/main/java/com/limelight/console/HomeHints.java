@@ -1,18 +1,26 @@
 package com.limelight.console;
 
 import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.widget.TextView;
 
+import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
+import com.limelight.ui.GlassForm;
 import com.limelight.ui.InputSource;
 import com.limelight.ui.KeyCaps;
+import com.limelight.ui.PageMetrics;
 
 /**
  * The button hints of Home on a phone and a handheld: a key cap and a word for Go and More on what has focus, for the device
  * in the hand. They change on the next input with no animation, and are gone for touch and a mouse.
  */
 public final class HomeHints {
+    private static final int FADE_DP = 16, LINE_DP = 26, BOTTOM_DP = 18;
+    /** A TV may cut off as much as 27 dp at the foot of its picture. */
+    private static final int TV_BOTTOM_DP = 28;
+
     private final Context context;
     private final TextView view;
     private InputSource source;
@@ -26,6 +34,37 @@ public final class HomeHints {
         this.view = view;
         this.source = start;
         write();
+    }
+
+    private static int bottomDp(PageMetrics metrics) {
+        return metrics.form == GlassForm.TELEVISION ? TV_BOTTOM_DP : BOTTOM_DP;
+    }
+
+    /** What a page that scrolls keeps free at its foot for the line and its fade, in pixels, over what the window takes. */
+    public static int room(PageMetrics metrics) {
+        return metrics.px(FADE_DP + LINE_DP + bottomDp(metrics));
+    }
+
+    /** What the line itself takes at the page's foot, in pixels. */
+    public static int foot(PageMetrics metrics) {
+        return metrics.px(LINE_DP + bottomDp(metrics));
+    }
+
+    /** The same for this very line: large type makes it higher than the room every page keeps. */
+    public static int foot(PageMetrics metrics, TextView line) {
+        return Math.max(foot(metrics), KeyCaps.lineHeight(line.getPaint()) + metrics.px(bottomDp(metrics)));
+    }
+
+    /** The line's place at the page's foot, between what the window and the page's margin take. */
+    public static void place(TextView line, PageMetrics metrics, int left, int right, int bottom) {
+        line.setPadding(left + metrics.marginPx(), metrics.px(FADE_DP), right + metrics.marginPx(), bottom + metrics.px(bottomDp(metrics)));
+    }
+
+    /** For a line over a page that scrolls: the page passes under a fade of its canvas, so the keys never stand on its words. */
+    public static void fade(TextView line) {
+        int canvas = MaterialColors.getColor(line, R.attr.glassCanvas);
+        line.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {canvas & 0x00FFFFFF, canvas, canvas, canvas}));
     }
 
     /** The next input came from {@code next} (null says nothing) on a device of {@code nextVendor}. */
@@ -63,11 +102,6 @@ public final class HomeHints {
 
     /** The line with its keys drawn as key caps; null when there is nothing to say on this source. */
     public static CharSequence line(Context context, InputSource source, int vendor, CharSequence go, CharSequence more) {
-        String goKey = source == null ? null : source.goKey(context, vendor);
-        String moreKey = source == null ? null : source.moreKey(context, vendor);
-        if (goKey == null || (go == null && more == null)) return null;
-        if (more == null) return KeyCaps.mark(context, goKey + " " + go, goKey);
-        if (go == null) return KeyCaps.mark(context, moreKey + " " + more, moreKey);
-        return KeyCaps.mark(context, context.getString(R.string.console_hint_line, goKey, go, moreKey, more), goKey, moreKey);
+        return source == null ? null : KeyCaps.line(context, source.goKey(context, vendor), go, source.moreKey(context, vendor), more);
     }
 }

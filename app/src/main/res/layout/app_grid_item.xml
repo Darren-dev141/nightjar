@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A game in a PC's grid: a 2:3 cover, or its no-art tile, and no label; the title is on the art and in the card's description.
+<!-- A game in a PC's grid as on All games: a 2:3 cover, or its no-art tile, and its name, which on a TV is in the page's head.
      The dot says it is running, and a chip what a remote role does. AppGridAdapter fills it; GenericGridAdapter sets the height. -->
 <com.limelight.ui.GridCover xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="wrap_content" android:descendantFocusability="blocksDescendants">
@@ -14,4 +14,7 @@
             android:layout_gravity="bottom|start" android:layout_margin="4dp"
             android:visibility="gone" android:importantForAccessibility="no" />
     </com.limelight.ui.CoverFrame>
+    <TextView android:id="@+id/grid_name" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:maxLines="1" android:ellipsize="end" android:importantForAccessibility="no"
+        android:textAppearance="@style/TextAppearance.Nightjar.Name" android:textColor="?attr/colorOnSurface" />
 </com.limelight.ui.GridCover>

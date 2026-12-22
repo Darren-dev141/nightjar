@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same page without the frame's bar. com.limelight.preferences.SubPage fills it. -->
+<com.limelight.ui.GlassHost xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/glass_host"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="?attr/glassCanvas">
+    <include layout="@layout/view_sub_page" />
+</com.limelight.ui.GlassHost>
