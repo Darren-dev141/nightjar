@@ -203,10 +203,14 @@ pub enum Feature {
     /// over paired HTTPS. Known only after [`super::HostCapabilities::with_native`], and only
     /// with View, Launch, or Host control.
     WorkstationAgent,
+    /// A foldable's other screen (`ScreenChangeVersion` 1, `rlScreenChange=1`, control message
+    /// 0x555E): the host's virtual display takes the size of the screen the device is used on.
+    /// Only Android asks for it.
+    ScreenChange,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 81] = [
+    pub const ALL: [Feature; 82] = [
         Feature::Permissions,
         Feature::OtpPairing,
         Feature::Clipboard,
@@ -288,6 +292,7 @@ impl Feature {
         Feature::MonitorSwitch,
         Feature::DvrDownload,
         Feature::WorkstationAgent,
+        Feature::ScreenChange,
     ];
 }
 
@@ -516,4 +521,6 @@ pub struct Evidence {
     pub dvr_download_offered: bool,
     /// `workstation_agent` in native features, with View, Launch, or Host control.
     pub workstation_agent_offered: bool,
+    /// -1 without `ScreenChangeVersion`: the host's virtual display keeps the size it started with.
+    pub screen_change_version: i32,
 }

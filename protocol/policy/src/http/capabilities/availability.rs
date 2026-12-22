@@ -502,6 +502,10 @@ impl Evidence {
             Feature::MonitorSwitch => self.native_feature(self.monitor_switch_offered, None),
             Feature::DvrDownload => self.native_feature(self.dvr_download_offered, None),
             Feature::WorkstationAgent => self.native_feature(self.workstation_agent_offered, None),
+            Feature::ScreenChange => self.serverinfo_version_known(
+                self.screen_change_version,
+                i32::from(rubylight_protocol::screen_change::SERVERINFO_VERSION),
+            ),
         }
     }
 

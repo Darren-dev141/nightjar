@@ -142,6 +142,7 @@ fn feature_name(feature: Feature) -> &'static str {
         Feature::MonitorSwitch => "monitor_switch",
         Feature::DvrDownload => "dvr_download",
         Feature::WorkstationAgent => "workstation_agent",
+        Feature::ScreenChange => "screen_change",
     }
 }
 
