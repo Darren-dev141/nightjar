@@ -36,6 +36,14 @@ a local CSV file that you can export. Preparing a problem report creates a tempo
 local file. These records can include the app version, Android version, device
 model, decoder settings, timing measurements and crash details.
 
+**Stream tips** (on by default) keeps a short record of each of your last
+streams in one private file on this device: the settings it ran with, how long
+it took, measured times, loss and heat, the PC's identifier, and marks computed
+from the network, the screen and the decoder. The marks only tell whether two
+streams ran in the same place; the file holds no address, Wi-Fi name or display
+name. It is sent nowhere and is not part of any backup or sync. Turning
+**Stream tips** off under **Settings → App** deletes it at once.
+
 During a stream, Nightjar reads this device's Wi-Fi band, channel, signal
 strength, link speed and Wi-Fi standard for the Debug overlay and the stream
 health report. It does not read the network name or access point address. The

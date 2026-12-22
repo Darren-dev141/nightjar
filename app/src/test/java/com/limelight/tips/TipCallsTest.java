@@ -26,6 +26,7 @@ import java.util.List;
 public class TipCallsTest {
     static JSONObject contract() throws Exception {
         File file = new File("../protocol/android/src/advice_contract.json");
+        if (!file.isFile()) file = new File("protocol/android/src/advice_contract.json");
         return new JSONObject(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
     }
 
