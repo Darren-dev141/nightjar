@@ -8,7 +8,7 @@
     <string name="title_check_updates_now">Controlla gli aggiornamenti ora</string>
     <string name="summary_check_updates_now">Controlla subito se è disponibile una versione più recente di Nightjar.</string>
     <string name="update_up_to_date">Hai già la versione più recente</string>
-    <string name="update_check_failed">Impossibile controllare gli aggiornamenti</string>
+    <string name="update_check_failed">Impossibile cercare aggiornamenti. Controlla la connessione a Internet o riprova più tardi.</string>
     <string name="update_available_title">Aggiornamento disponibile</string>
     <string name="update_available_message">È disponibile la versione %1$s. Hai la %2$s.</string>
     <string name="update_action_update">Aggiorna</string>

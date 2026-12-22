@@ -47,7 +47,7 @@ public final class UpdateFlow {
             if (offer != null) {
                 showOffer(activity, offer);
             } else if (message != 0) {
-                Toast.makeText(activity, message, Toast.LENGTH_SHORT).show();
+                Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -93,6 +93,7 @@ public final class UpdateFlow {
                 }
             } catch (UpdateException.RateLimited e) {
                 // Asking again soon would only repeat it.
+                LimeLog.info("Update check failed: " + e);
                 prefs.markChecked(now);
                 manualMessage = R.string.update_check_failed;
             } catch (Exception e) {

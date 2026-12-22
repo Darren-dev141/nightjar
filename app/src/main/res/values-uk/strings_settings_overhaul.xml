@@ -8,14 +8,13 @@
     <string name="settings_show_details">Показати подробиці</string>
     <string name="settings_hide_details">Приховати подробиці</string>
     <string name="settings_essentials">Основні</string>
-    <string name="settings_blanket_defaults">Спільні типові налаштування</string>
     <string name="settings_defaults_scope">Діють для всіх ПК та ігор, якщо не задано окремих налаштувань</string>
     <string name="settings_customize">Налаштувати для одного ПК чи гри</string>
     <string name="settings_only_changes">Лише змінені тут налаштування замінюють типові значення.</string>
     <string name="settings_overrides">Винятки й профілі</string>
     <string name="settings_reset_overrides">Скинути винятки</string>
     <string name="settings_categories">Переглянути за категоріями</string>
-    <string name="game_uses_defaults">Використовуються спільні типові налаштування</string>
+    <string name="game_uses_defaults">Використовуються типові налаштування</string>
     <string name="game_uses_overrides">Окремі налаштування для цієї гри</string>
     <string name="game_uses_pc">Використовуються налаштування цього ПК</string>
 </resources>

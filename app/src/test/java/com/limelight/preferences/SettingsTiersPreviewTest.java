@@ -61,13 +61,13 @@ public class SettingsTiersPreviewTest {
         int width = Math.round(screen.getResources().getConfiguration().screenWidthDp * screen.getResources().getDisplayMetrics().density);
         int height = Math.round(screen.getResources().getConfiguration().screenHeightDp * screen.getResources().getDisplayMetrics().density);
         int shot = 1;
-        // 8.0 Blanket defaults landing page (the Essentials scope and its defaults).
+        // The landing page: the defaults for every PC and game. Beside the rail its title is the section's.
         SettingsStructureTest.settle(screen);
         android.widget.TextView title = screen.findViewById(R.id.settings_title);
-        assertEquals(screen.getString(R.string.settings_blanket_defaults),
+        assertEquals(screen.getString(screen.twoPane ? R.string.settings_essentials : R.string.settings),
                 title.getText().toString());
         write(screen.getWindow().getDecorView(), width, height,
-                new File(directory, name + "-" + shot++ + "-blanket-defaults.png"));
+                new File(directory, name + "-" + shot++ + "-defaults.png"));
         // The expanded Overrides section for PC, game and profile selections.
         StreamSettings.SettingsFragment landing = (StreamSettings.SettingsFragment) SettingsStructureTest.shown(screen);
         Preference customize = landing.findPreference("customize");

@@ -79,10 +79,10 @@ Whether you pick up a phone on the couch, dock a Steam Deck to an OLED TV, unfol
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-pcs-light.webp">
     <img src="docs/assets/readme/desktop-pcs.webp" width="49%" alt="PCs overview showing a running stream, an online PC, an offline PC with Wake up, and an unpaired PC.">
   </picture>
-  <img src="docs/assets/readme/desktop-settings.webp" width="49%" alt="Blanket defaults on Desktop Settings applying resolution, frame rate, bitrate, HDR, controllers and audio across every PC and game.">
+  <img src="docs/assets/readme/desktop-settings.webp" width="49%" alt="Desktop Settings applying resolution, frame rate, bitrate, HDR, controllers and audio across every PC and game.">
 </p>
 <p align="center">
-  <sub><b>DEMO</b> · Multi-PC unified library, ruby running bookmarks, Wake-on-LAN, IGDB metadata rings and Blanket defaults with per-PC / per-game overrides</sub>
+  <sub><b>DEMO</b> · Multi-PC unified library, ruby running bookmarks, Wake-on-LAN, IGDB metadata rings and defaults with per-PC / per-game overrides</sub>
 </p>
 
 - **One library across every PC &amp; store.** Resume or launch recent games straight from Home, wake a sleeping PC from **PCs** (or from away through a wake relay), launch from Android home-screen PC widgets, and sync covers and per-game profiles across devices with **Host Hub Sync** (plus encrypted SAF backup and TLS-pinned host WebUI on Android).

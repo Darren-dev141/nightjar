@@ -90,7 +90,7 @@ impl Launcher {
         {
             Some(tr("Uses settings for this PC"))
         } else if self.profiles.profile(kind).is_none() {
-            Some(tr("Uses blanket defaults"))
+            Some(tr("Uses the default settings"))
         } else {
             // The profile name and individual sources are already in the summary.
             None
