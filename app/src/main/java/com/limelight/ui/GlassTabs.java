@@ -15,6 +15,8 @@ import androidx.dynamicanimation.animation.SpringForce;
 import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 
+import java.util.ArrayList;
+
 /**
  * The destinations and the neutral pill that marks the current one: behind the whole item on a wide window, behind the icon on a
  * phone. The pill's edges are two springs, the leading edge stiffer than the trailing one, so it stretches toward where it is going
@@ -103,6 +105,17 @@ public class GlassTabs extends LinearLayout {
             if (child.isSelected() && child.getVisibility() == VISIBLE) return child;
         }
         return null;
+    }
+
+    /**
+     * Down from a phone's page comes to the current destination: the focus search alone takes the nearest tab, which can be another
+     * one. {@link ShellFocus#upToCurrentTab} does the same for a bar over the page.
+     */
+    @Override
+    public void addFocusables(ArrayList<View> views, int direction, int focusableMode) {
+        View current = direction == FOCUS_DOWN && !hasFocus() ? selectedTab() : null;
+        if (current != null && current.isFocusable()) current.addFocusables(views, direction, focusableMode);
+        else super.addFocusables(views, direction, focusableMode);
     }
 
     private static boolean stacked(View tab) {
