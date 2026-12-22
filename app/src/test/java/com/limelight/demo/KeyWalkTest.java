@@ -56,6 +56,8 @@ public class KeyWalkTest {
     private static final String[] PAGES = {
             "state=home host=native", "state=home host=native view=grid,store,medium", "state=home host=native view=list,none,medium",
             "state=home host=native view=grid,store,large", "state=home host=native view=rows,store,large",
+            "state=home host=native view=grid,store,medium font=1.3", "state=home host=native view=rows,store,medium font=1.3",
+            "state=home host=native view=grid,store,large font=1.3", "state=home host=native view=rows,store,large font=1.3",
             "state=allgames host=native", "state=detail host=native app=3", "state=library host=native", "state=hosts",
             "state=settings", "state=settings page=simple", "state=settings page=video", "state=settings page=display",
             "state=settings page=input", "state=settings page=controller", "state=settings page=audio", "state=settings page=streaming",

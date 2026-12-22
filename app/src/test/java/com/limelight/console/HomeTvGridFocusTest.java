@@ -75,6 +75,7 @@ public class HomeTvGridFocusTest {
 
     @After
     public void tearDown() {
+        RuntimeEnvironment.setFontScale(1f);
         prefs.edit().clear().commit();
     }
 
@@ -169,6 +170,43 @@ public class HomeTvGridFocusTest {
     @Test
     public void soDoesALargeOneUnderTheLowerStage() throws Exception {
         restsWhole("large");
+    }
+
+    /** With larger type "Large" was as small as "Medium". Now the stage's words take the heading's place, never half of its line. */
+    @Test
+    public void withLargerTypeLargeStaysLargeAndTheHeadingGivesWayWhole() throws Exception {
+        for (float type : new float[] {1.15f, 1.3f, 1.5f}) {
+            int medium = coverUnder(type, "medium"), large = coverUnder(type, "large");
+            assertTrue("at " + type + " a large cover is " + large + " high, a medium one " + medium, large > medium * 1.1f);
+        }
+    }
+
+    /** The height of the first cover with the keys on it, which must stand whole under the stage. */
+    private int coverUnder(float type, String size) throws Exception {
+        RuntimeEnvironment.setFontScale(type);
+        prefs.edit().putString(HomeView.KEY_LAYOUT, "grid").putString(HomeView.KEY_GROUP, "store").putString(HomeView.KEY_SIZE, size).commit();
+        ActivityController<HomeShellTest.Home> controller = Robolectric.buildActivity(HomeShellTest.Home.class).setup().visible();
+        ConsoleRig rig = new ConsoleRig(temporary.newFolder());
+        try {
+            HomeShellTest.Home home = open(controller, model(rig));
+            ConsoleHomeListAdapter adapter = ReflectionHelpers.getField(home, "adapter");
+            RecyclerView list = home.findViewById(R.id.console_list);
+            View first = laidOut(list, adapter.firstCard());
+            assertTrue(first.requestFocus());
+            ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS);
+            String where = size + " at " + type + ": ";
+            assertTrue(where + "the ring's top at " + ringTop(first), ringTop(first) >= 0);
+            assertRingOverFoot(list, first);
+            View heading = laidOut(list, 0);
+            assertNotNull(where + "the heading is laid out", heading);
+            int words = heading.getTop() + heading.findViewById(R.id.section_title).getTop();
+            float gone = HomeChrome.HEADING_FADE_DP * home.getResources().getDisplayMetrics().density;
+            assertEquals(where + "the heading's words start at " + words, Math.max(0f, Math.min(1f, 1f + words / gone)), heading.getAlpha(), .01f);
+            return first.getHeight();
+        } finally {
+            rig.close();
+            controller.pause().stop().destroy();
+        }
     }
 
     private void restsWhole(String size) throws Exception {
