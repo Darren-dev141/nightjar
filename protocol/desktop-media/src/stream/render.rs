@@ -897,6 +897,7 @@ impl Streaming {
             };
             if let Some(glass_us) = answer.at_us {
                 self.doctor.shown(0, shown.ready_us, glass_us);
+                self.tips.on_glass(shown.ready_us, glass_us);
                 self.held_clock.shown(shown.frame, glass_us);
                 self.capture_latency
                     .record_display(u64::from(shown.frame), glass_us, 0);
@@ -1472,6 +1473,11 @@ impl Streaming {
                 p.decoded.host_latency,
                 if to_glass { 0 } else { p.decoded.ready_us },
                 presented,
+            );
+            self.tips.picture(
+                p.decoded.enqueue_us,
+                p.decoded.ready_us,
+                (!to_glass).then_some(presented),
             );
             if let Some(csv) = &self.timing_csv {
                 let d = &p.decoded;

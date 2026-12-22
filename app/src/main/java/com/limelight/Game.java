@@ -122,6 +122,7 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
         }
     }
     final GameAdaptation adaptation = new GameAdaptation(this);
+    final GameStreamTips streamTips = new GameStreamTips(this);
     final GameRecovery streamRecovery = new GameRecovery(this);
     final GameVideoOutput videoOutput = new GameVideoOutput(this);
     final GameConnection streamConnection = new GameConnection(this);

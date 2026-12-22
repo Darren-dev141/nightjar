@@ -344,6 +344,11 @@ impl MediaShared {
         self.hdr_active.load(Ordering::Relaxed)
     }
 
+    /// The stream was started for HDR, whether the picture is in it right now or not.
+    pub fn hdr_asked(&self) -> bool {
+        self.hdr_asked
+    }
+
     /// The host turned HDR on or off; its metadata (Sunshine sends it) goes to the decoder.
     /// Persists the requested HDR state even if `NdlVideo::setup()` has not loaded NDL yet so it
     /// is applied immediately once `ndl.load()` completes (and after any channel reload).

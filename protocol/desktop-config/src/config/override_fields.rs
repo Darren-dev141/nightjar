@@ -347,6 +347,7 @@ settings_fields!(
     bool mic_auto_gain,
     bool cursor_shapes,
     bool hide_connection_warnings,
+    bool stream_tips,
     bool client_roaming,
     bool roaming_metered,
     bool jumbo_frames,

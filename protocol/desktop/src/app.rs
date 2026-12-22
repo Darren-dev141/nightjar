@@ -15,6 +15,7 @@ mod launcher;
 mod overlay;
 mod renderer;
 mod session;
+mod tips;
 mod win_renderer;
 
 pub(crate) use launch::*;

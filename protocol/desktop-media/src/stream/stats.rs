@@ -793,10 +793,12 @@ impl Streaming {
         // As on Android: no samples for input-only, or while a manual bitrate change or trial runs.
         if self.facts.role != AppRole::InputOnly && !(self.bitrate_busy && !self.adaptive_bitrate) {
             // The doctor names heat; the bitrate and quality below don't act on it by themselves.
-            self.doctor.add(&Stats {
+            let warm = Stats {
                 thermal_level: heat.level(),
                 ..tick
-            });
+            };
+            self.doctor.add(&warm);
+            self.tips_tick(&warm, &stats.video);
             if self.heat_watch.tick(tick.now_ms, heat) {
                 eprintln!("nightjar: this device slows itself down because of heat");
                 if !self.settings.hide_connection_warnings {

@@ -48,11 +48,15 @@ final class HomeChrome {
     private final View pc;
     private final int listInset;
     /** Home's set-up card, and what the list and a TV's hero keep free without it; -1 until they are known. */
-    private final View card;
+    private final View setupCard;
+    /** A stream tip, which stands in the same place while the set-up card is not there. */
+    private final com.limelight.tips.TipCard tipCard;
     private final LibraryRecovery recovery;
     private int recoveryLeft, recoveryRight, recoveryBottom;
     private int listTop = -1;
     private int heroEnd = -1;
+    /** Where a TV's shelves start without a stream tip; -1 until it is known. */
+    private int tvListTop = -1;
     /** The room the list's first row leaves above itself for the card; 0 without it. */
     private int cardRoom;
     private GlassProbe probe;
@@ -80,16 +84,19 @@ final class HomeChrome {
         com.limelight.LimeLog.info("Glass tier: " + tier);
         placeTabs();
         fadeFoot();
-        card = activity.findViewById(R.id.home_setup_card);
+        setupCard = activity.findViewById(R.id.home_setup_card);
+        tipCard = activity.findViewById(R.id.stream_tip_card);
         recovery = activity.findViewById(R.id.library_recovery);
         activity.findViewById(R.id.home_pairing_banner).addOnLayoutChangeListener(
                 (v, l, t, r, b, ol, ot, or, ob) -> {
                     if (b - t != ob - ot) v.post(this::placeRecovery);
                 });
         // Its size is known a layout after it shows; the list's padding cannot change inside that layout.
-        card.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (b - t != ob - ot || r - l != or - ol) card.post(this::fitSetupCard);
-        });
+        for (View card : new View[] {setupCard, tipCard}) {
+            card.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (b - t != ob - ot || r - l != or - ol) v.post(this::fitSetupCard);
+            });
+        }
         // The card's room belongs to the first row, not to the list's padding: the list's top fade and the rows' own
         // places under the top row stay where they are, and the room scrolls away with that row.
         list.addItemDecoration(new RecyclerView.ItemDecoration() {
@@ -380,19 +387,26 @@ final class HomeChrome {
         return position == 0;
     }
 
+    /** The card over the list now: a stream tip, else the set-up card, there or not. */
+    private View card() {
+        return tipCard.getVisibility() == View.VISIBLE ? tipCard : setupCard;
+    }
+
     /**
-     * The set-up card came, went or changed its size. It is part of the page, not a notice over it: the list starts
-     * beneath it and it leaves with the first row. On a TV it stands in the hero's band, and the hero's words end
-     * before it.
+     * The set-up card or a stream tip came, went or changed its size. It is part of the page, not a notice over it: the
+     * list starts beneath it and it leaves with the first row. On a TV the set-up card stands in the hero's band, and
+     * the hero's words end before it. A tip needs more room: the shelves move down for it.
      */
     void fitSetupCard() {
         placeRecovery();
+        View card = card();
         if (form == GlassForm.TELEVISION) {
             View hero = activity.findViewById(R.id.home_hero);
             if (hero == null) return;
             if (heroEnd < 0) heroEnd = hero.getPaddingEnd();
-            boolean shows = card.getVisibility() == View.VISIBLE && card.getWidth() > 0;
-            int end = shows ? heroEnd + card.getWidth() + activity.getResources().getDimensionPixelSize(R.dimen.space_l) : heroEnd;
+            fitTvTip();
+            boolean shows = setupCard.getVisibility() == View.VISIBLE && setupCard.getWidth() > 0;
+            int end = shows ? heroEnd + setupCard.getWidth() + activity.getResources().getDimensionPixelSize(R.dimen.space_l) : heroEnd;
             if (hero.getPaddingEnd() != end) {
                 hero.setPaddingRelative(hero.getPaddingStart(), hero.getPaddingTop(), end, hero.getPaddingBottom());
             }
@@ -411,11 +425,26 @@ final class HomeChrome {
         followList();
     }
 
+    /** The shelves start under a stream tip, and in their own place without one. */
+    private void fitTvTip() {
+        if (tvListTop < 0 || !(list.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
+        boolean searching = search != null && search.isOpen();
+        tipCard.setAlpha(searching ? 0f : 1f);
+        tipCard.setReachable(!searching);
+        boolean shows = tipCard.getVisibility() == View.VISIBLE;
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) list.getLayoutParams();
+        int top = tvListTop + (shows ? tipCard.getHeight() + activity.getResources().getDimensionPixelSize(R.dimen.space_m) : 0);
+        if (lp.topMargin == top) return;
+        lp.topMargin = top;
+        list.setLayoutParams(lp);
+    }
+
     void placeRecovery() {
         if (listTop < 0 || recovery == null) return;
+        View card = card();
         int top = listTop;
         int bottom = recoveryBottom;
-        if (card.getVisibility() == View.VISIBLE) top += card.getHeight();
+        if (card.getVisibility() == View.VISIBLE) top = (card == tipCard && tvListTop >= 0 ? tvListTop : top) + card.getHeight();
         View banner = activity.findViewById(R.id.home_pairing_banner);
         if (banner.getVisibility() == View.VISIBLE) {
             if (form == GlassForm.PHONE) bottom += banner.getHeight();
@@ -426,6 +455,7 @@ final class HomeChrome {
 
     /** The card leaves with the list's first row and is gone once that has passed it, or while the search covers Home. */
     private void followList() {
+        View card = card();
         if (form == GlassForm.TELEVISION || card.getVisibility() != View.VISIBLE) return;
         int height = card.getHeight();
         float away = cardAway(search != null && search.isOpen(), list.getChildCount(),
@@ -435,8 +465,12 @@ final class HomeChrome {
         card.setClipBounds(away > 0 ? new android.graphics.Rect(0, Math.round(away), card.getWidth(), height) : null);
         card.setAlpha(height == 0 ? 1f : 1f - away / height);
         // A remote does not land on a button that is not there.
-        View close = card.findViewById(R.id.home_setup_dismiss);
         boolean reach = height == 0 || away < height / 2f;
+        if (card == tipCard) {
+            tipCard.setReachable(reach);
+            return;
+        }
+        View close = card.findViewById(R.id.home_setup_dismiss);
         if (close.isFocusable() != reach) close.setFocusable(reach);
     }
 
@@ -477,8 +511,11 @@ final class HomeChrome {
             }
             if (list.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) list.getLayoutParams();
-                lp.topMargin = header + modes + Math.round(78 * density);
+                lp.topMargin = tvListTop = header + modes + Math.round(78 * density);
                 list.setLayoutParams(lp);
+                ViewGroup.MarginLayoutParams tip = (ViewGroup.MarginLayoutParams) tipCard.getLayoutParams();
+                tip.topMargin = tvListTop;
+                tipCard.setLayoutParams(tip);
             }
             View pairing = activity.findViewById(R.id.home_pairing_banner);
             if (pairing != null && pairing.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
@@ -486,10 +523,10 @@ final class HomeChrome {
                 pp.topMargin = header + modes;
                 pairing.setLayoutParams(pp);
             }
-            if (card.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
-                ViewGroup.MarginLayoutParams cp = (ViewGroup.MarginLayoutParams) card.getLayoutParams();
+            if (setupCard.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams cp = (ViewGroup.MarginLayoutParams) setupCard.getLayoutParams();
                 cp.topMargin = header + modes;
-                card.setLayoutParams(cp);
+                setupCard.setLayoutParams(cp);
             }
             list.setPadding(left + listInset, list.getPaddingTop(), right + listInset, list.getPaddingBottom());
             ViewGroup.MarginLayoutParams row = (ViewGroup.MarginLayoutParams) topRow.getLayoutParams();
@@ -518,23 +555,26 @@ final class HomeChrome {
         recoveryRight = right;
         recoveryBottom = bottom + (handheld ? 0 : res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height)
                 + res.getDimensionPixelSize(R.dimen.space_s));
-        android.widget.FrameLayout.LayoutParams cardParams = (android.widget.FrameLayout.LayoutParams) card.getLayoutParams();
+        android.widget.FrameLayout.LayoutParams cardParams = (android.widget.FrameLayout.LayoutParams) setupCard.getLayoutParams();
         cardParams.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
         cardParams.width = handheld ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT;
         cardParams.topMargin = listTop;
         cardParams.leftMargin = topRow.getPaddingLeft();
         cardParams.rightMargin = topRow.getPaddingRight();
-        card.setLayoutParams(cardParams);
+        setupCard.setLayoutParams(cardParams);
+        ViewGroup.MarginLayoutParams tipParams = (ViewGroup.MarginLayoutParams) tipCard.getLayoutParams();
+        tipParams.setMargins(cardParams.leftMargin, listTop, cardParams.rightMargin, 0);
+        tipCard.setLayoutParams(tipParams);
         if (!handheld) {
-            View textWrap = card.findViewById(R.id.home_setup_text);
+            View textWrap = setupCard.findViewById(R.id.home_setup_text);
             if (textWrap != null && textWrap.getLayoutParams() instanceof LinearLayout.LayoutParams) {
                 LinearLayout.LayoutParams tp = (LinearLayout.LayoutParams) textWrap.getLayoutParams();
                 tp.width = 0;
                 tp.weight = 1f;
                 textWrap.setLayoutParams(tp);
             }
-            TextView setupTitle = card.findViewById(R.id.home_setup_title);
-            TextView setupValues = card.findViewById(R.id.home_setup_values);
+            TextView setupTitle = setupCard.findViewById(R.id.home_setup_title);
+            TextView setupValues = setupCard.findViewById(R.id.home_setup_values);
             if (setupTitle != null) setupTitle.setMaxWidth(Integer.MAX_VALUE);
             if (setupValues != null) setupValues.setMaxWidth(Integer.MAX_VALUE);
         }

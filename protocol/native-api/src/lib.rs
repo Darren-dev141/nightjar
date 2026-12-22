@@ -7,6 +7,7 @@
 //! Changes within v1 are additive: response types ignore unknown fields,
 //! enums decode values they don't know as `Unknown`, and request types reject
 //! unknown fields so typos fail loudly.
+pub mod advice;
 pub mod audio;
 pub mod capabilities;
 pub mod coop;

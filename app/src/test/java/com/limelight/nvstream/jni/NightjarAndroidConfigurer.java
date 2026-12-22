@@ -29,6 +29,7 @@ public final class NightjarAndroidConfigurer extends AndroidConfigurer {
         builder.doNotAcquireClass(NightjarInputJni.class.getName());
         builder.doNotAcquireClass(NightjarPinJni.class.getName());
         builder.doNotAcquireClass(NightjarPinJni.PinVerifier.class.getName());
+        builder.doNotAcquireClass(NightjarAdviceJni.class.getName());
         builder.doNotAcquireClass(NightjarHttpJni.class.getName());
         builder.doNotAcquireClass(NightjarHttpJni.ByteSink.class.getName());
         builder.doNotAcquireClass(NightjarHttpJni.ByteSource.class.getName());

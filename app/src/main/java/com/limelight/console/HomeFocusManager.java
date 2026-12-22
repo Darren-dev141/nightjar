@@ -347,16 +347,13 @@ final class HomeFocusManager {
         restoreFocus(first, 0);
     }
 
-    /** Moves D-pad Down focus from the TV/handheld top bar directly into the pairing banner, setup/empty action, hero Play, or first app card. */
-    boolean focusDownFromTopRow(View pairingBanner, View setupCard, View empty) {
+    /** Moves D-pad Down focus from the TV/handheld top bar directly into the pairing banner, the card over the list, setup/empty action, hero Play, or first app card. */
+    boolean focusDownFromTopRow(View pairingBanner, View cardEntry, View empty) {
         if (pairingBanner != null && pairingBanner.getVisibility() == View.VISIBLE
                 && pairingBanner.isFocusable() && pairingBanner.requestFocus()) {
             return true;
         }
-        if (setupCard != null && setupCard.getVisibility() == View.VISIBLE) {
-            View close = setupCard.findViewById(R.id.home_setup_dismiss);
-            if (close != null && close.isFocusable() && close.requestFocus()) return true;
-        }
+        if (cardEntry != null && cardEntry.isFocusable() && cardEntry.requestFocus()) return true;
         if (empty != null && empty.getVisibility() == View.VISIBLE) {
             LibraryRecovery recovery = empty.findViewById(R.id.library_recovery);
             if (recovery.firstAction().requestFocus()) return true;

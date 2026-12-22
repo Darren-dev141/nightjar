@@ -29,6 +29,7 @@ mod quality;
 mod rate_change;
 pub(crate) mod recovery;
 mod system_keys;
+pub mod tips;
 #[cfg(windows)]
 mod voice_capture;
 pub use rate_change::{own_lowering_at_start, store_keep};
@@ -597,6 +598,8 @@ pub struct Streaming {
     /// The stream doctor: its report in the stream menu and after the stream, and the bitrate trial.
     doctor: doctor::Doctor,
     doctor_v2: doctor_v2::DoctorV2,
+    /// What this stream leaves for the stream tips.
+    tips: tips::Tips,
     /// Rate changes over 0x553C, on a stream that takes them.
     pub rate_change: Option<rate_change::RateChange>,
     /// Instant replay over 0x554A, on a stream that offers it.

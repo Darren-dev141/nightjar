@@ -30,6 +30,15 @@ listed, and never sends, logs or includes Wi-Fi names in reports. Without the
 access, every Wi-Fi counts as other Wi-Fi. Turn it off in Android's app
 settings at any time, and remove listed names under **Settings → Profiles**.
 
+**Stream tips** (on by default) keep one short record for each longer stream:
+its length, codec, resolution, frame rate and bitrate, how quickly and evenly
+pictures came, and whether pictures were lost or the device got hot. The
+network, screen and decoder are stored as short marks instead of names or
+addresses. The PC is stored as a mark on a computer and by its identifier on
+Android, beside the setting a tip changed so that it can be undone. The records
+stay on this device for at most 90 days and are never sent, backed up, synced or
+put into reports. Turning **Stream tips** off deletes them.
+
 A short, redacted event log is kept in memory. A redacted record of the latest
 crash or abnormal exit is saved locally. Frame-timing measurements are saved in
 a local CSV file that you can export. Preparing a problem report creates a temporary
@@ -196,6 +205,8 @@ controller layouts, cached app lists and cover art, and its logs in
 (`~/.var/app/io.github.ramazankara.nightjar/config/nightjar` in the Flatpak)
 or `~/Library/Application Support/Nightjar` on macOS.
 Screenshots you take with F12 and statistics you export are saved there too.
+**Stream tips** keep their records in `tips.json` there, as described for Android
+above; turning the setting off deletes the file.
 The log keeps the last two runs and stays on the computer until you attach it
 to a report yourself. If you list a home Wi-Fi for named profiles, its name is
 stored in the settings and compared on this computer when a stream starts; it

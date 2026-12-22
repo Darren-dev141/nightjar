@@ -4,9 +4,9 @@
 use std::ops::RangeInclusive;
 
 /// Total Android settings rows documented in `settings.toml`.
-pub const ANDROID_SETTING_COUNT: usize = 225;
+pub const ANDROID_SETTING_COUNT: usize = 226;
 /// Total Desktop `Settings` fields declared in `settings.toml`.
-pub const DESKTOP_SETTING_COUNT: usize = 183;
+pub const DESKTOP_SETTING_COUNT: usize = 184;
 
 /// Default Hold Guide to open the Control Center duration in milliseconds.
 pub const DEFAULT_GUIDE_MENU_HOLD_MS: u32 = 1000;
@@ -874,6 +874,12 @@ pub const SHARED_SETTINGS: &[SharedSetting] = &[
     SharedSetting {
         android_key: "checkbox_home_artwork",
         desktop_key: "home_artwork",
+        tier: "more",
+        scope: "global",
+    },
+    SharedSetting {
+        android_key: "stream_tips",
+        desktop_key: "stream_tips",
         tier: "more",
         scope: "global",
     },

@@ -104,6 +104,9 @@
          HomeChrome places it and starts the list beneath it. It yields to the pairing banner. -->
     <include layout="@layout/view_home_setup_card" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_gravity="top|start" />
+    <!-- A stream tip stands in the set-up card's place while neither that nor the pairing banner is there. -->
+    <include layout="@layout/view_stream_tip" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="top" />
     <LinearLayout android:id="@+id/home_bottom_row" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_gravity="bottom" android:orientation="horizontal" android:gravity="center_vertical"
         android:clipChildren="false" android:clipToPadding="false">

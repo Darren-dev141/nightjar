@@ -81,6 +81,8 @@ use cards::*;
 pub(crate) use chrome::{BACK_SIZE, PAGE_TITLE};
 use dialogs::*;
 pub use hdr_calibration::{HdrCalibrationNotice, calibration_notice};
+pub use home::tip::{TipAction, TipSays, TipView};
+pub use home::tip_flow::{TipPc, TipStream};
 pub use launch_scene::{Failure, settings_line};
 use library::*;
 pub use library::{
@@ -264,6 +266,8 @@ pub struct Launcher {
     /// Where focus was when Up or Down was last pressed with the setup card on Home: a move from
     /// there across the card stops on its close button.
     setup_card_from: Option<Rect>,
+    /// The stream tip on Home, put here by the app.
+    pub tip: Option<TipView>,
     /// The renderer's Direct3D 11 device, which the PyroWave GPU decoder's settings probe runs on.
     pub gpu_device: Option<usize>,
     pub display: Display,
@@ -471,6 +475,7 @@ impl Launcher {
             hdr_display_probe: None,
             setup_card_probed: false,
             setup_card_from: None,
+            tip: None,
             gpu_device: None,
             display,
             fullscreen_modes: Vec::new(),
@@ -730,6 +735,11 @@ impl Launcher {
         // Every page scrolls whole beneath the chrome, so whatever is revealed rests below it.
         self.scroll_inset = chrome::page_top(&ctx);
         let drawn_screen = self.screen;
+        if drawn_screen != Screen::Home
+            && let Some(tip) = &mut self.tip
+        {
+            tip.late = false;
+        }
         ui.add_enabled_ui(!blocked, |ui| {
             if let Some(pc) = self
                 .destination_pc(&view)

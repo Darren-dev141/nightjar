@@ -30,6 +30,17 @@ Where it helps, the card offers one-tap fixes that last for this stream only and
 
 Each fix turns into its undo once applied (on Android **Undo: back to** the earlier bitrate or size; on the desktop **Undo bitrate trial** and **Undo resolution change**). Only the device that started the stream can apply them; a guest sees the finding without the fixes.
 
+## Stream tips
+
+The Stream Doctor explains one stream. **Stream tips** compare many: after a few evenings Home may show one card such as **On this device, HEVC pictures are shown 3 ms sooner than AV1**, with one button that switches.
+
+- **Why?** shows both sides in numbers.
+- **No thanks** ends that tip for good. So does leaving it unanswered on three days.
+- A change applies to this PC only, from the next stream. **Undo** stays on the card until you choose **OK**. After four more evenings Nightjar compares: if the change did not help, it says so and offers the way back.
+- A tip needs five evenings with each of the two values, or a problem on four of the last five evenings, on the same network and screen. Most players see one rarely.
+
+Nothing changes by itself, nothing shows during a stream and nothing leaves the device. Turn it off with **Stream tips** in the settings, which also deletes the measurements.
+
 ## Upscalers
 
 When a lower resolution would help, the card names the upscaler that keeps the picture sharp at it for the next stream (FSR or SGSR, MetalFX on a Mac). When the upscaler in use costs more than it gives, it says so: the stream is already as large as the screen, or the screen or the decoder falls behind with it on, with a lighter upscaler to try or the advice to turn it off for the next stream.

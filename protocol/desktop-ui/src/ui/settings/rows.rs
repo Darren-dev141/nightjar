@@ -515,6 +515,7 @@ pub(in crate::ui) const ANDROID_KEYS: &[(&str, &str)] = &[
     ("internet_play", "checkbox_internet_play"),
     ("wake_on_lan", "checkbox_wake_on_lan"),
     ("hide_connection_warnings", "checkbox_disable_warnings"),
+    ("stream_tips", "stream_tips"),
     (
         "compact_overlay_device_info",
         "checkbox_compact_overlay_device_info",

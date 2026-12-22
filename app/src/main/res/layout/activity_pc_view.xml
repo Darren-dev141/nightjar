@@ -101,6 +101,9 @@
             android:maxLines="1" android:ellipsize="end" android:visibility="gone"
             android:fontFamily="?attr/nightjarFaceStrong" android:letterSpacing="-0.02" android:textColor="?attr/colorOnSurface"
             android:importantForAccessibility="no" />
+        <!-- A stream tip, for a player who comes back to this screen instead of Home; the list starts beneath it. -->
+        <include layout="@layout/view_stream_tip" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_m" />
         <TextView android:id="@+id/pc_options_hint" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:gravity="center" android:paddingTop="4dp" android:paddingBottom="4dp"
             android:maxLines="1" android:importantForAccessibility="no"

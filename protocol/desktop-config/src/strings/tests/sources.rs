@@ -49,6 +49,10 @@ pub(super) const SOURCES: [(&str, &str); 129] = [
         include_str!("../../../../desktop-ui/src/ui/home/actions.rs"),
     ),
     (
+        "ui/home/tip.rs",
+        include_str!("../../../../desktop-ui/src/ui/home/tip.rs"),
+    ),
+    (
         "ui/hero_stage.rs",
         include_str!("../../../../desktop-ui/src/ui/hero_stage.rs"),
     ),
