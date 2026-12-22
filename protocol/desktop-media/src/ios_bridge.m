@@ -926,9 +926,39 @@ void nj_ios_motion_set_enabled(bool enabled) {
     }
 }
 
+// How far the picture is turned from the axes CoreMotion reports in, in quarter turns as Android's
+// Surface.ROTATION_* counts them. An iPhone or iPad held sideways with its top to the left shows
+// UIInterfaceOrientationLandscapeRight. iPhone Duo's inner screen is built in a quarter turn from
+// the outer one (nj_ios_is_turned_around).
+static int32_t nj_ios_picture_rotation(void) {
+    UIWindow *window = nj_ios_active_window(NULL);
+    int32_t turns = 0;
+    switch (window.windowScene.interfaceOrientation) {
+    case UIInterfaceOrientationLandscapeRight:
+        turns = 1;
+        break;
+    case UIInterfaceOrientationPortraitUpsideDown:
+        turns = 2;
+        break;
+    case UIInterfaceOrientationLandscapeLeft:
+        turns = 3;
+        break;
+    default:
+        break;
+    }
+    if (nj_ios_known_foldable()) {
+        CGSize size = window.bounds.size;
+        if (MIN(size.width, size.height) >= 600.0) {
+            turns = (turns + 1) % 4;
+        }
+    }
+    return turns;
+}
+
 bool nj_ios_motion_read(
     float *gx, float *gy, float *gz,
-    float *ax, float *ay, float *az
+    float *ax, float *ay, float *az,
+    int32_t *rotation
 ) {
     @autoreleasepool {
         if (!g_motion || !g_motion.isDeviceMotionActive) {
@@ -938,14 +968,16 @@ bool nj_ios_motion_read(
         if (!m) {
             return false;
         }
-        // Rotation rate in rad/s, acceleration in m/s^2 (matching SDL3 / Moonlight conventions).
-        const float G = 9.80665f;
+        // Rotation rate in rad/s, acceleration in m/s^2. CoreMotion counts gravity as a pull, down
+        // from the device; SDL, Android and the PC's controllers count the push that holds it up.
+        const float G = -9.80665f;
         if (gx) *gx = (float)m.rotationRate.x;
         if (gy) *gy = (float)m.rotationRate.y;
         if (gz) *gz = (float)m.rotationRate.z;
         if (ax) *ax = (float)((m.gravity.x + m.userAcceleration.x) * G);
         if (ay) *ay = (float)((m.gravity.y + m.userAcceleration.y) * G);
         if (az) *az = (float)((m.gravity.z + m.userAcceleration.z) * G);
+        if (rotation) *rotation = nj_ios_picture_rotation();
         return true;
     }
 }
@@ -957,7 +989,8 @@ void nj_ios_motion_set_enabled(bool enabled) {
 
 bool nj_ios_motion_read(
     float *gx, float *gy, float *gz,
-    float *ax, float *ay, float *az
+    float *ax, float *ay, float *az,
+    int32_t *rotation
 ) {
     (void)gx;
     (void)gy;
@@ -965,6 +998,7 @@ bool nj_ios_motion_read(
     (void)ax;
     (void)ay;
     (void)az;
+    (void)rotation;
     return false;
 }
 #endif // !TARGET_OS_TV

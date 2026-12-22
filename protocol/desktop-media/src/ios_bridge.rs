@@ -86,6 +86,7 @@ mod ffi {
             ax: *mut f32,
             ay: *mut f32,
             az: *mut f32,
+            rotation: *mut i32,
         ) -> bool;
         pub fn nj_ios_network_start();
         pub fn nj_ios_network_read(out: *mut NetworkInfo) -> bool;
@@ -514,16 +515,38 @@ pub fn set_device_motion_enabled(enabled: bool) {
     }
 }
 
-/// Reads the latest device gyro `(rad/s)` and accelerometer `(m/s^2)` sample when active.
-pub fn read_device_motion() -> Option<([f32; 3], [f32; 3])> {
+/// The device's own motion: its gyro (rad/s), its accelerometer (m/s², what holds it up counted as
+/// up) and how many quarter turns the picture stands from the device's axes, as Android counts them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DeviceMotion {
+    pub gyro: [f32; 3],
+    pub accel: [f32; 3],
+    pub rotation: i32,
+}
+
+/// Reads the latest device motion sample when active.
+pub fn read_device_motion() -> Option<DeviceMotion> {
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
     {
         let (mut gx, mut gy, mut gz, mut ax, mut ay, mut az) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        let mut rotation = 0;
         // SAFETY: All out pointers are valid stack locals.
         let ok = unsafe {
-            ffi::nj_ios_motion_read(&mut gx, &mut gy, &mut gz, &mut ax, &mut ay, &mut az)
+            ffi::nj_ios_motion_read(
+                &mut gx,
+                &mut gy,
+                &mut gz,
+                &mut ax,
+                &mut ay,
+                &mut az,
+                &mut rotation,
+            )
         };
-        ok.then_some(([gx, gy, gz], [ax, ay, az]))
+        ok.then_some(DeviceMotion {
+            gyro: [gx, gy, gz],
+            accel: [ax, ay, az],
+            rotation,
+        })
     }
     #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
     {

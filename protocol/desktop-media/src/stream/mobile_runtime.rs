@@ -171,6 +171,16 @@ pub fn cap_mobile_bitrate(
     }
 }
 
+/// The device's motion as a controller held in front of its picture reports it, whichever way
+/// round the device is: turning rates in degrees per second and the acceleration in m/s².
+fn as_controller_motion(motion: crate::ios_bridge::DeviceMotion) -> ([f32; 3], [f32; 3]) {
+    use nightjar_policy::controller::haptics_sensor::apply_device_rotation;
+    (
+        apply_device_rotation(motion.gyro, motion.rotation).map(f32::to_degrees),
+        apply_device_rotation(motion.accel, motion.rotation),
+    )
+}
+
 /// Per-stream mobile touch, virtual gamepad, and audio-to-haptics state.
 pub struct MobileRuntime {
     pub touch_sm: TouchStateMachine,
@@ -782,14 +792,9 @@ impl MobileRuntime {
             && now_ms.saturating_sub(self.last_motion_ms) >= 10
         {
             self.last_motion_ms = now_ms;
-            if let Some((gyro, accel)) = crate::ios_bridge::read_device_motion() {
-                let _ = q.send_controller_motion(
-                    0,
-                    motion_type::GYRO,
-                    gyro[0].to_degrees(),
-                    gyro[1].to_degrees(),
-                    gyro[2].to_degrees(),
-                );
+            if let Some(motion) = crate::ios_bridge::read_device_motion() {
+                let (gyro, accel) = as_controller_motion(motion);
+                let _ = q.send_controller_motion(0, motion_type::GYRO, gyro[0], gyro[1], gyro[2]);
                 let _ =
                     q.send_controller_motion(0, motion_type::ACCEL, accel[0], accel[1], accel[2]);
             }
@@ -932,6 +937,34 @@ mod tests {
             (released.left_stick_x, released.left_stick_y),
             (12_000, -8_000)
         );
+    }
+
+    /// nightjar#235: the phone's axes went to the PC as they were, so sideways a turn to the side
+    /// tipped the view, and gravity pointed the wrong way.
+    #[test]
+    fn the_phones_motion_follows_the_way_it_is_held() {
+        let motion = |gyro, accel, rotation| crate::ios_bridge::DeviceMotion {
+            gyro,
+            accel,
+            rotation,
+        };
+        let turn = std::f32::consts::PI;
+        // Flat on a table: a controller there is held up along its Y axis, turned or not.
+        for rotation in 0..4 {
+            let flat = as_controller_motion(motion([0.0; 3], [0.0, 0.0, 9.8], rotation));
+            assert_eq!(flat.1, [0.0, 9.8, 0.0], "{rotation}");
+            // Turning it on the table turns the controller around the same axis.
+            let spin = as_controller_motion(motion([0.0, 0.0, turn], [0.0; 3], rotation));
+            assert_eq!(spin.0, [0.0, 180.0, 0.0], "{rotation}");
+        }
+        // Upright in front of the eyes, the top to the left: the screen's right is the phone's
+        // bottom. Tilting the picture back is a turn around that axis, a controller's X.
+        let tilt = as_controller_motion(motion([0.0, -turn, 0.0], [9.8, 0.0, 0.0], 1));
+        assert_eq!(tilt.0, [180.0, 0.0, 0.0]);
+        assert_eq!(tilt.1, [0.0, 0.0, -9.8], "up is away from the player");
+        // The top to the right, both the other way around.
+        let tilt = as_controller_motion(motion([0.0, turn, 0.0], [-9.8, 0.0, 0.0], 3));
+        assert_eq!(tilt, ([180.0, 0.0, 0.0], [0.0, 0.0, -9.8]));
     }
 
     #[test]
