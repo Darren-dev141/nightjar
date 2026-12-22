@@ -1170,10 +1170,8 @@ impl App {
                 self.flush_pending_radial_start_tap();
                 self.sync_radial_overlay_isolation();
             }
-            nightjar_policy::radial_wheel::PollAction::DisconnectReady => {
-                if let Some((streaming, _)) = self.streaming.as_mut() {
-                    streaming.exit = Some(Exit::User);
-                }
+            nightjar_policy::radial_wheel::PollAction::DisconnectReady(place) => {
+                self.leave_by_wheel(place);
             }
             nightjar_policy::radial_wheel::PollAction::None => {
                 self.sync_radial_overlay_isolation();
@@ -2691,6 +2689,13 @@ impl App {
                                 .pads
                                 .has_other_button_held(gb.which, SDL_GAMEPAD_BUTTON_START);
                         let allow_hold = radial_allow_start_hold(enabled, phase, other_held);
+                        if phase == Phase::Idle {
+                            let slots = &self.launcher.settings.radial_wheel_slots;
+                            self.overlay.wheel = nightjar_policy::wheel_slots::Wheel::parse(slots);
+                            self.overlay
+                                .radial_wheel
+                                .set_countdown_places(self.overlay.wheel.countdown_places());
+                        }
                         match self
                             .overlay
                             .radial_wheel
@@ -2731,9 +2736,8 @@ impl App {
                                     Some((gb.which, Instant::now() + RADIAL_START_TAP_HOLD));
                                 return true;
                             }
-                            StartUpAction::Commit(sector) => {
-                                self.execute_radial_sector(sector);
-                                self.sync_radial_overlay_isolation();
+                            StartUpAction::Commit(place) => {
+                                self.run_wheel_place(place);
                                 return true;
                             }
                             StartUpAction::StartDisconnectCountdown
@@ -2844,7 +2848,7 @@ impl App {
         match action {
             ui::radial_wheel::Action::None => {}
             ui::radial_wheel::Action::Hover(sector) => {
-                if self.overlay.radial_wheel.set_selected_sector(sector)
+                if self.overlay.radial_wheel.set_selected_place(sector)
                     && let Some((s, _)) = self.streaming.as_mut()
                 {
                     s.needs_redraw = true;
@@ -2855,12 +2859,9 @@ impl App {
                 match self
                     .overlay
                     .radial_wheel
-                    .select_sector_directly(sector, now_ms)
+                    .select_place_directly(sector, now_ms)
                 {
-                    StartUpAction::Commit(picked) => {
-                        self.execute_radial_sector(picked);
-                        self.sync_radial_overlay_isolation();
-                    }
+                    StartUpAction::Commit(picked) => self.run_wheel_place(picked),
                     StartUpAction::StartDisconnectCountdown
                     | StartUpAction::Cancel
                     | StartUpAction::Swallow => {
@@ -2875,6 +2876,112 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Runs what sits in `place` of the wheel, which has just closed.
+    fn run_wheel_place(&mut self, place: nightjar_policy::radial_wheel::Place) {
+        use nightjar_policy::wheel_slots::Seat;
+        let platform = self
+            .streaming
+            .as_ref()
+            .map_or(Default::default(), |(s, _)| s.facts.host_platform);
+        let saved = &self.launcher.shortcuts.data;
+        let shortcut = match self.overlay.wheel.seat(place, saved, platform) {
+            Seat::Action(sector) => {
+                self.execute_radial_sector(sector);
+                self.sync_radial_overlay_isolation();
+                return;
+            }
+            Seat::Tile(id) => {
+                self.sync_radial_overlay_isolation();
+                self.run_wheel_tile(id);
+                return;
+            }
+            Seat::BuiltIn {
+                id,
+                keys: Some(keys),
+            } => shortcuts::Shortcut {
+                id: id.to_owned(),
+                name: String::new(),
+                keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+            },
+            Seat::Shortcut(shortcut) => shortcut.clone(),
+            Seat::BuiltIn { keys: None, .. } | Seat::Empty => {
+                self.sync_radial_overlay_isolation();
+                return;
+            }
+        };
+        // The keys go to the game again first: a shortcut is sent only while they do.
+        self.sync_radial_overlay_isolation();
+        if let Some((streaming, _)) = self.streaming.as_mut() {
+            streaming.send_shortcut(&shortcut);
+        }
+    }
+
+    /// Runs a Control Center tile from the wheel, if the stream has it now: what needs the menu
+    /// opens it at the tile's page, the rest happens at once.
+    fn run_wheel_tile(&mut self, id: &str) {
+        let Some((s, _)) = self.streaming.as_mut() else {
+            return;
+        };
+        let offers = control_center::wheel_offers(s, &self.overlay, &self.pads);
+        match control_center::wheel_tile(&offers, id) {
+            Some("shortcuts") => {
+                s.toggle_menu(self.window, &mut self.pads);
+                self.overlay.menu.page = stream_menu::Page::Shortcuts;
+            }
+            Some("bitrate") => {
+                s.toggle_menu(self.window, &mut self.pads);
+                self.overlay.menu.center.select(
+                    &self.gui.ctx,
+                    nightjar_policy::control_center::Module::Picture,
+                );
+            }
+            Some("native_page") => {
+                s.toggle_menu(self.window, &mut self.pads);
+                self.overlay.session_page_requested = true;
+            }
+            Some("keyboard") => s.open_screen_keyboard(self.window),
+            Some("clipboard_send") => s.clipboard(true),
+            Some("clipboard_receive") => s.clipboard(false),
+            Some("onscreen_controls") => s.toggle_onscreen_controls(&self.pads),
+            Some("touch_mode") => {
+                s.settings.touch_mode = s.settings.touch_mode.next();
+                let label = ui::touch_mode_name(s.settings.touch_mode);
+                s.show_toast(trf("Touch input: {}", &[&label]));
+            }
+            Some(other) => eprintln!("nightjar: the wheel has no action for the tile {other}"),
+            None => {}
+        }
+        s.needs_redraw = true;
+    }
+
+    /// The countdown of the way out in `place` ran out: leaves the stream, or quits the game too.
+    fn leave_by_wheel(&mut self, place: nightjar_policy::radial_wheel::Place) {
+        use nightjar_policy::wheel_slots::Slot;
+        let Some((s, _)) = self.streaming.as_mut() else {
+            return;
+        };
+        let Slot::Tile(id) = self.overlay.wheel.slot(place) else {
+            s.exit = Some(Exit::User);
+            return;
+        };
+        let offers = control_center::wheel_offers(s, &self.overlay, &self.pads);
+        let exit = match control_center::wheel_tile(&offers, id) {
+            Some("close_game") => session_page::HostExit::CloseGame,
+            Some("quit_game") => session_page::HostExit::QuitApp,
+            _ => return,
+        };
+        self.sync_radial_overlay_isolation();
+        let Some((s, _)) = self.streaming.as_mut() else {
+            return;
+        };
+        if s.session_page_available() && !s.menu_visible {
+            // The page with the PC's answer stands in the Control Center.
+            s.toggle_menu(self.window, &mut self.pads);
+        }
+        control_center::end_game(s, &mut self.overlay, exit);
+        s.needs_redraw = true;
     }
 
     fn execute_radial_sector(&mut self, sector: nightjar_policy::radial_wheel::Sector) {
@@ -2942,7 +3049,9 @@ impl App {
             }
             Sector::Disconnect => {
                 let now_ms = self.overlay.radial_now_ms();
-                self.overlay.radial_wheel.start_disconnect_countdown(now_ms);
+                self.overlay
+                    .radial_wheel
+                    .start_disconnect_countdown(sector.place(), now_ms);
                 if let Some((streaming, _)) = self.streaming.as_mut() {
                     streaming.needs_redraw = true;
                 }

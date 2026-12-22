@@ -50,4 +50,13 @@
     <string name="stick_calibration_right_stick">오른쪽 스틱</string>
     <string name="radial_wheel_screenshot">스크린샷</string>
     <string name="radial_wheel_unavailable">사용 불가</string>
+    <string name="wheel_places_title">휠의 자리</string>
+    <string name="wheel_places_summary">여덟 자리에 각각 무엇을 둘지 선택합니다. 휠 동작, Alt+Tab 같은 기본 제공 단축키, 제어 센터 타일, 저장한 단축키 중에서 고르거나 비워 둘 수 있습니다.</string>
+    <string name="wheel_places_help">자리를 선택한 다음 실행할 항목을 고르세요. 연결 끊기와 게임 종료는 항상 먼저 2초를 세므로 그동안 취소할 수 있습니다.</string>
+    <string name="wheel_places_last_way_out">휠에는 항상 제어 센터 또는 연결 끊기를 위한 자리가 하나 남습니다.</string>
+    <string name="wheel_places_windows">Windows용 추천</string>
+    <string name="wheel_places_actions">휠 동작</string>
+    <string name="wheel_places_built_in">기본 제공 단축키</string>
+    <string name="wheel_place_top">위쪽</string>
+    <string name="wheel_place_bottom">아래쪽</string>
 </resources>

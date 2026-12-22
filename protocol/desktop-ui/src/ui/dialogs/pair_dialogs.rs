@@ -655,6 +655,7 @@ impl Launcher {
                             if let Some(pads) = &mut self.pad_shortcuts {
                                 *pads = Default::default();
                             }
+                            self.keep_wheel_shortcuts(commands);
                             commands.push(Command::SaveShortcuts);
                             close = true;
                         }

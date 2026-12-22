@@ -246,6 +246,7 @@ settings_fields!(
     plain gamepad_quit_combo,
     plain gamepad_menu_combo,
     plain stream_menu_buttons,
+    plain radial_wheel_slots,
     plain analog_scrolling,
     plain mouse_emulation_sensitivity,
     plain deadzone,

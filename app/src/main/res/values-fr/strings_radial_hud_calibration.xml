@@ -50,4 +50,13 @@
     <string name="stick_calibration_right_stick">Stick droit</string>
     <string name="radial_wheel_screenshot">Capture</string>
     <string name="radial_wheel_unavailable">Indisponible</string>
+    <string name="wheel_places_title">Emplacements de la roue</string>
+    <string name="wheel_places_summary">Choisissez ce que contient chacun des huit emplacements : une action de la roue, un raccourci intégré comme Alt+Tab, une tuile du Centre de contrôle, un raccourci enregistré ou rien.</string>
+    <string name="wheel_places_help">Sélectionnez un emplacement, puis ce qu’il lance. Déconnecter et Quitter le jeu lancent toujours d’abord un compte à rebours de deux secondes, pour que vous puissiez encore annuler.</string>
+    <string name="wheel_places_last_way_out">La roue garde toujours un emplacement pour le Centre de contrôle ou Déconnecter.</string>
+    <string name="wheel_places_windows">Suggestion pour Windows</string>
+    <string name="wheel_places_actions">Actions de la roue</string>
+    <string name="wheel_places_built_in">Raccourcis intégrés</string>
+    <string name="wheel_place_top">En haut</string>
+    <string name="wheel_place_bottom">En bas</string>
 </resources>

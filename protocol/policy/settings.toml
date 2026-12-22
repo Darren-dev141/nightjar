@@ -2806,6 +2806,16 @@ desktop_key = "gamepad_radial_wheel"
 advice = "Hold Start for about 0.4 seconds to open the wheel. You can open Control Center, switch mouse mode, open the PC keyboard, change the performance overlay, take a screenshot, save a clip, mute the mic, or disconnect with a chance to cancel. A short press still goes to the game, with no added delay when the wheel is off."
 
 [[android_setting]]
+key = "radial_wheel_places"
+category = "category_gamepad_settings"
+tier = "more"
+kind = "action"
+scope = "global"
+desktop_key = "radial_wheel_slots"
+shown_while = { parent = "gamepad_radial_wheel", on = true }
+advice = "Open to choose what sits in each of the wheel's eight places: one of its own actions, a built-in shortcut such as Alt+Tab or the Windows key, a Control Center tile, a saved keyboard shortcut, or nothing. **Suggested for Windows** fills in the keys a Windows PC needs most, and **Reset** brings the usual eight back. Disconnect and Quit game always count down for two seconds first. See [the wheel](controls.md#hold-start-radial-wheel)."
+
+[[android_setting]]
 key = "analog_scrolling"
 category = "category_gamepad_settings"
 tier = "more"
@@ -4724,6 +4734,14 @@ default_expr = "false"
 scope = "layer"
 override_allowed = true
 android_key = "gamepad_radial_wheel"
+
+[[desktop_setting]]
+key = "radial_wheel_slots"
+rust_type = "String"
+default_expr = "String::new()"
+scope = "global"
+override_allowed = false
+android_key = "radial_wheel_places"
 
 [[desktop_setting]]
 key = "analog_scrolling"

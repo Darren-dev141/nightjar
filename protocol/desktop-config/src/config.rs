@@ -176,6 +176,9 @@ pub struct Settings {
     /// Hold Start (400 ms) 8-sector radial quick wheel. Off by default so Hold-Start controller
     /// mouse mode (750 ms) is preserved unless opted in.
     pub gamepad_radial_wheel: bool,
+    /// What sits in the wheel's 8 places (`nightjar_policy::wheel_slots::Wheel`), for every PC and
+    /// game alike. Empty is the usual wheel.
+    pub radial_wheel_slots: String,
     pub analog_scrolling: AnalogScrolling,
     pub mouse_fixed_step: bool,
     /// Controller mouse sensitivity in percent (25 to 200; 100 is default).

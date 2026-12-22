@@ -112,6 +112,7 @@ impl Launcher {
             | Screen::Controllers
             | Screen::Shortcuts
             | Screen::StreamHotkeys
+            | Screen::WheelPlaces
             | Screen::About
             | Screen::LatencyBenchmark
             | Screen::HdrCalibration => self.leave_subpage(),
@@ -633,6 +634,7 @@ impl Launcher {
                 Screen::Profiles
                 | Screen::Shortcuts
                 | Screen::StreamHotkeys
+                | Screen::WheelPlaces
                 | Screen::About
                 | Screen::LatencyBenchmark
                 | Screen::HdrCalibration => self.leave_subpage(),
@@ -806,6 +808,7 @@ pub(super) fn page_area(screen: Screen) -> Id {
         Screen::Controllers => Id::unique("controller-mapping"),
         Screen::Shortcuts => Id::unique("shortcuts"),
         Screen::StreamHotkeys => Id::unique("stream-hotkeys"),
+        Screen::WheelPlaces => Id::unique("wheel-places"),
         Screen::Help => Id::unique("help"),
         Screen::About => Id::unique("about"),
         Screen::LatencyBenchmark => Id::unique("latency-benchmark"),

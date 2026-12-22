@@ -53,6 +53,9 @@ const HIDDEN: &[&str] = &[
     // Center is driven with the D-pad.
     "background_controllers",
     "disable_ui_gamepad",
+    // The webOS app has no Hold Start wheel.
+    "gamepad_radial_wheel",
+    "radial_wheel_slots",
     "stream_menu_buttons",
     "controller_audio",
     "usb_forwarding",

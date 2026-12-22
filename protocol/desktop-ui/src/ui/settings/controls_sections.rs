@@ -38,6 +38,7 @@ pub(super) fn draw_controls_sections(
         style,
         commands,
         &mut open_controllers,
+        &mut open_page,
     );
     rows.section(ui, en("Mouse & keyboard"));
     if rows.ios {

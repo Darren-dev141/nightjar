@@ -54,6 +54,7 @@ mod spring;
 mod store_badges;
 pub mod stream_hud;
 mod types;
+mod wheel_page;
 mod widgets;
 pub mod work;
 
@@ -774,6 +775,7 @@ impl Launcher {
                                 Screen::StreamHotkeys => {
                                     self.stream_hotkeys_page(ui, &mut commands)
                                 }
+                                Screen::WheelPlaces => self.wheel_page(ui, &mut commands),
                                 Screen::Help => self.help_page(ui, &view, &mut commands),
                                 Screen::About => self.about_page(ui, &mut commands),
                                 Screen::LatencyBenchmark => {
@@ -983,6 +985,7 @@ impl Launcher {
             Screen::Controllers => tr("Button remapping").to_owned(),
             Screen::Shortcuts => tr("Keyboard shortcuts").to_owned(),
             Screen::StreamHotkeys => tr("Stream hotkeys").to_owned(),
+            Screen::WheelPlaces => tr("Places on the wheel").to_owned(),
             Screen::About => tr("About").to_owned(),
             Screen::LatencyBenchmark => tr("Latency benchmark").to_owned(),
             Screen::HdrCalibration => tr("HDR display calibration").to_owned(),
@@ -1000,6 +1003,7 @@ impl Launcher {
             | Screen::Controllers
             | Screen::Shortcuts
             | Screen::StreamHotkeys
+            | Screen::WheelPlaces
             | Screen::About
             | Screen::LatencyBenchmark
             | Screen::HdrCalibration => en("Back to Settings"),

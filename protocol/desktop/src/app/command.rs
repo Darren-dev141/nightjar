@@ -37,6 +37,11 @@ impl App {
     /// Saves the keyboard shortcuts with the controller combos that still fit them, and tells the
     /// controllers, which a running stream listens to.
     pub(super) fn save_shortcuts(&mut self) -> std::io::Result<()> {
+        // The file still has the list from before this change.
+        let before = self.store.shortcuts();
+        if self.launcher.follow_wheel_shortcuts(&before.data) {
+            self.command(Command::SaveSettings);
+        }
         self.launcher.keep_fitting_combos();
         self.pads.set_shortcuts(self.launcher.combo_shortcuts());
         self.store.save_shortcuts(&self.launcher.shortcuts)?;

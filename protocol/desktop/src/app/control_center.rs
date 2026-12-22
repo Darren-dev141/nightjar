@@ -150,18 +150,51 @@ fn surface(ctx: &egui::Context) -> Surface {
     nightjar_policy::control_center::surface(true, &live).unwrap_or(Surface::Baked)
 }
 
-/// The modules and cards the stream offers now, with `saved` shortcuts of the user's own.
-fn dock_now(
+/// What the stream offers for the tiles in the Hold Start wheel's places; nothing is asked for a
+/// wheel without tiles, as it is until the player changes it.
+pub(crate) fn wheel_offers(
     s: &Streaming,
     overlay: &StreamOverlay,
     pads: &Gamepads,
-    saved: usize,
-) -> nightjar_policy::control_center::Dock {
+) -> Vec<nightjar_policy::stream_menu::Offer> {
+    use nightjar_policy::{radial_wheel::Place, wheel_slots::Slot};
+    if Place::ALL
+        .into_iter()
+        .any(|place| matches!(overlay.wheel.slot(place), Slot::Tile(_)))
+    {
+        stream_menu::offers(&available_now(s, overlay, pads))
+    } else {
+        Vec::new()
+    }
+}
+
+/// The tile of `offers` that the wheel's tile `id` runs now, if the stream has it: Quit game is
+/// Close game where the PC tells the two apart, as for the Control Center's buttons.
+pub(crate) fn wheel_tile(
+    offers: &[nightjar_policy::stream_menu::Offer],
+    id: &str,
+) -> Option<&'static str> {
+    let offered = |id: &str| offers.iter().any(|offer| offer.id == id);
+    let id = match id {
+        "quit_game" if !offered("quit_game") => "close_game",
+        id => id,
+    };
+    nightjar_policy::stream_menu::tile(id)
+        .map(|tile| tile.id)
+        .filter(|id| offered(id))
+}
+
+/// What this stream offers the Control Center now.
+fn available_now(
+    s: &Streaming,
+    overlay: &StreamOverlay,
+    pads: &Gamepads,
+) -> stream_menu::Available {
     // The touch screen's own tiles: iPhone and iPad, not an Apple TV.
     let is_ios = cfg!(target_os = "ios");
     let accepts_keyboard =
         s.facts.role != nightjar_core::http::AppRole::RemoteMonitor && !s.mic_only();
-    let available = stream_menu::Available {
+    stream_menu::Available {
         keyboard: is_ios,
         pc_keyboard: accepts_keyboard || overlay.pc_keyboard.visible,
         touch_mode: is_ios,
@@ -198,7 +231,17 @@ fn dock_now(
         party_audio: s.party_audio_available(),
         color_lut: s.color_lut_toggle_available().map(|(_, enabled)| enabled),
         exits: page_hosts::game_exits(s, overlay.hints),
-    };
+    }
+}
+
+/// The modules and cards the stream offers now, with `saved` shortcuts of the user's own.
+fn dock_now(
+    s: &Streaming,
+    overlay: &StreamOverlay,
+    pads: &Gamepads,
+    saved: usize,
+) -> nightjar_policy::control_center::Dock {
+    let available = available_now(s, overlay, pads);
     // Instant Replay's cards on Clips and Party Audio on Audio: gated by host capabilities.
     let gates = Gates {
         stream_dvr: available.dvr.is_some(),
@@ -433,12 +476,7 @@ pub(crate) fn show(
             // A failed host action can return to this menu. Discard any command it covered.
             s.pending_command = None;
             overlay.command_focus = None;
-            if s.session_page_available() {
-                overlay.pending_exit = Some(exit);
-                overlay.session_page_requested = true;
-            } else {
-                s.quit_app_and_leave();
-            }
+            end_game(s, overlay, exit);
         }
         None => {}
     }
@@ -450,6 +488,22 @@ pub(crate) fn show(
     }
     overlay.sync_to_stream(s);
     shortcuts_changed
+}
+
+/// Runs a way out that ends the PC's session or game, once the player confirmed it: on the Session
+/// page, which shows the PC's answer, or as this device's own quit where the PC has no such page.
+/// The Control Center has to be open.
+pub(crate) fn end_game(
+    s: &mut Streaming,
+    overlay: &mut StreamOverlay,
+    exit: session_page::HostExit,
+) {
+    if s.session_page_available() {
+        overlay.pending_exit = Some(exit);
+        overlay.session_page_requested = true;
+    } else {
+        s.quit_app_and_leave();
+    }
 }
 
 /// Pointer Back, Escape and controller Back all dismiss just the innermost step.

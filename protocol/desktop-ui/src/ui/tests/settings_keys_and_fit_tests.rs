@@ -485,6 +485,7 @@ fn at_150_percent_in_german_every_settings_page_fits_the_width() {
         Screen::Profiles,
         Screen::Controllers,
         Screen::Shortcuts,
+        Screen::WheelPlaces,
     ] {
         f.l.go(screen);
         f.settle();

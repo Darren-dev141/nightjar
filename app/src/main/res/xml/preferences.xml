@@ -740,6 +740,10 @@
             android:title="@string/title_gamepad_radial_wheel"
             android:dialogMessage="@string/summary_gamepad_radial_wheel"
             android:defaultValue="false" />
+        <Preference
+            android:key="radial_wheel_places"
+            android:title="@string/wheel_places_title"
+            android:summary="@string/wheel_places_summary" />
         <com.limelight.preferences.MaterialListPreference
             android:key="analog_scrolling"
             android:title="@string/title_analog_scrolling"

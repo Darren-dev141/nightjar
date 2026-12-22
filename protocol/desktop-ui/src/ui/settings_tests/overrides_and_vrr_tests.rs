@@ -779,6 +779,7 @@ fn the_controller_editor_keeps_every_key_and_default() {
             "mouse_fixed_step",
             "mouse_emulation_sensitivity",
             "gamepad_radial_wheel",
+            "radial_wheel_slots",
             "gamepad_touchpad_as_mouse",
             "background_controllers",
             "disable_ui_gamepad",
@@ -811,6 +812,7 @@ fn the_controller_editor_keeps_every_key_and_default() {
             && !d.swap_face_buttons
             && !d.mouse_fixed_step
             && !d.gamepad_radial_wheel
+            && d.radial_wheel_slots.is_empty()
             && !d.gamepad_touchpad_as_mouse
     );
     assert!(

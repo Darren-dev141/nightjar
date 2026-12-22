@@ -359,6 +359,8 @@ pub enum Screen {
     Controllers,
     Shortcuts,
     StreamHotkeys,
+    /// What sits in each place of the Hold Start wheel.
+    WheelPlaces,
     /// Getting started, the keyboard and controller shortcuts, sharing and common problems.
     Help,
     /// Settings → App → About: the version, the licence and the credits (`about`).
