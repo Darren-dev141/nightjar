@@ -376,7 +376,8 @@ impl Streaming {
             held_logged: 1,
             held_stats: phase::StatsWatch::default(),
             no_wait_present: false,
-            skipped: present::SkippedPicture::new(std::env::var("NIGHTJAR_PRESENT_HOLD_US").ok().and_then(|us| us.parse().ok()).map_or(present::REFUSED_HOLD, Duration::from_micros)),
+            skipped: present::SkippedPicture::new(std::env::var("NIGHTJAR_PRESENT_HOLD_US").ok().and_then(|us| us.parse().ok()).map_or(present::REFUSED_HOLD, Duration::from_micros))
+                .with_frame_pacing(settings.frame_pacing),
             skipped_picture: None,
             uploaded_epoch: 0,
             miss_watch: present::MissWatch::default(),

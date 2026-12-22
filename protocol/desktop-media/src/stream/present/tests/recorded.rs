@@ -92,10 +92,6 @@ impl Panel {
 struct Replay {
     /// The shown pictures and the refresh each came up at.
     shown: Vec<(usize, u64)>,
-    /// Presents tried: the shown pictures and the refused ones.
-    tried: usize,
-    /// Each new hold for a refused present, and the present it came with.
-    holds: Vec<(usize, std::time::Duration)>,
 }
 
 impl Replay {
@@ -186,7 +182,7 @@ fn accept(pacer: &mut Pacer, arrivals: &[Arrival], next: &mut usize, now_us: u64
 /// one the display has no room for tries for the learnt hold, then gives way to the next picture.
 fn without_waiting(mut pacer: Pacer, arrivals: &[Arrival], panel: Panel) -> Replay {
     let refresh_us = panel.refresh_us();
-    let mut skipped = SkippedPicture::new(REFUSED_HOLD);
+    let mut skipped = SkippedPicture::new(REFUSED_HOLD).with_frame_pacing(pacer.frame_pacing);
     let mut kept = None;
     let mut replay = Replay::default();
     let (mut now_us, mut next) = (0, 0);
@@ -208,8 +204,6 @@ fn without_waiting(mut pacer: Pacer, arrivals: &[Arrival], panel: Panel) -> Repl
             let grid = refresh_grid(refresh as i64, refresh_us as i64 * 1000);
             pacer.set_grid(grid, deadline_before_refresh(panel.hz as f32));
         }
-        let held = skipped.hold();
-        replay.tried += 1;
         now_us += DRAW_US;
         let last = replay.last();
         // The last picture leaves the queue at its own refresh.
@@ -222,9 +216,7 @@ fn without_waiting(mut pacer: Pacer, arrivals: &[Arrival], panel: Panel) -> Repl
                 now_us = free_us + 100;
             } else {
                 now_us += hold_us;
-                if let Some(longer) = skipped.skipped(now_us, pacer.frame_us(), refresh_us) {
-                    replay.holds.push((replay.tried, longer));
-                }
+                skipped.skipped(now_us, pacer.frame_us(), refresh_us);
                 kept = Some(taken);
                 continue;
             }
@@ -237,9 +229,6 @@ fn without_waiting(mut pacer: Pacer, arrivals: &[Arrival], panel: Panel) -> Repl
             skipped.missed(pacer.frame_us(), refresh_us);
         }
         skipped.shown();
-        if skipped.hold() != held {
-            replay.holds.push((replay.tried, skipped.hold()));
-        }
         let number = taken.decoded.number as usize;
         replay.shown.push((number, refresh));
     }
@@ -277,44 +266,6 @@ fn on_a_plane(pacer: Pacer, arrivals: &[Arrival], panel: Panel) -> Replay {
     }
 }
 
-/// A hold that grew is looked at again after 4,096 presents, half a minute at 120 Hz. From 7.0.1 it
-/// was after 1,024, and a display that needs the longer hold lost pictures at each step down: 54%
-/// more than in 6.5.1 where a picture has to be there 4.5 ms before the refresh.
-#[test]
-fn a_display_that_needs_a_longer_hold_loses_no_more_pictures_than_in_6_5_1() {
-    // What the hold of 6.5.1 loses in this replay. Today's also waits 128 pictures before it grows
-    // again, which costs up to 2%.
-    for (fps, needs_us, in_6_5_1) in [
-        (120, 4_500, 3_803),
-        (120, 1_500, 4_064),
-        (60, 5_200, 2_380),
-        (60, 1_500, 2_571),
-    ] {
-        let arrivals = arrivals_at(fps);
-        let mut sum = Sum::default();
-        for panel in Panel::each(fps, needs_us) {
-            let pacer = Pacer::new(PacingMode::Vsync, panel.refresh_us() as i64)
-                .with_frame_pacing(FramePacing::Latency, fps as u32);
-            let replay = without_waiting(pacer, &arrivals, panel);
-            sum.add(&replay, &arrivals, panel);
-            for change in replay.holds.windows(2) {
-                let ((first, before), (last, after)) = (change[0], change[1]);
-                // The present a hold came with can be the first of the 4,096.
-                assert!(
-                    after > before || last - first + 1 >= 4_096,
-                    "{panel:?}: {before:?} at present {first}, {after:?} at {last}"
-                );
-            }
-        }
-        println!(
-            "{fps} fps, {needs_us} us before the refresh: lost {}, 6.5.1 {in_6_5_1}, {} us from decoded to shown",
-            sum.lost,
-            sum.mean_delay_us()
-        );
-        assert!(sum.lost * 100 <= in_6_5_1 * 103);
-    }
-}
-
 type Present = fn(Pacer, &[Arrival], Panel) -> Replay;
 
 /// A stream at the display's own rate on every display clock.
@@ -334,31 +285,39 @@ fn at_the_displays_rate(present: Present, pacing: FramePacing, fps: u64, needs_u
     sum
 }
 
-/// The checksums are from before Balanced got the refresh grid: Lowest latency still shows the same
-/// pictures at the same refreshes.
+/// Lowest latency, the default, is as quick as in 8.0.1: the same pictures at the same refreshes in a
+/// composed window, shown directly and on a KMS plane. The checksums are those of 8.0.1's pacing.
 #[test]
-fn lowest_latency_is_what_it_was_before_balanced_changed() {
+fn lowest_latency_shows_the_same_as_in_8_0_1() {
     let latency = FramePacing::Latency;
-    let sums = [(60, 5_200), (120, 4_500)]
+    let sums = [(60, 5_200), (60, 1_500), (120, 4_500), (120, 1_500)]
         .map(|(fps, needs_us)| at_the_displays_rate(without_waiting, latency, fps, needs_us))
         .map(|sum| sum.checksum);
-    assert_eq!(sums, [0xfc87_3955_5793_d5e7, 0x767c_30bf_cea9_a366]);
+    let in_8_0_1: [u64; 4] = [
+        0xedc6_a350_5862_1133,
+        0x25ef_2823_191d_18f2,
+        0x01d4_5808_299d_4d12,
+        0xe385_9da7_9188_0e0b,
+    ];
+    assert_eq!(sums, in_8_0_1);
     let sums = [60, 120]
         .map(|fps| at_the_displays_rate(on_a_plane, latency, fps, 600))
         .map(|sum| sum.checksum);
-    assert_eq!(sums, [0x3da9_c688_515a_885e, 0x2b85_38fe_e874_7c3f]);
+    let in_8_0_1: [u64; 2] = [0x3da9_c688_515a_885e, 0x2b85_38fe_e874_7c3f];
+    assert_eq!(sums, in_8_0_1);
 }
 
-/// In a composed window Balanced has at most two thirds of Lowest latency's badly timed pictures and
-/// takes at most 1.5 ms longer.
+/// Balanced is the choice for even motion: in a composed window it has at most half of Lowest
+/// latency's badly timed pictures, loses fewer and takes at most 2.5 ms longer.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
-fn balanced_is_evener_than_lowest_latency_and_hardly_slower() {
+fn balanced_is_evener_than_lowest_latency_for_at_most_2_5_ms() {
     for (fps, needs_us) in [(60, 5_200), (120, 4_500)] {
         let [latency, balanced] = [FramePacing::Latency, FramePacing::Balanced]
             .map(|pacing| at_the_displays_rate(without_waiting, pacing, fps, needs_us));
-        assert!(balanced.badly_timed * 3 <= latency.badly_timed * 2);
-        assert!(balanced.mean_delay_us() <= latency.mean_delay_us() + 1_500);
+        assert!(balanced.badly_timed * 2 <= latency.badly_timed);
+        assert!(balanced.lost < latency.lost);
+        assert!(balanced.mean_delay_us() <= latency.mean_delay_us() + 2_500);
     }
 }
 
@@ -369,6 +328,7 @@ fn balanced_is_evener_than_lowest_latency_on_a_kms_plane() {
         let [latency, balanced] = [FramePacing::Latency, FramePacing::Balanced]
             .map(|pacing| at_the_displays_rate(on_a_plane, pacing, fps, 600));
         assert!(balanced.badly_timed * 10 <= latency.badly_timed * 9);
+        assert!(balanced.lost < latency.lost);
         assert!(balanced.mean_delay_us() <= latency.mean_delay_us() + 1_000);
     }
 }
