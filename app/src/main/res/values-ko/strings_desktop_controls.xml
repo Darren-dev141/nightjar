@@ -57,4 +57,5 @@
     <string name="desktop_controls_modifier_action">%1$s. 탭하면 패널 키와 함께 사용하고, 길게 누르면 이 키만 전송합니다.</string>
     <string name="desktop_controls_choose_mode">모드 변경: %1$s</string>
     <string name="desktop_controls_choose_bank">키 그룹 변경: %1$s</string>
+    <string name="system_keyboard_hidden_by_android">물리적 키보드가 연결되어 있으면 Android가 자체 키보드를 숨깁니다. Android 설정의 ‘물리적 키보드’에서 ‘터치 키보드 사용’을 켜세요.</string>
 </resources>

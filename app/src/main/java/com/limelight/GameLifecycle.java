@@ -690,7 +690,7 @@ final class GameLifecycle {
         unregisterScreenStateReceiver();
         game.overlays.unregisterBatteryReceiver();
         game.bitrateHandler.removeCallbacksAndMessages(null);
-        game.keyboardPanHandler.removeCallbacks(game.keyboardPan);
+        game.keyboardPanHandler.removeCallbacksAndMessages(null);
         if (game.legacyKeyboard != null) game.legacyKeyboard.stop();
 
         game.streamConnection.releaseUsbDriverBinder();
