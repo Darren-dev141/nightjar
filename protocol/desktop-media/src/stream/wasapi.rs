@@ -8,6 +8,8 @@
 //! With Spatial sound on, 7.1 and 7.1.4 go through Windows' own rendering instead ([`spatial`]),
 //! and come back here while that is switched off or refused.
 
+#[cfg(test)]
+mod delay_tests;
 mod spatial;
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
