@@ -115,6 +115,7 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
     public static final byte HAPTIC_RUMBLE_ID = (byte) 0x80;
     public static final int HAPTIC_RUMBLE_REPORT_SIZE = 10;
     static final long RUMBLE_REFRESH_MS = 100L;
+    static final long WATCHDOG_REFRESH_MS = 1000L;
 
     public static final byte CMD_CLEAR_DIGITAL_MAPPINGS = (byte) 0x81;
     public static final byte CMD_GET_ATTRIBUTES_VALUES = (byte) 0x83;
@@ -247,6 +248,7 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
     private short rumbleHigh;
     private boolean rumblePending;
     long rumbleRefreshMs = RUMBLE_REFRESH_MS;
+    long watchdogRefreshMs = WATCHDOG_REFRESH_MS;
     long stopJoinTimeoutMs = STOP_JOIN_TIMEOUT_MS;
 
     public SteamController2026Driver(UsbDevice device, UsbDeviceConnection connection,
@@ -934,13 +936,30 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
 
     private void outputLoop() {
         long lastRumbleNs = 0L;
+        long lastWatchdogNs = System.nanoTime();
         byte[] hapticScratch = new byte[FEATURE_REPORT_SIZE];
         while (!stopped && !Thread.currentThread().isInterrupted()) {
+            // The firmware's Steam watchdog brings keyboard and mouse input back unless lizard mode
+            // is turned off again and again. The IMU mode the host set stays as it is.
+            long watchdogNs = Math.max(1L, watchdogRefreshMs) * 1_000_000L;
+            if (linked && System.nanoTime() - lastWatchdogNs >= watchdogNs) {
+                lastWatchdogNs = System.nanoTime();
+                sendFeatureReport(buildFeatureRequest(
+                        CMD_SET_SETTINGS_VALUES, SETTING_LIZARD_MODE, (byte) 0, (byte) 0));
+            }
             Runnable next = null;
             int hapticLen = 0;
             byte[] rumbleReport = null;
             synchronized (outputLock) {
                 while (!stopped && outputQueue.isEmpty() && hapticQueue.isEmpty() && !rumblePending) {
+                    // 0 waits until notified: an idle puck has nothing to refresh.
+                    long waitNs = 0L;
+                    if (linked) {
+                        waitNs = watchdogNs - (System.nanoTime() - lastWatchdogNs);
+                        if (waitNs <= 0L) {
+                            break;
+                        }
+                    }
                     boolean keepRumbling = linked && !steamHapticActive && (rumbleLow != 0 || rumbleHigh != 0);
                     if (keepRumbling) {
                         long refreshNs = Math.max(1L, rumbleRefreshMs) * 1_000_000L;
@@ -950,18 +969,13 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
                             rumbleReport = buildRumbleReport(rumbleLow, rumbleHigh);
                             break;
                         }
-                        long waitMs = Math.max(1L, (refreshNs - elapsedNs + 999_999L) / 1_000_000L);
-                        try {
-                            outputLock.wait(waitMs);
-                        } catch (InterruptedException e) {
-                            return;
-                        }
-                    } else {
-                        try {
-                            outputLock.wait();
-                        } catch (InterruptedException e) {
-                            return;
-                        }
+                        long rumbleWaitNs = refreshNs - elapsedNs;
+                        waitNs = waitNs == 0L ? rumbleWaitNs : Math.min(waitNs, rumbleWaitNs);
+                    }
+                    try {
+                        outputLock.wait((waitNs + 999_999L) / 1_000_000L);
+                    } catch (InterruptedException e) {
+                        return;
                     }
                 }
                 if (stopped) {
@@ -1262,6 +1276,10 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
             notify = true;
         }
         if (notify) {
+            synchronized (outputLock) {
+                // The output thread waits without a limit while the puck is idle.
+                outputLock.notify();
+            }
             forgetTouches();
             resetBatteryState();
             notifyDeviceAdded();

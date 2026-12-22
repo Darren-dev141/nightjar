@@ -862,6 +862,48 @@ public class SteamController2026DriverTest {
         }
     }
 
+    // nightjar#261, #298: without the refresh the firmware's watchdog turns keyboard and mouse input back on.
+    @Test
+    public void linkedPuckKeepsRefreshingLizardModeOffWithoutTouchingTheImu() throws Exception {
+        UsbDevice puck = sc26Device("/dev/bus/usb/001/036", SteamController2026Driver.PRODUCT_ID_PUCK);
+        UsbDeviceConnection conn = Shadow.newInstanceOf(UsbDeviceConnection.class);
+        SteamController2026Driver driver = new SteamController2026Driver(puck, conn, 9, listener);
+        driver.watchdogRefreshMs = 15L;
+        UsbPads.Connection.readGate = new java.util.concurrent.CountDownLatch(1);
+        assertTrue(driver.start());
+        try {
+            UsbPads.await(UsbPads.Connection.readHeld::get);
+            Thread.sleep(50);
+            assertEquals("an idle puck has nothing to refresh", 0, UsbPads.Connection.controlOuts.size());
+
+            driver.handleReport(new byte[]{
+                    SteamController2026Driver.WIRELESS_EVENT_REPORT_ID,
+                    SteamController2026Driver.WIRELESS_EVENT_CONNECT
+            }, 2);
+            int linkedAt = UsbPads.Connection.controlOuts.size();
+            UsbPads.await(() -> UsbPads.Connection.controlOuts.size() >= linkedAt + 3);
+            byte[] lizardOff = SteamController2026Driver.buildFeatureRequest(
+                    SteamController2026Driver.CMD_SET_SETTINGS_VALUES,
+                    SteamController2026Driver.SETTING_LIZARD_MODE, (byte) 0, (byte) 0);
+            for (byte[] report : UsbPads.Connection.controlOuts.subList(linkedAt, linkedAt + 3)) {
+                assertArrayEquals(lizardOff, report);
+            }
+
+            driver.handleReport(new byte[]{
+                    SteamController2026Driver.WIRELESS_EVENT_REPORT_ID,
+                    SteamController2026Driver.WIRELESS_EVENT_DISCONNECT
+            }, 2);
+            Thread.sleep(20);
+            int unlinkedAt = UsbPads.Connection.controlOuts.size();
+            Thread.sleep(60);
+            assertEquals(unlinkedAt, UsbPads.Connection.controlOuts.size());
+        } finally {
+            UsbPads.releaseReads();
+            driver.stop();
+            UsbPads.await(() -> UsbPads.Connection.closes.get() == 1);
+        }
+    }
+
     @Test
     public void emitsTrackpadMoveAndUpBeforeControllerStateAndDownAfter() {
         UsbDevice usb = sc26Device("/dev/bus/usb/001/029", SteamController2026Driver.PRODUCT_ID_USB);
