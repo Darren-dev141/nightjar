@@ -999,6 +999,37 @@ fn discovery_keeps_an_online_pc_on_the_adapter_it_answers_on() {
 }
 
 #[test]
+fn a_pin_exchange_is_not_saved_for_another_server_id_under_the_same_key() {
+    // "pc#48989" is the second service of "pc" with the marker, and a PC of its own without it.
+    let key = "pc#48989";
+    let der = fixture_other().certificate_der().to_vec();
+    for (saved_id, selected_id) in [("pc", key), (key, "pc")] {
+        let dir = temp_dir("pairing-id");
+        let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+        let mut entry = HostEntry {
+            local_endpoint: EndpointSlot::new("192.0.2.1", 48989),
+            ..Default::default()
+        };
+        entry.set_host_key(key.into(), saved_id);
+        entry.sync_shared_from_slots();
+        let current = mgr.upsert_tuple(entry);
+        assert_eq!(current.entry.server_id(), saved_id);
+
+        // Only the server ID differs, so nothing else can be the reason for the refusal.
+        let mut selected = current.clone();
+        selected.entry.set_host_key(key.into(), selected_id);
+        assert_eq!(selected.entry.server_id(), selected_id);
+        assert_eq!(selected.entry.shared, current.entry.shared);
+        assert!(mgr.save_pairing(&selected, &der).is_err());
+        assert_eq!(mgr.get_snapshot(key).unwrap(), current);
+
+        mgr.save_pairing(&current, &der).unwrap();
+        assert!(mgr.get_snapshot(key).unwrap().paired);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
 fn a_finished_pin_exchange_survives_a_poll_that_changes_the_pcs_address() {
     let dir = temp_dir("pairing-route");
     let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
@@ -1030,9 +1061,6 @@ fn a_finished_pin_exchange_survives_a_poll_that_changes_the_pcs_address() {
     let mut foreign = selected.clone();
     foreign.active_endpoint = EndpointSlot::new("192.0.2.9", port);
     assert!(mgr.save_pairing(&foreign, &der).is_err());
-    let mut other_id = selected.clone();
-    other_id.entry.set_host_key("pc".into(), "another");
-    assert!(mgr.save_pairing(&other_id, &der).is_err());
     let mut other_port = selected.clone();
     other_port.server_info.as_mut().unwrap().https_port ^= 1;
     assert!(mgr.save_pairing(&other_port, &der).is_err());
