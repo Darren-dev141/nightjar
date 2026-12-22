@@ -4,9 +4,7 @@
 //! [`dock`], where it sits ([`placement`]) and what it is drawn on ([`surface`]); a dock request
 //! also answers a step along the rail and a button's place.
 
-use nightjar_policy::control_center::{
-    Dock, DrawerTab, Gates, Live, Module, dock, placement, surface,
-};
+use nightjar_policy::control_center::{Dock, Gates, Live, Module, dock, placement, surface};
 use nightjar_policy::glass_probe::Tier;
 use nightjar_policy::stream_menu::{Buttons, Hotkey, Offer, UnknownTile};
 use nightjar_policy::viewport_scale::FormFactor;
@@ -61,13 +59,6 @@ enum Request {
     },
     /// The module a trigger or a rail arrow lands on from `from` ([`Dock::step`]).
     Step {
-        #[serde(flatten)]
-        offers: Offers,
-        from: String,
-        forward: bool,
-    },
-    /// The focused 4-tab drawer tab a bumper/trigger/arrow step lands on from `from` ([`Dock::step_tab`]).
-    StepTab {
         #[serde(flatten)]
         offers: Offers,
         from: String,
@@ -138,15 +129,6 @@ fn answer(request: Request) -> Result<Value, (&'static str, String)> {
             let from =
                 Module::parse(&from).ok_or_else(|| invalid(format!("unknown module {from}")))?;
             json!(built(&offers)?.step(from, forward).key())
-        }
-        Request::StepTab {
-            offers,
-            from,
-            forward,
-        } => {
-            let from =
-                DrawerTab::parse(&from).ok_or_else(|| invalid(format!("unknown tab {from}")))?;
-            json!(built(&offers)?.step_tab(from, forward).key())
         }
         Request::Hotkey { offers, key } => match built(&offers)?.hotkey(key) {
             Some((module, card)) => json!([module.key(), card]),
@@ -264,32 +246,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("more")
-        );
-        assert_eq!(
-            ok(&format!(
-                r#"{{"op":"step_tab",{offers},"from":"quick","forward":true}}"#
-            )),
-            "audio"
-        );
-        assert_eq!(
-            ok(&format!(
-                r#"{{"op":"step_tab",{offers},"from":"audio","forward":true}}"#
-            )),
-            "controls_pc"
-        );
-        assert_eq!(
-            ok(&format!(
-                r#"{{"op":"step_tab",{offers},"from":"controls_pc","forward":true}}"#
-            )),
-            "controls_pc"
-        );
-        assert!(
-            error(&format!(
-                r#"{{"op":"step_tab",{offers},"from":"pc","forward":true}}"#
-            ))
-            .as_str()
-            .unwrap()
-            .contains("pc")
         );
     }
 

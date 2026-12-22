@@ -928,8 +928,8 @@ fn pc_keyboard_tile_is_offered_on_desktop_and_assignable_to_controller_buttons()
         Some("pc_keyboard")
     );
     assert_eq!(
-        d.tab_of("pc_keyboard"),
-        Some(nightjar_policy::control_center::DrawerTab::ControlsPc)
+        nightjar_policy::control_center::module_of("pc_keyboard"),
+        Some(Module::Controller)
     );
 }
 

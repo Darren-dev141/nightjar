@@ -211,7 +211,7 @@ impl<'a> App<'a> {
         let problems = self.stream_problems();
         let problems_shown = self.overlay.open
             && self.overlay.page == MenuPage::Grid
-            && self.overlay.center.tab == center::DrawerTab::Quick;
+            && self.overlay.center.tab == Module::Quick;
         // The Control Center's first page says it itself, with Reconnect.
         if self.overlay.stalled && !problems_shown {
             stream_hud::toast(ctx, tr(DECODER_BUSY));
@@ -398,7 +398,7 @@ impl<'a> App<'a> {
                 nightjar_desktop_ui::gui::follow_focus(ui, menu_focus);
                 match page {
                     MenuPage::Grid => {
-                        if tab == center::DrawerTab::Quick {
+                        if tab == Module::Quick {
                             for line in &problems.lines {
                                 cards::notice_row(ui, line);
                                 ui.add_space(cards::GAP);
@@ -414,8 +414,8 @@ impl<'a> App<'a> {
                         }
                         chosen =
                             stream_menu::tab_cards(ui, &dock, tab, shortcuts, None, focus_first);
-                        let pages = || tab.modules().iter().filter_map(|m| dock.page(*m));
-                        let slider = pages().any(|p| {
+                        let page = dock.page(tab);
+                        let slider = page.is_some_and(|p| {
                             p.cards.iter().any(|cell| {
                                 matches!(cell, Cell::Tile { id, .. } if *id == stream_menu::SLIDER)
                             })
@@ -443,7 +443,8 @@ impl<'a> App<'a> {
                         }
                         // The page's rows, as the desktop draws them (app/control_center/pages.rs), for
                         // what a TV does: exporting statistics and Help are the desktop's.
-                        let rows: Vec<&'static str> = pages()
+                        let rows: Vec<&'static str> = page
+                            .into_iter()
                             .flat_map(|p| p.rows.iter().copied())
                             .filter(|id| {
                                 matches!(
@@ -456,7 +457,7 @@ impl<'a> App<'a> {
                                 )
                             })
                             .collect();
-                        if tab == center::DrawerTab::Picture {
+                        if tab == Module::Picture {
                             ui.add_space(cards::GAP);
                             if menu_style::action(
                                 ui,

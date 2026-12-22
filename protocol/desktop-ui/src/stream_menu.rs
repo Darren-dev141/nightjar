@@ -427,7 +427,7 @@ pub fn card_id(id: &str) -> egui::Id {
 pub fn tab_cards(
     ui: &mut Ui,
     dock: &Dock,
-    tab: crate::ui::control_center::DrawerTab,
+    module: Module,
     saved: &Shortcuts,
     hotkey: Option<Hotkey>,
     focus_first: bool,
@@ -435,7 +435,7 @@ pub fn tab_cards(
     tab_cards_for_platform(
         ui,
         dock,
-        tab,
+        module,
         saved,
         hotkey,
         focus_first,
@@ -449,30 +449,7 @@ pub fn tab_cards(
 pub fn tab_cards_for_platform(
     ui: &mut Ui,
     dock: &Dock,
-    tab: crate::ui::control_center::DrawerTab,
-    saved: &Shortcuts,
-    hotkey: Option<Hotkey>,
-    focus_first: bool,
-    platform: HostPlatform,
-    app: &[AppTile<'_>],
-) -> Option<Chosen> {
-    cards_for_modules(
-        ui,
-        dock,
-        tab.modules(),
-        saved,
-        hotkey,
-        focus_first,
-        platform,
-        app,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn cards_for_modules(
-    ui: &mut Ui,
-    dock: &Dock,
-    modules: &[Module],
+    module: Module,
     saved: &Shortcuts,
     hotkey: Option<Hotkey>,
     focus_first: bool,
@@ -486,9 +463,9 @@ fn cards_for_modules(
                 .and_then(|page| page.cards.get(index))
                 .map(chosen)
         });
-    let (leads, tiles): (Vec<&Cell>, Vec<&Cell>) = modules
-        .iter()
-        .filter_map(|m| dock.page(*m))
+    let (leads, tiles): (Vec<&Cell>, Vec<&Cell>) = dock
+        .page(module)
+        .into_iter()
         .flat_map(|page| page.cards.iter())
         .filter(|cell| !matches!(cell, Cell::Tile { id, .. } if *id == SLIDER))
         .partition(|cell| matches!(cell, Cell::Tile { id, .. } if LEADS.contains(id)));

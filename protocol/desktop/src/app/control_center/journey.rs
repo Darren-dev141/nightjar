@@ -2,8 +2,8 @@
 //! (the clipboard, commands, shortcuts and exits) stop at the test boundary.
 
 use super::*;
-use center::DrawerTab;
 use egui::{Event, Key, Modifiers, accesskit};
+use nightjar_policy::control_center::Module;
 use nightjar_policy::stream_menu::{Buttons, Hotkey};
 use pages::{Choice, Controls};
 use session_page::HostExit;
@@ -266,12 +266,12 @@ fn keyboard_pointer_and_accessibility_reach_both_clipboard_directions() {
     let mut menu = Menu::new(false);
     menu.focus("Overlay");
     menu.key(Key::Tab, Modifiers::CTRL);
-    assert_eq!(menu.overlay.menu.center.tab, DrawerTab::Picture);
+    assert_eq!(menu.overlay.menu.center.tab, Module::Picture);
     menu.key(Key::Tab, Modifiers::CTRL);
-    assert_eq!(menu.overlay.menu.center.tab, DrawerTab::Audio);
+    assert_eq!(menu.overlay.menu.center.tab, Module::Audio);
     menu.focus("Microphone");
     menu.click("PC");
-    assert_eq!(menu.overlay.menu.center.tab, DrawerTab::Pc);
+    assert_eq!(menu.overlay.menu.center.tab, Module::Pc);
     menu.click("Send clipboard");
     menu.access("Get clipboard", accesskit::Action::Focus);
     menu.focus("Get clipboard");
@@ -288,7 +288,7 @@ fn keyboard_pointer_and_accessibility_reach_both_clipboard_directions() {
         menu.actions
     );
     menu.key(Key::Tab, Modifiers::CTRL | Modifiers::SHIFT);
-    assert_eq!(menu.overlay.menu.center.tab, DrawerTab::Audio);
+    assert_eq!(menu.overlay.menu.center.tab, Module::Audio);
     assert!(menu.exits.is_empty());
 }
 
@@ -296,7 +296,7 @@ fn keyboard_pointer_and_accessibility_reach_both_clipboard_directions() {
 fn controller_commands_cancel_back_and_restore_the_chosen_row() {
     let mut menu = Menu::new(false);
     menu.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
-    assert_eq!(menu.overlay.menu.center.tab, DrawerTab::Pc);
+    assert_eq!(menu.overlay.menu.center.tab, Module::Pc);
     assert_eq!(menu.overlay.menu.page, Page::Commands);
     assert_eq!(menu.node("Back").1.label(), Some("Back, B"));
     menu.focus("Mute");
@@ -475,10 +475,10 @@ fn abandoning_an_exit_keeps_the_unfinished_shortcut() {
 fn a_controller_trigger_steps_tabs_and_a_hotkey_selects_the_clipboard_card() {
     let mut menu = Menu::new(false);
     for (value, tab) in [
-        (20000, DrawerTab::Picture),
-        (32000, DrawerTab::Picture),
-        (0, DrawerTab::Picture),
-        (17000, DrawerTab::Audio),
+        (20000, Module::Picture),
+        (32000, Module::Picture),
+        (0, Module::Picture),
+        (17000, Module::Audio),
     ] {
         menu.overlay.menu.trigger(true, value, false);
         menu.settle();

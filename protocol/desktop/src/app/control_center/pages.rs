@@ -4,7 +4,6 @@
 //! question before a way out). Every action is the one the 6.x stream menu ran, and each stands in
 //! one module.
 
-use nightjar_desktop_ui::ui::control_center::DrawerTab;
 use nightjar_desktop_ui::ui::control_center_cards as cards;
 use nightjar_policy::control_center::{Dock, Module};
 use nightjar_policy::stream_menu::{Cell, Hotkey};
@@ -66,7 +65,7 @@ pub(super) struct Host<'a> {
 /// The drawer supplies the active page and the current device's Back hint.
 pub(super) struct Input<'a> {
     pub(super) dock: &'a Dock,
-    pub(super) tab: DrawerTab,
+    pub(super) tab: Module,
     pub(super) page: &'a mut Page,
     pub(super) pressed: Option<Hotkey>,
     pub(super) focus_first: bool,
@@ -249,12 +248,12 @@ impl Host<'_> {
         if *input.page == Page::PartyAudio {
             self.party_audio(ui, input.focus_first);
         }
-        if on_module && tab == DrawerTab::Quick {
+        if on_module && tab == Module::Quick {
             self.news(ui);
             self.problems(ui);
         }
         let tiles = if on_module {
-            self.tiles(tab.0)
+            self.tiles(tab)
         } else {
             Vec::new()
         };
@@ -287,7 +286,7 @@ impl Host<'_> {
             }
         }
         if on_module {
-            self.module_page(ui, dock, tab.0);
+            self.module_page(ui, dock, tab);
         }
     }
 
@@ -1633,10 +1632,10 @@ mod control_center_80_shots {
         let shortcuts = shortcuts::Shortcuts::default();
 
         let tabs = [
-            (DrawerTab::Quick, "control-center-quick-screenshot.png"),
-            (DrawerTab::Picture, "control-center-picture-monitors.png"),
-            (DrawerTab::Audio, "control-center-audio-volume.png"),
-            (DrawerTab::Pc, "control-center-pc-privacy.png"),
+            (Module::Quick, "control-center-quick-screenshot.png"),
+            (Module::Picture, "control-center-picture-monitors.png"),
+            (Module::Audio, "control-center-audio-volume.png"),
+            (Module::Pc, "control-center-pc-privacy.png"),
         ];
 
         for (tab, file) in tabs {
@@ -1673,7 +1672,7 @@ mod control_center_80_shots {
                         &dock,
                         &frame,
                         |ui, active_tab| {
-                            let tiles = match active_tab.0 {
+                            let tiles = match active_tab {
                                 Module::Quick => vec![screenshot_tile()],
                                 Module::Audio => vec![mute_tile(false)],
                                 Module::Pc => {
@@ -1691,7 +1690,7 @@ mod control_center_80_shots {
                                 nightjar_policy::http::HostPlatform::Windows,
                                 &tiles,
                             );
-                            match active_tab.0 {
+                            match active_tab {
                                 Module::Picture => {
                                     let _ = draw_monitors(ui, &displays, None, None);
                                 }

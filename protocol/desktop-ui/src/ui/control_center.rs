@@ -50,52 +50,9 @@ const LEAST_PAGE: f32 = 72.0;
 /// The least room a module's name keeps at each side.
 const CELL_AIR: f32 = 5.0;
 
-/// The module the Control Center shows. Its name is from when four tabs held them all; webOS and the
-/// screenshots still use it and [`DrawerTab::ControlsPc`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DrawerTab(pub Module);
-
-#[allow(non_upper_case_globals)]
-impl DrawerTab {
-    pub const Quick: DrawerTab = DrawerTab(Module::Quick);
-    pub const Picture: DrawerTab = DrawerTab(Module::Picture);
-    pub const Audio: DrawerTab = DrawerTab(Module::Audio);
-    pub const Clips: DrawerTab = DrawerTab(Module::Clips);
-    pub const Pc: DrawerTab = DrawerTab(Module::Pc);
-    pub const Controller: DrawerTab = DrawerTab(Module::Controller);
-    pub const Guests: DrawerTab = DrawerTab(Module::Guests);
-    pub const Power: DrawerTab = DrawerTab(Module::Power);
-    pub const ALL: [DrawerTab; 8] = [
-        DrawerTab::Quick,
-        DrawerTab::Picture,
-        DrawerTab::Audio,
-        DrawerTab::Clips,
-        DrawerTab::Pc,
-        DrawerTab::Controller,
-        DrawerTab::Guests,
-        DrawerTab::Power,
-    ];
-    /// What "Controls & PC" opens now that its four modules stand on their own.
-    pub const ControlsPc: DrawerTab = DrawerTab::Pc;
-
-    /// The modules whose tiles the page shows: this one.
-    pub fn modules(self) -> &'static [Module] {
-        const ALL: &[Module] = &Module::ALL;
-        let at = ALL.iter().position(|m| *m == self.0).unwrap_or(0);
-        &ALL[at..=at]
-    }
-}
-
-impl std::ops::Deref for DrawerTab {
-    type Target = Module;
-    fn deref(&self) -> &Module {
-        &self.0
-    }
-}
-
 /// The module's name in the chosen language.
-pub fn tab_label(tab: DrawerTab) -> &'static str {
-    let key = match tab.0 {
+pub fn tab_label(tab: Module) -> &'static str {
+    let key = match tab {
         Module::Quick => en("Quick"),
         Module::Picture => en("Picture"),
         Module::Audio => en("Audio"),
@@ -113,7 +70,7 @@ pub fn tab_label(tab: DrawerTab) -> &'static str {
 #[derive(Clone, Debug)]
 pub struct State {
     /// The module shown.
-    pub tab: DrawerTab,
+    pub tab: Module,
     /// The control that had the focus on a module's page.
     focus: Option<Id>,
     open: bool,
@@ -131,7 +88,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
-            tab: DrawerTab::Quick,
+            tab: Module::Quick,
             focus: None,
             open: false,
             on_tabs: false,
@@ -162,8 +119,8 @@ impl State {
 
     /// Shows `module` (a hotkey, a guest who joins) and clears stale focus from the one left behind.
     pub fn select(&mut self, ctx: &Context, module: Module) {
-        if self.tab.0 != module {
-            self.tab = DrawerTab(module);
+        if self.tab != module {
+            self.tab = module;
             self.focus = None;
             surrender(ctx);
         }
@@ -187,7 +144,7 @@ fn surrender(ctx: &Context) {
 }
 
 /// A module's own focus and interaction id in the grid.
-pub fn tab_id(tab: DrawerTab) -> Id {
+pub fn tab_id(tab: Module) -> Id {
     Id::unique(("control-center-tab", tab.key()))
 }
 
@@ -469,7 +426,7 @@ fn cell_widths(names: &[f32], per_row: usize, room: f32) -> Vec<f32> {
 fn module_grid(
     ui: &mut Ui,
     state: &mut State,
-    modules: &[DrawerTab],
+    modules: &[Module],
     track: Rect,
     compact: bool,
     allow_focus: bool,
@@ -504,7 +461,7 @@ fn module_grid(
     let inner = track.shrink(TRACK_PAD);
     let room = inner.width() - CELL_GAP * (per_row as f32 - 1.0);
     let shown = state.tab;
-    let font = |tab: DrawerTab, size: f32| -> FontId {
+    let font = |tab: Module, size: f32| -> FontId {
         if high && tab == shown {
             bold(size)
         } else {
@@ -650,7 +607,7 @@ pub fn show(
     state: &mut State,
     dock: &Dock,
     frame: &Frame<'_>,
-    page: impl FnOnce(&mut Ui, DrawerTab),
+    page: impl FnOnce(&mut Ui, Module),
     footer: impl FnOnce(&mut Ui),
 ) -> Shown {
     let screen = ctx.content_rect();
@@ -664,9 +621,9 @@ pub fn show(
             ctx.memory_mut(|m| m.request_focus(id));
         }
     }
-    let mut modules: Vec<DrawerTab> = dock.pages.iter().map(|p| DrawerTab(p.module)).collect();
+    let mut modules: Vec<Module> = dock.pages.iter().map(|p| p.module).collect();
     if modules.is_empty() {
-        modules.push(DrawerTab::Quick);
+        modules.push(Module::Quick);
     }
     if !modules.contains(&state.tab) {
         state.tab = modules[0];
@@ -682,7 +639,7 @@ pub fn show(
             }
         });
         if let Some(forward) = step {
-            let next = DrawerTab(dock.step(state.tab.0, forward));
+            let next = dock.step(state.tab, forward);
             if next != state.tab {
                 state.tab = next;
                 surrender(ctx);
@@ -693,7 +650,7 @@ pub fn show(
         if let Some(key @ (Key::ArrowLeft | Key::ArrowRight)) = arrow
             && ctx.memory(|m| m.focused()) == Some(tab_id(state.tab))
         {
-            let next = DrawerTab(dock.step(state.tab.0, key == Key::ArrowRight));
+            let next = dock.step(state.tab, key == Key::ArrowRight);
             if next != state.tab {
                 state.tab = next;
                 feedback_hook::report(ctx, Event::FocusTick);
@@ -907,7 +864,7 @@ fn vertical_target(ctx: &Context, focused: Id, down: bool, page: Rect) -> Option
     if from.layer_id.id != Id::unique("control-center") {
         return None;
     }
-    let is_module = |id: Id| Module::ALL.iter().any(|m| tab_id(DrawerTab(*m)) == id);
+    let is_module = |id: Id| Module::ALL.iter().any(|m| tab_id(*m) == id);
     let into_page = down && is_module(focused);
     // A row the page's scroll hides entirely is clipped to nothing; only the page clips.
     let in_page = |w: &egui::WidgetRect| {
