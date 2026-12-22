@@ -518,8 +518,8 @@ final class GameStreamUiSetup {
             if (game.trackpadPointer != null) game.trackpadPointer.syncCursor();
         });
         if (game.app.getRole() != NvApp.Role.REMOTE_MONITOR) {
-            String profile = TouchLayout.profileKey(
-                    game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), game.app.getAppUuid(), game.app.getAppId());
+            String profile = TouchLayout.savedKey(game, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID),
+                    game.app.getAppUuid(), game.app.getStableId(), game.app.getAppId());
             game.gameTouchControls = new GameTouchControls(game, profile, new HeldInputState.Sink() {
                 @Override public void key(int key, boolean down) { game.keyboardInput.sendCustomKey(key, down); }
                 @Override public void mouse(int button, boolean down) { game.touchInput.sendCustomMouse(button, down); }

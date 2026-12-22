@@ -126,8 +126,8 @@ final class AppViewMenu {
                     view.getString(R.string.library_import_controls_note)).setOnClickListener(v -> {
                 sheet.dismiss();
                 view.launchControlsPicker(
-                        com.limelight.binding.input.TouchLayout.profileKey(view.uuidString,
-                                selectedApp.app.getAppUuid(), selectedApp.app.getAppId()),
+                        com.limelight.binding.input.TouchLayout.savedKey(view, view.uuidString,
+                                selectedApp.app.getAppUuid(), null, selectedApp.app.getAppId()),
                         selectedApp.app.getAppName());
             });
         }

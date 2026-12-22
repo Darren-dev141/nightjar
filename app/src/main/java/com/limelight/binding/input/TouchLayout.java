@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** Portable game controls. Positions and sizes are fractions of the usable control surface. */
 public final class TouchLayout {
@@ -182,6 +183,23 @@ public final class TouchLayout {
         String app = appUuid == null || appUuid.isEmpty() ? "id:" + appId : "uuid:" + appUuid;
         // Length-prefixing prevents collisions even if either ID contains a delimiter.
         return host.length() + ":" + host + app;
+    }
+
+    /**
+     * The key a game's controls are saved under. The PC's own list names a game by its UUID; a native library, as on
+     * Home, leaves that out and gives {@code stableId}, which is that UUID when the game has one. So what one start
+     * saved is found by the other: the UUID first, then the numeric ID.
+     */
+    public static String savedKey(String hostUuid, String appUuid, String stableId, int appId, Predicate<String> saved) {
+        String uuid = appUuid == null || appUuid.isEmpty() ? stableId : appUuid;
+        String byUuid = profileKey(hostUuid, uuid, appId), byId = profileKey(hostUuid, null, appId);
+        if (saved.test(byUuid)) return byUuid;
+        return saved.test(byId) ? byId : profileKey(hostUuid, appUuid, appId);
+    }
+
+    /** {@link #savedKey(String, String, String, int, Predicate)} for the game buttons. */
+    public static String savedKey(Context context, String hostUuid, String appUuid, String stableId, int appId) {
+        return savedKey(hostUuid, appUuid, stableId, appId, context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)::contains);
     }
 
     public static TouchLayout empty() { return new TouchLayout(new ArrayList<>(), false); }

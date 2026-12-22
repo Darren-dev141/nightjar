@@ -745,8 +745,9 @@ final class GameTouchInput {
     void updateGameTouchProfile() {
         if (game.gameTouchControls == null || game.app == null || game.app.getRole() != NvApp.Role.STREAM ||
                 game.app.isControlAction() || game.recoveryAppId == 0) return;
-        game.gameTouchControls.setProfile(com.limelight.binding.input.TouchLayout.profileKey(
-                game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), game.recoveryAppUuid, game.recoveryAppId));
+        String stableId = game.app.getControl() == NvApp.Control.NONE ? game.app.getStableId() : null;
+        game.gameTouchControls.setProfile(com.limelight.binding.input.TouchLayout.savedKey(game,
+                game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), game.recoveryAppUuid, stableId, game.recoveryAppId));
     }
 
     void sendCustomMouse(int button, boolean down) {

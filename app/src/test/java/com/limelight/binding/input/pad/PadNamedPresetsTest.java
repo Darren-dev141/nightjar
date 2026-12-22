@@ -491,4 +491,29 @@ public class PadNamedPresetsTest extends ModernControllerHarness {
         assertEquals(0.90f, mc.layout().spec(PadLayout.Control.FACE).scale(), 1e-3);
         mc.destroy();
     }
+
+    /** nightjar#404: whatever one start saved for a game is found by the start that names it the other way. */
+    @Test public void everyKindOfGameLayoutIsFoundUnderEitherNameOfTheGame() {
+        Context app = RuntimeEnvironment.getApplication();
+        SharedPreferences prefsStore = store();
+        String byUuid = com.limelight.binding.input.TouchLayout.profileKey("pc", "uuid", 1);
+        String byId = com.limelight.binding.input.TouchLayout.profileKey("pc", null, 1);
+        String neighbour = com.limelight.binding.input.TouchLayout.profileKey("pc", null, 12);
+        for (String key : List.of(PadLayoutKeys.key(true, byId), PadLayoutKeys.key(false, byId),
+                PadLayoutKeys.legacyKey(byId), PadNamedPresets.gamePresetKey(byId),
+                PadNamedPresets.padGamePresetKey(byId, "usb:045e:028e"),
+                PadControllerLayouts.key(true, "usb:045e:028e", byId),
+                PadControllerLayouts.key(false, "usb:045e:028e", byId))) {
+            prefsStore.edit().clear().putString(PadLayoutKeys.key(true, null), "all games")
+                    .putString(PadLayoutKeys.key(true, neighbour), "app 12").commit();
+            assertEquals(byUuid, PadNamedPresets.savedGameKey(app, "pc", "uuid", "uuid", 1));
+            assertEquals(byId, PadNamedPresets.savedGameKey(app, "pc", "", "uuid", 1));
+            prefsStore.edit().putString(key, "saved").commit();
+            assertEquals(key, byId, PadNamedPresets.savedGameKey(app, "pc", "uuid", "uuid", 1));
+            prefsStore.edit().putString(key.replace(byId, byUuid).replace(byId.length() + ":" + byUuid,
+                    byUuid.length() + ":" + byUuid), "saved").commit();
+            assertEquals(key, byUuid, PadNamedPresets.savedGameKey(app, "pc", "", "uuid", 1));
+        }
+        prefsStore.edit().clear().commit();
+    }
 }

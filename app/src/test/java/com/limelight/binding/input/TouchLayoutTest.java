@@ -32,6 +32,26 @@ public class TouchLayoutTest {
         assertTrue(TouchLayout.load(RuntimeEnvironment.getApplication(), gameB).buttons.isEmpty());
         assertNotEquals(TouchLayout.profileKey("a", "bc", 1), TouchLayout.profileKey("ab", "c", 1));
     }
+    /** nightjar#404: one start knows the game's UUID, the other its numeric ID and the library's name for it. */
+    @Test public void aLayoutIsFoundWhicheverWayTheGameWasStarted() {
+        Application app = RuntimeEnvironment.getApplication();
+        TouchLayout layout = new TouchLayout(Collections.singletonList(button("jump", 62)));
+        String byUuid = TouchLayout.profileKey("host", "uuid", 7), byId = TouchLayout.profileKey("host", null, 7);
+        // Nothing saved: each start keeps the key it had, so nothing moves.
+        assertEquals(byUuid, TouchLayout.savedKey(app, "host", "uuid", "uuid", 7));
+        assertEquals(byId, TouchLayout.savedKey(app, "host", "", "uuid", 7));
+        TouchLayout.setEnabled(app, byUuid, false);
+        layout.save(app, byId);
+        assertEquals("made from Home", byId, TouchLayout.savedKey(app, "host", "uuid", "uuid", 7));
+        assertEquals(byId, TouchLayout.savedKey(app, "host", "", "uuid", 7));
+        assertEquals("another game", TouchLayout.profileKey("host", "other", 8),
+                TouchLayout.savedKey(app, "host", "other", "other", 8));
+        layout.save(app, byUuid);
+        assertEquals("the UUID decides", byUuid, TouchLayout.savedKey(app, "host", "", "uuid", 7));
+        assertEquals(byUuid, TouchLayout.savedKey(app, "host", "uuid", "uuid", 7));
+        assertEquals("the other layout stays", 1, TouchLayout.load(app, byId).buttons.size());
+        assertEquals("no name for the game but its ID", byId, TouchLayout.savedKey(app, "host", null, null, 7));
+    }
     @Test public void rejectsCorruptOversizedAndOffscreenControlsWithoutMutatingSavedLayout() {
         assertThrows(IllegalArgumentException.class, () -> new TouchLayout(Arrays.asList(button("same", 29), button("same", 30))));
         assertThrows(IllegalArgumentException.class, () -> new TouchLayout.Button("x", "X", new int[]{29}, 0, false, .9f, 0, .2f, .2f));

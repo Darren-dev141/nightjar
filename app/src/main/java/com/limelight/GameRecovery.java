@@ -156,6 +156,8 @@ final class GameRecovery {
                     .putExtra(Game.EXTRA_APP_ID, joinId)
                     .putExtra(Game.EXTRA_APP_UUID, appId != 0 ? appUuid : game.recoveryAppId != 0 ? game.recoveryAppUuid : game.app.getAppUuid())
                     .putExtra(EXTRA_JOIN_RUNNING, true);
+            // The library's name belongs to the game this stream started, not to another device's.
+            if (game.app == null || joinId != game.app.getAppId()) retry.removeExtra(Game.EXTRA_APP_STABLE_ID);
         }
         startReconnect(behindPin, retry, true);
     }
