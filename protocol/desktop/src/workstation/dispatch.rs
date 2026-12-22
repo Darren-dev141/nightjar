@@ -1606,7 +1606,7 @@ mod tests {
         };
         match translate_intent(&mut ids, &ctx, WorkIntent::UploadClipboardFile) {
             DispatchedWorkAction::RefusedLocally(msg) => {
-                assert!(msg.contains("Clipboard write"), "{msg}");
+                assert!(msg.contains("Write clipboard"), "{msg}");
             }
             other => panic!("expected local refusal, got {other:?}"),
         }
@@ -1619,7 +1619,7 @@ mod tests {
         };
         match translate_intent(&mut ids, &ctx, WorkIntent::UploadClipboardFile) {
             DispatchedWorkAction::RefusedLocally(msg) => {
-                assert!(msg.contains("Files write"), "{msg}");
+                assert!(msg.contains("Write files"), "{msg}");
             }
             other => panic!("expected local refusal, got {other:?}"),
         }
@@ -1632,7 +1632,7 @@ mod tests {
         };
         match translate_intent(&mut ids, &ctx, WorkIntent::AcceptFileOffer { offer_id: 44 }) {
             DispatchedWorkAction::RefusedLocally(msg) => {
-                assert!(msg.contains("Clipboard read"), "{msg}");
+                assert!(msg.contains("Read clipboard"), "{msg}");
             }
             other => panic!("expected local refusal, got {other:?}"),
         }
@@ -1715,8 +1715,8 @@ mod tests {
             WorkIntent::ResumeTransfer { transfer_id: 2 },
         ) {
             DispatchedWorkAction::RefusedLocally(msg) => {
-                assert!(msg.contains("Clipboard write"), "{msg}");
-                assert!(msg.contains("Files write"), "{msg}");
+                assert!(msg.contains("Write clipboard"), "{msg}");
+                assert!(msg.contains("Write files"), "{msg}");
             }
             other => panic!("expected clipboard upload refusal, got {other:?}"),
         }
@@ -1733,8 +1733,8 @@ mod tests {
             WorkIntent::ResumeTransfer { transfer_id: 1 },
         ) {
             DispatchedWorkAction::RefusedLocally(msg) => {
-                assert!(msg.contains("Clipboard read"), "{msg}");
-                assert!(msg.contains("Files read"), "{msg}");
+                assert!(msg.contains("Read clipboard"), "{msg}");
+                assert!(msg.contains("Read files"), "{msg}");
             }
             other => panic!("expected clipboard download refusal, got {other:?}"),
         }
@@ -1751,8 +1751,8 @@ mod tests {
             WorkIntent::ResumeTransfer { transfer_id: 1 },
         ) {
             DispatchedWorkAction::RefusedLocally(msg) => {
-                assert!(msg.contains("Clipboard read"), "{msg}");
-                assert!(msg.contains("Files read"), "{msg}");
+                assert!(msg.contains("Read clipboard"), "{msg}");
+                assert!(msg.contains("Read files"), "{msg}");
             }
             other => panic!("expected clipboard files refusal, got {other:?}"),
         }
@@ -1762,7 +1762,7 @@ mod tests {
             WorkIntent::ResumeTransfer { transfer_id: 3 },
         ) {
             DispatchedWorkAction::RefusedLocally(msg) => {
-                assert!(msg.contains("Files read"), "{msg}");
+                assert!(msg.contains("Read files"), "{msg}");
             }
             other => panic!("expected direct files refusal, got {other:?}"),
         }

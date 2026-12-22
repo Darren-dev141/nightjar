@@ -14,6 +14,9 @@ import android.media.tv.TvContract;
 import android.net.Uri;
 import android.os.Build;
 
+import androidx.annotation.ChecksSdkIntAtLeast;
+import androidx.annotation.RequiresApi;
+
 import com.limelight.LimeLog;
 import com.limelight.PcView;
 import com.limelight.R;
@@ -21,8 +24,10 @@ import com.limelight.console.KnownGames;
 import com.limelight.nvstream.http.NvApp;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class ContinueChannel {
     /** No PC's id, which the channels of the PCs go by. */
@@ -40,6 +45,7 @@ public final class ContinueChannel {
     private ContinueChannel() {
     }
 
+    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.O)
     private static boolean here(Context context) {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && TvChannelHelper.isTv(context);
     }
@@ -111,6 +117,27 @@ public final class ContinueChannel {
         shown = state.toString();
     }
 
+    /** Whether a game of this app stands on the TV's home screen, in whichever of its channels that is shown there. */
+    public static boolean anyGame(Context context) {
+        if (!here(context)) return false;
+        // The TV lets no app select rows, so this goes through them.
+        Set<Long> channels = new HashSet<>();
+        try (Cursor cursor = context.getContentResolver().query(TvContract.Channels.CONTENT_URI,
+                new String[]{TvContract.Channels._ID, TvContract.Channels.COLUMN_BROWSABLE}, null, null, null)) {
+            while (cursor != null && cursor.moveToNext()) {
+                if (cursor.getInt(1) != 0) channels.add(cursor.getLong(0));
+            }
+        }
+        try (Cursor cursor = context.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI,
+                new String[]{TvContract.PreviewPrograms.COLUMN_CHANNEL_ID, TvContract.PreviewPrograms.COLUMN_BROWSABLE},
+                null, null, null)) {
+            while (cursor != null && cursor.moveToNext()) {
+                if (cursor.getInt(1) != 0 && channels.contains(cursor.getLong(0))) return true;
+            }
+        }
+        return false;
+    }
+
     /** Takes every game off the home screen, those in the channels of the PCs too. */
     public static void removeAllGames(Context context) {
         // The TV hands an app its own rows only.
@@ -155,6 +182,7 @@ public final class ContinueChannel {
         return values;
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
     private static Map<String, Row> rows(Context context, long channel) {
         Map<String, Row> rows = new HashMap<>();
         try (Cursor cursor = context.getContentResolver().query(TvContract.buildPreviewProgramsUriForChannel(channel),
@@ -173,6 +201,7 @@ public final class ContinueChannel {
         return rows;
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
     private static void delete(Context context, Row row) {
         context.getContentResolver().delete(TvContract.buildPreviewProgramUri(row.id), null, null);
     }

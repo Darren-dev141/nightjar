@@ -30,7 +30,7 @@ import static org.junit.Assert.*;
 /** What the magnifier's tile does where the stream cannot show it, and what a closed lens costs. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, qualifiers = "en", application = Application.class,
-        shadows = PcViewLifecycleTest.NoNativeMoonBridge.class,
+        shadows = {PcViewLifecycleTest.NoNativeMoonBridge.class, com.limelight.ui.MagnifierViewTest.CursorEvent.class},
         instrumentedPackages = "com.limelight.nvstream.jni")
 public class GameMagnifierTest {
     private final Context context = RuntimeEnvironment.getApplication();
@@ -105,7 +105,8 @@ public class GameMagnifierTest {
         ReflectionHelpers.callInstanceMethod(event, "setActionButton", ReflectionHelpers.ClassParameter.from(int.class, button));
         try {
             if (action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE) {
-                frame.dispatchGenericMotionEvent(event);
+                // What no view takes comes to the activity.
+                if (!frame.dispatchGenericMotionEvent(event)) ((Game) frame.getContext()).onGenericMotionEvent(event);
             } else frame.dispatchTouchEvent(event);
         } finally {
             event.recycle();

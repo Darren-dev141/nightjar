@@ -8,6 +8,7 @@ package com.limelight.outside;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -49,6 +50,7 @@ public final class GamesOutside {
      * switch, the PIN lock, a hidden game, a removed PC, a stream) is carried out then.
      */
     public static void install(Application app) {
+        worker.execute(() -> carryOut("channels of 8.0.2", () -> keepWhatTheTvShowed(app)));
         new Handler(Looper.getMainLooper()).postDelayed(() -> syncSoon(app), START_DELAY_MS);
         app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             private int started;
@@ -68,6 +70,13 @@ public final class GamesOutside {
             @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) { }
             @Override public void onActivityDestroyed(Activity activity) { }
         });
+    }
+
+    /** 8.0.2 put the games played last on a TV's home screen without a switch: who has them there keeps them. */
+    public static void keepWhatTheTvShowed(Context context) {
+        SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(context);
+        if (settings.contains(PREF) || PinGate.lockOn(context) || !ContinueChannel.anyGame(context)) return;
+        settings.edit().putBoolean(PREF, true).apply();
     }
 
     /** Brings the entries up to date in the background. */

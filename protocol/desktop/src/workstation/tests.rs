@@ -1815,7 +1815,7 @@ fn clipboard_file_upload_refuses_without_both_grants_or_attachment() {
             .unwrap()
             .status_notice
             .as_deref()
-            .is_some_and(|notice| notice.contains("Clipboard write"))
+            .is_some_and(|notice| notice.contains("Write clipboard"))
     );
 
     let mut status = work_status(WorkPhase::Active, true);
@@ -1844,7 +1844,7 @@ fn clipboard_file_upload_refuses_without_both_grants_or_attachment() {
             .unwrap()
             .status_notice
             .as_deref()
-            .is_some_and(|notice| notice.contains("Files write"))
+            .is_some_and(|notice| notice.contains("Write files"))
     );
 
     let mut status = work_status(WorkPhase::Active, true);
