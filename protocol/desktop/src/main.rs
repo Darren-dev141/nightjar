@@ -14,6 +14,7 @@ mod autostart;
 mod autostream;
 mod cli;
 mod conn_test;
+mod control_channel;
 #[cfg(windows)]
 mod crash_dump;
 #[cfg(feature = "demo-library")]
@@ -168,6 +169,8 @@ struct App {
     kept: StreamKept,
     /// A pairing link from the system, until the launcher can ask about it.
     links: Arc<link_channel::Inbox>,
+    /// What `nightjar json` asks this window.
+    control: control_channel::Desk,
     #[cfg(feature = "demo-library")]
     demo: demo_driver::Driver,
     waker: hosts::Waker,
@@ -607,6 +610,11 @@ fn main() {
             };
             std::process::exit(code);
         }
+        // `json`: one object on stdout, then out, without a window or the log.
+        Ok(cli::Parsed::Json(request)) => {
+            cli::use_parent_console();
+            std::process::exit(cli::run_json(&request));
+        }
         // `wake-relay`: status lines on stdout until stopped, without a window or the log.
         Ok(cli::Parsed::WakeRelay(relay)) => {
             cli::use_parent_console();
@@ -939,6 +947,15 @@ fn init_app_inner(
     {
         eprintln!("nightjar: pairing links do not come to this window: {e}");
     }
+    // Every window that can stream, a frontend's start too: Steam starts those.
+    let control = if cfg!(feature = "demo-library") || second_screen::this_process() {
+        control_channel::Desk::default()
+    } else {
+        control_channel::listen(waker.clone()).unwrap_or_else(|e| {
+            eprintln!("nightjar: `nightjar json` does not reach this window: {e}");
+            control_channel::Desk::default()
+        })
+    };
     #[cfg(not(feature = "demo-library"))]
     let records =
         host_store.load_records::<config::HostRecord, _>(config::keep_readable_settings_value);
@@ -1182,6 +1199,7 @@ fn init_app_inner(
         failed_launch: None,
         kept: Default::default(),
         links,
+        control,
         #[cfg(feature = "demo-library")]
         demo: demo_driver::start(waker.clone()),
         waker: waker.clone(),
@@ -1284,6 +1302,7 @@ impl App {
         self.sync_tray();
         self.sync_mcp_bridge();
         self.handle_tray_events();
+        self.answer_control();
         if !self.running {
             return;
         }
