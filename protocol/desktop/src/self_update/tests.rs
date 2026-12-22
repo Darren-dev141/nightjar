@@ -69,9 +69,15 @@ fn an_iphone_ipad_or_apple_tv_says_when_there_is_a_new_version() {
     for os in ["ios", "tvos"] {
         let copy = detect_for_os(os, exe, None, None, None);
         assert!(copy.checks(), "{os}");
+        assert_eq!(copy, CopyKind::Sideloaded(os));
+        // The name release-apple.yml gives the package.
         assert_eq!(
-            copy,
-            CopyKind::Portable,
+            copy.asset_name("8.0.3"),
+            Some(format!("nightjar-{os}-8.0.3-arm64.ipa"))
+        );
+        assert!(
+            Steps::for_copy(&copy, Arc::new(crate::update_net::Native::new("test".into())))
+                .is_none(),
             "{os}: nothing is replaced in place"
         );
     }

@@ -46,8 +46,9 @@ pub fn newer_stable(tag: &str, current: &str) -> bool {
 }
 
 /// The release GitHub answered, if it is an update for `current`. Drafts and pre-releases never
-/// are (GitHub's latest release excludes them; the flags are checked as V+ PC does). A Mac is offered
-/// a release only once its disk image is there, which follows the other packages by some hours.
+/// are (GitHub's latest release excludes them; the flags are checked as V+ PC does). A Mac,
+/// an iPhone, an iPad and an Apple TV are offered a release only once their package is there, which
+/// follows the others by some hours.
 pub fn offer(json: &str, current: &str, copy: &CopyKind) -> Result<Option<Release>, String> {
     let parsed = nightjar_policy::update::Release::parse(json)?;
     if parsed.draft || parsed.prerelease || !newer_stable(&parsed.tag, current) {
@@ -61,7 +62,7 @@ pub fn offer(json: &str, current: &str, copy: &CopyKind) -> Result<Option<Releas
     let asset = parsed
         .select_desktop_asset(&names)
         .map_err(self_update::map_asset_error);
-    if matches!(copy, CopyKind::MacApp(_)) && asset == Err(Failure::NoInstaller) {
+    if copy.waits_for_package() && asset == Err(Failure::NoInstaller) {
         return Ok(None);
     }
     Ok(Some(Release {
