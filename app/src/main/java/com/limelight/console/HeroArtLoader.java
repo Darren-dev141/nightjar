@@ -198,6 +198,13 @@ final class HeroArtLoader {
         return cached != null && !cached.isRecycled() ? cached : null;
     }
 
+    /** Whether {@link #load} has anywhere to look for this game's wide art. Then it may still come, or turn out to be missing. */
+    boolean mayHave(ComputerDetails host, NvApp app, ConsoleSnapshot.Source source) {
+        if (released || app == null) return false;
+        return host != null && source != null && source.heroPath != null && !source.heroPath.isEmpty()
+                && !missingHostHeroes.contains(keyOf(host, app, source)) || GameInfo.coverWanted(context);
+    }
+
     /** Cancels pending UI deliveries and clears queued callback references when the hosting screen goes away. */
     void release() {
         released = true;
