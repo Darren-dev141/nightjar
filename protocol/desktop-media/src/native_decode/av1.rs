@@ -211,14 +211,18 @@ pub struct Av1Parser {
 
 impl Default for Av1Parser {
     fn default() -> Self {
-        Self {
+        let mut parser = Self {
             cros: CrosParser::default(),
             params: None,
             sequence_obu: Vec::new(),
             slot_order_hints: [None; NUM_REF_FRAMES],
             slot_frame_ids: [0; NUM_REF_FRAMES],
             obus_scratch: Vec::new(),
-        }
+        };
+        // cros takes the first OBU it reads for Annex B framing if its bytes happen to fit, and
+        // asserts on what it then reads as headers. Let it settle on low overhead with ours.
+        parser.clear_frame_header();
+        parser
     }
 }
 
@@ -2006,6 +2010,18 @@ mod tests {
                 parsed_params.max_frame_height
             ),
             (3840, 2160)
+        );
+    }
+
+    #[test]
+    fn the_first_obu_is_never_taken_for_annex_b_framing() {
+        // A padded temporal delimiter. Read as Annex B sizes, 0x12, 0x0d and 0x0a nest, and
+        // the "header" after them has its reserved bit set, which cros asserts it is not.
+        let mut au = vec![0x12, 0x0d, 0x0a, 0x0b];
+        au.resize(2 + 0x0d, 0);
+        assert_eq!(
+            Av1Parser::new().parse_access_unit(&au),
+            Err(ParseError::NoVclNal)
         );
     }
 
