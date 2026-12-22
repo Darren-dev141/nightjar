@@ -369,8 +369,8 @@ fn a_vps_that_would_ask_for_gigabytes_is_refused_by_its_size() {
         Err(ParseError::Malformed(why)) => why.contains("larger than any stream needs"),
         other => panic!("{other:?}"),
     };
-    assert!(refused(parse(4097)));
-    assert!(!refused(parse(4096)), "left to the parser's own checks");
+    assert!(refused(parse(513)));
+    assert!(!refused(parse(512)), "left to the parser's own checks");
 }
 
 /// Builds a one-NAL PPS access unit signalling `tiles` with the given tile counts

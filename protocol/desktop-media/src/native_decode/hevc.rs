@@ -124,8 +124,10 @@ use super::types::{
 const MAX_SLICES_PER_PICTURE: usize = 4096;
 
 /// Largest VPS to parse. A real one takes some 30 bytes. cros keeps more than 7 KB for each
-/// timing entry a VPS lists in as little as 4 bits, so 1 MB of them asks for 16 GB.
-const MAX_VPS_BYTES: usize = 4096;
+/// timing entry a VPS lists in as little as 4 bits, so 1 MB of them asks for 16 GB. Each of its
+/// 16 SPS and 64 PPS can also hold on to a VPS that was replaced since, so this times 96 has
+/// to fit in memory: some 8 MB each.
+const MAX_VPS_BYTES: usize = 512;
 
 /// Most bytes an SPS may have after its reference sets. That is where a palette table is, whose
 /// 129th entry cros would write past its array, and each entry takes 8 bits or more. The VUI
