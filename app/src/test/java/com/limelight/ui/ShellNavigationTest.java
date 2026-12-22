@@ -133,7 +133,7 @@ public class ShellNavigationTest {
         cacheAnAppList("vibepollo", com.limelight.nvstream.http.TestHosts.fixture("vibepollo-serverinfo.xml"));
         assertTrue(ShellBar.homeAvailable(context));
         assertEquals("the app still opens on the list of PCs", Destination.PCS, ShellBar.root(context));
-        assertEquals(Destination.HOME, ShellBar.next(Destination.PCS, false, ShellBar.homeAvailable(context)));
+        assertEquals(Destination.HOME, ShellBar.next(Destination.PCS, false, ShellBar.homeAvailable(context), false));
     }
 
     @Test
@@ -701,7 +701,7 @@ public class ShellNavigationTest {
             com.google.android.material.appbar.MaterialToolbar toolbar = screen.findViewById(R.id.settings_toolbar);
             assertNull("the selected tab names the page, no heading over it", toolbar.getTitle());
             assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
-            int tab = contentLeft(root, screen.findViewById(R.id.shell_bar));
+            int tab = contentLeft(root, screen.findViewById(R.id.shell_mark));
             // The rail's focus ring is drawn on the row's pill, which starts on the tabs' edge.
             android.widget.ListView rail = screen.getFragmentManager().findFragmentById(R.id.settings_sections).getView()
                     .findViewById(android.R.id.list);
@@ -736,14 +736,14 @@ public class ShellNavigationTest {
             ViewGroup allGames = (ViewGroup) android.view.LayoutInflater.from(activity).inflate(R.layout.activity_all_games, allHost, false);
             allHost.addView(allGames);
             layOut(allHost);
-            int keyline = contentLeft(allHost, allGames.findViewById(R.id.shell_bar));
-            assertEquals("activity_all_games", keyline, contentLeft(allHost, allGames.findViewById(R.id.all_games_title)));
+            int keyline = contentLeft(allHost, allGames.findViewById(R.id.shell_mark));
+            assertEquals("activity_all_games", keyline, contentLeft(allHost, allGames.findViewById(R.id.page_title)));
 
             android.widget.FrameLayout detailHost = new android.widget.FrameLayout(activity);
             ViewGroup detailTv = (ViewGroup) android.view.LayoutInflater.from(activity).inflate(R.layout.activity_game_detail_tv, detailHost, false);
             detailHost.addView(detailTv);
             layOut(detailHost);
-            assertNull("TV game detail is a full page with no nav bar", detailTv.findViewById(R.id.shell_bar));
+            assertNotNull("the frame is the same on every page", detailTv.findViewById(R.id.shell_bar));
             View poster = detailTv.findViewById(R.id.detail_poster);
             assertEquals("activity_game_detail_tv", keyline, contentLeft(detailHost, poster) - poster.getPaddingStart());
         }

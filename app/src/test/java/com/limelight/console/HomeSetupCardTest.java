@@ -206,9 +206,9 @@ public class HomeSetupCardTest {
         }
     }
 
-    /** The card is the page's first content: the list starts beneath it while it shows, and where it did once it is closed. */
+    /** The card is part of the page: the first row stands beneath it while it shows, and where it did once it is closed. */
     @Test
-    public void theListStartsBeneathTheCardAndReturnsWhenItIsClosed() {
+    public void theFirstRowMakesRoomForTheCardAndTakesItsPlaceBackWhenItIsClosed() {
         SetupCard.offer(context, "tower", 0);
         ActivityController<HomeShellTest.Home> controller = home();
         try {
@@ -221,11 +221,11 @@ public class HomeSetupCardTest {
             View card = cardAfter(home, nativeHost("tower", "Tower", true));
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             assertTrue("the card is laid out", card.getHeight() > 0);
-            assertEquals("under the top row, where the list begins", top, card.getTop());
+            assertTrue("it stands under the page's top row: " + card.getTranslationY(),
+                    card.getTranslationY() >= home.findViewById(R.id.home_top_row).getBottom());
             assertTrue("the first row leaves the card's height and a gap: " + chrome.setupCardRoom(),
                     chrome.setupCardRoom() > card.getHeight());
-            assertEquals("the list's own top and its fade stay", top, list.getPaddingTop());
-            assertEquals(0f, card.getTranslationY(), 0f);
+            assertEquals("the list's own top stays", top, list.getPaddingTop());
             card.findViewById(R.id.home_setup_dismiss).performClick();
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             assertEquals(0, chrome.setupCardRoom());
@@ -234,21 +234,7 @@ public class HomeSetupCardTest {
         }
     }
 
-    /** The card leaves as far as the list's first row has risen from its place at rest, and wholly behind the search. */
-    @Test
-    public void theCardLeavesWithTheFirstRow() {
-        View first = new View(context);
-        first.layout(0, 100, 10, 200);
-        assertEquals(0f, HomeChrome.cardAway(false, 3, first, 100, 80), 0f);
-        assertEquals("a row that starts lower is at rest too", 0f, HomeChrome.cardAway(false, 3, first, 90, 80), 0f);
-        assertEquals(30f, HomeChrome.cardAway(false, 3, first, 130, 80), 0f);
-        assertEquals("never farther than its height", 80f, HomeChrome.cardAway(false, 3, first, 400, 80), 0f);
-        assertEquals("the first row is recycled", 80f, HomeChrome.cardAway(false, 3, null, 100, 80), 0f);
-        assertEquals("an empty Home keeps it", 0f, HomeChrome.cardAway(false, 0, null, 100, 80), 0f);
-        assertEquals(80f, HomeChrome.cardAway(true, 3, first, 100, 80), 0f);
-    }
-
-    /** On a TV the card stands under the top row's right end, the hero's words end before it, and the remote reaches its close button. */
+    /** On a TV the card stands under the bar over the art, past the stage's words, and the remote reaches its close button. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void onATvTheCardShowsAndItsCloseButtonTakesFocus() {
@@ -259,16 +245,13 @@ public class HomeSetupCardTest {
             View card = cardAfter(home, nativeHost("tower", "Tower", true));
             assertEquals(View.VISIBLE, card.getVisibility());
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-            View hero = home.findViewById(R.id.home_hero);
-            View title = home.findViewById(R.id.home_hero_title);
-            assertTrue("the hero's title ends before the card: " + title.getRight() + " " + card.getLeft(),
-                    card.getWidth() > 0 && hero.getLeft() + title.getRight() < card.getLeft());
+            // The words have at most half of the stage.
+            int half = home.findViewById(R.id.home_stage).getWidth() / 2;
+            assertTrue("the card keeps to the end half: " + card.getLeft() + " of " + half, card.getWidth() > 0 && card.getLeft() >= half);
             View close = card.findViewById(R.id.home_setup_dismiss);
             assertTrue(close.isFocusable());
             close.performClick();
             assertEquals(View.GONE, card.getVisibility());
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-            assertTrue("and has its width back", hero.getLeft() + title.getRight() > card.getLeft());
         } finally {
             controller.pause().stop().destroy();
         }

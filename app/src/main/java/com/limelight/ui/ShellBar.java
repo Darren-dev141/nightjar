@@ -135,6 +135,7 @@ public final class ShellBar {
         View back = activity.findViewById(R.id.shell_back);
         if (back != null && activity instanceof ComponentActivity) {
             back.setOnClickListener(v -> {
+                Haptics.perform(v, Haptics.Kind.NAVIGATION);
                 UiSoundscape.play(v.getContext(), Haptics.Event.BACK);
                 ((ComponentActivity) activity).getOnBackPressedDispatcher().onBackPressed();
             });

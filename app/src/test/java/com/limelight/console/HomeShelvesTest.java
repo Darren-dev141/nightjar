@@ -12,7 +12,6 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
 import android.app.Application;
-import android.content.Context;
 import android.preference.PreferenceManager;
 import android.view.View;
 import android.view.ViewGroup;
@@ -127,49 +126,28 @@ public class HomeShelvesTest {
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-xhdpi")
-    public void handheldDpadVisitsTheQuickPlayStripBetweenPlayAndTheLibrary() {
+    public void aHandheldsDpadGoesFromTheBarOverPlayAndTheHeadingsToEachShelf() {
         adapter.setTelevision(false);
-        adapter.setHeroes(true);
+        adapter.setWithStage(true);
         adapter.setFocusListener((shelf, item, card) -> { });
-        adapter.setAboveHero(from -> bar);
+        adapter.setAboveFirst(from -> bar);
         adapter.submit(model);
         layout();
         View play = adapter.heroPlay(list);
+        assertNotNull("the stage is the first row", play);
         assertTrue(play.requestFocus());
         View first = press(play, View.FOCUS_DOWN);
-        assertEquals(new ConsoleHomeAdapter.Cursor(0, 0), adapter.focusedCard(list));
-        View second = press(first, View.FOCUS_RIGHT);
-        assertEquals(new ConsoleHomeAdapter.Cursor(0, 1), adapter.focusedCard(list));
-        assertSame(first, press(second, View.FOCUS_LEFT));
-        assertSame(second, press(first, View.FOCUS_RIGHT));
-        View below = press(second, View.FOCUS_DOWN);
         assertEquals(1, adapter.focusedCard(list).row);
-        assertSame("return to the last card", second, press(below, View.FOCUS_UP));
-        assertSame(play, press(second, View.FOCUS_UP));
-        assertSame(second, press(play, View.FOCUS_DOWN));
-        assertSame(play, press(second, View.FOCUS_UP));
+        View second = press(first, View.FOCUS_RIGHT);
+        assertEquals(new ConsoleHomeAdapter.Cursor(1, 1), adapter.focusedCard(list));
+        View below = press(second, View.FOCUS_DOWN);
+        assertEquals("Down passes the next heading", 2, adapter.focusedCard(list).row);
+        View heading = press(below, View.FOCUS_UP);
+        assertEquals("Up stops on it: it opens all of the shelf's games", R.id.shelf_head, heading.getId());
+        assertSame("back to the last card", second, press(heading, View.FOCUS_UP));
+        assertEquals(R.id.shelf_head, press(second, View.FOCUS_UP).getId());
+        assertSame(play, press(list.findFocus(), View.FOCUS_UP));
         assertSame(bar, press(play, View.FOCUS_UP));
-    }
-
-    @Test
-    @Config(qualifiers = "w1200dp-h750dp-land-xhdpi")
-    public void wideHeroAndRegularShelvesCannotExchangeCoverHolders() {
-        adapter.setTelevision(false);
-        adapter.setHeroes(true);
-        adapter.submit(model);
-        assertEquals(HomeHero.SHELF, adapter.rowKey(0));
-        ConsoleHomeAdapter.ShelfHolder hero = adapter.createViewHolder(list, adapter.getItemViewType(0));
-        ConsoleHomeAdapter.ShelfHolder row = adapter.createViewHolder(list, adapter.getItemViewType(1));
-        adapter.bindViewHolder(hero, 0);
-        adapter.bindViewHolder(row, 1);
-
-        // A regular shelf scrolled out of view. Its cards keep their size and click listener.
-        int type = row.adapter.getItemViewType(0);
-        ShelfAdapter.CardHolder cover = row.adapter.createViewHolder(row.cards, type);
-        row.cards.getRecycledViewPool().putRecycledView(cover);
-        assertEquals(0, hero.cards.getRecycledViewPool().getRecycledViewCount(hero.adapter.getItemViewType(0)));
-        ConsoleHomeAdapter.ShelfHolder next = adapter.createViewHolder(list, adapter.getItemViewType(1));
-        assertSame(cover, next.cards.getRecycledViewPool().getRecycledView(type));
     }
 
     @Test
@@ -441,45 +419,30 @@ public class HomeShelvesTest {
     }
 
     @Test
-    public void theHeroIsToldOncePerFrameWhateverTheKeysDid() {
-        LinearLayout hero = new LinearLayout(activity);
-        CountingText meta = new CountingText(activity, R.id.home_hero_meta);
-        CountingText title = new CountingText(activity, R.id.home_hero_title);
-        CountingText hints = new CountingText(activity, R.id.home_hero_hints);
-        hero.addView(meta);
-        hero.addView(title);
-        hero.addView(hints);
-        HomeAmbience ambience = new HomeAmbience(activity, null, hero, uuid -> null, () -> null, () -> true);
+    public void theStageIsWrittenOncePerFrameWhateverTheKeysDid() {
+        GameStage view = new GameStage(activity);
+        int[] writes = {0};
+        TextView title = view.findViewById(R.id.hero_title);
+        title.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { writes[0]++; }
+            @Override public void afterTextChanged(android.text.Editable s) { }
+        });
+        HomeAmbience ambience = new HomeAmbience(new HomeStage(view, new NoListener(), () -> null, uuid -> null), () -> false);
         for (int i = 0; i < 6; i++) {
             ConsoleHomeAdapter.Cursor at = new ConsoleHomeAdapter.Cursor(1, i);
             ambience.onCardFocus("shelf:library", adapter.itemAt(at), card(1, i));
         }
-        assertEquals("nothing is written between frames", 0, title.writes);
+        assertEquals("nothing is written between frames", 0, writes[0]);
         ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS);
-        assertEquals("one write for six cards", 1, title.writes);
+        assertEquals("one write for six cards", 1, writes[0]);
         assertEquals(adapter.itemAt(new ConsoleHomeAdapter.Cursor(1, 5)).game.title, title.getText().toString());
         // The same card told again costs no text layout.
         ambience.onCardFocus("shelf:library", adapter.itemAt(new ConsoleHomeAdapter.Cursor(1, 5)), card(1, 5));
         ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS);
-        assertEquals(1, title.writes);
+        assertEquals(1, writes[0]);
         assertEquals(adapter.keyAt(new ConsoleHomeAdapter.Cursor(1, 5)), ambience.current());
-    }
-
-    /** Counts what is written to it, to show the hero is not rewritten for every card a key passes. */
-    private static final class CountingText extends TextView {
-        int writes;
-
-        CountingText(Context context, int id) {
-            super(context);
-            setId(id);
-            writes = 0; // the constructor of a TextView writes its empty text
-
-        }
-
-        @Override public void setText(CharSequence text, BufferType type) {
-            writes++;
-            super.setText(text, type);
-        }
+        ambience.destroy();
     }
 
     private static final class NoListener implements ConsoleHomeAdapter.Listener {

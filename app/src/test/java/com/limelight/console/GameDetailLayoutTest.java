@@ -245,7 +245,7 @@ public class GameDetailLayoutTest {
             View play = page.findViewById(R.id.detail_play);
             assertNotNull(spacer);
             assertNotNull(sheet);
-            assertTrue("the toolbar clears the title", spacer.getHeight() >= page.findViewById(R.id.detail_top_bar).getHeight());
+            assertTrue("the way back clears the title", spacer.getHeight() >= page.findViewById(R.id.home_top_row).getHeight());
             assertEquals("a missing wide image reserves only enough room for Back", 76f,
                     spacer.getHeight() / page.getResources().getDisplayMetrics().density, 1f);
             assertTrue("hero spacer is above the sheet", bottomOnScreen(spacer) <= bottomOnScreen(sheet) - sheet.getHeight() + 2);
@@ -398,7 +398,7 @@ public class GameDetailLayoutTest {
         try {
             GameDetailShellTest.Detail page = page(controller, 1f);
             assertNull("landscape layout is not the portrait sheet", page.findViewById(R.id.detail_sheet));
-            assertNotNull("landscape layout keeps the back pill", page.findViewById(R.id.detail_back));
+            assertNull("a wide window goes back with its own Back", page.findViewById(R.id.shell_back));
             assertDetailTitleLineHeight(page);
         } finally {
             controller.pause().stop().destroy();
@@ -412,7 +412,7 @@ public class GameDetailLayoutTest {
         ActivityController<GameDetailShellTest.Detail> controller = open(1f);
         try {
             GameDetailShellTest.Detail page = page(controller, 1f);
-            assertNull("TV layout has no back pill", page.findViewById(R.id.detail_back));
+            assertNull("a remote has a key for the way back", page.findViewById(R.id.shell_back));
             assertDetailTitleLineHeight(page);
         } finally {
             controller.pause().stop().destroy();

@@ -69,7 +69,7 @@ public class HomeShellTest extends HomeShellCase {
         return TV_CAPSULE;
     }
 
-    private static final String TV_CAPSULE = "at 96,54 height 144 text 26.0 gap 0";
+    private static final String TV_CAPSULE = "at 0,0 height 144 text 30.0 gap 0";
 
     /** Home without the computer manager service: tests report hosts themselves. */
     public static class Home extends ConsoleHomeActivity {
@@ -340,12 +340,14 @@ public class HomeShellTest extends HomeShellCase {
 
     @Test
     public void theShoulderOrderIsTheBarsAndHomeCountsOnlyWhileShown() {
-        assertEquals(ShellBar.Destination.PCS, ShellBar.next(ShellBar.Destination.HOME, true, true));
-        assertEquals(ShellBar.Destination.SETTINGS, ShellBar.next(ShellBar.Destination.HOME, false, true));
-        assertEquals(ShellBar.Destination.HOME, ShellBar.next(ShellBar.Destination.SETTINGS, true, true));
-        assertEquals(ShellBar.Destination.HOME, ShellBar.next(ShellBar.Destination.PCS, false, true));
-        assertEquals("no Home in the bar", ShellBar.Destination.SETTINGS, ShellBar.next(ShellBar.Destination.PCS, false, false));
-        assertEquals(ShellBar.Destination.PCS, ShellBar.next(ShellBar.Destination.SETTINGS, true, false));
+        assertEquals(ShellBar.Destination.PCS, ShellBar.next(ShellBar.Destination.HOME, true, true, false));
+        assertEquals(ShellBar.Destination.SETTINGS, ShellBar.next(ShellBar.Destination.HOME, false, true, false));
+        assertEquals(ShellBar.Destination.HOME, ShellBar.next(ShellBar.Destination.SETTINGS, true, true, false));
+        assertEquals(ShellBar.Destination.HOME, ShellBar.next(ShellBar.Destination.PCS, false, true, false));
+        assertEquals("no Home in the bar", ShellBar.Destination.SETTINGS, ShellBar.next(ShellBar.Destination.PCS, false, false, false));
+        assertEquals(ShellBar.Destination.PCS, ShellBar.next(ShellBar.Destination.SETTINGS, true, false, false));
+        assertEquals("Work is between them where a PC offers it", ShellBar.Destination.WORK, ShellBar.next(ShellBar.Destination.HOME, true, true, true));
+        assertEquals(ShellBar.Destination.WORK, ShellBar.next(ShellBar.Destination.PCS, false, true, true));
     }
 
     private static boolean shoulder(Activity screen, int keyCode) {
@@ -531,5 +533,4 @@ public class HomeShellTest extends HomeShellCase {
             controller.pause().stop().destroy();
         }
     }
-
 }

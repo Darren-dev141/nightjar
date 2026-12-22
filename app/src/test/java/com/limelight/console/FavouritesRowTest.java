@@ -69,7 +69,7 @@ public class FavouritesRowTest {
         assertEquals(ConsoleHomeListAdapter.HEADER, adapter.viewTypeAt(0));
         assertEquals(ConsoleHomeListAdapter.COVER_GAME, adapter.viewTypeAt(1));
         assertEquals(ConsoleHomeListAdapter.HEADER, adapter.viewTypeAt(2));
-        assertEquals(ConsoleHomeListAdapter.WIDE_GAME, adapter.viewTypeAt(3));
+        assertEquals(ConsoleHomeListAdapter.COVER_GAME, adapter.viewTypeAt(3));
         FrameLayout parent = new FrameLayout(context);
         RecyclerView.ViewHolder first = adapter.onCreateViewHolder(parent, ConsoleHomeListAdapter.HEADER);
         adapter.onBindViewHolder(first, 0);
@@ -233,7 +233,7 @@ public class FavouritesRowTest {
         assertEquals(1, adapter.firstCard());
         assertEquals("favourite:tower:t-zelda", adapter.keyAt(1));
         int focus = adapter.initialFocus();
-        assertEquals(ConsoleHomeListAdapter.WIDE_GAME, adapter.viewTypeAt(focus));
+        assertEquals(ConsoleHomeListAdapter.COVER_GAME, adapter.viewTypeAt(focus));
         assertTrue(adapter.keyAt(focus).startsWith("continue:tower:11"));
     }
 

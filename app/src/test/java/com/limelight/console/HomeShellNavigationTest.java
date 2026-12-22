@@ -12,7 +12,6 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
-import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
@@ -305,7 +304,7 @@ public class HomeShellNavigationTest extends HomeShellCase {
             HomeAmbience ambience = ReflectionHelpers.getField(home, "ambience");
             assertEquals("the hero follows the card focus would start on", shelves.keyAt(first), ambience.current());
             assertEquals(shelves.itemAt(first).game.title,
-                    ((TextView) home.findViewById(R.id.home_hero_title)).getText().toString());
+                    ((TextView) home.findViewById(R.id.hero_title)).getText().toString());
         } finally {
             controller.pause().stop().destroy();
         }
@@ -428,24 +427,25 @@ public class HomeShellNavigationTest extends HomeShellCase {
             HomeShellTest.Home home = controller.get();
             layOut(home);
             ViewCompat.dispatchApplyWindowInsets(home.getWindow().getDecorView(), new WindowInsetsCompat.Builder().build());
-            View lens = home.findViewById(R.id.home_search);
+            View lens = home.findViewById(R.id.home_search), stage = home.findViewById(R.id.home_stage);
+            int before = stage.getVisibility();
             lens.performClick();
             ShadowLooper.idleMainLooper();
             assertNull("no other page", shadowOf(home).getNextStartedActivity());
             View bar = home.findViewById(R.id.home_search_bar);
             assertEquals(View.VISIBLE, bar.getVisibility());
-            assertEquals(View.INVISIBLE, home.findViewById(R.id.home_top_row).getVisibility());
-            assertEquals("the title makes room", View.INVISIBLE, home.findViewById(R.id.home_hero).getVisibility());
+            assertTrue("the frame's bar stays", home.findViewById(R.id.shell_top).isShown());
+            assertEquals("the stage makes room", View.INVISIBLE, stage.getVisibility());
             layOut(home);
             int foot = ((ViewGroup.MarginLayoutParams) bar.getLayoutParams()).topMargin + bar.getHeight();
+            assertTrue("the field stands under the bar", ((ViewGroup.MarginLayoutParams) bar.getLayoutParams()).topMargin
+                    >= home.findViewById(R.id.shell_top).getHeight());
             View results = home.findViewById(R.id.home_search_results);
-            assertEquals("covers end at the field's foot and go no further", foot, results.getTop());
+            assertTrue("covers end at the field's foot and go no further", results.getTop() >= foot);
             assertEquals(new Rect(0, 0, results.getWidth(), results.getHeight()), results.getClipBounds());
-            assertEquals("a fading edge stands at the padding", 0, results.getPaddingTop());
             home.getOnBackPressedDispatcher().onBackPressed();
             assertEquals(View.GONE, bar.getVisibility());
-            assertEquals(View.VISIBLE, home.findViewById(R.id.home_top_row).getVisibility());
-            assertEquals(View.VISIBLE, home.findViewById(R.id.home_hero).getVisibility());
+            assertEquals("and comes back as it was", before, stage.getVisibility());
         } finally {
             controller.pause().stop().destroy();
         }
@@ -549,16 +549,13 @@ public class HomeShellNavigationTest extends HomeShellCase {
         }
     }
 
-    /** nightjar#7: a TV's grid and list ran into the overscan band; they stand back to it, the shelves as before. */
+    /** nightjar#7: a TV's grid and list ran into the overscan band; every page's margin keeps out of it. */
     @Test
-    @Config(qualifiers = "television")
-    public void onTelevisionTheGridAndListStandBackToTheOverscanEdge() {
-        Resources res = context.getResources();
-        int overscan = res.getDimensionPixelSize(R.dimen.shell_overscan_horizontal);
-        int card = res.getDimensionPixelSize(R.dimen.cover_inset);
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    public void onTelevisionAPagesMarginStandsBackToTheOverscanEdge() {
+        int overscan = context.getResources().getDimensionPixelSize(R.dimen.shell_overscan_horizontal);
         assertTrue(overscan > 0);
-        assertEquals(overscan - card, HomeChrome.listInset(res, GlassForm.TELEVISION, false));
-        assertEquals(0, HomeChrome.listInset(res, GlassForm.TELEVISION, true));
+        assertEquals(overscan, com.limelight.ui.PageMetrics.of(context).marginPx());
     }
 
     @Test

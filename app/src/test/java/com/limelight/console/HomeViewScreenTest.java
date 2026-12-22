@@ -354,7 +354,7 @@ public class HomeViewScreenTest {
                     if (method.getName().equals("onGameMenu")) menus.add(((HomeModel.GameCard) args[0]).title);
                     return method.getReturnType() == boolean.class ? false : null;
                 });
-        ConsoleHomeListAdapter adapter = new ConsoleHomeListAdapter(home, null, uuid -> null, recorder, true);
+        ConsoleHomeListAdapter adapter = new ConsoleHomeListAdapter(home, null, uuid -> null, recorder);
         adapter.setListLayout(true);
         // Home's span lookup reads its adapter field: this one, with a listener that records.
         ReflectionHelpers.setField(home, "adapter", adapter);
@@ -671,22 +671,16 @@ public class HomeViewScreenTest {
         assertNull(prefs.getString(HomeView.KEY_SIZE, null));
     }
 
-    /** nightjar#7 (TCL C6K): a TV grid of five left PCs one per row in a narrow card; counts pair up from four on. */
+    /** nightjar#7 (TCL C6K): a TV grid left PCs one per row in a narrow card; from four columns on two stand beside each other. */
     @Test
-    public void aTvGridKeepsAnEvenCountAndPairsItsPcs() {
-        assertEquals(4, ConsoleHomeActivity.tvColumnsFor(1800, 360));
-        assertEquals(3, ConsoleHomeActivity.tvColumnsFor(1800, 600));
-        assertEquals(6, ConsoleHomeActivity.tvColumnsFor(1800, 257));
-        for (int columns : new int[]{2, 3, 4, 6, 8, 10}) {
-            int wide = ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.HOST, columns, true);
-            assertEquals(wide, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.WIDE_GAME, columns, true));
-            assertEquals("wide cards fill rows evenly", 0, columns % wide);
-            assertTrue("at most two PCs across", columns / wide <= 2);
-            assertEquals(columns, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.HEADER, columns, true));
-            assertEquals(1, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.COVER_GAME, columns, true));
+    public void aTvGridPairsItsPcs() {
+        for (int columns : new int[]{4, 5, 6, 7, 8, 10}) {
+            int pc = HomeFocusManager.spanOf(ConsoleHomeListAdapter.HOST, columns);
+            assertEquals("two PCs across " + columns, 2, columns / pc);
+            assertEquals(columns, HomeFocusManager.spanOf(ConsoleHomeListAdapter.HEADER, columns));
+            assertEquals(1, HomeFocusManager.spanOf(ConsoleHomeListAdapter.COVER_GAME, columns));
         }
-        // A phone and a tablet keep their wide cards as they were.
-        assertEquals(2, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.HOST, 6));
+        for (int columns : new int[]{2, 3}) assertEquals("a narrow grid gives a PC the row", columns, HomeFocusManager.spanOf(ConsoleHomeListAdapter.HOST, columns));
     }
 
     @Test
