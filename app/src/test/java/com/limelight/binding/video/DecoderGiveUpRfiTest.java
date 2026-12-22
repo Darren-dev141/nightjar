@@ -103,6 +103,7 @@ public class DecoderGiveUpRfiTest {
                 .putBoolean("checkbox_vulkan_render", true)
                 .putString("upscaling_mode", "fsr1")
                 .putBoolean("checkbox_frame_warp", true)
+                .putBoolean("checkbox_motion_cover", true)
                 .putBoolean("checkbox_vrr", true)
                 .commit();
 
@@ -128,6 +129,7 @@ public class DecoderGiveUpRfiTest {
         assertFalse("vulkan must be reset on strike 3", settings.contains("checkbox_vulkan_render"));
         assertFalse("upscaling must be reset on strike 3", settings.contains("upscaling_mode"));
         assertFalse("frame warp must be reset on strike 3", settings.contains("checkbox_frame_warp"));
+        assertFalse("smooth over lost frames must be reset on strike 3", settings.contains("checkbox_motion_cover"));
         assertFalse("vrr must be reset on strike 3", settings.contains("checkbox_vrr"));
     }
 

@@ -1,1 +1,2 @@
-- **Lost frames no longer have to freeze the picture.** Turn on **Smooth over lost frames** (Settings → Video → More) and the last whole frame keeps moving with the game's camera until the next one arrives. Turns and sidesteps look close to the real thing for a few frames; walking figures hold their pose. Off by default, and it needs Rubylight 8.0.2 or newer on the PC.
+## en
+- **Smooth over lost frames** (Settings → Video → More, off by default) keeps the last whole frame moving with the game's camera when Wi-Fi drops frames, instead of freezing it. It needs an up-to-date Rubylight on the PC.

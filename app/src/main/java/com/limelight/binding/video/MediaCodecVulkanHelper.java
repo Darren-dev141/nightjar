@@ -645,7 +645,8 @@ final class MediaCodecVulkanHelper {
         }
         GlesUpscaler presenter = r.upscaler;
         boolean active = presenter != null;
-        String mode = active ? (presenter.drawsFrameWarp() ? r.context.getString(R.string.title_frame_warp) :
+        String mode = active ? (presenter.drawsFrameWarp() ? r.context.getString(r.prefs.frameWarp ?
+                R.string.title_frame_warp : R.string.title_motion_cover) :
                 r.context.getResources().getStringArray(R.array.upscaling_names)[r.prefs.upscalingMode.ordinal()]) :
                 r.context.getString(R.string.upscaling_direct);
         float addedMs = r.upscalingPolicy == null ? -1 : r.upscalingPolicy.getAddedMs();
