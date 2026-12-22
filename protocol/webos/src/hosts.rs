@@ -29,6 +29,13 @@ const COVER_DISK_BUDGET: u64 = 40 * 1024 * 1024;
 /// High-water mark above [`COVER_DISK_BUDGET`] before scanning the disk cache to prune.
 const COVER_DISK_HIGH_WATER: u64 = COVER_DISK_BUDGET + 4 * 1024 * 1024;
 
+/// What the cache holds for a game whose PC has no cover. Never an empty file: a power cut leaves
+/// those where a cover was being written.
+const NO_COVER: &[u8] = b"no cover";
+/// The most memory one cover may take while it is decoded, about 24 million pixels: a TV gives an
+/// app little, and draws the cover at 360x480.
+const COVER_DECODE_BYTES: u64 = 96 * 1024 * 1024;
+
 const MDNS_SERVICE: &str = "_nvstream._tcp.local.";
 
 /// Build the request from the same snapshot used for identity and pairing checks.
@@ -604,7 +611,7 @@ fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
                 }
                 let mut wrote_cache = false;
                 let cover = match std::fs::read(&file) {
-                    Ok(cached) if cached.is_empty() => CoverOutcome::Missing,
+                    Ok(cached) if cached == NO_COVER => CoverOutcome::Missing,
                     Ok(cached) => match image::load_from_memory(&cached) {
                         Ok(img) => CoverOutcome::Ready(img.to_rgba8()),
                         Err(_) => {
@@ -614,7 +621,7 @@ fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
                     },
                     Err(_) => match job.client.as_ref().map(|c| c.box_art(job.app_id)) {
                         Ok(Ok(bytes)) if nightjar_core::http::is_placeholder_box_art(&bytes) => {
-                            if std::fs::write(&file, b"").is_ok() {
+                            if std::fs::write(&file, NO_COVER).is_ok() {
                                 let freed = remove_stale_cover_versions(&dir, job.app_id, &file);
                                 cache_bytes = cache_bytes.saturating_sub(freed);
                                 wrote_cache = true;
@@ -774,12 +781,21 @@ fn prune_cover_disk_cache(root: &Path, budget: u64) -> u64 {
 
 /// A cover from the PC (PNG or JPEG) at a little over the size a tile draws it.
 fn thumbnail(bytes: &[u8]) -> Option<image::RgbaImage> {
-    Some(
-        image::load_from_memory(bytes)
-            .ok()?
-            .thumbnail(360, 480)
-            .to_rgba8(),
-    )
+    thumbnail_within(bytes, COVER_DECODE_BYTES)
+}
+
+fn thumbnail_within(bytes: &[u8], most: u64) -> Option<image::RgbaImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(most);
+    reader.limits(limits);
+    let cover = reader
+        .decode()
+        .map_err(|e| logf!("a cover could not be decoded: {e}"))
+        .ok()?;
+    Some(cover.thumbnail(360, 480).to_rgba8())
 }
 
 /// A file name from a PC's id or an art version.
@@ -885,6 +901,21 @@ mod tests {
             verify_identity("pc", &info).unwrap_err(),
             "This PC is not paired."
         );
+    }
+
+    #[test]
+    fn a_cover_is_decoded_only_within_its_memory_limit() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::new(600, 800)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .expect("encode");
+        let png = png.into_inner();
+        let size = thumbnail(&png).expect("a usual cover").dimensions();
+        assert_eq!(size, (360, 480));
+        assert!(thumbnail_within(&png, 600 * 800 * 4 - 1).is_none());
+        // What a power cut leaves is no cover, and not the mark for a game without one either.
+        assert!(thumbnail(b"").is_none());
+        assert!(!NO_COVER.is_empty() && thumbnail(NO_COVER).is_none());
     }
 
     #[test]
