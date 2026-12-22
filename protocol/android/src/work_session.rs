@@ -33,8 +33,8 @@ use nightjar_core::work_clipboard::{
     Format as ClipboardFormat, Item as ClipboardItem, Revision as ClipboardRevision,
 };
 use nightjar_core::work_connection::{
-    ActiveRoutes, Channels, Event as ChannelEvent, PendingDirectFile, Route, Service,
-    WorkTlsConfig, connect as connect_work_channels,
+    ActiveRoutes, Channels, ConnectError, Event as ChannelEvent, PendingDirectFile, Route, Service,
+    WorkTlsConfig, connect as connect_work_channels, connect_transport,
 };
 use nightjar_core::work_files::{
     Direction as FileDirection, Error as FileError, File as WorkFile,
@@ -317,6 +317,15 @@ struct ReconnectBase {
     pinned_host_cert_der: Vec<u8>,
     identity: ClientIdentity,
     workspaces_offered: bool,
+}
+
+/// What a reconnect takes along to dial the host while its session is unlocked.
+struct ReconnectDial {
+    base: ReconnectBase,
+    config: WorkTlsConfig,
+    controller: Arc<Mutex<WindowController>>,
+    stamp: FrameStamp,
+    continuous: bool,
 }
 
 /// One pending host WebAuthn ceremony (sanitized CTAP2 bytes only).
@@ -5103,7 +5112,8 @@ pub fn reconnect_session_with_binding(
         return Err("invalid Work reconnect ticket".to_owned());
     }
     let role = parse_role(role_raw)?;
-    SESSIONS
+    let unknown = || "unknown or closed Work session handle".to_owned();
+    let dial = SESSIONS
         .with(handle, |state| {
             if state.channels.is_some() {
                 return Err("Work session is already connected".to_owned());
@@ -5141,43 +5151,65 @@ pub fn reconnect_session_with_binding(
                 PresentationId::new(parse_presentation_id(scope_raw))
             };
             let scope = Scope { presentation, role };
-            let (stamp, channels) = {
-                let mut controller = lock(&state.controller);
-                let begin = controller
-                    .begin_attach(scope)
-                    .map_err(|err| format!("work reattach refused locally: {err:?}"))?;
-                let accepted = controller
-                    .receive_attachment(AttachmentResponse {
-                        request: begin.request.request,
-                        selection_revision: begin.request.selection_revision,
-                        result: AttachmentResult::Affirmative {
-                            generation,
-                            isolation_verified: true,
-                            scope,
-                        },
-                    })
-                    .map_err(|err| format!("work reattachment rejected locally: {err:?}"))?;
-                let stamp = FrameStamp {
-                    generation: accepted.generation,
-                    selection_revision: accepted.selection_revision,
-                    presentation: accepted.scope.presentation,
-                };
-                drop(controller);
-                let config = WorkTlsConfig::new(
-                    base.address.clone(),
-                    work_port,
-                    base.pinned_host_cert_der.clone(),
-                    base.identity.clone(),
-                    attachment_token,
-                    generation,
-                    role,
-                );
-                let controller = lock(&state.controller);
-                let mut channels = connect_work_channels(&config, &controller, stamp)
-                    .map_err(|err| format!("Work TLS 1.3 reconnect failed: {err}"))?;
-                channels.set_capabilities(state.capabilities);
-                (stamp, channels)
+            let mut controller = lock(&state.controller);
+            let begin = controller
+                .begin_attach(scope)
+                .map_err(|err| format!("work reattach refused locally: {err:?}"))?;
+            let accepted = controller
+                .receive_attachment(AttachmentResponse {
+                    request: begin.request.request,
+                    selection_revision: begin.request.selection_revision,
+                    result: AttachmentResult::Affirmative {
+                        generation,
+                        isolation_verified: true,
+                        scope,
+                    },
+                })
+                .map_err(|err| format!("work reattachment rejected locally: {err:?}"))?;
+            let stamp = FrameStamp {
+                generation: accepted.generation,
+                selection_revision: accepted.selection_revision,
+                presentation: accepted.scope.presentation,
             };
+            drop(controller);
+            let config = WorkTlsConfig::new(
+                base.address.clone(),
+                work_port,
+                base.pinned_host_cert_der.clone(),
+                base.identity.clone(),
+                attachment_token,
+                generation,
+                role,
+            );
+            Ok(ReconnectDial {
+                base,
+                config,
+                controller: state.controller.clone(),
+                stamp,
+                continuous,
+            })
+        })
+        .ok_or_else(unknown)??;
+    // Dial with the session unlocked. Android's interface thread asks this handle on every status
+    // update, and closes it when the user leaves: behind a dial that waits out its timeouts it
+    // would stand still for ten seconds.
+    let failed = |err: ConnectError| format!("Work TLS 1.3 reconnect failed: {err}");
+    let transport = connect_transport(&dial.config).map_err(failed)?;
+    SESSIONS
+        .with(handle, |state| {
+            let ReconnectDial {
+                base,
+                controller,
+                stamp,
+                continuous,
+                ..
+            } = dial;
+            if state.channels.is_some() || !Arc::ptr_eq(&state.controller, &controller) {
+                return Err("Work session changed while it reconnected".to_owned());
+            }
+            let mut channels = Channels::attach(transport, &lock(&state.controller), stamp)
+                .map_err(|err| failed(ConnectError::Bind(err)))?;
+            channels.set_capabilities(state.capabilities);
             let open_params = OpenParams {
                 address: base.address.clone(),
                 http_port: base.http_port,
@@ -5245,7 +5277,7 @@ pub fn reconnect_session_with_binding(
                 phase,
             })
         })
-        .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
+        .ok_or_else(unknown)?
 }
 
 /// Sends one captured 5 ms microphone PCM block over the active `work_audio`
@@ -9673,6 +9705,96 @@ mod tests {
             })
             .unwrap();
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        fixture.stop();
+    }
+
+    #[test]
+    fn a_session_answers_and_closes_while_its_reconnect_waits_for_the_host() {
+        let binding = "fee1471200c4413891d90e8c64980b17";
+        let generation = 71u64;
+        let fixture = LoopbackFixture::start("android_work_stalled_1", generation);
+        let params =
+            fixture.open_params("android_work_stalled_1", generation, Role::Control, false);
+        let handle = open_session_with_binding(params, Some(binding))
+            .unwrap()
+            .handle;
+        suspend_session(handle).unwrap();
+
+        // A host that takes the connection and never says a word of TLS.
+        let host = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = host.local_addr().unwrap().port();
+        let reconnect = std::thread::spawn(move || {
+            reconnect_session_with_binding(
+                handle,
+                port,
+                "android_work_stalled_2",
+                generation + 1,
+                "control",
+                "1",
+                Some(binding),
+            )
+        });
+        let (dialled, _) = host.accept().unwrap();
+
+        let (done_tx, done) = mpsc::channel();
+        std::thread::spawn(move || {
+            let answered =
+                set_capabilities(handle, WorkstationCapabilities::default(), false).is_ok();
+            let closed = close_session(handle, CloseReason::Disconnect).is_ok();
+            let _ = done_tx.send((answered, closed));
+        });
+        assert_eq!(
+            done.recv_timeout(Duration::from_secs(2)),
+            Ok((true, true)),
+            "the session waits for its host"
+        );
+
+        drop(dialled);
+        assert!(
+            reconnect.join().unwrap().is_err(),
+            "a closed session came back"
+        );
+        fixture.stop();
+    }
+
+    #[test]
+    fn a_reconnect_does_not_come_back_to_a_session_closed_meanwhile() {
+        let binding = "fee1471200c4413891d90e8c64980b17";
+        let (token1, token2) = ("android_work_left_1", "android_work_left_2");
+        let generation = 71u64;
+        let fixture = LoopbackFixture::start(token1, generation);
+        let params = fixture.open_params(token1, generation, Role::Control, false);
+        let handle = open_session_with_binding(params, Some(binding))
+            .unwrap()
+            .handle;
+        suspend_session(handle).unwrap();
+
+        // The host answers only once the session is gone.
+        let server = LoopbackFixture::bind_server(&fixture.server_id, &fixture.client_id);
+        let port = server.port();
+        let reconnect = std::thread::spawn(move || {
+            reconnect_session_with_binding(
+                handle,
+                port,
+                token2,
+                generation + 1,
+                "control",
+                "1",
+                Some(binding),
+            )
+        });
+        while SESSIONS.with(handle, |state| lock(&state.controller).session().phase())
+            == Some(Phase::Detached)
+        {
+            std::thread::yield_now();
+        }
+        close_session(handle, CloseReason::Disconnect).unwrap();
+        let _served = server.accept_transport(token2, generation + 1, Duration::from_secs(5));
+
+        assert_eq!(
+            reconnect.join().unwrap().unwrap_err(),
+            "unknown or closed Work session handle"
+        );
         fixture.stop();
     }
 
