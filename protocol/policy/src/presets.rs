@@ -92,6 +92,9 @@ pub struct Current {
     pub default_upscaling: bool,
     /// The frame pacing, where it is one a preset sets.
     pub pacing: Option<Pacing>,
+    /// The client's own default pacing. Native sets Lowest latency, and settings nobody changed
+    /// still read as Native.
+    pub standard_pacing: Pacing,
     /// Whether the platform's aggressive ultra-low-latency toggle is active (V-Sync off on
     /// desktop; VRR on where offered on Android). Distinguishes [`Preset::Enthusiast`] from
     /// [`Preset::Native`].
@@ -193,12 +196,14 @@ impl Preset {
             Self::Native => !current.ultra_low_latency,
             Self::SmoothTv | Self::WifiAway | Self::BatterySaver => true,
         };
+        let pacing_ok = current.pacing == Some(self.pacing())
+            || self == Self::Native && current.pacing == Some(current.standard_pacing);
         if current.resolution_scale != Some(self.resolution_scale())
             || !fps
             || !current.default_bitrate
             || current.vrr.is_some_and(|on| on != self.vrr())
             || !current.default_upscaling
-            || current.pacing != Some(self.pacing())
+            || !pacing_ok
             || !ull_ok
         {
             return false;
@@ -246,10 +251,52 @@ mod tests {
             vrr: Some(true),
             default_upscaling: true,
             pacing: Some(Pacing::Latency),
+            standard_pacing: Pacing::Latency,
             ultra_low_latency: false,
             latency_switches_on: true,
             power: None,
         }
+    }
+
+    /// With Balanced as the client's default (Windows), Native's own Lowest latency and the
+    /// default both read as Native, and as no other preset.
+    #[test]
+    fn the_clients_default_pacing_reads_as_native() {
+        let balanced = Current {
+            pacing: Some(Pacing::Balanced),
+            ..native()
+        };
+        assert_eq!(
+            chosen(&balanced),
+            None,
+            "where Lowest latency is the default"
+        );
+        let windows = Current {
+            standard_pacing: Pacing::Balanced,
+            ..balanced
+        };
+        assert_eq!(chosen(&windows), Some(Preset::Native));
+        for (pacing, reads) in [
+            (Pacing::Latency, Some(Preset::Native)),
+            (Pacing::Smoothness, None),
+            (Pacing::CapFps, None),
+        ] {
+            let current = Current {
+                pacing: Some(pacing),
+                ..windows
+            };
+            assert_eq!(chosen(&current), reads, "{pacing:?}");
+        }
+        let enthusiast = Current {
+            vrr: Some(false),
+            ultra_low_latency: true,
+            ..windows
+        };
+        assert_eq!(
+            chosen(&enthusiast),
+            None,
+            "Enthusiast means Lowest latency only"
+        );
     }
 
     fn battery() -> Current {
