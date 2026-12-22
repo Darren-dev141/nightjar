@@ -22,9 +22,11 @@ pub const COLUMNS: usize = 2;
 /// A tile's height.
 pub const CARD_H: f32 = t::SIZE_CONTROL_CENTER_CARD;
 const RADIUS: u8 = t::RADIUS_TILE as u8;
-const PAD_X: f32 = 14.0;
-const ICON: f32 = 22.0;
-const ICON_GAP: f32 = space::M;
+pub(crate) const PAD_X: f32 = 14.0;
+pub(crate) const ICON: f32 = 22.0;
+pub(crate) const ICON_GAP: f32 = space::M;
+/// A tile narrower than this (a TV's) stands its words closer to its icon and its edges.
+const NARROW: f32 = 172.0;
 /// The height of the controller button's name on a tile.
 const CAP_H: f32 = 22.0;
 /// The width of a list that stands beside its name.
@@ -75,7 +77,7 @@ pub fn lines(
 }
 
 /// The surface under a tile: its fill, the pointer's lift and the focus ring.
-fn surface(ui: &Ui, rect: Rect, on: bool, response: &Response) {
+pub(crate) fn surface(ui: &Ui, rect: Rect, on: bool, response: &Response) {
     let (ctx, r) = (ui.ctx(), f32::from(RADIUS));
     let mut shapes = Vec::new();
     if high_contrast() {
@@ -149,14 +151,19 @@ pub fn card(ui: &mut Ui, id: Id, width: f32, card: &Card<'_>) -> Response {
     surface(ui, rect, on, &response);
     let (ink, quiet) = inks();
     let state_ink = if on { ruby_ink() } else { quiet };
-    let mut left = rect.left() + PAD_X;
+    let (pad, icon_gap) = if width < NARROW {
+        (11.0, 9.0)
+    } else {
+        (PAD_X, ICON_GAP)
+    };
+    let mut left = rect.left() + pad;
     if let Some(icon) = card.icon {
         let at =
             Rect::from_center_size(pos2(left + ICON / 2.0, rect.center().y), Vec2::splat(ICON));
         glyphs::icon(ui.painter(), at, icon, if on { state_ink } else { ink });
-        left = at.right() + ICON_GAP;
+        left = at.right() + icon_gap;
     }
-    let mut right = rect.right() - PAD_X;
+    let mut right = rect.right() - pad;
     if let Some(name) = card.cap {
         right -= cap(ui, pos2(right, rect.center().y), name) + space::S;
     }
@@ -244,17 +251,14 @@ fn named<R>(
     add: impl FnOnce(&mut Ui, f32) -> R,
 ) -> R {
     status_row(ui, label, value.unwrap_or_default());
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = space::S;
-        ui.add_space(menu_style::PAD - ui.spacing().item_spacing.x);
-        let width = (ui.available_width() - menu_style::PAD).max(96.0);
-        ui.vertical(|ui| {
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(menu_style::PAD as i8, 0))
+        .show(ui, |ui| {
+            let width = ui.available_width().max(96.0);
             ui.set_width(width);
             add(ui, width)
         })
         .inner
-    })
-    .inner
 }
 
 /// A control under its name, lined up with it. `add` is told the width it has.
