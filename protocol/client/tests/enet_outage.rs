@@ -467,7 +467,9 @@ fn a_slow_jittery_or_mobile_link_sees_no_resend_storm() {
             1.5,
         ),
     ];
-    eprintln!("\n| input every 20 ms | datagrams before | after | input delay mean before | after | worst before | after |");
+    eprintln!(
+        "\n| input every 20 ms | datagrams before | after | input delay mean before | after | worst before | after |"
+    );
     eprintln!("|---|---|---|---|---|---|---|");
     for (name, link, shape, most) in cases {
         let (before, start) = steady_input(link, Resend::Stock, shape);
@@ -511,7 +513,9 @@ fn a_slow_jittery_or_mobile_link_sees_no_resend_storm() {
 
 #[test]
 fn a_hundred_messages_in_an_outage_resend_no_faster_than_the_link_answers() {
-    eprintln!("\n| 100 messages, 1 s outage, RTT | datagrams before | after | bytes before | after | peak per 100 ms after |");
+    eprintln!(
+        "\n| 100 messages, 1 s outage, RTT | datagrams before | after | bytes before | after | peak per 100 ms after |"
+    );
     eprintln!("|---|---|---|---|---|---|");
     for link in [
         LINKS[0],
