@@ -28,6 +28,8 @@ pub struct DescribeInfo {
     pub hevc: bool,
     pub packed444_modes: u8,
     pub packed444_layered_modes: u8,
+    /// `a=x-rl-video.packed444Hdr10Plus:1`: a 10-bit packed stream can carry HDR10+.
+    pub packed_hdr10_plus: bool,
     /// A `PYROWAVE/90000` rtpmap and the supported bitstream revision.
     pub pyrowave: bool,
     pub reference_frame_invalidation: bool,
@@ -234,6 +236,10 @@ impl DescribeInfo {
                 })
                 .unwrap_or(0)
                 & rubylight_protocol::packed444::ALL_MODES,
+            packed_hdr10_plus: attribute(
+                sdp,
+                rubylight_protocol::packed444::HDR10_PLUS_DESCRIBE_ATTRIBUTE,
+            ) == Some("1"),
             reference_frame_invalidation: sdp.contains("x-nv-video[0].refPicInvalidation"),
             sunshine_feature_flags: sdp_attribute_u32(sdp, "x-ss-general.featureFlags")
                 .unwrap_or(0),

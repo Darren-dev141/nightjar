@@ -8,10 +8,19 @@ pub const VERSION_ATTRIBUTE: &str = "x-rl-video.packed444Version";
 pub const MODES_ATTRIBUTE: &str = "x-rl-video.packed444Modes";
 pub const LAYERED_MODES_ATTRIBUTE: &str = "x-rl-video.packed444LayeredModes";
 pub const REQUEST_ATTRIBUTE: &str = "x-rl-video[0].chromaPacking";
+/// DESCRIBE attribute, `1`: the host can put HDR10+ metadata, measured on the picture before it is
+/// packed, into a 10-bit packed stream. Offered beside [`MODES_ATTRIBUTE`].
+pub const HDR10_PLUS_DESCRIBE_ATTRIBUTE: &str = "x-rl-video.packed444Hdr10Plus";
+/// ANNOUNCE attribute, `1`: this 10-bit packed stream carries HDR10+ ([`HDR10_PLUS_DESCRIBE_ATTRIBUTE`]).
+/// The coded picture is sample data in an SDR bitstream, so a client that asks keeps the metadata
+/// from any decoder that would tone-map by it, and applies it to the unpacked picture.
+pub const HDR10_PLUS_ANNOUNCE_ATTRIBUTE: &str = "x-rl-video[0].packed444Hdr10Plus";
 pub const ALL_MODES: u8 = 15;
 // Residual quantization is small relative to 10-bit precision. The measured
 // 8-bit colour error does not justify automatically replacing version 1.
 pub const LAYERED_MODES: u8 = 2 | 8;
+/// The 10-bit modes, which HDR needs.
+pub const TEN_BIT_MODES: u8 = 2 | 8;
 
 pub const fn supported(version: u8) -> bool {
     matches!(version, VERSION | LAYERED_VERSION)
