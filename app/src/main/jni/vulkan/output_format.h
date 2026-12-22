@@ -6,6 +6,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <string>
 
 namespace vkr {
 
@@ -105,6 +107,18 @@ inline OutputChoice vkSelectOutput(const OutputSurfaceFormat* formats, size_t co
         choice.colorSpace = formats[0].colorSpace;
     }
     return choice;
+}
+
+// What the problem report says about the static HDR10 metadata given with the picture, in nits: a
+// screen tone maps by it, its black level included (nightjar#360). Without a peak nothing was given
+// (VulkanRenderer::applyHdrMetadata()).
+inline std::string hdrMetadataReport(bool given, float peak, float black, float maxCll, float maxFall) {
+    if (!given || !(peak > 0.0f)) return ", no HDR metadata";
+    char text[96];
+    snprintf(text, sizeof(text), ", HDR metadata %.0f to %.4f nits, MaxCLL %.0f, MaxFALL %.0f",
+             static_cast<double>(peak), static_cast<double>(black), static_cast<double>(maxCll),
+             static_cast<double>(maxFall));
+    return text;
 }
 
 }  // namespace vkr

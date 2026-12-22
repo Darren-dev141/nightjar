@@ -1,11 +1,13 @@
 #pragma once
 
-// The component swizzle of the decoder buffers' YCbCr conversion. Values match VkComponentSwizzle
-// and VkFormat (vulkan_renderer.cpp asserts them) and the PCI vendor ID in
+// The component swizzle of the decoder buffers' YCbCr conversion, and what the problem report says
+// about that conversion. Values match VkComponentSwizzle, VkSamplerYcbcrModelConversion,
+// VkSamplerYcbcrRange and VkFormat (vulkan_renderer_internal.h asserts them) and the PCI vendor ID in
 // VkPhysicalDeviceProperties::vendorID, kept independent of the Vulkan headers so the host tests
 // can run it.
 
 #include <cstdint>
+#include <string>
 
 namespace vkr {
 
@@ -43,6 +45,36 @@ Mapping ycbcrComponents(Mapping reported, uint32_t vendorId, int32_t format) {
     reported.r = static_cast<Swizzle>(b == kVkComponentSwizzleR ? kVkComponentSwizzleIdentity : b);
     reported.b = static_cast<Swizzle>(r == kVkComponentSwizzleB ? kVkComponentSwizzleIdentity : r);
     return reported;
+}
+
+constexpr int32_t kVkYcbcrModel709 = 2;
+constexpr int32_t kVkYcbcrModel601 = 3;
+constexpr int32_t kVkYcbcrModel2020 = 4;
+constexpr int32_t kVkYcbcrRangeFull = 0;
+constexpr int32_t kVkYcbcrRangeNarrow = 1;
+
+// How a YCbCr buffer is coded: a VkSamplerYcbcrModelConversion and a VkSamplerYcbcrRange
+struct YcbcrCoding {
+    int32_t model, range;
+};
+
+inline std::string ycbcrCodingName(YcbcrCoding coding) {
+    const std::string model = coding.model == kVkYcbcrModel2020 ? "BT.2020" :
+                              coding.model == kVkYcbcrModel709 ? "BT.709" :
+                              coding.model == kVkYcbcrModel601 ? "BT.601" :
+                                                                 "model " + std::to_string(coding.model);
+    return model + (coding.range == kVkYcbcrRangeFull ? " full" :
+                    coding.range == kVkYcbcrRangeNarrow ? " limited" : " range " + std::to_string(coding.range));
+}
+
+// What the problem report says about how the decoder's buffers became RGB: the coding the stream was
+// asked for, which the conversion uses, what the driver suggested for the first buffer, and the
+// buffer's format. A range the two disagree on moves black (nightjar#360). A part of its own (" | "),
+// as the report's log keeps 300 characters a line and breaks only between parts.
+inline std::string conversionReport(YcbcrCoding used, YcbcrCoding suggested, int32_t format, uint64_t externalFormat) {
+    return " | Vulkan input " + ycbcrCodingName(used) + " (buffer says " + ycbcrCodingName(suggested) + ", " +
+           (externalFormat != 0 ? "external format " + std::to_string(externalFormat) :
+                                  "format " + std::to_string(format)) + ")";
 }
 
 }  // namespace vkr

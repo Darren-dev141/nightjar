@@ -283,6 +283,9 @@ private:
         VkChromaLocation xChromaOffset = VK_CHROMA_LOCATION_COSITED_EVEN;
         VkChromaLocation yChromaOffset = VK_CHROMA_LOCATION_COSITED_EVEN;
         VkFilter filter = VK_FILTER_NEAREST;
+        // What the driver suggested, for the problem report only: not used, and not compared
+        VkSamplerYcbcrModelConversion suggestedModel = VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_709;
+        VkSamplerYcbcrRange suggestedRange = VK_SAMPLER_YCBCR_RANGE_ITU_NARROW;
 
         bool operator==(const ConversionKey& other) const;
     };
@@ -821,6 +824,8 @@ private:
     std::string outputDescription_;
     // The output, format, colour space, image count, present mode and delay cap of the swapchain
     std::string swapchainDescription_;
+    // How the decoder's buffers become RGB (conversionReport()), empty before the first one
+    std::string conversionDescription_;
     // Renders that waited over half a refresh for a swapchain image, or for their slot's fence
     // (which waits on the compositor giving the image back): written by the render thread only
     std::atomic<uint32_t> slowAcquires_ {0};

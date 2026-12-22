@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cmath>
 #include <initializer_list>
+#include <string>
 #include "../../main/jni/vulkan/output_format.h"
 
 using namespace vkr;
@@ -128,7 +129,16 @@ static void hlgCurve() {
     }
 }
 
+// The report must say what black level and peak the screen was told (nightjar#360).
+static void theReportNamesTheHdrMetadata() {
+    assert(hdrMetadataReport(true, 500.0f, 500 * 0.0001f, 500.0f, 200.0f) ==
+           ", HDR metadata 500 to 0.0500 nits, MaxCLL 500, MaxFALL 200");
+    assert(hdrMetadataReport(true, 0.0f, 0.0f, 0.0f, 0.0f) == ", no HDR metadata");
+    assert(hdrMetadataReport(false, 500.0f, 0.05f, 500.0f, 200.0f) == ", no HDR metadata");
+}
+
 int main() {
+    theReportNamesTheHdrMetadata();
     android14GoesThroughTheWindowDataspace();
     android15UsesTheNativeColorSpace();
     withoutTenBitHdrIsToneMapped();

@@ -369,6 +369,8 @@ VulkanRenderer::ImportedBuffer* VulkanRenderer::importBuffer(AHardwareBuffer* bu
         key.components = formatProps.samplerYcbcrConversionComponents;
         key.xChromaOffset = formatProps.suggestedXChromaOffset;
         key.yChromaOffset = formatProps.suggestedYChromaOffset;
+        key.suggestedModel = formatProps.suggestedYcbcrModel;
+        key.suggestedRange = formatProps.suggestedYcbcrRange;
         key.filter = (!key.ycbcr || (formatProps.formatFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT))
                      ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
 

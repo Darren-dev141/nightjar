@@ -1,6 +1,8 @@
 #include <cassert>
 #include <cstdint>
+#include <cmath>
 #include <initializer_list>
+#include <string>
 #include "../../main/jni/vulkan/ycbcr_components.h"
 
 using namespace vkr;
@@ -93,7 +95,20 @@ static void aRedTaillightStaysRed() {
     assert(fixed.b > 0.09f && fixed.b < 0.11f);
 }
 
+// The report must tell a conversion that agrees with the buffer from one that does not: the wrong
+// range moves black (nightjar#360).
+static void theReportNamesTheConversion() {
+    const YcbcrCoding limited = {kVkYcbcrModel2020, kVkYcbcrRangeNarrow};
+    assert(conversionReport(limited, limited, 0, 506) ==
+           " | Vulkan input BT.2020 limited (buffer says BT.2020 limited, external format 506)");
+    assert(conversionReport(limited, {kVkYcbcrModel709, kVkYcbcrRangeFull}, kP010, 0) ==
+           " | Vulkan input BT.2020 limited (buffer says BT.709 full, format 1000156013)");
+    assert(ycbcrCodingName({kVkYcbcrModel601, kVkYcbcrRangeNarrow}) == "BT.601 limited");
+    assert(ycbcrCodingName({0, 9}) == "model 0 range 9");
+}
+
 int main() {
+    theReportNamesTheConversion();
     tegraP010SwapsTheChroma();
     everythingElseIsAsReported();
     aRedTaillightStaysRed();

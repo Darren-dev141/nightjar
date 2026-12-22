@@ -465,9 +465,14 @@ std::string VulkanRenderer::diagnosticsText() {
     snprintf(text, sizeof(text), "; waits over half a refresh since the start: image %u, GPU %u",
              slowAcquires_.load(std::memory_order_relaxed), slowFenceWaits_.load(std::memory_order_relaxed));
     const int hdr10Plus = hdr10PlusState();
+    const bool hdr10 = outputHdr() && config_.hdrTransfer == kHdrTransferPq;
+    const VkHdrMetadataEXT& given = hdrMetadata_.vk;
     return "Vulkan output " + swapchainDescription_ +
-            hdr10PlusReport(outputHdr() && config_.hdrTransfer == kHdrTransferPq,
-                            hdr10Plus == kHdr10PlusPassed, hdr10Plus == kHdr10PlusRefused) + text;
+            hdr10PlusReport(hdr10, hdr10Plus == kHdr10PlusPassed, hdr10Plus == kHdr10PlusRefused) +
+            text + conversionDescription_ +
+            (hdr10 && !conversionDescription_.empty() ?
+                     hdrMetadataReport(hasHdrMetadataExt_, given.maxLuminance, given.minLuminance,
+                                       given.maxContentLightLevel, given.maxFrameAverageLightLevel) : std::string());
 }
 
 std::string VulkanRenderer::pacingText() {
