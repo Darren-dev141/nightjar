@@ -12,30 +12,23 @@ fn network_name(kind: Kind) -> &'static str {
     }
 }
 
-/// Keep the current screen or connection beside its heading when both fit. Wrap the
-/// description as a unit below it when labels are long, leaving the full column available.
-fn profile_section(ui: &mut Ui, title: &str, description: String) {
-    let title = tr(title);
-    let width = chrome::measure(ui, title, semibold(text::SECTION))
-        + space::M
-        + chrome::measure(ui, &description, regular(text::LABEL));
-    let title = RichText::new(title)
-        .font(semibold(text::SECTION))
-        .color(ON_SURFACE);
-    let detail = RichText::new(description)
-        .font(regular(text::LABEL))
-        .color(ON_SURFACE_VARIANT);
-    ui.add_space(space::M);
-    if width <= ui.available_width().min(SETTINGS_W) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = space::M;
-            ui.label(title);
-            ui.label(detail);
-        });
-    } else {
-        ui.label(title);
-        ui.label(detail);
-    }
+/// A group's heading with one muted line under it: the current screen or connection.
+fn profile_section(ui: &mut Ui, title: &str, description: &str) {
+    ui.add_space(space::XL);
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(
+            RichText::new(tr(title))
+                .font(bold(text::SECTION))
+                .color(ON_SURFACE),
+        );
+        ui.label(
+            RichText::new(description)
+                .font(regular(text::LABEL))
+                .color(ON_SURFACE_VARIANT),
+        );
+    });
+    ui.add_space(space::XS);
 }
 
 /// A saved name or screen label is user data. Translate only the static labels at the call site.
@@ -59,20 +52,21 @@ fn profile_row<R>(
                         .font(semibold(text::BODY))
                         .color(ON_SURFACE),
                 );
-                let ink = if current {
-                    *ACCENT_TEXT
-                } else {
-                    *ON_SURFACE_VARIANT
-                };
-                ui.label(
+                // The one in use says so in full ink.
+                ui.label(if current {
                     RichText::new(detail)
-                        .font(regular(text::CAPTION))
-                        .color(ink),
-                );
+                        .font(semibold(text::LABEL))
+                        .color(ON_SURFACE)
+                } else {
+                    RichText::new(detail)
+                        .font(regular(text::LABEL))
+                        .color(ON_SURFACE_VARIANT)
+                });
             });
         };
         result = Some(if width < 500.0 {
             words(ui, width);
+            ui.add_space(space::XS);
             ui.horizontal_wrapped(controls).inner
         } else {
             let room = (width * 0.44).clamp(258.0, 360.0);
@@ -161,6 +155,13 @@ impl Launcher {
     }
 
     pub(in crate::ui) fn profiles_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
+        // As wide as the settings' rows.
+        if !cfg!(target_os = "tvos") {
+            ui.set_max_width(
+                ui.available_width()
+                    .min(design_tokens::LAYOUT_SETTINGS_MAX_WIDTH),
+            );
+        }
         let returning = self
             .settings_view
             .profile_editor
@@ -188,9 +189,7 @@ impl Launcher {
         let new = ui
             .horizontal_wrapped(|ui| {
                 let width = ui.available_width().min(SETTINGS_W);
-                let button_width = chrome::measure(ui, tr("New profile"), semibold(text::LABEL))
-                    + 2.0 * Size::CONTROL.pad
-                    + 26.0;
+                let button_width = Size::CONTROL.width(ui, true, tr("New profile"));
                 let room = width - button_width - ui.spacing().item_spacing.x;
                 let text_width = if room >= 240.0 { room } else { width };
                 ui.vertical(|ui| {
@@ -280,7 +279,7 @@ impl Launcher {
                 } else {
                     trf("Nightjar is on {}.", &[&screen.name])
                 };
-                profile_section(ui, en("This screen"), display);
+                profile_section(ui, en("This screen"), &display);
                 let kept = self.profiles.for_screen();
                 let mut chosen = kept;
                 profile_control(
@@ -322,7 +321,7 @@ impl Launcher {
                 network_label.push_str(" · ");
                 network_label.push_str(&trf("Link speed: {} Mbps", &[&self.network.link_mbps]));
             }
-            profile_section(ui, en("Network choices"), network_label);
+            profile_section(ui, en("Network choices"), &network_label);
             dirty |= self.profile_rules(ui);
             dirty |= self.mobile_limit(ui);
         }
@@ -371,42 +370,40 @@ impl Launcher {
                     if edit.clicked() {
                         commands.push(Command::ProfileSettings(id));
                     }
-                    ui.spacing_mut().interact_size.y = Size::CONTROL.height;
-                    let more = ui
-                        .menu_button(tr("More"), |ui| {
-                            if profile.display_matcher.is_some()
-                                && ui.button(tr("Forget screen")).clicked()
-                            {
-                                forget = Some(id);
-                                ui.close();
-                            }
-                            if ui.button(tr("Rename")).clicked() {
-                                dialog = Some(Dialog::ProfileName {
-                                    id: Some(id),
-                                    name: profile.name.clone(),
-                                    settings: Overrides::default(),
-                                    error: None,
-                                });
-                                ui.close();
-                            }
-                            if ui.button(tr("Duplicate")).clicked() {
-                                dialog = Some(Dialog::ProfileName {
-                                    id: None,
-                                    name: String::new(),
-                                    settings: profile.settings.clone(),
-                                    error: None,
-                                });
-                                ui.close();
-                            }
-                            if ui.button(tr("Delete")).clicked() {
-                                dialog = Some(Dialog::DeleteProfile {
-                                    id,
-                                    name: profile.name.clone(),
-                                });
-                                ui.close();
-                            }
-                        })
-                        .response;
+                    let more = button(ui, Some(Icon::Dots), "", Tone::Quiet, Size::CONTROL);
+                    egui::Popup::menu(&more).show(|ui| {
+                        if profile.display_matcher.is_some()
+                            && ui.button(tr("Forget screen")).clicked()
+                        {
+                            forget = Some(id);
+                            ui.close();
+                        }
+                        if ui.button(tr("Rename")).clicked() {
+                            dialog = Some(Dialog::ProfileName {
+                                id: Some(id),
+                                name: profile.name.clone(),
+                                settings: Overrides::default(),
+                                error: None,
+                            });
+                            ui.close();
+                        }
+                        if ui.button(tr("Duplicate")).clicked() {
+                            dialog = Some(Dialog::ProfileName {
+                                id: None,
+                                name: String::new(),
+                                settings: profile.settings.clone(),
+                                error: None,
+                            });
+                            ui.close();
+                        }
+                        if ui.button(tr("Delete")).clicked() {
+                            dialog = Some(Dialog::DeleteProfile {
+                                id,
+                                name: profile.name.clone(),
+                            });
+                            ui.close();
+                        }
+                    });
                     for (response, label) in [(&edit, tr("Edit")), (&more, tr("More"))] {
                         ui.ctx().accesskit_node_builder(response.id, |node| {
                             node.set_label(format!("{label}, {}", profile.name));
@@ -479,73 +476,93 @@ impl Launcher {
 
     fn home_wifi(&mut self, ui: &mut Ui) -> bool {
         let mut dirty = false;
-        ui.label(tr(
-            "Home Wi-Fi names stay on this device. Names are case-sensitive.",
-        ));
-        if !self.ssid_supported {
-            ui.label(tr("macOS restricts Wi-Fi network names (SSIDs) without Location Services permission, so Wi-Fi connections match Other Wi-Fi instead of Home Wi-Fi."));
-        }
-        ui.add_enabled_ui(self.ssid_supported, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                let edit = ui.add(
-                    egui::TextEdit::singleline(&mut self.home_wifi_name)
-                        .desired_width((ui.available_width() - 90.0).clamp(112.0, 260.0))
-                        .hint_text(tr("Wi-Fi name"))
-                        .char_limit(32),
+        let detail = if self.ssid_supported {
+            en("Home Wi-Fi names stay on this device. Names are case-sensitive.")
+        } else {
+            en(
+                "macOS restricts Wi-Fi network names (SSIDs) without Location Services permission, so Wi-Fi connections match Other Wi-Fi instead of Home Wi-Fi.",
+            )
+        };
+        group_row(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(
+                    RichText::new(tr("Wi-Fi name"))
+                        .font(semibold(text::BODY))
+                        .color(ON_SURFACE),
                 );
-                ui.ctx()
-                    .accesskit_node_builder(edit.id, |node| node.set_label(tr("Wi-Fi name")));
-                // Trimmed, so a name typed with stray spaces is added as it will be matched, and
-                // Enter in the field adds it as the button does.
-                let name = self.home_wifi_name.trim().to_owned();
-                let valid = self.ssid_supported
-                    && !name.is_empty()
-                    && name.len() <= 32
-                    && !self.profiles.home_wifi.contains(&name)
-                    && self.profiles.home_wifi.len() < 50;
-                let submitted = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                if ui
-                    .add_enabled(valid, egui::Button::new(tr("Add")))
-                    .clicked()
-                    || (valid && submitted)
-                {
-                    self.profiles.home_wifi.push(name);
-                    self.home_wifi_name.clear();
-                    dirty = true;
-                }
-                if self.ssid_supported
-                    && let Some(ssid) = &self.network.ssid
-                    && ui
-                        .add_enabled(
-                            !self.profiles.home_wifi.contains(ssid)
-                                && self.profiles.home_wifi.len() < 50,
-                            egui::Button::new(tr("Add current Wi-Fi")),
-                        )
-                        .clicked()
-                {
-                    self.profiles.home_wifi.push(ssid.clone());
-                    dirty = true;
+                ui.label(
+                    RichText::new(tr(detail))
+                        .font(regular(text::LABEL))
+                        .color(ON_SURFACE_VARIANT),
+                );
+                ui.add_space(space::S);
+                ui.add_enabled_ui(self.ssid_supported, |ui| dirty |= self.add_home_wifi(ui));
+                if self.ssid_supported && self.wants_text_pad() {
+                    ui.add_space(space::S);
+                    text_pad(ui, &mut self.home_wifi_name, Some(32));
                 }
             });
         });
-        if self.ssid_supported && self.wants_text_pad() {
-            ui.add_space(space::S);
-            text_pad(ui, &mut self.home_wifi_name, Some(32));
-        }
         let wifi_before = self.profiles.home_wifi.len();
         self.profiles.home_wifi.retain(|name| {
-            !ui.horizontal_wrapped(|ui| {
-                ui.label(name);
-                let remove = text_button(ui, "Remove");
+            !profile_row(ui, name, tr("Home Wi-Fi"), false, |ui| {
+                let remove = quiet_button(ui, "Remove");
                 ui.ctx().accesskit_node_builder(remove.id, |node| {
                     node.set_label(format!("{}, {name}", tr("Remove")));
                 });
                 remove.clicked()
             })
-            .inner
         });
         dirty |= self.profiles.home_wifi.len() != wifi_before;
 
+        dirty
+    }
+
+    /// The field for a home network's name with Add, and the network this device is on now.
+    fn add_home_wifi(&mut self, ui: &mut Ui) -> bool {
+        let mut dirty = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.y = space::S;
+            let add_w = Size::CONTROL.width(ui, false, tr("Add")) + ui.spacing().item_spacing.x;
+            let edit = ui.add(
+                egui::TextEdit::singleline(&mut self.home_wifi_name)
+                    .desired_width((ui.available_width() - add_w - 24.0).clamp(112.0, 280.0))
+                    .margin(Margin::symmetric(12, 14))
+                    .hint_text(tr("Wi-Fi name"))
+                    .char_limit(32),
+            );
+            ui.ctx()
+                .accesskit_node_builder(edit.id, |node| node.set_label(tr("Wi-Fi name")));
+            // Trimmed, so a name typed with stray spaces is added as it will be matched, and
+            // Enter in the field adds it as the button does.
+            let name = self.home_wifi_name.trim().to_owned();
+            let room = self.profiles.home_wifi.len() < 50;
+            let valid = self.ssid_supported
+                && !name.is_empty()
+                && name.len() <= 32
+                && !self.profiles.home_wifi.contains(&name)
+                && room;
+            let submitted = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            let add = ui.add_enabled_ui(valid, |ui| quiet_button(ui, "Add")).inner;
+            if (valid && add.clicked()) || (valid && submitted) {
+                self.profiles.home_wifi.push(name);
+                self.home_wifi_name.clear();
+                dirty = true;
+            }
+            if self.ssid_supported
+                && let Some(ssid) = &self.network.ssid
+            {
+                let new = room && !self.profiles.home_wifi.contains(ssid);
+                let current = ui
+                    .add_enabled_ui(new, |ui| quiet_button(ui, "Add current Wi-Fi"))
+                    .inner;
+                if new && current.clicked() {
+                    self.profiles.home_wifi.push(ssid.clone());
+                    dirty = true;
+                }
+            }
+        });
         dirty
     }
 
