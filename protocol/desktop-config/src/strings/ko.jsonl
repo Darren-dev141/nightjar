@@ -2933,3 +2933,6 @@
 ["BACK on the remote opens the Control Center.", "리모컨의 BACK 버튼을 누르면 제어 센터가 열립니다."]
 ["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "리모컨의 BACK 버튼 또는 컨트롤러의 Start + Back을 누르면 제어 센터가 열립니다."]
 ["In the game: {}", "게임 중: {}"]
+["Running on {}", "{}에서 실행 중"]
+["{} played", "{} 플레이"]
+["Favourite", "즐겨찾기"]

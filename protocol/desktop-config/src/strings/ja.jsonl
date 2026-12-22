@@ -2933,3 +2933,6 @@
 ["BACK on the remote opens the Control Center.", "リモコンの BACK でコントロールセンターが開きます。"]
 ["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "リモコンの BACK、またはコントローラーの Start + Back でコントロールセンターが開きます。"]
 ["In the game: {}", "ゲーム中：{}"]
+["Running on {}", "{} で実行中"]
+["{} played", "プレイ時間 {}"]
+["Favourite", "お気に入り"]

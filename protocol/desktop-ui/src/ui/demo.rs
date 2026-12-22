@@ -246,12 +246,14 @@ pub fn covers(hosts: &mut Hosts, ctx: &egui::Context) {
         let hero_img = hero_art::flagship_hero(n)
             .cloned()
             .unwrap_or_else(|| synthesize_hero_banner(&image));
+        let hero_soft = crate::ambient::PreparedCover::from_wide(&hero_img);
         let hero_tex = ctx.load_texture(
             format!("demo-hero-{n}"),
             hero_img,
             egui::TextureOptions::LINEAR,
         );
         crate::ambient::register_cover(ctx, Some(art_tex.id()), Some(ambient_tex.id()), &image);
+        crate::ambient::register_prepared(ctx, Some(hero_tex.id()), None, hero_soft);
         Arc::make_mut(&mut pc.ambient).insert(app, ambient_tex);
         Arc::make_mut(&mut pc.art).insert(app, Art::Ready(art_tex));
         Arc::make_mut(&mut pc.hero_art).insert(app, Art::Ready(hero_tex));

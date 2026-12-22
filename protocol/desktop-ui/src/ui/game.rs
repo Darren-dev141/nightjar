@@ -3,7 +3,7 @@
 
 use super::design_tokens as t;
 use super::dialogs::hide_keys_of;
-use super::frame::{self, Form};
+use super::frame::Form;
 use super::glass;
 use super::home::{Known, MainAction, game_lines, live_running};
 use super::stage::{ACTION_GAP, Line, Picture, Placed, Stage};
@@ -294,7 +294,7 @@ impl Launcher {
         let quiet = |icon: Icon, words: &'static str, said: &'static str| {
             Face::new(Some(icon), words, Tone::Quiet, Size::STAGE)
                 .said(said)
-                .on_art()
+                .on_art(placed.over_art)
         };
         let retry = quiet(Icon::Refresh, tr("Try again"), tr("Try again"));
         let retry_w = if problem {
@@ -338,7 +338,7 @@ impl Launcher {
             ui,
             play_rect,
             Id::unique("game-play"),
-            main.face(),
+            main.face().on_art(placed.over_art),
             main.enabled,
         );
         self.focus_item(&play, "play", main.enabled);
@@ -348,11 +348,11 @@ impl Launcher {
                 None => self.press_play(host, game, state, commands),
             }
         }
-        let options = options_of(host.id, game.app_id);
+        let options = || options_of(host.id, game.app_id);
         if main.needs.is_none()
             && let Some(anchor) = menu_request_going(ui, &play, None, main.said)
         {
-            self.open_menu(options.clone(), anchor, "play".into());
+            self.open_menu(options(), anchor, "play".into());
         }
         // With Play off, the first button that does something takes the focus: the D-pad has somewhere to
         // start.
@@ -382,7 +382,7 @@ impl Launcher {
         let r = button_in(ui, rect, Id::unique("game-options"), faces[1], true);
         self.focus_item(&r, "options", std::mem::take(&mut first));
         if r.clicked() {
-            self.open_menu(options, Anchor::Below(rect), "options".into());
+            self.open_menu(options(), Anchor::Below(rect), "options".into());
         }
     }
 }

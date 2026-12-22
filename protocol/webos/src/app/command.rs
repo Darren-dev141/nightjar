@@ -228,6 +228,14 @@ impl<'a> App<'a> {
                     self.hosts.load_cover(&uuid, app, &version);
                 }
             }
+            Command::RequestHeroArt { host, app, version } => {
+                let uuid = self.uuid_of(host);
+                if let (Some(uuid), Some(h)) = (uuid, self.model.get_mut(host))
+                    && let Some(version) = h.begin_hero_art(app, &version)
+                {
+                    self.hosts.load_wide_art(&uuid, app, &version);
+                }
+            }
             Command::SaveSettings => {
                 if let Err(e) = self.store.save_settings(&self.launcher.settings) {
                     logf!("saving settings failed: {e}");

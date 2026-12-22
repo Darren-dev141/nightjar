@@ -2933,3 +2933,6 @@
 ["BACK on the remote opens the Control Center.", "Kumandadaki BACK tuşu Kontrol Merkezini açar."]
 ["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "Kumandadaki BACK tuşu veya oyun kumandasındaki Start + Back, Kontrol Merkezini açar."]
 ["In the game: {}", "Oyunda: {}"]
+["Running on {}", "{} üzerinde çalışıyor"]
+["{} played", "{} oynandı"]
+["Favourite", "Favori"]

@@ -2933,3 +2933,6 @@
 ["BACK on the remote opens the Control Center.", "按遙控器上的 BACK 鍵可開啟控制中心。"]
 ["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "按遙控器上的 BACK 鍵或控制器上的 Start + Back 可開啟控制中心。"]
 ["In the game: {}", "遊戲中：{}"]
+["Running on {}", "正在 {} 上執行"]
+["{} played", "已玩 {}"]
+["Favourite", "我的最愛"]

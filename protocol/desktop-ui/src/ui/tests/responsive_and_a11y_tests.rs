@@ -308,12 +308,11 @@ fn a_dropped_cover_waits_for_reload() {
 #[test]
 fn no_page_draws_a_cover_larger_than_covers_are_kept_for() {
     let [w, h] = crate::hosts::COVER_POINTS;
-    assert_eq!(
-        super::game::COVER_MAX_W,
-        w,
-        "the game page's cover, the largest there is"
+    assert_eq!(h, w * 1.5, "two by three, as every cover is");
+    assert!(
+        stage::COVER_MOST <= h,
+        "a stage's cover, the largest there is"
     );
-    assert_eq!(h, w * 1.5, "two by three, as that cover is");
     // The largest card, at the largest size the settings have and grown under the focus.
     let card = super::covers::POSTER_MAX_W
         * crate::config::CardSize::Large.scale()

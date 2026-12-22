@@ -2933,3 +2933,6 @@
 ["BACK on the remote opens the Control Center.", "BACK на пульті відкриває Центр керування."]
 ["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "BACK на пульті або Start + Back на контролері відкриває Центр керування."]
 ["In the game: {}", "У грі: {}"]
+["Running on {}", "Запущено на {}"]
+["{} played", "{} у грі"]
+["Favourite", "Обране"]

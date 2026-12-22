@@ -2933,3 +2933,6 @@
 ["BACK on the remote opens the Control Center.", "BACK no controle remoto abre a Central de controle."]
 ["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "BACK no controle remoto, ou Start + Back no controle, abre a Central de controle."]
 ["In the game: {}", "No jogo: {}"]
+["Running on {}", "Em execução em {}"]
+["{} played", "{} de jogo"]
+["Favourite", "Favorito"]

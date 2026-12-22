@@ -50,6 +50,8 @@ use overlay::Overlay;
 
 /// Maximum number of ready box-art GPU textures retained in VRAM on the TV before LRU eviction.
 const MAX_COVER_TEXTURES: usize = 56;
+/// The same for wide art, which only the game on the stage shows.
+const MAX_WIDE_TEXTURES: usize = 5;
 /// Wait before retrying a cover whose fetch failed transiently (offline PC or network error).
 const ART_RETRY_INTERVAL: Duration = Duration::from_secs(30);
 /// Keep the TV screen awake for 5 minutes after controller input or stream end (matching desktop).
@@ -90,6 +92,14 @@ pub enum Event {
     },
     CoverMissing { uuid: String, app_id: i32, version: String },
     CoverFailed { uuid: String, app_id: i32, version: String },
+    /// A game's wide art with the soft copy a stage puts behind it; None when the PC has none.
+    WideArt {
+        uuid: String,
+        app_id: i32,
+        version: String,
+        art: Option<(egui::ColorImage, nightjar_desktop_ui::ambient::PreparedCover)>,
+    },
+    WideArtFailed { uuid: String, app_id: i32, version: String },
     /// A host's native API read (Rubylight): its capabilities, library, session and more.
     Native { uuid: String, result: Result<Box<crate::hosts::NativeRead>, String> },
     Quit { uuid: String, result: Result<(), String> },

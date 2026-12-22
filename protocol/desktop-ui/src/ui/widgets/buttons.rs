@@ -153,8 +153,8 @@ impl<'a> Face<'a> {
         self
     }
 
-    pub(crate) const fn on_art(mut self) -> Self {
-        self.on_art = true;
+    pub(crate) const fn on_art(mut self, over: bool) -> Self {
+        self.on_art = over;
         self
     }
 
@@ -339,7 +339,12 @@ fn paint_button(ui: &Ui, slot: Rect, response: &Response, face: Face<'_>, enable
     let content = icon_w + label.size().x + count_w;
     let r = f32::from(radius::CONTROL);
     let mut shapes = Vec::new();
-    tone.paint(&mut shapes, ctx, rect, r);
+    if face.on_art && tone == Tone::Quiet && look() == Look::Day {
+        let fill = design_tokens::DAY_TINT_GROUP_ON_ART_FILL;
+        glass::solid(&mut shapes, ctx, rect, r, fill);
+    } else {
+        tone.paint(&mut shapes, ctx, rect, r);
+    }
     paint_lift(&mut shapes, ctx, rect, r, feel.lift);
     let mut x = rect.center().x - content / 2.0;
     if has_icon {
@@ -452,7 +457,7 @@ pub(crate) fn round_button(ui: &mut Ui, rect: Rect, icon: Icon, said: &str) -> R
 }
 
 /// [`round_button`] with a spinner for its icon while what it does is `working`.
-pub(crate) fn round_button_working(
+fn round_button_working(
     ui: &mut Ui,
     rect: Rect,
     icon: Icon,
@@ -484,7 +489,7 @@ pub(in crate::ui) fn quiet_icon(
 
 /// A contextual action remains in the tab order and accessibility tree while its parent is at rest.
 /// Pointer, touch and keyboard always reveal the target.
-pub(in crate::ui) fn contextual_icon(
+fn contextual_icon(
     ui: &mut Ui,
     rect: Rect,
     id: Id,
@@ -566,9 +571,10 @@ pub(crate) fn segments(
     current: Option<usize>,
     fill: Option<f32>,
 ) -> (Option<usize>, Vec<Response>) {
+    // Every choice is as high as the control with 18 beside its words; the current one's fill keeps 4 to that.
     const PAD: f32 = 4.0;
-    const GAP: f32 = 2.0;
-    const HEIGHT: f32 = 40.0;
+    const GAP: f32 = 2.0 * PAD;
+    const HEIGHT: f32 = CONTROL_HEIGHT - 2.0 * PAD;
     const SIDE: f32 = 14.0;
     let ctx = ui.ctx().clone();
     let galleys: Vec<Arc<egui::Galley>> = labels
