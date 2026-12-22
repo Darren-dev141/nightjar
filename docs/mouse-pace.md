@@ -5,13 +5,14 @@
 A captured mouse (relative mode) sends its motion from SDL's raw input thread as each report
 arrives (`protocol/desktop/src/stream/direct_motion.rs`), and streams on Wi-Fi put the adapter in
 Windows' media streaming mode (`stream/wlan.rs`). Android already does both: it asks for unbuffered
-input dispatch and holds a low-latency Wi-Fi lock. On Linux, SDL's X11 and Wayland backends push
-mouse events on the main thread while it pumps events, so the filter runs there at the old pace.
+input dispatch and holds a low-latency Wi-Fi lock. On Linux, SDL's X11, Wayland and KMSDRM backends
+push mouse events on the main thread while it pumps events; during the present a thread of
+Nightjar's own reads them ([below](#linux-reading-the-devices-during-the-present)).
 
 Keys, clicks, wheel turns and controllers leave the same filter while V-Sync holds the main loop
 in the present ([below](#keys-clicks-and-controllers)): on Windows clicks, wheel turns,
-controllers and, with "Capture system keys", keys; on Linux controllers (keys and clicks come from
-the main thread there too).
+controllers and, with "Capture system keys", keys; on Linux keys, clicks, wheel turns, mouse motion
+and controllers.
 
 ## Why
 
@@ -82,6 +83,27 @@ input still reports it, so the PC would get it too. Without the grab keys stay o
 Not measured yet (the laptop's input-to-wire A/B in the hardware queue decides): with the grab,
 SDL's low-level keyboard hook runs on the main loop's thread, which takes no messages while the
 present waits, so keys may still reach the raw input thread only after the present.
+
+### Linux: reading the devices during the present
+
+SDL reads the keyboard and the mouse only in `SDL_PumpEvents`, on the main thread. Nightjar builds
+SDL itself on Linux, and `vendor/sdl3-src/patches/input-thread.patch` adds functions to it that let
+another thread wait for the devices and hand their events to the filter while the main thread waits
+in the present. `direct_motion/input_thread.rs` opens them once the rules are lent and closes them
+before the loop takes the rules back, so one thread at a time reads. An SDL without the patch logs
+that keys, clicks and motion wait out V-Sync, and nothing else changes.
+
+- Wayland: the seat's keyboard and pointer objects move to a queue of their own and back, each at
+  one point of the event stream. They only move while the main queue is empty: an event that waits
+  there (a focus change, a configure) is the main loop's, and what comes after it stays behind it.
+- X11: the thread takes key, button and motion events from the front of the queue and stops at the
+  first other one. SDL's connection is shared, so the thread also looks once a millisecond.
+- KMSDRM: evdev is read on the thread; a VT switch waits for the main thread.
+- Handlers that change focus, a grab, the cursor or the keymap park the thread until the main
+  thread is back.
+
+By calculation a key, click or move waited up to a refresh before (16.7 ms at 60 Hz, 8.3 ms on
+average); it has not been measured on a device.
 
 ## Measured
 

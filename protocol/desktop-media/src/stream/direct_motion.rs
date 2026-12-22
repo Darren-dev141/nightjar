@@ -20,8 +20,8 @@
 //! clicks, marked, and keeps its state without sending them again. Anything the loop sends or
 //! decides on itself (a stream shortcut, an event from before the present, a new controller, a
 //! controller chord's action) holds the keys, clicks and controller events after it back, so
-//! none overtakes it. Linux reads keys and clicks on the main thread: there only controllers
-//! gain.
+//! none overtakes it. On Linux SDL reads keys, clicks and moves on the main thread; there a
+//! thread of its own takes them while the loop waits ([`input_thread`]).
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
@@ -32,6 +32,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use nightjar_core::input::queue::{FAST_MOUSE_FLOOR, InputQueue};
 use nightjar_core::session::InputHandle;
 use sdl3_sys::everything::*;
+
+#[cfg(any(target_os = "linux", test))]
+mod input_thread;
 
 use super::input::{KeyInput, key_input, mouse_button_code, send_wheel};
 use crate::gamepad::{Action, Gamepads};
@@ -1385,7 +1388,8 @@ fn poll_loop(
     }
 }
 
-fn poll_controllers(state: &(Mutex<PollState>, Condvar), shared: &Shared, barrier: &PollBarrier) {
+/// Raises the calling thread as SDL's high priority, for the threads that read devices (`what`).
+fn raise_current_thread(what: &str) {
     // SAFETY: sets this thread's priority.
     if !unsafe { SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH) } {
         let sdl = crate::sdl::error();
@@ -1396,15 +1400,19 @@ fn poll_controllers(state: &(Mutex<PollState>, Condvar), shared: &Shared, barrie
         match nightjar_core::priority::raise_current_thread(
             nightjar_core::priority::ThreadLevel::Decode,
         ) {
-            Ok(Some(raised)) => eprintln!("nightjar: raised the controller thread to {raised}"),
+            Ok(Some(raised)) => eprintln!("nightjar: raised the {what} thread to {raised}"),
             Ok(None) => {}
             Err(e) => {
-                eprintln!("nightjar: the controller thread keeps normal priority: {sdl}; {e}")
+                eprintln!("nightjar: the {what} thread keeps normal priority: {sdl}; {e}")
             }
         }
         #[cfg(not(target_os = "linux"))]
-        eprintln!("nightjar: the controller thread keeps normal priority: {sdl}");
+        eprintln!("nightjar: the {what} thread keeps normal priority: {sdl}");
     }
+}
+
+fn poll_controllers(state: &(Mutex<PollState>, Condvar), shared: &Shared, barrier: &PollBarrier) {
+    raise_current_thread("controller");
     poll_loop(
         state,
         &shared.last_pad_activity_us,
@@ -1453,6 +1461,9 @@ pub struct DirectMotion {
     /// Keys, clicks and controllers may leave from the filter during the present.
     direct_input: bool,
     poller: Option<Poller>,
+    /// Reads the keyboard and the mouse while the main loop waits in the present.
+    #[cfg(target_os = "linux")]
+    input_thread: Option<input_thread::InputThread<input_thread::SdlDevices>>,
     /// Takes the keyboard from Windows while it is grabbed, the shell's shortcuts included.
     #[cfg(windows)]
     shell_keys: Option<super::system_keys::ShellKeyHook>,
@@ -1496,6 +1507,8 @@ impl DirectMotion {
         let direct_input =
             installed && std::env::var("NIGHTJAR_DIRECT_INPUT").map_or(true, |v| v.trim() != "0");
         let mut poller = None;
+        #[cfg(target_os = "linux")]
+        let mut input_thread = None;
         if installed {
             *lock(active_queued_pads()) = Some(Arc::downgrade(&shared.queued_pads));
             // The main loop's once-per-refresh pace used to merge a 4 or 8 kHz mouse's reports;
@@ -1510,6 +1523,13 @@ impl DirectMotion {
         }
         if direct_input {
             poller = Poller::start(shared.clone());
+            #[cfg(target_os = "linux")]
+            match input_thread::start() {
+                Ok(thread) => input_thread = Some(thread),
+                Err(why) => {
+                    eprintln!("nightjar: keys, clicks and mouse motion wait out V-Sync: {why}")
+                }
+            }
         } else if installed {
             eprintln!(
                 "nightjar: keys, clicks and controllers through the main loop (NIGHTJAR_DIRECT_INPUT=0)"
@@ -1520,6 +1540,8 @@ impl DirectMotion {
             installed,
             direct_input,
             poller,
+            #[cfg(target_os = "linux")]
+            input_thread,
             #[cfg(windows)]
             shell_keys: None,
             #[cfg(windows)]
@@ -1670,9 +1692,19 @@ impl DirectMotion {
         if !self.direct_input {
             return;
         }
+        // The keyboard and the mouse go to their thread after the rules are lent and come back
+        // before they are taken, so every event it handles goes by them.
+        #[cfg(target_os = "linux")]
+        if let (Some(thread), None) = (&self.input_thread, rules) {
+            thread.close();
+        }
         let poll = freeze(&self.shared.frozen, rules);
         if let Some(poller) = &self.poller {
             poller.set(poll);
+        }
+        #[cfg(target_os = "linux")]
+        if let (Some(thread), Some(Rules { keys: Some(_), .. })) = (&self.input_thread, rules) {
+            thread.open();
         }
     }
 
@@ -1825,8 +1857,12 @@ fn take_sent_win_keys_from(sent_down: &Mutex<SentDown>) -> [Option<u16>; 2] {
 
 impl Drop for DirectMotion {
     fn drop(&mut self) {
-        // The controller thread ends first: none of its events reach a filter that is gone.
+        // The threads that read devices end first: none of their events reach a filter that is gone.
         self.poller = None;
+        #[cfg(target_os = "linux")]
+        {
+            self.input_thread = None;
+        }
         if self.installed {
             // SAFETY: SDL takes the filter lock, so no call is running once this returns.
             unsafe { SDL_SetEventFilter(None, std::ptr::null_mut()) };
