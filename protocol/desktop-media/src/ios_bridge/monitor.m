@@ -85,7 +85,6 @@ static void *g_tick_context = NULL;
 static UIWindow *g_window = nil;
 static NJMonitorQueue *g_queue = nil;
 static CADisplayLink *g_link = nil;
-static CFTimeInterval g_presented_at = 0.0;
 
 static bool nj_monitor_is_ours(UIScene *scene) {
     return [scene isKindOfClass:[UIWindowScene class]] && scene.activationState != UISceneActivationStateUnattached &&
@@ -234,6 +233,16 @@ static void nj_monitor_start_clock(UIWindowScene *scene) {
     g_link = link;
 }
 
+// A layer that has all its pictures, and a count of its own.
+static void nj_monitor_fit(UIScreen *screen) {
+    g_queue = [NJMonitorQueue new];
+    CAMetalLayer *layer = (CAMetalLayer *)g_window.rootViewController.view.layer;
+    layer.opaque = YES;
+    layer.framebufferOnly = NO;
+    layer.contentsScale = screen.nativeScale;
+    layer.drawableSize = nj_monitor_pixels(screen);
+}
+
 // Puts our window, black, on the monitor, or fits it to the monitor's new size.
 bool nj_ios_monitor_show(void) {
     @autoreleasepool {
@@ -257,14 +266,22 @@ bool nj_ios_monitor_show(void) {
         }
         [g_link invalidate];
         nj_monitor_start_clock(scene);
-        g_queue = [NJMonitorQueue new];
-        CGSize size = nj_monitor_pixels(screen);
-        CAMetalLayer *layer = (CAMetalLayer *)g_window.rootViewController.view.layer;
-        layer.opaque = YES;
-        layer.framebufferOnly = NO;
-        layer.contentsScale = screen.nativeScale;
-        layer.drawableSize = size;
+        nj_monitor_fit(screen);
         return true;
+    }
+}
+
+// Gives the window a new layer. One whose pictures the monitor keeps, asleep, has none left, and
+// nextDrawable would wait up to a second for it on the main thread.
+void nj_ios_monitor_renew(void) {
+    @autoreleasepool {
+        UIScreen *screen = g_window.windowScene.screen;
+        if (!screen) {
+            return;
+        }
+        g_window.rootViewController = [NJMonitorController new];
+        [g_window layoutIfNeeded];
+        nj_monitor_fit(screen);
     }
 }
 
@@ -279,18 +296,13 @@ void nj_ios_monitor_set_tick(NJMonitorTick tick, void *context) {
 
 uint32_t nj_ios_monitor_waiting(void) {
     NJMonitorQueue *queue = g_queue;
-    uint32_t waiting = queue ? atomic_load(&queue->waiting) : 0;
-    // An answer that never came (the monitor slept) must not stop the picture for good.
-    if (waiting > 0 && CACurrentMediaTime() - g_presented_at > 0.5) {
-        g_queue = [NJMonitorQueue new];
-        return 0;
-    }
-    return waiting;
+    return queue ? atomic_load(&queue->waiting) : 0;
 }
 
 // Copies `texture` to the monitor, after everything committed to `queue` before. `linear`: the
 // texture holds extended linear sRGB (1.0 is white), else sRGB. The caller asks
-// nj_ios_monitor_waiting first, which keeps nextDrawable from waiting.
+// nj_ios_monitor_waiting first and renews the layer of a monitor that sleeps, which keeps nextDrawable
+// from waiting.
 bool nj_ios_monitor_present(void *command_queue, void *metal_texture, bool linear) {
     @autoreleasepool {
         id<MTLCommandQueue> commands = (__bridge id<MTLCommandQueue>)command_queue;
@@ -341,7 +353,6 @@ bool nj_ios_monitor_present(void *command_queue, void *metal_texture, bool linea
 #endif
         [buffer presentDrawable:drawable];
         [buffer commit];
-        g_presented_at = CACurrentMediaTime();
         return true;
     }
 }

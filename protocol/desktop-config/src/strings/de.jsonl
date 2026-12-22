@@ -1147,7 +1147,7 @@
 ["Restart PC", "PC neu starten"]
 ["Shut down PC", "PC herunterfahren"]
 ["Update the PC’s streaming app", "Streaming-App des PCs aktualisieren"]
-["Needs Approve new devices on the PC’s Devices page.", "Braucht „Neue Geräte zulassen“ auf der Seite „Geräte“ des PCs."]
+["Needs Approve new devices on the PC’s Devices page.", "Braucht „Neue Geräte zulassen“ unter „Geräte“ auf dem PC."]
 ["Pair another device", "Weiteres Gerät koppeln"]
 ["{} wants to pair", "{} möchte gekoppelt werden"]
 ["{} devices want to pair", "{} Geräte möchten gekoppelt werden"]

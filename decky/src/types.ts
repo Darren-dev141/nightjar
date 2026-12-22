@@ -91,4 +91,6 @@ export interface ShortcutSpec {
   start_dir: string;
   launch_options: string;
   managed_app_id: number | null;
+  /** The key of the game's own entry when that one still starts another copy of Nightjar. */
+  moved_entry: string | null;
 }

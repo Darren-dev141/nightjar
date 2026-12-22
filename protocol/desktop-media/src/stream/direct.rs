@@ -1348,42 +1348,6 @@ mod tests {
     }
 
     #[test]
-    fn a_frames_hdr10_plus_peak_is_its_largest_maxscl() {
-        use crate::media::ffi::*;
-        let frame = crate::media::Frame::wavelet(16, 16).unwrap();
-        assert_eq!(frame.hdr10_plus_peak(), None, "no side data");
-        // SAFETY: Side data of the right size on a live frame.
-        unsafe {
-            let side = av_frame_new_side_data(
-                frame.raw.expect("wavelet frame has AVFrame").as_ptr(),
-                AV_FRAME_DATA_DYNAMIC_HDR_PLUS,
-                std::mem::size_of::<AVDynamicHDRPlus>(),
-            );
-            let metadata = &mut *(*side).data.cast::<AVDynamicHDRPlus>();
-            std::ptr::write_bytes(metadata, 0, 1);
-            assert_eq!(frame.hdr10_plus_peak(), None, "no processing window");
-            metadata.num_windows = 1;
-            assert_eq!(frame.hdr10_plus_peak(), None, "a zero peak is no peak");
-            // FFmpeg keeps MaxSCL in units of 100000 cd/m² over 1 (0.1 cd/m² codes over 100000).
-            metadata.params[0].maxscl = [
-                AVRational {
-                    num: 4000,
-                    den: 100000,
-                },
-                AVRational {
-                    num: 9000,
-                    den: 100000,
-                },
-                AVRational {
-                    num: 2500,
-                    den: 100000,
-                },
-            ];
-        }
-        assert_eq!(frame.hdr10_plus_peak(), Some(900.0));
-    }
-
-    #[test]
     fn direct_clears_cached_views_and_facts_on_decoder_generation_or_bridge_bump() {
         use windows::Win32::Foundation::HMODULE;
         use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_11_0};

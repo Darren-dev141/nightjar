@@ -153,9 +153,7 @@ mod tests {
         let uri = link().to_uri();
         assert_eq!(
             uri,
-            concat!(
-                "rubylight://play?v=1&pc=0A1B2C3D-0000-1111-2222-333344445555%2348089&app=6f9619ff-8b86-d011-b42d-00c04fc964ff&name=Hades%20II%20%26%20more%20%C3%A4"
-            )
+            "rubylight://play?v=1&pc=0A1B2C3D-0000-1111-2222-333344445555%2348089&app=6f9619ff-8b86-d011-b42d-00c04fc964ff&name=Hades%20II%20%26%20more%20%C3%A4"
         );
         assert_eq!(PlayUri::parse(&uri), Ok(link()));
     }

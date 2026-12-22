@@ -25,9 +25,16 @@ impl Launcher {
 
     /// The app starts with a PC paired. With no pairing seen, the install comes from a version
     /// before the card and made its first pairing long ago: pairing that PC again offers nothing.
-    /// True when the settings changed and want saving.
-    pub fn paired_before_setup_card(&mut self) -> bool {
-        !std::mem::replace(&mut self.settings.setup_card_seen, true)
+    /// True when the settings changed and want saving. `nothing_saved`: it never wrote its settings,
+    /// so the Stream exit shortcut it had, the default of its time, is kept here.
+    pub fn paired_before_setup_card(&mut self, nothing_saved: bool) -> bool {
+        if std::mem::replace(&mut self.settings.setup_card_seen, true) {
+            return false;
+        }
+        if nothing_saved {
+            self.settings.gamepad_quit_combo = crate::config::GamepadQuitCombo::StartSelectLbRb;
+        }
+        true
     }
 
     /// The setup card's title and line while it shows: its PC is still paired, no device waits to

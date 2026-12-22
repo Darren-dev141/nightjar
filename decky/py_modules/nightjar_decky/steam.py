@@ -60,23 +60,40 @@ class Shortcuts:
     def key(host: str, game: str) -> str:
         return f"{host}/{game}"
 
+    def _entries(self) -> dict[str, dict[str, Any]]:
+        """The games' entries: their id, and the start of the copy's command line they were made with."""
+        entries = {}
+        for key, value in self._read(_GAMES_FILE).items():
+            entry = value if isinstance(value, dict) else {"app_id": value}
+            if app := _app_id(entry.get("app_id")):
+                entries[key] = {"app_id": app, "copy": entry.get("copy")}
+        return entries
+
     def games(self) -> dict[str, int]:
-        return {key: app for key, value in self._read(_GAMES_FILE).items() if (app := _app_id(value))}
+        return {key: entry["app_id"] for key, entry in self._entries().items()}
 
     def panel(self) -> int | None:
         return _app_id(self._read(_PANEL_FILE).get("app_id"))
 
-    def save(self, key: str | None, app_id: int | None) -> bool:
-        """Keeps the id of a game's shortcut, or of the panel's own (no key); None forgets it."""
+    def save(self, key: str | None, app_id: int | None, copy: Copy | None = None) -> bool:
+        """Keeps the id of a game's shortcut, which now starts `copy`, or of the panel's own (no key);
+        None forgets it."""
         if app_id is not None and _app_id(app_id) is None:
             return False
         if key is None:
             return self._write(_PANEL_FILE, {"app_id": app_id} if app_id else {})
-        games = self.games()
-        games.pop(key, None)
+        entries = self._entries()
+        entries.pop(key, None)
         if app_id is not None:
-            games[key] = app_id
-        return self._write(_GAMES_FILE, games)
+            entries[key] = {"app_id": app_id, "copy": shlex_join(copy.argv()) if copy else None}
+        return self._write(_GAMES_FILE, entries)
+
+    def _moved(self, copy: Copy, host: str | None, game: str | None) -> str | None:
+        """The key of the game's own entry when it starts another copy than `copy`: the player went
+        from the Flatpak to the AppImage or back."""
+        key = self.key(host, game) if host and game else None
+        entry = self._entries().get(key) if key else None
+        return key if entry and entry["copy"] != shlex_join(copy.argv()) else None
 
     def spec(self, copy: Copy, host: str | None, game: str | None, name: str | None) -> dict[str, Any]:
         """What the shortcut that starts this must say. `name`: the game gets one of its own."""
@@ -90,4 +107,5 @@ class Shortcuts:
             "start_dir": str(Path(exe).parent),
             "launch_options": shlex_join(options),
             "managed_app_id": self.games().get(key) if key else self.panel(),
+            "moved_entry": self._moved(copy, host, game),
         }
