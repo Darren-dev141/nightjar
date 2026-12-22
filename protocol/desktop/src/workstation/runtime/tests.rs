@@ -5732,46 +5732,43 @@ fn a_copy_from_another_app_reaches_work_when_its_window_has_the_focus_again() {
         let mut clipboard = None;
         let mut id = 1u8;
         while let Ok(raw) = transport.receive() {
-            if raw.starts_with(b"RWCB") {
-                let channel: &mut rubylight_wire::work_clipboard::Channel =
-                    clipboard.as_mut().expect("bound clipboard");
+            if raw.starts_with(b"RWBN") {
+                id += 1;
+                transport
+                    .respond(|srv, raw, send| -> Result<(), WireError> {
+                        let kind = raw.get(5).copied();
+                        let verified = srv.receive(&token, generation, raw)?;
+                        match kind {
+                            Some(5 | 6) => {
+                                let track = sample_video_track(10, 1280, 720);
+                                let (_, reply) = verified.video([id; 16], &[track], &[], None)?;
+                                send_reply(send, &reply)
+                            }
+                            Some(3 | 9) => {
+                                let access = ClipboardAccess {
+                                    read: true,
+                                    write: true,
+                                    ..Default::default()
+                                };
+                                let (channel, reply) = verified.clipboard([id; 16], access)?;
+                                clipboard = Some(channel);
+                                send_reply(send, &reply)
+                            }
+                            _ => {
+                                let (_, reply) = verified.input([id; 16])?;
+                                send_reply(send, &reply)
+                            }
+                        }
+                    })
+                    .expect("answer a request");
+            } else if raw.starts_with(b"RWCB") {
+                let channel = clipboard.as_mut().expect("bound clipboard");
                 let copy = channel.open(&raw).expect("open copy");
                 let Item::Text(text) = &copy else {
                     panic!("expected text");
                 };
                 arrived_tx.send(text.clone()).unwrap();
             }
-            if !raw.starts_with(b"RWBN") {
-                continue;
-            }
-            id += 1;
-            transport
-                .respond(|srv, raw, send| -> Result<(), WireError> {
-                    let kind = raw.get(5).copied();
-                    let verified = srv.receive(&token, generation, raw)?;
-                    match kind {
-                        Some(5 | 6) => {
-                            let track = sample_video_track(10, 1280, 720);
-                            let (_, reply) = verified.video([id; 16], &[track], &[], None)?;
-                            send_reply(send, &reply)
-                        }
-                        Some(3 | 9) => {
-                            let access = ClipboardAccess {
-                                read: true,
-                                write: true,
-                                ..Default::default()
-                            };
-                            let (channel, reply) = verified.clipboard([id; 16], access)?;
-                            clipboard = Some(channel);
-                            send_reply(send, &reply)
-                        }
-                        _ => {
-                            let (_, reply) = verified.input([id; 16])?;
-                            send_reply(send, &reply)
-                        }
-                    }
-                })
-                .expect("answer a request");
         }
     });
 
