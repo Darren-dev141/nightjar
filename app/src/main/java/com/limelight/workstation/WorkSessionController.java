@@ -111,6 +111,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
 
     private static final long POLL_INTERVAL_MS = 4;
     private static final long LOSS_ASK_AGAIN_MS = 2_000L;
+    private static final long LOSS_ASK_AGAIN_MOST_MS = 10_000L;
     private static final long AGENT_POLL_INTERVAL_NS = TimeUnit.MILLISECONDS.toNanos(1500L);
     private static final long AGENT_SAFETY_SHUTDOWN_TIMEOUT_MS = 5_000L;
     private static final long AGENT_TAKEOVER_SHUTDOWN_TIMEOUT_MS = 20_000L;
@@ -767,6 +768,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
 
     private Later later = this::runLater;
     private boolean askingAgain;
+    private int askedAgain;
 
     void setLaterForTest(@NonNull Later later) {
         this.later = later;
@@ -781,17 +783,31 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
     }
 
-    /** The PC hasn't noticed the lost connection yet: ask until its status says what became of Work. */
+    /**
+     * The network is away, or the PC hasn't noticed the lost connection yet: ask, less and less
+     * often, until its status says what became of Work. Each answer and each failure leads here
+     * again. A question before that would only make the answer on its way worthless.
+     */
     private void askAgainAfterLoss() {
-        if (askingAgain || released || !state.isLossUnnoticed()) return;
+        if (!state.isLossOpen()) {
+            askedAgain = 0;
+            return;
+        }
+        if (askingAgain || released) return;
         askingAgain = true;
+        long delayMs = Math.min(LOSS_ASK_AGAIN_MS << Math.min(askedAgain, 8), LOSS_ASK_AGAIN_MOST_MS);
         later.run(() -> {
             askingAgain = false;
             // In the background nothing is asked; coming back asks anyway.
-            if (released || paused || !state.isLossUnnoticed()) return;
+            if (released || paused || !state.isLossOpen()) return;
+            askedAgain++;
             state.refreshStatus();
-            askAgainAfterLoss();
-        }, LOSS_ASK_AGAIN_MS);
+        }, delayMs);
+    }
+
+    /** Whether Work is attached, or offers to resume after a lost connection. Nobody has left it then. */
+    public boolean isKept() {
+        return state.hasAttachment() || (clipboardKeptToResume && state.hasRetainedResumeState());
     }
 
     /** Test seam to toggle post-transition authenticated status refreshes deterministically. */
@@ -4000,6 +4016,12 @@ public final class WorkSessionController implements WorkHostState.Listener {
             suppressCurrentTicket();
             state.revokeAttachment();
             disableProjection();
+            host.onWorkError(action, error);
+            return;
+        }
+        if (error.getKind() == NativeApiException.Kind.NETWORK && !bridge.isConnected()
+                && clipboardKeptToResume && state.hasRetainedResumeState()) {
+            // Still the same lost network. Work goes on at the PC, and the offer to resume stays.
             host.onWorkError(action, error);
             return;
         }

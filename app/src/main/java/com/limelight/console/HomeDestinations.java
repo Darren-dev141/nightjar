@@ -36,6 +36,8 @@ import java.util.function.Supplier;
 public final class HomeDestinations {
     /** Real host-backed actions exposed inside the Work destination without inventing backend state. */
     public interface Actions {
+        /** A PC that doesn't answer now, unless another one was chosen since. */
+        default ComputerDetails awaitedHost(String uuid) { return null; }
         default boolean canOpenDetails(ComputerDetails pc) { return false; }
         default void openDetails(ComputerDetails pc) { }
         default void recheck(ComputerDetails pc) { }
@@ -316,7 +318,12 @@ public final class HomeDestinations {
     /** Recheck even for polls that leave all games unchanged. */
     public void refresh() {
         if (!listening) return;
-        ComputerDetails pc = current.get();
+        ComputerDetails pc = shown();
+        if (awaited(pc)) {
+            retirePanel();
+            controller.setAgentControlAllowed(false);
+            return;
+        }
         String next = pc == null ? null : pc.uuid;
         if (!Objects.equals(uuid, next)) {
             // Both PCs can remember Work. Drop the old page, including its scroll position,
@@ -344,6 +351,24 @@ public final class HomeDestinations {
         if (available) choose(false);
     }
 
+    /**
+     * The PC of the Work session in front doesn't answer at the moment, or hasn't listed its features
+     * again since. That ends nothing: the session itself says when it is over.
+     */
+    private boolean awaited(ComputerDetails pc) {
+        return listening && showingWork && controller != null && pc != null
+                && Objects.equals(controllerUuid, pc.uuid) && controller.isKept()
+                && pc.serverCert != null && pc.pairState != PairingManager.PairState.NOT_PAIRED
+                && KnownCapabilities.of(pc.uuid) != null
+                && (pc.state != ComputerDetails.State.ONLINE || KnownCapabilities.current(pc.uuid) == null);
+    }
+
+    /** The PC in the selector. It names none that is offline, except the one whose Work is still open here. */
+    private ComputerDetails shown() {
+        ComputerDetails pc = current.get();
+        return pc != null || controller == null ? pc : actions.awaitedHost(controllerUuid);
+    }
+
     private ComputerDetails activeWorkPc() {
         ComputerDetails pc = current.get();
         if (!listening || !available || !showingWork || !offered(pc) || !pc.uuid.equals(uuid)) {
@@ -355,8 +380,8 @@ public final class HomeDestinations {
 
     private void choose(boolean selectWork) {
         // A click can have been queued for a PC or a permission that is no longer current.
-        ComputerDetails pc = current.get();
-        if (!listening || !available || !offered(pc) || !pc.uuid.equals(uuid)) {
+        ComputerDetails pc = shown();
+        if (!listening || !available || !(offered(pc) || !selectWork && awaited(pc)) || !pc.uuid.equals(uuid)) {
             refresh();
             return;
         }

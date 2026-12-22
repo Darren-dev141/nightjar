@@ -972,6 +972,81 @@ public class WorkSessionControllerMediaTest {
         }
     }
 
+    /** Wi-Fi is gone for a while: the PC gives no answer, comes back and Work is resumed. */
+    @Test
+    public void workCanBeResumedAfterTheNetworkWasAwayAndItsCopyStays() {
+        String none = "{\"error\":{\"kind\":\"network\",\"message\":\"timed out\"}}";
+        String detached = STATUS_ACTIVE.replace("\"phase\":\"active\"", "\"phase\":\"detached\"")
+                .replaceFirst("\"controller\":\\{[^}]*\\},", "").replace("\"revision\":7", "\"revision\":8");
+        bridge.reconnectSupported = true;
+        Fixture fixture = createController();
+        WorkSessionController controller = fixture.controller;
+        List<Runnable> later = new ArrayList<>();
+        List<Long> waits = new ArrayList<>();
+        controller.setLaterForTest((step, delayMs) -> {
+            later.add(step);
+            waits.add(delayMs);
+        });
+        controller.setRefreshStatusAfterTransitionsForTest(true);
+        attach(fixture);
+        int before = clipboard.clears;
+        bridge.connected = false;
+        transport.reply("pc", "workstation.status", none);
+        controller.pollLive();
+        for (int i = 0; i < 5; i++) {
+            assertTrue("Work still offers to resume", controller.state().isDetached());
+            assertTrue(controller.isKept());
+            assertEquals("Connection lost. Resume to reconnect.", controller.state().lastMessage());
+            assertEquals(before, clipboard.clears);
+            assertEquals(1, later.size());
+            // Somebody taps Resume too early.
+            transport.reply("pc", "workstation.session", none);
+            if (i == 4) controller.state().resume();
+            assertTrue(controller.isKept());
+            if (i < 4) later.remove(0).run();
+        }
+        assertEquals(java.util.Arrays.asList(2000L, 4000L, 8000L, 10000L, 10000L), waits);
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(detached));
+        later.remove(0).run();
+        assertTrue("The PC has answered", later.isEmpty());
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                TICKET_JSON.replace("opaque-attachment", "second-attachment")));
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(
+                STATUS_ACTIVE.replace("\"revision\":7", "\"revision\":9")));
+        controller.state().resume();
+        assertTrue(controller.isConnected());
+        assertTrue(controller.state().attachmentContinuedRetainedState(
+                controller.state().currentAttachmentIdentity()));
+        assertEquals("The same Work goes on", before, clipboard.clears);
+        controller.release();
+    }
+
+    @Test
+    public void aQuestionAfterALossWaitsForTheAnswerToTheOneBefore() {
+        List<Runnable> answers = new ArrayList<>();
+        bridge.reconnectSupported = true;
+        Fixture fixture = createController(answers::add);
+        List<Runnable> later = new ArrayList<>();
+        fixture.controller.setLaterForTest((step, delayMs) -> later.add(step));
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE));
+        fixture.controller.refresh(true);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        fixture.controller.start();
+        while (!answers.isEmpty()) answers.remove(0).run();
+        assertTrue(fixture.controller.isConnected());
+        bridge.connected = false;
+        fixture.controller.pollLive();
+        while (!answers.isEmpty()) answers.remove(0).run();
+        assertEquals(1, later.size());
+        transport.reply("pc", "workstation.status", "{\"error\":{\"kind\":\"network\",\"message\":\"timed out\"}}");
+        later.remove(0).run();
+        assertEquals("the answer is on its way", 1, answers.size());
+        assertTrue(later.isEmpty());
+        while (!answers.isEmpty()) answers.remove(0).run();
+        assertEquals(1, later.size());
+        fixture.controller.release();
+    }
+
     @Test
     public void explicitBrowserCopyFencesQueuedRemoteClipboardAndKeepsNewerContentAndFileOffers() {
         List<Runnable> deferredMain = new ArrayList<>();
