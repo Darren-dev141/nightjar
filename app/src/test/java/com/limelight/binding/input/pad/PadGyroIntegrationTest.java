@@ -385,6 +385,32 @@ public class PadGyroIntegrationTest extends ModernControllerHarness {
         assertNull(pad.customOverlay().gyro);
     }
 
+    @Test public void theFourCurvesAreOneUndoableChoice() {
+        save(false, PadGyroConfig.always().tune(150, PadGyroCurve.MEDIUM));
+        pad.startEditing();
+        settle();
+        PadEditor editor = (PadEditor) frame.getChildAt(frame.getChildCount() - 1);
+        editor.selectZone("zone1");
+        settle();
+        Object inspector = ReflectionHelpers.getField(ReflectionHelpers.getField(editor, "panel"), "customInspector");
+        android.widget.TextView[] chips = ReflectionHelpers.getField(inspector, "gyroCurveChips");
+        assertEquals(frame.getContext().getString(R.string.pad_zone_accel_gentle), chips[1].getText().toString());
+        assertTrue("The old switch's on", chips[2].isSelected());
+        chips[3].performClick();
+        settle();
+        assertEquals(PadGyroConfig.always().tune(150, PadGyroCurve.STRONG), editor.selectedZone().gyro);
+        for (int i = 0; i < chips.length; i++) assertEquals(i == 3, chips[i].isSelected());
+        chips[3].performClick();
+        editor.undo();
+        settle();
+        assertEquals("One press, one step", PadGyroCurve.MEDIUM, editor.selectedZone().gyro.curve);
+        assertTrue(chips[2].isSelected());
+        chips[1].performClick();
+        pad.finishEditing(true);
+        settle();
+        assertEquals(PadGyroCurve.GENTLE, pad.layout().touchZone("zone1").gyro.curve);
+    }
+
     @Test public void namedPresetDoesNotEnableGyroByBorrowingTheOtherOrientation() {
         save(false, PadGyroConfig.always());
         PadLayout saved = pad.layout().copy();

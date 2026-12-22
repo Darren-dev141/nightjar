@@ -9,28 +9,28 @@ final class PadGyroConfig {
     /** Starts the id of a built-in control. No custom button's id can hold it, and an older version reads Off. */
     private static final char CONTROL = '@';
     final int sensitivity;
-    final boolean accelerate;
+    final PadGyroCurve curve;
     // Ids of custom buttons and built-in controls. Empty only for an explicit Always selection.
     // An empty hold selection means Off (null).
     final List<String> buttons;
 
-    private PadGyroConfig(int sensitivity, boolean accelerate, List<String> buttons) {
+    private PadGyroConfig(int sensitivity, PadGyroCurve curve, List<String> buttons) {
         this.sensitivity = sensitivity;
-        this.accelerate = accelerate;
+        this.curve = curve;
         this.buttons = Collections.unmodifiableList(new ArrayList<>(buttons));
     }
 
     static PadGyroConfig always() {
-        return new PadGyroConfig(100, false, Collections.emptyList());
+        return new PadGyroConfig(100, PadGyroCurve.LINEAR, Collections.emptyList());
     }
 
-    PadGyroConfig tune(int percent, boolean acceleration) {
+    PadGyroConfig tune(int percent, PadGyroCurve curve) {
         return new PadGyroConfig(Math.max(PadTouchZone.MIN_SENSITIVITY,
-                Math.min(PadTouchZone.MAX_SENSITIVITY, percent)), acceleration, buttons);
+                Math.min(PadTouchZone.MAX_SENSITIVITY, percent)), curve, buttons);
     }
 
     PadGyroConfig hold(List<String> ids) {
-        return ids.isEmpty() ? null : new PadGyroConfig(sensitivity, accelerate, ids);
+        return ids.isEmpty() ? null : new PadGyroConfig(sensitivity, curve, ids);
     }
 
     /** Whether a finger can hold this control as one button: not a stick, a touchpad or a whole cluster. */
@@ -86,7 +86,7 @@ final class PadGyroConfig {
 
     String encode() {
         StringBuilder out = new StringBuilder(buttons.isEmpty() ? "g1:a:" : "g1:h:");
-        out.append(sensitivity).append(accelerate ? ":1" : ":0");
+        out.append(sensitivity).append(':').append(curve.code);
         for (String id : buttons) out.append(':').append(id);
         return out.toString();
     }
@@ -96,8 +96,9 @@ final class PadGyroConfig {
         if (text == null || text.length() > 16 + 33 * most) return null;
         String[] parts = text.split(":", -1);
         if (parts.length < 4 || parts.length > 4 + most
-                || !"g1".equals(parts[0]) || !(parts.length == 4 ? "a" : "h").equals(parts[1])
-                || !("0".equals(parts[3]) || "1".equals(parts[3]))) return null;
+                || !"g1".equals(parts[0]) || !(parts.length == 4 ? "a" : "h").equals(parts[1])) return null;
+        PadGyroCurve curve = PadGyroCurve.of(parts[3]);
+        if (curve == null) return null;
         int sensitivity;
         try {
             sensitivity = Integer.parseInt(parts[2]);
@@ -112,16 +113,16 @@ final class PadGyroConfig {
             if (control(id) == null && !id.equals(PadTouchZone.sanitizeId(id, null)) || ids.contains(id)) return null;
             ids.add(id);
         }
-        return new PadGyroConfig(sensitivity, "1".equals(parts[3]), ids);
+        return new PadGyroConfig(sensitivity, curve, ids);
     }
 
     @Override public boolean equals(Object other) {
         if (!(other instanceof PadGyroConfig)) return false;
         PadGyroConfig config = (PadGyroConfig) other;
-        return sensitivity == config.sensitivity && accelerate == config.accelerate && buttons.equals(config.buttons);
+        return sensitivity == config.sensitivity && curve == config.curve && buttons.equals(config.buttons);
     }
 
     @Override public int hashCode() {
-        return 31 * sensitivity + (accelerate ? 1 : 0) + 37 * buttons.hashCode();
+        return 31 * sensitivity + curve.code + 37 * buttons.hashCode();
     }
 }

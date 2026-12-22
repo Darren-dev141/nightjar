@@ -39,7 +39,7 @@ final class PadGyroPicker {
                         commit(editor, zone, null);
                     } else {
                         PadGyroConfig always = PadGyroConfig.always();
-                        commit(editor, zone, current == null ? always : always.tune(current.sensitivity, current.accelerate));
+                        commit(editor, zone, current == null ? always : always.tune(current.sensitivity, current.curve));
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null).create());
