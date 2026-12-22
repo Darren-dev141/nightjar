@@ -41,40 +41,51 @@ class TextTest(unittest.TestCase):
 
 
 class VerdictTest(unittest.TestCase):
-    def verdict(self, *runs, contained="abc"):
+    """r: the release, o: older with the same Mac files, x: too old, n: newer."""
+
+    def verdict(self, *runs):
         with contextlib.redirect_stdout(io.StringIO()):
-            return apple.verdict(iter(runs), lambda sha: sha in contained)
+            return apple.verdict(iter(runs), dict(r="same", o="older", x="outdated", n=None).get)
 
-    def test_the_newest_run_the_release_contains_decides(self):
-        self.assertEqual(self.verdict(run("b"), run("a", "failure")), "passed")
-        self.assertEqual(self.verdict(run("b", "failure"), run("a")), "failed")
-        self.assertEqual(self.verdict(run("b", None, "in_progress"), run("a")), "waiting")
-        self.assertEqual(self.verdict(), "waiting")
-        # Newer commits, which the release doesn't have, change nothing.
-        self.assertEqual(self.verdict(run("x", "failure"), run("b")), "passed")
+    def test_a_run_of_the_released_code_decides(self):
+        self.assertEqual(self.verdict(run("n", "failure"), run("r"), run("o", "failure")), "passed")
+        self.assertEqual(self.verdict(run("n"), run("r", "failure"), run("o")), "failed")
+        self.assertEqual(self.verdict(run("r", None, "in_progress"), run("o")), "waiting")
+        # One that passed stays valid when a later run of the same code is cancelled.
+        self.assertEqual(self.verdict(run("r", "cancelled"), run("r"), run("o")), "passed")
+        self.assertEqual(self.verdict(run("n"), run("r", "cancelled"), run("o")), "failed")
 
-    def test_newer_code_never_answers_for_a_cancelled_run(self):
-        self.assertEqual(self.verdict(run("x"), run("b", "cancelled"), run("a")), "failed")
-        self.assertEqual(self.verdict(run("b"), run("b", "cancelled")), "passed")
+    def test_older_code_answers_only_while_no_mac_file_changed(self):
+        self.assertEqual(self.verdict(run("n"), run("o"), run("x", "failure")), "passed")
+        self.assertEqual(self.verdict(run("o", "failure"), run("o")), "failed")
+        self.assertEqual(self.verdict(run("n"), run("x")), "failed")
+        self.assertEqual(self.verdict(), "failed")
 
 
 class PlanTest(unittest.TestCase):
-    def plan(self, *assets, tag="v8.0.3", results=("passed", "passed"), wait=False, draft=False, body=""):
-        found = dict(tagName=tag, isDraft=draft, body=body, assets=[dict(name=name) for name in assets])
+    def plan(self, *assets, tested="", tag="v8.0.3", results=("passed", "passed"), wait=False, draft=False, body=""):
+        found = dict(tagName=tag, isDraft=draft, body=body, assets=[name if isinstance(name, dict) else dict(name=name) for name in assets])
         with tempfile.TemporaryDirectory() as folder, \
              mock.patch.object(apple, "release", return_value=found), \
-             mock.patch.object(apple, "tests", return_value=dict(zip(apple.WORKFLOWS, results))) as tests, \
+             mock.patch.object(apple, "tests", **(dict(side_effect=results) if isinstance(results, type) else dict(return_value=dict(zip(apple.WORKFLOWS, results))))) as tests, \
              mock.patch.dict(os.environ, GITHUB_OUTPUT=f"{folder}/out"), contextlib.redirect_stdout(io.StringIO()):
-            apple.plan(types.SimpleNamespace(tag="", wait_for_tests=wait))
+            apple.plan(types.SimpleNamespace(tag="", wait_for_tests=wait, tested=tested))
             self.tested = tests.call_args
             return dict(line.split("=", 1) for line in Path(folder, "out").read_text().splitlines())
 
     def test_only_what_the_release_lacks_is_built(self):
         self.assertEqual(self.plan(DMG), dict(tag="v8.0.3", version="8.0.3", mac="false", ios="true", tvos="true",
                                              repair="false", cask="true"))
-        self.assertEqual(self.tested.args, ("v8.0.3", False))
+        self.assertEqual(self.tested.args, ("v8.0.3", False, ""))
         full = self.plan(DMG, IPA, TV)
         self.assertEqual((full["mac"], full["cask"], self.tested), ("false", "true", None))
+
+    def test_a_mac_run_of_other_code_builds_nothing(self):
+        result = self.plan(DMG, tested="newer", results=apple.Untested)
+        self.assertEqual((result["ios"], result["tvos"], result["repair"]), ("false", "false", "false"))
+
+    def test_an_upload_that_broke_off_counts_as_missing(self):
+        self.assertEqual(self.plan(dict(name=DMG, state="starter"), IPA, TV)["mac"], "true")
 
     def test_a_publish_that_broke_off_is_repeated(self):
         done = apple.with_text("Notes", VERSION, ["mac", "ios"]).replace("\n", "\r\n")
@@ -86,7 +97,7 @@ class PlanTest(unittest.TestCase):
 
     def test_candidates_and_drafts_never_reach_homebrew(self):
         self.assertEqual(self.plan(tag="v8.0.3-rc.4")["cask"], "false")
-        self.assertEqual(self.tested.args, ("v8.0.3-rc.4", True))
+        self.assertEqual(self.tested.args, ("v8.0.3-rc.4", True, ""))
         self.assertEqual(self.plan(draft=True)["cask"], "false")
 
     def test_nothing_is_built_before_the_mac_tests_passed(self):
@@ -109,7 +120,7 @@ class PublishTest(unittest.TestCase):
             for name in built:
                 (folder / name).write_text(name)
             found = dict(isPrerelease=prerelease, body=apple.with_text("Notes", VERSION, []),
-                         assets=[dict(name=name, digest=digest) for name, digest in assets])
+                         assets=[dict(name=name, digest=digest, state="uploaded" if digest != "broken" else "starter") for name, digest in assets])
             with mock.patch.object(apple, "release", return_value=found), mock.patch.object(apple, "gh") as gh:
                 apple.publish(types.SimpleNamespace(tag="v8.0.3", dir=folder))
             calls = [[arg.removeprefix(f"{folder}/") for arg in call.args] for call in gh.call_args_list]
@@ -141,6 +152,11 @@ class PublishTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "no SHA-256"):
             self.publish([IPA], [(DMG, None)])
 
+    def test_an_upload_that_broke_off_is_replaced(self):
+        calls, _, _ = self.publish([DMG], [(DMG, "broken")])
+        self.assertEqual(calls[0], ["release", "delete-asset", "v8.0.3", DMG, "--yes"])
+        self.assertEqual(calls[1], ["release", "upload", "v8.0.3", DMG])
+
     def test_a_candidate_leaves_the_altstore_source_alone(self):
         calls, _, _ = self.publish([IPA, apple.IOS_SOURCE], prerelease=True)
         self.assertEqual(calls[1], ["release", "upload", "v8.0.3", "--clobber", SUMS])
@@ -151,7 +167,7 @@ class TestedCommitTest(unittest.TestCase):
 
     TREES = {"1": "old", "2": "T", "3": "T", "4": "new"}
 
-    def check(self, tag="v8.0.3", rc=False, tree="T", runs=()):
+    def check(self, tag="v8.0.3", rc=False, tree="T", runs=(), tested="", files=()):
         self.asked = []
 
         def gh(*args):
@@ -166,7 +182,8 @@ class TestedCommitTest(unittest.TestCase):
                 return json.dumps(dict(data=dict(repository=dict(ref=dict(target=dict(history=history))))))
             if "/compare/" in path:
                 base, _, head = path.rsplit("/", 1)[1].partition("...")
-                return json.dumps(dict(status="identical" if base == head else "ahead" if base < head else "behind"))
+                return json.dumps(dict(status="identical" if base == head else "ahead" if base < head else "behind",
+                                       files=[dict(filename=name) for name in files]))
             if "/runs?" in path:
                 page = int(path.rsplit("=", 1)[1])
                 return json.dumps(dict(workflow_runs=list(runs)[(page - 1) * 100:page * 100]))
@@ -175,15 +192,24 @@ class TestedCommitTest(unittest.TestCase):
 
         with mock.patch.object(apple, "gh", side_effect=gh), contextlib.redirect_stdout(io.StringIO()), \
              mock.patch.dict(os.environ, GITHUB_REPOSITORY="RamazanKara/nightjar"):
-            results = set(apple.tests(tag, rc).values())
+            results = set(apple.tests(tag, rc, tested).values())
         self.assertEqual(len(results), 1)
         return results.pop()
 
     def test_the_run_on_the_released_code_decides(self):
         self.assertEqual(self.check(runs=[run("4", "failure"), run("2"), run("1", "failure")]), "passed")
         self.assertEqual(self.check(runs=[run("4"), run("2", "cancelled"), run("1")]), "failed")
-        # No run of its own: the push had no Mac files.
-        self.assertEqual(self.check(runs=[run("4"), run("1")]), "passed")
+        # No run of its own: right only when the push had no Mac files.
+        self.assertEqual(self.check(runs=[run("4"), run("1")], files=["client/app/src/main/java/App.java", "rust/host/src/cli.rs"]), "passed")
+        self.assertEqual(self.check(runs=[run("4"), run("1")], files=["client/app/build.gradle"]), "failed")
+
+    def test_only_a_run_of_the_released_code_starts_something(self):
+        for tested in "123":
+            self.assertEqual(self.check(runs=[run("2")], tested=tested), "passed")
+        with self.assertRaises(apple.Untested):
+            self.check(runs=[run("2")], tested="4")
+        with self.assertRaises(apple.Untested):
+            self.check(tree="other", tested="4")
 
     def test_a_push_that_ends_with_a_commit_outside_the_client_counts(self):
         self.assertEqual(self.check(runs=[run("3", "failure"), run("1")]), "failed")

@@ -65,6 +65,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
           BUILD_ONLY: ${{ inputs.build_only }}
+          # The commit whose Mac run ended, from Rubylight's nightjar-apple.yml.
+          TESTED: ${{ github.event.client_payload.sha }}
           WAIT: ${{ github.event_name == 'repository_dispatch' || inputs.wait_for_tests }}
         run: |
           if [ "$BUILD_ONLY" = true ]; then
@@ -74,7 +76,7 @@ jobs:
           fi
           flags=()
           if [ "$WAIT" = true ]; then flags+=(--wait-for-tests); fi
-          python3 scripts/apple_release.py plan --tag "$TAG" "${flags[@]}"
+          python3 scripts/apple_release.py plan --tag "$TAG" --tested "$TESTED" "${flags[@]}"
 
   mac:
     # The Mac desktop client: protocol/desktop/package-macos.py builds the release Nightjar.app
@@ -306,11 +308,14 @@ jobs:
           merge-multiple: true
       - name: Generate the stable iOS update source
         if: ${{ !contains(env.VERSION, '-') }}
+        env:
+          IOS: ${{ needs.plan.outputs.ios }}
         run: |
           ipa="dist/nightjar-ios-$VERSION-arm64.ipa"
           mkdir -p dist
-          if [ ! -s "$ipa" ]; then # built by an earlier run?
-            gh release download "$TAG" -p "${ipa#dist/}" -D dist || echo "::notice::$TAG has no iPhone package yet"
+          if [ ! -s "$ipa" ] && [ "$IOS" = false ]; then # published by an earlier run?
+            has=$(gh release view "$TAG" --json assets --jq "[.assets[] | select(.name == \"${ipa#dist/}\" and .state == \"uploaded\")] | length")
+            if [ "$has" != 0 ]; then gh release download "$TAG" -p "${ipa#dist/}" -D dist; fi
           fi
           if [ -s "$ipa" ]; then
             python3 scripts/gen_ios_source.py --ipa "$ipa" --version "$VERSION" \

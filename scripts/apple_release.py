@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The Mac, iPhone and Apple TV packages follow a release: what release-apple.yml decides and writes.
 
-    plan --tag vX.Y.Z [--wait-for-tests]   what the release still lacks, and whether its Mac tests passed
+    plan --tag vX.Y.Z [--wait-for-tests] [--tested SHA]
+                                           what the release still lacks, and whether its Mac tests passed
     publish --tag vX.Y.Z --dir <folder>    uploads the built packages, their checksums and the release text
     body --version X.Y.Z --body <file>     adds "they follow" to a new release's text (release.yml)
 
@@ -21,6 +22,9 @@ from pathlib import Path
 
 SOURCE = "RamazanKara/Rubylight"
 WORKFLOWS = {"nightjar-macos.yml": "Mac", "nightjar-ios.yml": "iPhone, iPad and Apple TV"}
+# The code of the Apple apps and their version. nightjar-macos.yml and nightjar-ios.yml run for a few shared
+# Android files as well, but a release that changes only its Android app gets no Mac run.
+MAC_FILES = ("client/protocol/", "client/scripts/", "client/app/build.gradle")
 TAG = re.compile(r"v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.[0-9]+)?")
 BEGIN, END = "<!-- apple -->", "<!-- /apple -->"
 # Published with every stable release, so that AltStore's address keeps answering; only this one is replaced.
@@ -73,17 +77,27 @@ def with_text(body, version, present):
     return f"{body.rstrip()}\n\n{block}\n"
 
 
-def verdict(runs, contains):
+def verdict(runs, relation):
     """passed, waiting or failed, from a workflow's push runs on main, newest first.
 
-    The run that counts is the newest one of the released code or, because GitHub starts none for a push
-    without Mac files, of what it was built on. A cancelled one tested nothing: newer code can't answer for it.
+    `relation` names what a run tested. Any run of the released code that passed is enough. Without one, the
+    newest run of older code counts, if no Mac file changed since: GitHub starts none for such a push. A
+    cancelled run tested nothing, and newer code never answers for it.
     """
-    run = next((run for run in runs if contains(run["head_sha"])), None)
-    if run is None or run["status"] != "completed":
-        return "waiting"
-    print(f"{run['html_url']}: {run['conclusion']}")
-    return "passed" if run["conclusion"] == "success" else "failed"
+    same = []
+    for run in runs:
+        found = relation(run["head_sha"])
+        if found == "same":
+            same.append(run)
+        elif found:
+            if not same and found == "older":
+                same = [run]
+            break
+    for run in same:
+        print(f"{run['html_url']}: {run['conclusion'] or run['status']}")
+    if any(run["conclusion"] == "success" for run in same):
+        return "passed"
+    return "waiting" if any(run["status"] != "completed" for run in same) else "failed"
 
 
 def query(fields, parameters="", **values):
@@ -115,25 +129,37 @@ def push_runs(workflow, pages=10):
             return
 
 
-def tests(tag, rc):
+class Untested(Exception):
+    """The Mac run that started this did not test the release."""
+
+
+def tests(tag, rc, tested=""):
     commit = api(f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{tag}")
     if rc:  # Its tag is one commit on top of main that only sets the version.
         commit = api(f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{commit['parents'][0]['sha']}")
     tree = commit["commit"]["tree"]["sha"]
     origin = next((c["oid"] for c in client_commits() if c["file"] and c["file"]["oid"] == tree), None)
     if not origin:
-        raise SystemExit(f"::error::no commit on {SOURCE}'s main has the files of {tag}")
+        raise Untested if tested else SystemExit(f"::error::no commit on {SOURCE}'s main has the files of {tag}")
 
     @functools.cache
-    def contains(sha):
-        """Whether a run on `sha` tested the released code, also below commits that leave client/ alone, or older code."""
+    def relation(sha):
+        """What a run on `sha` says about the release: it tested the same code, `older` code with the same Mac files,
+        code that is too old (`outdated`), or newer code (None)."""
         found = query("object(oid: $sha) { ... on Commit { file(path: \"client\") { oid } } }", "$sha: GitObjectID!", sha=sha)
-        return found["object"]["file"]["oid"] == tree or \
-            api(f"repos/{SOURCE}/compare/{sha}...{origin}")["status"] in ("ahead", "identical")
+        if found["object"]["file"]["oid"] == tree:
+            return "same"
+        difference = api(f"repos/{SOURCE}/compare/{sha}...{origin}")
+        if difference["status"] not in ("ahead", "identical"):
+            return None
+        files = [file["filename"] for file in difference["files"]]
+        return "outdated" if len(files) >= 300 or any(name.startswith(MAC_FILES) for name in files) else "older"
 
+    if tested and relation(tested) is None:
+        raise Untested
     results = {}
     for workflow in WORKFLOWS:
-        results[workflow] = verdict(push_runs(workflow), contains)
+        results[workflow] = verdict(push_runs(workflow), relation)
         print(f"{workflow} on {origin[:10]}: {results[workflow]}")
     return results
 
@@ -141,6 +167,12 @@ def tests(tag, rc):
 def release(tag):
     fields = "tagName,isDraft,isPrerelease,body,assets"
     return json.loads(gh("release", "view", *([tag] if tag else []), "--json", fields))
+
+
+def uploaded(found):
+    """The release's packages by name, with their SHA-256. An upload that broke off leaves a file in another state."""
+    return {asset["name"]: (asset.get("digest") or "").removeprefix("sha256:") for asset in found["assets"]
+            if asset.get("state", "uploaded") == "uploaded"}
 
 
 def output(**values):
@@ -156,7 +188,7 @@ def plan(args):
     if not match:
         raise SystemExit(f"::error::{tag} is no release tag")
     version = tag[1:]
-    have = {asset["name"] for asset in found["assets"]}
+    have = uploaded(found)
     missing = {job: name not in have for job, (name, _) in packages(version).items()}
     present = [job for job in missing if not missing[job]]
     # publish writes the text last: when it names every package that is there, the rest was done as well.
@@ -164,7 +196,11 @@ def plan(args):
     body = found["body"].replace("\r\n", "\n")
     repair = bool(present) and BEGIN in body and text(version, present) not in body
     if any(missing.values()):
-        results = tests(tag, bool(match[2]))
+        try:
+            results = tests(tag, bool(match[2]), args.tested)
+        except Untested:
+            print(f"::notice::the Mac run on {args.tested} tested other code than {tag}'s; nothing to do")
+            results, missing = {}, dict.fromkeys(missing, False)
         failed = [WORKFLOWS[name] for name, result in results.items() if result == "failed"]
         if failed:
             raise SystemExit(f"::error::the tests for {' and '.join(failed)} did not pass on {tag}'s code. Nothing was "
@@ -190,7 +226,8 @@ def digest(path):
 def publish(args):
     version = args.tag[1:]
     found = release(args.tag)
-    have = {asset["name"]: (asset.get("digest") or "").removeprefix("sha256:") for asset in found["assets"]}
+    have = uploaded(found)
+    broken = {asset["name"] for asset in found["assets"]} - have.keys()
     upload, sums, present = [], {}, []
     for job, (name, _) in packages(version).items():
         path = args.dir / name
@@ -211,6 +248,8 @@ def publish(args):
         raise SystemExit("::error::GitHub gave no SHA-256 for a package that is already published")
     listing = args.dir / sums_name(version)
     listing.write_text("".join(f"{value}  {name}\n" for name, value in sums.items()), encoding="utf-8")
+    for name in sorted(broken & {path.name for path in upload}):
+        gh("release", "delete-asset", args.tag, name, "--yes")
     if upload:
         gh("release", "upload", args.tag, *map(str, upload))
     replaced = [listing]
@@ -232,6 +271,7 @@ def main():
     command = commands.add_parser("plan")
     command.add_argument("--tag", default="")
     command.add_argument("--wait-for-tests", action="store_true")
+    command.add_argument("--tested", default="", help="the commit of the Mac run that ended")
     command = commands.add_parser("publish")
     command.add_argument("--tag", required=True)
     command.add_argument("--dir", type=Path, required=True)
