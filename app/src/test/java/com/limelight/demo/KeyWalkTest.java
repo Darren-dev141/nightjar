@@ -54,7 +54,8 @@ import java.util.concurrent.TimeUnit;
         instrumentedPackages = "com.limelight.nvstream.jni", qualifiers = "w412dp-h915dp-port-night-xhdpi")
 public class KeyWalkTest {
     private static final String[] PAGES = {
-            "state=home host=native", "state=allgames host=native", "state=detail host=native app=3", "state=library host=native", "state=hosts",
+            "state=home host=native", "state=home host=native view=grid,store,medium", "state=home host=native view=list,none,medium",
+            "state=allgames host=native", "state=detail host=native app=3", "state=library host=native", "state=hosts",
             "state=settings", "state=settings page=simple", "state=settings page=video", "state=settings page=display",
             "state=settings page=input", "state=settings page=controller", "state=settings page=audio", "state=settings page=streaming",
             "state=settings page=app", "state=settings page=advanced", "state=pc-settings", "state=controller", "state=gpu-driver",
@@ -142,11 +143,11 @@ public class KeyWalkTest {
         int[] before = new int[2], at = new int[2];
         int still = 0;
         for (int i = 0; i < PRESSES && still < 2; i++) {
-            if (last != null) last.getLocationInWindow(before);
+            if (last != null) place(last, before);
             press(screen, key);
             View now = stop(screen);
             boolean moved = now != last;
-            if (now != null) now.getLocationInWindow(at);
+            if (now != null) place(now, at);
             still = moved || at[1] != before[1] ? 0 : still + 1;
             last = now;
             // A press that finds no further control only scrolls, to read what is left of the page.
@@ -170,11 +171,19 @@ public class KeyWalkTest {
             DesignShotsTest.layOut(screen.getWindow().getDecorView(), width, height, View.MeasureSpec.EXACTLY, View.MeasureSpec.EXACTLY);
             screen.getWindow().getDecorView().getViewTreeObserver().dispatchOnPreDraw();
             View stop = stop(screen);
-            if (stop != null) stop.getLocationInWindow(now);
+            // A scroll moves on only when it is drawn; nothing draws here between two presses.
+            for (Object at = stop; at instanceof View; at = ((View) at).getParent()) if (at instanceof ScrollView) ((View) at).computeScroll();
+            if (stop != null) place(stop, now);
             if (i > 0 && stop == last && now[0] == before[0] && now[1] == before[1]) return;
             last = stop;
             before = now.clone();
         }
+    }
+
+    /** Where it stands in the window; for a page that has the focus itself, how far it has scrolled. */
+    private static void place(View stop, int[] into) {
+        stop.getLocationInWindow(into);
+        if (stop instanceof ScrollView) into[1] -= stop.getScrollY();
     }
 
     private static boolean empty(View stop) {

@@ -37,7 +37,7 @@ final class HomeGridLayoutManager extends GridLayoutManager {
     /** How much a focused TV card grows, and the gap and ring drawn around it outside its bounds. */
     private final float focusScale;
     private final int ring;
-    private int barFoot;
+    private int barFoot, clear;
 
     /**
      * @param cardBefore whether some card (not a header) is listed before the adapter position
@@ -129,11 +129,12 @@ final class HomeGridLayoutManager extends GridLayoutManager {
     @Override
     public boolean requestChildRectangleOnScreen(RecyclerView parent, View child, android.graphics.Rect rect, boolean immediate,
             boolean focusedChildVisible) {
-        // Elsewhere the page runs under the frame's bar: a card comes in whole below it, the first row with its heading.
+        // Elsewhere the page runs under the frame's bar: a card comes in whole below it with its ring, the first row with its heading.
         int dy = television ? child.getTop() - keyline(parent, child)
                 : ShelfLayoutManager.rowShift(child.getTop() - headingOver(child), child.getBottom(),
-                        getPosition(child) == 0 ? 0 : Math.max(getPaddingTop(), barFoot), getHeight() - getPaddingBottom());
-        if (dy == 0) return false;
+                        getPosition(child) == 0 ? 0 : Math.max(getPaddingTop(), barFoot), getPosition(child) == 0 ? 0 : clear,
+                        getHeight() - getPaddingBottom());
+        if (dy == 0 || dy < 0 && !parent.canScrollVertically(-1)) return false;
         if (immediate) parent.scrollBy(0, dy);
         else parent.smoothScrollBy(0, dy);
         return true;
@@ -162,9 +163,10 @@ final class HomeGridLayoutManager extends GridLayoutManager {
         return head != null ? child.getTop() - head.getTop() : headingHeight();
     }
 
-    /** How far the frame's bar covers the list from its top, in pixels. */
-    void setBarFoot(int pixels) {
+    /** How far the frame's bar covers the list from its top, and how far it fades out under that, in pixels. */
+    void setBarFoot(int pixels, int fade) {
         barFoot = pixels;
+        clear = pixels == 0 ? 0 : fade + ring;
     }
 
     /** Where the top of the focused card {@code child} rests on a TV. */
