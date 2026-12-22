@@ -48,6 +48,27 @@ fn a_setting_changed_in_one_window_survives_a_save_in_the_other() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// `nightjar json` tells the open windows its change and writes the file itself.
+#[test]
+fn a_setting_taken_over_from_another_program_is_no_change_of_this_window() {
+    let (dir, launcher, stream) = windows("taken-over");
+    let (mut ours, mut theirs) = (launcher.settings(), stream.settings());
+    ours.fps = 90;
+    launcher.take_over_settings(|seen| seen.fps = 90);
+    let program = Store::at(dir.clone()).unwrap();
+    let mut settings = program.settings();
+    settings.fps = 90;
+    program.save_settings(&settings).unwrap();
+    // Another window chooses a frame rate after that; then this one saves something else.
+    theirs.fps = 120;
+    stream.save_settings(&theirs).unwrap();
+    ours.mute_audio = true;
+    launcher.save_settings(&ours).unwrap();
+    let saved = Store::at(dir.clone()).unwrap().settings();
+    assert_eq!((saved.fps, saved.mute_audio), (120, true));
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn an_unreadable_or_newer_settings_file_is_not_replaced() {
     let (dir, old, newer) = windows("newer");

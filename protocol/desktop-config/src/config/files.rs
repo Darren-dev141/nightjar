@@ -41,15 +41,13 @@ pub(super) struct Kind {
 }
 
 /// What this window last read or saved of a file.
+#[derive(Clone)]
 struct Seen {
     value: Value,
     /// The file's text while it says nothing more than `value`; None once it also holds changes of
     /// another window that this one goes on without.
     text: Option<String>,
 }
-
-/// What this window last saw of each file, by name.
-type AllSeen = BTreeMap<&'static str, Seen>;
 
 /// Saves that did not get the lock.
 #[derive(Default)]
@@ -69,9 +67,10 @@ pub(super) struct Files {
     /// Files a read failed on for a reason other than "there is none": they are left as they are
     /// this run, so a default that stood in for their contents never replaces them.
     unreadable: Mutex<BTreeSet<PathBuf>>,
-    /// Held while a file is written.
-    seen: Mutex<AllSeen>,
-    /// Never held while a file is written, so a save can always be put here at once.
+    /// Held while a file is written, for a folder that takes no lock and for [`Self::finish`]. The
+    /// other two never are, so no thread waits for the disk to use them.
+    writing: Mutex<()>,
+    seen: Mutex<BTreeMap<&'static str, Seen>>,
     waiting: Mutex<Waiting>,
 }
 
@@ -91,6 +90,7 @@ impl Files {
         Self {
             dir,
             unreadable: Mutex::default(),
+            writing: Mutex::default(),
             seen: Mutex::default(),
             waiting: Mutex::default(),
         }
@@ -117,6 +117,14 @@ impl Files {
         }
     }
 
+    /// Takes a change that someone else writes to `kind` into what this window has, so it does not
+    /// count as this window's own.
+    pub fn takes_over(&self, kind: &'static Kind, change: impl FnOnce(&mut Value)) {
+        if let Some(seen) = lock(&self.seen).get_mut(kind.name) {
+            change(&mut seen.value);
+        }
+    }
+
     /// Saves this window's changes to `kind`, whose whole contents here are `now`. A save that
     /// waits for another window counts as done: [`Self::try_again`] writes it.
     pub fn save(self: &Arc<Self>, kind: &'static Kind, now: Value) -> io::Result<()> {
@@ -127,7 +135,8 @@ impl Files {
             return Ok(());
         };
         lock(&self.waiting).saves.remove(kind.name);
-        self.write(&mut lock(&self.seen), kind, now)
+        let _writing = lock(&self.writing);
+        self.write(kind, now)
     }
 
     /// Writes the saves that still wait for another window, before Nightjar ends or hands over.
@@ -160,10 +169,10 @@ impl Files {
     /// A save that fails here stays a change of this window, so the next save of its file tries it
     /// once more.
     fn write_waiting(&self) {
-        let mut seen = lock(&self.seen);
+        let _writing = lock(&self.writing);
         let waiting = std::mem::take(&mut *lock(&self.waiting));
         for (kind, now) in waiting.saves.into_values() {
-            if let Err(e) = self.write(&mut seen, kind, now) {
+            if let Err(e) = self.write(kind, now) {
                 eprintln!("nightjar: saving {} failed: {e}", kind.name);
             }
         }
@@ -191,7 +200,7 @@ impl Files {
         }
     }
 
-    fn write(&self, all: &mut AllSeen, kind: &'static Kind, now: Value) -> io::Result<()> {
+    fn write(&self, kind: &'static Kind, now: Value) -> io::Result<()> {
         let path = self.dir.join(kind.name);
         self.check_writable(&path)?;
         let text = match std::fs::read_to_string(&path) {
@@ -199,8 +208,8 @@ impl Files {
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(_) => return Err(left_as_it_is(&path)),
         };
-        let seen = all.get(kind.name);
-        let as_seen = seen.is_some_and(|seen| seen.text == text);
+        let seen = lock(&self.seen).get(kind.name).cloned();
+        let as_seen = seen.as_ref().is_some_and(|seen| seen.text == text);
         let saved = text.as_deref().map(serde_json::from_str::<Value>);
         let (value, whole) = match (saved, seen) {
             (Some(Ok(mut saved)), Some(seen)) if !as_seen => {
@@ -236,7 +245,7 @@ impl Files {
         write_private(&path, text.as_bytes())?;
         let kept = back_up_copy(&path, text.as_bytes());
         let text = whole.then_some(text);
-        all.insert(kind.name, Seen { value: now, text });
+        lock(&self.seen).insert(kind.name, Seen { value: now, text });
         kept
     }
 }

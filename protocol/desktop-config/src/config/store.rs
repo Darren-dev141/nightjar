@@ -546,6 +546,20 @@ impl Store {
         self.save(&SETTINGS, settings)
     }
 
+    /// Takes a change that another program writes to the settings into what this window has, beside
+    /// the settings it goes on with. Its next save would count it as its own otherwise, and write it
+    /// over whatever a third one saves until then.
+    pub fn take_over_settings(&self, change: impl FnOnce(&mut Settings)) {
+        self.files.takes_over(&SETTINGS, |seen| {
+            if let Ok(mut settings) = serde_json::from_value::<Settings>(seen.clone()) {
+                change(&mut settings);
+                if let Ok(changed) = serde_json::to_value(settings) {
+                    *seen = changed;
+                }
+            }
+        });
+    }
+
     pub fn profiles(&self) -> Profiles {
         self.read_shared(&PROFILES, keep_readable_profiles)
     }
