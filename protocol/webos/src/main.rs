@@ -56,6 +56,9 @@ mod stream;
 // As above.
 #[cfg(any(target_os = "linux", test))]
 mod ten_bit;
+// As above.
+#[cfg(any(target_os = "linux", test))]
+mod text_follow;
 #[cfg(target_os = "linux")]
 mod trouble;
 

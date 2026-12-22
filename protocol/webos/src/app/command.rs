@@ -945,6 +945,7 @@ impl<'a> App<'a> {
         self.stream_mouse_nav_buttons = settings.mouse_nav_buttons;
         self.stream_controllers_off = controllers_off(&self.launcher, &h.record, &app.uuid, app.id);
         self.stream_capture_system_keys = settings.capture_system_keys;
+        self.stream_follows_text = settings.keyboard_follows_text_fields;
         self.stream_auto_reconnect = settings.auto_reconnect;
         logf!(
             "launch {} on {}: {}x{}@{} {} kbps {}",

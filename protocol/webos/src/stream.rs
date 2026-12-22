@@ -500,6 +500,15 @@ impl Listener for EventListener {
                     },
                 );
             }
+            ControlEvent::TextInput(notice) => {
+                send_event(
+                    &self.events,
+                    Event::TextField {
+                        session_id: self.session_id,
+                        kind: notice.kind,
+                    },
+                );
+            }
             ControlEvent::QuickSuspend(report) => {
                 send_event(
                     &self.events,

@@ -15,6 +15,7 @@ use nightjar_policy::http::AppRole;
 
 use crate::logf;
 use crate::stream;
+use crate::text_follow;
 
 use super::overlay::{MenuPage, Overlay};
 use super::session::stream_controls_hint;
@@ -459,6 +460,26 @@ impl<'a> App<'a> {
                     let query = self.overlay.rates.query();
                     let _ = running.session.send(ClientMessage::RateChange(query));
                 }
+                self.text_follow = Default::default();
+                self.keyboard_explained = false;
+                let reported = running
+                    .media
+                    .offers(rubylight_protocol::text_input::TEXT_INPUT_MESSAGE_TYPE)
+                    && running.role != AppRole::RemoteMonitor;
+                match text_follow::refusal(
+                    self.stream_follows_text,
+                    reported,
+                    self.sdl.has_screen_keyboard(),
+                ) {
+                    None => {
+                        let request = ClientMessage::TextInputRequest(text_follow::REQUEST);
+                        match running.session.send(request) {
+                            Ok(()) => logf!("text fields: the TV's keyboard follows the PC's"),
+                            Err(error) => logf!("text fields: could not ask the PC: {error}"),
+                        }
+                    }
+                    Some(why) => logf!("text fields: not followed: {why}"),
+                }
                 let mut curtain = nightjar_policy::launch_curtain::Curtain::new(Instant::now());
                 if running.role == AppRole::Stream && curtain.offered(curtain_offered).is_none() {
                     self.overlay.curtain = Some(curtain);
@@ -713,6 +734,11 @@ impl<'a> App<'a> {
                     }
                     self.sync_model();
                     self.dirty = true;
+                }
+            }
+            Event::TextField { session_id, kind } => {
+                if self.is_running_session(session_id) {
+                    self.follow_text_field(kind);
                 }
             }
             Event::Suspend { session_id, report } => {

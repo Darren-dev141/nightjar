@@ -149,6 +149,8 @@ pub enum Event {
     PairingAnswer { uuid: String, request: String, name: String, denied: bool, result: Result<(), String> },
     /// Quick Suspend's state or refusal (0x554B).
     Suspend { session_id: u64, report: rubylight_protocol::quick_suspend::HostState },
+    /// A text field on the PC got or lost the focus (0x553B).
+    TextField { session_id: u64, kind: rubylight_protocol::text_input::NoticeKind },
     /// Instant Replay's state, and a clip the PC saved (0x554A).
     ReplayState { session_id: u64, report: rubylight_protocol::stream_dvr::HostState },
     ReplayClip { session_id: u64, clip: rubylight_protocol::stream_dvr::ClipResult },
@@ -173,6 +175,7 @@ impl Event {
             | Event::Doctor { session_id, .. }
             | Event::HostAudio { session_id, .. }
             | Event::Suspend { session_id, .. }
+            | Event::TextField { session_id, .. }
             | Event::ReplayState { session_id, .. }
             | Event::ReplayClip { session_id, .. } => Some(*session_id),
             _ => None,
@@ -248,8 +251,15 @@ pub struct App<'a> {
     pads: Pads,
     /// The TV's on-screen keyboard for text fields.
     keyboard: Keyboard,
-    /// The TV's keyboard is up during a stream, its text going to the PC (the Keyboard tile).
+    /// The TV's keyboard is up during a stream, its text going to the PC (the Keyboard tile, or a
+    /// text field on the PC).
     stream_keyboard: bool,
+    /// Whether a text field on the PC opened it.
+    text_follow: crate::text_follow::TextFollow,
+    /// "Auto-open keyboard for text fields", snapshotted for the active stream.
+    stream_follows_text: bool,
+    /// This stream has said what the keyboard is for.
+    keyboard_explained: bool,
     /// Mouse mode snapshotted for the active stream (honouring PC/game overrides).
     stream_mouse_mode: MouseMode,
     /// Mouse speed and the side buttons snapshotted for the active stream, as above.
@@ -383,6 +393,9 @@ impl<'a> App<'a> {
             pads: Pads::default(),
             keyboard: Keyboard::default(),
             stream_keyboard: false,
+            text_follow: Default::default(),
+            stream_follows_text: true,
+            keyboard_explained: false,
             stream_mouse_mode: MouseMode::Capture,
             stream_mouse_speed: crate::input::MouseSpeed::default(),
             stream_mouse_nav_buttons: true,
