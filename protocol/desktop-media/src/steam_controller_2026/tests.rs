@@ -38,6 +38,7 @@ struct MockState {
     close_count: usize,
     in_reports: VecDeque<Vec<u8>>,
     written_outputs: Vec<Vec<u8>>,
+    written_at: Vec<Instant>,
     sent_features: Vec<Vec<u8>>,
     next_feature_reply: Option<[u8; FEATURE_REPORT_SIZE]>,
     fw_build_time: u32,
@@ -60,11 +61,9 @@ impl HidDevice for MockHidDevice {
     }
 
     fn write_output(&mut self, report: &[u8]) -> Result<usize, String> {
-        self.state
-            .lock()
-            .unwrap()
-            .written_outputs
-            .push(report.to_vec());
+        let mut st = self.state.lock().unwrap();
+        st.written_outputs.push(report.to_vec());
+        st.written_at.push(Instant::now());
         Ok(report.len())
     }
 
@@ -866,7 +865,16 @@ fn worker_repeats_standard_rumble_until_zero_and_drops_it_for_steam_haptics() {
 
     mgr.rumble(Some(1), 0x1234, 0xABCD);
     mgr.rumble(Some(0), 0x1234, 0xABCD);
-    wait_for("repeated rumble", &mut || written(&on) >= 3);
+    wait_for("repeated rumble", &mut || written(&on) >= 12);
+    // The controller stops by itself after about 50 ms. The median leaves out a busy machine's gaps.
+    assert!(super::worker::RUMBLE_REFRESH < Duration::from_millis(50));
+    let mut gaps: Vec<Duration> = {
+        let st = state.lock().unwrap();
+        st.written_at.windows(2).map(|w| w[1] - w[0]).collect()
+    };
+    gaps.sort_unstable();
+    let median = gaps[gaps.len() / 2];
+    assert!(median < Duration::from_millis(80), "{median:?}");
 
     mgr.rumble(None, 0, 0);
     wait_for("stop", &mut || written(&off) == 1);

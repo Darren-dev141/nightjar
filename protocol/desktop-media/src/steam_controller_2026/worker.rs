@@ -23,9 +23,9 @@ use super::hid::{
 use super::mapping::{init_and_probe, restore_lizard_mode};
 use super::{MAX_QUEUED_HAPTIC_CMDS, MAX_QUEUED_INPUT_EVENTS, MAX_REPORTS_PER_TICK};
 
-/// How often a lasting standard rumble is written again, as on Android.
-const RUMBLE_REFRESH: Duration = Duration::from_millis(100);
-const RUMBLE_REFRESH_BLE: Duration = Duration::from_millis(40);
+/// How often a lasting standard rumble is written again, as on Android. The controller stops it by
+/// itself after about 50 ms, over every connection.
+pub(super) const RUMBLE_REFRESH: Duration = Duration::from_millis(40);
 
 pub(super) enum WorkerCmd {
     EnsureScanning {
@@ -245,13 +245,8 @@ impl WorkerDevice {
 
     /// Writes a lasting rumble again before the firmware stops it by itself.
     fn refresh_rumble(&mut self, now: Instant) {
-        let interval = if self.is_ble() {
-            RUMBLE_REFRESH_BLE
-        } else {
-            RUMBLE_REFRESH
-        };
         if let Some((low, high, written_at)) = &mut self.rumble
-            && now.saturating_duration_since(*written_at) >= interval
+            && now.saturating_duration_since(*written_at) >= RUMBLE_REFRESH
         {
             *written_at = now;
             let (low, high) = (*low, *high);

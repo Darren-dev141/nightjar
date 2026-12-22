@@ -114,7 +114,8 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
     public static final byte WIRELESS_EVENT_CONNECT = 2;
     public static final byte HAPTIC_RUMBLE_ID = (byte) 0x80;
     public static final int HAPTIC_RUMBLE_REPORT_SIZE = 10;
-    static final long RUMBLE_REFRESH_MS = 100L;
+    /** The controller stops a rumble by itself after about 50 ms, over every connection. */
+    static final long RUMBLE_REFRESH_MS = 40L;
     static final long WATCHDOG_REFRESH_MS = 1000L;
 
     public static final byte CMD_CLEAR_DIGITAL_MAPPINGS = (byte) 0x81;
