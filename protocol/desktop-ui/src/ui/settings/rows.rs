@@ -776,7 +776,8 @@ impl Rows<'_> {
     /// browsing and gated-out rows skip value formatting and `ctx.data` checks.
     pub(super) fn accepts(&self, id: &'static str) -> bool {
         self.shown
-            && !(self.tv && super::tv::hides(id))
+            // A section the TV leaves out of its list has no rows for the search to find either.
+            && !(self.tv && (super::tv::hides(id) || super::tv::hides_section(self.section)))
             && !(self.ios && super::ios::hides(id))
             && (self.ios || !super::ios::is_ios_only(id))
             && (self.searching()

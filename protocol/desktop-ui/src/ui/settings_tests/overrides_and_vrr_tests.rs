@@ -868,6 +868,13 @@ fn ios_settings_hides_desktop_rows_and_shows_mobile_rows() {
     f.settle();
     open_folds(&mut f);
     assert!(!shows(&f, "Native decoders"), "{:?}", f.drawn);
+
+    // No other app on the device can reach Nightjar to control it.
+    f.l.settings_view.section = "Advanced";
+    f.settle();
+    open_folds(&mut f);
+    assert!(!shows(&f, "Enable MCP computer use"), "{:?}", f.drawn);
+    assert!(shows(&f, "SteamGridDB API key"), "{:?}", f.drawn);
 }
 
 /// When Nightjar opens is one choice for Home and the start screen; A chosen game is listed once a

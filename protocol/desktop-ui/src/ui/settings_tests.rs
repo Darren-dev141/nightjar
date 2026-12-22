@@ -1658,6 +1658,48 @@ fn a_tv_leaves_out_the_settings_only_the_desktop_uses() {
     }
 }
 
+/// The search looks through every section, but on a TV never finds a row the app there does nothing
+/// with: neither one of a section it leaves out nor one inside a section it keeps.
+#[test]
+fn the_search_on_a_tv_finds_no_setting_the_tv_ignores() {
+    let mut f = settings_with(Settings::default());
+    let dead = [
+        ("mcp", "mcp_computer_use_enabled"),
+        ("fractional", "fractional_vsync"),
+        ("phase lock", "phase_lock"),
+        ("work shortcut", "work_shortcut_mode"),
+        ("radial wheel", "gamepad_radial_wheel"),
+        ("control center size", "control_center_scale"),
+        ("interface sounds", "ui_sounds"),
+    ];
+    for tv in [false, true] {
+        f.l.tv = tv;
+        for (words, key) in dead {
+            f.l.settings_view.query = words.into();
+            f.settle();
+            assert_eq!(
+                setting_keys(&f).contains(&key),
+                !tv,
+                "{words} on a TV: {tv}, {:?}",
+                setting_keys(&f)
+            );
+        }
+        // What the TV's app reads stays: the Control Center's buttons and the pointer's speed.
+        for (words, key) in [
+            ("show/hide", "gamepad_menu_combo"),
+            (
+                "controller mouse sensitivity",
+                "mouse_emulation_sensitivity",
+            ),
+            ("overlay opacity", "overlay_opacity"),
+        ] {
+            f.l.settings_view.query = words.into();
+            f.settle();
+            assert!(setting_keys(&f).contains(&key), "{words} on a TV: {tv}");
+        }
+    }
+}
+
 /// An LG TV's app starts on Home or the PC list; it has no countdown into a game.
 #[test]
 fn a_tv_offers_only_the_start_screens_it_has() {

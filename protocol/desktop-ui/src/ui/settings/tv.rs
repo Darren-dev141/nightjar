@@ -38,6 +38,8 @@ const HIDDEN: &[&str] = &[
     "upscale_sharpness",
     "align_video_top",
     "full_range",
+    "fractional_vsync",
+    "phase_lock",
     // Mouse & keyboard (Mouse mode, Mouse speed, the side buttons and Send system keys apply on
     // webOS TVs too)
     "pointer_region_lock",
@@ -48,8 +50,12 @@ const HIDDEN: &[&str] = &[
     "keyboard_shortcuts",
     "right_alt_as_meta",
     "swap_macos_modifiers",
+    // Work, whose shortcuts it routes, is not in the TV's app.
+    "work_shortcut_mode",
     // Controller: the TV's app is always in front, its USB devices stay its own, and the Control
-    // Center is driven with the D-pad.
+    // Center is driven with the D-pad, always at the interface's size.
+    "control_center_scale",
+    "gamepad_radial_wheel",
     "background_controllers",
     "disable_ui_gamepad",
     "stream_menu_buttons",
@@ -58,6 +64,7 @@ const HIDDEN: &[&str] = &[
     // Audio
     "audio_output_device",
     "microphone",
+    "mic_input_device",
     "mic_echo_cancel",
     "mic_noise_suppression",
     "mic_auto_gain",
@@ -88,6 +95,8 @@ const HIDDEN: &[&str] = &[
     "sign_in",
     "windowed_launcher",
     "minimize_to_tray",
+    // The TV's app plays the stream's sound only.
+    "ui_sounds",
     "show_debug_settings",
     "logs",
     // Advanced
@@ -95,6 +104,11 @@ const HIDDEN: &[&str] = &[
     "renderer",
     "display_output",
     "steamos_dock_vrr_recovery",
+    "mcp_computer_use_enabled",
+    "mcp_require_session_approval",
+    "mcp_human_takeover_cooldown_ms",
+    "mcp_max_actions_per_sec",
+    "mcp_spectator_virtual_display",
     "steamgriddb_key",
     "igdb_client_id",
     "igdb_client_secret",
@@ -129,6 +143,7 @@ const APPLE_TV_HIDDEN: &[&str] = &[
     "system_keys_fullscreen_only",
     "right_alt_as_meta",
     "swap_macos_modifiers",
+    "work_shortcut_mode",
     "keyboard_shortcuts",
     "microphone",
     "mic_echo_cancel",
