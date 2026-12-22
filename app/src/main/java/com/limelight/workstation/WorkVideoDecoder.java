@@ -248,6 +248,9 @@ public final class WorkVideoDecoder {
         if (removed == null) return;
         if (hasActiveSurface && activeSurfaceId == surfaceId) {
             resetForSurfaceChangeLocked(false);
+        } else if (sink == null) {
+            // The keyframe it asked for may find no surface, so the next surface asks for one of its own.
+            keyframeRequested = false;
         }
     }
 
