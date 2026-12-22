@@ -2958,7 +2958,7 @@
 ["Measured by this device in your own streams from {}. Nothing was sent anywhere.", "Medido por este dispositivo nas suas próprias transmissões de {}. Nada foi enviado."]
 ["The change applies to {} from the next stream. Nightjar then checks whether it helped.", "A alteração vale para {} a partir da próxima transmissão. Depois, o Nightjar verifica se ajudou."]
 ["Never suggest this again", "Não sugerir isto novamente"]
-["{} is set for {} from the next stream.", "{0} está definido para {1} a partir da próxima transmissão."]
+["{} is now set for {}.", "{0} agora está definido para {1}."]
 ["Undo", "Desfazer"]
 ["Stream tips", "Dicas de transmissão"]
 ["After a few streams, Nightjar suggests a setting that does better on this device, with its numbers. It measures on this device only and changes nothing by itself. Turning this off deletes the measurements.", "Após algumas transmissões, o Nightjar sugere uma configuração que funciona melhor neste dispositivo, com os números. Ele mede apenas neste dispositivo e não altera nada sozinho. Desativar apaga as medições."]

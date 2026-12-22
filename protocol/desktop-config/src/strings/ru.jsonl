@@ -2958,7 +2958,7 @@
 ["Measured by this device in your own streams from {}. Nothing was sent anywhere.", "Измерено этим устройством в ваших трансляциях с {}. Никуда ничего не отправлялось."]
 ["The change applies to {} from the next stream. Nightjar then checks whether it helped.", "Изменение действует для {} со следующей трансляции. Затем Nightjar проверит, помогло ли оно."]
 ["Never suggest this again", "Больше не предлагать"]
-["{} is set for {} from the next stream.", "{0} будет использоваться для {1} со следующей трансляции."]
+["{} is now set for {}.", "Для {1} теперь установлено: {0}."]
 ["Undo", "Отменить"]
 ["Stream tips", "Советы по трансляции"]
 ["After a few streams, Nightjar suggests a setting that does better on this device, with its numbers. It measures on this device only and changes nothing by itself. Turning this off deletes the measurements.", "После нескольких трансляций Nightjar предлагает настройку, которая лучше работает на этом устройстве, и показывает цифры. Измерения остаются на устройстве, само ничего не меняется. При выключении измерения удаляются."]

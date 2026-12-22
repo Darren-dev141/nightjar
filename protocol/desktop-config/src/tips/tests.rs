@@ -101,6 +101,19 @@ fn accept_writes_the_pcs_own_setting_and_undo_leaves_no_trace() {
 }
 
 #[test]
+fn what_was_changed_is_said_until_it_is_closed() {
+    let (mut tips, mut pc, finding, now) = with_tip(host("a"));
+    assert!(tips.answer(&finding, Answer::Accept, &mut pc, now));
+    assert_eq!(tips.just_changed(&pc), Some(finding.change));
+    let saved = serde_json::to_string(&tips).unwrap();
+    tips.close();
+    assert_eq!(tips.just_changed(&pc), None);
+    assert!(tips.undoable(&pc).is_some(), "still being checked");
+    // Not closed, it is there again after the next start.
+    assert!(Tips::read(&saved).just_changed(&pc).is_some());
+}
+
+#[test]
 fn undo_puts_back_the_value_the_pc_had() {
     let mut pc = host("a");
     write(&mut pc, "bitrate_kbps", Some(Value::from(20_000)));

@@ -44,6 +44,9 @@ struct Changed {
     /// The PC's own value before; `None` when it had none and followed the main settings.
     before: Option<Value>,
     after: Value,
+    /// The player has read that it was changed: Home says it no more.
+    #[serde(default)]
+    closed: bool,
 }
 
 /// `tips.json`.
@@ -274,7 +277,7 @@ impl Tips {
         self.book.show(here, now)
     }
 
-    /// The change just made on a tip for `host`, while it can be undone.
+    /// The change made on a tip for `host`, while it can be undone.
     pub fn undoable(&self, host: &HostRecord) -> Option<Change> {
         let changed = self.changed.as_ref()?;
         let (place, change) = self.book.checking()?;
@@ -282,6 +285,19 @@ impl Tips {
             && place.peer == peer(host)
             && own_value(host, &changed.key) == Some(&changed.after))
         .then_some(change)
+    }
+
+    /// [`Self::undoable`], until the player closed it.
+    pub fn just_changed(&self, host: &HostRecord) -> Option<Change> {
+        let open = self.changed.as_ref().is_some_and(|changed| !changed.closed);
+        open.then(|| self.undoable(host)).flatten()
+    }
+
+    /// The player has read what was changed. The check goes on.
+    pub fn close(&mut self) {
+        if let Some(changed) = &mut self.changed {
+            changed.closed = true;
+        }
     }
 
     /// The player's answer to `finding`. True when `host`'s settings changed and need saving.
@@ -321,6 +337,7 @@ impl Tips {
                 key: key.to_owned(),
                 before,
                 after: value,
+                closed: false,
             });
         }
         true

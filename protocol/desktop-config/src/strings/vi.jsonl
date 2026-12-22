@@ -2958,7 +2958,7 @@
 ["Measured by this device in your own streams from {}. Nothing was sent anywhere.", "Thiết bị này đo trong các lần stream của chính bạn từ {}. Không có gì được gửi đi."]
 ["The change applies to {} from the next stream. Nightjar then checks whether it helped.", "Thay đổi áp dụng cho {} từ lần stream tiếp theo. Sau đó Nightjar kiểm tra xem nó có giúp ích không."]
 ["Never suggest this again", "Không gợi ý lại"]
-["{} is set for {} from the next stream.", "{0} được đặt cho {1} từ lần stream tiếp theo."]
+["{} is now set for {}.", "Đã đặt {0} cho {1}."]
 ["Undo", "Hoàn tác"]
 ["Stream tips", "Mẹo stream"]
 ["After a few streams, Nightjar suggests a setting that does better on this device, with its numbers. It measures on this device only and changes nothing by itself. Turning this off deletes the measurements.", "Sau vài lần stream, Nightjar gợi ý thiết lập cho kết quả tốt hơn trên thiết bị này, kèm số liệu. Ứng dụng chỉ đo trên thiết bị này và không tự thay đổi gì. Tắt mục này sẽ xóa các số đo."]

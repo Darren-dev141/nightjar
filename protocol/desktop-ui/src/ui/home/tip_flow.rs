@@ -119,7 +119,7 @@ impl Launcher {
     fn read_tip(&self, tips: &Tips, pc: &TipPc<'_>) -> Option<TipView> {
         let says = match tips.peek(&self.tip_here(pc), now()) {
             Some(finding) => TipSays::Finding(Box::new(finding)),
-            None => TipSays::Done(tips.undoable(pc.record)?),
+            None => TipSays::Done(tips.just_changed(pc.record)?),
         };
         Some(TipView::new(pc.name.clone(), says))
     }
@@ -159,6 +159,10 @@ impl Launcher {
                 answered(&mut tips, finding, Answer::Never, pc.record)
             }
             (TipAction::Undo, TipSays::Done(_)) => tips.undo(pc.record, now),
+            (TipAction::Close, TipSays::Done(_)) => {
+                tips.close();
+                false
+            }
             _ => return false,
         };
         // Before the PC's record: a change without its undo is worse than an undo without a change,

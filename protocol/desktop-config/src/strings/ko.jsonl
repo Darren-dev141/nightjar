@@ -2958,7 +2958,7 @@
 ["Measured by this device in your own streams from {}. Nothing was sent anywhere.", "이 기기가 {}에서 받은 내 스트림에서 측정했습니다. 어디에도 전송되지 않았습니다."]
 ["The change applies to {} from the next stream. Nightjar then checks whether it helped.", "변경 사항은 다음 스트림부터 {}에 적용됩니다. 이후 Nightjar가 도움이 되었는지 확인합니다."]
 ["Never suggest this again", "다시 제안하지 않기"]
-["{} is set for {} from the next stream.", "다음 스트림부터 {1}에 {0}이(가) 적용됩니다."]
+["{} is now set for {}.", "{1}에 {0}을(를) 설정했습니다."]
 ["Undo", "실행 취소"]
 ["Stream tips", "스트림 팁"]
 ["After a few streams, Nightjar suggests a setting that does better on this device, with its numbers. It measures on this device only and changes nothing by itself. Turning this off deletes the measurements.", "몇 번 스트림한 뒤 이 기기에서 더 나은 설정을 수치와 함께 제안합니다. 측정은 이 기기에서만 이루어지며 저절로 바뀌는 것은 없습니다. 끄면 측정값이 삭제됩니다."]

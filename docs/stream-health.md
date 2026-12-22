@@ -36,7 +36,7 @@ The Stream Doctor explains one stream. **Stream tips** compare many: after a few
 
 - **Why?** shows both sides in numbers. **Never suggest this again** is there too.
 - **Not now** hides the tip for two weeks, then for two months, then for good.
-- A change applies to this PC only, from the next stream. **Undo** stays on the card until Nightjar has compared the next evenings. If the change did not help, it says so and offers the way back.
+- A change applies to this PC only, from the next stream. **Undo** stays on the card until you choose **OK**. After four more evenings Nightjar compares: if the change did not help, it says so and offers the way back.
 - A tip needs five evenings with each of the two values, or a problem on four of the last five evenings, on the same network and screen. Most players see one rarely.
 
 One hint has nothing to switch: **Your Wi-Fi router leaves its channel every 5 seconds** appears on Windows, Linux, macOS and iOS when the stalls keep that beat on most evenings. A fixed channel in the router's settings may stop it.

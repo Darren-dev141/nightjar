@@ -2958,7 +2958,7 @@
 ["Measured by this device in your own streams from {}. Nothing was sent anywhere.", "Виміряно цим пристроєм у ваших трансляціях з {}. Нікуди нічого не надсилалося."]
 ["The change applies to {} from the next stream. Nightjar then checks whether it helped.", "Зміна діє для {} з наступної трансляції. Потім Nightjar перевірить, чи вона допомогла."]
 ["Never suggest this again", "Більше не пропонувати"]
-["{} is set for {} from the next stream.", "{0} використовуватиметься для {1} з наступної трансляції."]
+["{} is now set for {}.", "Для {1} тепер установлено: {0}."]
 ["Undo", "Скасувати"]
 ["Stream tips", "Поради щодо трансляції"]
 ["After a few streams, Nightjar suggests a setting that does better on this device, with its numbers. It measures on this device only and changes nothing by itself. Turning this off deletes the measurements.", "Після кількох трансляцій Nightjar пропонує налаштування, яке краще працює на цьому пристрої, і показує цифри. Вимірювання лишаються на пристрої, само нічого не змінюється. Вимкнення видаляє вимірювання."]

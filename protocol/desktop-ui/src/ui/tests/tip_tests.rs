@@ -89,12 +89,11 @@ fn each_button_sends_its_answer() {
     }
     let mut f = home_with(TipSays::Done(finding().change));
     f.settle();
-    assert!(
-        shows(&f, "HEVC is set for Desk from the next stream."),
-        "{:?}",
-        f.drawn
-    );
+    assert!(shows(&f, "HEVC is now set for Desk."), "{:?}", f.drawn);
     assert_eq!(answers(&click_text(&mut f, "Undo")), [TipAction::Undo]);
+    let mut f = home_with(TipSays::Done(finding().change));
+    f.settle();
+    assert_eq!(answers(&click_text(&mut f, "OK")), [TipAction::Close]);
 }
 
 #[test]

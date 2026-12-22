@@ -1,6 +1,6 @@
 //! Home's stream tip: one sentence from this device's own streams, one button that changes the
-//! PC's setting, "Not now" and "Why?" with the numbers. After a change it offers Undo until the
-//! next streams have shown whether it helped. The decision is `rubylight_native_api::advice`'s;
+//! PC's setting, "Not now" and "Why?" with the numbers. After a change it offers Undo until it is
+//! closed or the next evenings have shown whether it helped. The decision is `rubylight_native_api::advice`'s;
 //! the app puts the tip into [`Launcher::tip`] and carries out [`TipAction`].
 
 use rubylight_native_api::advice::{Arg, Change, Codec, Finding, Pacing, Side, Template};
@@ -41,6 +41,8 @@ pub enum TipAction {
     NotNow,
     Never,
     Undo,
+    /// "OK" after a change: read, nothing to undo.
+    Close,
 }
 
 impl TipView {
@@ -203,13 +205,10 @@ impl Launcher {
                     return;
                 };
                 (
-                    trf(
-                        "{} is set for {} from the next stream.",
-                        &[&words(to), &tip.pc],
-                    ),
+                    trf("{} is now set for {}.", &[&words(to), &tip.pc]),
                     None,
                     (tr("Undo").to_owned(), TipAction::Undo),
-                    None,
+                    Some((tr("OK").to_owned(), TipAction::Close)),
                     false,
                 )
             }

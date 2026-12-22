@@ -2958,7 +2958,7 @@
 ["Measured by this device in your own streams from {}. Nothing was sent anywhere.", "Bu cihaz tarafından {} bilgisayarından yaptığınız yayınlarda ölçüldü. Hiçbir yere bir şey gönderilmedi."]
 ["The change applies to {} from the next stream. Nightjar then checks whether it helped.", "Değişiklik {} için bir sonraki yayından itibaren geçerli olur. Nightjar ardından işe yarayıp yaramadığını denetler."]
 ["Never suggest this again", "Bunu bir daha önerme"]
-["{} is set for {} from the next stream.", "{0}, {1} için bir sonraki yayından itibaren ayarlandı."]
+["{} is now set for {}.", "{1} için artık {0} ayarlı."]
 ["Undo", "Geri al"]
 ["Stream tips", "Yayın ipuçları"]
 ["After a few streams, Nightjar suggests a setting that does better on this device, with its numbers. It measures on this device only and changes nothing by itself. Turning this off deletes the measurements.", "Birkaç yayından sonra Nightjar, bu cihazda daha iyi sonuç veren bir ayarı rakamlarıyla önerir. Yalnızca bu cihazda ölçer ve kendiliğinden hiçbir şeyi değiştirmez. Kapatıldığında ölçümler silinir."]

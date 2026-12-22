@@ -2958,7 +2958,7 @@
 ["Measured by this device in your own streams from {}. Nothing was sent anywhere.", "由此裝置在您來自 {} 的串流中測得。未向任何地方傳送資料。"]
 ["The change applies to {} from the next stream. Nightjar then checks whether it helped.", "變更將從下次串流起對 {} 生效。之後 Nightjar 會檢查是否有幫助。"]
 ["Never suggest this again", "不再建議此項"]
-["{} is set for {} from the next stream.", "從下次串流起，{1} 將使用 {0}。"]
+["{} is now set for {}.", "已為 {1} 設定 {0}。"]
 ["Undo", "復原"]
 ["Stream tips", "串流提示"]
 ["After a few streams, Nightjar suggests a setting that does better on this device, with its numbers. It measures on this device only and changes nothing by itself. Turning this off deletes the measurements.", "串流幾次後，Nightjar 會建議在此裝置上效果更好的設定，並附上數據。只在此裝置上測量，不會自行變更任何內容。關閉後會刪除測量資料。"]
