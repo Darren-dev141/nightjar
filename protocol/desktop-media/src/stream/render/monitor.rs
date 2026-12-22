@@ -90,11 +90,6 @@ impl Streaming {
         self.monitor.follow.shown().is_some()
     }
 
-    /// The stream may use a monitor: iOS is asked for its scene while this holds.
-    pub fn wants_monitor(&self) -> bool {
-        self.settings.external_display && !self.monitor.failed
-    }
-
     /// Whether there is a monitor the picture could go to: the Control Center offers the choice.
     pub fn monitor_offered(&self) -> bool {
         self.monitor.offered
@@ -131,12 +126,16 @@ impl Streaming {
         }
         let has_video = self.facts.role != AppRole::InputOnly && !self.mic_only();
         let now = self.started.elapsed().as_millis() as u64;
-        let scene = bridge::scene(crate::ios_bridge::uikit_window(window));
+        let ui_window = crate::ios_bridge::uikit_window(window);
+        // Said at once, so a reconnect this pass asks for starts at the size of the right screen.
+        bridge::want(ui_window, setting && has_video && !self.monitor.failed);
+        let scene = bridge::scene(ui_window);
         // Switched off, iOS 27 no longer says whether there is one: the choice stays to switch back.
         self.monitor.offered = has_video
             && !self.monitor.failed
             && ((self.monitor.offered && !setting)
                 || scene.map_or_else(bridge::available, |scene| !scene.app_window_on_it));
+        let still_there = setting && scene.is_some();
         let buried = &mut self.monitor.buried;
         let scene = scene.filter(|scene| {
             !self.monitor.failed
@@ -169,6 +168,9 @@ impl Streaming {
                 eprintln!("nightjar: the picture returns from the monitor");
                 bridge::hide();
                 self.picture_moved(window, renderer, device);
+                // Hidden behind another app, or put back between two passes: a new connection would
+                // start on that monitor again, and again. The stream goes on as it is, scaled.
+                self.monitor.asks &= !still_there;
                 self.show_toast(tr("Video is back on this device."));
             }
             // The window a reconnect kept, with the monitor or the setting gone meanwhile.
