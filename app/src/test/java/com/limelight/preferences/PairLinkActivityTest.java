@@ -324,4 +324,23 @@ public class PairLinkActivityTest {
             assertNull(LinkGate.takeConfirmed());
         }
     }
+
+    @Test
+    public void aQuestionComesBackAfterAConfigurationChangeAndOnlyWhileUnanswered() {
+        try (var controller = Robolectric.buildActivity(PairLinkActivity.class, opening(LINK)).setup()) {
+            AlertDialog first = shownDialog();
+            String question = message(first);
+            controller.recreate();
+            AlertDialog again = shownDialog();
+            assertFalse(first.isShowing());
+            assertTrue(again.isShowing());
+            assertEquals(question, message(again));
+            assertFalse("the delay starts again", again.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+
+            again.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            ShadowLooper.idleMainLooper();
+            assertTrue(controller.get().isFinishing());
+            assertFalse(LinkGate.hasWaiting());
+        }
+    }
 }
