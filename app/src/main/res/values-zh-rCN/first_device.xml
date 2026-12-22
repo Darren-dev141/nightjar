@@ -65,4 +65,7 @@
     <string name="connection_test_step_jitter">延迟一直在变化。请使用有线连接，或暂停此网络上的其他下载。</string>
     <string name="connection_test_step_speed">连接速度低于串流所需。请在“设置”中降低码率。</string>
     <string name="connection_test_good">适合串流</string>
+    <string name="stream_device_hot">此设备温度过高，正在自行降速。降低帧率或分辨率可让它冷却。</string>
+    <string name="perf_overlay_battery">电池：%1$s W</string>
+    <string name="perf_overlay_battery_left">电池：%1$s W，剩余 %2$s</string>
 </resources>

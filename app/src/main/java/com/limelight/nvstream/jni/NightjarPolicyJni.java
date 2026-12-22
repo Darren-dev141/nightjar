@@ -31,6 +31,14 @@ public final class NightjarPolicyJni {
     public static native int abrCeilingKbps(long handle);
     public static native int abrFloorKbps(long handle);
 
+    // Battery and heat (nightjar_policy::power); -1 stands for unknown
+    public static native long powerCreate();
+    public static native void powerDestroy(long handle);
+    public static native void powerAdd(long handle, long nowMs, boolean onBattery, int drawMw, int leftMwh);
+    public static native int powerDrawMw(long handle);
+    public static native int powerMinutesLeft(long handle);
+    public static native boolean powerHeatNotice(long handle, long nowMs, int thermalLevel);
+
     // ClientHintBitrateController
     public static native int[] clientHintRange(int initialKbps);
     public static native long clientHintCreate(int initialKbps, int limitKbps, long nowMs);

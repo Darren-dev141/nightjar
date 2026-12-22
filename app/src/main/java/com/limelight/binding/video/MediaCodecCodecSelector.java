@@ -75,6 +75,7 @@ final class MediaCodecCodecSelector {
               PerfOverlayListener perfListener, Display outputDisplay) {
         r.context = activity;
         r.telemetry.thermalMonitor = new ThermalMonitor(activity);
+        r.telemetry.powerMonitor = new PowerMonitor(activity);
         r.activity = activity;
         r.prefs = prefs;
         r.frameLatencyStats.setDisplayQueueWatch(r.framePresenter.displayQueue);

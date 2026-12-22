@@ -263,6 +263,11 @@ public final class PerformanceOverlay {
         return TextUtils.concat(statistics, "\n", context.getString(R.string.perf_overlay_decoder_drops, decoderDrops));
     }
 
+    /** The statistics with what this device has to say ({@code null}: nothing) on a last line of its own. */
+    static CharSequence withLine(CharSequence statistics, String line) {
+        return line == null ? statistics : TextUtils.concat(statistics, "\n", line);
+    }
+
     /**
      * Formats clock-synced end-to-end capture-to-display (or capture-to-submit) latency with a
      * conservative upward-rounded uncertainty bound matching desktop's {@code CaptureLatencyStats::format_hud}.

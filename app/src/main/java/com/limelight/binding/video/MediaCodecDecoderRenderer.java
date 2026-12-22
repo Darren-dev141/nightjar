@@ -236,6 +236,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public void skipHealthSample() { telemetry.skipHealthSample(); }
     public LatencyProbe getLatencyProbe() { return frameLatencyStats.latencyProbe; }
     public int getThermalLevel() { return thermalLevel; }
+    /** True once after heat began to slow this device down. */
+    public boolean takeHeatNotice() { return telemetry.powerMonitor != null && telemetry.powerMonitor.takeHeatNotice(); }
     public void setHeatEffects(boolean holdsBitrate, boolean easesLoad) { heatHoldsBitrate = holdsBitrate; heatEasesLoad = easesLoad; }
     public void onOutputDisplayChanged(Display display) { colorLut.onOutputDisplayChanged(display); }
     public boolean canToggleColorLut() { return colorLut.canToggleInStream(); }
