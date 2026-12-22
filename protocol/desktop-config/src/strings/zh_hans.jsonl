@@ -3132,7 +3132,6 @@
 ["Each PC then sees Moonlight and Nightjar as one device with one set of permissions. Unpairing one unpairs both.", "之后，每台电脑都会将 Moonlight 和 Nightjar 视为同一台设备，共用一组权限。取消其中一个的配对，两个都会取消。"]
 ["Choose the file Moonlight.conf. It is usually in {}.", "选择文件 Moonlight.conf。它通常位于 {}。"]
 ["Moonlight is on this computer", "此计算机上有 Moonlight"]
-["Do you use Moonlight on this computer?", "你在此计算机上使用 Moonlight 吗？"]
 ["Use its PCs", "使用其中的电脑"]
 ["Add its PCs", "添加其中的电脑"]
 ["Choose file…", "选择文件…"]
@@ -3219,3 +3218,5 @@
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "你电脑上的游戏会出现在此设备自带的搜索中，点按即可打开游戏页面。游戏名称只留在此设备上。启用 PIN 锁后此项关闭。"]
 ["Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "平衡为默认选项，让每帧画面都有自己的一次刷新，动态更均匀，画面最多晚半次屏幕刷新显示（60 Hz 时约 8 ms，120 Hz 时约 4 ms）。最低延迟在关闭 V-Sync 时立即显示画面，开启 V-Sync 时在下次刷新显示。最流畅会按顺序排队显示画面，以额外延迟换取更平稳的动态效果。"]
 ["Changing the Steam account on the PC…", "正在切换电脑上的 Steam 账户…"]
+["Settings and PCs are as they were. Restore the backup again.", "设置和电脑保持原样。请重新恢复备份。"]
+["Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.", "部分文件已经是备份的内容。它们之前的版本就在旁边，位于 Nightjar 的设置文件夹中，文件名以 .before-restore 结尾。"]

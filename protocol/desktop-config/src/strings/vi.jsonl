@@ -3132,7 +3132,6 @@
 ["Each PC then sees Moonlight and Nightjar as one device with one set of permissions. Unpairing one unpairs both.", "Khi đó mỗi PC xem Moonlight và Nightjar là một thiết bị với cùng một bộ quyền. Hủy ghép đôi một ứng dụng sẽ hủy cả hai."]
 ["Choose the file Moonlight.conf. It is usually in {}.", "Chọn tệp Moonlight.conf. Tệp thường nằm trong {}."]
 ["Moonlight is on this computer", "Máy tính này có Moonlight"]
-["Do you use Moonlight on this computer?", "Bạn có dùng Moonlight trên máy tính này không?"]
 ["Use its PCs", "Dùng các PC đó"]
 ["Add its PCs", "Thêm các PC đó"]
 ["Choose file…", "Chọn tệp…"]
@@ -3219,3 +3218,5 @@
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "Trò chơi trên các PC của bạn xuất hiện trong phần tìm kiếm của thiết bị này, chạm vào để mở trang của trò chơi. Tên trò chơi chỉ nằm trên thiết bị này. Khóa bằng mã PIN sẽ tắt tính năng này."]
 ["Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "Cân bằng, tùy chọn mặc định, cho mỗi khung hình một lần làm tươi riêng để chuyển động đều hơn, muộn hơn tối đa nửa nhịp làm tươi màn hình (khoảng 8 ms ở 60 Hz, 4 ms ở 120 Hz). Độ trễ thấp nhất hiển thị khung hình ngay lập tức khi tắt V-Sync, hoặc ở nhịp làm tươi kế tiếp khi bật V-Sync. Mượt nhất xếp hàng khung hình theo thứ tự để chuyển động đều hơn với độ trễ cao hơn."]
 ["Changing the Steam account on the PC…", "Đang đổi tài khoản Steam trên PC…"]
+["Settings and PCs are as they were. Restore the backup again.", "Cài đặt và các PC vẫn như trước. Hãy khôi phục lại bản sao lưu."]
+["Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.", "Một số tệp đã có nội dung của bản sao lưu. Phiên bản trước của chúng nằm bên cạnh, trong thư mục cài đặt của Nightjar, và kết thúc bằng .before-restore."]

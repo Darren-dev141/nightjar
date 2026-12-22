@@ -73,6 +73,8 @@ impl App {
     pub(crate) fn save_for_next_run(&mut self) {
         self.save_edits();
         self.save_hosts_and_place();
+        // It has logged why.
+        let _ = self.store.finish_saves();
     }
 
     pub(crate) fn should_sync_wake_relay(
@@ -342,6 +344,8 @@ impl App {
             self.push_teardown(ended);
         }
         self.save_hosts_and_place();
+        // It has logged why.
+        let _ = self.store.finish_saves();
         self.pads.close_all();
         self.hdr_cal_painter.release();
         self.gui.destroy();
@@ -445,8 +449,7 @@ impl App {
     }
 
     pub(crate) fn save_hosts(&mut self) {
-        if let Err(e) = self.host_store.save_records(&self.hosts.records()) {
-            eprintln!("nightjar: saving hosts failed: {e}");
+        if save_hosts(&self.store, &self.hosts).is_err() {
             self.save_failed();
         }
     }
@@ -766,9 +769,7 @@ fn no_answer_text(error: Option<&str>, ios: bool, answered: bool) -> String {
 
 /// Saves the PC list, logging a failure (the caller tells the player once: [`App::save_failed`]).
 pub(crate) fn save_hosts(store: &config::Store, hosts: &Hosts) -> std::io::Result<()> {
-    let saved = nightjar_core::hosts::HostStore::open(store.dir())
-        .with_read_only(store.is_read_only())
-        .save_records(&hosts.records());
+    let saved = store.save_hosts(&hosts.records());
     if let Err(e) = &saved {
         eprintln!("nightjar: saving hosts failed: {e}");
     }

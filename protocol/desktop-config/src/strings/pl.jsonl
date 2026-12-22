@@ -3132,7 +3132,6 @@
 ["Each PC then sees Moonlight and Nightjar as one device with one set of permissions. Unpairing one unpairs both.", "Każdy komputer widzi wtedy Moonlight i Nightjar jako jedno urządzenie z jednym zestawem uprawnień. Usunięcie parowania jednego usuwa je dla obu."]
 ["Choose the file Moonlight.conf. It is usually in {}.", "Wybierz plik Moonlight.conf. Zwykle znajduje się w {}."]
 ["Moonlight is on this computer", "Moonlight jest na tym komputerze"]
-["Do you use Moonlight on this computer?", "Używasz Moonlight na tym komputerze?"]
 ["Use its PCs", "Użyj jego komputerów"]
 ["Add its PCs", "Dodaj jego komputery"]
 ["Choose file…", "Wybierz plik…"]
@@ -3219,3 +3218,5 @@
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "Gry z twoich komputerów pojawiają się w wyszukiwarce tego urządzenia, a dotknięcie otwiera stronę gry. Ich nazwy pozostają na tym urządzeniu. Blokada kodem PIN to wyłącza."]
 ["Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "Zrównoważone, ustawienie domyślne, daje każdej klatce własne odświeżenie, co zapewnia równomierniejszy ruch, do pół odświeżenia ekranu później (około 8 ms przy 60 Hz, 4 ms przy 120 Hz). Najniższe opóźnienie wyświetla klatki natychmiast przy wyłączonym V-Sync lub przy następnym odświeżeniu, gdy V-Sync jest włączony. Najpłynniejszy kolejkuje klatki po kolei dla równiejszego ruchu kosztem dodatkowego opóźnienia."]
 ["Changing the Steam account on the PC…", "Zmienianie konta Steam na komputerze…"]
+["Settings and PCs are as they were. Restore the backup again.", "Ustawienia i komputery są takie jak wcześniej. Przywróć kopię zapasową jeszcze raz."]
+["Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.", "Niektóre pliki mają już zawartość kopii zapasowej. Ich wcześniejsze wersje są obok, w folderze ustawień Nightjar, i kończą się na .before-restore."]
