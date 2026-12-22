@@ -104,7 +104,7 @@ public class TipCallsTest {
             assertNull(name, difference(step.getJSONObject("response"), answer, name));
             if (answer.has("tip")) tips.add(TipCalls.tip(answer));
         }
-        assertEquals(1, tips.size());
+        assertEquals(2, tips.size());
         TipCalls.Tip tip = tips.get(0);
         assertEquals("pc-1", tip.peer);
         assertFalse("no stream ran with the new bitrate: a try", tip.measured());
@@ -113,6 +113,21 @@ public class TipCallsTest {
         assertEquals(60_000, tip.args.get(0).number(), 0);
         assertNull("not measured is not zero", tip.sides.get(0).shownMs);
         assertEquals(0, tip.sides.get(0).lossy, 0);
+        assertFalse(tip.hint());
+
+        TipCalls.Tip router = tips.get(1);
+        assertTrue("nothing here can be set", router.hint());
+        assertNull(router.sides.get(0).value);
+        assertEquals(4, router.sides.get(0).troubled);
+        assertEquals("router", router.change.setting);
+    }
+
+    @Test
+    public void whatWasChangedForOneEveningIsNotTheSettings() throws Exception {
+        for (boolean[] each : new boolean[][] {{false, false, false}, {true, false, true}, {false, true, true}}) {
+            JSONObject measured = new JSONObject().put("own_settings", each[0]);
+            assertEquals(each[2], TipRecorder.complete(measured, 1, new JSONObject(), "s", each[1]).getBoolean("own_settings"));
+        }
     }
 
     @Test

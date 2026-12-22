@@ -13,13 +13,16 @@ import android.net.IpPrefix;
 import android.net.RouteInfo;
 import android.os.Looper;
 import android.preference.PreferenceManager;
+import android.view.ContextThemeWrapper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 
 import com.limelight.PcViewLifecycleTest;
 import com.limelight.R;
+import com.limelight.computers.ComputerDatabaseManager;
 import com.limelight.console.HomeShellTest;
+import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.preferences.HostStreamProfile;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.preferences.TipSettings;
@@ -43,6 +46,8 @@ import java.net.InetAddress;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** Stream tips on this device: the file, the place's marks, the one setting a tip writes and takes back, and the card. */
 @RunWith(RobolectricTestRunner.class)
@@ -64,8 +69,7 @@ public class StreamTipsTest {
         PreferenceManager.getDefaultSharedPreferences(context).edit().clear().commit();
         HostStreamProfile.reset(context, PC);
         TipBook.delete(context);
-        StreamTips.setDone(null);
-        StreamTips.ended(false);
+        StreamTips.failed(false);
     }
 
     /** The contract's four streams and the tip they lead to: 40 instead of 20 Mbps. */
@@ -82,6 +86,23 @@ public class StreamTipsTest {
         }
     }
 
+    /** Kept in the file: Undo and a missed promise find it days later. */
+    private TipSettings.Undo undo() {
+        return TipSettings.Undo.of(TipBook.replaced(context));
+    }
+
+    private void savePc() {
+        ComputerDetails pc = new ComputerDetails();
+        pc.uuid = PC;
+        pc.name = "Tower";
+        ComputerDatabaseManager saved = new ComputerDatabaseManager(context);
+        try {
+            assertTrue(saved.updateComputer(pc));
+        } finally {
+            saved.close();
+        }
+    }
+
     private Integer ownBitrate() {
         HostStreamProfile own = HostStreamProfile.load(context, PC);
         return own == null ? null : own.bitrate;
@@ -90,10 +111,9 @@ public class StreamTipsTest {
     @Test
     public void undoPutsBackNoValueWhereThereWasNone() throws Exception {
         TipCalls.Tip tip = tipOnShow();
-        StreamTips.Result result = StreamTips.take(context, tip, now);
-        assertEquals(StreamTips.Taken.DONE, result.taken);
+        assertEquals(StreamTips.Taken.DONE, StreamTips.take(context, tip, now));
         assertEquals(40_000, (int) ownBitrate());
-        assertTrue(StreamTips.undo(context, result.undo, now));
+        assertTrue(StreamTips.undo(context, undo(), now));
         assertNull("the PC follows the main settings again", HostStreamProfile.load(context, PC));
         assertNull(TipBook.replaced(context));
     }
@@ -104,23 +124,54 @@ public class StreamTipsTest {
         own.bitrate = 20_500;
         own.hdr = true;
         own.save(context, PC);
-        StreamTips.Result result = StreamTips.take(context, tipOnShow(), now);
+        assertEquals(StreamTips.Taken.DONE, StreamTips.take(context, tipOnShow(), now));
         assertEquals(40_000, (int) ownBitrate());
-        // Kept in the file: a missed promise finds it days later.
-        assertTrue(StreamTips.undo(context, TipSettings.Undo.of(TipBook.replaced(context)), now));
+        assertTrue(StreamTips.undo(context, undo(), now));
         assertEquals(20_500, (int) ownBitrate());
         assertEquals(true, HostStreamProfile.load(context, PC).hdr);
-        assertNotNull(result.undo);
     }
 
     @Test
     public void aLaterChangeByHandOutlivesTheUndo() throws Exception {
-        StreamTips.Result result = StreamTips.take(context, tipOnShow(), now);
+        assertEquals(StreamTips.Taken.DONE, StreamTips.take(context, tipOnShow(), now));
+        TipSettings.Undo undo = undo();
         HostStreamProfile own = HostStreamProfile.load(context, PC);
         own.bitrate = 33_000;
         own.save(context, PC);
-        assertTrue(StreamTips.undo(context, result.undo, now));
+        assertNull("nothing to undo any more", StreamTips.find(context, now));
+        assertTrue(StreamTips.undo(context, undo, now));
         assertEquals(33_000, (int) ownBitrate());
+    }
+
+    @Test
+    public void theChangeIsSaidUntilItIsClosedOrUndoneAlsoAfterAStreamOrARestart() throws Exception {
+        savePc();
+        TipCalls.Tip tip = tipOnShow();
+        assertEquals(StreamTips.Taken.DONE, StreamTips.take(context, tip, now));
+        JSONObject stream = TipCallsTest.contract().getJSONArray("calls").getJSONObject(3).getJSONObject("request").getJSONObject("record");
+        stream.getJSONObject("setup").put("bitrate_kbps", 40_000);
+        assertTrue(TipBook.add(context, stream.put("ended", now + 60), null, now + 60));
+        StreamTips.Shown said = StreamTips.find(context, now + 60);
+        assertEquals("40 Mbps is now set for Tower.", new TipText(context).made(said));
+        assertNotNull(said.undo);
+        TipBook.close(context);
+        assertNull(StreamTips.find(context, now + 60));
+        assertNotNull("the check goes on", TipBook.checking(context, now + 60));
+        assertNotNull("and its way back is kept", undo());
+    }
+
+    @Test
+    public void lookingForATipDoesNotCountAsShowingIt() throws Exception {
+        JSONObject here = null;
+        JSONArray calls = TipCallsTest.contract().getJSONArray("calls");
+        for (int i = 0; here == null; i++) {
+            JSONObject request = calls.getJSONObject(i).getJSONObject("request");
+            now = request.getLong("now");
+            if (request.has("record")) TipBook.add(context, request.getJSONObject("record"), null, now);
+            here = request.optJSONObject("here");
+        }
+        TipCalls.Tip tip = TipBook.peek(context, TipCallsTest.here(here), now);
+        assertFalse("not seen, not answered", TipBook.answer(context, tip.id, TipCalls.ACCEPT, now));
     }
 
     @Test
@@ -133,6 +184,7 @@ public class StreamTipsTest {
             assertTrue(TipSettings.restore(context, undo));
         }
         assertNull("a newer version's change", TipSettings.apply(context, PC, new TipCalls.Change("sound", 1, 2)));
+        assertNull("nothing to set", TipSettings.apply(context, PC, new TipCalls.Change("router", null, null)));
         assertNull(HostStreamProfile.load(context, PC));
     }
 
@@ -140,7 +192,7 @@ public class StreamTipsTest {
     public void anAnswerThatNoLongerCountsWritesNothing() throws Exception {
         TipCalls.Tip tip = tipOnShow();
         assertTrue(TipBook.answer(context, tip.id, TipCalls.NOT_NOW, now));
-        assertEquals(StreamTips.Taken.GONE, StreamTips.take(context, tip, now).taken);
+        assertEquals(StreamTips.Taken.GONE, StreamTips.take(context, tip, now));
         assertNull(HostStreamProfile.load(context, PC));
     }
 
@@ -153,7 +205,7 @@ public class StreamTipsTest {
         assertFalse("a stream that ended after it", TipBook.add(context, new JSONObject(), null, now));
         assertFalse(TipBook.file(context).exists());
         assertNull(TipBook.lastPc(context));
-        assertEquals(StreamTips.Taken.GONE, StreamTips.take(context, tip, now).taken);
+        assertEquals(StreamTips.Taken.GONE, StreamTips.take(context, tip, now));
         assertFalse(TipBook.file(context).exists());
     }
 
@@ -210,63 +262,115 @@ public class StreamTipsTest {
         assertEquals("Your Wi-Fi carries 60 Mbps without loss. You use 20 Mbps.", text.sentence(tip));
         assertEquals("Try 40 Mbps", text.change(tip));
         assertEquals("Not now", text.leave(tip));
-        String why = text.why(new StreamTips.Shown(tip, "Tower"));
+        String why = text.why(StreamTips.Shown.tip(tip, "Tower", null, ""));
         assertTrue(why, why.startsWith("20 Mbps · Streams: 4 · 120 min\nDecoded in 5 ms\nPictures lost in 0 % of the seconds"));
         assertTrue(why, why.contains("streams from Tower."));
+
+        JSONArray calls = TipCallsTest.contract().getJSONArray("calls");
+        TipCalls.Tip router = TipCalls.tip(calls.getJSONObject(calls.length() - 2).getJSONObject("response"));
+        assertTrue(text.sentence(router).contains("every 5 seconds"));
+        assertEquals("A fixed Wi-Fi channel in the router’s settings may stop this.", text.hint(router));
+        assertEquals("Got it", text.change(router));
+        assertNull("one button", text.leave(router));
+        why = text.why(StreamTips.Shown.tip(router, "Tower", null, ""));
+        assertTrue(why, why.startsWith("Seen in streams: 4 of 5\n"));
+        assertFalse("nothing changes", why.contains("next stream"));
     }
 
     private static String text(View card, int id) {
         return ((TextView) card.findViewById(id)).getText().toString();
     }
 
-    private View cardAfterAChange(HomeShellTest.Home home, TipSettings.Undo undo) throws Exception {
-        StreamTips.setDone(new StreamTips.Done(new TipCalls.Arg(new JSONObject().put("is", "codec").put("value", "hevc")),
-                "Tower", undo));
-        TipCard card = home.findViewById(R.id.stream_tip_card);
-        card.resume();
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
-        return card;
+    /** The stream tips' thread and what it posts are through. */
+    private static void settle() throws Exception {
+        for (int i = 0; i < 2; i++) {
+            CountDownLatch through = new CountDownLatch(1);
+            StreamTips.run(through::countDown);
+            assertTrue(through.await(20, TimeUnit.SECONDS));
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+        }
+    }
+
+    /** A change that Home can speak of, found before Home opens. */
+    private void changed() throws Exception {
+        savePc();
+        assertEquals(StreamTips.Taken.DONE, StreamTips.take(context, tipOnShow(), now));
+        StreamTips.prepare(context, null);
+        settle();
     }
 
     @Test
-    public void homeSaysWhatWasSetUntilItIsClosed() throws Exception {
-        TipSettings.Undo undo = TipSettings.apply(context, PC, new TipCalls.Change("codec", "av1", "hevc"));
+    public void homeSaysWhatWasSetWhenItOpensAndUntilItIsClosed() throws Exception {
+        changed();
         ActivityController<HomeShellTest.Home> controller = Robolectric.buildActivity(HomeShellTest.Home.class).setup().visible();
         try {
             HomeShellTest.Home home = controller.get();
-            assertEquals("nothing to say", View.GONE, home.findViewById(R.id.stream_tip_card).getVisibility());
-            View card = cardAfterAChange(home, undo);
-            assertEquals(View.VISIBLE, card.getVisibility());
-            assertEquals("HEVC is set for Tower from the next stream.", text(card, R.id.stream_tip_sentence));
+            TipCard card = home.findViewById(R.id.stream_tip_card);
+            assertEquals("there from the first picture on", View.VISIBLE, card.getVisibility());
+            assertEquals("40 Mbps is now set for Tower.", text(card, R.id.stream_tip_sentence));
             assertEquals("Undo", text(card, R.id.stream_tip_main));
             assertEquals(View.GONE, card.findViewById(R.id.stream_tip_why).getVisibility());
+
+            StreamTips.failed(true);
+            controller.pause().stop().start().resume();
+            assertEquals("not after a stream that failed", View.GONE, card.getVisibility());
+            StreamTips.failed(false);
+            settle();
+            controller.pause().stop().start().resume();
+            assertEquals(View.VISIBLE, card.getVisibility());
+
             card.findViewById(R.id.stream_tip_leave).performClick();
             assertEquals(View.GONE, card.getVisibility());
-            assertNull(StreamTips.done());
-            StreamTips.ended(true);
-            assertEquals("not after a stream that failed", View.GONE, cardAfterAChange(home, undo).getVisibility());
+            settle();
+            controller.pause().stop().start().resume();
+            assertEquals("closed", View.GONE, card.getVisibility());
+            assertEquals(40_000, (int) ownBitrate());
         } finally {
             controller.pause().stop().destroy();
         }
     }
 
     @Test
+    public void whatIsFoundWhileGamesAreThereWaitsForTheNextTime() throws Exception {
+        changed();
+        TipCard card = (TipCard) View.inflate(new ContextThemeWrapper(context, R.style.AppTheme), R.layout.view_stream_tip, null);
+        boolean[] blank = {false};
+        card.attach(new TipCard.Page() {
+            @Override public boolean hasRoom() { return true; }
+            @Override public boolean blank() { return blank[0]; }
+            @Override public void changed() { }
+            @Override public void takeFocus() { }
+        });
+        StreamTips.failed(true);
+        card.resume();
+        StreamTips.failed(false);
+        settle();
+        assertEquals("it would push the games down", View.GONE, card.getVisibility());
+        card.pause();
+        card.resume();
+        assertEquals("the page was there all the time", View.GONE, card.getVisibility());
+        blank[0] = true;
+        settle();
+        assertEquals("nothing there to push down", View.VISIBLE, card.getVisibility());
+    }
+
+    @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void onATvTheShelvesMakeRoomForTheCard() throws Exception {
+        changed();
         ActivityController<HomeShellTest.Home> controller = Robolectric.buildActivity(HomeShellTest.Home.class).setup().visible();
         try {
             HomeShellTest.Home home = controller.get();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             ViewGroup.MarginLayoutParams list =
                     (ViewGroup.MarginLayoutParams) home.findViewById(R.id.console_list).getLayoutParams();
-            int before = list.topMargin;
-            View card = cardAfterAChange(home, null);
-            assertTrue(card.getHeight() > 0 && list.topMargin >= before + card.getHeight());
-            assertEquals("a way back has no undo", View.GONE, card.findViewById(R.id.stream_tip_main).getVisibility());
+            View card = home.findViewById(R.id.stream_tip_card);
+            int height = card.getHeight(), top = list.topMargin;
+            assertTrue(height > 0);
             assertTrue(card.findViewById(R.id.stream_tip_leave).isFocusable());
             card.findViewById(R.id.stream_tip_leave).performClick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
-            assertEquals(before, list.topMargin);
+            assertTrue(list.topMargin + " " + top, list.topMargin <= top - height);
         } finally {
             controller.pause().stop().destroy();
         }
