@@ -46,6 +46,8 @@ public class QuitFailureMessageTest {
     public void aSessionAnotherDeviceStartedSaysWhoCanQuitIt() {
         assertEquals(app.getString(R.string.applist_quit_other_device),
                 said(new HostHttpResponseException(599, "Not the session owner")));
+        assertEquals(app.getString(R.string.applist_quit_other_device),
+                said(new NativeApiException(NativeApiException.Kind.API, "x", 409, "not_session_owner", null, 0)));
     }
 
     @Test

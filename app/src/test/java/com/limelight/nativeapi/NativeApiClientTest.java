@@ -12,6 +12,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.Json;
 
 import org.json.JSONObject;
@@ -420,6 +421,34 @@ public class NativeApiClientTest {
             fail("a network failure is an error");
         } catch (NativeApiException e) {
             assertEquals(NativeApiException.Kind.NETWORK, e.getKind());
+        }
+    }
+
+    @Test
+    public void aConfirmedQuitOfAnotherDevicesGameGoesOnToCancelOnlyWhileThatGameRuns() throws Exception {
+        transport.reply("pc", "capabilities", capabilities(true));
+        transport.reply("pc", "session_action", "{\"error\":{\"kind\":\"status\",\"message\":\"x\",\"http_status\":409,"
+                + "\"code\":\"not_session_owner\"}}");
+        NvApp portal = new NvApp("Portal", 11, false);
+        portal.setStableId("t-portal");
+        transport.reply("pc", "library", ok(library("1", game("t-portal", 11, "Portal", null, true))));
+        assertFalse(client().closeGameIfAllowed(portal));
+
+        // Leaving a stream asks nobody, so there the host's refusal stands; so does it once another game runs.
+        assertNotOwner(null);
+        transport.reply("pc", "library", ok(library("2", game("t-portal", 11, "Portal", null, false),
+                game("t-zelda", 12, "Zelda", null, true))));
+        assertNotOwner(portal);
+        transport.reply("pc", "library", ok(library("3", game("t-other", 11, "Portal", null, true))));
+        assertNotOwner(portal);
+    }
+
+    private void assertNotOwner(NvApp named) {
+        try {
+            client().closeGameIfAllowed(named);
+            fail("another device's game is not quit unasked");
+        } catch (NativeApiException e) {
+            assertEquals("not_session_owner", e.getCode());
         }
     }
 

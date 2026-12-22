@@ -291,7 +291,9 @@ public class ServerHelper {
      * the PC answered but did not quit the game.
      */
     static String quitFailure(Context context, String appName, Exception error) {
-        if (error instanceof HostHttpResponseException && ((HostHttpResponseException) error).getErrorCode() == 599) {
+        if (error instanceof HostHttpResponseException && ((HostHttpResponseException) error).getErrorCode() == 599
+                || error instanceof NativeApiException
+                && "not_session_owner".equals(((NativeApiException) error).getCode())) {
             // The host lets only the device that started the session end it.
             return context.getString(R.string.applist_quit_other_device);
         }
@@ -329,7 +331,7 @@ public class ServerHelper {
                         HostEndpoint endpoint = HostEndpoint.of(computer, managerBinder.getUniqueId(),
                                 PlatformBinding.getCryptoProvider(parent));
                         closed = endpoint != null && new NativeApiClient(new JniNativeApiTransport(), endpoint)
-                                .closeGameIfAllowed();
+                                .closeGameIfAllowed(app);
                     }
                     if (closed) {
                         quit = true;
