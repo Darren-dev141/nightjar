@@ -47,27 +47,28 @@ fn four_wrong_tries_are_free_then_the_wait_doubles_to_half_an_hour() {
 #[test]
 fn the_gate_decides_as_androids_table_does() {
     let pcs = vec!["AbC".to_owned()];
-    // No PIN: nothing is locked.
-    assert!(!app_needed(false, Mode::App, false));
-    assert!(!stream_needed(
-        false,
-        Mode::Streams,
-        &pcs,
-        "abc",
-        false,
-        false
-    ));
+    // The app asks only with a PIN, in App mode, while locked.
+    for mode in [Mode::Off, Mode::App, Mode::Streams, Mode::Selected] {
+        for pin in [false, true] {
+            for unlocked in [false, true] {
+                let expected = pin && mode == Mode::App && !unlocked;
+                assert_eq!(
+                    app_needed(pin, mode, unlocked),
+                    expected,
+                    "{mode:?} pin={pin} unlocked={unlocked}"
+                );
+            }
+        }
+        // No PIN: no stream is locked either.
+        assert!(!stream_needed(false, mode, &pcs, "abc", false, false));
+    }
     // App lock: the app and its streams, until unlocked.
-    assert!(app_needed(true, Mode::App, false) && !app_needed(true, Mode::App, true));
     assert!(stream_needed(true, Mode::App, &pcs, "x", false, false));
     assert!(!stream_needed(true, Mode::App, &pcs, "x", true, false));
     assert!(
         stream_needed(true, Mode::App, &pcs, "x", false, true),
         "a grant for one start does not unlock the app"
     );
-    for mode in [Mode::Off, Mode::Streams, Mode::Selected] {
-        assert!(!app_needed(true, mode, false));
-    }
     // Every stream, unless just granted.
     assert!(stream_needed(true, Mode::Streams, &pcs, "x", true, false));
     assert!(!stream_needed(true, Mode::Streams, &pcs, "x", true, true));

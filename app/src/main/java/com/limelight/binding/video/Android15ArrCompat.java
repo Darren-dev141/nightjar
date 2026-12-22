@@ -10,7 +10,6 @@ import java.util.Locale;
  */
 public final class Android15ArrCompat {
     public static final int API_ANDROID_15 = 35;
-    public static final int API_ANDROID_16 = 36;
     /** Refresh rate threshold below which a high-Hz stream is considered clamped to 60 Hz. */
     static final float SIXTY_HZ_CLAMP_CEILING = 61.5f;
     /** Minimum voted rate that expects high refresh (> 60 Hz) output. */

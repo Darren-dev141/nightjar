@@ -16,7 +16,7 @@ pub const NOTICE_FRAME_WARP_UNAVAILABLE: &str = "FRAME_WARP_UNAVAILABLE";
 /// Desktop on a Steam Deck: Steam Input switched the motion sensor off.
 pub const NOTICE_DECK_MOTION_OFF: &str = "DECK_MOTION_OFF";
 
-/// Bitmask of packed full-chroma modes known to this client (`HostPackedModes.ALL_MODES`).
+/// Bitmask of packed full-chroma modes known to this client.
 pub const ALL_PACKED_MODES: i32 = 0xF;
 
 /// Every once-per-PC notice shared with Android's `HostNotices.Notice`.

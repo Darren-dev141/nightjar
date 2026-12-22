@@ -2,7 +2,7 @@
 
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
-use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jlong};
+use jni::sys::{JNI_FALSE, jboolean, jlong};
 use nightjar_core::pin_lock::{PinGate, contains};
 
 use super::{PIN_GATE, STORE_SLAB, jbool, parse_pcs, read_string};
