@@ -144,4 +144,6 @@
     <string name="dvr_clips_cancelling">正在取消…</string>
     <string name="dvr_clips_download_cancelled">已取消下載</string>
     <string name="stream_menu_hint_connecting">遊戲中：%1$s</string>
+    <string name="stream_no_controller">未連接控制器。大多數遊戲都需要控制器：請用連接線連接，或在電視的藍牙設定中配對。</string>
+    <string name="stream_controller_lost">控制器已中斷連線。請檢查電量並重新開啟，或連接其他控制器。</string>
 </resources>

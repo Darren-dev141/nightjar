@@ -190,6 +190,8 @@ struct Connecting {
     launch: LaunchSpec,
     /// Brings back a stream that dropped, on its own.
     recovering: bool,
+    /// The connecting screen says so while no controller is connected.
+    wants_controller: bool,
     /// The size, rate and bitrate asked for, on the card of a start that fails.
     mode: String,
     /// Session-scoped events received while `Session::start` was finishing, replayed right after

@@ -2985,3 +2985,7 @@
 ["Slow controls on a TV", "電視上操作有延遲"]
 ["Turn on the TV’s game mode. Without it, the TV shows every picture later.", "開啟電視的遊戲模式。未開啟時，電視會較晚顯示每個畫面。"]
 ["The native decoder cannot decode this stream. Now decoding with FFmpeg.", "原生解碼器無法解碼此串流。現在使用 FFmpeg 解碼。"]
+["No controller is connected. Most games need one: plug it in, or pair it in the TV’s Bluetooth settings.", "未連接控制器。大多數遊戲都需要控制器：請用連接線連接，或在電視的藍牙設定中配對。"]
+["The controller disconnected. Check its battery and switch it on again, or connect another one.", "控制器已中斷連線。請檢查電量並重新開啟，或連接其他控制器。"]
+["Controller connected: {}", "控制器已連線：{}"]
+["Controller disconnected", "控制器已中斷連線"]

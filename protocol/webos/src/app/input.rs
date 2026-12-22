@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Key, Modifiers, PointerButton, Pos2, vec2};
 use nightjar_desktop_config::config::MouseMode;
+use nightjar_desktop_config::strings::{tr, trf};
 use nightjar_desktop_ui::input_source::InputSource;
 use nightjar_desktop_ui::nav_repeat;
 use nightjar_desktop_ui::ui::Screen;
@@ -268,7 +269,8 @@ impl<'a> App<'a> {
             sdl::CONTROLLERDEVICEADDED => {
                 if let Some((name, instance_id)) = self.pads.added(self.sdl, e.controller_which()) {
                     self.pads_view = self.pads.view();
-                    self.toast(format!("Controller connected: {name}"));
+                    self.controllers_changed();
+                    self.toast(trf("Controller connected: {}", &[&name]));
                     if let Some(running) = &self.running {
                         let pads = &mut self.pads;
                         running.session.input(|q| pads.announce(q, instance_id));
@@ -284,7 +286,9 @@ impl<'a> App<'a> {
                 }
                 if let Some(number) = self.pads.removed(self.sdl, which) {
                     self.pads_view = self.pads.view();
-                    self.toast("Controller disconnected".to_owned());
+                    self.controllers_changed();
+                    let text = controller_lost(self.running.is_some() && self.pads.misses_one());
+                    self.toast(text.to_owned());
                     if let Some(running) = &self.running {
                         let pads = &self.pads;
                         running.session.input(|q| pads.send_removed(q, number));
@@ -420,6 +424,15 @@ impl<'a> App<'a> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// The connecting screen follows a controller that comes or goes while the game starts.
+    fn controllers_changed(&mut self) {
+        let misses_one = self.pads.misses_one();
+        if let Some(connecting) = self.connecting.as_mut() {
+            connecting.view.notice =
+                super::command::controller_notice(connecting.wants_controller, misses_one);
         }
     }
 
@@ -704,6 +717,16 @@ impl<'a> App<'a> {
         for key in keys {
             self.nav(key);
         }
+    }
+}
+
+/// What a controller that went says. The `last` one in a stream leaves the player with the remote in
+/// a running game, most often for an empty battery.
+pub(super) fn controller_lost(last: bool) -> &'static str {
+    if last {
+        tr("The controller disconnected. Check its battery and switch it on again, or connect another one.")
+    } else {
+        tr("Controller disconnected")
     }
 }
 

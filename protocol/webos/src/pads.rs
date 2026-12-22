@@ -537,6 +537,11 @@ impl Pads {
         self.controllers != Controllers::Off
     }
 
+    /// Whether the player has only the remote, and most games need more ([`Controllers::misses_one`]).
+    pub fn misses_one(&self) -> bool {
+        self.controllers.misses_one(self.pads.len())
+    }
+
     pub fn count(&self) -> usize {
         self.pads.len()
     }

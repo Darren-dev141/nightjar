@@ -76,6 +76,20 @@ fn stream_controls_hint_names_start_plus_back_not_quit_combo() {
 }
 
 #[test]
+fn a_player_with_only_the_remote_hears_that_games_need_a_controller() {
+    use super::command::controller_notice;
+    use super::input::controller_lost;
+
+    let notice = controller_notice(true, true).expect("no controller is connected");
+    assert!(notice.contains("Bluetooth"), "{notice}");
+    // One connected while the game starts takes the line away; nor is it on the way back.
+    assert_eq!(controller_notice(true, false), None);
+    assert_eq!(controller_notice(false, true), None);
+    assert!(controller_lost(true).contains("battery"));
+    assert_eq!(controller_lost(false), "Controller disconnected");
+}
+
+#[test]
 fn stream_input_mode_hides_cursor_and_tracks_mouse_and_meta_capture() {
     // Inactive (menu, Control Center, curtain, on-screen keyboard, or exit) restores all.
     assert_eq!(

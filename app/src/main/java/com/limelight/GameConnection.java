@@ -8,6 +8,7 @@ package com.limelight;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.net.ConnectivityManager;
 import android.os.Build;
@@ -42,6 +43,7 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.jni.NightjarPolicyJni;
 import com.limelight.nvstream.jni.NightjarSessionJni;
+import com.limelight.preferences.ControllersChoice;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.ConnectingScreen;
 import com.limelight.ui.LaunchCurtainController;
@@ -77,6 +79,8 @@ final class GameConnection {
     static final long STOP_REPORT_MS = 10_000;
     static final long USB_DETACH_WAIT_MS = 500;
     static final long BLE_CLOSE_WAIT_MS = 3000;
+    static final long CONTROLLER_BACK_MS = 1500;
+    private final Runnable sayControllerLost = this::sayControllerLost;
     @VisibleForTesting static final int MOVE_WATCH_READS = 50;
 
     final LaunchCurtainController launchCurtain;
@@ -210,14 +214,44 @@ final class GameConnection {
 
     // Until the Control Center was opened once here, a first connect says how to open it. Called once the app and
     // the button settings are read, which the first screen is built ahead of.
+    // On a TV it says first, at every start, that no controller is connected: in time to fetch one.
     void showMenuHint(ConnectingScreen screen) {
-        if (screen == null || StreamMenuHint.seen(game) || game.streamRecovery.isReconnect()
+        if (screen == null || game.streamRecovery.isReconnect()
                 || DualScreen.isSecond(game.getIntent())
                 || game.app.getRole() == NvApp.Role.INPUT_ONLY || game.app.isControlAction()) {
             return;
         }
+        String controller = missesController(game.overlays.hasController())
+                ? game.getString(R.string.stream_no_controller) : "";
         // Back cancels the start while this screen is up: the line says where it is for.
-        screen.showMenuHint(game.getString(R.string.stream_menu_hint_connecting, game.overlays.streamMenuHintText()));
+        String menu = StreamMenuHint.seen(game) ? ""
+                : game.getString(R.string.stream_menu_hint_connecting, game.overlays.streamMenuHintText());
+        screen.showMenuHint(controller + (controller.isEmpty() || menu.isEmpty() ? "" : "\n") + menu);
+    }
+
+    /** Whether someone on the sofa has only the remote for a game: no controller, nor touch controls in its place. */
+    private boolean missesController(boolean connected) {
+        return (game.getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
+                == Configuration.UI_MODE_TYPE_TELEVISION
+                && game.prefConfig != null && !game.prefConfig.onscreenController
+                && game.app != null && game.app.getRole() == NvApp.Role.STREAM
+                && !DualScreen.isSecond(game.getIntent())
+                && ControllersChoice.missesOne(game.prefConfig.sendControllers, connected);
+    }
+
+    /** The first controller came or the last one went, on the main thread. */
+    void controllerPresenceChanged(boolean connected) {
+        game.bitrateHandler.removeCallbacks(sayControllerLost);
+        // Also while the launch curtain keeps that screen over the running stream.
+        showMenuHint(game.spinner);
+        // The USB driver takes a controller over from Android, which is away for a moment then.
+        if (game.connected && !connected) game.bitrateHandler.postDelayed(sayControllerLost, CONTROLLER_BACK_MS);
+    }
+
+    private void sayControllerLost() {
+        if (game.connected && game.foreground && !game.isFinishing() && missesController(game.physicalControllerConnected)) {
+            game.messages.alert(R.string.stream_controller_lost, Toast.LENGTH_LONG);
+        }
     }
 
     void readCoverInto(ConnectingScreen screen) { GameStreamUiSetup.readCoverInto(game, this, screen); }

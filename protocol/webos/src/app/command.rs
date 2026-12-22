@@ -659,6 +659,8 @@ impl<'a> App<'a> {
             info.capabilities
                 .has(nightjar_policy::http::Feature::ContinueHere)
         });
+        let wants_controller =
+            !recovering && app.role(false) == nightjar_core::http::AppRole::Stream;
         self.next_session_id += 1;
         let session_id = self.next_session_id;
         let interrupt = Interrupt::default();
@@ -670,7 +672,7 @@ impl<'a> App<'a> {
                 stage: "Connecting".to_owned(),
                 host_id: host,
                 app_id,
-                notice: None,
+                notice: controller_notice(wants_controller, self.pads.misses_one()),
                 hint,
             },
             interrupt: interrupt.clone(),
@@ -680,6 +682,7 @@ impl<'a> App<'a> {
                 intent,
             },
             recovering,
+            wants_controller,
             mode: settings_line((width, height, fps, bitrate_kbps)),
             pending_events: Vec::new(),
         });
@@ -764,6 +767,15 @@ pub(super) fn save_failed_words(
                 &[&dir.display()],
             ),
         )
+    })
+}
+
+/// The connecting screen's line for a player with only the remote, in time to fetch a controller.
+/// `wanted` is false where none is of use: an input-only session, a remote monitor, and the
+/// automatic way back into a stream.
+pub(super) fn controller_notice(wanted: bool, misses_one: bool) -> Option<String> {
+    (wanted && misses_one).then(|| {
+        tr("No controller is connected. Most games need one: plug it in, or pair it in the TV’s Bluetooth settings.").to_owned()
     })
 }
 

@@ -2985,3 +2985,7 @@
 ["Slow controls on a TV", "テレビで操作が遅れる"]
 ["Turn on the TV’s game mode. Without it, the TV shows every picture later.", "テレビのゲームモードをオンにしてください。オフのままだと、テレビは映像を遅れて表示します。"]
 ["The native decoder cannot decode this stream. Now decoding with FFmpeg.", "ネイティブデコーダーではこのストリームをデコードできません。FFmpegでデコードします。"]
+["No controller is connected. Most games need one: plug it in, or pair it in the TV’s Bluetooth settings.", "コントローラーが接続されていません。ほとんどのゲームで必要です。ケーブルでつなぐか、テレビの Bluetooth 設定でペアリングしてください。"]
+["The controller disconnected. Check its battery and switch it on again, or connect another one.", "コントローラーの接続が切れました。バッテリーを確認して電源を入れ直すか、別のコントローラーを接続してください。"]
+["Controller connected: {}", "コントローラーを接続しました: {}"]
+["Controller disconnected", "コントローラーの接続が切れました"]

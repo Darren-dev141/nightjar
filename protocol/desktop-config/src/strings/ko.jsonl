@@ -2985,3 +2985,7 @@
 ["Slow controls on a TV", "TV에서 조작이 느림"]
 ["Turn on the TV’s game mode. Without it, the TV shows every picture later.", "TV의 게임 모드를 켜세요. 켜지 않으면 TV가 모든 화면을 늦게 표시합니다."]
 ["The native decoder cannot decode this stream. Now decoding with FFmpeg.", "네이티브 디코더로 이 스트림을 디코딩할 수 없습니다. 이제 FFmpeg로 디코딩합니다."]
+["No controller is connected. Most games need one: plug it in, or pair it in the TV’s Bluetooth settings.", "연결된 컨트롤러가 없습니다. 대부분의 게임에 필요합니다. 케이블로 연결하거나 TV의 Bluetooth 설정에서 페어링하세요."]
+["The controller disconnected. Check its battery and switch it on again, or connect another one.", "컨트롤러 연결이 끊어졌습니다. 배터리를 확인하고 다시 켜거나 다른 컨트롤러를 연결하세요."]
+["Controller connected: {}", "컨트롤러 연결됨: {}"]
+["Controller disconnected", "컨트롤러 연결 끊김"]

@@ -2985,3 +2985,7 @@
 ["Slow controls on a TV", "Commandes lentes sur un téléviseur"]
 ["Turn on the TV’s game mode. Without it, the TV shows every picture later.", "Activez le mode jeu du téléviseur. Sans lui, le téléviseur affiche chaque image plus tard."]
 ["The native decoder cannot decode this stream. Now decoding with FFmpeg.", "Le décodeur natif ne peut pas décoder ce flux. Décodage désormais avec FFmpeg."]
+["No controller is connected. Most games need one: plug it in, or pair it in the TV’s Bluetooth settings.", "Aucune manette n’est connectée. La plupart des jeux en demandent une : branchez-la ou associez-la dans les paramètres Bluetooth du téléviseur."]
+["The controller disconnected. Check its battery and switch it on again, or connect another one.", "La manette s’est déconnectée. Vérifiez sa batterie et rallumez-la, ou connectez-en une autre."]
+["Controller connected: {}", "Manette connectée : {}"]
+["Controller disconnected", "Manette déconnectée"]

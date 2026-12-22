@@ -2985,3 +2985,7 @@
 ["Slow controls on a TV", "Điều khiển chậm trên TV"]
 ["Turn on the TV’s game mode. Without it, the TV shows every picture later.", "Bật chế độ chơi game của TV. Nếu không, TV sẽ hiển thị mỗi hình trễ hơn."]
 ["The native decoder cannot decode this stream. Now decoding with FFmpeg.", "Bộ giải mã gốc không thể giải mã luồng này. Hiện giải mã bằng FFmpeg."]
+["No controller is connected. Most games need one: plug it in, or pair it in the TV’s Bluetooth settings.", "Chưa kết nối tay cầm nào. Hầu hết trò chơi cần tay cầm: hãy cắm vào hoặc ghép đôi trong cài đặt Bluetooth của TV."]
+["The controller disconnected. Check its battery and switch it on again, or connect another one.", "Tay cầm đã ngắt kết nối. Hãy kiểm tra pin rồi bật lại, hoặc kết nối tay cầm khác."]
+["Controller connected: {}", "Đã kết nối tay cầm: {}"]
+["Controller disconnected", "Đã ngắt kết nối tay cầm"]

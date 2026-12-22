@@ -656,7 +656,10 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     }
 
     boolean onscreenControlsShown() { return onscreenControls.onscreenControlsShown(); }
-    void setPhysicalControllerConnected(boolean connected) { onscreenControls.setPhysicalControllerConnected(connected); }
+    void setPhysicalControllerConnected(boolean connected) {
+        onscreenControls.setPhysicalControllerConnected(connected);
+        streamConnection.controllerPresenceChanged(connected);
+    }
     void setControllerModels(java.util.List<String[]> models) { onscreenControls.setControllerModels(models); }
     void onGameButtonsEditing() { onscreenControls.onGameButtonsEditing(); }
     void hideOnscreenControllers() { onscreenControls.hideOnscreenControllers(); }

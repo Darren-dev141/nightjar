@@ -159,11 +159,14 @@ final class GameOverlays {
         if (game.prefConfig.enablePerfOverlay) togglePerformanceOverlay();
     }
 
+    boolean hasController() {
+        return com.limelight.ui.StreamMenuHint.hasGamepad() ||
+                (game.controllerHandler != null && game.controllerHandler.hasUsbControllers());
+    }
+
     // How to open the stream menu with the inputs in hand and the chosen button combination.
     String streamMenuHintText() {
-        boolean controller = com.limelight.ui.StreamMenuHint.hasGamepad() ||
-                (game.controllerHandler != null && game.controllerHandler.hasUsbControllers());
-        return com.limelight.ui.StreamMenuHint.text(game, controller,
+        return com.limelight.ui.StreamMenuHint.text(game, hasController(),
                 game.prefConfig.gamepadMenuCombo, game.prefConfig.gamepadQuitCombo);
     }
 

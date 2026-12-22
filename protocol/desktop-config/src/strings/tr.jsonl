@@ -2985,3 +2985,7 @@
 ["Slow controls on a TV", "TV’de geç tepki veren kontroller"]
 ["Turn on the TV’s game mode. Without it, the TV shows every picture later.", "TV’nin oyun modunu açın. Bu mod kapalıyken TV her görüntüyü daha geç gösterir."]
 ["The native decoder cannot decode this stream. Now decoding with FFmpeg.", "Yerel çözücü bu yayını çözemiyor. Artık FFmpeg ile çözülüyor."]
+["No controller is connected. Most games need one: plug it in, or pair it in the TV’s Bluetooth settings.", "Bağlı kumanda yok. Oyunların çoğu kumanda ister: kabloyla bağlayın veya TV’nin Bluetooth ayarlarından eşleştirin."]
+["The controller disconnected. Check its battery and switch it on again, or connect another one.", "Kumandanın bağlantısı kesildi. Pilini kontrol edip yeniden açın veya başka bir kumanda bağlayın."]
+["Controller connected: {}", "Kumanda bağlandı: {}"]
+["Controller disconnected", "Kumandanın bağlantısı kesildi"]

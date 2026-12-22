@@ -144,4 +144,6 @@
     <string name="dvr_clips_cancelling">Anulowanie…</string>
     <string name="dvr_clips_download_cancelled">Pobieranie anulowane</string>
     <string name="stream_menu_hint_connecting">W grze: %1$s</string>
+    <string name="stream_no_controller">Nie podłączono kontrolera. Większość gier go wymaga: podłącz go kablem lub sparuj w ustawieniach Bluetooth telewizora.</string>
+    <string name="stream_controller_lost">Kontroler się rozłączył. Sprawdź baterię i włącz go ponownie albo podłącz inny.</string>
 </resources>
