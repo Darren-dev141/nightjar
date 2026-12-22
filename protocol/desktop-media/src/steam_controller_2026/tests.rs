@@ -882,6 +882,14 @@ fn worker_repeats_standard_rumble_until_zero_and_drops_it_for_steam_haptics() {
     std::thread::sleep(Duration::from_millis(250));
     assert_eq!((written(&on), written(&off)), (after_stop, 1));
 
+    // Controller Studio's test ends by itself and reaches only the controller asked for.
+    let studio = Duration::from_millis(150);
+    assert!(!mgr.rumble_pulse(Some("usb:045e:028e"), 0x5555, 0x6666, studio));
+    let key = mgr.pad_entries()[0].key.clone();
+    assert!(mgr.rumble_pulse(Some(&key), 0x5555, 0x6666, studio));
+    wait_for("pulse end", &mut || written(&off) == 2);
+    assert!(written(&[0x80, 0, 0xFF, 0xFF, 0x55, 0x55, 0, 0x66, 0x66, 0]) >= 1);
+
     // Steam haptics replace standard rumble, which would otherwise play a second time.
     let haptic = [0x82, 0, 2, 0xFA];
     assert!(mgr.handle_haptic(&SteamHaptic::new(0, &haptic).unwrap()));
