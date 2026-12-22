@@ -16,6 +16,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.function.Predicate;
 
 import com.limelight.binding.PlatformBinding;
 import com.limelight.computers.ComputerManagerService;
@@ -111,9 +112,16 @@ public class AddComputerManually extends NightjarActivity {
             /** Who tells the player; null once the player left. */
             KeptLink waiting;
             volatile boolean failed;
+            volatile ComputerDetails added;
 
             Redeem(Callable<ComputerDetails> ask) {
                 super(ask);
+            }
+
+            @Override
+            protected void set(ComputerDetails pc) {
+                added = pc;
+                super.set(pc);
             }
 
             @Override
@@ -125,12 +133,18 @@ public class AddComputerManually extends NightjarActivity {
 
         /**
          * An invite works once and a try at it cannot be stopped: whoever asks meanwhile waits for the same answer.
-         * Only a try the player left and that failed since is made again.
+         * Only a try the player left is made again, once it failed or its PC is no longer {@code listed}.
          */
-        FutureTask<ComputerDetails> redeem(String invite, Callable<ComputerDetails> ask) {
+        FutureTask<ComputerDetails> redeem(String invite, Predicate<ComputerDetails> listed, Callable<ComputerDetails> ask) {
+            Redeem old;
+            synchronized (REDEEMS) {
+                old = REDEEMS.get(invite);
+            }
+            // Outside the lock, which the screen takes too: the PC service may take a while to answer.
+            boolean over = old != null && (old.failed || (old.added != null && !listed.test(old.added)));
             synchronized (REDEEMS) {
                 Redeem running = REDEEMS.get(invite);
-                if (running == null || (running.waiting == null && running.failed)) {
+                if (running == null || (over && running == old && running.waiting == null)) {
                     running = new Redeem(ask);
                     REDEEMS.put(invite, running);
                     new Thread(running, "Invite").start();
@@ -389,7 +403,8 @@ public class AddComputerManually extends NightjarActivity {
             } else if (invite.expired(System.currentTimeMillis() / 1000)) {
                 failure = getString(R.string.invite_expired);
             } else {
-                added = kept.redeem(invite.text, () -> redeem(app, invite.text, binder)).get();
+                added = kept.redeem(invite.text, pc -> binder.getComputer(pc.uuid) != null,
+                        () -> redeem(app, invite.text, binder)).get();
             }
         } catch (ExecutionException e) {
             if (!(e.getCause() instanceof InternetPlay.Unreachable)) throw new IllegalStateException(e.getCause());
