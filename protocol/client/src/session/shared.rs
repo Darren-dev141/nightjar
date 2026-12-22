@@ -40,6 +40,9 @@ pub(crate) struct Shared {
     /// deadline (including during partial `VideoStream::start` rollback in `Drop`), so callers
     /// know a live worker may still borrow the decoder / GPU device.
     pub(super) video_abandoned: AtomicBool,
+    /// Latched true if an audio thread was abandoned with a renderer that must not be
+    /// [left behind](AudioRenderer::can_be_left_behind).
+    pub(super) audio_abandoned: AtomicBool,
 }
 
 /// Where [`super::Session::watch_host`] looks for the PC.
@@ -72,6 +75,7 @@ impl Shared {
             host_watch: Mutex::new(None),
             raise_outcomes: Mutex::new(Vec::new()),
             video_abandoned: AtomicBool::new(false),
+            audio_abandoned: AtomicBool::new(false),
         }
     }
 
@@ -442,8 +446,9 @@ impl Parts {
     /// audio/video decoder cleanup so the host hears the disconnect even if media cleanup stalls,
     /// while still joining every thread within the teardown deadline.
     ///
-    /// Returns `true` when video threads stopped cleanly, or `false` if a video thread was
-    /// abandoned past the teardown deadline and may still borrow a GPU device.
+    /// Returns `true` when the media threads stopped cleanly, or `false` if a video thread was
+    /// abandoned past the teardown deadline and may still borrow a GPU device, or an audio thread
+    /// was with an output the next stream needs.
     pub(super) fn teardown(&mut self) -> bool {
         // Marked dead first, so no thread reports a termination or takes new work while the
         // joins below run (and an abandoned thread stays abandoned).
@@ -488,12 +493,10 @@ impl Parts {
         if let Some(thread) = self.audio_pinger.take().and_then(net::Pinger::signal_stop) {
             let _ = join_bounded(thread, "AudioPing", deadline, &log);
         }
-        if let Some(thread) = self.control_thread.take() {
-            let _ = join_bounded(thread, "ControlRecv", deadline, &log);
-        }
-        self.audio_socket = None;
-        // Last: a driver that never gives the decoder back holds up nothing but itself. It cannot
-        // be left behind, as it still uses the GPU device, so the log names it while it hangs.
+        // Only the control thread is joined after this: it was told to stop above and ends by
+        // itself, but may wait two seconds for the host's goodbye, which the decoder need not. A
+        // driver that never gives the decoder back cannot be left behind, as it still uses the
+        // GPU device, so the log names it while it hangs.
         if let Some(mut decoder) = self.video_decoder.take() {
             let warn = self.shared.clone();
             let watch = HangWatch::start("closing the video decoder", move |line| warn.warn(line));
@@ -502,7 +505,12 @@ impl Parts {
             drop(decoder);
             drop(watch);
         }
+        if let Some(thread) = self.control_thread.take() {
+            let _ = join_bounded(thread, "ControlRecv", deadline, &log);
+        }
+        self.audio_socket = None;
         !self.shared.video_abandoned.load(Ordering::Acquire)
+            && !self.shared.audio_abandoned.load(Ordering::Acquire)
     }
 }
 
