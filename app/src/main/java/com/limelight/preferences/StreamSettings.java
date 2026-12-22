@@ -156,8 +156,8 @@ public class StreamSettings extends NightjarActivity {
     boolean twoPane;
     /** The row named by searchResultKey takes focus once selected: a deep link, or a search result picked in the content pane. */
     boolean focusRow;
-    /** Until the first list is there: with keys it takes the focus the window gave to what is over it. */
-    boolean opening = true;
+    /** The page whose list came last, null before the first: with keys a new page's list takes the focus the window gave to what is over it. */
+    String listedPage;
     String returnSearchQuery;
     TextView contextLabel;
     /** Pending section preview during TV D-pad rail navigation (kept on activity for test inspection). */
