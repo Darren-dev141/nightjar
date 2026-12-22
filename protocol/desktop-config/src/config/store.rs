@@ -56,7 +56,7 @@ fn keep_readable_array<T: for<'de> Deserialize<'de>>(value: &mut serde_json::Val
 
 /// Removes from a settings object the values this version can't read (one a newer version wrote,
 /// or a hand edit), so one of them doesn't cost the others. Anything but an object becomes empty.
-fn keep_readable_settings(values: &mut serde_json::Value) {
+pub(super) fn keep_readable_settings(values: &mut serde_json::Value) {
     let Some(map) = values.as_object_mut() else {
         *values = serde_json::Value::Object(serde_json::Map::new());
         return;
@@ -72,7 +72,7 @@ fn keep_readable_settings(values: &mut serde_json::Value) {
 }
 
 /// profiles.json with each profile's unreadable settings left out.
-fn keep_readable_profiles(profiles: &mut serde_json::Value) {
+pub(super) fn keep_readable_profiles(profiles: &mut serde_json::Value) {
     each_profiles_settings(profiles, keep_readable_settings);
 }
 
@@ -102,7 +102,7 @@ pub fn keep_readable_settings_value(values: &mut serde_json::Value) {
 
 /// hosts.json with each PC's and game's unreadable settings left out, then the PCs that still
 /// can't be read: the others keep their pairing.
-fn keep_readable_hosts(hosts: &mut serde_json::Value) {
+pub(super) fn keep_readable_hosts(hosts: &mut serde_json::Value) {
     nightjar_policy::hosts::keep_readable_hosts(hosts, keep_readable_settings, |host| {
         serde_json::from_value::<HostRecord>(host.clone()).is_ok()
     });
@@ -110,7 +110,7 @@ fn keep_readable_hosts(hosts: &mut serde_json::Value) {
 
 /// controllers.json with unreadable or invalid controller entries stripped, so one corrupted
 /// controller mapping never wipes every other controller's mapping.
-fn keep_readable_controller_mappings(value: &mut serde_json::Value) {
+pub(super) fn keep_readable_controller_mappings(value: &mut serde_json::Value) {
     let Some(map) = value.as_object_mut() else {
         *value = serde_json::Value::Object(serde_json::Map::new());
         return;
@@ -131,7 +131,7 @@ const HOTKEYS_VERSION: u64 = 1;
 
 /// stream_hotkeys.json as read: the bindings this version reads, and the IDs of the entries it
 /// doesn't (not a string), which the next save keeps.
-struct HotkeysFile {
+pub(super) struct HotkeysFile {
     version: u64,
     bindings: nightjar_policy::shortcuts::HotkeyBindings,
     unread: Vec<String>,
@@ -139,7 +139,7 @@ struct HotkeysFile {
 
 /// The file's contents as read: none for a missing file; an error for one that can't be read or
 /// isn't the format's shape.
-fn read_hotkeys(text: &std::io::Result<String>) -> Result<Option<HotkeysFile>, String> {
+pub(super) fn read_hotkeys(text: &std::io::Result<String>) -> Result<Option<HotkeysFile>, String> {
     let text = match text {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -177,8 +177,8 @@ fn hotkeys_to_save(bindings: &nightjar_policy::shortcuts::HotkeyBindings) -> ser
 }
 
 /// Copies `path` to `<path>.<suffix>` (`.<suffix>.2` and on beside earlier, different copies),
-/// unless a copy already holds the same bytes.
-pub(super) fn back_up(path: &Path, suffix: &str) -> std::io::Result<()> {
+/// unless a copy already holds the same bytes. Returns the copy.
+pub(super) fn back_up(path: &Path, suffix: &str) -> std::io::Result<PathBuf> {
     let bytes = std::fs::read(path)?;
     let name = path
         .file_name()
@@ -192,7 +192,7 @@ pub(super) fn back_up(path: &Path, suffix: &str) -> std::io::Result<()> {
             format!("{name}.{suffix}.{n}")
         });
         match std::fs::read(&copy) {
-            Ok(earlier) if earlier == bytes => return Ok(()),
+            Ok(earlier) if earlier == bytes => return Ok(copy),
             Ok(_) => continue,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 write_private(&copy, &bytes)?;
@@ -201,7 +201,7 @@ pub(super) fn back_up(path: &Path, suffix: &str) -> std::io::Result<()> {
                     path.display(),
                     copy.display()
                 );
-                return Ok(());
+                return Ok(copy);
             }
             Err(e) => return Err(e),
         }
@@ -211,7 +211,7 @@ pub(super) fn back_up(path: &Path, suffix: &str) -> std::io::Result<()> {
 
 /// Puts `from` in the place of `to`. Windows refuses that while a program has either open, as virus
 /// scanners and backup programs do for a moment, so there it is tried again for up to 70 ms.
-fn put_in_place(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(super) fn put_in_place(from: &Path, to: &Path) -> std::io::Result<()> {
     // Only Windows refuses it; elsewhere an open file can be replaced.
     #[cfg(windows)]
     for wait in [10, 20, 40] {
@@ -1084,7 +1084,9 @@ impl Store {
                     back_up(&path, &format!("v{}", file.version))?;
                 }
                 Ok(_) => {}
-                Err(_) => back_up(&path, "unreadable")?,
+                Err(_) => {
+                    back_up(&path, "unreadable")?;
+                }
             }
         }
         self.save(&HOTKEYS, &hotkeys_to_save(bindings))

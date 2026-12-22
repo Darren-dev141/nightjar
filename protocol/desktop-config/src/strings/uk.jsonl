@@ -3118,7 +3118,6 @@
 ["Each PC then sees Moonlight and Nightjar as one device with one set of permissions. Unpairing one unpairs both.", "Тоді кожен ПК бачить Moonlight і Nightjar як один пристрій зі спільними дозволами. Скасування сполучення одного скасовує його для обох."]
 ["Choose the file Moonlight.conf. It is usually in {}.", "Виберіть файл Moonlight.conf. Зазвичай він у {}."]
 ["Moonlight is on this computer", "На цьому комп’ютері є Moonlight"]
-["Do you use Moonlight on this computer?", "Ви користуєтеся Moonlight на цьому комп’ютері?"]
 ["Use its PCs", "Використати його ПК"]
 ["Add its PCs", "Додати його ПК"]
 ["Choose file…", "Вибрати файл…"]
@@ -3206,3 +3205,5 @@
 ["Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.", "Приховує сповіщення під час трансляції, наприклад про погане з’єднання або налаштування, яке ця трансляція не змогла використати. Вимкніть, щоб бачити їх, якщо із зображенням чи звуком щось не так."]
 ["Show games outside Nightjar", "Показувати ігри поза Nightjar"]
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "Ігри з ваших ПК з’являються в пошуку цього пристрою, і дотик відкриває сторінку гри. Їхні назви залишаються на цьому пристрої. Блокування PIN-кодом вимикає це."]
+["Settings and PCs are as they were. Restore the backup again.", "Налаштування та ПК залишилися такими, як були. Відновіть резервну копію ще раз."]
+["Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.", "Деякі файли вже містять дані з резервної копії. Їхні попередні версії лежать поруч, у папці налаштувань Nightjar, і закінчуються на .before-restore."]

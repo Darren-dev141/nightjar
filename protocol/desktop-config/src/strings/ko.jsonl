@@ -3118,7 +3118,6 @@
 ["Each PC then sees Moonlight and Nightjar as one device with one set of permissions. Unpairing one unpairs both.", "그러면 각 PC는 Moonlight와 Nightjar를 같은 권한을 가진 하나의 기기로 봅니다. 한쪽의 페어링을 해제하면 둘 다 해제됩니다."]
 ["Choose the file Moonlight.conf. It is usually in {}.", "Moonlight.conf 파일을 선택하세요. 보통 {}에 있습니다."]
 ["Moonlight is on this computer", "이 컴퓨터에 Moonlight가 있습니다"]
-["Do you use Moonlight on this computer?", "이 컴퓨터에서 Moonlight를 사용하나요?"]
 ["Use its PCs", "해당 PC 사용"]
 ["Add its PCs", "해당 PC 추가"]
 ["Choose file…", "파일 선택…"]
@@ -3206,3 +3205,5 @@
 ["Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.", "연결 불량이나 이 스트림에서 쓸 수 없었던 설정 같은 스트림 중 알림을 숨깁니다. 화면이나 소리가 이상할 때 끄면 알림을 볼 수 있습니다."]
 ["Show games outside Nightjar", "Nightjar 밖에서도 게임 표시"]
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "PC의 게임이 이 기기의 검색에 표시되며, 탭하면 게임 페이지가 열립니다. 게임 이름은 이 기기에만 남습니다. PIN 잠금을 켜면 꺼집니다."]
+["Settings and PCs are as they were. Restore the backup again.", "설정과 PC는 이전 그대로입니다. 백업을 다시 복원하세요."]
+["Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.", "일부 파일에는 이미 백업의 내용이 들어 있습니다. 이전 파일은 Nightjar 설정 폴더의 같은 위치에 있으며 이름이 .before-restore로 끝납니다."]

@@ -3118,7 +3118,6 @@
 ["Each PC then sees Moonlight and Nightjar as one device with one set of permissions. Unpairing one unpairs both.", "Bu durumda her bilgisayar Moonlight ve Nightjar’ı aynı izinlere sahip tek bir cihaz olarak görür. Birinin eşleştirmesini kaldırmak ikisininkini de kaldırır."]
 ["Choose the file Moonlight.conf. It is usually in {}.", "Moonlight.conf dosyasını seçin. Genellikle şuradadır: {}."]
 ["Moonlight is on this computer", "Moonlight bu bilgisayarda var"]
-["Do you use Moonlight on this computer?", "Bu bilgisayarda Moonlight kullanıyor musunuz?"]
 ["Use its PCs", "Bilgisayarlarını kullan"]
 ["Add its PCs", "Bilgisayarlarını ekle"]
 ["Choose file…", "Dosya seç…"]
@@ -3206,3 +3205,5 @@
 ["Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.", "Zayıf bağlantı veya bu yayının kullanamadığı bir ayar gibi yayın sırasındaki bildirimleri gizler. Görüntüde veya seste bir sorun olduğunda görmek için kapatın."]
 ["Show games outside Nightjar", "Oyunları Nightjar dışında göster"]
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "PC’lerindeki oyunlar bu cihazın aramasında görünür; dokununca oyunun sayfası açılır. Adları bu cihazda kalır. PIN kilidi bunu kapatır."]
+["Settings and PCs are as they were. Restore the backup again.", "Ayarlar ve PC’ler eskisi gibi. Yedeği yeniden geri yükleyin."]
+["Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.", "Bazı dosyalar şimdiden yedeğin içeriğini taşıyor. Önceki sürümleri Nightjar’ın ayarlar klasöründe hemen yanlarında ve .before-restore ile bitiyor."]

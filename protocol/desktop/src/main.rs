@@ -423,6 +423,7 @@ mod ios_main {
             None,
             false,
             cli::McpBridgeCli::default(),
+            None,
         ) {
             Ok(app) => {
                 let state = Box::new(IosState {
@@ -814,13 +815,17 @@ fn main() {
         Err(e) => eprintln!("nightjar: crash dumps off: no logs folder: {e}"),
     }
     // A restore waits for a start with nothing open yet. A second screen reads the first's files.
+    let mut restore_failed = None;
     if !second_screen::this_process()
         && let Ok(dir) = config::config_dir()
     {
         match config::backup::apply_pending(&dir) {
             Ok(true) => eprintln!("nightjar: the backup is restored"),
             Ok(false) => {}
-            Err(e) => eprintln!("nightjar: restoring the backup failed: {e}"),
+            Err(e) => {
+                eprintln!("nightjar: restoring the backup failed: {}", e.why);
+                restore_failed = Some(e);
+            }
         }
     }
     let error_box = cli::shows_error_box(launch.as_ref());
@@ -833,6 +838,7 @@ fn main() {
         link,
         disable_ui_gamepad,
         mcp_bridge_cli,
+        restore_failed,
     ) {
         eprintln!("nightjar: {e}");
         if error_box {
@@ -861,6 +867,7 @@ fn run(
     link: Option<String>,
     cli_disable_ui_gamepad: bool,
     mcp_bridge_cli: cli::McpBridgeCli,
+    restore_failed: Option<config::backup::RestoreError>,
 ) -> Result<(), String> {
     let Some(mut app) = init_app_or_restart(
         launch,
@@ -868,6 +875,7 @@ fn run(
         link,
         cli_disable_ui_gamepad,
         mcp_bridge_cli,
+        restore_failed,
     )?
     else {
         return Ok(());
@@ -885,6 +893,7 @@ fn init_app_or_restart(
     link: Option<String>,
     cli_disable_ui_gamepad: bool,
     mcp_bridge_cli: cli::McpBridgeCli,
+    restore_failed: Option<config::backup::RestoreError>,
 ) -> Result<Option<Box<App>>, String> {
     init_app_inner(
         launch,
@@ -892,6 +901,7 @@ fn init_app_or_restart(
         link,
         cli_disable_ui_gamepad,
         mcp_bridge_cli,
+        restore_failed,
     )
 }
 
@@ -902,6 +912,7 @@ fn init_app(
     link: Option<String>,
     cli_disable_ui_gamepad: bool,
     mcp_bridge_cli: cli::McpBridgeCli,
+    restore_failed: Option<config::backup::RestoreError>,
 ) -> Result<Box<App>, String> {
     init_app_inner(
         launch,
@@ -909,6 +920,7 @@ fn init_app(
         link,
         cli_disable_ui_gamepad,
         mcp_bridge_cli,
+        restore_failed,
     )?
     .ok_or_else(|| "unexpected restart request on iOS".to_owned())
 }
@@ -919,6 +931,7 @@ fn init_app_inner(
     link: Option<String>,
     cli_disable_ui_gamepad: bool,
     mcp_bridge_cli: cli::McpBridgeCli,
+    restore_failed: Option<config::backup::RestoreError>,
 ) -> Result<Option<Box<App>>, String> {
     startup::register_hooks();
     startup::init_sdl()?;
@@ -1225,6 +1238,10 @@ fn init_app_inner(
             }
         }
     };
+    if let Some(error) = &restore_failed {
+        let (title, body) = app::backup::restore_failed(error);
+        launcher.notify(title, body);
+    }
     let screenshot_dir = std::env::var_os("NIGHTJAR_SCREENSHOT_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| default_screenshot_dir(&store));
