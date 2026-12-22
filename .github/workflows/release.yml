@@ -208,6 +208,9 @@ jobs:
               "tvos-release": {
                   f"nightjar-tvos-{version}-arm64.ipa",
               },
+              "decky-release": {
+                  "nightjar-decky.zip",
+              },
               "desktop-linux-aarch64": {
                   f"nightjar-desktop-{version}-linux-aarch64.tar.gz",
                   f"nightjar-desktop-{version}-linux-aarch64.deb",
@@ -1575,8 +1578,49 @@ jobs:
           path: dist/nightjar-tvos-*-arm64.ipa
           if-no-files-found: error
 
+  decky:
+    # The Decky Loader plugin for Steam Deck as nightjar-decky.zip, the file that Decky's "Install
+    # Plugin from URL" and DeckyHub install (decky/DECKYHUB.md). Optional: a failure here leaves a
+    # warning and the release goes out without it.
+    needs: preflight
+    if: needs.preflight.outputs.promote_run == ''
+    continue-on-error: true
+    outputs:
+      package_id: ${{ steps.upload.outputs.artifact-id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    defaults:
+      run:
+        working-directory: decky
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22
+      # Exactly the packages of package-lock.json, checked against its hashes; none may run a script.
+      - name: Install the pinned packages
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Test
+        run: npm test
+      - name: Build and pack
+        run: |
+          npm run build
+          python3 package_plugin.py --version "$VERSION" --out ../dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: upload
+        with:
+          name: decky-release
+          path: dist/nightjar-decky.zip
+          if-no-files-found: error
+
   release:
-    needs: [preflight, desktop-linux, desktop-windows, sign-windows, desktop-macos-universal, android, webos, webos44, ios, tvos]
+    needs: [preflight, desktop-linux, desktop-windows, sign-windows, desktop-macos-universal, android, webos, webos44, ios, tvos, decky]
     # Runs either after all build/sign jobs succeed (normal/dry-run/RC/fallback) OR when
     # preflight selected a verified main dry_run build to promote (all build/sign jobs skipped).
     if: >-
@@ -1682,6 +1726,12 @@ jobs:
         with:
           name: tvos-release
           path: tvos
+      - name: Fetch the optional Decky plugin
+        if: needs.preflight.outputs.promote_run == '' && needs.decky.outputs.package_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: decky-release
+          path: decky-plugin
       - name: Download and verify promoted artifacts
         if: needs.preflight.outputs.promote_run != ''
         env:
@@ -1764,6 +1814,7 @@ jobs:
               "desktop-linux-aarch64": ["desktop"],
               "webos44-release": ["webos44"],
               "tvos-release": ["tvos"],
+              "decky-release": ["decky-plugin"],
           }
           prov_artifacts = prov.get("artifacts")
           if not isinstance(prov_artifacts, dict):
@@ -1772,7 +1823,7 @@ jobs:
           if missing_required:
               fail(f"provenance missing required artifacts: {', '.join(missing_required)}")
 
-          for out_dir in ("desktop", "windows", "android", "webos", "webos44", "ios", "tvos"):
+          for out_dir in ("desktop", "windows", "android", "webos", "webos44", "ios", "tvos", "decky-plugin"):
               Path(out_dir).mkdir(parents=True, exist_ok=True)
 
           verified_count = 0
@@ -1886,6 +1937,11 @@ jobs:
                   "Apple TV",
                   "optional",
                   [f"tvos/nightjar-tvos-{version}-arm64.ipa"],
+              ),
+              (
+                  "Decky plugin",
+                  "optional",
+                  ["decky-plugin/nightjar-decky.zip"],
               ),
               (
                   "Linux aarch64",
@@ -2005,6 +2061,9 @@ jobs:
               ], True),
               ("tvos-release", "tvos", [
                   f"nightjar-tvos-{version}-arm64.ipa",
+              ], False),
+              ("decky-release", "decky-plugin", [
+                  "nightjar-decky.zip",
               ], False),
           ]
 
@@ -2137,6 +2196,7 @@ jobs:
           fi
           ipa="tvos/nightjar-tvos-${VERSION}-arm64.ipa"
           if [[ -s "$ipa" ]]; then cp "$ipa" out/; fi
+          if [[ -s decky-plugin/nightjar-decky.zip ]]; then cp decky-plugin/nightjar-decky.zip out/; fi
           ipk="webos44/com.butterpollo.nightjar_${VERSION}_arm-webos44.ipk"
           if [[ $VERSION != *-* && -s "$ipk" ]]; then
             cp "$ipk" out/
