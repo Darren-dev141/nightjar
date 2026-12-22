@@ -938,11 +938,10 @@ pub(super) fn merge_entry_in_memory(dst: &mut HostEntry, src: HostEntry) {
     if src.ipv6_endpoint.is_some() {
         dst.ipv6_endpoint = src.ipv6_endpoint;
     }
-    replace_slot_keeping_other(
-        &mut dst.remote_endpoint,
-        src.remote_endpoint,
-        &mut dst.shared.other_addresses,
-    );
+    // The router's former internet address is someone else's by now: it is not kept as another one.
+    if src.remote_endpoint.is_some() {
+        dst.remote_endpoint = src.remote_endpoint;
+    }
     for addr in src.shared.other_addresses {
         if !addr.is_empty() && !dst.shared.other_addresses.contains(&addr) {
             dst.shared.other_addresses.push(addr);
