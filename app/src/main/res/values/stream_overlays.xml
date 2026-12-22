@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The numbers of what stands around and over a stream (client/design/README.md): connecting, a failure, the Control Center, stats. -->
+<resources>
+    <!-- Connecting: the bars that count the stages. -->
+    <dimen name="connecting_step_height">4dp</dimen>
+    <dimen name="connecting_step_gap">6dp</dimen>
+    <dimen name="connecting_steps_width">320dp</dimen>
+    <dimen name="connecting_ring">16dp</dimen>
+    <!-- The words' widest line, the rows' widest surface, and the free space under Cancel. -->
+    <dimen name="connecting_words_width">600dp</dimen>
+    <dimen name="connecting_rows_width">720dp</dimen>
+    <dimen name="connecting_foot">48dp</dimen>
+
+    <!-- Connecting's window over the app's own look (AppTheme.wrapped): the whole screen, no animation in front of the stream. -->
+    <style name="ThemeOverlay.Nightjar.ConnectingWindow" parent="">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">?attr/glassCanvas</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+</resources>
