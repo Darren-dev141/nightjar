@@ -14,8 +14,11 @@ use std::collections::VecDeque;
 /// How long before a refresh a picture has to be presented to be on it, until the display told.
 pub const PRESENT_LEAD_US: i64 = 3_000;
 const LEAST_LEAD_US: i64 = 500;
-/// A picture needed this much of a refresh early more likely takes a whole refresh longer.
-const WHOLE_REFRESH_PERCENT: i64 = 70;
+/// A picture needed this much of a refresh early more likely takes a whole refresh longer: phase lock
+/// asks for none earlier than that (`OneWaiting::deadline_us`). A display that does need 6 ms at 120 Hz
+/// is below it. Taken for a refresh more, it was corrected in small steps for the rest of a stream,
+/// with pictures giving way meanwhile.
+const WHOLE_REFRESH_PERCENT: i64 = 80;
 /// The longest way to the screen that is believed, in refreshes.
 const MOST_REFRESHES: i64 = 3;
 /// Added to what is learned: the display's own time moves a little.

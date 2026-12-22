@@ -9,9 +9,12 @@
 //! giving way, and shrinks when they stopped.
 
 const SECOND_US: u64 = 1_000_000;
-/// The seconds looked back at, and in how many of them a picture has to have given way.
+/// The seconds looked back at, and in how many of them a picture has to have given way for the first
+/// step, and for the second. That one costs a whole refresh: at 60 Hz pictures asked for earlier are as
+/// even on usual Wi-Fi, and a few that still give way are no reason for it. At 120 Hz more of them do.
 const LOOK_BACK: u32 = 10;
 const UNEVEN_SECONDS: u32 = 3;
+const STILL_UNEVEN_SECONDS: u32 = 5;
 /// How long a step stays before the one below is tried again, doubled each time that was too early.
 const KEEP_SECONDS: u64 = 30;
 const KEEP_MOST_SECONDS: u64 = 480;
@@ -79,7 +82,12 @@ impl Depth {
             self.uneven |= 1;
             self.since = second;
         }
-        if self.reserve != Reserve::Picture && self.uneven.count_ones() >= UNEVEN_SECONDS {
+        let grows_after = match self.reserve {
+            Reserve::None => UNEVEN_SECONDS,
+            Reserve::Earlier => STILL_UNEVEN_SECONDS,
+            Reserve::Picture => u32::MAX,
+        };
+        if self.uneven.count_ones() >= grows_after {
             // Soon after it shrank: that was too early, so it stays longer now.
             let soon = self
                 .shrank
