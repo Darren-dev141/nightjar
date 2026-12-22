@@ -127,7 +127,7 @@ public class OverlayShotsTest {
     }
 
     /** A landscape with a low sun, or the two worst pictures: all white and all black. */
-    private Bitmap behind(int w, int h) {
+    private Bitmap behind(int w, int h) throws Exception {
         Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(out);
         if (art.equals("white") || art.equals("black")) {
@@ -135,7 +135,10 @@ public class OverlayShotsTest {
             return out;
         }
         if (art.equals("game")) {
-            Bitmap still = BitmapFactory.decodeStream(getApplicationContext().getAssets().open("demo/wide/2.jpg"));
+            Bitmap still;
+            try (var in = RuntimeEnvironment.getApplication().getAssets().open("demo/wide/2.jpg")) {
+                still = BitmapFactory.decodeStream(in);
+            }
             float scale = Math.max((float) w / still.getWidth(), (float) h / still.getHeight());
             canvas.translate((w - still.getWidth() * scale) * .62f, (h - still.getHeight() * scale) / 2);
             canvas.scale(scale, scale);
