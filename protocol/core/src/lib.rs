@@ -55,6 +55,7 @@ pub mod roaming;
 pub mod rtsp_parallel;
 pub mod screen_change;
 pub mod session_cipher;
+pub mod session_switch;
 pub mod steam_controller;
 pub mod stream_dvr;
 pub mod text_input;
