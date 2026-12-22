@@ -1,7 +1,7 @@
 //! What a stream leaves for the stream tips (`nightjar_policy::advice`): the Stream Doctor's tick
-//! once a second, with the usual time from a picture's arrival to the screen, the speed of its
-//! large pictures and a router that keeps leaving its Wi-Fi channel. Nothing is written here and
-//! nothing shows during the stream; the app adds the finished record to its book.
+//! once a second, with the usual time from a picture's arrival to the screen and the speed of its
+//! large pictures. Nothing is written here and nothing shows during the stream; the app adds the
+//! finished record to its book.
 
 use nightjar_core::video::VideoStats;
 use nightjar_policy::advice::{Extra, LargePictures, Meter};
@@ -71,13 +71,7 @@ impl Tips {
         (ms, at)
     }
 
-    fn tick(
-        &mut self,
-        stats: &Stats,
-        video: &VideoStats,
-        router_scan_ms: Option<u32>,
-        setup: Setup,
-    ) {
+    fn tick(&mut self, stats: &Stats, video: &VideoStats, setup: Setup) {
         let (shown_ms, shown_at) = self.take_shown();
         let extra = Extra {
             shown_ms,
@@ -87,7 +81,9 @@ impl Tips {
                 .tick(video.large_frame_bytes, video.large_frame_us),
             // A system that does not tell its heat never says hot, and only that makes a tip.
             thermal: true,
-            router_scan_ms,
+            // `LateFrames::channel_scan` still takes other rhythms for a router: nothing is said
+            // until it is stricter.
+            router_scan_ms: None,
         };
         self.meter.tick(stats, &extra, setup);
     }
@@ -140,8 +136,7 @@ impl Streaming {
             return;
         }
         let setup = self.tips_setup();
-        let router_scan_ms = self.doctor.channel_scan().map(|beat| beat.returns_ms);
-        self.tips.tick(stats, video, router_scan_ms, setup);
+        self.tips.tick(stats, video, setup);
     }
 
     /// The stream's numbers as it ends, with the name of the decoder that ran. `None` for a stream
