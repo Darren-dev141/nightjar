@@ -305,7 +305,7 @@ const FALL_STEP_MAX_US: i64 = 100_000;
 /// sends two a second) or a screen that changes now and then: there is no cadence to keep.
 /// Learnt, a minute of repeats 3 and 8 ms slower than moving pictures held the next moving ones
 /// 3.4 and 8.4 ms for two seconds.
-pub const STILL_STEP_US: i64 = 100_000;
+const STILL_STEP_US: i64 = 100_000;
 /// Host time without a moving frame after which the lateness learnt before is forgotten, as after
 /// a gap of [`DISCONTINUITY_TICKS`]. The two clocks drift apart meanwhile (12 ms in ten minutes at
 /// 20 ppm), and a window from before would hold the next moving frames for as long.

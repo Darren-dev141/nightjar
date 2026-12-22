@@ -15,8 +15,9 @@ pub(in crate::stream::present) const HOLD_STEP_US: u64 = 500;
 pub(in crate::stream::present) const WIDEN_COOLDOWN: u32 = 128;
 /// Pictures between looks at a hold that grew (~46 s at 90 fps, ~34 s at 120 fps). A bad spell on the
 /// network passes. Where the display needs the longer hold, each step down loses pictures until it
-/// grows back, so not more often than this: with 1024 and 16 refusals, recorded arrivals lost 29 to
-/// 55% more pictures in a composed window at 120 Hz (`tests/recorded.rs`).
+/// grows back, so not more often than this. Recorded arrivals (`tests/recorded.rs`) lost 57 pictures
+/// a minute in a composed window at 120 Hz, and 86 with 1024 and 16 refusals, but took 2 ms longer.
+/// Nearly all of both comes from the slow way back after `SkippedPicture::missed`.
 pub(in crate::stream::present) const PICTURES_SHORTEN: u32 = 4096;
 /// Refused presents among those that let it get a step shorter (1.56%): late pictures now and then
 /// (0.5 to 1.6%) must not keep it long for good, where too short a hold refuses far more.
@@ -127,8 +128,9 @@ impl SkippedPicture {
     /// for the desktop's deadline. Now and then that is the price of no queue in front of the
     /// display. Often, on a display whose deadline the stream keeps crossing, each picture waits its
     /// turn instead, a hold of a whole refresh: a picture behind, which never repeats one and still
-    /// leaves the decoder alone. It comes back a step at a time, like any hold that grew. Returns
-    /// the new hold when it grew.
+    /// leaves the decoder alone. It comes back a step at a time, like any hold that grew, which takes
+    /// 5 minutes at 120 Hz and 28 at 60 Hz: recorded arrivals took 3 ms longer at 60 Hz than with a
+    /// quarter of that, for 4 lost pictures a minute fewer. Returns the new hold when it grew.
     pub fn missed(&mut self, frame_us: u64, refresh_us: u64) -> Option<std::time::Duration> {
         if self.settling > 0 || !a_picture_a_refresh(frame_us, refresh_us) {
             return None;
