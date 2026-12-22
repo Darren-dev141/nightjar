@@ -99,17 +99,21 @@ impl App<'_> {
             return;
         }
         let answered = self.model.list.iter().filter(|h| h.info.is_some()).count();
-        if answered > self.tip_due.answered {
-            self.tip_due.now |= self.launcher.tip.is_none();
-        }
+        let late = answered > self.tip_due.answered && self.launcher.tip.is_none();
         self.tip_due.answered = self.tip_due.answered.max(answered);
-        if !std::mem::take(&mut self.tip_due.now) {
+        let now = std::mem::take(&mut self.tip_due.now);
+        if !now && !late {
             return;
         }
         let tips = self.store.tips();
         let host = self.model.list.iter_mut().find(|host| about(&tips, host));
-        self.launcher
-            .refresh_tip(&self.store, &tips, host.map(tip_pc));
+        let pc = host.map(tip_pc);
+        if now {
+            self.launcher.refresh_tip(&self.store, &tips, pc);
+        } else {
+            // Home is on the screen already: its tip waits until it opens again.
+            self.launcher.refresh_tip_late(&self.store, &tips, pc);
+        }
         self.dirty = true;
     }
 

@@ -79,6 +79,7 @@ fn a_stream_becomes_its_usual_numbers() {
     let record = meter.finish().unwrap();
     assert_eq!(record.setup, setup(20_000));
     assert_eq!(record.seconds, 1_000);
+    assert!(!record.own_settings);
     assert_eq!(
         (record.shown_ms, record.shown_at),
         (Some(12.0), ShownAt::Screen)
@@ -150,6 +151,7 @@ fn the_longest_part_with_one_setup_is_the_streams() {
     let record = meter.finish().unwrap();
     assert_eq!(record.setup.bitrate_kbps, 40_000);
     assert_eq!((record.seconds, record.shown_ms), (600, Some(15.0)));
+    assert!(record.own_settings, "set for this evening only");
 }
 
 #[test]

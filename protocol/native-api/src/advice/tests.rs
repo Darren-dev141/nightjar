@@ -126,7 +126,7 @@ fn too_little_too_unclear_or_too_different_says_nothing() {
     silent(change(|r| r.own_settings = true), "a game's own settings");
     silent(change(|r| r.place.network = "hotel".into()), "network");
     silent(change(|r| r.place.screen = "phone".into()), "screen");
-    silent(change(|r| r.place.decoder = "d0".into()), "decoder");
+    silent(change(|r| r.place.system = "old".into()), "a system update");
     silent(change(|r| r.setup.fps = 120), "frame rate");
     silent(change(|r| r.setup.bitrate_kbps = 40_000), "bitrate");
     silent(change(|r| r.setup.hdr = true), "HDR");
@@ -139,6 +139,43 @@ fn too_little_too_unclear_or_too_different_says_nothing() {
     silent(change(|r| r.lossy = None), "loss not measured");
     silent(change(|r| r.uneven = Some(30)), "sooner, but uneven");
     silent(change(|r| r.ended = START), "one evening");
+}
+
+/// Each codec has a decoder of its own; within one, another decoder starts over.
+#[test]
+fn the_decoder_has_to_stay_the_same_within_one_codec_only() {
+    let decoded_by = |names: fn(usize) -> &'static str| {
+        let mut records = two_codecs(3.);
+        for (n, record) in records.iter_mut().enumerate() {
+            record.place.decoder = names(n).into();
+        }
+        let (book, now) = book(records);
+        book.peek(&here(), now).map(|finding| finding.change)
+    };
+    assert_eq!(
+        decoded_by(|n| if n < 5 { "hevc" } else { "av1" }),
+        Some(TO_HEVC)
+    );
+    assert_eq!(decoded_by(|n| if n < 2 { "old hevc" } else { "new" }), None);
+}
+
+/// An evening elsewhere, or lowered for that evening only, takes nothing back.
+#[test]
+fn only_a_lasting_change_in_the_same_place_ends_the_check() {
+    let changes: [fn(&mut Record); 2] = [
+        |record| record.place.network = "mobile".into(),
+        |record| record.own_settings = true,
+    ];
+    for change in changes {
+        let (mut book, now) = accepted(11., 1);
+        let mut record = Record {
+            ended: now + DAY,
+            ..stream(0, setup())
+        };
+        change(&mut record);
+        book.add(record, now + DAY);
+        assert!(book.checking().is_some());
+    }
 }
 
 #[test]
@@ -523,7 +560,10 @@ fn shown_days(mut book: Book, now: u64, days: u64, answer: Option<Answer>) -> Ve
                 now,
             );
         }
-        if let Some(finding) = book.show(&here(), now) {
+        let read = book.peek(&here(), now);
+        let finding = book.show(&here(), now);
+        assert_eq!(read, finding, "day {day}: Home reads, then shows");
+        if let Some(finding) = finding {
             assert_eq!(finding.change, TO_HEVC);
             shown.push(day);
             if let Some(answer) = answer {

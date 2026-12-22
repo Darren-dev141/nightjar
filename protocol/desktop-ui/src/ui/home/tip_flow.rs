@@ -116,6 +116,16 @@ impl Launcher {
         };
     }
 
+    /// [`Self::refresh_tip`] when nothing asked for it: a tip that was not there yet waits until
+    /// Home opens again.
+    pub fn refresh_tip_late(&mut self, store: &Store, tips: &Tips, pc: Option<TipPc<'_>>) {
+        let was_there = self.tip.is_some();
+        self.refresh_tip(store, tips, pc);
+        if let Some(tip) = self.tip.as_mut().filter(|_| !was_there) {
+            tip.late = self.screen == Screen::Home;
+        }
+    }
+
     fn read_tip(&self, tips: &Tips, pc: &TipPc<'_>) -> Option<TipView> {
         let says = match tips.peek(&self.tip_here(pc), now()) {
             Some(finding) => TipSays::Finding(Box::new(finding)),

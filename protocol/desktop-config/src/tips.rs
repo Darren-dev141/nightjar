@@ -245,10 +245,11 @@ impl Tips {
                 network: network_mark(ran.network, ran.address),
                 screen: mark(&["screen", &format!("{width}x{height}@{hz}")]),
                 decoder: mark(&["decoder", ran.decoder]),
+                system: String::new(),
                 link: link(ran.network),
             },
             settings: settings_mark(ran.settings),
-            own_settings: ran.game.is_some_and(|own| own.has(KEYS)),
+            own_settings: ran.record.own_settings || ran.game.is_some_and(|own| own.has(KEYS)),
             ..ran.record
         };
         self.book.add(record, ran.now);
@@ -258,12 +259,12 @@ impl Tips {
         }
     }
 
-    /// Whether a tip would be about `host`: the last stream came from it, or a change made for it
-    /// is being checked.
+    /// Whether a tip would be about `host`: the newest stream that counts came from it, or a change
+    /// made for it is being checked.
     pub fn about(&self, host: &HostRecord) -> bool {
         let place = match self.book.checking() {
             Some((place, _)) => Some(place),
-            None => self.book.records().last().map(|record| &record.place),
+            None => self.book.newest().map(|record| &record.place),
         };
         place.is_some_and(|place| place.peer == peer(host))
     }

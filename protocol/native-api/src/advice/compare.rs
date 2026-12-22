@@ -36,7 +36,8 @@ pub(super) fn median(mut values: Vec<f32>) -> Option<f32> {
     })
 }
 
-/// The newest streams with `setup`, oldest first. `records` are in that order too.
+/// The newest streams with `setup` and the decoder it has now, oldest first. `records` are in that
+/// order too.
 pub(super) fn newest<'a>(
     records: impl DoubleEndedIterator<Item = &'a Record>,
     setup: &Setup,
@@ -46,6 +47,9 @@ pub(super) fn newest<'a>(
         .filter(|record| alike(&record.setup, setup))
         .take(MAX_SIDE)
         .collect();
+    if let Some(newest) = side.first().copied() {
+        side.retain(|record| record.place.decoder == newest.place.decoder);
+    }
     side.reverse();
     side
 }

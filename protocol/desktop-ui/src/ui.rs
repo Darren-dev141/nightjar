@@ -727,6 +727,11 @@ impl Launcher {
         // Every page scrolls whole beneath the chrome, so whatever is revealed rests below it.
         self.scroll_inset = chrome::page_top(&ctx);
         let drawn_screen = self.screen;
+        if drawn_screen != Screen::Home
+            && let Some(tip) = &mut self.tip
+        {
+            tip.late = false;
+        }
         ui.add_enabled_ui(!blocked, |ui| {
             if let Some(pc) = self
                 .destination_pc(&view)

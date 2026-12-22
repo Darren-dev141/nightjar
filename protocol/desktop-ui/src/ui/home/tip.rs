@@ -21,6 +21,9 @@ pub struct TipView {
     pub says: TipSays,
     /// Home drew it: the app was told once ([`TipAction::Seen`]).
     seen: bool,
+    /// It came while Home was open already. It waits until Home opens again, so that Play never
+    /// moves away under the pointer.
+    pub(in crate::ui) late: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -51,6 +54,7 @@ impl TipView {
             pc,
             says,
             seen: false,
+            late: false,
         }
     }
 
@@ -58,6 +62,7 @@ impl TipView {
     pub fn replaced_by(self, next: Option<Self>) -> Option<Self> {
         next.map(|next| Self {
             seen: self.seen && self.says == next.says,
+            late: self.late,
             ..next
         })
     }
@@ -77,7 +82,7 @@ fn words(arg: Arg) -> String {
         Arg::Codec(Codec::H264) => "H.264".into(),
         Arg::Codec(Codec::Hevc) => "HEVC".into(),
         Arg::Codec(Codec::Av1) => "AV1".into(),
-        Arg::Codec(Codec::Pyrowave | Codec::Unknown) => "PyroWave".into(),
+        Arg::Codec(Codec::Pyrowave | Codec::Unknown) => en("PyroWave").into(),
         Arg::Pacing(pacing) => tr(match pacing {
             Pacing::Latency | Pacing::Other => crate::config::FramePacing::Latency,
             Pacing::Balanced => crate::config::FramePacing::Balanced,
@@ -87,8 +92,8 @@ fn words(arg: Arg) -> String {
         .label())
         .to_owned(),
         Arg::Fps(fps) => trf("{} fps", &[&fps]),
-        Arg::Kbps(kbps) => format!("{} {}", number(kbps as f32 / 1000.0), tr("Mbps")),
-        Arg::Hdr(on) => if on { "HDR" } else { "SDR" }.into(),
+        Arg::Kbps(kbps) => trf("{} Mbps", &[&number(kbps as f32 / 1000.0)]),
+        Arg::Hdr(on) => if on { en("HDR") } else { "SDR" }.into(),
     }
 }
 
@@ -188,7 +193,7 @@ impl Launcher {
         if pairing || !matches!(self.dialog, Dialog::None) {
             return;
         }
-        let Some(tip) = &mut self.tip else {
+        let Some(tip) = self.tip.as_mut().filter(|tip| !tip.late) else {
             return;
         };
         if !std::mem::replace(&mut tip.seen, true) {

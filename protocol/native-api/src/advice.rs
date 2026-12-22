@@ -80,9 +80,23 @@ pub struct Place {
     pub peer: String,
     pub network: String,
     pub screen: String,
-    /// The decoder and the system version it came with: an update starts over.
+    /// The system version, where an update brings other decoders: it starts over.
+    pub system: String,
+    /// The decoder that ran. Each codec has its own, so it only has to stay the same among the
+    /// streams with one value, not between the two sides.
     pub decoder: String,
     pub link: Link,
+}
+
+impl Place {
+    /// Whether streams of the two can be compared: all but the decoder is the same.
+    pub fn matches(&self, other: &Self) -> bool {
+        self.peer == other.peer
+            && self.network == other.network
+            && self.screen == other.screen
+            && self.system == other.system
+            && self.link == other.link
+    }
 }
 
 /// A short stable mark for `parts` (64-bit FNV-1a): equal parts, equal mark. It keeps names out of
@@ -140,7 +154,8 @@ pub struct Record {
     pub setup: Setup,
     /// A mark of the settings in force for this PC when the stream started.
     pub settings: String,
-    /// The game has settings of its own: it does not show what this PC's settings do.
+    /// The game has settings of its own, or most of the stream ran with something the player set
+    /// for that evening only: it does not show what this PC's settings do.
     pub own_settings: bool,
     /// The stream's usual time from the complete picture's arrival to [`ShownAt`].
     #[serde(skip_serializing_if = "Option::is_none")]

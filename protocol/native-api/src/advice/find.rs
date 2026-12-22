@@ -93,7 +93,9 @@ pub(super) fn all(records: &[Record], here: &Here, now: u64, bar: Bar) -> Vec<Fi
     let oldest = now.saturating_sub(FRESH_DAYS * compare::DAY);
     let records: Vec<_> = records
         .iter()
-        .filter(|record| counts(record) && record.ended >= oldest && record.place == last.place)
+        .filter(|record| {
+            counts(record) && record.ended >= oldest && record.place.matches(&last.place)
+        })
         .collect();
     let case = Case {
         here,
@@ -312,7 +314,8 @@ impl Case<'_> {
                             fps: to,
                             ..self.setup
                         },
-                    ) && record.seconds >= hot_after.max(HEAT_SECONDS)
+                    ) && record.place.decoder == self.place.decoder
+                        && record.seconds >= hot_after.max(HEAT_SECONDS)
                         && record.heat.is_some()
                 })
                 .collect();

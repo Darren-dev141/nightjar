@@ -190,6 +190,14 @@ impl Book {
         self.judge(now);
     }
 
+    /// The newest stream that says something about its PC's settings: findings are about that PC.
+    pub fn newest(&self) -> Option<&Record> {
+        self.records
+            .iter()
+            .rev()
+            .find(|record| find::counts(record))
+    }
+
     /// The last streams, oldest first.
     pub fn records(&self) -> &[Record] {
         &self.records
@@ -221,7 +229,7 @@ impl Book {
             .filter(|record| {
                 record.ended > trial.started
                     && find::counts(record)
-                    && record.place == *place
+                    && record.place.matches(place)
                     && alike(&record.setup, &setup)
             })
             .collect()
@@ -235,7 +243,7 @@ impl Book {
         // The player changed it back by hand: that is an answer, too.
         let gone_back = self.records.iter().any(|record| {
             record.ended > trial.started
-                && record.place.peer == place.peer
+                && record.place.matches(place)
                 && !record.own_settings
                 && change.taken(&record.setup) == Some(false)
         });
@@ -277,19 +285,43 @@ impl Book {
         })
     }
 
-    /// What is worth telling now, if anything. Reading changes nothing, so an assistant may ask.
+    /// The finding on show was seen on enough days without an answer, and today is another one.
+    fn ran_out(&self, now: u64) -> bool {
+        self.offer
+            .as_ref()
+            .is_some_and(|offer| offer.days >= SHOWN_DAYS && offer.last_day != now / DAY)
+    }
+
+    /// Books that as a "Not now" of the day after the last one it was seen, whenever this runs.
+    fn give_up_offer(&mut self, now: u64) {
+        if let Some(offer) = self.offer.as_ref().filter(|_| self.ran_out(now)) {
+            let since = offer
+                .last_day
+                .saturating_add(1)
+                .saturating_mul(DAY)
+                .min(now);
+            let id = offer.finding.id.clone();
+            self.answer(&id, Answer::NotNow, since);
+        }
+    }
+
+    /// What is worth telling now, if anything: what [`show`](Self::show) would show. Reading
+    /// changes nothing, so an assistant may ask.
     pub fn peek(&self, here: &Here, now: u64) -> Option<Finding> {
+        if self.ran_out(now) {
+            let mut after = self.clone();
+            after.give_up_offer(now);
+            return after.peek(here, now);
+        }
         if let Some(trial) = &self.trial {
             let missed = trial.missed?;
             return Some(self.way_back(trial, missed));
         }
-        let last = self.records.iter().rev().find(|r| find::counts(r))?;
+        let last = self.newest()?;
         if now.saturating_sub(last.ended) > CURRENT_DAYS * DAY {
             return None;
         }
-        let day = now / DAY;
         if let Some(offer) = &self.offer
-            && (offer.days < SHOWN_DAYS || offer.last_day == day)
             && !self.blocked(&offer.finding, now)
             && find::all(&self.records, here, now, Bar::OnShow)
                 .iter()
@@ -309,14 +341,8 @@ impl Book {
     /// answered, is no longer true, or was seen on three days without an answer.
     pub fn show(&mut self, here: &Here, now: u64) -> Option<Finding> {
         self.tidy(now);
+        self.give_up_offer(now);
         let day = now / DAY;
-        if let Some(offer) = &self.offer
-            && offer.days >= SHOWN_DAYS
-            && offer.last_day != day
-        {
-            let id = offer.finding.id.clone();
-            self.answer(&id, Answer::NotNow, now);
-        }
         let finding = self.peek(here, now)?;
         self.last_shown = now;
         match &mut self.offer {
@@ -430,7 +456,7 @@ impl Book {
 /// Whether two findings are the same advice: a target bitrate may move a little with every stream.
 fn same_subject(a: &Finding, b: &Finding) -> bool {
     a.kind == b.kind
-        && a.place == b.place
+        && a.place.matches(&b.place)
         && discriminant(&a.change) == discriminant(&b.change)
         && (matches!(a.change, Change::Bitrate { .. }) || a.change == b.change)
 }

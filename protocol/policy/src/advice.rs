@@ -119,6 +119,8 @@ struct Part {
 #[derive(Clone, Debug, Default)]
 pub struct Meter {
     first_ms: Option<u64>,
+    /// What the stream began with, which is what the settings say.
+    began: Option<Setup>,
     last_ms: u64,
     part: Part,
     longest: Option<Part>,
@@ -136,6 +138,7 @@ impl Meter {
     /// One tick, about a second after the last, of a stream that runs with `setup`.
     pub fn tick(&mut self, stats: &Stats, extra: &Extra, setup: Setup) {
         let first = *self.first_ms.get_or_insert(stats.now_ms);
+        self.began.get_or_insert(setup);
         let last = std::mem::replace(&mut self.last_ms, stats.now_ms);
         if setup != self.part.setup {
             let done = std::mem::replace(
@@ -204,8 +207,9 @@ impl Meter {
     }
 
     /// The stream's numbers, or `None` when it was too short to say anything. The caller adds what
-    /// only it knows: [`Record::ended`], [`Record::place`], [`Record::settings`] and
-    /// [`Record::own_settings`].
+    /// only it knows: [`Record::ended`], [`Record::place`], [`Record::settings`], and
+    /// [`Record::own_settings`] when the game has its own. Here it is set when the longest part ran
+    /// with something changed during the stream, which nobody saved.
     pub fn finish(mut self) -> Option<Record> {
         let part = std::mem::take(&mut self.part);
         self.keep(part);
@@ -219,6 +223,7 @@ impl Meter {
         Some(Record {
             seconds,
             setup: part.setup,
+            own_settings: self.began != Some(part.setup),
             shown_ms: part.shown.get(),
             shown_at: part.shown_at,
             decode_ms: part.decode.get(),
