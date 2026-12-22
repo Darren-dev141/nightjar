@@ -75,6 +75,34 @@ impl RtspCipher {
     }
 
     pub(super) fn open(&mut self, raw: &[u8]) -> Result<Vec<u8>, RtspError> {
+        let (plain, sequence) = self.open_after(raw, self.last_received)?;
+        self.last_received = Some(
+            self.last_received
+                .map_or(sequence, |prev| prev.max(sequence)),
+        );
+        Ok(plain)
+    }
+
+    /// Opens the answers to requests that were sent together. The host numbers them as it answers,
+    /// in any order, but each must be newer than everything before them and none may repeat.
+    pub(super) fn open_together(&mut self, raw: &[Vec<u8>]) -> Result<Vec<Vec<u8>>, RtspError> {
+        let before = self.last_received;
+        let mut seen: Vec<u32> = Vec::with_capacity(raw.len());
+        let mut plain = Vec::with_capacity(raw.len());
+        for raw in raw {
+            let (opened, sequence) = self.open_after(raw, before)?;
+            if seen.contains(&sequence) {
+                return Err(RtspError::Encryption("replayed RTSP response".into()));
+            }
+            seen.push(sequence);
+            plain.push(opened);
+        }
+        self.last_received = seen.into_iter().chain(before).max();
+        Ok(plain)
+    }
+
+    /// The plain message and its sequence number, which must be past `last` once strict.
+    fn open_after(&mut self, raw: &[u8], last: Option<u32>) -> Result<(Vec<u8>, u32), RtspError> {
         let fail = |what: &str| RtspError::Encryption(what.into());
         if raw.len() <= ENCRYPTED_HEADER {
             return Err(fail("RTSP encrypted header too small"));
@@ -88,7 +116,7 @@ impl RtspCipher {
             return Err(fail("encrypted RTSP message length mismatch"));
         }
         let sequence = u32::from_be_bytes(raw[4..8].try_into().unwrap());
-        let non_monotonic = self.last_received.is_some_and(|prev| sequence <= prev);
+        let non_monotonic = last.is_some_and(|prev| sequence <= prev);
         if non_monotonic {
             if self.strict {
                 return Err(fail("replayed or out-of-order RTSP response"));
@@ -101,8 +129,7 @@ impl RtspCipher {
             .key
             .open_in_place(rtsp_iv(sequence, b'H'), aead::Aad::empty(), &mut body)
             .map_err(|_| fail("failed to decrypt RTSP response"))?;
-        self.last_received = Some(self.last_received.map_or(sequence, |prev| prev.max(sequence)));
-        Ok(plain.to_vec())
+        Ok((plain.to_vec(), sequence))
     }
 }
 
@@ -200,7 +227,11 @@ fn connect_interruptible(
     if interrupted.load(Ordering::SeqCst) {
         return Err(RtspError::Interrupted);
     }
-    let socket = Socket::new(Domain::for_address(address), Type::STREAM, Some(Protocol::TCP))?;
+    let socket = Socket::new(
+        Domain::for_address(address),
+        Type::STREAM,
+        Some(Protocol::TCP),
+    )?;
     socket.set_nonblocking(true)?;
     match socket.connect(&address.into()) {
         Ok(()) => {}
@@ -230,6 +261,44 @@ fn connect_interruptible(
     }
     socket.set_nonblocking(false)?;
     Ok(socket.into())
+}
+
+/// [`transact`] for `requests` at the same time, with their answers in the same order. The first
+/// error in that order is returned, once all have ended.
+pub fn transact_together(
+    address: SocketAddr,
+    requests: &[Vec<u8>],
+    interrupted: &AtomicBool,
+    network_priority: bool,
+    warn: impl Fn(&str) + Sync,
+) -> Result<Vec<Vec<u8>>, RtspError> {
+    let send = |request: &[u8]| transact(address, request, interrupted, network_priority, &warn);
+    let send = &send;
+    let Some((first, others)) = requests.split_first() else {
+        return Ok(Vec::new());
+    };
+    std::thread::scope(|scope| {
+        let others: Vec<_> = others
+            .iter()
+            .map(|request| {
+                let thread = std::thread::Builder::new()
+                    .name("rtsp-setup".into())
+                    .spawn_scoped(scope, move || send(request));
+                (request, thread)
+            })
+            .collect();
+        let mut answers = vec![send(first)];
+        for (request, thread) in others {
+            answers.push(match thread {
+                Ok(thread) => thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                // No thread left: one after the other, as to any other host.
+                Err(_) => send(request),
+            });
+        }
+        answers.into_iter().collect()
+    })
 }
 
 /// One request on its own connection, read until the host closes it. Connection refusals

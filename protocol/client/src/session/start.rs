@@ -195,16 +195,20 @@ pub(super) fn start(
     let mut rtsp_address = remote;
     rtsp_address.set_port(handshake.rtsp_port());
     let interrupted = interrupt.flag.clone();
-    while let Some(request) = handshake.next_request().map_err(rtsp_fail)? {
-        let response = rtsp::transact(
+    loop {
+        let requests = handshake.next_requests().map_err(rtsp_fail)?;
+        if requests.is_empty() {
+            break;
+        }
+        let responses = rtsp::transact_together(
             rtsp_address,
-            &request,
+            &requests,
             &interrupted,
             config.network_priority,
             |m| listener.warn(m),
         )
         .map_err(rtsp_fail)?;
-        handshake.handle_response(&response).map_err(rtsp_fail)?;
+        handshake.handle_responses(&responses).map_err(rtsp_fail)?;
         if parts.audio_socket.is_none()
             && let Some(port) = handshake.audio_port()
         {

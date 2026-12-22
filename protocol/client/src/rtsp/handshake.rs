@@ -46,18 +46,23 @@ impl Stage {
     }
 }
 
-/// The socket-free handshake. Alternate [`Handshake::next_request`] and
-/// [`Handshake::handle_response`], one TCP connection per request read to EOF, then call
-/// [`Handshake::finish`].
+/// The socket-free handshake. Alternate [`Handshake::next_requests`] and
+/// [`Handshake::handle_responses`], one TCP connection per request read to EOF, then call
+/// [`Handshake::finish`]. [`Handshake::next_request`] and [`Handshake::handle_response`] do the
+/// same one request at a time, with any host.
 pub struct Handshake {
     address: IpAddr,
     rtsp_port: u16,
     url_address: String,
     target_url: String,
     sequence: u32,
+    /// The CSeq the answer handled next must carry.
+    expected_cseq: i32,
     cipher: Option<RtspCipher>,
     stage: Stage,
     awaiting: bool,
+    /// How many requests [`Self::next_requests`] handed out that are not answered yet.
+    together: usize,
     server_codec_mode_support: u32,
     mic_wanted: bool,
     mic_offered_port: u16,
@@ -153,9 +158,11 @@ impl Handshake {
             url_address,
             target_url,
             sequence: 1,
+            expected_cseq: 0,
             cipher,
             stage: Stage::Options,
             awaiting: false,
+            together: 0,
             server_codec_mode_support: params.server_codec_mode_support,
             mic_wanted: false,
             mic_offered_port: 0,
@@ -242,6 +249,7 @@ impl Handshake {
             .option("CSeq", &self.sequence.to_string())
             .option("X-GS-ClientVersion", "14")
             .option("Host", &self.url_address);
+        self.expected_cseq = self.sequence as i32;
         self.sequence += 1;
         request
     }
@@ -318,6 +326,61 @@ impl Handshake {
             Some(cipher) => cipher.seal(&plain).map(Some),
             None => Ok(Some(plain)),
         }
+    }
+
+    /// The wire bytes of the requests to send now, each on its own connection: every SETUP at once
+    /// to a host that takes them together, else one. Empty when the handshake is complete.
+    pub fn next_requests(&mut self) -> Result<Vec<Vec<u8>>, RtspError> {
+        let parallel = self.stage == Stage::SetupAudio
+            && self.describe.as_ref().is_some_and(|d| d.parallel_setup);
+        if !parallel {
+            let request = self.next_request()?;
+            self.together = usize::from(request.is_some());
+            return Ok(request.into_iter().collect());
+        }
+        let first_cseq = self.sequence as i32;
+        let mut stages = vec![Stage::SetupAudio, Stage::SetupVideo, Stage::SetupControl];
+        if self.after_setup() == Stage::SetupMic {
+            stages.push(Stage::SetupMic);
+        }
+        let mut requests = Vec::with_capacity(stages.len());
+        for stage in stages {
+            self.stage = stage;
+            self.awaiting = false;
+            requests.extend(self.next_request()?);
+        }
+        // The answers are handled from the first stage on, in this order.
+        self.stage = Stage::SetupAudio;
+        self.expected_cseq = first_cseq;
+        self.together = requests.len();
+        Ok(requests)
+    }
+
+    /// Handles the whole answers to [`Self::next_requests`], in the order of the requests.
+    pub fn handle_responses(&mut self, raw: &[Vec<u8>]) -> Result<(), RtspError> {
+        if raw.is_empty() || raw.len() != std::mem::take(&mut self.together) {
+            return Err(RtspError::InvalidConfig(
+                "RTSP responses do not match the requests".into(),
+            ));
+        }
+        if let [only] = raw {
+            return self.handle_response(only);
+        }
+        if raw.iter().any(Vec::is_empty) {
+            return Err(RtspError::Malformed(
+                "SETUP: the host closed without a response".into(),
+            ));
+        }
+        let plain = match &mut self.cipher {
+            Some(cipher) => cipher.open_together(raw)?,
+            None => raw.to_vec(),
+        };
+        let first_cseq = self.expected_cseq;
+        for (index, plain) in plain.iter().enumerate() {
+            self.expected_cseq = first_cseq + index as i32;
+            self.handle_plain_response(&parse_response(plain)?)?;
+        }
+        Ok(())
     }
 
     fn generate_sdp(&mut self) -> String {
@@ -408,7 +471,7 @@ impl Handshake {
         let response = parse_response(&plain)?;
         if self.rubylight
             && self.cipher.is_some()
-            && response.sequence() != Some(self.sequence.saturating_sub(1) as i32)
+            && response.sequence() != Some(self.expected_cseq)
         {
             return Err(RtspError::Malformed(format!(
                 "{}: RTSP CSeq mismatch",
@@ -421,7 +484,7 @@ impl Handshake {
     /// Handles a parsed response to the last request.
     pub fn handle_plain_response(&mut self, response: &RtspResponse) -> Result<(), RtspError> {
         self.awaiting = false;
-        let expected_seq = self.sequence.saturating_sub(1) as i32;
+        let expected_seq = self.expected_cseq;
         if self.stage == Stage::Options {
             self.options_cseq = Some(response.sequence());
         } else if self.stage == Stage::Describe {
