@@ -25,6 +25,9 @@ const _: () = assert!(
 pub(super) struct Due {
     pub(super) now: bool,
     answered: usize,
+    /// The stream came back from a lost connection with a bitrate the player set in it before:
+    /// that one is not the settings'.
+    pub(super) temporary_bitrate: bool,
 }
 
 fn codec(name: &str) -> Codec {
@@ -71,9 +74,10 @@ impl App<'_> {
     pub(super) fn keep_tip_stream(&mut self, running: &Running) {
         // Whatever Home said was about the streams before this one.
         self.launcher.tip = None;
-        let Some(record) = std::mem::take(&mut self.overlay.tips).finish() else {
+        let Some(mut record) = std::mem::take(&mut self.overlay.tips).finish() else {
             return;
         };
+        record.own_settings |= self.tip_due.temporary_bitrate;
         let (Some(host), Some(address)) = (
             self.id_of(&running.uuid).and_then(|id| self.model.get(id)),
             running.session.remote_address(),

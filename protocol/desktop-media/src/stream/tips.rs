@@ -25,6 +25,9 @@ pub struct Tips {
     to_glass: bool,
     /// The bitrate the stream started with: what was set, while an automatic moves it.
     start_kbps: u32,
+    /// The stream came back from a lost connection with a bitrate the player set in it before: that
+    /// one is not the settings'. Known from the first tick on.
+    temporary: Option<bool>,
 }
 
 /// The middle one, leaving `values` empty for the next second.
@@ -136,13 +139,19 @@ impl Streaming {
             return;
         }
         let setup = self.tips_setup();
+        let saved = self.plan.bitrate_before_manual;
+        self.tips
+            .temporary
+            .get_or_insert(saved.is_some_and(|kbps| kbps != self.settings.bitrate_kbps));
         self.tips.tick(stats, video, setup);
     }
 
     /// The stream's numbers as it ends, with the name of the decoder that ran. `None` for a stream
     /// too short to tell anything, or with the tips off.
     pub fn take_tips_record(&mut self) -> Option<(Record, String)> {
-        let record = std::mem::take(&mut self.tips).meter.finish()?;
+        let tips = std::mem::take(&mut self.tips);
+        let mut record = tips.meter.finish()?;
+        record.own_settings |= tips.temporary == Some(true);
         let decoder = lock(&self.shared.decoder_name).clone();
         Some((record, decoder))
     }

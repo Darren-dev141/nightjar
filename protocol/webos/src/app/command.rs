@@ -848,9 +848,11 @@ impl<'a> App<'a> {
             StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
         let is_legacy_ndl = crate::ndl::media_path() == crate::ndl::MediaPath::Legacy;
         let legacy_adjusted = is_legacy_ndl && options.limit_to_legacy_for(&settings);
+        let saved_kbps = options.bitrate_kbps;
         if let Some(recovery) = &recovery {
             options.bitrate_kbps = recovery.bitrate_kbps;
         }
+        self.tip_due.temporary_bitrate = options.bitrate_kbps != saved_kbps;
         let recovering = recovery.is_some();
         // Chosen on another device: the TV has no PyroWave decoder, and says so (below).
         let pyrowave = settings.codec.is_pyrowave();

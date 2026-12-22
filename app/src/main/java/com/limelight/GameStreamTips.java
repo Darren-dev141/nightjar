@@ -16,7 +16,7 @@ final class GameStreamTips {
     /** The stream tells what it runs with, and how long that was waited for. */
     private boolean settled;
     private int waited;
-    /** Seconds after which a stream that still tells nothing about HDR counts as SDR. */
+    /** Seconds after which a stream that still does not tell its size counts with the one that was asked for. */
     private static final int WAIT = 10;
 
     GameStreamTips(Game game) {
@@ -43,17 +43,15 @@ final class GameStreamTips {
         MediaCodecDecoderRenderer renderer = game.decoderRenderer;
         if (recorder == null || renderer == null || !game.connected) return;
         // What the stream begins with counts as the settings', so it has to be known.
-        if (!settled && !(settled = tellsSetup(renderer.getActiveVideoFormat(), renderer.getStreamSize()[0],
-                renderer.getHostHdrReport() != null, ++waited))) return;
+        if (!settled && !(settled = tellsSetup(renderer.getActiveVideoFormat(), renderer.getStreamSize()[0], ++waited))) return;
         TipRecorder.Setup setup = setup(renderer);
         hdr = setup.hdr;
         automaticBitrate = automaticLowersBitrate();
         recorder.tick(sample, game.streamFps, setup, renderer.getActiveDecoderName());
     }
 
-    static boolean tellsSetup(int format, int width, boolean hdrReported, int waited) {
-        if (format == 0) return false;
-        return waited >= WAIT || width > 0 && (hdrReported || (format & MoonBridge.VIDEO_FORMAT_MASK_10BIT) == 0);
+    static boolean tellsSetup(int format, int width, int waited) {
+        return format != 0 && (width > 0 || waited >= WAIT);
     }
 
     private TipRecorder.Setup setup(MediaCodecDecoderRenderer renderer) {
@@ -64,7 +62,8 @@ final class GameStreamTips {
         setup.width = size[0] > 0 ? size[0] : game.prefConfig.width;
         setup.height = size[1] > 0 ? size[1] : game.prefConfig.height;
         setup.fps = game.streamFps;
-        setup.hdr = (format & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0 && Boolean.TRUE.equals(renderer.getHostHdrReport());
+        // As it was set, like the desktop: a PC that switches HDR with the game does not make it another setting.
+        setup.hdr = game.prefConfig.enableHdr && (format & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0;
         setup.bitrateKbps = game.sessionManualBitrate > 0 ? game.sessionManualBitrate
                 : game.healthTrialBitrate > 0 ? game.healthTrialBitrate : game.prefConfig.bitrate;
         setup.pacing = TipSettings.pacing(game.prefConfig);

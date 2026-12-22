@@ -24,7 +24,6 @@ public final class ThermalMonitor {
     private long lastPollMs = -POLL_MS;
     private int level = NORMAL;
     private float headroom = Float.NaN;
-    private boolean statusSeen;
     private boolean throttled;
 
     public ThermalMonitor(Context context) {
@@ -44,20 +43,11 @@ public final class ThermalMonitor {
                 if (!Float.isNaN(forecast)) headroom = forecast;
             }
             int status = powerManager.getCurrentThermalStatus();
-            statusSeen |= status != PowerManager.THERMAL_STATUS_NONE;
             level = levelFor(headroom, status);
             throttled = throttles(headroom, status);
         } catch (RuntimeException ignored) {
         }
         return level;
-    }
-
-    /**
-     * Whether this device really reports its temperature. Without a sensor behind it, Android answers "none" for good,
-     * which would read as always cool.
-     */
-    public synchronized boolean reports() {
-        return statusSeen || headroom >= 0;
     }
 
     /** Whether heat slows the phone down now, as of the last {@link #level()}: later than HOT, which comes ahead of it. */

@@ -463,7 +463,7 @@ final class MediaCodecTelemetry {
         if (timing[FrameLatencyStats.SCREEN_STAGE][0] > 0) measuresScreen = true;
         else if (shownFps < 0) measuresScreen = false;
         return new com.limelight.utils.StreamHealth.Pictures(shownMs(timing, measuresScreen), measuresScreen,
-                largeBytes, largeUs, thermalMonitor != null && thermalMonitor.reports());
+                largeBytes, largeUs, thermalMonitor != null);
     }
 
     /** A picture's usual time from complete to the screen, or to the hand-off; -1 when a part of it is not known. */

@@ -39,7 +39,10 @@ public final class StreamHealth {
         public final boolean onScreen;
         /** All large pictures of the stream so far: their bytes, and the time from first packet to last. */
         public final long largeBytes, largeUs;
-        /** The device reports its temperature: level 0 means cool. */
+        /**
+         * The heat was read. A device without a sensor always answers "cool", which does no harm: a tip needs one that
+         * said "hot", and leaving out its cool evenings would make it look hot every time.
+         */
         public final boolean thermalKnown;
 
         public Pictures(float shownMs, boolean onScreen, long largeBytes, long largeUs, boolean thermalKnown) {
