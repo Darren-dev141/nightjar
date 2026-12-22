@@ -469,8 +469,11 @@
         <item name="android:minHeight">@dimen/top_app_bar_height</item>
         <!-- The 48dp navigation and action buttons centre their 24dp icons on the screen gutter;
              the title starts on the gutter, or 56dp in (phones) after a navigation icon. -->
+        <!-- Both ways: the parent's left and right win over start and end in an app that does not mirror. -->
         <item name="android:paddingStart">@dimen/top_app_bar_padding</item>
+        <item name="android:paddingLeft">@dimen/top_app_bar_padding</item>
         <item name="android:paddingEnd">@dimen/top_app_bar_padding</item>
+        <item name="android:paddingRight">@dimen/top_app_bar_padding</item>
         <item name="contentInsetStart">@dimen/shell_inset</item>
         <item name="contentInsetStartWithNavigation">56dp</item>
         <item name="contentInsetEnd">0dp</item>

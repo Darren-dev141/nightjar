@@ -427,7 +427,8 @@ public class StickCalibrationActivity extends NightjarActivity
 
         String nextReadout;
         if (!hasSignal && !active) {
-            nextReadout = getString(R.string.stick_calibration_waiting);
+            // The line over the steps says what is missing.
+            nextReadout = "";
         } else {
             nextReadout = String.format(Locale.US,
                     "LS raw (%+.3f, %+.3f) -> cal (%+.3f, %+.3f)\n"
@@ -440,6 +441,7 @@ public class StickCalibrationActivity extends NightjarActivity
         if (!nextReadout.equals(renderedReadout)) {
             renderedReadout = nextReadout;
             readoutView.setText(nextReadout);
+            readoutView.setVisibility(nextReadout.isEmpty() ? View.GONE : View.VISIBLE);
         }
     }
 
