@@ -271,6 +271,30 @@ fn the_way_back_into_a_stream_only_resumes_it() {
     }
 }
 
+/// Remote Monitor runs beside a game: a resume would ask the PC for a game it is not.
+#[test]
+fn the_way_back_into_a_control_tile_starts_it_again() {
+    let monitor = LaunchSpec {
+        host: 3,
+        app: 9,
+        intent: LaunchIntent {
+            control_tile: true,
+            confirm_replace: true,
+            ..Default::default()
+        },
+    };
+    let again = monitor.again();
+    assert_eq!((again.host, again.app), (3, 9));
+    assert_eq!(
+        again.intent,
+        LaunchIntent {
+            control_tile: true,
+            ..Default::default()
+        }
+    );
+    assert_eq!(again.again(), again);
+}
+
 #[test]
 fn early_stream_events_carry_session_id_for_buffering() {
     assert_eq!(

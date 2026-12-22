@@ -11,6 +11,7 @@ use nightjar_desktop_config::strings::{notice_shown, tr, trf};
 use nightjar_desktop_ui::hosts_model::{Apps, Art, merge_native};
 use nightjar_desktop_ui::ui::doctor_card::copy;
 use nightjar_desktop_ui::ui::{Command, Dialog, Failure};
+use nightjar_policy::http::AppRole;
 
 use crate::logf;
 use crate::stream;
@@ -362,6 +363,16 @@ impl<'a> App<'a> {
                 }
                 self.dirty = true;
             }
+            Event::ControlAction { uuid, result } => {
+                if let Err(e) = result {
+                    self.launcher.notify(tr("The PC action failed"), e);
+                }
+                if let Some(id) = self.id_of(&uuid) {
+                    self.hosts.refresh(&uuid);
+                    self.load_apps(id);
+                }
+                self.dirty = true;
+            }
             Event::RefreshHost { uuid } => {
                 if let Some(id) = self.id_of(&uuid) {
                     self.hosts.refresh(&uuid);
@@ -449,7 +460,7 @@ impl<'a> App<'a> {
                     let _ = running.session.send(ClientMessage::RateChange(query));
                 }
                 let mut curtain = nightjar_policy::launch_curtain::Curtain::new(Instant::now());
-                if curtain.offered(curtain_offered).is_none() {
+                if running.role == AppRole::Stream && curtain.offered(curtain_offered).is_none() {
                     self.overlay.curtain = Some(curtain);
                 }
                 self.running = Some(*running);

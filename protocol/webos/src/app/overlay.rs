@@ -15,9 +15,11 @@ use nightjar_desktop_ui::ui::control_center as center;
 use nightjar_desktop_ui::ui::control_center_cards as cards;
 use nightjar_desktop_ui::ui::stream_hud;
 use nightjar_policy::control_center::{Gates, Module, Surface};
+use nightjar_policy::http::AppRole;
 use nightjar_policy::stream_menu::Cell;
 
 use super::App;
+use super::session::stream_controls_hint;
 
 /// The Control Center's page during a stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,6 +212,15 @@ impl<'a> App<'a> {
                 },
             );
         }
+        if running.role == AppRole::InputOnly && !self.overlay.open {
+            let leave = stream_controls_hint(self.pads.count(), self.stream_capture_system_keys);
+            stream_hud::prompt(ctx, "input-only", |ui| {
+                stream_hud::heading(ui, tr("Remote Input connected"));
+                stream_hud::line(ui, &title);
+                stream_hud::line(ui, tr("Keyboard, mouse and controllers control the PC."));
+                stream_hud::line(ui, leave);
+            });
+        }
         let problems = self.stream_problems();
         let problems_shown = self.overlay.open
             && self.overlay.page == MenuPage::Grid
@@ -228,11 +239,13 @@ impl<'a> App<'a> {
         if !self.overlay.open {
             return;
         }
+        // A remote monitor only shows: nothing goes to the PC.
+        let sends = running.role != AppRole::RemoteMonitor;
         let available = stream_menu::Available {
-            keyboard: self.sdl.has_screen_keyboard(),
-            mouse: (self.pads.count() > 0).then(|| self.pads.mouse_active()),
+            keyboard: sends && self.sdl.has_screen_keyboard(),
+            mouse: (sends && self.pads.count() > 0).then(|| self.pads.mouse_active()),
             overlay: self.launcher.settings.overlay,
-            shortcuts: true,
+            shortcuts: sends,
             microphone: None,
             quality: runtime_bitrate,
             clipboard: false,

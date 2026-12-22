@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use nightjar_desktop_config::strings::notice_shown;
 use nightjar_desktop_ui::hosts_model::Art;
 use nightjar_desktop_ui::ui::{Dialog, View, WakingView};
+use nightjar_policy::http::AppRole;
 
 use super::{App, MAX_COVER_TEXTURES};
 
@@ -57,8 +58,11 @@ impl<'a> App<'a> {
         )
     }
 
+    /// Whether the TV's video shows through the window. Remote Input has none.
     pub fn transparent(&self) -> bool {
-        self.streaming()
+        self.running
+            .as_ref()
+            .is_some_and(|running| running.role != AppRole::InputOnly)
     }
 
     /// The input gathered since the last frame.

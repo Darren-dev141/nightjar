@@ -145,6 +145,14 @@ impl StreamOptions {
         }
     }
 
+    /// Remote Input shows no picture: the plainest stream, as on the desktop, which every TV and
+    /// PC takes. The PC's display and sound settings stay the player's.
+    pub fn for_input_only(&mut self) {
+        (self.width, self.height, self.fps) = (1280, 720, 60);
+        self.codec = Codec::H264;
+        (self.hdr, self.surround) = (false, false);
+    }
+
     /// Caps the stream at what the legacy NDL v1 path decodes (webOS 4 and earlier): H.264
     /// through 1920x1080 at 60 fps, stereo, no HDR. Applied before stream notices and negotiation
     /// so explicit 4K/HEVC/HDR/surround settings still stream and the user sees a notice when an
@@ -413,6 +421,15 @@ mod tests {
             (small.width, small.height, small.fps, small.bitrate_kbps),
             (1280, 720, 30, 5_000)
         );
+
+        // Remote Input asks for nothing a legacy TV would have to narrow.
+        let mut input = small;
+        (input.width, input.height, input.fps) = (3840, 2160, 120);
+        (input.codec, input.hdr, input.surround) = (Codec::Av1, true, true);
+        input.for_input_only();
+        assert_eq!((input.width, input.height, input.fps), (1280, 720, 60));
+        assert_eq!(input.codec, Codec::H264);
+        assert!(!input.limit_to_legacy());
 
         // Surround-only preference with multichannel=false (as on legacy init) still reports adjustment.
         let surround_only = Settings {

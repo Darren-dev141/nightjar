@@ -99,6 +99,8 @@ pub enum Event {
     /// A host's native API read (Rubylight): its capabilities, library, session and more.
     Native { uuid: String, result: Result<Box<crate::hosts::NativeRead>, String> },
     Quit { uuid: String, result: Result<(), String> },
+    /// The PC's answer to a Disconnect or Terminate tile.
+    ControlAction { uuid: String, result: Result<(), String> },
     /// A detached native session action completed on the PC; refresh host state and game list.
     RefreshHost { uuid: String },
     /// The wake packets of wake `run` for the PC `host` went out, or none could.
@@ -188,8 +190,17 @@ struct LaunchSpec {
 
 impl LaunchSpec {
     /// The way back to this stream: it resumes the game, beside another device's stream if it was
-    /// so before, and never starts or replaces one.
+    /// so before, and never starts or replaces one. A control tile starts again beside the game.
     fn again(self) -> Self {
+        if self.intent.control_tile {
+            return Self {
+                intent: LaunchIntent {
+                    control_tile: true,
+                    ..Default::default()
+                },
+                ..self
+            };
+        }
         Self {
             intent: LaunchIntent {
                 resume_only: true,
