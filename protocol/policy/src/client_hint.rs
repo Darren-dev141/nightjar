@@ -346,7 +346,9 @@ impl Bitrate {
             ((u64::from(self.max_kbps) * u64::from(host_current_kbps))
                 / u64::from(host_ceiling_kbps)) as u32
         };
-        self.current_kbps = scaled.clamp(500, self.max_kbps);
+        // The player's limit may lie below 500 kbps: `clamp` panics when its lower bound is above
+        // the upper one, and the whole app ends with it.
+        self.current_kbps = scaled.max(500).min(self.max_kbps);
     }
 
     pub fn current_kbps(&self) -> u32 {
@@ -479,6 +481,21 @@ mod tests {
         for second in 0..60 {
             assert_eq!(clean.sample(&tick(second, 0.0)), None, "second {second}");
         }
+    }
+
+    /// The desktop profile takes any limit from 1 kbps up, such as "5" typed for 5 Mbps.
+    #[test]
+    fn a_host_link_notice_keeps_a_limit_below_500_kbps() {
+        for limit in [1, 5, 400, 499] {
+            let mut c = Bitrate::new(20_000, limit, 0);
+            c.sync_host_link(10_000, 20_000);
+            assert_eq!(c.current_kbps(), limit);
+            c.sync_host_link(20_000, 20_000);
+            assert_eq!(c.current_kbps(), limit);
+        }
+        let mut c = Bitrate::new(20_000, 5000, 0);
+        c.sync_host_link(1, 20_000);
+        assert_eq!(c.current_kbps(), 500);
     }
 
     #[test]
