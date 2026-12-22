@@ -346,6 +346,9 @@ pub struct Settings {
     pub home_layout: HomeLayout,
     pub home_group: HomeGroup,
     pub home_card_size: CardSize,
+    /// iPhone and iPad: the games show in the device's own search (`nightjar_policy::games_outside`;
+    /// Android's `checkbox_games_outside`). Without effect while a PIN lock is on.
+    pub games_outside: bool,
     /// iPhone Duo open: the launcher's side bar stands at the right edge, not the left.
     pub duo_rail_right: bool,
     /// What Home's rows and All games sort by, and which way.

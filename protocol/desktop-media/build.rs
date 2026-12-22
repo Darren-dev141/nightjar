@@ -237,9 +237,11 @@ fn main() {
         if !ios_sim {
             println!("cargo:rustc-link-lib=framework=MetalFX");
         }
-        // Device motion (the gyro fallback for controllers without one) is iPhone and iPad only.
+        // Device motion (the gyro fallback for controllers without one) and Spotlight are iPhone
+        // and iPad only.
         if !tvos {
             println!("cargo:rustc-link-lib=framework=CoreMotion");
+            println!("cargo:rustc-link-lib=framework=CoreSpotlight");
         }
         for syslib in ["iconv", "z", "bz2", "c++"] {
             println!("cargo:rustc-link-lib={syslib}");

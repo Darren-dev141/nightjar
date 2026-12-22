@@ -375,6 +375,7 @@ settings_fields!(
     bool balanced_pacing_notice,
     bool high_contrast,
     bool home_artwork,
+    bool games_outside,
     bool duo_rail_right,
     bool show_debug_settings,
     bool check_updates,

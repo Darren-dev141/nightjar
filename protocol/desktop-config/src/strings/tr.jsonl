@@ -3197,3 +3197,5 @@
 ["Choose what opens at launch: Home with your games, or the list of your PCs.", "Açılışta neyin geleceğini seçin: oyunlarınızla Ana sayfa veya bilgisayarlarınızın listesi."]
 ["Save the last stream’s timings as a CSV file.", "Son yayının zamanlama ölçümlerini CSV dosyası olarak kaydeder."]
 ["Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.", "Zayıf bağlantı veya bu yayının kullanamadığı bir ayar gibi yayın sırasındaki bildirimleri gizler. Görüntüde veya seste bir sorun olduğunda görmek için kapatın."]
+["Show games outside Nightjar", "Oyunları Nightjar dışında göster"]
+["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "PC’lerindeki oyunlar bu cihazın aramasında görünür; dokununca oyunun sayfası açılır. Adları bu cihazda kalır. PIN kilidi bunu kapatır."]

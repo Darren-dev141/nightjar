@@ -994,6 +994,11 @@ public final class NightjarJni {
         return nativeUriCall(request);
     }
 
+    public static String gamesOutsideCall(String request) {
+        ensureLibraryLoaded();
+        return nativeGamesOutsideCall(request);
+    }
+
     public static String hdrCalibrationCall(String request) {
         ensureLibraryLoaded();
         return nativeHdrCalibrationCall(request);
@@ -1017,6 +1022,8 @@ public final class NightjarJni {
     private static native String nativeCapabilitiesCall(String request);
 
     private static native String nativeUriCall(String request);
+
+    private static native String nativeGamesOutsideCall(String request);
 
     private static native String nativeHdrCalibrationCall(String request);
 

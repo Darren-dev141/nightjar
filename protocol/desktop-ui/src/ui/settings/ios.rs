@@ -81,6 +81,7 @@ pub(super) const IOS_ONLY_KEYS: &[&str] = &[
     "audio_haptics_target",
     "audio_haptics_intensity",
     "mic_allow_bluetooth",
+    "games_outside",
     "duo_rail_right",
 ];
 
@@ -162,6 +163,7 @@ mod tests {
         assert!(!hides("hdr"));
         assert!(!hides("touch_mode"));
         assert!(is_ios_only("touch_mode"));
+        assert!(is_ios_only("games_outside"));
         assert!(is_ios_only("show_onscreen_controls"));
         assert!(!is_ios_only("hdr"));
     }

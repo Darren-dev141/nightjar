@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_games_outside">Pokazuj gry poza Nightjar</string>
+    <string name="summary_games_outside">Pozwala wyszukiwarce i ekranowi głównemu telewizora oraz ikonie Nightjar w telefonie pokazywać gry z twoich komputerów z nazwy. Nie każdy telewizor ani launcher je pokazuje. Nightjar nie wysyła nazw nigdzie indziej. Blokada kodem PIN to wyłącza.</string>
+    <string name="games_outside_locked">Wyłączone, gdy działa blokada kodem PIN</string>
+    <string name="games_outside_search">Gry na twoich komputerach</string>
+</resources>

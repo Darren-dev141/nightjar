@@ -543,6 +543,8 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
             searchSummariesStale = true;
         }
         updateSimpleScreenSummary();
+        // The PIN lock's own page is one of the places the player comes back from.
+        StreamSettingsRowBindings.showGamesOutside(this);
         // Microphone access can be withdrawn in Android settings; the switch follows it.
         SwitchPreference mic = (SwitchPreference) findPreference(PreferenceConfiguration.ENABLE_MIC_PREF_STRING);
         boolean micRevoked = false;

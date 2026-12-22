@@ -1086,6 +1086,8 @@ impl App {
             self.qr_scanned(scanned);
             state_changed = true;
         }
+        self.search_step();
+        self.take_search_press();
         self.open_waiting_link();
         if !had_dialog && !matches!(self.launcher.dialog, Dialog::None) {
             state_changed = true;

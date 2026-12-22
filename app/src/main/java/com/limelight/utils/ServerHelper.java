@@ -91,7 +91,7 @@ public class ServerHelper {
         }
     }
 
-    public static Intent createPcShortcutIntent(Activity parent, ComputerDetails computer) {
+    public static Intent createPcShortcutIntent(Context parent, ComputerDetails computer) {
         Intent i = new Intent(parent, ShortcutTrampoline.class);
         i.putExtra(AppView.NAME_EXTRA, computer.displayName());
         i.putExtra(AppView.UUID_EXTRA, computer.uuid);
@@ -99,11 +99,11 @@ public class ServerHelper {
         return i;
     }
 
-    public static Intent createAppShortcutIntent(Activity parent, ComputerDetails computer, NvApp app) {
+    public static Intent createAppShortcutIntent(Context parent, ComputerDetails computer, NvApp app) {
         return createAppShortcutIntent(parent, computer, app, null);
     }
 
-    public static Intent createAppShortcutIntent(Activity parent, ComputerDetails computer, NvApp app, String artKey) {
+    public static Intent createAppShortcutIntent(Context parent, ComputerDetails computer, NvApp app, String artKey) {
         Intent i = new Intent(parent, ShortcutTrampoline.class);
         i.putExtra(AppView.NAME_EXTRA, computer.displayName());
         i.putExtra(AppView.UUID_EXTRA, computer.uuid);
