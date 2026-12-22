@@ -40,11 +40,6 @@ public final class FieldLook {
         EditText field = layout.getEditText();
         if (field == null) return;
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) field.setDefaultFocusHighlightEnabled(false);
-        // Material's error stands right under the field, where the ring is.
-        if (field.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
-            ((ViewGroup.MarginLayoutParams) field.getLayoutParams()).bottomMargin = field.getResources().getDimensionPixelSize(R.dimen.nj_space_xs);
-            field.requestLayout();
-        }
         // The ring stands outside the field, and the layout's own padding is too small for it.
         for (android.view.ViewParent at = field.getParent(); at instanceof ViewGroup; at = at.getParent()) {
             ((ViewGroup) at).setClipChildren(false);
