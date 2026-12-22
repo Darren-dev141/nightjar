@@ -454,7 +454,9 @@ fn compatible_fullscreen_geometry(
 /// Every switch also sets up the link to an external display again. In the report of nightjar#355
 /// that happened three seconds into the stream, the display coprocessor stopped answering within a
 /// minute, and macOS restarted the Mac. So a display keeps a mode that already shows all of the
-/// stream, and switches only for more of its pixels or for a refresh it lacks.
+/// stream evenly, and switches only for more of its pixels, for a refresh it lacks, or away from a
+/// refresh that is no whole multiple of the stream's rate (60 fps on 144 Hz), where pictures would
+/// stay for two and three refreshes in turn.
 fn needs_display_mode_switch(
     macos: bool,
     current: Option<FullscreenModeCandidate>,
@@ -479,7 +481,21 @@ fn needs_display_mode_switch(
     let faster = cur.refresh_rate > 0.0
         && cur.refresh_rate + 0.5 < refresh_hz
         && cur.refresh_rate + 0.5 < chosen.refresh_rate;
-    more_pixels || faster
+    let evener = cur.refresh_rate > 0.0
+        && !shows_evenly(cur.refresh_rate, refresh_hz)
+        && shows_evenly(chosen.refresh_rate, refresh_hz);
+    more_pixels || faster || evener
+}
+
+/// Whether each picture of a stream at `fps` stays for the same number of a display's refreshes.
+/// `nightjar_policy::vsync::rate_multiple` stops at the 4 a swap chain can hold; a 360 Hz display
+/// shows 60 fps evenly all the same.
+fn shows_evenly(refresh_hz: f32, fps: f32) -> bool {
+    let (refresh_hz, fps) = (f64::from(refresh_hz), f64::from(fps));
+    let multiple = (refresh_hz / fps).round();
+    multiple >= 1.0
+        && (refresh_hz - fps * multiple).abs()
+            <= nightjar_policy::vsync::RATE_TOLERANCE_HZ * multiple
 }
 
 /// Returns whether a fullscreen window's logical position and size cover `display_bounds`
