@@ -50,6 +50,28 @@ public class AppViewLifecycleTest {
         }
     }
 
+    /** The TV asks about the home-screen channel in a screen of its own: once per pairing is enough. */
+    @Test
+    public void aNewPairingAsksForItsTvChannelOnce() {
+        Intent intent = new Intent(RuntimeEnvironment.getApplication(), Library.class)
+                .putExtra(AppView.UUID_EXTRA, "test-host").putExtra(AppView.NAME_EXTRA, "PC")
+                .putExtra(AppView.NEW_PAIR_EXTRA, true);
+        for (boolean asked : new boolean[] {false, true}) {
+            android.os.Bundle state = new android.os.Bundle();
+            try (ActivityController<Library> controller = Robolectric.buildActivity(Library.class, intent).setup()) {
+                if (asked) {
+                    assertTrue(controller.get().takeNewPair());
+                    assertFalse("the PC service connected again", controller.get().takeNewPair());
+                }
+                controller.saveInstanceState(state);
+            }
+            // The dark theme, or Android closing the app: the same intent opens the screen again.
+            try (ActivityController<Library> again = Robolectric.buildActivity(Library.class, intent).setup(state)) {
+                assertEquals(!asked, again.get().takeNewPair());
+            }
+        }
+    }
+
     /** A restored grid fragment can come back before the service connects and the adapter exists (Fire TV crash). */
     @Test
     @Config(qualifiers = "television")
