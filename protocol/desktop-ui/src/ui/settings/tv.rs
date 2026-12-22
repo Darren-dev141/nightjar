@@ -49,6 +49,10 @@ const HIDDEN: &[&str] = &[
     "keyboard_shortcuts",
     "right_alt_as_meta",
     "swap_macos_modifiers",
+    // The TV's app has no PC keyboard.
+    "pc_keyboard_function_keys",
+    "pc_keyboard_number_row",
+    "pc_keyboard_navigation_keys",
     // Controller: the TV's app is always in front, its USB devices stay its own, and the Control
     // Center is driven with the D-pad.
     "background_controllers",
