@@ -8,6 +8,30 @@ pub fn hdr_available(renderer: *mut SDL_Renderer) -> bool {
     enabled && swapchain_takes_hdr(renderer)
 }
 
+/// The patched SDL's renderer property (`texture-headroom.patch`): draws read a texture's HDR
+/// headroom property each time, so a video texture can follow its pictures' peaks.
+// Linux and macOS (unix) build SDL with the patch; the test runs everywhere.
+#[cfg(any(unix, test))]
+const TEXTURE_HEADROOM_FOLLOWS: &std::ffi::CStr = c"SDL.renderer.texture_headroom_follows";
+
+/// Whether `renderer`'s draws follow a texture's changed headroom ([`TEXTURE_HEADROOM_FOLLOWS`]).
+// Linux and macOS (unix): Windows has its own draw pass.
+#[cfg(unix)]
+pub fn texture_headroom_follows(renderer: *mut SDL_Renderer) -> bool {
+    // SAFETY: The renderer is live.
+    unsafe { SDL_GetBooleanProperty(SDL_GetRendererProperties(renderer), TEXTURE_HEADROOM_FOLLOWS.as_ptr(), false) }
+}
+
+#[cfg(test)]
+#[test]
+fn the_headroom_patch_has_the_property_asked_for_and_is_built_for_macos() {
+    let patch = include_str!("../../../vendor/sdl3-src/patches/texture-headroom.patch");
+    assert!(patch.contains(&format!("\"{}\"", TEXTURE_HEADROOM_FOLLOWS.to_str().unwrap())));
+    assert!(patch.contains("SDL_PROP_TEXTURE_HDR_HEADROOM_FLOAT"));
+    // Linux applies every patch (vendor/sdl3-src/build.rs).
+    assert!(include_str!("../../macos-deps.sh").contains("texture-headroom.patch"));
+}
+
 /// Whether the window's display has HDR on: SDL's display property, read without a renderer.
 pub fn window_display_hdr(window: *mut SDL_Window) -> bool {
     // SAFETY: a live window and its display; SDL's video is initialized on this thread.

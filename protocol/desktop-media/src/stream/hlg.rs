@@ -1,6 +1,5 @@
 //! HLG (BT.2100) for the display at hand, shared by the Windows draw pass (`direct`) and the
-//! plane shader (`present::planar_parameters`), and the tone map PQ and HLG pictures get on an
-//! output that shows less than their peak.
+//! plane shader (`present::planar_parameters`).
 
 /// HLG's reference white in nits on its 1000-nit reference display (ITU-R BT.2408).
 const HLG_REFERENCE_WHITE: f32 = 203.0;
@@ -34,14 +33,6 @@ pub fn hlg_display(headroom: f32, white_nits: f32) -> HlgDisplay {
         gamma: (1.2 + 0.42 * (peak / 1000.0).log10()).max(1.0),
         white,
     }
-}
-
-/// SDL's "Chrome" tone map factors for content `peak` nits over `white_nits` on a display with
-/// `headroom` (SDL_render_d3d11.c), or None when the content fits.
-pub fn tonemap_factors(peak: f32, white_nits: f32, headroom: f32) -> Option<(f32, f32)> {
-    let input = peak / white_nits;
-    (input.is_finite() && headroom > 0.0 && input > headroom)
-        .then(|| (headroom / (input * input), 1.0 / headroom))
 }
 
 /// Display light in nits of HLG codes `rgb` (BT.2020) on `display`: the inverse OETF to scene

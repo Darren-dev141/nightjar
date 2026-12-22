@@ -178,7 +178,61 @@ pub(super) fn native_picture_route(kind: NativePictureKind, color_trc: i32) -> N
     }
 }
 
+/// The peaks in a picture's own metadata, for SDL's draw to follow (`followed_headroom`).
+// Linux and macOS (unix): Windows' draw pass reads them itself.
+#[cfg(unix)]
+fn picture_peaks(picture: &media::Picture) -> super::super::tone_map::Dynamic {
+    let (dolby_vision, hdr10_plus) = match picture {
+        media::Picture::Frame(frame) => (None, frame.hdr10_plus_peak()),
+        media::Picture::VkVideo { meta, .. } => (None, meta.hdr10_plus_peak),
+        #[cfg(target_os = "linux")]
+        media::Picture::V4l2Video { meta, .. } | media::Picture::VaapiVideo { meta, .. } => {
+            (None, meta.hdr10_plus_peak)
+        }
+        // A profile 5 (IPT) picture is drawn as HDR10, so its RPU's peak is not its own.
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+        media::Picture::VtPixelBuffer { meta, .. } => (
+            meta.dolby_vision
+                .filter(|dovi| !dovi.ipt)
+                .and_then(|dovi| dovi.peak),
+            meta.hdr10_plus_peak,
+        ),
+        media::Picture::GpuPlanes { .. } | media::Picture::Taken => (None, None),
+    };
+    super::super::tone_map::Dynamic {
+        dolby_vision,
+        hdr10_plus,
+    }
+}
+
 impl VideoTexture {
+    /// The headroom that has SDL tone map the current PQ picture by its own peak, as Windows'
+    /// draw pass does; None leaves the texture to the static metadata. Needs the patched SDL,
+    /// whose draws read a texture's headroom anew.
+    // Linux and macOS (unix), whose SDL is built with that patch.
+    #[cfg(unix)]
+    fn followed_headroom(&mut self, renderer: *mut SDL_Renderer, white_level: f32) -> Option<f32> {
+        if !self.hdr_frame || !crate::sdl::texture_headroom_follows(renderer) {
+            return None;
+        }
+        let (headroom, source) = super::super::tone_map::picture_headroom(
+            self.followed.source.is_some(),
+            self.followed.peaks,
+            self.hdr_metadata
+                .filter(|_| self.hdr_mode == Some(true))
+                .and_then(static_peak),
+            80.0 * white_level,
+        )?;
+        if self.followed.source != Some(source) {
+            eprintln!(
+                "nightjar: HDR tone mapping follows {}, headroom {headroom:.2}",
+                source.describe()
+            );
+            self.followed.source = Some(source);
+        }
+        Some(headroom)
+    }
+
     pub(super) fn ensure(
         &mut self,
         renderer: *mut SDL_Renderer,
@@ -219,8 +273,14 @@ impl VideoTexture {
             && self.importer.is_none();
         #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
         let reusable = pixel_buffer.is_null();
+        // Linux and macOS (unix): only a renderer whose draws read a changed headroom has a source.
+        #[cfg(unix)]
+        let follows = self.followed.source.is_some();
+        // Windows (not unix): its draw pass maps, not SDL.
+        #[cfg(not(unix))]
+        let follows = false;
         let headroom_reusable = self.texture_headroom == texture_headroom
-            || (format == SDL_PIXELFORMAT_RGBA64_FLOAT
+            || ((format == SDL_PIXELFORMAT_RGBA64_FLOAT || follows)
                 && self.texture_headroom.is_some()
                 && texture_headroom.is_some());
         let white_reusable = self.white_level == white_level || space == SDL_COLORSPACE_SRGB_LINEAR;
@@ -295,6 +355,12 @@ impl VideoTexture {
         texture_headroom: Option<f32>,
         pixel_buffer: *mut c_void,
     ) -> bool {
+        // The picture's own peak comes first, then the peak the stream names (None here), then
+        // the one taken where it names none.
+        // Linux and macOS (unix): a PQ picture's own peak.
+        #[cfg(unix)]
+        let texture_headroom =
+            texture_headroom.or_else(|| self.followed_headroom(renderer, white_level));
         let metadata = self.hdr_metadata.filter(|_| self.hdr_mode == Some(true));
         let texture_headroom = texture_headroom.or_else(|| {
             self.hdr_frame
@@ -315,7 +381,8 @@ impl VideoTexture {
                 && let Some(headroom) = texture_headroom
             {
                 // SAFETY: `self.texture` is live on the calling thread; update its headroom
-                // property in place for `SdlLook::of` without tearing down the target.
+                // property in place for `SdlLook::of` (and the patched SDL's own draw) without
+                // tearing down the target.
                 unsafe {
                     SDL_SetFloatProperty(
                         SDL_GetTextureProperties(self.texture),
@@ -448,18 +515,22 @@ impl VideoTexture {
             white_level,
             metadata,
         );
-        // A direct-VT picture's own HDR10+/Dolby Vision peak stands in for the static
-        // metadata's headroom only when the stream carries none: static wins, and the
-        // caller quantizes the peak so this key (and the texture) does not churn per frame.
+        // A picture's own peak wins, set on the texture below and not part of the key. An SDL
+        // whose draws do not follow it keeps the static metadata's; there a direct-VT picture's
+        // peak stands in only when the stream carries none, and the caller quantizes it so this
+        // key (and the texture) does not churn per frame.
         // The cache key already includes `format`, so a 4:4:4 surface never reuses a
         // 4:2:0 texture cached under the same IOSurface.
-        let headroom = videotoolbox_headroom(
-            self.hdr_frame,
-            crate::sdl::hdr_available(renderer),
-            white_level,
-            metadata,
-            dynamic_peak_nits,
-        );
+        let followed = self.followed_headroom(renderer, white_level);
+        let headroom = followed.or_else(|| {
+            videotoolbox_headroom(
+                self.hdr_frame,
+                crate::sdl::hdr_available(renderer),
+                white_level,
+                metadata,
+                dynamic_peak_nits,
+            )
+        });
         let key = macos_cache::CacheKey {
             renderer: renderer as usize,
             decoder_generation: super::super::pipeline::decoder_generation(),
@@ -469,7 +540,8 @@ impl VideoTexture {
             space: space.0,
             white_level_bits: white_level.to_bits(),
             white_point_bits: hdr.white_point.map(f32::to_bits),
-            headroom_bits: headroom.map(f32::to_bits),
+            headroom_bits: headroom.filter(|_| followed.is_none()).map(f32::to_bits),
+            follows: followed.is_some(),
         };
         let cache_valid = self
             .importer
@@ -483,6 +555,16 @@ impl VideoTexture {
                 .and_then(crate::dmabuf::Importer::macos_slot_mut::<macos_cache::TextureCache>)
                 .and_then(|cache| cache.activate(surface_id))
         {
+            if let Some(headroom) = followed {
+                // SAFETY: a live texture of this cache, on the presenting thread.
+                unsafe {
+                    SDL_SetFloatProperty(
+                        SDL_GetTextureProperties(texture),
+                        SDL_PROP_TEXTURE_HDR_HEADROOM_FLOAT,
+                        headroom,
+                    );
+                }
+            }
             self.texture = texture;
             return true;
         }
@@ -575,6 +657,11 @@ impl VideoTexture {
     /// the whole picture and what draws it samples only the stream's part, so nothing is copied.
     pub fn upload(&mut self, renderer: *mut SDL_Renderer, decoded: &Decoded) -> bool {
         let (is_plain, visible, setup) = (plain(decoded), decoded.visible, decoded.setup);
+        // Linux and macOS (unix): the peaks SDL's tone map follows.
+        #[cfg(unix)]
+        {
+            self.followed.peaks = picture_peaks(&decoded.picture);
+        }
         self.run_upload(visible, is_plain, |this| match &decoded.picture {
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             media::Picture::GpuPlanes { lease, fence_value } => {
@@ -635,6 +722,11 @@ impl VideoTexture {
     /// Like `upload`, but moves hardware frames directly into `self.held` without `av_frame_clone`.
     pub fn upload_take(&mut self, renderer: *mut SDL_Renderer, decoded: &mut Decoded) -> bool {
         let (is_plain, visible, setup) = (plain(decoded), decoded.visible, decoded.setup);
+        // Linux and macOS (unix): the peaks SDL's tone map follows.
+        #[cfg(unix)]
+        {
+            self.followed.peaks = picture_peaks(&decoded.picture);
+        }
         self.run_upload(visible, is_plain, |this| match &decoded.picture {
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             media::Picture::GpuPlanes { lease, fence_value } => {
@@ -1582,9 +1674,7 @@ impl VideoTexture {
         self.hlg_frame = hdr && route.is_hlg();
         self.dolby_vision_frame = meta.dolby_vision.is_some();
         self.centred_chroma = info.centred_chroma;
-        // The dynamic HDR peaks ride in `meta` (as the other native rungs' do); the
-        // peak fields this texture carries are Windows/D3D11-shaped, and the VA-API
-        // DMA-BUF import above sets none either.
+        // The dynamic HDR peaks ride in `meta`; `picture_peaks` took them before the upload.
         let made = self.ensure_imported_nv12(
             renderer,
             meta.coded_width,

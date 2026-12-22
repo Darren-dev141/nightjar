@@ -1,7 +1,7 @@
 //! HDR10+ on packed 4:4:4 pictures (nightjar#315). The host measures the picture before it packs
 //! it and the metadata arrives with the packed one, as FFmpeg side data: the decoder's samples are
 //! untouched by it. The shader that unpacks the picture then applies the tone map a 4:2:0
-//! picture with the same peak gets (`hlg::tonemap_factors`), and the statistics overlay says
+//! picture with the same peak gets (`tone_map::tonemap_factors`), and the statistics overlay says
 //! what became of it.
 
 /// `packed444.hlsl`'s `Picture` block as the draws pass it.
@@ -21,7 +21,9 @@ pub fn same_layout(made: &Parameters, next: &Parameters) -> bool {
 /// fits the output, leaves the picture as it is.
 pub fn set(parameters: &mut Parameters, peak: Option<f32>, white_level: f32, headroom: f32) {
     let (a, b) = peak
-        .and_then(|peak| super::super::hlg::tonemap_factors(peak, 80.0 * white_level, headroom))
+        .and_then(|peak| {
+            super::super::tone_map::tonemap_factors(peak, 80.0 * white_level, headroom)
+        })
         .unwrap_or((0.0, 0.0));
     parameters[TONE_MAP].copy_from_slice(&[a.to_bits(), b.to_bits()]);
 }
@@ -87,8 +89,8 @@ mod tests {
     /// display here.
     const SCENES: [f32; 4] = [260.0, 620.0, 1500.0, 4000.0];
 
-    /// The tone map this platform's own 4:2:0 code gives a picture for a peak. Which peak that is
-    /// differs: Windows takes the picture's HDR10+ one, SDL's draw on Linux the static metadata's.
+    /// The tone map this platform's own 4:2:0 code gives a picture with this HDR10+ peak, in a
+    /// stream whose static peak is 1000 nits.
     fn plain(peak: f32, white_level: f32, headroom: f32) -> Option<(f32, f32)> {
         #[cfg(windows)]
         {
@@ -98,8 +100,15 @@ mod tests {
         }
         #[cfg(not(windows))]
         {
+            use super::super::super::tone_map::{Dynamic, picture_headroom};
+            let peaks = Dynamic {
+                hdr10_plus: Some(peak),
+                ..Default::default()
+            };
             super::super::super::planes_gpu::SdlLook {
-                texture_headroom: peak / (80.0 * white_level),
+                texture_headroom: picture_headroom(false, peaks, Some(1000.0), 80.0 * white_level)
+                    .unwrap()
+                    .0,
                 output_headroom: headroom,
                 sdr_white: 1.0,
                 color_scale: 1.0,
@@ -112,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn the_same_peak_gets_the_same_curve_in_420_and_packed_444() {
+    fn the_same_scene_gets_the_same_curve_in_420_and_packed_444() {
         let mut mapped = 0;
         for peak in SCENES {
             // SDR white at 80, 203 and 480 nits, on outputs from SDR to 1600 nits.

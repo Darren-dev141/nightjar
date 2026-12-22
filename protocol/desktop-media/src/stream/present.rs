@@ -185,6 +185,10 @@ pub struct VideoTexture {
     packed_peak: Option<f32>,
     /// A packed picture of this stream has had such a peak (`packed444::tone::plan`).
     packed_own_tone: bool,
+    /// What SDL's tone map follows (`tone_map::picture_headroom`).
+    // Linux and macOS (unix): SDL draws HDR pictures there; Windows has its own draw pass.
+    #[cfg(unix)]
+    followed: super::tone_map::Followed,
     white_level: f32,
     /// The HDR headroom the texture was made with on its own (`ensure_with`), None for SDL's.
     texture_headroom: Option<f32>,
@@ -361,6 +365,9 @@ impl Default for VideoTexture {
             packed_format: None,
             packed_peak: None,
             packed_own_tone: false,
+            // Linux and macOS (unix): SDL's tone map.
+            #[cfg(unix)]
+            followed: Default::default(),
             white_level: 1.0,
             texture_headroom: None,
             hdr_mode: None,
@@ -1045,6 +1052,9 @@ impl VideoTexture {
             dolby_vision_frame: self.dolby_vision_frame,
             packed_peak: self.packed_peak,
             packed_own_tone: self.packed_own_tone,
+            // Linux and macOS (unix): SDL's tone map; a fact of the stream too.
+            #[cfg(unix)]
+            followed: self.followed,
             #[cfg(windows)]
             pending_dovi: self.pending_dovi.take(),
             #[cfg(not(windows))]
