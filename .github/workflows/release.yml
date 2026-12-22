@@ -2068,6 +2068,9 @@ jobs:
               --notes-file release-notes.md "${flags[@]}"
             if [[ $VERSION != *-* ]]; then published_here=true; fi
           fi
+          if [[ $VERSION != *-* && $published_here == false ]]; then
+            echo "::warning::$GITHUB_REF_NAME already existed, so Homebrew, LG webOS and Flatpak still offer the previous version. Once the release is public, run this workflow on main with refresh_repositories on and dry_run off."
+          fi
           echo "published=$published_here" >> "$GITHUB_OUTPUT"
           echo "::notice::published $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"
       # A full release removes the RCs it replaces; an RC drops failed RC drafts (rc.mjs prune).
