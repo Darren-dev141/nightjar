@@ -833,6 +833,28 @@ public class AddComputerInputTest {
         }
     }
 
+    /** The player confirmed a link before coming back: the PC found meanwhile must not close the form under it. */
+    @Test public void aConfirmedLinkGoesBeforeAPcFoundInTheBackground() {
+        for (var pairState : new com.limelight.nvstream.http.PairingManager.PairState[] {
+                com.limelight.nvstream.http.PairingManager.PairState.PAIRED,
+                com.limelight.nvstream.http.PairingManager.PairState.NOT_PAIRED}) {
+            LinkGate.reset();
+            try (var controller = Robolectric.buildActivity(Screen.class, fromLink()).setup()) {
+                Screen activity = controller.get();
+                controller.pause().stop();
+                activity.addedByAddress(addedPc(pairState));
+                LinkGate.confirm(LINK);
+                controller.restart().resume();
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                assertFalse(pairState + ": the form stays for the link", activity.isFinishing());
+                assertNull(pairState + ": nothing stands in its way",
+                        org.robolectric.shadows.ShadowDialog.getLatestDialog());
+                assertEquals(LINK, queue(activity).peek());
+            }
+        }
+        LinkGate.reset();
+    }
+
     @Test public void aPcThatIsPairedAlreadyOnlyClosesTheForm() {
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
             Screen activity = controller.get();

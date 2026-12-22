@@ -19,7 +19,7 @@ import static org.junit.Assert.*;
 public class AppQuitOnLeaveTest {
     @Test public void aGameIsStoredUnderItsUuidAndId() {
         Set<String> stored = AppQuitOnLeave.with(null, "abc", 7, true);
-        assertEquals(new HashSet<>(Arrays.asList("uuid:abc", "both:abc", "id:7")), stored);
+        assertEquals(new HashSet<>(Arrays.asList("uuid:abc", "both:abc:7", "id:7")), stored);
         assertTrue(AppQuitOnLeave.contains(stored, "abc", 7));
         assertTrue(AppQuitOnLeave.contains(stored, null, 7));
         assertTrue(AppQuitOnLeave.with(stored, "abc", 7, false).isEmpty());
@@ -66,11 +66,32 @@ public class AppQuitOnLeaveTest {
         for (int read = 0; read < 2; read++) {
             assertFalse(AppQuitOnLeave.isEnabled(app, "pc1", "", "abc", 7));
             assertTrue("another game's own choice", AppQuitOnLeave.isEnabled(app, "pc1", "", "def", 8));
+            assertEquals("until the page was opened", read == 0, AppQuitOnLeave.isEnabled(app, "pc1", "abc", 7));
             AppQuitOnLeave.adoptIdOnly(app, "pc1", "abc", 7);
             AppQuitOnLeave.adoptIdOnly(app, "pc1", "def", 8);
         }
+        assertFalse("a start from the list no longer quits it", AppQuitOnLeave.isEnabled(app, "pc1", "abc", 7));
         assertTrue("a start from the list too", AppQuitOnLeave.isEnabled(app, "pc1", "def", 8));
         AppQuitOnLeave.forget(app, "pc1");
+    }
+
+    @Test public void offHoldsWhenAnOldCoverBringsTheOldIdBack() {
+        Set<String> stored = AppQuitOnLeave.with(null, "abc", 7, true);
+        assertTrue("a new cover, so a new id", AppQuitOnLeave.contains(stored, "", "abc", 9));
+        assertTrue(AppQuitOnLeave.with(stored, "abc", 9, false).isEmpty());
+        assertTrue("switched on under both ids",
+                AppQuitOnLeave.with(AppQuitOnLeave.with(stored, "abc", 9, true), "abc", 9, false).isEmpty());
+        Set<String> others = AppQuitOnLeave.with(stored, "abcd", 8, true);
+        assertEquals("another game keeps its choice", AppQuitOnLeave.with(null, "abcd", 8, true),
+                AppQuitOnLeave.with(others, "abc", 9, false));
+    }
+
+    /** A backup of 8.0.2 restored in 8.0.1, whose page knows only the ID. */
+    @Test public void whatAnOlderVersionSwitchedOffAfterwardsStaysOff() {
+        Set<String> stored = AppQuitOnLeave.with(null, "abc", 7, true);
+        stored.remove("id:7");
+        assertFalse(AppQuitOnLeave.contains(stored, "", "abc", 7));
+        assertFalse(AppQuitOnLeave.contains(stored, "", "abc", 9));
     }
 
     @Test public void hostsWithoutUuidsMatchByIdAndUnknownIdsMatchNothing() {

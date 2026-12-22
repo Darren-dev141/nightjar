@@ -1251,3 +1251,95 @@ fn aead_far_future_spoofed_fec_cannot_pin_fec_only_slots() {
     assert_eq!(rx.stats().packet_count_fec_recovered, 1);
     assert_eq!(rx.stats().decrypt_failures, 0);
 }
+
+/// Plays data packets with these sequence numbers, `step_us` apart from `start_us` on. Each one's
+/// payload is its number.
+fn play_from(
+    rx: &mut AudioReceiver,
+    seqs: impl Iterator<Item = u16>,
+    start_us: u64,
+    step_us: u64,
+) -> Vec<Option<u16>> {
+    let mut played = Vec::new();
+    for (at, seq) in seqs.enumerate() {
+        let mut p = vec![0x80, 97];
+        p.extend_from_slice(&seq.to_be_bytes());
+        p.extend_from_slice(&[0; 8]);
+        p.extend_from_slice(&seq.to_be_bytes());
+        rx.receive(&p, start_us + at as u64 * step_us, &mut |out| {
+            played.push(match out {
+                AudioOutput::Packet(p) => Some(u16::from_be_bytes([p[0], p[1]])),
+                AudioOutput::Lost => None,
+            })
+        });
+    }
+    played
+}
+
+#[test]
+fn sound_returns_after_an_outage_past_half_the_sequence_range() {
+    let one_ms = || {
+        let mut rx = AudioReceiver::new(AudioConfig {
+            packet_duration_ms: 1,
+            encryption: None,
+        });
+        rx.packets_to_drop = 0;
+        assert_eq!(play_from(&mut rx, 0..40, 0, 1000).last(), Some(&Some(39)));
+        rx
+    };
+    // 40 s of 1 ms packets lost: the new numbers look older than the queue.
+    let mut rx = one_ms();
+    let played = play_from(&mut rx, 40_040..40_140, 40_040_000, 1000);
+    assert_eq!(played.first(), Some(&Some(40_056)));
+    assert_eq!(played.last(), Some(&Some(40_139)));
+    assert!(played.iter().all(Option::is_some));
+
+    // The access point first hands over what it held from the start of the outage.
+    let mut rx = one_ms();
+    assert_eq!(play_from(&mut rx, 40..48, 40_000_000, 10).len(), 8);
+    let played = play_from(&mut rx, 40_040..41_040, 40_040_000, 1000);
+    assert!(played.len() > 500, "{}", played.len());
+    assert_eq!(played.last(), Some(&Some(41_039)));
+
+    // The shorter outage was never a problem, and has no wait.
+    let mut rx = one_ms();
+    let played = play_from(&mut rx, 20_040..20_048, 20_040_000, 1000);
+    assert_eq!(played.last(), Some(&Some(20_047)));
+}
+
+#[test]
+fn late_packets_do_not_restart_the_queue() {
+    let mut rx = AudioReceiver::new(config());
+    rx.packets_to_drop = 0;
+    play_from(&mut rx, 0..400, 0, 5000);
+    // A burst of old packets between two current ones, and single ones for longer than the wait.
+    assert!(play_from(&mut rx, 100..200, 2_000_000, 10).is_empty());
+    assert_eq!(play_from(&mut rx, 400..401, 2_002_000, 0), [Some(400)]);
+    for i in 0..200u16 {
+        let at = 2_010_000 + u64::from(i) * 5000;
+        assert!(play_from(&mut rx, 200 + i / 2..201 + i / 2, at, 0).is_empty());
+        assert_eq!(play_from(&mut rx, 401 + i..402 + i, at, 0), [Some(401 + i)]);
+    }
+}
+
+#[test]
+fn sound_returns_after_a_long_outage_under_aead() {
+    use rubylight_wire::aead_media::MediaSuite;
+
+    let key = [0x44u8; 16];
+    let (pts, pkts) = make_aead_audio_packets(key, 3, 40_100, 8);
+    let mut rx = AudioReceiver::new(config());
+    rx.enable_aead(MediaSuite::Aes128Gcm, key, 3);
+    rx.packets_to_drop = 0;
+    run(&mut rx, &pkts[..40]);
+    let mut played = Vec::new();
+    for (seq, packet) in pkts.iter().enumerate().skip(40_000) {
+        rx.receive(packet, seq as u64 * 5000, &mut |out| {
+            if let AudioOutput::Packet(p) = out {
+                played.push(p.to_vec());
+            }
+        });
+    }
+    assert_eq!(played, pts[40_016..].to_vec());
+    assert_eq!(rx.stats().decrypt_failures, 0);
+}

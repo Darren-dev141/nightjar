@@ -144,6 +144,8 @@ pub struct HostSeen {
     pub paired: bool,
     /// Why the PC could not be reached, when its last check failed.
     pub offline: Option<String>,
+    /// Nightjar may wake the PC and knows an address to wake it at.
+    pub can_wake: bool,
     /// The app the PC runs, as it reports it: its id and UUID.
     pub running: Option<(i32, Option<String>)>,
     pub confirms_replacement: bool,
@@ -156,6 +158,8 @@ pub struct Seen {
     pub host: Option<HostSeen>,
     /// The launcher's error message, if one is up.
     pub message: Option<String>,
+    /// The PC is being woken ("Waking <PC>…").
+    pub waking: bool,
     /// A launch is under way: the network check, the connection or the stream.
     pub busy: bool,
     /// The launcher asks the user to confirm closing the app the PC runs.
@@ -167,6 +171,8 @@ pub enum Step {
     Wait,
     OpenApps(u64),
     LoadApps(u64),
+    /// The PC sleeps: wake it, and go on once it answers.
+    Wake(u64),
     /// Host, app, and whether to resume it.
     Launch(u64, i32, bool),
     Fail(String),
@@ -191,9 +197,11 @@ pub struct CliLaunch {
     phase: Phase,
     /// The app list was asked for and has not started loading since.
     apps_asked: bool,
+    /// The PC was asked to wake up. Once is enough: the wake sends again by itself.
+    wake_asked: bool,
     /// When the current phase began.
     pub(super) started: Instant,
-    /// The user cancelled the launch.
+    /// The user cancelled the launch, or the wake before it.
     cancelled: bool,
     /// Why the start failed; the process then exits with an error.
     pub failed: Option<String>,
@@ -218,6 +226,7 @@ impl CliLaunch {
             host,
             phase: Phase::Starting,
             apps_asked: false,
+            wake_asked: false,
             started: Instant::now(),
             cancelled: false,
             failed: None,
@@ -233,6 +242,7 @@ impl CliLaunch {
             answered: host.info.is_some(),
             paired: host.paired(),
             offline: (host.reach == Reach::Offline).then(|| host.error.clone().unwrap_or_default()),
+            can_wake: host.record.can_wake() && hosts.wake_on_lan_allowed(&host.record),
             running: if need_apps {
                 host.running_app().map(|id| {
                     let uuid = host.info.as_ref().and_then(|i| i.current_game_uuid.clone());
@@ -262,6 +272,9 @@ impl CliLaunch {
             Phase::Launched => return self.launched(seen),
             Phase::Starting => {}
         }
+        if self.cancelled {
+            return Step::Close;
+        }
         // An error up now stops the start. None is up when the launch goes out, so every
         // message in `Launched` is about the launch.
         if let Some(message) = &seen.message {
@@ -277,7 +290,17 @@ impl CliLaunch {
             self.phase = Phase::Idle;
             return Step::OpenApps(self.host);
         }
+        if seen.waking {
+            // The wake has its own limit and its own message; the PC then gets the full time to answer.
+            self.started = Instant::now();
+            return Step::Wait;
+        }
         if let Some(why) = &host.offline {
+            // A second screen joins a stream that runs, so its PC is not asleep.
+            if host.can_wake && !self.wake_asked && self.launch.join.is_none() {
+                self.wake_asked = true;
+                return Step::Wake(self.host);
+            }
             return Step::Fail(format!(
                 "the PC {} cannot be reached: {why}",
                 self.launch.host
@@ -367,9 +390,9 @@ impl CliLaunch {
         self.phase = Phase::Streaming;
     }
 
-    /// The user cancelled the launch: Nightjar closes once it has stopped.
+    /// The user cancelled the launch, or the wake before it: Nightjar closes once it has stopped.
     pub fn cancel(&mut self) {
-        if self.phase == Phase::Launched {
+        if self.phase == Phase::Launched || self.phase == Phase::Starting && self.wake_asked {
             self.cancelled = true;
         }
     }

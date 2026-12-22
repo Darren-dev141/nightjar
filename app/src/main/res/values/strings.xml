@@ -1184,4 +1184,5 @@
     <string name="launch_confirm_played_elsewhere">%1$s is playing on %2$s. That stream ends, and unsaved progress is lost.</string>
     <string name="title_av1_low_latency">AV1 low-latency flags</string>
     <string name="summary_av1_low_latency">Controls low-latency flags for AV1 decoders. Auto leaves them out once a decoder hung with them; choose Off if AV1 has sound but no picture.</string>
+    <string name="applist_quit_screen_left">You left the screen before the PC answered, so %1$s was not quit.</string>
 </resources>

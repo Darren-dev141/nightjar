@@ -653,6 +653,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     static boolean isController(InputDevice device) { return ControllerDeviceClassifier.isController(device); }
     public static boolean isRemoteControlDevice(InputDevice device) { return ControllerDeviceClassifier.isRemoteControlDevice(device); }
+    public static boolean looksLikeRemote(InputDevice device) { return ControllerDeviceClassifier.looksLikeRemote(device); }
     public static boolean isRemoteControlEvent(KeyEvent event) { return ControllerDeviceClassifier.isRemoteControlEvent(event); }
     public boolean routeAsRemoteKey(KeyEvent event) {
         if (isRemoteControlEvent(event)) return true;

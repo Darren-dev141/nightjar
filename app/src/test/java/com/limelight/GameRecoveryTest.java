@@ -89,13 +89,17 @@ public class GameRecoveryTest {
         assertEquals(0, info.flags & ActivityInfo.FLAG_NO_HISTORY);
     }
 
-    /** A recreated stream screen ends its stream: another TV, monitor or panel must not recreate it for its colours. */
-    @Test public void aScreenWithOtherColoursKeepsTheStreamScreen() throws Exception {
+    /**
+     * A recreated stream screen ends its stream: another TV, monitor or panel must not recreate it for its colours, nor
+     * Android's Bold text or form of address, which can be switched while the stream is in a small window.
+     */
+    @Test public void aScreenWithOtherColoursOrBoldTextKeepsTheStreamScreen() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
+        int kept = ActivityInfo.CONFIG_COLOR_MODE | ActivityInfo.CONFIG_FONT_WEIGHT_ADJUSTMENT
+                | ActivityInfo.CONFIG_GRAMMATICAL_GENDER;
         for (Class<?> stream : new Class<?>[] {Game.class, GameSecondary.class}) {
             ActivityInfo info = app.getPackageManager().getActivityInfo(new ComponentName(app, stream), 0);
-            assertEquals(stream.getSimpleName(), ActivityInfo.CONFIG_COLOR_MODE,
-                    info.configChanges & ActivityInfo.CONFIG_COLOR_MODE);
+            assertEquals(stream.getSimpleName(), kept, info.configChanges & kept);
         }
     }
 

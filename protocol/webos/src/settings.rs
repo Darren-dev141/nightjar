@@ -97,6 +97,8 @@ pub struct StreamOptions {
     pub virtual_display_scale: u32,
     pub virtual_display_dpi: u32,
     pub host_display: HostDisplay,
+    /// How long a silent network may last before the stream ends (Network dropout timeout).
+    pub network_grace_ms: u32,
 }
 
 impl StreamOptions {
@@ -132,6 +134,7 @@ impl StreamOptions {
             virtual_display_scale: settings.virtual_display_scale,
             virtual_display_dpi: settings.virtual_display_dpi,
             host_display: settings.host_display,
+            network_grace_ms: settings.network_grace_ms,
         }
     }
 
@@ -277,6 +280,22 @@ mod tests {
         );
         let options = StreamOptions::from_settings(&settings, tv_display(None, None, None), false);
         assert_eq!(options.fps, 60);
+    }
+
+    #[test]
+    fn a_stream_takes_the_pc_display_and_the_dropout_timeout_from_the_settings() {
+        let settings = Settings {
+            host_display: HostDisplay::Extended,
+            virtual_display_scale: 150,
+            virtual_display_dpi: 200,
+            network_grace_ms: 30_000,
+            ..Settings::default()
+        };
+        let options = StreamOptions::from_settings(&settings, tv_display(None, None, None), false);
+        assert_eq!(options.host_display, HostDisplay::Extended);
+        assert_eq!(options.virtual_display_scale, 150);
+        assert_eq!(options.virtual_display_dpi, 200);
+        assert_eq!(options.network_grace_ms, 30_000);
     }
 
     #[test]

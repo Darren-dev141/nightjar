@@ -77,7 +77,7 @@ fn action_failed(title: &'static str, body: &'static str) -> Dialog {
 
 impl Launcher {
     pub(super) fn draw_session_dialog(
-        &self,
+        &mut self,
         ctx: &egui::Context,
         view: &View<'_>,
         commands: &mut Vec<Command>,

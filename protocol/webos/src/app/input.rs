@@ -191,8 +191,7 @@ impl<'a> App<'a> {
                 let (x, y, xrel, yrel) = e.motion();
                 if self.streaming_input() {
                     if self.stream_mouse_mode != MouseMode::Absolute {
-                        let dx = xrel.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
-                        let dy = yrel.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+                        let (dx, dy) = self.stream_mouse_speed.scale(xrel, yrel);
                         if dx != 0 || dy != 0 {
                             self.with_input(|q| {
                                 let _ = q.send_mouse_move(dx, dy);
@@ -217,7 +216,8 @@ impl<'a> App<'a> {
                 let (b, x, y) = e.mouse_button();
                 if self.streaming_input() {
                     let (w, h) = self.window;
-                    if let Some(button) = input::mouse_button_for(b) {
+                    if let Some(button) = input::mouse_button_for(b, self.stream_mouse_nav_buttons)
+                    {
                         if down {
                             self.held_mouse_buttons.insert(button);
                         } else {
@@ -644,13 +644,13 @@ impl<'a> App<'a> {
     pub(super) fn open_stream_keyboard(&mut self) {
         self.close_menu();
         if !self.sdl.has_screen_keyboard() {
-            self.toast("This TV has no on-screen keyboard.".to_owned());
+            self.toast(tr("This TV has no on-screen keyboard.").to_owned());
             return;
         }
         self.sdl.start_text();
         self.stream_keyboard = true;
         self.sync_stream_input_mode();
-        self.toast("Type on the PC. BACK closes the keyboard.".to_owned());
+        self.toast(tr("What you type goes to the PC. BACK closes the keyboard.").to_owned());
     }
 
     pub(super) fn close_stream_keyboard(&mut self) {

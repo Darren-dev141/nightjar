@@ -41,6 +41,8 @@ public class WorkMediaCodecTest {
         // How long after its start it has the first input buffer, and how long it was waited for.
         static long startupUs;
         static long waitedUs;
+        // Started, then broken: every call for an input buffer throws, as Android's decoder does after an error.
+        static boolean broken;
         static int released;
         static final Deque<Long> decoded = new ArrayDeque<>();
         static final List<Long> shown = new ArrayList<>();
@@ -51,6 +53,7 @@ public class WorkMediaCodecTest {
             decodes = true;
             startupUs = 0;
             waitedUs = 0;
+            broken = false;
             released = 0;
             decoded.clear();
             shown.clear();
@@ -65,6 +68,7 @@ public class WorkMediaCodecTest {
             released++;
         }
         @Implementation public int dequeueInputBuffer(long timeoutUs) {
+            if (broken) throw new IllegalStateException("decoder error");
             waitedUs = Math.min(startupUs, waitedUs + timeoutUs);
             return waitedUs < startupUs ? MediaCodec.INFO_TRY_AGAIN_LATER : 0;
         }
@@ -134,6 +138,23 @@ public class WorkMediaCodecTest {
         assertEquals(1, FakeCodec.released);
         assertEquals(1, asked.size());
         assertTrue("it had half a second", FakeCodec.waitedUs >= 500_000 && FakeCodec.waitedUs < 600_000);
+    }
+
+    /** Its keyframe is lost with it. Without another one the window would stay black. */
+    @Test
+    public void aDecoderThatFailsWhileItStartsIsReplaced() {
+        FakeCodec.broken = true;
+        picture(1);
+        assertEquals(1, FakeCodec.released);
+        assertEquals("another keyframe is asked for", 1, asked.size());
+
+        FakeCodec.broken = false;
+        picture(2);
+        assertTrue("a delta can't open the next decoder", FakeCodec.shown.isEmpty());
+        picture(1);
+        assertEquals(1, FakeCodec.shown.size());
+        assertEquals(1, FakeCodec.released);
+        assertEquals(1, asked.size());
     }
 
     /** After a hiccup many pictures are ready at once. Shown one per refresh, the delay would stay. */

@@ -791,34 +791,22 @@ public class GameLifecycleTest {
         }
     }
 
-    /** The mute that all stream screens share. */
-    @org.robolectric.annotation.Implements(value = com.limelight.nvstream.jni.NightjarJni.class, isInAndroidSdk = false)
-    public static class EngineMute {
-        static boolean muted;
-
-        @org.robolectric.annotation.Implementation protected static void setBackgroundAudioMuted(boolean on) {
-            muted = on;
-        }
-    }
-
     /** The old screen checks once a second, and the reconnect came sooner. */
     @Test
-    @Config(shadows = {PcViewLifecycleTest.NoNativeMoonBridge.class, EngineMute.class},
-            instrumentedPackages = "com.limelight.nvstream.jni")
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void aStreamAfterACallThatJustEndedHasItsSoundBack() {
         AudioManager audio = org.robolectric.RuntimeEnvironment.getApplication().getSystemService(AudioManager.class);
         audio.setMode(AudioManager.MODE_IN_CALL);
         try {
             ActivityController<Game> replaced = openedStream(false);
-            assertTrue(EngineMute.muted);
+            assertTrue(GameLifecycle.engineMuted);
             audio.setMode(AudioManager.MODE_NORMAL);
             ActivityController<Game> successor = openedStream(false);
-            assertFalse(EngineMute.muted);
+            assertFalse(GameLifecycle.engineMuted);
             replaced.destroy();
             successor.destroy();
         } finally {
             audio.setMode(AudioManager.MODE_NORMAL);
-            EngineMute.muted = false;
         }
     }
 

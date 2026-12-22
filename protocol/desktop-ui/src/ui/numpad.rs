@@ -14,7 +14,7 @@ use egui::{Context, Id, Key, RichText, vec2};
 use crate::menu_style::exit_button;
 use crate::strings::{tr, trf};
 use crate::theme::{ON_SURFACE, ON_SURFACE_VARIANT, bold, regular, space, text};
-use crate::ui::{Tone, dialog_width, modal, pin_key};
+use crate::ui::{Tone, dialog_width, dialogs, modal, pin_key};
 
 /// Synthetic egui key emitted by the launcher when Left Trigger (LT) crosses its press threshold.
 pub const KEY_TRIGGER_LEFT: Key = Key::F13;

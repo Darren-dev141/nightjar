@@ -7,7 +7,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use nightjar_core::connect::launch::is_retryable_http_error;
 use nightjar_core::hosts::manager::{HostManager, HostSnapshot, LinkAddOutcome};
@@ -101,7 +101,7 @@ impl From<Refusal> for String {
     }
 }
 
-const NOT_PAIRED: &str = "This PC is not paired.";
+const NOT_PAIRED: &str = en("This PC is not paired.");
 
 /// A request to the PC that failed, for the player; the error itself goes to the log.
 pub fn request_text(error: &HttpError) -> String {
@@ -124,10 +124,42 @@ fn verify_identity(server_id: &str, info: &ServerInfo) -> Result<(), String> {
     Ok(())
 }
 
+/// How often the network is asked again while no PC is known, as on the desktop
+/// (`SEARCH_AGAIN_AFTER` in `desktop/src/hosts/poll.rs`): the search itself asks ever more rarely,
+/// and a PC whose streaming app started a minute later would wait for nothing.
+const SEARCH_AGAIN_AFTER: Duration = Duration::from_secs(20);
+
+/// The search for PCs on the network.
+#[derive(Default)]
+struct Search {
+    daemon: Option<mdns_sd::ServiceDaemon>,
+    /// When the network was last asked; None while no search runs.
+    asked: Option<Instant>,
+    /// A PC was known since the player last searched: one the player then removes doesn't come
+    /// back by itself.
+    answered: bool,
+}
+
+impl Search {
+    /// Whether to ask the network again at `now`, with the list of PCs `empty` or not.
+    fn due(&mut self, empty: bool, now: Instant) -> bool {
+        self.answered |= !empty;
+        !self.answered
+            && self
+                .asked
+                .is_some_and(|at| now.saturating_duration_since(at) >= SEARCH_AGAIN_AFTER)
+    }
+
+    /// The network was asked at `now`, or could not be (`started` false): no search runs then.
+    fn asked(&mut self, started: bool, now: Instant) {
+        self.asked = started.then_some(now);
+    }
+}
+
 pub struct Hosts {
     manager: HostManager,
     events: Sender<Event>,
-    _mdns: Option<mdns_sd::ServiceDaemon>,
+    search: Search,
     adding: Arc<Mutex<HashSet<EndpointSlot>>>,
     /// The PCs being read again on a worker, and whether another read was asked for meanwhile.
     refreshing: Arc<Mutex<HashMap<String, bool>>>,
@@ -170,12 +202,12 @@ impl Hosts {
         let mut hosts = Self {
             manager,
             events,
-            _mdns: None,
+            search: Search::default(),
             adding: Arc::new(Mutex::new(HashSet::new())),
             refreshing: Arc::new(Mutex::new(HashMap::new())),
             covers,
         };
-        hosts._mdns = hosts.start_discovery();
+        hosts.search_again();
         Ok(hosts)
     }
 
@@ -188,7 +220,7 @@ impl Hosts {
         let reach = self
             .manager
             .get_snapshot(uuid)
-            .ok_or("This PC is no longer known.")?;
+            .ok_or(tr("This PC is no longer in your list."))?;
         Ok(SelectedClient {
             client: request_client(&self.manager, &reach)?,
             server_id: reach.entry.server_id().to_owned(),
@@ -236,14 +268,50 @@ impl Hosts {
         });
     }
 
-    fn start_discovery(&self) -> Option<mdns_sd::ServiceDaemon> {
-        let daemon = mdns_sd::ServiceDaemon::new()
-            .map_err(|e| logf!("mdns: {e}"))
-            .ok()?;
-        let receiver = daemon
-            .browse(MDNS_SERVICE)
-            .map_err(|e| logf!("mdns browse: {e}"))
-            .ok()?;
+    /// Whether the network is being searched for PCs.
+    pub fn searching(&self) -> bool {
+        self.search.asked.is_some()
+    }
+
+    /// Looks for PCs on the network from the start: also when a search runs that found nothing, or
+    /// none could start (the network was not up yet). True when it runs now.
+    pub fn search_again(&mut self) -> bool {
+        self.search.answered = false;
+        self.ask_network()
+    }
+
+    /// While no PC is known (`empty`), asks the network again every [`SEARCH_AGAIN_AFTER`].
+    pub fn keep_searching(&mut self, empty: bool, now: Instant) {
+        if self.search.due(empty, now) {
+            self.ask_network();
+        }
+    }
+
+    fn ask_network(&mut self) -> bool {
+        let started = self.browse().is_some();
+        self.search.asked(started, Instant::now());
+        started
+    }
+
+    /// Asks the network for its PCs now. A browse for the same service takes the place of the one
+    /// before it in the daemon, whose thread then ends, and starts over at one query a second.
+    fn browse(&mut self) -> Option<()> {
+        let daemon = match self.search.daemon.take() {
+            Some(daemon) => daemon,
+            None => mdns_sd::ServiceDaemon::new()
+                .map_err(|e| logf!("mdns: {e}"))
+                .ok()?,
+        };
+        let receiver = match daemon.browse(MDNS_SERVICE) {
+            Ok(receiver) => receiver,
+            Err(e) => {
+                logf!("mdns browse: {e}");
+                // The next search starts with a daemon of its own.
+                let _ = daemon.shutdown();
+                return None;
+            }
+        };
+        self.search.daemon = Some(daemon);
         let manager = self.manager.clone();
         let adding = self.adding.clone();
         let events = self.events.clone();
@@ -267,8 +335,8 @@ impl Hosts {
                     add_in_background(&manager, &adding, &events, address, service.port, false);
                 }
             })
-            .ok()?;
-        Some(daemon)
+            .map(drop)
+            .ok()
     }
 
     /// Adds a PC by the address the person typed.
@@ -299,14 +367,11 @@ impl Hosts {
         let reach = manager.get_snapshot(&uuid);
         std::thread::spawn(move || {
             let result = (|| -> Result<(), String> {
-                let reach = reach.ok_or("This PC is no longer known.")?;
+                let reach = reach.ok_or(tr("This PC is no longer in your list."))?;
                 let client = request_client(&manager, &reach)?;
                 let der =
                     execute_pair_for_entry(&client, &PairSecret::Pin(pin), &reach.entry, false)
-                        .map_err(|kind| {
-                            let advice = pair_failure_advice(kind);
-                            words::pair_failure_text(advice, kind, client.take_pairing_refusal())
-                        })?;
+                        .map_err(|kind| pair_failure(kind, client.take_pairing_refusal()))?;
                 manager
                     .save_pairing(&reach, &der)
                     .map_err(|e| e.to_string())?;
@@ -329,7 +394,7 @@ impl Hosts {
                 let (client, info) = client?.verify()?;
                 let mut apps = client
                     .app_list(&info.capabilities)
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| request_text(&e))?;
                 apps.retain(|a| a.id > 0 || !a.uuid.is_empty());
                 Ok((apps, Box::new(info)))
             })();
@@ -928,6 +993,11 @@ fn typed_address(endpoint: &EndpointSlot) -> String {
     }
 }
 
+/// Why the pairing failed, with the PC's own `said` reason where it gives a better one.
+fn pair_failure(kind: PairFailureKind, said: Option<String>) -> String {
+    words::pair_failure_text(pair_failure_advice(kind), kind, said)
+}
+
 /// The desktop's words for a failed pairing. The TV shows a PIN and never reads a link, so a PC
 /// with another certificate is one that failed its identity check.
 fn pair_failure_advice(kind: PairFailureKind) -> &'static str {
@@ -994,6 +1064,32 @@ mod tests {
     }
 
     #[test]
+    fn a_pc_that_refuses_to_pair_says_why() {
+        let quote = |reason: &str| format!("The PC says: “{reason}”");
+        let refused = PairFailureKind::Refused;
+        // What happened and what to do: the PC's reason stands alone.
+        let whole = "Pairing is turned off on this PC. Turn it on under Devices, then try again.";
+        assert_eq!(pair_failure(refused, Some(whole.into())), quote(whole));
+        // Only what happened: Nightjar's advice comes first.
+        let short = "Pairing is disabled";
+        assert_eq!(
+            pair_failure(refused, Some(short.into())),
+            format!("{}\n\n{}", words::PAIR_DECLINED, quote(short))
+        );
+        // No reason, or one for something Nightjar knows better.
+        assert_eq!(pair_failure(refused, None), words::PAIR_DECLINED);
+        assert_eq!(
+            pair_failure(PairFailureKind::PinWrong, Some(whole.into())),
+            words::PAIR_PIN_WRONG
+        );
+        // The TV reads no link: another certificate is a PC that failed its identity check.
+        assert_eq!(
+            pair_failure(PairFailureKind::LinkCertMismatch, Some(whole.into())),
+            words::PAIR_UNVERIFIED
+        );
+    }
+
+    #[test]
     fn apps_and_launch_require_the_exact_server_id_and_pair_status() {
         let mut info = ServerInfo::parse(
             r#"<root status_code="200"><uniqueid>pc</uniqueid><PairStatus>1</PairStatus><state>SUNSHINE_SERVER_FREE</state></root>"#,
@@ -1011,6 +1107,28 @@ mod tests {
     }
 
     #[test]
+    fn the_network_is_asked_again_only_until_a_first_pc_is_known() {
+        let start = Instant::now();
+        let due = start + SEARCH_AGAIN_AFTER;
+        let early = due - Duration::from_millis(1);
+        let mut search = Search::default();
+        assert!(!search.due(true, due), "no search runs");
+        search.asked(true, start);
+        assert!(!search.due(true, early));
+        assert!(search.due(true, due));
+        // Asked again: the next one waits as long.
+        search.asked(true, due);
+        assert!(!search.due(true, due));
+        // One that cannot start is not running: the pages offer Search again.
+        search.asked(false, due);
+        assert!(search.asked.is_none());
+        // A PC came, and the player removed it: it stays removed.
+        search.asked(true, start);
+        assert!(!search.due(false, early));
+        assert!(!search.due(true, due));
+    }
+
+    #[test]
     fn a_name_or_address_that_was_not_saved_is_said_every_time() {
         let dir = std::env::temp_dir().join(format!("nightjar-webos-kept-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1019,7 +1137,7 @@ mod tests {
         let hosts = Hosts {
             manager: HostManager::open(&dir, None).expect("open"),
             events,
-            _mdns: None,
+            search: Search::default(),
             adding: Arc::default(),
             refreshing: Arc::default(),
             covers: std::sync::mpsc::channel().0,

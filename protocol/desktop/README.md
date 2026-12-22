@@ -247,7 +247,7 @@ Pair the computer with the PC once in Nightjar's window, on the PC's network; th
 nightjar --host <name|uuid> [--app <name|uuid>] [--quit-on-exit]
 ```
 
-The PC must be saved and paired. Names match the PC's own name or the name given in Nightjar, ignoring case. Without `--app`, the PC's app list opens. The app the PC is running is resumed; a different running app is an error unless the host asks its user itself. `--quit-on-exit` closes Nightjar when the stream ends. Exit codes: 0 for a normal end or a cancelled start, 1 for an unknown, ambiguous or unreachable PC or app or a stream that cannot start (the reason goes to stderr and the log, never to a message box that could hide behind the frontend), and 64 for an invalid command line. `--help` and an invalid command line print the usage; a Windows release build, which has no console, also shows it in a dialog, except for command lines with `--host`.
+The PC must be saved and paired. Names match the PC's own name or the name given in Nightjar, ignoring case. Without `--app`, the PC's app list opens; with it, a sleeping PC is woken first. The app the PC is running is resumed; a different running app is an error unless the host asks its user itself. `--quit-on-exit` closes Nightjar when the stream ends. Exit codes: 0 for a normal end or a cancelled start, 1 for an unknown, ambiguous or unreachable PC or app or a stream that cannot start (the reason goes to stderr and the log, never to a message box that could hide behind the frontend), and 64 for an invalid command line. `--help` and an invalid command line print the usage; a Windows release build, which has no console, also shows it in a dialog, except for command lines with `--host`.
 
 ## What works
 

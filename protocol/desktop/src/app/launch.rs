@@ -273,6 +273,7 @@ impl App {
             identity: self.hosts.identity().is_some(),
             host: cli.host_seen(&self.hosts),
             message,
+            waking: self.waking.host() == Some(cli.host),
             busy: self.streaming.is_some() || starting,
             confirming: self.pending_replace.is_some() || self.pin_pending.is_some(),
         };
@@ -280,6 +281,7 @@ impl App {
             cli::Step::Wait => {}
             cli::Step::OpenApps(id) => self.command(Command::OpenApps(id)),
             cli::Step::LoadApps(id) => self.hosts.load_apps(id),
+            cli::Step::Wake(id) => self.command(Command::Wake(id)),
             cli::Step::Launch(host, app, resume) => {
                 let kind = if cli.launch.join == Some(app) {
                     LaunchKind::JoinRunning

@@ -28,9 +28,10 @@
 //! fields rejects `num_tile_columns_minus1 >= 19` / `num_tile_rows_minus1 >= 21`,
 //! the points where cros indexes its `[19]`/`[21]` column-width/row-height arrays
 //! (uniform and non-uniform spacing alike); PPS fields after the tile counts are
-//! not walked. Palette predictor initializers `[128]` are safe by cros's own
-//! bounds (SPS: `palette_max_size <= 64` plus a delta bounded by `128 - that`;
-//! PPS: the count is bounded by their sum and indexed exclusively), `segment_address`
+//! not walked. Palette predictor initializers go into `[128]` arrays: a PPS's count is
+//! bounded by the SPS's two palette sizes, 128 at most, but an SPS's bound is one less than
+//! their sum, which wraps to 255 when both are 0. An SPS with room for a 129th entry is
+//! refused ([`MAX_SPS_TAIL_BYTES`]). `segment_address`
 //! is bounds-checked by cros against the picture size, and the SPS long-term arrays
 //! are `[32]` read under a 32 cap. The slice long-term class is guarded by a
 //! count walk: cros's slice-header long-term arrays hold 16 entries (`[16]`)
@@ -123,8 +124,15 @@ use super::types::{
 const MAX_SLICES_PER_PICTURE: usize = 4096;
 
 /// Largest VPS to parse. A real one takes some 30 bytes. cros keeps more than 7 KB for each
-/// timing entry a VPS lists in as little as 4 bits, so 1 MB of them asks for 16 GB.
-const MAX_VPS_BYTES: usize = 4096;
+/// timing entry a VPS lists in as little as 4 bits, so 1 MB of them asks for 16 GB. Each of its
+/// 16 SPS and 64 PPS can also hold on to a VPS that was replaced since, so this times 96 has
+/// to fit in memory: some 8 MB each.
+const MAX_VPS_BYTES: usize = 512;
+
+/// Most bytes an SPS may have after its reference sets. That is where a palette table is, whose
+/// 129th entry cros would write past its array, and each entry takes 8 bits or more. The VUI
+/// and timing of a real SPS take some 10 to 60 bytes.
+const MAX_SPS_TAIL_BYTES: usize = 128;
 
 /// HEVC Table 7-5 default 4x4 scaling list.
 pub(crate) const HEVC_DEFAULT_SCALING_LIST_4X4: [u8; 16] = [16; 16];
@@ -854,7 +862,7 @@ fn prevalidate_into(
         }
         validate_sub_layer_count(payload)?;
         validate_pps_tile_counts(payload)?;
-        validate_predicted_lists(payload)?;
+        validate_parameter_lists(payload)?;
     }
     Ok(sei)
 }
@@ -1063,9 +1071,10 @@ fn validate_pps_tile_counts(payload: &[u8]) -> Result<(), ParseError> {
 }
 
 /// Refuses an SPS or PPS whose scaling lists or reference sets are predicted from entries
-/// that do not exist: cros indexes its arrays with them unchecked. As for the tile counts,
-/// a NAL that ends before those fields passes through to the parser's own error.
-fn validate_predicted_lists(payload: &[u8]) -> Result<(), ParseError> {
+/// that do not exist, or whose palette table may be too long: cros indexes its arrays with
+/// them unchecked. As for the tile counts, a NAL that ends before those fields passes
+/// through to the parser's own error.
+fn validate_parameter_lists(payload: &[u8]) -> Result<(), ParseError> {
     let fit = match framing::hevc_nal_type(payload) {
         Some(33) => sps_lists_fit(payload),
         Some(34) => pps_scaling_lists_fit(payload),
@@ -1073,7 +1082,7 @@ fn validate_predicted_lists(payload: &[u8]) -> Result<(), ParseError> {
     };
     if fit == Some(false) {
         return Err(ParseError::Malformed(
-            "HEVC scaling list or reference set is predicted from outside the parser's arrays"
+            "HEVC scaling list, reference set or palette reaches outside the parser's arrays"
                 .into(),
         ));
     }
@@ -1081,7 +1090,7 @@ fn validate_predicted_lists(payload: &[u8]) -> Result<(), ParseError> {
 }
 
 /// Walks an SPS to its scaling lists and short-term reference sets, in cros's `parse_sps`
-/// order. `max_sub_layers_minus1` was checked before.
+/// order, and measures what follows. `max_sub_layers_minus1` was checked before.
 fn sps_lists_fit(payload: &[u8]) -> Option<bool> {
     /// Profile space, tier, profile, compatibility and constraint flags of one layer.
     const PROFILE_BITS: usize = 88;
@@ -1134,7 +1143,7 @@ fn sps_lists_fit(payload: &[u8]) -> Option<bool> {
         r.ue()?; // log2_diff_max_min_pcm_luma_coding_block_size
         r.bit()?; // pcm_loop_filter_disabled_flag
     }
-    short_term_sets_fit(&mut r)
+    Some(short_term_sets_fit(&mut r)? && r.bytes.len() - r.pos <= MAX_SPS_TAIL_BYTES)
 }
 
 /// Walks a PPS to its scaling lists. [`validate_pps_tile_counts`] bounded the tile counts.

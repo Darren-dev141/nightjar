@@ -418,9 +418,22 @@ final class ControllerDeviceClassifier {
     }
 
     private boolean isRemoteCandidate(InputDevice device) {
-        return hasGamepadButtons(device) && device.supportsSource(InputDevice.SOURCE_DPAD)
-                && !hasJoystickAxes(device) && device.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC
+        return hasRemoteShape(device)
                 && !handler.inputDeviceContexts.containsKeyInt(device.getId()) && isExternal(device);
+    }
+
+    /**
+     * Whether an external device is a TV remote by its keys, also one that advertises a gamepad's (nightjar#318, #436):
+     * for texts that name the input in the hand before any key was pressed.
+     */
+    static boolean looksLikeRemote(InputDevice device) {
+        return isRemoteControlDevice(device) || (hasRemoteShape(device) && hasGamepadFaceButtons(device)
+                && hasRemoteLayout(probeRemoteKeys(device)));
+    }
+
+    private static boolean hasRemoteShape(InputDevice device) {
+        return hasGamepadButtons(device) && device.supportsSource(InputDevice.SOURCE_DPAD)
+                && !hasJoystickAxes(device) && device.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC;
     }
 
     private static boolean[] probeRemoteKeys(InputDevice device) {

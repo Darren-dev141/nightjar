@@ -7,6 +7,8 @@
 #[cfg(target_os = "linux")]
 mod app;
 #[cfg(target_os = "linux")]
+mod doctor;
+#[cfg(target_os = "linux")]
 mod extras;
 #[cfg(target_os = "linux")]
 mod gfx;
@@ -79,7 +81,10 @@ fn register_platform_hooks() {
     nightjar_desktop_config::register_internet_hook(nightjar_core::internet::set_enabled);
     nightjar_desktop_ui::platform_hooks::register(
         nightjar_desktop_ui::platform_hooks::PlatformHooks {
-            pyrowave_probe: |_, _, _| Some(Err("PyroWave is not supported on webOS TV".to_owned())),
+            pyrowave_probe: |_, _, _| {
+                let why = nightjar_desktop_config::strings::tr("PyroWave isn’t available on a TV");
+                Some(Err(why.to_owned()))
+            },
             local_day,
             copy_text: |_| false,
             font_loader: Some((gfx::webos_system_fonts, gfx::is_usable_outline_face)),
@@ -185,6 +190,7 @@ fn run() -> i32 {
             Err(e) => e,
         };
         logf!("the PC list could not open: {error}");
+        locale::speak();
         let dir = paths::data_dir();
         loop {
             let trouble = trouble::of(&dir, &error);

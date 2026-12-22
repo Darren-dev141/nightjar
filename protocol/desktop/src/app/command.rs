@@ -315,6 +315,10 @@ impl App {
                 self.hosts.cancel_wake();
                 self.waking.end();
                 self.away_wake.clear();
+                // A start from the command line waits for this wake, and ends with it.
+                if let Some(cli) = self.cli.as_mut() {
+                    cli.cancel();
+                }
             }
             Command::SleepOffer { host, ask } => self.hosts.sleep_offer(host, ask),
             Command::Sleep {
