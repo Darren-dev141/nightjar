@@ -50,6 +50,7 @@ final class PreferenceReader {
         input.gameValues = AppStreamSettings.raw(context, hostUuid, appUuid, stableId, appId);
         input.mobileLimitKbps = main.mobileBitrateLimit;
         input.mainBitrate = main.bitrate;
+        input.mainPyroWave = main.videoFormat == PreferenceConfiguration.FormatOption.FORCE_PYROWAVE;
         return input;
     }
 
