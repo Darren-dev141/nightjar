@@ -28,6 +28,7 @@ import com.limelight.nativeapi.ConsoleRepository;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
+import com.limelight.pin.PinGate;
 
 import org.xmlpull.v1.XmlPullParserException;
 
@@ -109,7 +110,7 @@ public class TvChannelHelper {
                         TvContract.Channels.CONTENT_URI, builder.toContentValues());
                 if (channelUri != null) {
                     long id = ContentUris.parseId(channelUri);
-                    updateChannelIcon(id);
+                    updateChannelIcon(context, id);
                 }
             } catch (RuntimeException e) {
                 // Broken OEM / HarmonyOS devices may reject or lack Leanback provider URIs.
@@ -119,8 +120,8 @@ public class TvChannelHelper {
     }
 
     @TargetApi(Build.VERSION_CODES.O)
-    private void updateChannelIcon(long channelId) {
-        Bitmap logo = drawableToBitmap(context.getResources().getDrawable(R.drawable.ic_channel));
+    static void updateChannelIcon(Context context, long channelId) {
+        Bitmap logo = drawableToBitmap(context, context.getResources().getDrawable(R.drawable.ic_channel));
         try {
             Uri localUri = TvContract.buildChannelLogoUri(channelId);
             try (OutputStream outputStream = context.getContentResolver().openOutputStream(localUri)) {
@@ -135,7 +136,7 @@ public class TvChannelHelper {
         }
     }
 
-    private Bitmap drawableToBitmap(Drawable drawable) {
+    private static Bitmap drawableToBitmap(Context context, Drawable drawable) {
         int width = context.getResources().getDimensionPixelSize(R.dimen.tv_channel_logo_width);
         int height = context.getResources().getDimensionPixelSize(R.dimen.tv_channel_logo_width);
 
@@ -302,9 +303,31 @@ public class TvChannelHelper {
         return (uuid == null || uuid.isEmpty()) ? String.valueOf(app.getAppId()) : uuid;
     }
 
+    /**
+     * The picture of a game for the TV's own screens. One without a cover of its own gets a poster with its title:
+     * the TV home screen draws a poster it cannot open as an empty grey card.
+     */
+    public static Uri posterUri(Context context, String uuid, String artKey, String title) {
+        if (!PlaceholderArt.isCover(new DiskAssetLoader(context).getFile(uuid, artKey))
+                && !PosterContentProvider.titlePosterFile(context, uuid, artKey).isFile()) {
+            try {
+                PosterContentProvider.writeTitlePoster(context, uuid, artKey, title);
+            } catch (IOException | RuntimeException e) {
+                LimeLog.warning("TV: no title poster: " + e);
+            }
+        }
+        return PosterContentProvider.createBoxArtUri(uuid, artKey);
+    }
+
+    /** A program's weight, which grows with the time it was played. */
+    static int weight(long playedAtMs) {
+        return (int) Math.max(0, (playedAtMs - 1500000000000L) / 1000);
+    }
+
     String addGameToChannel(ComputerDetails computer, NvApp app, String launchArtKey) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (!isAndroidTV()) {
+            // Names of games stay inside the app while a PIN lock is on.
+            if (!isAndroidTV() || PinGate.lockOn(context)) {
                 return null;
             }
 
@@ -316,26 +339,16 @@ public class TvChannelHelper {
             ExistingProgram existing = getExistingProgram(channelId, app);
             String existingArtKey = existing == null ? null : posterArtKeyFromUri(existing.posterArtUri, computer.uuid);
             String artKey = resolveChannelArtKey(context, computer.uuid, app, launchArtKey, existingArtKey);
-            // A game without a cover of its own gets a poster with its title: the TV home screen
-            // draws a poster it cannot open as an empty grey card.
-            if (!PlaceholderArt.isCover(new DiskAssetLoader(context).getFile(computer.uuid, artKey))) {
-                try {
-                    PosterContentProvider.writeTitlePoster(context, computer.uuid, artKey, app.getAppName());
-                } catch (IOException | RuntimeException e) {
-                    LimeLog.warning("TV channel: no title poster for " + app.getAppName() + ": " + e);
-                }
-            }
-
             PreviewProgramBuilder builder = new PreviewProgramBuilder()
                     .setChannelId(channelId)
                     .setType(TYPE_GAME)
                     .setTitle(app.getAppName())
                     .setPosterArtAspectRatio(ASPECT_RATIO_MOVIE_POSTER)
-                    .setPosterArtUri(PosterContentProvider.createBoxArtUri(computer.uuid, artKey))
+                    .setPosterArtUri(posterUri(context, computer.uuid, artKey, app.getAppName()))
                     .setIntent(ServerHelper.createAppShortcutIntent(context, computer, app, artKey))
                     .setInternalProviderId(stableProgramId(app))
                     // Weight should increase each time we run the game
-                    .setWeight((int)((System.currentTimeMillis() - 1500000000000L) / 1000));
+                    .setWeight(weight(System.currentTimeMillis()));
 
             if (existing != null) {
                 try {
@@ -503,8 +516,11 @@ public class TvChannelHelper {
         return intent == null ? null : intent.toUri(Intent.URI_INTENT_SCHEME);
     }
 
-    @TargetApi(Build.VERSION_CODES.O)
     private boolean isAndroidTV() {
+        return isTv(context);
+    }
+
+    static boolean isTv(Context context) {
         return context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
     }
 

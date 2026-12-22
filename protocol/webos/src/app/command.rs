@@ -20,13 +20,14 @@ use nightjar_desktop_ui::ui::{
     playing_elsewhere, settings_line,
 };
 use nightjar_policy::continue_here::joins_after_read;
-use nightjar_policy::http::StreamMove;
+use nightjar_policy::http::{AppControl, AppRole, StreamMove};
 use nightjar_policy::recovery::Backoff;
 
 use crate::logf;
 use crate::settings::StreamOptions;
 use crate::stream::{self, LaunchIntent};
 
+use super::overlay::StreamShows;
 use super::session::stream_controls_hint;
 use super::{App, Connecting, Event, LaunchSpec, Launcher, UiHosts, send_event};
 
@@ -37,7 +38,12 @@ pub(super) fn wake_allowed(launcher: &Launcher, model: &UiHosts, host: u64) -> b
 
 /// The PC's and the game's own settings over the profile in use and the shared ones, as the desktop
 /// starts them.
-fn start_settings(launcher: &Launcher, pc: &HostRecord, uuid: &str, id: i32) -> Settings {
+pub(super) fn start_settings(
+    launcher: &Launcher,
+    pc: &HostRecord,
+    uuid: &str,
+    id: i32,
+) -> Settings {
     let network = launcher.network.kind(&launcher.profiles.home_wifi);
     let settings = pc.settings(&launcher.profiles.settings(&launcher.settings, network));
     pc.app_settings(uuid, id)
@@ -285,6 +291,7 @@ impl<'a> App<'a> {
                     ..Default::default()
                 },
             ),
+            Command::ControlAction { host, app } => self.control_action(host, app),
             Command::ConfirmReplace => {
                 if let Some(mut spec) = self.pending_replace.take() {
                     spec.intent.confirm_replace = true;
@@ -359,7 +366,7 @@ impl<'a> App<'a> {
                         .pair(&uuid, PairSecret::OneTime { pin, passphrase });
                 }
             }
-            Command::CancelPair => {}
+            Command::CancelPair => self.hosts.pairing.cancel(),
             Command::SleepOffer { host, ask } => self.power(host, ask, None, None),
             Command::Sleep {
                 host,
@@ -743,6 +750,25 @@ impl<'a> App<'a> {
         });
     }
 
+    /// Runs a Disconnect or Terminate tile on a worker; its answer is `Event::ControlAction`.
+    fn control_action(&mut self, host: u64, app_id: i32) {
+        let Some(uuid) = self.uuid_of(host) else {
+            return;
+        };
+        let Some(Apps::Loaded(apps)) = self.model.get(host).map(|h| &h.apps) else {
+            return;
+        };
+        let Some(app) = apps.iter().find(|a| a.id == app_id).cloned() else {
+            return;
+        };
+        let client = self.hosts.selected_client(&uuid);
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let result = client.and_then(|client| stream::control_action(&client, &app));
+            send_event(&tx, Event::ControlAction { uuid, result });
+        });
+    }
+
     /// Approves (with the PIN the device shows) or denies a device waiting to pair with the PC.
     fn answer_pairing(&mut self, host: u64, request: String, name: String, pin: Option<String>) {
         let Some(uuid) = self.uuid_of(host) else {
@@ -913,12 +939,20 @@ impl<'a> App<'a> {
             );
             return;
         };
+        let intent = LaunchIntent {
+            control_tile: app.control != AppControl::None,
+            ..intent
+        };
         let Some(endpoint) = self.hosts.endpoint(&uuid) else {
             return;
         };
         let settings = start_settings(&self.launcher, &h.record, &app.uuid, app.id);
         let mut options =
             StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
+        let input_only = app.role(false) == AppRole::InputOnly;
+        if input_only {
+            options.for_input_only();
+        }
         let is_legacy_ndl = crate::ndl::media_path() == crate::ndl::MediaPath::Legacy;
         let legacy_adjusted = is_legacy_ndl && options.limit_to_legacy_for(&settings);
         let saved_kbps = options.bitrate_kbps;
@@ -942,7 +976,9 @@ impl<'a> App<'a> {
         self.stream_mouse_nav_buttons = settings.mouse_nav_buttons;
         self.stream_controllers_off = controllers_off(&self.launcher, &h.record, &app.uuid, app.id);
         self.stream_capture_system_keys = settings.capture_system_keys;
+        self.stream_follows_text = settings.keyboard_follows_text_fields;
         self.stream_auto_reconnect = settings.auto_reconnect;
+        self.stream_shows = StreamShows::of(&settings);
         logf!(
             "launch {} on {}: {}x{}@{} {} kbps {}",
             app.name,
@@ -955,18 +991,17 @@ impl<'a> App<'a> {
         );
         // Until the Control Center was opened once on this TV, the connecting screen says how.
         // Not on the way back into a stream.
-        let hint = (!self.launcher.settings.control_center_opened
-            && !intent.resume_only
-            && app.role(false) != nightjar_core::http::AppRole::InputOnly)
-            .then(|| {
-                stream_controls_hint(self.pads.count(), settings.capture_system_keys).to_owned()
-            });
+        let hint =
+            (!self.launcher.settings.control_center_opened && !intent.resume_only && !input_only)
+                .then(|| {
+                    stream_controls_hint(self.pads.start_back_count(), settings.capture_system_keys)
+                        .to_owned()
+                });
         let names_other_device = h.info.as_ref().is_some_and(|info| {
             info.capabilities
                 .has(nightjar_policy::http::Feature::ContinueHere)
         });
-        let wants_controller =
-            !recovering && app.role(false) == nightjar_core::http::AppRole::Stream;
+        let wants_controller = !recovering && app.role(false) == AppRole::Stream;
         self.next_session_id += 1;
         let session_id = self.next_session_id;
         let interrupt = Interrupt::default();
@@ -1011,8 +1046,8 @@ impl<'a> App<'a> {
             interrupt,
         );
         self.dirty = true;
-        if recovering {
-            // The first start said what follows.
+        if recovering || input_only {
+            // The first start said what follows, and Remote Input shows no picture to speak of.
             return;
         }
         // One toast shows at a time, so what the start has to say goes in one.

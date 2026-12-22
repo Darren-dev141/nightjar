@@ -228,6 +228,7 @@ final class MediaCodecSession {
                 // Vulkan paces its own frames; stop any Choreographer thread started before a mid-stream switch.
                 r.vsyncPacer.quitChoreographerThread();
                 r.colorLut.applyToActivePresenter();
+                r.magnifier.onPresenterReady();
             } else {
                 r.wantVulkan = false;
                 String detail = VulkanRendererBridge.getLastError();
@@ -244,6 +245,7 @@ final class MediaCodecSession {
                     r.vulkanHelper.notifyFullRange(R.string.full_range_vulkan_unavailable);
                 }
                 r.colorLut.onPresenterHandedBackToDirect();
+                r.magnifier.onPresenterHandedBackToDirect();
             }
         }
         Surface surface = r.vulkanRenderer != null ? r.vulkanRenderer.getDecoderSurface() :
@@ -721,6 +723,7 @@ final class MediaCodecSession {
                         r.inFlight.onRendered(presentationTimeUs);
                     }
                     r.framePresenter.cadenceGuard.onFrameRenderedCallback();
+                    r.reconfigure.noteShown(presentationTimeUs);
                 }
             }, handler);
             frameRenderedListenerSet = true;

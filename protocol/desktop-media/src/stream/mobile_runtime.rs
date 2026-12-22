@@ -171,6 +171,12 @@ pub fn cap_mobile_bitrate(
     }
 }
 
+/// Whether the phone itself plays the game's rumble: the setting is on and none of the connected
+/// controllers (`pads`: whether each can rumble) plays it.
+pub fn device_rumbles(fallback: bool, mut pads: impl Iterator<Item = bool>) -> bool {
+    fallback && !pads.any(|rumbles| rumbles)
+}
+
 /// The device's motion as a controller held in front of its picture reports it, whichever way
 /// round the device is: turning rates in degrees per second and the acceleration in m/s².
 fn as_controller_motion(motion: crate::ios_bridge::DeviceMotion) -> ([f32; 3], [f32; 3]) {
@@ -216,6 +222,8 @@ pub struct MobileRuntime {
     /// Reusable scratch buffer for `TouchStateMachine` output actions (zero alloc per motion).
     pub touch_actions_scratch: Vec<TouchAction>,
     pub pending_gestures: Vec<FingerTapAction>,
+    /// Where the last finger tap was, in window points, for its right click (Windows and Linux).
+    pub tapped_at: Option<(f32, f32)>,
     pub pcm_ring: Arc<SpscPcmRing>,
     pub audio_haptics_dsp: AudioHapticsDsp,
     pub rumble_mixer: RumblePriorityMixer,
@@ -263,6 +271,7 @@ impl MobileRuntime {
             resumed_at: None,
             touch_actions_scratch: Vec::new(),
             pending_gestures: Vec::new(),
+            tapped_at: None,
             pcm_ring: Arc::new(SpscPcmRing::new()),
             audio_haptics_dsp: AudioHapticsDsp::new(48_000, AudioHapticsConfig::default()),
             rumble_mixer: RumblePriorityMixer::new(),
@@ -449,7 +458,7 @@ impl MobileRuntime {
     pub fn touch_config(settings: &Settings, host_supports_multi_touch: bool) -> TouchConfig {
         TouchConfig {
             mode: settings.touch_mode,
-            sensitivity: (settings.mouse_speed as f32 / 100.0).clamp(0.25, 3.0),
+            sensitivity: nightjar_policy::touch_modes::touch_sensitivity(settings.mouse_speed),
             pinch_to_zoom: settings.pinch_to_zoom,
             three_finger_tap: settings.three_finger_tap,
             four_finger_tap: settings.four_finger_tap,
@@ -852,6 +861,16 @@ impl MobileRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "when no rumble-capable controller is connected": a controller without motors leaves the
+    /// rumble to the phone.
+    #[test]
+    fn the_phone_rumbles_unless_a_controller_can() {
+        assert!(device_rumbles(true, [].into_iter()));
+        assert!(device_rumbles(true, [false, false].into_iter()));
+        assert!(!device_rumbles(true, [false, true].into_iter()));
+        assert!(!device_rumbles(false, [].into_iter()));
+    }
 
     #[test]
     fn half_open_touch_matches_the_picture_before_and_after_a_redraw() {

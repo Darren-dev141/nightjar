@@ -599,6 +599,8 @@ final class GameTouchInput {
     }
 
     private boolean routeMotionEvent(View view, MotionEvent event) {
+        // A button pressed on the magnifier stays its own where the pointer has left it.
+        if (game.magnifier.takes(event)) return true;
         if (game.gameTouchControls != null && game.gameTouchControls.isEditing() &&
                 (event.getSource() & InputDevice.SOURCE_CLASS_POINTER) != 0) return true;
         if (game.streamView != null && game.desktopGestures != null && game.prefConfig != null &&

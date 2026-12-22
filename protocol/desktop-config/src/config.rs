@@ -250,7 +250,7 @@ pub struct Settings {
     pub jumbo_frames: bool,
     /// Keep Wi-Fi awake (Android's `checkbox_wifi_keepawake`): on Wi-Fi with a Rubylight PC that
     /// offers it, asks the host to send tiny 4-byte keep-awake datagrams during silent video gaps
-    /// so aggressive Wi-Fi power saving does not batch frames into stutters. Off by default.
+    /// so aggressive Wi-Fi power saving does not batch frames into stutters. On by default.
     pub wifi_keepawake: bool,
     /// `--packet-size`: a video packet size for this run only, including the encryption header
     /// (0 follows the stream's route and the setting). Never above the PC's per-stream offer.
@@ -350,6 +350,9 @@ pub struct Settings {
     pub home_layout: HomeLayout,
     pub home_group: HomeGroup,
     pub home_card_size: CardSize,
+    /// iPhone and iPad: the games show in the device's own search (`nightjar_policy::games_outside`;
+    /// Android's `checkbox_games_outside`). Without effect while a PIN lock is on.
+    pub games_outside: bool,
     /// iPhone Duo open: the launcher's side bar stands at the right edge, not the left.
     pub duo_rail_right: bool,
     /// What Home's rows and All games sort by, and which way.
@@ -482,7 +485,8 @@ pub struct Settings {
     /// Desktop-only: sliding 1-second cap on MCP agent input actions (1..=60).
     #[serde(deserialize_with = "migrate::mcp_max_actions_per_sec")]
     pub mcp_max_actions_per_sec: u32,
-    /// Desktop-only: prefer an isolated spectator virtual display during MCP agent control.
+    /// Read by nothing here and without a row: an agent works in the stream's own window, and only
+    /// the host can give it a display of its own. Kept so that settings files keep their value.
     pub mcp_spectator_virtual_display: bool,
 }
 

@@ -145,6 +145,9 @@ pub struct Launcher {
     /// Drawn on a TV (the webOS and Apple TV apps): Settings leaves out what only the desktop app
     /// does (`settings::tv`).
     pub tv: bool,
+    /// The size Interface scale's Auto stands for, in percent, where the app knows it better than
+    /// the screen's size tells: the webOS app's TV size. None: `viewport_scale::auto_percent`.
+    pub auto_zoom: Option<u32>,
     /// Drawn on iOS / iPadOS: Settings hides desktop-only rows and exposes mobile touch,
     /// orientation, on-screen controls, and haptics settings (`settings::ios`).
     pub ios: bool,
@@ -302,6 +305,13 @@ pub struct Launcher {
     /// SDL can show an on-screen keyboard here (`SDL_HasScreenKeyboardSupport`), for Keyboard follows
     /// text fields' note; the main loop sets it.
     pub screen_keyboard: bool,
+    /// This device has a touch screen (Windows and Linux), for the finger taps' rows; the main loop
+    /// sets it.
+    pub touch_screen: bool,
+    /// The launcher's last input was a finger, for the way to the Control Center a stream names.
+    pub finger: bool,
+    /// The system keeps three- and four-finger touches for itself (Windows 11's own gestures).
+    pub taps_kept: bool,
     /// SDL runs on a Wayland desktop, for HDR brightness follows the desktop's note.
     pub wayland: bool,
     /// The details page's remote access check.
@@ -420,6 +430,7 @@ impl Launcher {
             custom_fps: None,
             controller_key: String::new(),
             tv: cfg!(target_os = "tvos"),
+            auto_zoom: None,
             ios: cfg!(target_os = "ios"),
             controller_mapping: crate::gamepad_types::Mapping::default(),
             controller_test: false,
@@ -502,6 +513,9 @@ impl Launcher {
             look: None,
             system_light: false,
             screen_keyboard: false,
+            touch_screen: false,
+            finger: false,
+            taps_kept: false,
             wayland: false,
             remote: Default::default(),
             folders: Default::default(),

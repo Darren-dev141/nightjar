@@ -15,4 +15,5 @@
     <string name="settings_profile_unsaved_context">Несохранённые изменения для этого ПК</string>
     <string name="settings_profile_reset_message">Использовать значения по умолчанию для всех ПК. Сохраните, чтобы применить это к данному ПК.</string>
     <string name="settings_profile_display_immediate">Режим дисплея сохраняется отдельно в своём диалоге.</string>
+    <string name="settings_search_also">Также: %1$s</string>
 </resources>

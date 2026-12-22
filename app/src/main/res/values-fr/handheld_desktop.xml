@@ -21,7 +21,7 @@
     <string name="touch_layout_width">Largeur (pourcentage de la surface de commande, 4–80)</string>
     <string name="touch_layout_height">Hauteur (pourcentage de la surface de commande, 4–80)</string>
     <string name="touch_layout_toggle">Appuyer pour maintenir ; appuyer de nouveau pour relâcher</string>
-    <string name="touch_layout_hold">Maintenir tant que pressé</string>
+    <string name="touch_layout_hold">Actif tant que le bouton est pressé</string>
     <string name="touch_layout_pressed">Maintenu</string>
     <string name="touch_layout_released">Relâché</string>
     <string name="touch_layout_invalid">Vérifiez le nom, les touches ou le bouton, et que les nombres sont dans leur plage.</string>

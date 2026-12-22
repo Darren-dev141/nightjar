@@ -24,14 +24,14 @@
     <string name="console_empty_title">Chưa có PC</string>
     <string name="console_empty_body">Ghép đôi Nightjar với một PC để xem các trò chơi của PC tại đây.</string>
     <string name="console_empty_open_hosts">Đến mục PC</string>
-    <string name="console_detail_profile">Cài đặt luồng</string>
-    <string name="console_detail_replaces">%1$s đang chạy. Chơi trò này sẽ đóng nó.</string>
+    <string name="console_detail_profile">Cài đặt stream</string>
+    <string name="console_detail_replaces">%1$s đang chạy. Nếu bạn chơi trò chơi này, trò chơi kia sẽ bị đóng.</string>
     <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <string name="console_profile_main">Cài đặt chính</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Đã chơi gần đây</string>
     <string name="console_row_other">Ứng dụng khác</string>
-    <string name="console_row_unadded">Trên PC của bạn, chưa thêm</string>
+    <string name="console_row_unadded">Có trên PC của bạn, chưa thêm</string>
     <string name="console_chip_not_installed">Chưa cài đặt</string>
     <string name="console_chip_not_added">Chưa thêm</string>
     <string name="console_add_on_pc">Thêm trên PC</string>
@@ -55,7 +55,7 @@
     <!-- tv-redesign-5 -->
     <string name="console_detail_installed">Đã cài đặt</string>
     <string name="console_wake_and_play">Đánh thức PC và chơi</string>
-    <string name="console_wake_waiting">Đang chờ đánh thức %1$s…</string>
+    <string name="console_wake_waiting">Đang chờ %1$s thức dậy…</string>
     <string name="console_wake_timeout">%1$s không được đánh thức kịp thời. Hãy kiểm tra Wake-on-LAN đã được thiết lập, rồi thử lại.</string>
     <string name="console_choose_pc">Chơi trên PC nào?</string>
     <string name="pc_status_online">Trực tuyến</string>

@@ -2,7 +2,7 @@
 <resources>
     <string name="host_display_menu">电脑显示模式</string>
     <string name="host_display_controls_virtual">由电脑显示模式控制：%1$s</string>
-    <string name="host_display_title">在 %1$s 上显示</string>
+    <string name="host_display_title">%1$s 的显示模式</string>
     <string name="host_display_default">使用电脑设置</string>
     <string name="host_display_exclusive">独占 — 仅虚拟显示器（关闭电脑显示器）</string>
     <string name="host_display_extended_primary">扩展 — 将虚拟显示器设为主显示器</string>

@@ -1678,6 +1678,46 @@ impl StreamLut {
         }
     }
 
+    /// The picture the last `draw_video` finished, drawn once more at `dst`. False where the pass
+    /// keeps no finished picture (SDL's GPU renderer applies the table while it draws).
+    ///
+    /// # Safety
+    /// `renderer` is the live renderer `draw_video` just drew with, on the same thread.
+    #[cfg(windows)]
+    pub unsafe fn draw_finished(
+        &self,
+        renderer: *mut SDL_Renderer,
+        dst: &SDL_FRect,
+        flip_180: bool,
+    ) -> bool {
+        let (
+            Some(LoadedLut {
+                pass: GpuPass::D3d11(_),
+                ..
+            }),
+            Some(finished),
+        ) = (self.loaded.as_ref(), self.pool_dst.as_ref())
+        else {
+            return false;
+        };
+        // SAFETY: the pool's texture is live on this renderer.
+        unsafe {
+            if flip_180 {
+                SDL_RenderTextureRotated(
+                    renderer,
+                    finished.texture,
+                    ptr::null(),
+                    dst,
+                    180.0,
+                    ptr::null(),
+                    SDL_FLIP_NONE,
+                )
+            } else {
+                SDL_RenderTexture(renderer, finished.texture, ptr::null(), dst)
+            }
+        }
+    }
+
     fn effective_pool_kind(&self, kind: IntermediateKind) -> IntermediateKind {
         if kind == IntermediateKind::Abgr2101010Srgb && self.abgr2101010_srgb_unsupported {
             IntermediateKind::Rgba32Srgb

@@ -50,7 +50,7 @@ pub fn offered() -> bool {
 
 /// What a link calls `game`: its UUID in the PC's app list, or its number there when the PC gives
 /// its apps none; what the library calls it while that list is not here.
-fn id_of(apps: &[(i32, &str)], game: &OpenGame) -> String {
+pub(crate) fn id_of(apps: &[(i32, &str)], game: &OpenGame) -> String {
     let listed = console::saved_classic_app(apps, &game.install_id, game.app_id)
         .and_then(|id| apps.iter().find(|(listed, _)| *listed == id));
     match listed {

@@ -6,7 +6,7 @@
 use rubylight_protocol::ids::{ADOPTED_CONTROL_IDS, CONTROL_IDS, RUBYLIGHT_3_CONTROL_IDS};
 use rubylight_protocol::{
     clipboard_sync, cursor_shape, fec_report, keyboard_layout, party_audio, pipeline_rates,
-    rate_change, stream_dvr, text_input, usb,
+    rate_change, screen_change, stream_dvr, text_input, usb,
 };
 use std::collections::BTreeMap;
 
@@ -78,11 +78,16 @@ fn moonbridge_names_the_3_0_control_messages_as_rubylight_protocol_defines_them(
                 "CONTROL_MESSAGE_PARTY_AUDIO",
                 party_audio::PARTY_AUDIO_CONTROL_MESSAGE_TYPE
             ),
+            (
+                "CONTROL_MESSAGE_SCREEN_CHANGE",
+                screen_change::SCREEN_CHANGE_MESSAGE_TYPE
+            ),
         ])
     );
     // Every 3.0 and adopted type has a Java name but the host's cursor image and Frame Warp's
     // messages, which the Rust engine sends and handles itself and MoonBridge does not name. Of
-    // the 7.0 types MoonBridge names Stream DVR and Party Audio, which the stream menu checks.
+    // the 7.0 types MoonBridge names Stream DVR and Party Audio, which the stream menu checks,
+    // and of the later ones the screen change, which a foldable's stream checks.
     let mut listed: Vec<u16> = named.into_values().collect();
     listed.sort_unstable();
     let frame_warp = rubylight_protocol::frame_warp::FRAME_WARP_REQUEST_MESSAGE_TYPE
@@ -96,6 +101,7 @@ fn moonbridge_names_the_3_0_control_messages_as_rubylight_protocol_defines_them(
                 && !frame_warp.contains(id))
                 || *id == stream_dvr::DVR_STATE_MESSAGE_TYPE
                 || *id == party_audio::PARTY_AUDIO_CONTROL_MESSAGE_TYPE
+                || *id == screen_change::SCREEN_CHANGE_MESSAGE_TYPE
         })
         .collect();
     defined.sort_unstable();

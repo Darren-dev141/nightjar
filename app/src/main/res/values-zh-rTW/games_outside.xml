@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_games_outside">在 Nightjar 之外顯示遊戲</string>
+    <string name="summary_games_outside">允許電視的搜尋和主畫面，以及手機上的 Nightjar 圖示，依名稱顯示你電腦上的遊戲。並非所有電視或啟動器都會顯示。Nightjar 不會把遊戲名稱傳送到其他任何地方。啟用 PIN 鎖後此項關閉。</string>
+    <string name="games_outside_locked">PIN 鎖啟用期間關閉</string>
+    <string name="games_outside_search">你電腦上的遊戲</string>
+</resources>

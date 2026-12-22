@@ -131,7 +131,6 @@ impl Launcher {
         if !self.settings_view.searching() {
             return false;
         }
-        let words = search_words(&self.settings_view.query);
         let mut labels = vec![
             tr("Profiles"),
             tr("Overrides & profiles"),
@@ -157,7 +156,7 @@ impl Launcher {
                 .iter()
                 .map(|profile| profile.name.as_str()),
         );
-        found(&words, &labels)
+        settings_search::rank(&Query::new(&self.settings_view.query), "", &labels, &[]).is_some()
     }
 
     pub(in crate::ui) fn profiles_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {

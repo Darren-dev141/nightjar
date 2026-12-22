@@ -20,6 +20,9 @@ mod hosts;
 mod input;
 #[cfg(target_os = "linux")]
 mod keyboard;
+// Knows nothing of the TV, so its tests run on every system.
+#[cfg(any(target_os = "linux", test))]
+mod load_watch;
 #[cfg(target_os = "linux")]
 mod locale;
 #[cfg(target_os = "linux")]
@@ -37,6 +40,8 @@ mod pads;
 #[cfg(target_os = "linux")]
 mod pages;
 #[cfg(target_os = "linux")]
+mod pairing;
+#[cfg(target_os = "linux")]
 mod paths;
 #[cfg(target_os = "linux")]
 mod power;
@@ -48,6 +53,12 @@ mod sdl;
 mod settings;
 #[cfg(target_os = "linux")]
 mod stream;
+// As above.
+#[cfg(any(target_os = "linux", test))]
+mod ten_bit;
+// As above.
+#[cfg(any(target_os = "linux", test))]
+mod text_follow;
 #[cfg(target_os = "linux")]
 mod trouble;
 
@@ -138,6 +149,8 @@ fn run() -> i32 {
         ("SDL_WEBOS_CURSOR_SLEEP_TIME", "5000"),
         ("SDL_WEBOS_CURSOR_FREQUENCY", "120"),
         ("SDL_WEBOS_CURSOR_CALIBRATION_DISABLE", "true"),
+        // webOS lists its own remote as a controller, which the PC would get as a player.
+        ("SDL_GAMECONTROLLER_IGNORE_DEVICES", sdl::SMART_REMOTE),
         ("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1"),
         ("SDL_VIDEO_ALLOW_SCREENSAVER", "1"),
         ("SDL_VIDEO_EGL_ALLOW_TRANSPARENCY", "1"),

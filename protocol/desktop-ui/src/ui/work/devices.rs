@@ -280,7 +280,7 @@ fn show_clipboard_and_notifications_card(
             tr("Read workstation clipboard (PC → this device)"),
             work.device_settings.clipboard_read_enabled,
             work.grants.can_clipboard_read(),
-            tr("Requires Clipboard read grant on the PC."),
+            tr("Requires “Read clipboard” on the PC."),
             tv,
             |next| intents.push(WorkIntent::SetClipboardRead(next)),
         );
@@ -295,7 +295,7 @@ fn show_clipboard_and_notifications_card(
             tr("Send local clipboard to workstation (this device → PC)"),
             work.device_settings.clipboard_write_enabled,
             work.grants.can_clipboard_write(),
-            tr("Requires Clipboard write grant on the PC."),
+            tr("Requires “Write clipboard” on the PC."),
             tv,
             |next| intents.push(WorkIntent::SetClipboardWrite(next)),
         );
@@ -310,7 +310,7 @@ fn show_clipboard_and_notifications_card(
             tr("Workstation notifications (opt-in)"),
             work.device_settings.notifications_enabled,
             work.grants.notifications,
-            tr("Requires Notifications grant on the PC."),
+            tr("Requires “Forward notifications” on the PC."),
             tv,
             |next| intents.push(WorkIntent::SetNotifications(next)),
         );
@@ -325,7 +325,7 @@ fn show_clipboard_and_notifications_card(
             tr("Remember approved peripheral identities (opt-in)"),
             work.device_settings.remember_identities_opt_in,
             work.grants.can_control(),
-            tr("Requires Work control grant on the PC."),
+            tr("Requires “Control workstation” on the PC."),
             tv,
             |next| intents.push(WorkIntent::SetRememberIdentitiesOptIn(next)),
         );

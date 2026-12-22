@@ -736,6 +736,14 @@ impl TouchStateMachine {
     }
 }
 
+/// What Mouse speed multiplies a finger's movement by: all of the setting's 25 to 400 percent.
+pub fn touch_sensitivity(mouse_speed_percent: u32) -> f32 {
+    (mouse_speed_percent as f32 / 100.0).clamp(MIN_SENSITIVITY, MAX_SENSITIVITY)
+}
+
+const MIN_SENSITIVITY: f32 = 0.25;
+const MAX_SENSITIVITY: f32 = 4.0;
+
 /// Velocity-sensitive pointer acceleration curve matching mobile trackpad ergonomics:
 /// slow drags stay 1:1 for precision; fast flicks accelerate smoothly up to 2.4×.
 fn pointer_acceleration(dx_pt: f32, dy_pt: f32, dt_ms: u64, sensitivity: f32) -> f32 {
@@ -748,12 +756,22 @@ fn pointer_acceleration(dx_pt: f32, dy_pt: f32, dt_ms: u64, sensitivity: f32) ->
     } else {
         (2.125 + (speed - 1.5) * 0.25).min(2.4)
     };
-    gain * sensitivity.clamp(0.25, 3.0)
+    gain * sensitivity.clamp(MIN_SENSITIVITY, MAX_SENSITIVITY)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The slider's last quarter moves the pointer faster too.
+    #[test]
+    fn mouse_speed_reaches_400_percent() {
+        let at = |percent| pointer_acceleration(1.0, 0.0, 16, touch_sensitivity(percent));
+        assert_eq!(at(25), 0.25);
+        assert_eq!(at(100), 1.0);
+        assert_eq!(at(400), 4.0);
+        assert!(at(350) > at(300));
+    }
 
     #[test]
     fn trackpad_tap_and_two_finger_right_click() {

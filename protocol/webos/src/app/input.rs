@@ -9,6 +9,7 @@ use nightjar_desktop_config::strings::{tr, trf};
 use nightjar_desktop_ui::input_source::InputSource;
 use nightjar_desktop_ui::nav_repeat;
 use nightjar_desktop_ui::ui::Screen;
+use rubylight_protocol::text_input::NoticeKind;
 
 use crate::input::{self, Nav};
 use crate::logf;
@@ -71,6 +72,8 @@ impl<'a> App<'a> {
     }
 
     fn set_input_source(&mut self, source: InputSource) {
+        // A pointer that only moves over the PC list leaves the start to go on to Home.
+        self.just_started &= source == InputSource::None;
         self.input_source = source;
         self.launcher.input_source = source;
     }
@@ -213,6 +216,7 @@ impl<'a> App<'a> {
             }
             sdl::MOUSEBUTTONDOWN | sdl::MOUSEBUTTONUP => {
                 let down = e.kind() == sdl::MOUSEBUTTONDOWN;
+                self.just_started &= !down;
                 let (b, x, y) = e.mouse_button();
                 if self.streaming_input() {
                     let (w, h) = self.window;
@@ -521,6 +525,7 @@ impl<'a> App<'a> {
             }
             if let Some(vk) = input::virtual_key_for(&key) {
                 if down {
+                    self.key_device = input::key_device(&key, self.key_device);
                     self.held_keys.insert(vk);
                 } else {
                     self.held_keys.remove(&vk);
@@ -647,10 +652,40 @@ impl<'a> App<'a> {
             self.toast(tr("This TV has no on-screen keyboard.").to_owned());
             return;
         }
+        self.show_stream_keyboard();
+        self.explain_stream_keyboard();
+    }
+
+    fn show_stream_keyboard(&mut self) {
         self.sdl.start_text();
         self.stream_keyboard = true;
         self.sync_stream_input_mode();
+    }
+
+    fn explain_stream_keyboard(&mut self) {
+        self.keyboard_explained = true;
         self.toast(tr("What you type goes to the PC. BACK closes the keyboard.").to_owned());
+    }
+
+    /// A text field on the PC got or lost the focus: the TV's keyboard comes and goes with it.
+    pub(super) fn follow_text_field(&mut self, kind: NoticeKind) {
+        let mut busy = !self.streaming_input() || self.key_device == InputSource::Keyboard;
+        self.with_input(|q| busy |= q.playing(Instant::now()));
+        let up = self.stream_keyboard_up();
+        let step = self.text_follow.notice(kind, up, busy);
+        logf!("text field: {kind:?}, keyboard up {up}, busy {busy}: {step:?}");
+        match step {
+            Some(Step::Open) => {
+                // The keyboard takes the keys from here on, so the PC would never see their release.
+                self.release_stream_inputs();
+                self.show_stream_keyboard();
+                if !self.keyboard_explained {
+                    self.explain_stream_keyboard();
+                }
+            }
+            Some(Step::Close) => self.close_stream_keyboard(),
+            None => {}
+        }
     }
 
     pub(super) fn close_stream_keyboard(&mut self) {

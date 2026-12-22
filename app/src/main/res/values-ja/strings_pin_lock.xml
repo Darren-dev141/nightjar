@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pin_lock_title">PIN ロック</string>
-    <string name="pin_lock_summary">Nightjar を開く時や配信開始時に PIN を要求します。</string>
+    <string name="pin_lock_summary">Nightjar を開くときやストリームを開始するときに PIN を要求します。</string>
     <string name="pin_set">PIN を設定</string>
     <string name="pin_change">PIN を変更</string>
     <string name="pin_remove">PIN を削除</string>

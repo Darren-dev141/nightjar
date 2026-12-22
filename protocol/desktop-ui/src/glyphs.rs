@@ -83,6 +83,7 @@ impl Style {
     pub fn quit_combo(self, combo: GamepadQuitCombo) -> String {
         let (lb, rb) = (self.left_shoulder(), self.right_shoulder());
         let buttons = match combo {
+            GamepadQuitCombo::Off => return tr("Off").to_owned(),
             GamepadQuitCombo::StartSelectLbRb => [self.start(), self.select(), lb, rb],
             GamepadQuitCombo::SelectLbRbY => [self.select(), lb, rb, self.face(Face::North)],
             GamepadQuitCombo::StartLbRbA => [self.start(), lb, rb, self.face(Face::South)],
@@ -159,6 +160,9 @@ impl Style {
             }
             Press::Together(buttons) => together(buttons),
             Press::Hold(button) => vec![Piece::Word(tr("Hold").to_owned()), self.piece(button)],
+            Press::QuitCombo if quit == GamepadQuitCombo::Off => {
+                vec![Piece::Word(tr("Off").to_owned())]
+            }
             Press::QuitCombo => together(&crate::shortcuts::quit_buttons(quit)),
         }
     }
@@ -472,6 +476,7 @@ pub enum Icon {
     More,
     Back,
     Leave,
+    Magnifier,
 }
 
 /// Draws `icon` centred in `rect` in `color`.
@@ -700,6 +705,19 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[p(-2.5, 0.0), p(7.5, 0.0)]);
             line(&[p(3.5, -4.0), p(7.5, 0.0), p(3.5, 4.0)]);
         }
+        // A screen with a small window over it that shows more.
+        Icon::Magnifier => {
+            line(&[
+                p(-2.5, 5.0),
+                p(-7.5, 5.0),
+                p(-7.5, -6.5),
+                p(7.5, -6.5),
+                p(7.5, -2.5),
+            ]);
+            round(r(-0.5, 0.0, 7.5, 7.0), 1.5);
+            line(&[p(3.5, 1.7), p(3.5, 5.3)]);
+            line(&[p(1.7, 3.5), p(5.3, 3.5)]);
+        }
         Icon::More => {
             for x in [-5.5, 0.0, 5.5] {
                 painter.circle_filled(p(x, 0.0), 1.6 * s, color);
@@ -761,6 +779,11 @@ mod tests {
                 "LB+RB+X+Y",
                 "LB+RB+A+B"
             ]
+        );
+        assert_eq!(Style::Xbox.quit_combo(GamepadQuitCombo::Off), tr("Off"));
+        assert_eq!(
+            Style::Xbox.press_text(Press::QuitCombo, GamepadQuitCombo::Off),
+            tr("Off")
         );
         assert_eq!(
             Style::PlayStation.quit_combo(GamepadQuitCombo::StartSelectLbRb),

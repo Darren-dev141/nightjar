@@ -13,6 +13,7 @@ mod control_center;
 mod launch;
 mod launch_probe;
 mod launcher;
+mod magnifier;
 mod overlay;
 mod renderer;
 mod session;

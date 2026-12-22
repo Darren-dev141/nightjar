@@ -8,16 +8,21 @@ use nightjar_core::control::ClientMessage;
 use nightjar_core::http::NativeLibrary;
 use nightjar_desktop_config::config::ClassicApps;
 use nightjar_desktop_config::strings::{notice_shown, tr, trf};
+use nightjar_desktop_ui::console::{Source, opens_on_home};
 use nightjar_desktop_ui::hosts_model::{Apps, Art, merge_native};
 use nightjar_desktop_ui::ui::doctor_card::copy;
-use nightjar_desktop_ui::ui::{Command, Dialog, Failure};
+use nightjar_desktop_ui::ui::{Command, Dialog, Failure, Screen};
+use nightjar_policy::http::AppRole;
 
 use crate::logf;
 use crate::stream;
+use crate::text_follow;
 
 use super::overlay::{MenuPage, Overlay};
 use super::session::stream_controls_hint;
-use super::{ART_RETRY_INTERVAL, AddedPc, App, Event, LAUNCHER_AWAKE, LaunchSpec};
+use super::{
+    ART_RETRY_INTERVAL, AddedPc, App, Event, LAUNCHER_AWAKE, LaunchSpec, Launcher, UiHosts,
+};
 
 impl<'a> App<'a> {
     pub fn pump(&mut self) {
@@ -188,10 +193,14 @@ impl<'a> App<'a> {
                 }
                 self.dirty = true;
             }
-            Event::Paired { uuid, result } => {
+            Event::Paired {
+                uuid,
+                attempt,
+                result,
+            } => {
                 self.sync_model();
                 if let Some(id) = self.id_of(&uuid)
-                    && self.launcher.pairing_finished(id, result)
+                    && pairing_ended(&mut self.launcher, &self.hosts.pairing, id, attempt, result)
                 {
                     self.load_apps(id);
                 }
@@ -281,6 +290,7 @@ impl<'a> App<'a> {
                 };
                 if let Some(host) = self.model.get_mut(id) {
                     host.native.loading = false;
+                    let mut library_read = false;
                     match result {
                         Ok(read) => {
                             let read = *read;
@@ -305,6 +315,7 @@ impl<'a> App<'a> {
                                 host.native.collections = Arc::new(collections);
                                 host.native.library_live = true;
                                 host.set_classic_apps(None);
+                                library_read = true;
                             }
                             match read.session {
                                 Ok(session) => host.native.session = Some(session),
@@ -315,6 +326,14 @@ impl<'a> App<'a> {
                             host.native.pairing_requests.clear();
                             host.native.error = Some(e);
                         }
+                    }
+                    if library_read
+                        && self.connecting.is_none()
+                        && self.running.is_none()
+                        && opens_home(self.just_started, &self.launcher, &self.model)
+                    {
+                        self.just_started = false;
+                        self.launcher.go(Screen::Home);
                     }
                     self.dirty = true;
                 }
@@ -352,6 +371,16 @@ impl<'a> App<'a> {
             Event::Quit { uuid, result } => {
                 if let Err(e) = result {
                     self.launcher.notify(tr("Could not quit the game"), e);
+                }
+                if let Some(id) = self.id_of(&uuid) {
+                    self.hosts.refresh(&uuid);
+                    self.load_apps(id);
+                }
+                self.dirty = true;
+            }
+            Event::ControlAction { uuid, result } => {
+                if let Err(e) = result {
+                    self.launcher.notify(tr("The PC action failed"), e);
                 }
                 if let Some(id) = self.id_of(&uuid) {
                     self.hosts.refresh(&uuid);
@@ -465,19 +494,43 @@ impl<'a> App<'a> {
                     let query = self.overlay.rates.query();
                     let _ = running.session.send(ClientMessage::RateChange(query));
                 }
+                self.text_follow = Default::default();
+                self.keyboard_explained = false;
+                let reported = running
+                    .media
+                    .offers(rubylight_protocol::text_input::TEXT_INPUT_MESSAGE_TYPE)
+                    && running.role != AppRole::RemoteMonitor;
+                match text_follow::refusal(
+                    self.stream_follows_text,
+                    reported,
+                    self.sdl.has_screen_keyboard(),
+                ) {
+                    None => {
+                        let request = ClientMessage::TextInputRequest(text_follow::REQUEST);
+                        match running.session.send(request) {
+                            Ok(()) => logf!("text fields: the TV's keyboard follows the PC's"),
+                            Err(error) => logf!("text fields: could not ask the PC: {error}"),
+                        }
+                    }
+                    Some(why) => logf!("text fields: not followed: {why}"),
+                }
                 let mut curtain = nightjar_policy::launch_curtain::Curtain::new(Instant::now());
-                if curtain.offered(curtain_offered).is_none() {
+                if running.role == AppRole::Stream && curtain.offered(curtain_offered).is_none() {
                     self.overlay.curtain = Some(curtain);
                 }
+                let notice = running.notice.clone();
                 self.running = Some(*running);
                 self.sync_stream_input_mode();
                 nightjar_desktop_ui::theme::set_over_video(&self.egui, true);
                 if let Some(hint) = stream_start_controls_toast(
-                    self.launcher.settings.hide_connection_warnings,
-                    self.pads.count(),
+                    self.stream_shows.hide_warnings,
+                    self.pads.start_back_count(),
                     self.stream_capture_system_keys,
                 ) {
                     self.overlay.toast = Some((hint, Instant::now()));
+                }
+                if let Some(notice) = notice {
+                    self.overlay.toast = Some((notice, Instant::now()));
                 }
                 self.dirty = true;
                 // Replay any control events that arrived before `StreamStarted` landed on the UI thread.
@@ -717,6 +770,11 @@ impl<'a> App<'a> {
                     self.dirty = true;
                 }
             }
+            Event::TextField { session_id, kind } => {
+                if self.is_running_session(session_id) {
+                    self.follow_text_field(kind);
+                }
+            }
             Event::Suspend { session_id, report } => {
                 if !self.is_running_session(session_id) {
                     return;
@@ -932,8 +990,7 @@ impl<'a> App<'a> {
                         running.fps,
                         submit_avg_ms.unwrap_or(0.0),
                     );
-                    if let Some(warning) =
-                        tv_decoder_behind_toast(self.launcher.settings.hide_connection_warnings)
+                    if let Some(warning) = tv_decoder_behind_toast(self.stream_shows.hide_warnings)
                     {
                         self.overlay.toast = Some((warning, Instant::now()));
                         self.dirty = true;
@@ -943,7 +1000,7 @@ impl<'a> App<'a> {
                 self.overlay.decoder_behind_ticks = 0;
             }
         }
-        if !self.launcher.settings.overlay && !self.overlay.open {
+        if !self.stream_shows.overlay && !self.overlay.open {
             return;
         }
         let rtt = stats.rtt.map_or_else(
@@ -1040,6 +1097,29 @@ pub(super) fn tv_decoder_behind_tick(
     let buffer_saturated = loss_percent < 2.0 && queue_ms >= (frame_ms * 4.0).max(50.0);
     let submit_stalled = submit_avg_ms.is_some_and(|avg| avg >= frame_ms * 0.8);
     throughput_behind || buffer_saturated || submit_stalled
+}
+
+/// Shows how pairing `attempt` with `host` ended, unless the player cancelled it or began another
+/// one since. Whether the PC is paired now.
+pub(super) fn pairing_ended(
+    launcher: &mut Launcher,
+    pairing: &crate::pairing::Attempts,
+    host: u64,
+    attempt: u64,
+    result: Result<(), String>,
+) -> bool {
+    pairing.answered(attempt) && launcher.pairing_finished(host, result)
+}
+
+/// Whether the PC list the app started on gives way to Home: "Startup screen" is Home, a PC's
+/// library came in, and the player has not done anything yet. The desktop has its libraries on disk
+/// and starts on Home at once.
+pub(super) fn opens_home(just_started: bool, launcher: &Launcher, model: &UiHosts) -> bool {
+    let sources: Vec<Source> = model.list.iter().map(Source::of).collect();
+    just_started
+        && launcher.screen == Screen::Hosts
+        && matches!(launcher.dialog, Dialog::None)
+        && opens_on_home(launcher.settings.console_home, &sources)
 }
 
 /// Stream-start controls hint toast; suppressed by default while `hide_warnings` is enabled.

@@ -19,7 +19,7 @@
     <string name="controller_button_number">버튼 %1$d</string>
     <string name="controller_button_touchpad">터치패드 클릭</string>
     <string name="controller_button_misc">공유 / 캡처</string>
-    <string name="controller_button_paddle">후면 버튼 %1$d</string>
+    <string name="controller_button_paddle">패들 %1$d</string>
     <string name="controller_connect_as">연결 유형</string>
     <string name="controller_connect_as_automatic">자동</string>
     <string name="controller_connect_as_xbox_summary">Xbox (모션 센서 및 터치패드 없음)</string>

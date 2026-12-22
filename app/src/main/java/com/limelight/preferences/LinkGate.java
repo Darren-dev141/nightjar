@@ -53,7 +53,7 @@ public final class LinkGate {
         }
     }
 
-    static synchronized boolean held() {
+    public static synchronized boolean held() {
         return !holders.isEmpty() || confirmed != null;
     }
 

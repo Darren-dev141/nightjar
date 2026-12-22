@@ -14,6 +14,7 @@ use rubylight_protocol::phase_lock::{self, SlackWindow};
 use rubylight_protocol::present_clock::{Grid, GridSchedule};
 use rubylight_protocol::quick_suspend;
 use rubylight_protocol::rate_change::RateChangeRequest;
+use rubylight_protocol::screen_change::{Outcome, Panel, Request as ScreenRequest};
 use rubylight_protocol::stream_dvr::{ClipResult, HostState, Op, Request};
 use rubylight_protocol::text_input::TextInputRequest;
 
@@ -297,6 +298,48 @@ pub fn rate_change_message(
         fps_millihz: u32::try_from(fps_millihz).ok()?,
     });
     message.is_valid().then_some(message)
+}
+
+/// The wire's "no screen" in `sendScreenChange` and `bridgeClScreenChange`.
+pub const NO_PANEL: i32 = 255;
+
+/// `sendScreenChange`: a foldable's screen in use (0 the one the stream started on, 1 the other)
+/// with the size of the picture it shows, or [`NO_PANEL`] to take the request before it back;
+/// the sequence's bits as u32. `None` for what the wire cannot carry.
+pub fn screen_change_message(
+    sequence: i32,
+    panel: i32,
+    width: i32,
+    height: i32,
+) -> Option<ClientMessage> {
+    let sequence = sequence as u32;
+    let panel = match panel {
+        0 => Panel::A,
+        1 => Panel::B,
+        NO_PANEL => {
+            let message = ClientMessage::ScreenChange(ScreenRequest::Cancel { sequence });
+            return message.is_valid().then_some(message);
+        }
+        _ => return None,
+    };
+    let message = ClientMessage::ScreenChange(ScreenRequest::Select {
+        sequence,
+        panel,
+        width: u16::try_from(width).ok()?,
+        height: u16::try_from(height).ok()?,
+    });
+    message.is_valid().then_some(message)
+}
+
+/// The arguments of `bridgeClScreenChange(sequence, reason, panel)`: the request's sequence, the
+/// wire's reason (0 applied) and the screen whose size the PC's display has, [`NO_PANEL`] when
+/// the PC does not know.
+pub fn screen_change_args(outcome: &Outcome) -> [i32; 3] {
+    [
+        outcome.sequence as i32,
+        outcome.reason as i32,
+        outcome.display.map_or(NO_PANEL, |(panel, ..)| panel as i32),
+    ]
 }
 
 /// `sendStreamDvr`: a Stream DVR request (0x554A) with the caller's id, an op (1 state, 2 save a

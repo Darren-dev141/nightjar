@@ -74,7 +74,58 @@ def load_catalog(root=ROOT):
                     f"Asymmetric mapping: desktop_setting {s['key']!r} -> android_key {ak!r}, "
                     f"but android_setting {ak!r} has desktop_key {back!r}"
                 )
+    resolve_search(data)
     return data
+
+
+MAX_SEARCH_WORDS = 6
+MAX_SETTINGS_PER_WORD = 4
+
+
+def check_search_words(app, by_key):
+    """At most six words a setting, plain lower case, and no word that would list half the settings."""
+    used = {}
+    for key, words in by_key.items():
+        if not words or len(words) > MAX_SEARCH_WORDS or len(words) != len(set(words)):
+            raise ValueError(f"{app} setting {key!r}: search holds 1 to {MAX_SEARCH_WORDS} different words")
+        for word in words:
+            if not re.fullmatch(r"[a-z0-9.]+(?: [a-z0-9.]+)*", word):
+                raise ValueError(f"{app} setting {key!r}: search word {word!r} is not plain lower case")
+            used.setdefault(word, []).append(key)
+    for word, keys in used.items():
+        if len(keys) > MAX_SETTINGS_PER_WORD:
+            raise ValueError(f"{app}: search word {word!r} is on more than {MAX_SETTINGS_PER_WORD} settings: {keys}")
+
+
+def resolve_search(data):
+    """`_search`: each app's settings with the words people type for them."""
+    android = {s["key"]: s["search"] for s in data["android_setting"] if "search" in s}
+    desktop = {}
+    for s in data["desktop_setting"]:
+        words = s.get("search") or android.get(s.get("android_key"))
+        if words:
+            desktop[s["key"]] = words
+    desktop.update(data["search"]["desktop_rows"])
+    check_search_words("android", android)
+    check_search_words("desktop", desktop)
+    data["_search"] = {"android": android, "desktop": desktop}
+
+
+def rs_words(lines, name, doc, by_key):
+    lines.extend(["", f"/// {doc}", f"pub const {name}: &[(&str, &[&str])] = &["])
+    for key, words in by_key.items():
+        entry = f"    ({rs_str(key)}, &[{', '.join(map(rs_str, words))}]),"
+        if len(entry) <= 100:
+            lines.append(entry)
+            continue
+        lines.extend(["    (", f"        {rs_str(key)},"])
+        inline = f"        &[{', '.join(map(rs_str, words))}],"
+        if len(inline) <= 100:
+            lines.append(inline)
+        else:
+            lines.extend(["        &[", *(f"            {rs_str(word)}," for word in words), "        ],"])
+        lines.append("    ),")
+    lines.append("];")
 
 
 def rs_str(value):
@@ -231,8 +282,13 @@ def render_policy_rs(cat):
                 f"        scope: {rs_str(s['scope'])},",
                 "    },",
             ])
+    lines.append("];")
+    lines.extend(["", "/// Words a settings search ignores as long as another word is left.", "pub const SEARCH_FILLER: &[&str] = &["])
+    lines.extend(f"    {rs_str(word)}," for word in cat["search"]["filler"])
+    lines.append("];")
+    rs_words(lines, "ANDROID_SEARCH_WORDS", "What people type for an Android setting, by preference key.", cat["_search"]["android"])
+    rs_words(lines, "DESKTOP_SEARCH_WORDS", "What people type for a desktop row, by its first key or action name.", cat["_search"]["desktop"])
     lines.extend([
-        "];",
         "",
         "/// Returns whether `key` is a retired Android preference key.",
         "pub fn is_android_retired(key: &str) -> bool {",
@@ -351,6 +407,20 @@ def render_android_java(cat):
     ])
     for key in android_retired_test:
         lines.append(f"            {java_str(key)},")
+    lines.extend([
+        "    };",
+        "    /** Words a settings search ignores as long as another word is left. */",
+        "    static final String[] SEARCH_FILLER = {",
+    ])
+    for word in cat["search"]["filler"]:
+        lines.append(f"            {java_str(word)},")
+    lines.extend([
+        "    };",
+        "    /** What people type for a setting: its key, then the words. */",
+        "    static final String[][] SEARCH_WORDS = {",
+    ])
+    for key, words in cat["_search"]["android"].items():
+        lines.append(f"            {{{', '.join(map(java_str, [key, *words]))}}},")
     lines.extend([
         "    };",
         "}",

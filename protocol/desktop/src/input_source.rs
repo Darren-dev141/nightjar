@@ -57,6 +57,30 @@ pub fn of(
     }
 }
 
+/// Whether this event is a finger on a touch screen (`direct` says which are) or another device's;
+/// `None` when it says nothing. [`InputSource`] has one name for a finger and a mouse. A pointer that
+/// only moves says nothing either: Windows moves its own after a touch.
+pub fn finger(event: &SDL_Event, direct: impl Fn(SDL_TouchID) -> bool) -> Option<bool> {
+    // SAFETY: union members read by event type.
+    let mouse = unsafe {
+        match SDL_EventType(event.r#type) {
+            SDL_EVENT_FINGER_DOWN => return direct(event.tfinger.touchID).then_some(true),
+            SDL_EVENT_KEY_DOWN | SDL_EVENT_GAMEPAD_BUTTON_DOWN => return Some(false),
+            SDL_EVENT_MOUSE_BUTTON_DOWN => event.button.which,
+            SDL_EVENT_MOUSE_WHEEL => event.wheel.which,
+            _ => return None,
+        }
+    };
+    // SDL makes a mouse of the first finger and of a pen.
+    (!matches!(mouse, SDL_TOUCH_MOUSEID | SDL_PEN_MOUSEID)).then_some(false)
+}
+
+/// Whether `touch` is a touch screen, not a touchpad.
+pub fn is_touch_screen(touch: SDL_TouchID) -> bool {
+    // SAFETY: a query on the main thread; an unknown device has no type.
+    unsafe { SDL_GetTouchDeviceType(touch) == SDL_TOUCH_DEVICE_DIRECT }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,6 +99,21 @@ mod tests {
 
     fn no_stick(_: SDL_JoystickID) -> Option<SDL_GamepadType> {
         None
+    }
+
+    #[test]
+    fn a_finger_is_told_from_the_mouse_sdl_makes_of_it() {
+        let screen = |_| true;
+        let touch = event(SDL_EVENT_FINGER_DOWN);
+        assert_eq!(finger(&touch, screen), Some(true));
+        assert_eq!(finger(&touch, |_| false), None, "a touchpad");
+        let mut mouse = event(SDL_EVENT_MOUSE_BUTTON_DOWN);
+        assert_eq!(finger(&mouse, screen), Some(false));
+        mouse.button.which = SDL_TOUCH_MOUSEID;
+        assert_eq!(finger(&mouse, screen), None);
+        assert_eq!(finger(&event(SDL_EVENT_KEY_DOWN), screen), Some(false));
+        assert_eq!(finger(&event(SDL_EVENT_MOUSE_MOTION), screen), None);
+        assert_eq!(finger(&event(SDL_EVENT_FINGER_UP), screen), None);
     }
 
     #[test]

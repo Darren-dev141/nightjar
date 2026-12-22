@@ -18,6 +18,7 @@ use nightjar_core::video::{Frame, FrameType};
 use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_policy::audio_reserve::{Reserve, Splice, Step};
 
+use crate::load_watch::{LoadWatch, Seen};
 use crate::logf;
 use crate::ndl::{self, HdrInfo};
 use crate::opus;
@@ -122,6 +123,10 @@ pub struct MediaShared {
     error: Mutex<String>,
     error_pending: AtomicBool,
     codec: Mutex<&'static str>,
+    /// The `VIDEO_FORMAT_*` the PC chose.
+    pub format: AtomicU32,
+    /// Whether the TV's player was ready for the first pictures.
+    load_watch: LoadWatch,
     hdr_active: AtomicBool,
     pending_hdr: Mutex<PendingHdr>,
     /// Serializes HDR metadata updates and load/reload re-application into NDL so a stale
@@ -160,6 +165,8 @@ impl MediaShared {
             error: Mutex::new(String::new()),
             error_pending: AtomicBool::new(false),
             codec: Mutex::new("?"),
+            format: AtomicU32::new(0),
+            load_watch: LoadWatch::default(),
             hdr_active: AtomicBool::new(false),
             pending_hdr: Mutex::new(PendingHdr::default()),
             hdr_apply: Mutex::new(AppliedHdr::default()),
@@ -301,6 +308,31 @@ impl MediaShared {
     /// The TV takes no frames at the moment, so the picture stands still.
     pub fn stalled(&self) -> bool {
         self.stalled.load(Ordering::Relaxed)
+    }
+
+    /// Follows how the TV's player takes the load, after it took a frame at `now_us`. Pictures fed
+    /// long before it was ready may be lost, and the PC sends key frames only when asked.
+    fn load_answer(&self, ndl: &ndl::Ndl, is_idr: bool, now_us: u64) -> DecodeStatus {
+        if let Some(error) = ndl.take_player_error() {
+            logf!("ndl: the TV's player reported error {error}");
+        }
+        match self.load_watch.fed(ndl.load_confirmed(), now_us) {
+            Seen::Nothing => {}
+            Seen::InTime(us) => logf!("ndl: player ready {} ms after the first picture", us / 1000),
+            Seen::Late(us) if is_idr => logf!(
+                "ndl: player ready only {} ms after the first picture, at a key frame",
+                us / 1000
+            ),
+            Seen::Late(us) => {
+                logf!(
+                    "ndl: player ready only {} ms after the first picture; asking for a key frame",
+                    us / 1000
+                );
+                return DecodeStatus::NeedIdr;
+            }
+            Seen::Silent => logf!("ndl: the TV has not confirmed the load; playing on"),
+        }
+        DecodeStatus::Ok
     }
 
     fn load_again(&self, ndl: &ndl::Ndl) {
@@ -527,6 +559,7 @@ impl VideoDecoder for NdlVideo {
             return Err(-1);
         };
         *self.shared.codec.lock().unwrap_or_else(|p| p.into_inner()) = name;
+        self.shared.format.store(setup.format, Ordering::Relaxed);
         let ndl = ndl::ndl().map_err(|e| {
             self.shared.fail_video(e);
             -1
@@ -604,7 +637,7 @@ impl NdlVideo {
                     self.shared.render_now.store(length, Ordering::Relaxed);
                     self.shared.render_max.fetch_max(length, Ordering::Relaxed);
                 }
-                DecodeStatus::Ok
+                self.shared.load_answer(ndl, is_idr, end)
             }
             Err(e) => {
                 if cleared_idr {
@@ -1477,6 +1510,31 @@ mod tests {
         REJECT_LOAD.store(false, Ordering::SeqCst);
         assert!(ndl.play_video(&[0u8; 8]).is_err());
         assert!(shared.take_error().contains("refused the stream"));
+    }
+
+    #[test]
+    fn a_player_ready_too_late_gets_a_fresh_key_frame() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let ndl = fake_ndl();
+        let shared = MediaShared::new(AudioConfiguration::STEREO, false);
+        let generation = ndl.load(1920, 1080, ndl::VIDEO_H265, 2).expect("load");
+        shared.on_ndl_loaded(&ndl, generation);
+        // Nobody has answered yet: pictures go to the TV as before.
+        assert_eq!(shared.load_answer(&ndl, true, 1_000), DecodeStatus::Ok);
+        assert_eq!(shared.load_answer(&ndl, false, 600_000), DecodeStatus::Ok);
+        crate::ndl::test_support::player_says(0x16, 0);
+        assert_eq!(
+            shared.load_answer(&ndl, false, 616_000),
+            DecodeStatus::NeedIdr
+        );
+        assert_eq!(shared.load_answer(&ndl, true, 632_000), DecodeStatus::Ok);
+        // The pictures that come before that key frame are not held back.
+        assert!(!shared.need_idr.load(Ordering::Acquire));
+        // A stream loaded again is watched again, and one answered soon asks for nothing.
+        ndl.load(1920, 1080, ndl::VIDEO_H265, 2).expect("load");
+        assert_eq!(shared.load_answer(&ndl, true, 700_000), DecodeStatus::Ok);
+        crate::ndl::test_support::player_says(0x16, 0);
+        assert_eq!(shared.load_answer(&ndl, false, 726_000), DecodeStatus::Ok);
     }
 
     #[test]

@@ -246,6 +246,10 @@ impl Evidence {
             Value::from(self.wifi_keepawake_version),
         );
         map.insert(
+            "screenChangeVersion".into(),
+            Value::from(self.screen_change_version),
+        );
+        map.insert(
             "privacyCurtainOffered".into(),
             Value::from(self.privacy_curtain_offered),
         );
@@ -432,6 +436,7 @@ impl Evidence {
             workstation_workspaces_offered: false,
             workstation_control_offered: false,
             wifi_keepawake_version: opt_i32("wifiKeepAwakeVersion", -1)?,
+            screen_change_version: opt_i32("screenChangeVersion", -1)?,
             privacy_curtain_offered: opt_bool("privacyCurtainOffered")?,
             monitor_switch_offered: opt_bool("monitorSwitchOffered")?,
             dvr_download_offered: opt_bool("dvrDownloadOffered")?,

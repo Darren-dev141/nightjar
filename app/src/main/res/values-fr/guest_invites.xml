@@ -4,7 +4,7 @@
     <string name="invite_expired">Cette invitation a expiré. Demandez-en une nouvelle.</string>
     <string name="invite_refused">Le PC n’a pas accepté cette invitation : elle a déjà servi, a été retirée ou a expiré. Demandez-en une nouvelle.</string>
     <string name="invite_known_pc">Cette invitation concerne un PC déjà présent dans votre liste avec un autre certificat ; Nightjar ne l’a donc pas rejoint et n’a rien modifié. Si ce PC a été réinstallé, retirez-le de la liste, puis rouvrez l’invitation.</string>
-    <string name="invite_internet_off">Activez « Jouer via Internet » dans les réglages de Nightjar, puis rouvrez l’invitation.</string>
+    <string name="invite_internet_off">Activez « Jouer par internet » dans les paramètres de Nightjar, puis rouvrez l’invitation.</string>
     <string name="invite_failed_title">Impossible de rejoindre par internet</string>
     <string name="invite_confirm_title">Rejoindre %1$s par internet ?</string>
     <string name="invite_confirm_body">Cet appareil s’associe à ce PC en invité : vous pouvez rejoindre une partie qu’on y joue quand on vous laisse entrer. L’invitation ne sert qu’une fois.</string>

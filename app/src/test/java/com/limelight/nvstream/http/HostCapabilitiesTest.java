@@ -873,6 +873,21 @@ public class HostCapabilitiesTest {
     }
 
     @Test
+    public void screenChangeNeedsExactlyTheVersionThisClientSpeaks() {
+        String host = "<RustHostVersion>8.1.0</RustHostVersion>";
+        HostCapabilities offered = caps(host + "<ScreenChangeVersion>1</ScreenChangeVersion>");
+        assertTrue(offered.has(SCREEN_CHANGE));
+        assertTrue(HostCapabilities.fromJson(offered.toJson()).has(SCREEN_CHANGE));
+        assertFalse(caps(host + "<ScreenChangeVersion>2</ScreenChangeVersion>").has(SCREEN_CHANGE));
+        for (String version : new String[] {"", "<ScreenChangeVersion>0</ScreenChangeVersion>",
+                "<ScreenChangeVersion>bad</ScreenChangeVersion>"}) {
+            assertNever(caps(host + version), SCREEN_CHANGE);
+        }
+        assertUnknown(HostCapabilities.UNKNOWN, SCREEN_CHANGE);
+        assertFalse(HostCapabilities.UNKNOWN.has(SCREEN_CHANGE));
+    }
+
+    @Test
     public void privacyCurtainMonitorSwitchAndDvrDownloadAreCapabilityGated() throws Exception {
         HostCapabilities base = TestHosts.fixture("rubylight-native-serverinfo.xml");
         for (Feature f : new Feature[] {PRIVACY_CURTAIN, MONITOR_SWITCH, DVR_DOWNLOAD}) {

@@ -1203,6 +1203,12 @@
             android:defaultValue="true" />
         <Preference android:key="pin_lock" android:title="@string/pin_lock_title"
             android:summary="@string/pin_lock_summary" android:persistent="false" />
+        <!-- Without effect while a PIN lock is on (GamesOutside, nightjar-policy's games_outside). -->
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_games_outside"
+            android:title="@string/title_games_outside"
+            android:dialogMessage="@string/summary_games_outside"
+            android:defaultValue="false" />
         <Preference android:key="backup_and_sync" android:title="@string/backup_sync_title"
             android:summary="@string/backup_sync_summary" android:persistent="false" />
         <com.limelight.preferences.MaterialSwitchPreference

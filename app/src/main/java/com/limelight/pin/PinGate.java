@@ -92,6 +92,11 @@ public final class PinGate {
 
     // ---- Entry points ----
 
+    /** Whether a PIN lock of any kind is on, unlocked or not. */
+    public static synchronized boolean lockOn(Context context) {
+        return store(context).mode() != PinStore.Mode.OFF;
+    }
+
     /** The app is locked and nothing has unlocked it. */
     public static synchronized boolean needsPinForApp(Context context) {
         PinStore store = store(context);

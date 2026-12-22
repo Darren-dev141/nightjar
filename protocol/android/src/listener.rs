@@ -651,6 +651,10 @@ impl Listener for Events {
                 let args = rate_change_args(&result).map(bridge::int);
                 b.post(m.rate_change, &args);
             }
+            ControlEvent::ScreenChange(outcome) => {
+                let args = extras::screen_change_args(&outcome).map(bridge::int);
+                b.post(m.screen_change, &args);
+            }
             ControlEvent::ClockSync { reply, received } => {
                 engine::clock_sync(&reply, platform::monotonic_us_at(received));
             }

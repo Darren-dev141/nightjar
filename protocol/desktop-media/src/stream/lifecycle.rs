@@ -513,6 +513,7 @@ impl Streaming {
             shortcut_held: None,
             mouse_down: HashSet::new(),
             touch: touch::Touch::default(),
+            taps_kept: finger_taps::system_keeps_taps(),
             touchpad: touchpad::Touchpad::default(),
             captured: false,
             fullscreen: false,
@@ -555,6 +556,7 @@ impl Streaming {
             timings: VecDeque::new(),
             frame_warp: warp_presenter,
             lut: color_lut,
+            lens: render::Lens::default(),
         };
         streaming.report_keyboard_layout();
         streaming.query_quick_suspend();

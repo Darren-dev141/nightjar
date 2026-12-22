@@ -92,6 +92,7 @@ final class GameConnection {
         launchCurtain = new LaunchCurtainController(game, LaunchCurtainController.NATIVE, screen -> {
             if (game.spinner == screen) game.spinner = null;
             screen.dismiss();
+            game.videoOutput.screens.look();
         }, text -> game.messages.alert(text, Toast.LENGTH_LONG),
                 () -> LaunchCurtainController.dismissOnHost(game.conn != null ? game.conn.nativeApiClient() : null));
     }
@@ -392,6 +393,7 @@ final class GameConnection {
         game.adaptation.clientTookBitrate = false;
         game.bitrateHandler.removeCallbacks(game.checkReconfigure);
         game.bitrateHandler.removeCallbacks(game.updateQuality);
+        game.videoOutput.screens.stop();
         game.videoOutput.clearDecoderActions();
         if (game.adaptiveQuality != null) game.adaptiveQuality.close();
         game.adaptiveQuality = null;
@@ -629,6 +631,7 @@ final class GameConnection {
             game.recoveryAppUuid = game.app.getControl() == NvApp.Control.NONE
                     ? game.app.getAppUuid() : game.conn.getHostDetails().runningGameUuid;
             game.touchInput.updateGameTouchProfile();
+            game.magnifier.onStreamReady();
             game.controllerHandler.resendControllerArrivals();
             game.overlays.updateHardwareMetricsPolling();
             LimeLog.info("Stream connected");

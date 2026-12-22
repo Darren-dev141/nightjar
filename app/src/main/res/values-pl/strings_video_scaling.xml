@@ -15,9 +15,9 @@
         <item>Środek</item>
         <item>Góra</item>
     </string-array>
-    <string name="picture_position_title">Położenie obrazu</string>
+    <string name="picture_position_title">Pozycja obrazu</string>
     <string name="picture_position_horizontal">Lewo / prawo</string>
     <string name="picture_position_vertical">Góra / dół</string>
     <string name="picture_position_center">Wyśrodkuj</string>
-    <string name="summary_picture_position">Przesuń obraz, aby ominąć wcięcie aparatu lub zakrzywione krawędzie (zapisywane dla ekranu). Zostaw na środku, chyba że obraz jest ucięty.</string>
+    <string name="summary_picture_position">Przesuń obraz, aby ominąć wycięcie aparatu lub zakrzywione krawędzie (zapisywane osobno dla każdego ekranu). Zostaw na środku, chyba że część obrazu jest ucięta.</string>
 </resources>

@@ -57,6 +57,8 @@ import java.util.concurrent.Executors;
 public class AllGamesActivity extends NightjarActivity implements HostFeed.Listener {
     /** The filter to start under: {@link HomeModel#FILTER_ALL}, "store:steam", ... */
     public static final String EXTRA_FILTER = "filter";
+    /** Words to open the search with ({@link com.limelight.outside.GameSearchActivity}). */
+    public static final String EXTRA_QUERY = "search";
     static final int MAX_COLUMNS = 6;
     private static final int COVER_WIDTH_DP = 140;
     /** How far a focused TV poster's glow reaches past its 24 dp bleed: the grid's frame keeps that much room. */
@@ -264,7 +266,7 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
         });
         searchBar = new AllGamesSearchBar(this, topRow, tools, () -> focusPending = false,
                 this::bindGrid, this::focusFirstMatch);
-        searchBar.install(state != null ? state.getString(STATE_QUERY) : null);
+        searchBar.install(state != null ? state.getString(STATE_QUERY) : getIntent().getStringExtra(EXTRA_QUERY));
         feed.bind();
     }
 
