@@ -40,6 +40,8 @@ mod sdl;
 mod settings;
 #[cfg(target_os = "linux")]
 mod stream;
+#[cfg(target_os = "linux")]
+mod trouble;
 
 /// The app id in `appinfo.json`; webOS also passes it to the process as `APPID`.
 #[cfg(target_os = "linux")]
@@ -174,19 +176,40 @@ fn run() -> i32 {
             return 1;
         }
     };
-    let mut app = match app::App::new(&sdl, multichannel, gfx.egui.clone()) {
-        Ok(app) => app,
-        Err(e) => {
-            logf!("the PC list could not open: {e}");
-            ndl::shutdown();
-            gfx.destroy(&sdl);
-            sdl.disable_wake();
-            // SAFETY: as above.
-            unsafe { (sdl.quit)() };
-            log::flush();
-            return 1;
+    let mut controllers = Vec::new();
+    let mut app = loop {
+        let mut error = match app::App::new(&sdl, multichannel, gfx.egui.clone()) {
+            Ok(app) => break app,
+            Err(e) => e,
+        };
+        logf!("the PC list could not open: {error}");
+        let dir = paths::data_dir();
+        loop {
+            let trouble = trouble::of(&dir, &error);
+            match trouble::ask(&sdl, &mut gfx, &trouble, &mut controllers) {
+                trouble::Choice::TryAgain => break,
+                trouble::Choice::PairAgain => match trouble::put_key_aside(&dir) {
+                    Ok(()) => break,
+                    Err(e) => {
+                        logf!("the old pairing key could not be moved: {e}");
+                        error = e.to_string();
+                    }
+                },
+                trouble::Choice::Close => {
+                    ndl::shutdown();
+                    gfx.destroy(&sdl);
+                    sdl.disable_wake();
+                    // SAFETY: as above.
+                    unsafe { (sdl.quit)() };
+                    log::flush();
+                    return 1;
+                }
+            }
         }
     };
+    for event in &controllers {
+        app.sdl_event(event);
+    }
     while !app.quit {
         let wait = app.wait_ms();
         let first = if wait == 0 {

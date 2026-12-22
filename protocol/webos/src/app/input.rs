@@ -142,7 +142,7 @@ impl<'a> App<'a> {
         self.dirty = true;
     }
 
-    fn nav_key(nav: Nav) -> Option<Key> {
+    pub(crate) fn nav_key(nav: Nav) -> Option<Key> {
         Some(match nav {
             Nav::Up => Key::ArrowUp,
             Nav::Down => Key::ArrowDown,
@@ -644,7 +644,7 @@ impl<'a> App<'a> {
 
 /// Whether another app covers Nightjar once `e` arrived. SDL-webOS reports both ways with window
 /// and app events; a key or click only reaches the app in front, so it also ends the background.
-pub(super) fn background_after(background: bool, e: &SdlEvent) -> bool {
+pub(crate) fn background_after(background: bool, e: &SdlEvent) -> bool {
     match e.kind() {
         sdl::APP_DID_ENTER_BACKGROUND => true,
         sdl::APP_DID_ENTER_FOREGROUND | sdl::KEYDOWN | sdl::MOUSEBUTTONDOWN => false,

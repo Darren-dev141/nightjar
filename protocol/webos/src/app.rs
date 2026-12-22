@@ -46,6 +46,7 @@ mod session;
 mod tests;
 
 use input::StreamInputMode;
+pub(crate) use input::background_after;
 use overlay::Overlay;
 
 /// Maximum number of ready box-art GPU textures retained in VRAM on the TV before LRU eviction.
@@ -265,7 +266,6 @@ pub struct App<'a> {
 impl<'a> App<'a> {
     pub fn new(sdl: &'a Sdl, multichannel: bool, egui: egui::Context) -> Result<Self, String> {
         let (tx, rx) = mpsc::channel();
-        let hosts = Hosts::open(tx.clone())?;
         // The panel's size and rate arrive from a thread (`Event::Panel`); 4K60 until then,
         // or 1080p60 on a TV older than webOS 5.
         let webos_major = crate::settings::webos_major();
@@ -288,6 +288,8 @@ impl<'a> App<'a> {
         let _ = std::fs::remove_file(dir.join("webos_settings.json"));
         let first_start = !dir.join("settings.json").exists();
         let store = Store::at(dir).map_err(|e| format!("The settings folder could not open: {e}"))?;
+        // Last of what can fail: it starts polling the PCs.
+        let hosts = Hosts::open(tx.clone())?;
         let mut settings: Settings = store.settings();
         let mut first_save = Ok(());
         if first_start {
