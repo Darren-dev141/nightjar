@@ -32,6 +32,8 @@ public final class WorkOverviewView extends LinearLayout {
     private final WorkBrowserInviteView browserInvite;
     private final MaterialButton continueButton;
     private final MaterialButton disconnectButton;
+    private final MaterialButton endButton;
+    private final LinearLayout actions;
     private final RowGroup session;
     private final LinearLayout columns;
     private final MaterialButton watchButton;
@@ -57,11 +59,22 @@ public final class WorkOverviewView extends LinearLayout {
         watchButton.setId(View.generateViewId());
         handoffButton = WorkStyle.button(context, context.getString(R.string.ws_overview_handoff), false);
         handoffButton.setId(View.generateViewId());
-        WorkStyle.add(this, WorkStyle.buttons(context, continueButton, disconnectButton, watchButton, handoffButton), 0);
+        endButton = WorkStyle.danger(context, context.getString(R.string.ws_toolbar_end));
+        endButton.setId(View.generateViewId());
+        disconnectButton.setIconResource(R.drawable.ic_stream_leave);
+        endButton.setIconResource(R.drawable.ic_glass_power);
+        int height = getResources().getDimensionPixelSize(R.dimen.stage_action);
+        for (MaterialButton button : new MaterialButton[] {continueButton, disconnectButton, watchButton, handoffButton, endButton}) {
+            button.setMinHeight(height);
+            button.setMinimumHeight(height);
+        }
+        actions = WorkStyle.column(context);
+        WorkStyle.add(actions, new WorkActions(context, continueButton, disconnectButton, watchButton, handoffButton, endButton), 0);
+        WorkStyle.add(this, actions, 0);
 
         statusMessageView = WorkStyle.supporting(context, "");
         statusMessageView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        WorkStyle.add(this, statusMessageView, R.dimen.nj_space_m);
+        WorkStyle.add(actions, statusMessageView, R.dimen.nj_space_m);
 
         columns = WorkStyle.column(context);
         WorkStyle.addSection(this, columns);
@@ -130,6 +143,8 @@ public final class WorkOverviewView extends LinearLayout {
             WorkHostState.AttachmentIdentity confirmed = state.currentAttachmentIdentity();
             WorkLifecycleDialogs.confirmHandoff(getContext(), () -> state.releaseControl(confirmed));
         });
+        endButton.setOnClickListener(v ->
+                WorkLifecycleDialogs.confirmEnd(getContext(), () -> state.end(true)));
         refreshButton.setOnClickListener(v -> state.refreshStatus());
 
         render();
@@ -200,6 +215,8 @@ public final class WorkOverviewView extends LinearLayout {
             continueButton.setText(context.getString(R.string.ws_overview_watch));
             primaryIsWatch = !attached;
         }
+        // Starting has the play mark, as a game does; the other words say what they do.
+        continueButton.setIconResource(!state.hasStatus() || state.isEnded() || state.isDetached() ? R.drawable.ic_glass_play : 0);
         // The one that takes over keeps the focus the other had.
         View shown = attached ? disconnectButton : continueButton;
         View hidden = attached ? continueButton : disconnectButton;
@@ -213,6 +230,7 @@ public final class WorkOverviewView extends LinearLayout {
         watchButton.setEnabled(showWatch);
         handoffButton.setVisibility(state.canReleaseControl() ? View.VISIBLE : View.GONE);
         handoffButton.setEnabled(state.canReleaseControl());
+        endButton.setVisibility(attached && grants.control ? View.VISIBLE : View.GONE);
 
         viewerManagement.render();
         browserInvite.render();
@@ -225,6 +243,16 @@ public final class WorkOverviewView extends LinearLayout {
 
         showWorkspaceHint();
         requestLayout();
+    }
+
+    /**
+     * Hands the page the actions and what came of them, to stand under the PC's name whatever section is shown. This view goes on
+     * keeping them up to date.
+     */
+    public View releaseActions() {
+        removeView(actions);
+        ((LayoutParams) columns.getLayoutParams()).topMargin = 0;
+        return actions;
     }
 
     /** Mounts a live WorkspacePanel inside the overview without replacing the surrounding controls. */
@@ -288,6 +316,7 @@ public final class WorkOverviewView extends LinearLayout {
     }
     public MaterialButton watchButton() { return watchButton; }
     public MaterialButton handoffButton() { return handoffButton; }
+    public MaterialButton endButton() { return endButton; }
     public MaterialButton refreshButton() { return refreshButton; }
     public TextView readinessView() { return readinessView; }
     public TextView controllerView() { return controllerView; }

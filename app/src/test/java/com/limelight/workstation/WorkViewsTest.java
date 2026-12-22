@@ -365,6 +365,67 @@ public class WorkViewsTest {
         }
     }
 
+    /** The page's head has the session's actions whatever section is open; the bar then leaves them out and shows only in a session. */
+    @Test
+    public void theHeadsActionsStayUpToDateAndTheBarLeavesThemOut() throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = connectedState();
+            WorkSubViews views = new WorkSubViews(activity, state);
+            WorkToolbar toolbar = new WorkToolbar(activity, state, () -> { });
+            try {
+                View head = views.overviewView().releaseActions();
+                assertNull(head.getParent());
+                toolbar.setActionsInHead();
+                assertTrue(toolbar.isNeeded());
+                assertEquals(View.GONE, toolbar.disconnectButton().getVisibility());
+                assertEquals(View.GONE, toolbar.endButton().getVisibility());
+                assertEquals(View.GONE, toolbar.continueButton().getVisibility());
+                assertEquals(View.VISIBLE, toolbar.restartButton().getVisibility());
+                assertEquals("Disconnect", views.overviewView().primaryButton().getText().toString());
+                assertEquals(View.VISIBLE, views.overviewView().endButton().getVisibility());
+
+                views.selectTab(WorkSubViews.TAB_APPLICATIONS);
+                transport.calls.clear();
+                views.overviewView().endButton().performClick();
+                AlertDialog end = latestDialog();
+                end.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+                idle();
+                assertTrue("Cancel never ends the workstation", transport.calls.isEmpty());
+
+                state.applyStatusJson(Json.parseObject(STATUS_JSON.replace("\"phase\":\"active\"", "\"phase\":\"ended\"")));
+                assertEquals("Start", views.overviewView().primaryButton().getText().toString());
+                assertEquals("nothing to end", View.GONE, views.overviewView().endButton().getVisibility());
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h800dp-port-mdpi")
+    public void onAPhoneTheFirstActionFillsItsOwnLine() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            View[] actions = new View[3];
+            for (int i = 0; i < 3; i++) {
+                actions[i] = new View(controller.get());
+                actions[i].setMinimumWidth(100);
+                actions[i].setMinimumHeight(50);
+            }
+            WorkActions row = new WorkActions(controller.get(), actions);
+            row.measure(View.MeasureSpec.makeMeasureSpec(368, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            row.layout(0, 0, row.getMeasuredWidth(), row.getMeasuredHeight());
+            assertEquals(368, actions[0].getWidth());
+            assertTrue(actions[1].getTop() > actions[0].getBottom());
+            assertEquals("the others share the next", actions[1].getTop(), actions[2].getTop());
+            assertEquals(0, actions[1].getLeft());
+            assertEquals(368, actions[2].getRight());
+            assertEquals(actions[2].getBottom(), row.getMeasuredHeight());
+        }
+    }
+
     @Test
     public void activeOverviewContinueHereTakesOverWithoutAttachmentInsteadOfResuming() throws Exception {
         try (ActivityController<TestScreen> controller =
