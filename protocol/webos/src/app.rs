@@ -236,6 +236,8 @@ pub struct App<'a> {
     /// Points per pixel of the last frame, to place the pointer.
     points_per_pixel: f32,
     input_source: InputSource,
+    /// Another app covers Nightjar. SDL still reads the controllers then, for the app in front.
+    background: bool,
     pub quit: bool,
     dirty: bool,
     /// Next egui repaint deadline (`None` when egui reported `Duration::MAX`).
@@ -335,6 +337,7 @@ impl<'a> App<'a> {
             window: (1920, 1080),
             points_per_pixel: 1.0,
             input_source: InputSource::Keyboard,
+            background: false,
             quit: false,
             dirty: true,
             repaint_at: None,

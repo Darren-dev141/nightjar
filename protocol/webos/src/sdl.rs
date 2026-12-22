@@ -32,6 +32,7 @@ pub const GL_CONTEXT_PROFILE_ES: c_int = 0x4;
 pub const QUIT: u32 = 0x100;
 pub const APP_TERMINATING: u32 = 0x101;
 pub const APP_WILL_ENTER_BACKGROUND: u32 = 0x103;
+pub const APP_DID_ENTER_BACKGROUND: u32 = 0x104;
 pub const APP_DID_ENTER_FOREGROUND: u32 = 0x106;
 pub const WINDOWEVENT: u32 = 0x200;
 pub const KEYDOWN: u32 = 0x300;
@@ -57,9 +58,12 @@ pub const SENSOR_ACCEL: i32 = 1;
 pub const SENSOR_GYRO: i32 = 2;
 
 // Window event ids.
+pub const WINDOWEVENT_SHOWN: u8 = 1;
 pub const WINDOWEVENT_HIDDEN: u8 = 2;
 pub const WINDOWEVENT_SIZE_CHANGED: u8 = 6;
 pub const WINDOWEVENT_MINIMIZED: u8 = 7;
+pub const WINDOWEVENT_RESTORED: u8 = 9;
+pub const WINDOWEVENT_FOCUS_GAINED: u8 = 12;
 pub const WINDOWEVENT_CLOSE: u8 = 14;
 
 // Game controller buttons and axes (SDL_GameControllerButton, SDL_GameControllerAxis).

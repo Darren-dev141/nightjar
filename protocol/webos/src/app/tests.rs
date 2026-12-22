@@ -9,7 +9,7 @@ use nightjar_desktop_config::config::{MouseMode, Settings};
 use crate::keyboard::Keyboard;
 
 use super::events::tv_decoder_behind_tick;
-use super::input::{StreamInputMode, apply_text_input};
+use super::input::{StreamInputMode, apply_text_input, background_after};
 use super::render::{WaitSchedule, duration_to_wait_ms, should_draw_frame};
 use super::session::{server_command_payload, stream_controls_hint};
 use super::{Event, LaunchSpec, host_record_from_entry};
@@ -386,6 +386,41 @@ fn host_record_from_entry_preserves_shared_and_extra_fields() {
         record.extra.get("custom_flag"),
         Some(&serde_json::json!(true))
     );
+}
+
+#[test]
+fn controllers_play_the_app_in_front_until_nightjar_is_back() {
+    use crate::sdl;
+    let event = |kind: u32, window: u8| {
+        let mut e = sdl::Event::default();
+        e.bytes[0..4].copy_from_slice(&kind.to_ne_bytes());
+        e.bytes[12] = window;
+        e
+    };
+    let window = |id| event(sdl::WINDOWEVENT, id);
+    for leaves in [
+        window(sdl::WINDOWEVENT_MINIMIZED),
+        window(sdl::WINDOWEVENT_HIDDEN),
+        event(sdl::APP_DID_ENTER_BACKGROUND, 0),
+    ] {
+        assert!(background_after(false, &leaves));
+    }
+    // A press meant for the other app changes nothing.
+    assert!(background_after(true, &event(sdl::CONTROLLERBUTTONDOWN, 0)));
+    assert!(!background_after(
+        false,
+        &event(sdl::CONTROLLERBUTTONDOWN, 0)
+    ));
+    for returns in [
+        window(sdl::WINDOWEVENT_SHOWN),
+        window(sdl::WINDOWEVENT_RESTORED),
+        window(sdl::WINDOWEVENT_FOCUS_GAINED),
+        event(sdl::APP_DID_ENTER_FOREGROUND, 0),
+        event(sdl::KEYDOWN, 0),
+        event(sdl::MOUSEBUTTONDOWN, 0),
+    ] {
+        assert!(!background_after(true, &returns));
+    }
 }
 
 #[test]

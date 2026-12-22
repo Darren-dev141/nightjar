@@ -157,6 +157,7 @@ impl<'a> App<'a> {
     }
 
     pub fn sdl_event(&mut self, e: &SdlEvent) {
+        self.background = background_after(self.background, e);
         match e.kind() {
             sdl::USEREVENT => {}
             sdl::QUIT | sdl::APP_TERMINATING => self.quit = true,
@@ -290,11 +291,16 @@ impl<'a> App<'a> {
             }
             sdl::CONTROLLERBUTTONDOWN | sdl::CONTROLLERBUTTONUP => {
                 let down = e.kind() == sdl::CONTROLLERBUTTONDOWN;
+                let which = e.controller_which();
+                let button = e.controller_button();
+                if self.background {
+                    // It plays the app in front: here it would press what nobody sees.
+                    self.pads.observe_button(which, button, down);
+                    return;
+                }
                 if down {
                     self.launcher_awake_until = Some(Instant::now() + LAUNCHER_AWAKE);
                 }
-                let which = e.controller_which();
-                let button = e.controller_button();
                 if self.running.is_some() && !self.overlay.open && self.curtain_down() {
                     if down {
                         self.set_input_source(self.pad_input_source(which));
@@ -358,6 +364,10 @@ impl<'a> App<'a> {
             sdl::CONTROLLERAXISMOTION => {
                 let which = e.controller_which();
                 let (axis, value) = e.controller_axis();
+                if self.background {
+                    self.pads.observe_axis(which, axis, value);
+                    return;
+                }
                 if self.streaming_input() {
                     if let Some(running) = &self.running {
                         let pads = &mut self.pads;
@@ -627,6 +637,23 @@ impl<'a> App<'a> {
             return;
         }
         self.nav_tap(key);
+    }
+}
+
+/// Whether another app covers Nightjar once `e` arrived. SDL-webOS reports both ways with window
+/// and app events; a key or click only reaches the app in front, so it also ends the background.
+pub(super) fn background_after(background: bool, e: &SdlEvent) -> bool {
+    match e.kind() {
+        sdl::APP_DID_ENTER_BACKGROUND => true,
+        sdl::APP_DID_ENTER_FOREGROUND | sdl::KEYDOWN | sdl::MOUSEBUTTONDOWN => false,
+        sdl::WINDOWEVENT => match e.window_event() {
+            sdl::WINDOWEVENT_HIDDEN | sdl::WINDOWEVENT_MINIMIZED => true,
+            sdl::WINDOWEVENT_SHOWN
+            | sdl::WINDOWEVENT_RESTORED
+            | sdl::WINDOWEVENT_FOCUS_GAINED => false,
+            _ => background,
+        },
+        _ => background,
     }
 }
 
