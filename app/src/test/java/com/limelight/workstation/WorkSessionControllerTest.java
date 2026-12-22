@@ -658,6 +658,33 @@ public class WorkSessionControllerTest {
     }
 
     @Test
+    public void workWithoutAWindowSaysSoAndStaysConnected() {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        host.primarySurfaceHost = new WorkSurfaceHost(app);
+        WorkSessionController controller = new WorkSessionController(
+                client(), bridge, certDer, host, Runnable::run, Runnable::run);
+        attachSession(controller);
+        controller.pollTickOffMainForTest();
+        android.widget.TextView message = host.primarySurfaceHost.blankMessage();
+        assertEquals(android.view.View.GONE, message.getVisibility());
+
+        bridge.noWindowOpen = true;
+        bridge.transportEvents.add(new String[]{"video_waiting", "video"});
+        controller.pollTickOffMainForTest();
+        assertEquals(app.getString(com.limelight.R.string.ws_no_window),
+                message.getText().toString());
+        assertEquals(android.view.View.VISIBLE, message.getVisibility());
+        assertTrue(controller.isConnected());
+        assertEquals(0, org.robolectric.shadows.ShadowToast.shownToastCount());
+
+        bridge.noWindowOpen = false;
+        bridge.transportEvents.add(new String[]{"video_bound", "video"});
+        controller.pollTickOffMainForTest();
+        assertEquals(android.view.View.GONE, message.getVisibility());
+    }
+
+    @Test
     public void reconnectableTransportLossKeepsTheHandleForResume() {
         bridge.reconnectSupported = true;
         WorkSessionController controller = controller();
