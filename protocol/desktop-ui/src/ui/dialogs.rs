@@ -393,7 +393,7 @@ pub(super) fn now_playing_title(device: &str) -> String {
 
 /// egui gives a modal's area the dialog role. Use its visible title as the accessible
 /// name, leaving the instructions and any pairing PIN as separate readable content.
-fn name_dialog(title: Response) -> Response {
+pub(super) fn name_dialog(title: Response) -> Response {
     title
         .ctx
         .accesskit_node_builder(title.layer_id.id, |dialog| {
