@@ -402,9 +402,25 @@ pub(in crate::ui) use view::{simple_hdr_name, simple_smoothness_name};
 use widgets::banner;
 use widgets::{ListPlace, notice, section_chip};
 
+/// A title's line in the page heads' type, a little smaller where `width` is short of it.
+fn title_line(ui: &Ui, words: &str, width: f32) -> std::sync::Arc<egui::Galley> {
+    let wanted = chrome::measure(ui, words, bold(text::LARGE_TITLE));
+    let size = (text::LARGE_TITLE * width / wanted.max(1.0)).clamp(text::TITLE, text::LARGE_TITLE);
+    let format = egui::TextFormat {
+        font_id: bold(size),
+        color: *ON_SURFACE,
+        extra_letter_spacing: design_tokens::TYPE_LARGE_TITLE_TRACK,
+        line_height: Some(design_tokens::TYPE_LARGE_TITLE_LINE),
+        ..Default::default()
+    };
+    let mut job = egui::text::LayoutJob::single_section(words.to_owned(), format);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    ui.painter().layout_job(job)
+}
+
 /// A page's title, for a screen reader too, at most `width` wide.
 fn heading(ui: &mut Ui, words: &str, width: f32) {
-    let title = title_galley(ui, words, width);
+    let title = title_line(ui, words, width);
     let (rect, _) = ui.allocate_exact_size(title.size(), Sense::hover());
     let said = ui.interact(rect, Id::unique("page-title"), Sense::hover());
     said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, words));
@@ -1089,7 +1105,7 @@ impl Launcher {
         commands: &mut Vec<Command>,
     ) {
         let width = ui.available_width().min(SETTINGS_W);
-        let title_w = title_galley(ui, words, f32::MAX).size().x;
+        let title_w = title_line(ui, words, f32::MAX).size().x;
         let room = width - title_w - space::L;
         if room >= 160.0 {
             ui.allocate_ui_with_layout(

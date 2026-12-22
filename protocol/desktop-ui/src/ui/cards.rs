@@ -359,58 +359,40 @@ pub(super) fn all_tile(ui: &mut Ui, count: usize, said: &str, width: f32) -> Res
     response
 }
 
-/// A card's title and subtitle: centred in `rect`, or flush left under it.
-/// Draws only the rows whose vertical band intersects `ui.clip_rect()` (plus a one-row buffer and
-/// sorted `pinned` row indices such as row 0 or a focused/restored off-screen row), advancing the
-/// cursor accurately across skipped blocks so total height and scrollbar metrics never shift.
+/// Draws only the rows of a list that are on screen, their neighbours, and the `pinned` ones (the first, or
+/// one off screen that has the focus or gets it back). `height` says how high each row is, so the rows that
+/// are passed over keep their place and the scroll bar its length.
 pub(super) fn draw_culled_rows(
     ui: &mut Ui,
     total: usize,
-    row_h: f32,
+    height: impl Fn(usize) -> f32,
     pinned: &[usize],
     mut draw: impl FnMut(&mut Ui, usize),
 ) {
-    if total == 0 {
-        return;
-    }
     let gap = ui.spacing().item_spacing.y;
-    let stride = (row_h + gap).max(1.0);
-    let top_y = ui.cursor().top();
-    let clip = ui.clip_rect().expand2(vec2(0.0, stride + LIFT));
-    let first_vis = (((clip.top() - top_y) / stride).floor().max(0.0) as usize).min(total);
-    let end_vis = (((clip.bottom() - top_y) / stride).ceil().max(0.0) as usize).min(total);
-
-    let skip_rows = |ui: &mut Ui, count: usize| {
-        if count > 0 {
-            let height = (count as f32 * stride - gap).max(0.0);
-            ui.allocate_space(vec2(1.0, height));
+    let clip = ui.clip_rect();
+    let mut top = ui.cursor().top();
+    // How much was passed over since the last row drawn, with the gaps between.
+    let mut passed = 0.0;
+    let pass = |ui: &mut Ui, passed: &mut f32| {
+        if *passed > 0.0 {
+            ui.allocate_space(vec2(1.0, (*passed - gap).max(0.0)));
+            *passed = 0.0;
         }
     };
-
-    let mut cursor = 0usize;
-    for &p in pinned {
-        if p < first_vis && p >= cursor && p < total {
-            skip_rows(ui, p - cursor);
-            ui.push_id(p, |ui| draw(ui, p));
-            cursor = p + 1;
+    for row in 0..total {
+        let step = height(row) + gap;
+        let near = step + LIFT;
+        let shown = top + step + near >= clip.top() && top - near <= clip.bottom();
+        if shown || pinned.contains(&row) {
+            pass(ui, &mut passed);
+            ui.push_id(row, |ui| draw(ui, row));
+        } else {
+            passed += step;
         }
+        top += step;
     }
-    if first_vis > cursor {
-        skip_rows(ui, first_vis - cursor);
-        cursor = first_vis;
-    }
-    for row in cursor..end_vis {
-        ui.push_id(row, |ui| draw(ui, row));
-    }
-    cursor = end_vis;
-    for &p in pinned {
-        if p >= cursor && p < total {
-            skip_rows(ui, p - cursor);
-            ui.push_id(p, |ui| draw(ui, p));
-            cursor = p + 1;
-        }
-    }
-    skip_rows(ui, total.saturating_sub(cursor));
+    pass(ui, &mut passed);
 }
 
 /// Inserts `row` into a tiny sorted pinned-row list without heap allocation.
