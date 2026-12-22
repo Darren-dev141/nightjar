@@ -584,6 +584,7 @@ fn connect(
         client: &client,
         request: launch,
         info: &info,
+        interrupt,
     };
     let launched = match unless_cancelled(interrupt, || {
         execute_launch_or_resume(&transport, &info, &target, opts, &confirm)
