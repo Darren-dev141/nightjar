@@ -8,6 +8,7 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 pub mod apps;
+mod bar;
 pub mod browser;
 pub mod devices;
 pub mod dialogs;

@@ -1030,9 +1030,29 @@ pub(crate) fn menu_entry(trigger: Id, n: usize, key: &str) -> Id {
     trigger.with(("row", n, &key.to_owned()))
 }
 
-/// The menu of the button `trigger`, which was `used` in this pass. It draws from the next pass on, so
-/// the key that opened it does not pick its first entry too.
+/// The menu of the button `trigger`, which was `used` in this pass.
 pub(crate) fn menu(ctx: &Context, trigger: Id, used: bool, items: &[Item<'_>]) -> Option<usize> {
+    let entries: Vec<PopoverItem> = items
+        .iter()
+        .map(|item| PopoverItem {
+            id: item.key.to_owned(),
+            label: item.words.to_owned(),
+            count: None,
+            selected: false,
+            leading: PopoverLeading::Icon(item.icon),
+        })
+        .collect();
+    menu_of(ctx, trigger, used, &entries)
+}
+
+/// [`menu`] with entries of which one may be the current one. It draws from the next pass on, so the
+/// key that opened it does not pick its first entry too.
+pub(crate) fn menu_of(
+    ctx: &Context,
+    trigger: Id,
+    used: bool,
+    items: &[PopoverItem],
+) -> Option<usize> {
     let now = ctx.cumulative_pass_nr();
     if used && !items.is_empty() {
         popover::reset_focus_state(ctx, trigger);
@@ -1046,19 +1066,9 @@ pub(crate) fn menu(ctx: &Context, trigger: Id, used: bool, items: &[Item<'_>]) -
     }
     let mut stays = drawn + 1 >= now && !items.is_empty();
     let anchor = ctx.read_response(trigger).map(|r| r.rect);
-    let picked = anchor.filter(|_| stays).and_then(|anchor| {
-        let entries: Vec<PopoverItem> = items
-            .iter()
-            .map(|item| PopoverItem {
-                id: item.key.to_owned(),
-                label: item.words.to_owned(),
-                count: None,
-                selected: false,
-                leading: PopoverLeading::Icon(item.icon),
-            })
-            .collect();
-        popover::menu(ctx, trigger, anchor, &entries, &mut stays)
-    });
+    let picked = anchor
+        .filter(|_| stays)
+        .and_then(|anchor| popover::menu(ctx, trigger, anchor, items, &mut stays));
     ctx.data_mut(|d| {
         if stays {
             d.insert_temp::<OpenMenu>(open_menu_key(), (trigger, now));
@@ -1067,6 +1077,16 @@ pub(crate) fn menu(ctx: &Context, trigger: Id, used: bool, items: &[Item<'_>]) -
         }
     });
     picked
+}
+
+/// Forgets the menu of `trigger`, if it is the open one.
+pub(crate) fn close_menu(ctx: &Context, trigger: Id) {
+    ctx.data_mut(|d| {
+        let open = d.get_temp::<OpenMenu>(open_menu_key());
+        if open.is_some_and(|(of, _)| of == trigger) {
+            d.remove::<OpenMenu>(open_menu_key());
+        }
+    });
 }
 
 /// A question over the page. Answers whether Escape or a press beside it closes it.
