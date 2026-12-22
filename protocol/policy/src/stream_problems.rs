@@ -4,8 +4,12 @@
 //! that stands still finds the reason and the way out. Shared by desktop and Android; each says a
 //! problem in its own text for [`key`]. Nothing here acts: the page offers Reconnect where
 //! [`reconnect_helps`].
+//!
+//! The colour problems of a game that switches HDR on through the graphics card's own interface
+//! come with a remedy of the PC's ([`Colour`]): one button right at the text, then its Undo. The
+//! Stream Doctor's card shows the same lines.
 
-use rubylight_native_api::doctor::HostProblem;
+use rubylight_native_api::doctor::{ActiveTrial, DoctorSnapshot, HostProblem, RemedyId};
 
 /// How long an answer counts: older problems may be over, so a page reopened later, or one whose
 /// reads fail, says nothing.
@@ -35,6 +39,7 @@ enum Part {
     Sound,
     Input,
     Place,
+    Colour,
 }
 
 fn part(problem: HostProblem) -> Option<Part> {
@@ -51,14 +56,20 @@ fn part(problem: HostProblem) -> Option<Part> {
         | HostProblem::InputBlocked
         | HostProblem::InputNotAllowed => Part::Input,
         HostProblem::GamesOnMonitor => Part::Place,
+        HostProblem::HdrPictureUnlabelled | HostProblem::HdrNeedsRealDisplay => Part::Colour,
         HostProblem::Unknown => return None,
     })
 }
 
-/// The problems to show, in the PC's order.
+/// Whether the problem is about the picture's colours: the stream plays, so it comes last.
+fn of_colour(problem: HostProblem) -> bool {
+    part(problem) == Some(Part::Colour)
+}
+
+/// The problems to show, in the PC's order, one of the picture's colours after the others.
 pub fn shown(problems: &[HostProblem], uses: Uses) -> Vec<HostProblem> {
     let mut parts = Vec::new();
-    problems
+    let mut shown: Vec<_> = problems
         .iter()
         .copied()
         .filter(|&problem| {
@@ -66,7 +77,7 @@ pub fn shown(problems: &[HostProblem], uses: Uses) -> Vec<HostProblem> {
                 return false;
             };
             let used = match part {
-                Part::Picture | Part::Place => uses.picture,
+                Part::Picture | Part::Place | Part::Colour => uses.picture,
                 Part::Sound => uses.sound,
                 Part::Input if problem == HostProblem::ControllerDriver => uses.controller,
                 Part::Input => uses.input,
@@ -77,7 +88,173 @@ pub fn shown(problems: &[HostProblem], uses: Uses) -> Vec<HostProblem> {
             }
             first
         })
-        .collect()
+        .collect();
+    shown.sort_by_key(|&problem| of_colour(problem));
+    shown
+}
+
+/// A remedy's button: apply it, or undo its trial.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Press {
+    pub remedy: RemedyId,
+    pub undo: bool,
+}
+
+/// A line about the picture's colours, with the button that goes with it ([`Self::press`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Colour {
+    /// The problem alone: there is no remedy for this device to press, so the text says what else
+    /// helps.
+    Plain(HostProblem),
+    /// The picture looks like HDR10; the PC can read it as such.
+    LooksLikeHdr10,
+    /// The PC reads the picture as HDR10 for this stream.
+    ReadAsHdr10,
+    /// The PC can play the game on this HDR display from its next start.
+    CanPlayOn(String),
+    /// It can, once this device has the Host control permission.
+    PlayOnNeedsHostControl(String),
+    /// It can, but the choice is the device's that started the stream.
+    PlayOnIsTheOwners(String),
+    /// The PC plays the game on its HDR display from the game's next start.
+    PlaysOnHdrDisplay,
+}
+
+impl Colour {
+    /// The line's name for the apps' texts.
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::Plain(problem) => key(*problem),
+            Self::LooksLikeHdr10 => "looks_like_hdr10",
+            Self::ReadAsHdr10 => "read_as_hdr10",
+            Self::CanPlayOn(_) => "can_play_on",
+            Self::PlayOnNeedsHostControl(_) => "play_on_needs_host_control",
+            Self::PlayOnIsTheOwners(_) => "play_on_is_the_owners",
+            Self::PlaysOnHdrDisplay => "plays_on_hdr_display",
+        }
+    }
+
+    /// The display the line names.
+    pub fn display(&self) -> Option<&str> {
+        match self {
+            Self::CanPlayOn(display)
+            | Self::PlayOnNeedsHostControl(display)
+            | Self::PlayOnIsTheOwners(display) => Some(display),
+            Self::Plain(_) | Self::LooksLikeHdr10 | Self::ReadAsHdr10 | Self::PlaysOnHdrDisplay => {
+                None
+            }
+        }
+    }
+
+    /// What the line's button does; None for a line without one.
+    pub fn press(&self) -> Option<Press> {
+        let (remedy, undo) = match self {
+            Self::LooksLikeHdr10 => (RemedyId::Hdr10Picture, false),
+            Self::ReadAsHdr10 => (RemedyId::Hdr10Picture, true),
+            Self::CanPlayOn(_) => (RemedyId::HdrDisplay, false),
+            Self::PlaysOnHdrDisplay => (RemedyId::HdrDisplay, true),
+            Self::Plain(_) | Self::PlayOnNeedsHostControl(_) | Self::PlayOnIsTheOwners(_) => {
+                return None;
+            }
+        };
+        Some(Press { remedy, undo })
+    }
+}
+
+/// The PC's trial of `remedy` that may be undone.
+pub fn undoable(snapshot: &DoctorSnapshot, remedy: RemedyId) -> Option<&ActiveTrial> {
+    snapshot
+        .active_trials
+        .iter()
+        .find(|trial| trial.remedy == remedy && trial.can_undo)
+}
+
+/// Whether this device may apply `remedy` now: it owns the stream and the PC lets it.
+pub fn applies(snapshot: &DoctorSnapshot, remedy: RemedyId) -> bool {
+    snapshot.caller_is_owner
+        && snapshot
+            .eligible_remedies
+            .iter()
+            .any(|eligible| eligible.id == remedy && eligible.configurable)
+}
+
+/// The lines about the picture's colours for a device that shows it: a remedy in force with its
+/// Undo, which stays when the PC no longer sees the problem it solved, and the PC's first problem
+/// without one.
+pub fn colour(snapshot: &DoctorSnapshot) -> Vec<Colour> {
+    let in_force = |remedy| undoable(snapshot, remedy).is_some();
+    let mut lines = Vec::new();
+    if snapshot.caller_is_owner {
+        if in_force(RemedyId::Hdr10Picture) {
+            lines.push(Colour::ReadAsHdr10);
+        }
+        if in_force(RemedyId::HdrDisplay) {
+            lines.push(Colour::PlaysOnHdrDisplay);
+        }
+    }
+    let open = snapshot.problems.iter().find_map(|&problem| match problem {
+        HostProblem::HdrPictureUnlabelled if !in_force(RemedyId::Hdr10Picture) => {
+            Some(if applies(snapshot, RemedyId::Hdr10Picture) {
+                Colour::LooksLikeHdr10
+            } else {
+                Colour::Plain(problem)
+            })
+        }
+        HostProblem::HdrNeedsRealDisplay if !in_force(RemedyId::HdrDisplay) => {
+            Some(real_display(snapshot))
+        }
+        _ => None,
+    });
+    lines.extend(open);
+    lines
+}
+
+/// The line for a game that offers HDR only on a real display.
+fn real_display(snapshot: &DoctorSnapshot) -> Colour {
+    let named = snapshot
+        .eligible_remedies
+        .iter()
+        .find(|eligible| eligible.id == RemedyId::HdrDisplay)
+        .and_then(|eligible| {
+            let display = eligible.display.as_deref()?.trim();
+            (!display.is_empty()).then(|| (eligible, display.to_owned()))
+        });
+    match named {
+        Some((_, display)) if !snapshot.caller_is_owner => Colour::PlayOnIsTheOwners(display),
+        Some((eligible, display)) if eligible.configurable => Colour::CanPlayOn(display),
+        Some((eligible, display))
+            if eligible.reason.as_deref() == Some("host_control_required") =>
+        {
+            Colour::PlayOnNeedsHostControl(display)
+        }
+        _ => Colour::Plain(HostProblem::HdrNeedsRealDisplay),
+    }
+}
+
+/// What the page shows of one answer of the PC's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Page {
+    /// The problems that say it all in their own text, first.
+    pub problems: Vec<HostProblem>,
+    /// The lines about the picture's colours, after them.
+    pub colour: Vec<Colour>,
+    /// The page offers a reconnect.
+    pub reconnect: bool,
+}
+
+/// The page for `snapshot` on a device that uses `uses` of the stream.
+pub fn page(snapshot: &DoctorSnapshot, uses: Uses) -> Page {
+    let mut problems = shown(&snapshot.problems, uses);
+    problems.retain(|&problem| !of_colour(problem));
+    Page {
+        reconnect: reconnect_helps(&problems),
+        problems,
+        colour: if uses.picture {
+            colour(snapshot)
+        } else {
+            Vec::new()
+        },
+    }
 }
 
 /// The problem's name for the apps' texts, as on the wire.
@@ -95,22 +272,26 @@ pub fn key(problem: HostProblem) -> &'static str {
         HostProblem::InputBlocked => "input_blocked",
         HostProblem::InputNotAllowed => "input_not_allowed",
         HostProblem::GamesOnMonitor => "games_on_monitor",
+        HostProblem::HdrPictureUnlabelled => "hdr_picture_unlabelled",
+        HostProblem::HdrNeedsRealDisplay => "hdr_needs_real_display",
         HostProblem::Unknown => "unknown",
     }
 }
 
 /// Whether the texts end in a reconnect, so the page offers one: all but a PC that is locked or
-/// asks for permission, where the new stream would meet the same screen.
+/// asks for permission, where the new stream would meet the same screen, and the picture's
+/// colours, which a new stream shows the same.
 pub fn reconnect_helps(shown: &[HostProblem]) -> bool {
     shown
         .iter()
-        .any(|&problem| problem != HostProblem::InputBlocked)
+        .any(|&problem| problem != HostProblem::InputBlocked && !of_colour(problem))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use HostProblem::*;
+    use rubylight_native_api::doctor::EligibleRemedy;
 
     const PLAYER: Uses = Uses {
         picture: true,
@@ -128,6 +309,8 @@ mod tests {
             SoundUnavailable,
             ControllerDriver,
             InputNotAllowed,
+            HdrNeedsRealDisplay,
+            HdrPictureUnlabelled,
             GamesOnMonitor,
             Unknown,
         ];
@@ -137,8 +320,10 @@ mod tests {
                 PictureStopped,
                 SoundStopped,
                 ControllerDriver,
-                GamesOnMonitor
-            ]
+                GamesOnMonitor,
+                HdrNeedsRealDisplay
+            ],
+            "the colours last, wherever the PC names them"
         );
         assert!(shown(&[Unknown], PLAYER).is_empty());
         assert!(shown(&[], PLAYER).is_empty());
@@ -167,7 +352,13 @@ mod tests {
         };
         assert_eq!(
             shown(
-                &[PictureStopped, SoundStopped, InputNotReady, GamesOnMonitor],
+                &[
+                    PictureStopped,
+                    SoundStopped,
+                    InputNotReady,
+                    GamesOnMonitor,
+                    HdrPictureUnlabelled
+                ],
                 controller_for_the_tv
             ),
             [InputNotReady]
@@ -179,6 +370,163 @@ mod tests {
         assert!(!reconnect_helps(&[]));
         assert!(!reconnect_helps(&[InputBlocked]));
         assert!(reconnect_helps(&[SoundStopped, InputBlocked]));
+        assert!(!reconnect_helps(&[HdrPictureUnlabelled]));
+        assert!(!reconnect_helps(&[InputBlocked, HdrNeedsRealDisplay]));
+        assert!(reconnect_helps(&[HdrNeedsRealDisplay, SoundStopped]));
+    }
+
+    fn remedy(id: RemedyId, configurable: bool, reason: Option<&str>) -> EligibleRemedy {
+        EligibleRemedy {
+            id,
+            configurable,
+            target_kbps: None,
+            display: (id == RemedyId::HdrDisplay).then(|| "Living room TV".into()),
+            reason: reason.map(Into::into),
+            message: None,
+        }
+    }
+
+    fn trial(remedy: RemedyId, can_undo: bool) -> ActiveTrial {
+        ActiveTrial {
+            trial_id: "t-7".into(),
+            remedy,
+            applied_value: 1,
+            previous_value: 0,
+            can_undo,
+        }
+    }
+
+    fn snapshot(
+        problems: &[HostProblem],
+        eligible_remedies: Vec<EligibleRemedy>,
+        active_trials: Vec<ActiveTrial>,
+    ) -> DoctorSnapshot {
+        DoctorSnapshot {
+            schema_version: 1,
+            session_active: true,
+            caller_is_owner: true,
+            window_seconds: 30,
+            encoder: None,
+            host_stages: None,
+            active_trials,
+            eligible_remedies,
+            problems: problems.to_vec(),
+        }
+    }
+
+    const fn press(remedy: RemedyId, undo: bool) -> Option<Press> {
+        Some(Press { remedy, undo })
+    }
+
+    #[test]
+    fn an_unlabelled_hdr10_picture_is_read_as_one_and_back() {
+        let id = RemedyId::Hdr10Picture;
+        let offered = snapshot(
+            &[HdrPictureUnlabelled],
+            vec![remedy(id, true, None)],
+            vec![],
+        );
+        assert_eq!(colour(&offered), [Colour::LooksLikeHdr10]);
+        assert_eq!(Colour::LooksLikeHdr10.press(), press(id, false));
+        // Read as HDR10 the problem is gone, or still named for a moment: Undo stays either way.
+        let gone: &[HostProblem] = &[];
+        for problems in [gone, &[HdrPictureUnlabelled]] {
+            let trying = snapshot(problems, vec![], vec![trial(id, true)]);
+            assert_eq!(colour(&trying), [Colour::ReadAsHdr10]);
+        }
+        assert_eq!(Colour::ReadAsHdr10.press(), press(id, true));
+        // Something else changed it since: nothing to undo, and the problem counts again.
+        let replaced = snapshot(&[HdrPictureUnlabelled], vec![], vec![trial(id, false)]);
+        assert_eq!(colour(&replaced), [Colour::Plain(HdrPictureUnlabelled)]);
+    }
+
+    #[test]
+    fn a_game_that_wants_a_real_display_gets_the_pcs_by_name() {
+        let id = RemedyId::HdrDisplay;
+        let tv = || "Living room TV".to_owned();
+        let with = |eligible| colour(&snapshot(&[HdrNeedsRealDisplay], eligible, vec![]));
+        let offered = Colour::CanPlayOn(tv());
+        assert_eq!(with(vec![remedy(id, true, None)]), [offered.clone()]);
+        assert_eq!(offered.press(), press(id, false));
+        assert_eq!(offered.display(), Some("Living room TV"));
+        let locked = Colour::PlayOnNeedsHostControl(tv());
+        assert_eq!(
+            with(vec![remedy(id, false, Some("host_control_required"))]),
+            [locked.clone()]
+        );
+        assert_eq!(locked.press(), None);
+        assert_eq!(with(vec![]), [Colour::Plain(HdrNeedsRealDisplay)]);
+        assert_eq!(
+            with(vec![EligibleRemedy {
+                display: Some(" ".into()),
+                ..remedy(id, true, None)
+            }]),
+            [Colour::Plain(HdrNeedsRealDisplay)],
+            "a display without a name is not offered"
+        );
+        let saved = snapshot(&[HdrNeedsRealDisplay], vec![], vec![trial(id, true)]);
+        assert_eq!(colour(&saved), [Colour::PlaysOnHdrDisplay]);
+        assert_eq!(Colour::PlaysOnHdrDisplay.press(), press(id, true));
+    }
+
+    #[test]
+    fn a_guest_reads_the_problem_without_a_button() {
+        let guest = |problem, eligible, trials| DoctorSnapshot {
+            caller_is_owner: false,
+            ..snapshot(&[problem], eligible, trials)
+        };
+        let picture = remedy(RemedyId::Hdr10Picture, true, None);
+        let display = remedy(RemedyId::HdrDisplay, false, Some("not_owner"));
+        for (snapshot, line) in [
+            (
+                guest(HdrPictureUnlabelled, vec![picture], vec![]),
+                Colour::Plain(HdrPictureUnlabelled),
+            ),
+            (
+                guest(HdrNeedsRealDisplay, vec![display], vec![]),
+                Colour::PlayOnIsTheOwners("Living room TV".into()),
+            ),
+        ] {
+            assert_eq!(line.press(), None);
+            assert_eq!(colour(&snapshot), [line]);
+        }
+        let trying = guest(
+            HdrPictureUnlabelled,
+            vec![],
+            vec![trial(RemedyId::Hdr10Picture, true)],
+        );
+        assert!(colour(&trying).is_empty(), "the owner's to undo");
+    }
+
+    #[test]
+    fn the_page_ends_with_the_colours_and_offers_no_reconnect_for_them() {
+        let both = snapshot(
+            &[HdrPictureUnlabelled, SoundStopped],
+            vec![remedy(RemedyId::Hdr10Picture, true, None)],
+            vec![],
+        );
+        assert_eq!(
+            page(&both, PLAYER),
+            Page {
+                problems: vec![SoundStopped],
+                colour: vec![Colour::LooksLikeHdr10],
+                reconnect: true,
+            }
+        );
+        let muted = Uses {
+            sound: false,
+            ..PLAYER
+        };
+        assert!(!page(&both, muted).reconnect);
+        let no_picture = Uses {
+            picture: false,
+            ..PLAYER
+        };
+        assert!(page(&both, no_picture).colour.is_empty());
+        assert_eq!(
+            page(&snapshot(&[], vec![], vec![]), PLAYER),
+            Page::default()
+        );
     }
 
     #[test]
@@ -196,6 +544,8 @@ mod tests {
             InputBlocked,
             InputNotAllowed,
             GamesOnMonitor,
+            HdrPictureUnlabelled,
+            HdrNeedsRealDisplay,
             Unknown,
         ] {
             assert_eq!(serde_json::to_value(problem).unwrap(), key(problem));
