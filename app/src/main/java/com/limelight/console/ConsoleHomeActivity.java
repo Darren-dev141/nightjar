@@ -544,6 +544,10 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             for (View content : new View[] {recovery, list, findViewById(R.id.home_stage)}) {
                 if (ShellFocus.upToCurrentTab(this, event, content, top)) return true;
             }
+        }
+        // Down from the top row opens the page at its beginning. On a low phone Play can stand behind the tabs at the foot, and the
+        // focus search would take a tab.
+        if (chrome != null && top != null) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.hasNoModifiers()
                     && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN && top.hasFocus()) {
                 if (search != null && search.isOpen()) return search.focusField();

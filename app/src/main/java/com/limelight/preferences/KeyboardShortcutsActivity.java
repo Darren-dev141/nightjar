@@ -346,13 +346,13 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
         name.setHint(R.string.keyboard_shortcuts_name);
         name.setSingleLine(true);
         name.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(80)});
-        fields.addView(name);
+        fields.addView(name, com.limelight.ui.FieldLook.row(this));
         EditText chord = new EditText(this);
         chord.setHint(R.string.keyboard_shortcuts_chord);
         chord.setSingleLine(true);
         chord.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         chord.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(256)});
-        fields.addView(chord);
+        fields.addView(chord, com.limelight.ui.FieldLook.row(this));
         if (existing != null) {
             name.setText(existing.name);
             chord.setText(KeyboardShortcuts.format(existing.keys()));
@@ -361,11 +361,11 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
         comboRow.setAllCaps(false);
         comboRow.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
         comboRow.setOnClickListener(view -> chooseCombo(existing == null ? null : existing.id));
-        fields.addView(comboRow);
+        fields.addView(comboRow, com.limelight.ui.FieldLook.row(this));
         TextView comboHelp = new TextView(this);
         comboHelp.setTextAppearance(this, R.style.TextAppearance_Nightjar_Supporting);
         comboHelp.setText(R.string.keyboard_shortcuts_combo_help);
-        fields.addView(comboHelp);
+        fields.addView(comboHelp, com.limelight.ui.FieldLook.row(this));
         editComboRow = comboRow;
         showCombo(existing == null ? PadShortcuts.NONE
                 : PadShortcuts.comboOf(PadShortcuts.owners(this, KeyboardShortcuts.load(this)), existing.id));

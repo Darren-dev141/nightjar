@@ -1,7 +1,9 @@
 package com.limelight.ui;
 
+import android.content.Context;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 
 import com.google.android.material.textfield.TextInputLayout;
 import com.limelight.R;
@@ -12,6 +14,14 @@ import com.limelight.R;
  */
 public final class FieldLook {
     private FieldLook() {
+    }
+
+    /** The place of a field or what belongs to it in a dialog's column: its whole width, with the design's gap over it. */
+    public static LinearLayout.LayoutParams row(Context context) {
+        LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        row.topMargin = context.getResources().getDimensionPixelSize(R.dimen.nj_space_s);
+        return row;
     }
 
     /** Give the layout {@code @style/Widget.Nightjar.Field}, which leaves the box out, and call this once it is inflated. */

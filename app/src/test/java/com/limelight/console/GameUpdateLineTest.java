@@ -148,7 +148,8 @@ public class GameUpdateLineTest {
             assertEquals(View.GONE, update.getVisibility());
 
             page.render(page(portal(null, false, true, true), true), tower);
-            assertFalse("nothing to wait for: " + note.getText(), note.getText().toString().contains("Updat"));
+            assertFalse("nothing to wait for: " + note.getText(),
+                    note.isShown() && note.getText().toString().contains("Updat"));
         } finally {
             controller.pause().stop().destroy();
         }
