@@ -7,6 +7,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 
+import com.limelight.binding.input.AutomaticMouse;
+import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.HeldInputState;
 import com.limelight.binding.input.TouchArrivalWatch;
 import com.limelight.binding.input.TouchLayout;
@@ -569,6 +571,78 @@ public class GameTouchInputTest {
                 game.touchInput.physicalMouseActive());
         assertFalse("removing an attached external mouse disables mouseLocalCursor",
                 pointer.isMouseLocalCursor());
+    }
+
+    /** The PC's cursor is in the middle of a 1920x1080 stream, and an attached mouse moves it in automatic mode. */
+    private static AutomaticMouse automaticMouse(Game game, int mode) {
+        PreferenceConfiguration config = touchConfig(game, mode);
+        config.width = 1920;
+        config.height = 1080;
+        ReflectionHelpers.callInstanceMethod(game.touchInput, "initializeTouchContexts");
+        game.automaticMouse = new AutomaticMouse(1920, 1080);
+        game.trackpadPointer.setAutomaticMouse(game.automaticMouse, null);
+        pcCursorAt(game, 960);
+        assertEquals(960, drawnX(game), 0.1f);
+        return game.automaticMouse;
+    }
+
+    private static float drawnX(Game game) {
+        return ReflectionHelpers.getField(game.trackpadPointer, "cursorX");
+    }
+
+    private static void pcCursorAt(Game game, int x) {
+        game.touchInput.onCursorState(AutomaticMouse.VISIBLE, Math.round(x * 65535f / 1919),
+                Math.round(540 * 65535f / 1079), 0, 0, 0, 0);
+    }
+
+    @Test
+    public void aFingersSingleStepsMoveTheDrawnPointerInDirectAndTouchpadMode() {
+        for (int mode : new int[] {TouchMode.DIRECT, TouchMode.TOUCHPAD}) {
+            Game game = game(new RecordingConnection());
+            View background = layout(game, 0, 0);
+            try (AutomaticMouse mouse = automaticMouse(game, mode)) {
+                pcCursorAt(game, 961);
+                assertEquals("without a finger one pixel is within the mouse's tolerance",
+                        960, drawnX(game), 0.1f);
+                touch(game, background, MotionEvent.ACTION_DOWN, 500, 250);
+                pcCursorAt(game, 961);
+                assertEquals("mode " + mode, 961, drawnX(game), 0.1f);
+            }
+        }
+    }
+
+    @Test
+    public void theControllerMouseCountsAsAnotherPointerOnlyWhileItsStickMovesTheCursor() {
+        RecordingConnection connection = new RecordingConnection();
+        Game game = game(connection);
+        layout(game, 0, 0);
+        try (AutomaticMouse mouse = automaticMouse(game, TouchMode.TRACKPAD)) {
+            game.prefConfig.mouseEmulationSensitivity = 100;
+            ControllerHandler handler = new ControllerHandler(game, connection, game, game.prefConfig);
+            game.controllerHandler = handler;
+            Object pad = ReflectionHelpers.getField(handler, "defaultContext");
+            Runnable tick = ReflectionHelpers.getField(pad, "mouseEmulationRunnable");
+            ReflectionHelpers.setField(pad, "mouseEmulationActive", true);
+
+            ReflectionHelpers.setField(pad, "leftStickX", (short) 32767);
+            tick.run();
+            assertEquals(1, connection.moves.size());
+            pcCursorAt(game, 961);
+            assertEquals("the stick's steps are followed", 961, drawnX(game), 0.1f);
+
+            // The mode stays on with the stick at rest. The game puts its visible cursor back after each mouse move.
+            ReflectionHelpers.setField(pad, "leftStickX", (short) 0);
+            ShadowSystemClock.advanceBy(Duration.ofMillis(1500));
+            for (int i = 0; i < 3; i++) {
+                tick.run();
+                game.trackpadPointer.moveMouseBy(40, 0);
+                pcCursorAt(game, 960);
+            }
+            game.trackpadPointer.moveMouseBy(40, 0);
+            assertEquals("the game gets relative input", AutomaticMouse.MODE_RELATIVE,
+                    AutomaticMouse.mode(game.trackpadPointer.mouseDecision()));
+            handler.destroy();
+        }
     }
 
     @org.robolectric.annotation.Implements(android.view.InputDevice.class)
