@@ -518,10 +518,8 @@ impl Streaming {
                 if let Some(csv) = &self.timing_csv {
                     csv.reports(&records);
                 }
-                for (r, _) in records {
-                    self.window.timing_host_us += u64::from(r.host_us);
-                    self.window.timing_encode_us += u64::from(r.encode_us);
-                    self.window.timing_n += 1;
+                for (r, extra) in records {
+                    self.window.host_timing(&r, extra.as_ref());
                     self.doctor.host_sent(r.frame, r.host_us, r.send_us);
                     self.timings.push_back((r.frame, u64::from(r.host_us)));
                     if self.timings.len() > 64 {

@@ -236,6 +236,19 @@ pub(in crate::stream) fn frame_shares(
     )
 }
 
+/// The rest of a shown frame's time from decoded (`ready_us`) to the return of its present call,
+/// beside Nightjar's own drawing ([`frame_shares`]): waiting for its turn, then the present call.
+/// `None` for a frame without a decode time, which waited behind a minimized window.
+pub(in crate::stream) fn display_wait_us(
+    ready_us: u64,
+    begin_us: u64,
+    issued_us: u64,
+    returned_us: u64,
+) -> Option<u64> {
+    let (drawing, _) = frame_shares(begin_us, issued_us, returned_us);
+    (ready_us != 0).then(|| returned_us.saturating_sub(ready_us).saturating_sub(drawing))
+}
+
 /// Whether the renderer's window is in exclusive fullscreen, where nothing composes its pictures.
 pub(super) fn exclusive_fullscreen(renderer: *mut SDL_Renderer) -> bool {
     // SAFETY: a live renderer and its window.

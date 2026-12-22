@@ -36,6 +36,7 @@ pub struct Measures {
     /// The host timing reports' present to last packet sent: never in `host_ms`.
     pub host_to_network_ms: Option<f32>,
     pub decode_ms: Option<f32>,
+    /// Nightjar's own drawing of a frame.
     pub render_ms: Option<f32>,
     /// Frames dropped because the decode queue overflowed: this device's, never in `loss_percent`.
     pub decoder_drops: Option<u64>,
@@ -45,7 +46,7 @@ pub struct Measures {
     pub chroma: Option<&'static str>,
     /// Video bit depth (e.g. `8`, `10`).
     pub bit_depth: Option<u8>,
-    /// Host capture stage time in milliseconds, when reported.
+    /// The host's time from a picture's present to the capture holding it, when reported.
     pub capture_ms: Option<f32>,
     /// True when the active decoder is software, false when hardware, `None` when unknown.
     pub decoder_sw: Option<bool>,
@@ -162,6 +163,17 @@ pub fn health_rgb(health: Health) -> [u8; 3] {
         Health::Poor => [0xff, 0x6b, 0x6b],
         Health::Unknown => [0x9a, 0xa0, 0xae],
     }
+}
+
+/// Debug's "Display wait": the average time a decoded frame spent waiting for its turn and in the
+/// present call, which "Present wait" also shows alone. `None` before a frame was measured.
+pub(super) fn display_wait_line(total_us: u64, frames: u32) -> Option<String> {
+    (frames > 0).then(|| {
+        format!(
+            "{:.2} ms (its turn and the present wait)",
+            total_us as f64 / f64::from(frames) / 1000.0
+        )
+    })
 }
 
 fn value(value: Option<f32>, decimals: usize) -> String {
@@ -483,6 +495,15 @@ mod tests {
             capture_ms: None,
             decoder_sw: None,
         }
+    }
+
+    #[test]
+    fn the_display_wait_is_an_average_over_measured_frames() {
+        assert_eq!(display_wait_line(0, 0), None);
+        assert_eq!(
+            display_wait_line(12_300, 3).as_deref(),
+            Some("4.10 ms (its turn and the present wait)")
+        );
     }
 
     #[test]
