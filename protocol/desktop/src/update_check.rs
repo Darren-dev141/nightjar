@@ -263,11 +263,10 @@ impl Updates {
                     eprintln!("nightjar: update check: checked recently, the next due launch checks again");
                     return;
                 }
-                write_last_check(file, now);
             }
-            // One attempt: offline fails fast in `check`, and the next due launch tries again
+            // One attempt: offline fails fast in `check`, and the next launch tries again
             // (no waiting here for a network that is not up yet).
-            match check(&*net, &copy, current, online) {
+            match check(&*net, &copy, current, online, last_check_file.as_deref()) {
                 Ok(Some(release)) => {
                     eprintln!("nightjar: update check: Nightjar {} is available", release.version);
                     if let Err(refused) = &release.asset { eprintln!("nightjar: update check: no Update now: {refused:?}"); }
@@ -322,10 +321,13 @@ impl Updates {
         let spawned = std::thread::Builder::new()
             .name("update-check-now".into())
             .spawn(move || {
-                if let Some(file) = &last_check_file {
-                    write_last_check(file, now_ms());
-                }
-                let _ = send.send(check(&*net, &copy, current, online));
+                let _ = send.send(check(
+                    &*net,
+                    &copy,
+                    current,
+                    online,
+                    last_check_file.as_deref(),
+                ));
                 if let Some(wake) = wake {
                     wake();
                 }
@@ -657,11 +659,15 @@ fn failed_attempt(marker: &Path, current: &str) -> Option<Attempt> {
     self_update::take_attempt(marker).filter(|attempt| newer_stable(&attempt.version, current))
 }
 
+/// Asks GitHub once. Its answer counts as a check in `last_check_file`, also a refusal for asking
+/// too often. Offline, or with GitHub out of reach, nothing was checked: the next launch asks
+/// again, as on Android.
 fn check(
     net: &dyn Transport,
     copy: &CopyKind,
     current: &str,
     online: fn() -> bool,
+    last_check_file: Option<&Path>,
 ) -> Result<Option<Release>, String> {
     if !online() {
         return Err("skipped, offline".into());
@@ -675,6 +681,9 @@ fn check(
         .take(4 << 20)
         .read_to_end(&mut body)
         .map_err(|e| format!("read: {e}"))?;
+    if let (Some(file), 200 | 403 | 429) = (last_check_file, status) {
+        write_last_check(file, now_ms());
+    }
     match status {
         200 => offer(
             std::str::from_utf8(&body).map_err(|_| "the answer is not UTF-8")?,

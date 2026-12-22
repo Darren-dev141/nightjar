@@ -91,7 +91,7 @@ fn desktop_release_offer_and_asset_mapping_smoke() {
 #[ignore = "asks GitHub over the network"]
 fn asks_github() {
     let net = Native::new("Nightjar/test".into());
-    let json = check(&net, &CopyKind::Installed, "0.0.1", || true)
+    let json = check(&net, &CopyKind::Installed, "0.0.1", || true, None)
         .unwrap()
         .unwrap();
     assert!(
@@ -106,7 +106,7 @@ fn asks_github() {
         "{json:?}"
     );
     assert_eq!(
-        check(&net, &CopyKind::Installed, "999.0.0", || true).unwrap(),
+        check(&net, &CopyKind::Installed, "999.0.0", || true, None).unwrap(),
         None
     );
 }
@@ -117,7 +117,7 @@ fn asks_github() {
 #[ignore = "downloads from GitHub over the network"]
 fn downloads_the_real_setup() {
     let net = Native::new("Nightjar/test".into());
-    let asset = check(&net, &CopyKind::Installed, "0.0.1", || true)
+    let asset = check(&net, &CopyKind::Installed, "0.0.1", || true, None)
         .unwrap()
         .unwrap()
         .asset
@@ -1367,6 +1367,43 @@ fn an_automatic_check_inside_twelve_hours_asks_nothing_and_a_due_one_records_its
         read_last_check(&file) > old,
         "the due check recorded its time"
     );
+}
+
+#[test]
+fn a_check_that_never_reached_github_does_not_count_for_the_next_launch() {
+    struct Status(u16);
+    impl Transport for Status {
+        fn get(&self, _: &Url, _: bool) -> Result<Response, String> {
+            if self.0 == 0 {
+                return Err("no route".into());
+            }
+            Ok(Response {
+                status: self.0,
+                location: None,
+                length: None,
+                body: Box::new(std::io::Cursor::new(
+                    answer("v4.0.0", false, false, "").into_bytes(),
+                )),
+            })
+        }
+    }
+    let file = folder("unreached-check").join("update-last-check.txt");
+    let run = |status, online: fn() -> bool| {
+        let net = Status(status);
+        let copy = CopyKind::Portable;
+        check(&net, &copy, "4.0.0", online, Some(&file)).is_ok()
+    };
+    // Offline, GitHub out of reach, and GitHub itself down.
+    assert!(!run(200, || false));
+    assert!(!run(0, || true));
+    assert!(!run(503, || true));
+    assert_eq!(read_last_check(&file), 0, "nothing was checked");
+    // Asking too often: another launch soon after would only repeat it.
+    assert!(!run(403, || true));
+    assert!(read_last_check(&file) > 0);
+    std::fs::remove_file(&file).unwrap();
+    assert!(run(200, || true));
+    assert!(read_last_check(&file) > 0);
 }
 
 #[test]
