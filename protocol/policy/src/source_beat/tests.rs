@@ -59,6 +59,8 @@ struct Outcome {
     /// Share of the pictures placed by the rhythm, and how often it began or ended.
     followed: f64,
     switches: u32,
+    /// How often a minute the rhythm moved to an earlier or later refresh.
+    changes: f64,
     /// Pictures nobody saw, because the next one took the same refresh.
     lost: u32,
 }
@@ -103,6 +105,7 @@ fn run(case: Case, phase: i64, hold: Option<Hold>) -> Outcome {
     let mut slots = RefreshSlots::new();
     let mut out = Outcome::default();
     let (mut shown, mut taken, mut before) = (Vec::<(i64, i64, i64)>::new(), 0, false);
+    let mut rhythm = None;
     let all = pictures(case, phase, seconds);
     for &(source_ns, ready_ns) in &all {
         let screen = BeatScreen {
@@ -121,9 +124,16 @@ fn run(case: Case, phase: i64, hold: Option<Hold>) -> Outcome {
             out.longest_hold = out.longest_hold.max(plan.hold_ns);
             out.followed += 1.0 / all.len() as f64;
             assert!(plan.vsync_ns >= taken && plan.vsync_ns - lead > ready_ns);
+            let at = (source_ns, beat.beat_ns);
+            if let Some((source, refresh)) = rhythm.replace(at) {
+                let refreshes = |ns: i64| (ns as f64 / iv as f64).round();
+                let moved = refreshes(at.1 - refresh) != refreshes(at.0 - source);
+                out.changes += f64::from(moved) * 60.0 / seconds;
+            }
             slots.claim(plan.vsync_ns, iv);
             plan.vsync_ns
         } else {
+            rhythm = None;
             slots.plan(ready_ns, screen.vsync_ns, iv, lead).vsync_ns
         };
         out.switches += u32::from(plan.is_some() != before);
@@ -162,6 +172,7 @@ fn sweep(case: Case, hold: Option<Hold>) -> (Outcome, f64) {
         longest_hold: all.iter().map(|run| run.longest_hold).max().unwrap(),
         followed: mean(|run| run.followed),
         switches: all.iter().map(|run| run.switches).max().unwrap(),
+        changes: mean(|run| run.changes),
         lost: all.iter().map(|run| run.lost).sum(),
     };
     (
@@ -212,6 +223,115 @@ fn a_steady_slower_game_keeps_its_rhythm_wherever_it_lies_in_the_refresh() {
             firm_worst < 1.6 * refresh_ms + 0.5 + most,
             "{name}: {firm_worst}"
         );
+    }
+}
+
+#[test]
+fn a_screen_slightly_off_the_games_rate_changes_refresh_once_each_time_round() {
+    // 59.92 Hz is a handheld's true rate: the game passes through the whole refresh every 12 s, at 60.05 Hz the other
+    // way every 20 s. The rule that went by single late pictures changed 10, 9 and 18 times a minute in Lowest
+    // latency, and Balanced waited 7.7 ms longer than today at 59.92 Hz.
+    for (hz, rounds, part) in [(59.92, 4.8, 0.1), (60.05, 3.0, 0.35), (119.84, 9.6, 0.1)] {
+        let case = Case {
+            hz,
+            jitter_ms: 2.0,
+            ..STEADY_30
+        };
+        let (today, _) = sweep(case, None);
+        for hold in [Hold::Firm, Hold::Gentle] {
+            let (run, _) = sweep(case, Some(hold));
+            eprintln!("{hz} Hz {hold:?}: today {today:?}\n  {run:?}");
+            assert!(run.uneven < today.uneven * part, "{hz} Hz: {run:?}");
+            assert!(run.changes < rounds + 2.5, "{hz} Hz: {run:?}");
+            assert!(run.wait_ms - today.wait_ms < 5.0, "{hz} Hz: {run:?}");
+            assert!(run.lost <= today.lost, "{hz} Hz: {run:?}");
+        }
+    }
+}
+
+/// Pictures of a 30 fps game as they arrived over Wi-Fi on a handheld (Android 13) and on a TV (Android 14) with much
+/// restless Wi-Fi: the step since the one before on the host, and when it was ready, both in 10 us.
+const ARRIVALS: [(&str, &str); 2] = [
+    ("handheld", include_str!("arrivals/handheld.txt")),
+    ("tv", include_str!("arrivals/tv.txt")),
+];
+/// Both devices show a picture in a refresh it was handed over this long before, and not much later.
+const NEEDED_NS: i64 = 17_200_000;
+/// What the rule reckons with there: Android's deadline alone, and with the time the hand-over takes.
+const DEADLINE_NS: i64 = 15_800_000;
+const WITH_HANDOFF_NS: i64 = 17_330_000;
+
+/// Uneven pictures a minute, wait and pictures shown later than planned, on a screen that needs [`NEEDED_NS`].
+fn replay(arrivals: &str, hz: f64, hold: Option<Hold>, lead_ns: i64) -> (f64, f64, usize) {
+    let numbers: Vec<i64> = arrivals
+        .split_whitespace()
+        .map(|n| n.parse().unwrap())
+        .collect();
+    let iv = (1e9 / hz) as i64;
+    let (mut uneven, mut wait_ms, mut later) = (0.0, 0.0, 0);
+    for phase in 0..8 {
+        let mut beat = SourceBeat::new();
+        let mut slots = RefreshSlots::new();
+        let (mut source_ns, mut ready_ns, mut taken) = (0, 0, 0);
+        let mut shown = Vec::<(i64, i64, i64)>::new();
+        for &[step, ready] in numbers.as_chunks::<2>().0 {
+            source_ns += step * 10_000;
+            ready_ns =
+                (START + phase * iv / 8 + source_ns + ready * 10_000).max(ready_ns + 300_000);
+            let screen = BeatScreen {
+                vsync_ns: ready_ns / iv * iv,
+                interval_ns: iv,
+                lead_ns,
+                taken_ns: taken,
+            };
+            let plan = hold.and_then(|hold| beat.plan(at_30(source_ns, ready_ns), screen, hold));
+            taken = if let Some(plan) = plan {
+                slots.claim(plan.vsync_ns, iv);
+                plan.vsync_ns
+            } else {
+                slots.plan(ready_ns, screen.vsync_ns, iv, lead_ns).vsync_ns
+            };
+            let at = taken.max(first_vsync_ns(ready_ns, screen.vsync_ns, iv, NEEDED_NS));
+            later += usize::from(at > taken);
+            if shown.last().is_some_and(|last| last.1 >= at) {
+                shown.pop();
+            }
+            shown.push((source_ns, at, ready_ns));
+        }
+        shown.drain(..120);
+        let minutes = (shown[shown.len() - 1].0 - shown[0].0) as f64 / 60e9;
+        let off = |two: &&[(i64, i64, i64)]| {
+            ((two[1].1 - two[0].1) - (two[1].0 - two[0].0)).abs() > iv * 3 / 4
+        };
+        uneven += shown.windows(2).filter(off).count() as f64 / minutes / 8.0;
+        let wait: i64 = shown.iter().map(|picture| picture.1 - picture.2).sum();
+        wait_ms += wait as f64 / shown.len() as f64 / 8e6;
+    }
+    (uneven, wait_ms, later)
+}
+
+#[test]
+fn recorded_arrivals_of_two_devices_get_steadier_for_a_few_ms() {
+    // On the handheld's own screen (59.92 Hz) the rule that went by single late pictures left 0.55 of the uneven
+    // pictures of today in Lowest latency, with the TV's arrivals 0.76; Balanced waited 10 and 13 ms longer.
+    for ((name, arrivals), own) in ARRIVALS.into_iter().zip([0.5, 0.735]) {
+        for (hz, part) in [(59.92, own), (60.0, 0.85), (60.05, 0.85)] {
+            let today = replay(arrivals, hz, None, DEADLINE_NS);
+            for hold in [Hold::Firm, Hold::Gentle] {
+                let run = replay(arrivals, hz, Some(hold), WITH_HANDOFF_NS);
+                let short = replay(arrivals, hz, Some(hold), DEADLINE_NS);
+                eprintln!(
+                    "{name} {hz} Hz {hold:?}: today {today:?} {run:?} without the hand-over {short:?}"
+                );
+                assert!(run.0 < today.0 * part, "{name} {hz} {hold:?}: {run:?}");
+                assert!(run.1 - today.1 < 6.5, "{name} {hz} {hold:?}: {run:?}");
+                // Without the hand-over, pictures come later than planned, which costs evenness on the handheld.
+                assert!(short.2 > 50, "{name} {hz} {hold:?}: {short:?}");
+                if name == "handheld" {
+                    assert!(run.0 < short.0 * 0.9, "{hz} {hold:?}: {run:?} {short:?}");
+                }
+            }
+        }
     }
 }
 
@@ -411,6 +531,28 @@ fn a_burst_after_a_stall_is_not_queued_up() {
         assert!(plan.vsync_ns >= last);
         last = plan.vsync_ns;
         source += 2 * SCREEN_60.interval_ns;
+    }
+}
+
+#[test]
+fn a_stall_moves_the_rhythm_there_and_back_once() {
+    let iv = SCREEN_60.interval_ns;
+    for (stall_ms, hold) in [(200, Hold::Firm), (300, Hold::Firm), (300, Hold::Gentle)] {
+        let (mut beat, mut source, mut on_time) = following();
+        let (until, mut ready, mut changes) = (on_time + stall_ms * MS, 0, Vec::new());
+        for _ in 0..90 {
+            // What the stall held up comes at once, then all is as before.
+            ready = on_time.max(until).max(ready + 300_000);
+            let before = beat.beat_ns;
+            beat.plan(at_30(source, ready), SCREEN_60, hold).unwrap();
+            let refreshes = (beat.beat_ns - before + iv / 2) / iv;
+            if refreshes != 2 {
+                changes.push(refreshes - 2);
+            }
+            source += 2 * iv;
+            on_time += 2 * iv;
+        }
+        assert_eq!(changes, [1, -1], "{stall_ms} ms, {hold:?}");
     }
 }
 
