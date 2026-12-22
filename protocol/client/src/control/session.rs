@@ -676,6 +676,11 @@ impl ControlSession {
                 }
                 None
             }
+            ptype::SCREEN_CHANGE
+                if extensions && self.caps.supports_control_message(ptype::SCREEN_CHANGE) =>
+            {
+                events::screen_change(p)
+            }
             _ => None,
         };
         if let Some(event) = event {
