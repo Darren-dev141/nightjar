@@ -58,7 +58,7 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | Launching from a launcher or frontend | Yes | Yes | Yes | Android: TV home screen, Beacon, ES-DE, Daijisho, Pegasus and shortcuts. Desktop: `nightjar --host … [--app …] [--quit-on-exit]`, or moonlight-qt's `nightjar stream … …` with its stream options. |
 | Host software in the PC's details, host web UI button | Yes | Yes | Yes | |
 | Text and button size, high contrast, reduced motion | Yes | Yes | Yes | On Linux, **Follow system** leaves motion on, since there is no system setting to read. |
-| Screen reader | Yes | Yes | Yes | Android: TalkBack. Desktop: the platform accessibility API (UI Automation on Windows, AT-SPI on Linux). |
+| Screen reader | Yes | Yes | Yes | Android: TalkBack. Desktop: the platform accessibility API (UI Automation on Windows, AT-SPI on Linux, VoiceOver on macOS, iPhone and iPad). Not on Apple TV, where VoiceOver follows the system's own focus, which Nightjar does not use. |
 | Languages | Yes | Yes | Yes | The same 15 languages everywhere. Desktop CJK, Cyrillic, Polish, Turkish and Vietnamese text uses a system font ([Translations](TRANSLATIONS.md#desktop)). |
 | Theme (System, Light, Dark, OLED black) | Yes | Yes | Yes | |
 | Update check | Yes | Yes | Partial | Android outside Google Play, automatically or with **Check for updates now**; Windows, the AppImage and the Mac app likewise: automatically at most once every 12 hours with **Check for updates automatically**, and on request with **Check for updates now**. deb, rpm and Flatpak update through their package manager. |

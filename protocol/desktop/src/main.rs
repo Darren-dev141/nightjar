@@ -548,6 +548,8 @@ mod ios_main {
         {
             app.pace_display();
             app.follow_monitor_want();
+            let window = app.window;
+            app.gui.follow_screen_reader(window);
         }
         let keep_running = app.running;
         let streaming = keep_running && app.streaming.is_some();

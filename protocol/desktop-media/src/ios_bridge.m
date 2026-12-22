@@ -403,6 +403,17 @@ bool nj_ios_is_foldable(void *ui_window) {
 
 #endif // !TARGET_OS_TV
 
+// SDL's view while a program that reads the screen runs, else NULL.
+void *nj_ios_screen_reader_view(void *ui_window) {
+    if (!ui_window ||
+        !(UIAccessibilityIsVoiceOverRunning() || UIAccessibilityIsSwitchControlRunning() ||
+          UIAccessibilityIsSpeakScreenEnabled())) {
+        return NULL;
+    }
+    UIWindow *window = (__bridge UIWindow *)ui_window;
+    return (__bridge void *)window.rootViewController.viewIfLoaded;
+}
+
 bool nj_ios_reduces_motion(void) {
     @autoreleasepool {
         return UIAccessibilityIsReduceMotionEnabled() ? true : false;

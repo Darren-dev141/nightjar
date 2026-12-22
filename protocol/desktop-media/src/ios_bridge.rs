@@ -71,6 +71,8 @@ mod ffi {
         pub fn nj_ios_watch_pads(moved: extern "C" fn());
         pub fn nj_ios_display_info(ui_window: *mut c_void, out: *mut DisplayInfo) -> bool;
         pub fn nj_ios_reduces_motion() -> bool;
+        #[cfg(target_os = "ios")]
+        pub fn nj_ios_screen_reader_view(ui_window: *mut c_void) -> *mut c_void;
         pub fn nj_ios_set_hdr_brightness(ui_window: *mut c_void, boost: bool);
         pub fn nj_ios_request_orientation(ui_window: *mut c_void, mode: i32);
         pub fn nj_ios_audio_configure(with_mic: bool, allow_bluetooth: bool) -> bool;
@@ -388,6 +390,14 @@ pub fn on_main(work: extern "C" fn()) {
 pub fn watch_pads(moved: extern "C" fn()) {
     // SAFETY: on the main thread, and `moved` lives as long as the app.
     unsafe { ffi::nj_ios_watch_pads(moved) }
+}
+
+/// SDL's `UIView` in this window while VoiceOver, Switch Control or Speak Screen runs, else null: a
+/// screen reader gets the tree from it (`a11y.rs`). Main thread only.
+#[cfg(target_os = "ios")]
+pub fn screen_reader_view(ui_window: *mut c_void) -> *mut c_void {
+    // SAFETY: SDL's live window or null, on the main thread.
+    unsafe { ffi::nj_ios_screen_reader_view(ui_window) }
 }
 
 /// iPhone Duo: the active fold across the window (the division reserved region, active only while
