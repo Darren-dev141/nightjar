@@ -66,6 +66,7 @@ public class KeyWalkTest {
             "open=backup.BackupSyncActivity", "open=pin.PinLockSettingsActivity", "open=RemoteSetupActivity", "open=HelpTopicsActivity",
             "open=LatencyBenchmarkActivity", "open=preferences.RadialWheelActivity", "open=preferences.StreamHotkeysActivity",
             "open=preferences.KeyboardShortcutsActivity", "open=preferences.StreamProfilesActivity", "open=preferences.ColorLutSettings",
+            "open=preferences.AddComputerManually",
     };
     /** No page has more stops in one direction than this many presses reach. */
     private static final int PRESSES = 60;
