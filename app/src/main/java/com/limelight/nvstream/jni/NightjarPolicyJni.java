@@ -271,7 +271,7 @@ public final class NightjarPolicyJni {
 
     public static native long refreshSlotsOp(int op, long handle, long a, long b);
     public static native boolean refreshSlotsPlan(long handle, long releaseNs, long vsyncNs, long intervalNs,
-                                                  long leadNs, long[] out);
+                                                  long leadNs, int framePacing, long[] out);
     public static native boolean refreshSlotsEarliestClaimed(long handle, long releaseNs, long vsyncNs,
                                                              long intervalNs, long leadNs);
 

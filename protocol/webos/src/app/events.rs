@@ -7,15 +7,16 @@ use std::time::{Duration, Instant};
 use nightjar_core::control::ClientMessage;
 use nightjar_core::http::NativeLibrary;
 use nightjar_desktop_config::config::ClassicApps;
+use nightjar_desktop_config::strings::notice_shown;
 use nightjar_desktop_ui::hosts_model::{Apps, Art, merge_native};
-use nightjar_desktop_ui::ui::Dialog;
+use nightjar_desktop_ui::ui::{Command, Dialog};
 
 use crate::logf;
 use crate::stream;
 
 use super::overlay::{MenuPage, Overlay};
 use super::session::stream_controls_hint;
-use super::{ART_RETRY_INTERVAL, App, Event, LAUNCHER_AWAKE};
+use super::{ART_RETRY_INTERVAL, AddedPc, App, Event, LAUNCHER_AWAKE};
 
 impl<'a> App<'a> {
     pub fn pump(&mut self) {
@@ -34,7 +35,7 @@ impl<'a> App<'a> {
             .overlay
             .toast
             .as_ref()
-            .is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(4))
+            .is_some_and(|(text, at)| at.elapsed() > notice_shown(text))
         {
             self.overlay.toast = None;
             self.dirty = true;
@@ -112,6 +113,20 @@ impl<'a> App<'a> {
         }
     }
 
+    /// A PC added by hand is there to be paired: start that at once, unless the player has moved on.
+    fn added(&mut self, pc: &AddedPc) {
+        let unpaired = self
+            .id_of(&pc.uuid)
+            .filter(|id| self.model.get(*id).is_some_and(|host| !host.paired()));
+        let idle = matches!(self.launcher.dialog, Dialog::None)
+            && self.connecting.is_none()
+            && self.running.is_none();
+        match unpaired {
+            Some(host) if idle => self.command(Command::Pair(host)),
+            _ => self.launcher.toast(format!("Added {}.", pc.name)),
+        }
+    }
+
     fn on_event(&mut self, event: Event) {
         if let Some(session_id) = event.stream_session_id()
             && self.is_connecting_session(session_id)
@@ -125,11 +140,19 @@ impl<'a> App<'a> {
         match event {
             Event::HostsChanged => self.sync_model(),
             Event::Panel(display) => self.launcher.display = display,
-            Event::Added { result } => {
+            Event::Added { address, result } => {
                 self.sync_model();
                 match result {
-                    Ok(name) => self.launcher.toast(format!("Added {name}.")),
-                    Err(e) => self.launcher.message("PC not found", e),
+                    Ok(pc) => self.added(&pc),
+                    // Never behind a stream, where the form would wait unseen.
+                    Err(e) if self.connecting.is_some() || self.running.is_some() => {
+                        logf!("the PC at {address} was not added: {e}");
+                    }
+                    // The typed address stays: one wrong digit is not the whole address again.
+                    Err(e) => self.launcher.ask_after(Dialog::AddHost {
+                        text: address,
+                        error: Some(e),
+                    }),
                 }
                 self.dirty = true;
             }
@@ -164,6 +187,14 @@ impl<'a> App<'a> {
                                 }
                             }
                             host.apps = Apps::Loaded(Arc::new(apps));
+                        }
+                        // A loaded list stays: the PC may be away only for a moment, and Reconnect
+                        // finds its game there.
+                        Err(e) if matches!(host.apps, Apps::Loaded(_)) => {
+                            logf!("reading the games of {uuid} again failed: {e}");
+                            if matches!(self.launcher.dialog, Dialog::None) {
+                                self.launcher.toast(e);
+                            }
                         }
                         Err(e) => host.apps = Apps::Failed(e),
                     }
@@ -420,17 +451,14 @@ impl<'a> App<'a> {
                 {
                     self.restore_pads();
                     self.failed = Some(connecting.launch);
-                    self.launcher.start_failed(connecting.view, message, None);
+                    self.launcher
+                        .start_failed(connecting.view, message, Some(connecting.mode));
                     self.dirty = true;
                 }
             }
-            Event::StreamEnded {
-                session_id,
-                message,
-            } => {
+            Event::StreamEnded { session_id, reason } => {
                 if self.is_running_session(session_id) {
-                    let graceful = message == stream::termination_text(0);
-                    self.end_stream(false, (!graceful).then_some(message));
+                    self.end_stream(false, reason);
                 }
             }
             Event::Rumble {
@@ -696,7 +724,8 @@ impl<'a> App<'a> {
         let waiting =
             stats.decode_queue_len as f32 + tv_buffer.map_or(0.0, |(_, most)| most as f32);
         // Each stage a frame passes that Nightjar can see, this second.
-        let summary = running.media.take_timing().summary();
+        running.media.take_timing(&mut self.overlay.timing);
+        let summary = self.overlay.timing.summary();
         let rtt_ms = stats.rtt.map(|(rtt, _)| rtt.as_secs_f32() * 1000.0);
         let sample = nightjar_policy::stats::Stats {
             now_ms: self.overlay.started.elapsed().as_millis() as u64,

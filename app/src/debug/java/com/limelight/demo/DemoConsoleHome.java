@@ -59,7 +59,7 @@ public final class DemoConsoleHome extends ConsoleHomeActivity {
                 break;
             case "reconnect":
                 new com.limelight.ui.NavigationDialogBuilder(this).setTitle(com.limelight.R.string.conn_terminated_title)
-                        .setMessage(getString(com.limelight.R.string.conn_terminated_msg)).setCancelable(false)
+                        .setMessage(getString(com.limelight.R.string.lost_connection)).setCancelable(false)
                         .setNegativeButton(com.limelight.R.string.stream_disconnect, null)
                         .setPositiveButton(com.limelight.R.string.stream_reconnect, null).show();
                 break;

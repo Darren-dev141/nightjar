@@ -9,6 +9,15 @@ pub fn with_lang<T>(lang: Lang, f: impl FnOnce() -> T) -> T {
 }
 
 #[test]
+fn a_longer_notice_shows_longer_within_limits() {
+    let seconds = |text: &str| notice_shown(text).as_secs_f32();
+    assert_eq!(seconds("Microphone muted"), 4.0);
+    assert_eq!(seconds(&"a".repeat(100)), 7.0);
+    assert_eq!(seconds(&"字".repeat(50)), 7.0);
+    assert_eq!(seconds(&"a".repeat(400)), 12.0);
+}
+
+#[test]
 fn english_is_the_literal_and_german_is_looked_up() {
     assert_eq!(translate(Lang::En, "Add PC"), "Add PC");
     assert_eq!(translate(Lang::De, "Add PC"), "PC hinzufügen");

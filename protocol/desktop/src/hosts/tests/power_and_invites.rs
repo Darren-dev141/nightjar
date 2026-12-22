@@ -189,6 +189,50 @@ fn an_invite_never_replaces_the_certificate_of_a_pc_paired_with_another_one() {
 }
 
 #[test]
+fn a_punched_invite_keeps_the_lan_address_and_supersedes_an_old_internet_read() {
+    let mut known = paired_record("HOST-1");
+    known.server_certificate = Some(PEM.into());
+    known.internet_play = Some("old".into());
+    let lan = known.address.clone();
+    let mut hosts = Hosts::without_discovery(vec![known], Arc::new(|| {}));
+    let host = &mut hosts.list[0];
+    host.native.loading = true;
+    host.native.full_at = Some(std::time::Instant::now());
+    host.hub_inflight = true;
+    let direct_probe = host.internet_polls.clone();
+    let persist = host
+        .hub_persist_epoch
+        .load(std::sync::atomic::Ordering::Acquire);
+    let stale = Event::InternetPlay {
+        id: host.id,
+        epoch: host.native_epoch,
+        unique_id: host.record.unique_id.clone(),
+        result: Ok("old".into()),
+    };
+    let mut redeemed = redeemed_as("HOST-1", PEM);
+    redeemed.path = nightjar_core::internet::InternetPath::Punched;
+    redeemed.address = "127.78.1.2:48989".parse().unwrap();
+    hosts.apply_invite(&redeemed).unwrap();
+    hosts.sender.send(stale).unwrap();
+    hosts.drain(&egui::Context::default());
+    let host = &hosts.list[0];
+    assert_eq!(host.record.address, lan);
+    assert_eq!(host.record.http_port, 48989);
+    assert_eq!(host.record.internet_play.as_ref(), Some(&redeemed.reply));
+    assert_eq!(host.reach, Reach::Offline);
+    assert!(direct_probe.is_cancelled());
+    assert!(!host.internet_polls.is_cancelled());
+    assert!(!host.native.loading);
+    assert!(host.native.full_at.is_none());
+    assert!(!host.hub_inflight);
+    assert_ne!(
+        host.hub_persist_epoch
+            .load(std::sync::atomic::Ordering::Acquire),
+        persist
+    );
+}
+
+#[test]
 fn an_invite_renews_the_pc_it_proved_and_adds_one_not_listed() {
     let mut known = paired_record("HOST-1");
     known.server_certificate = Some(PEM.into());

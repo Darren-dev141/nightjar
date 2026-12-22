@@ -117,6 +117,7 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
     private byte[] maskCells = new byte[0];
     private ByteBuffer maskUpload;
     private int warpUniform, lensUniform, maskTexture;
+    private int maskWidth, maskHeight;
     private final GlesFrameWarpV2 warpV2 = new GlesFrameWarpV2();
     private int maskGeneration = -1;
     // The decoder time of the picture on screen (-1 before one), and the shift & homography cross terms it was last drawn with.
@@ -379,15 +380,15 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
                 frameWarp ? "warp.frag" :
                 packing != null ? "packed444.frag" :
                 mode == UpscalingPolicy.Mode.SGSR1 ? "sgsr.frag" : "bilinear.frag";
-        upscaleProgram = program(vertex, shaderSource(context, frameWarp ? "warp.frag" :
+        String firstAsset = frameWarp ? "warp.frag" :
                 packing != null ? "packed444.frag" : mode == UpscalingPolicy.Mode.FSR1 ? "easu.frag" :
-                        mode == UpscalingPolicy.Mode.SGSR1 ? "sgsr.frag" : "bilinear.frag"));
+                        mode == UpscalingPolicy.Mode.SGSR1 ? "sgsr.frag" : "bilinear.frag";
+        upscaleProgram = program(vertex, fragmentSource(shaderSource(context, firstAsset), firstAsset, packing, false));
         GLES30.glUseProgram(upscaleProgram);
         GLES30.glUniform1i(GLES30.glGetUniformLocation(upscaleProgram, "source"), 0);
         transformUniform = GLES30.glGetUniformLocation(upscaleProgram, "textureTransform");
         if (frameWarp) initializeFrameWarp();
         if (packing != null) {
-            GLES30.glUniform1i(GLES30.glGetUniformLocation(upscaleProgram, "packingVersion"), packing.version);
             GLES30.glUniform4i(GLES30.glGetUniformLocation(upscaleProgram, "picture"),
                     packing.width, packing.height, packing.paddedWidth, packing.paddedHeight);
             nativeResolutionUniform = GLES30.glGetUniformLocation(upscaleProgram, "nativeResolution");
@@ -461,11 +462,21 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         return normalized.substring(0, insertAt) + "#define " + defineName + " 1\n" + normalized.substring(insertAt);
     }
 
+    // The packing layout stays fixed for the renderer's lifetime. Compile just
+    // that layout for both programs, keeping HDR and native-size changes dynamic.
+    static String fragmentSource(String source, String asset, Packed444 packing, boolean lut) {
+        if (packing != null && packing.version == 2 && asset.equals("packed444.frag")) {
+            source = withShaderDefine(source, "PACKED_V2");
+        }
+        return lut ? withShaderDefine(source, "LUT3D") : source;
+    }
+
     /** Lazily compiles the `#define LUT3D 1` variant of the final pass on the first LUT upload. */
     private boolean ensureLutFinalProgram() throws IOException {
         if (lutFinalProgram != 0) return true;
         if (vertexShaderSource == null || finalFragmentAsset == null) return false;
-        String fragSrc = withShaderDefine(shaderSource(appContext, finalFragmentAsset), "LUT3D");
+        String fragSrc = fragmentSource(shaderSource(appContext, finalFragmentAsset),
+                finalFragmentAsset, packing, true);
         int prog = program(vertexShaderSource, fragSrc);
         lutFinalProgram = prog;
         GLES30.glUseProgram(prog);
@@ -480,7 +491,6 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
             lutWarpV2.locate(prog);
         }
         if (packing != null) {
-            GLES30.glUniform1i(GLES30.glGetUniformLocation(prog, "packingVersion"), packing.version);
             GLES30.glUniform4i(GLES30.glGetUniformLocation(prog, "picture"),
                     packing.width, packing.height, packing.paddedWidth, packing.paddedHeight);
             lutNativeResolutionUniform = GLES30.glGetUniformLocation(prog, "nativeResolution");
@@ -624,6 +634,8 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         warpV2.locate(upscaleProgram);
         GLES30.glGenTextures(1, size, 0);
         maskTexture = size[0];
+        maskGeneration = -1;
+        maskWidth = maskHeight = 0;
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, maskTexture);
         textureParameters(GLES30.GL_TEXTURE_2D, GLES30.GL_NEAREST);
@@ -632,10 +644,18 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
     }
 
     // To the texture bound on unit 1, which keeps the mask bound.
-    private static void uploadMask(int width, int height, ByteBuffer cells) {
+    private void uploadMask(int width, int height, ByteBuffer cells) {
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1);
-        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_R8, width, height, 0, GLES30.GL_RED,
-                GLES30.GL_UNSIGNED_BYTE, cells);
+        if (width == maskWidth && height == maskHeight) {
+            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, width, height, GLES30.GL_RED,
+                    GLES30.GL_UNSIGNED_BYTE, cells);
+        } else {
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_R8, width, height, 0, GLES30.GL_RED,
+                    GLES30.GL_UNSIGNED_BYTE, cells);
+            require(GLES30.glGetError() == GLES30.GL_NO_ERROR, "HUD mask allocation");
+            maskWidth = width;
+            maskHeight = height;
+        }
     }
 
     /** Takes a newer HUD mask, if the host sent one, onto the mask texture. */

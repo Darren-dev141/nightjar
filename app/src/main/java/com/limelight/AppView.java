@@ -378,7 +378,8 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
                                 getResources().getString(R.string.scut_not_paired));
 
                         // Display a toast to the user and quit the activity
-                        Toast.makeText(AppView.this, getResources().getText(R.string.scut_not_paired), Toast.LENGTH_SHORT).show();
+                        Toast.makeText(AppView.this, getString(R.string.library_unpaired, details.displayName()),
+                                Toast.LENGTH_LONG).show();
                         finish();
                         return;
                     }

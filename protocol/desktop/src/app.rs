@@ -506,12 +506,41 @@ impl App {
         self.launcher.open_link(&link);
     }
 
+    /// Starts pairing with a PC added by its address once it answers, as Android and webOS do, or
+    /// says that nothing answered. Whether anything changed on screen.
+    pub(crate) fn pair_added_step(&mut self) -> bool {
+        let Some((id, page, until)) = self.added else {
+            return false;
+        };
+        let id = self.hosts.canonical_id(id);
+        let step = added_step(
+            self.hosts.get(id).map(|pc| (pc.reach, pc.paired())),
+            self.hosts.identity().is_none() || self.hosts.polling_seq(id).is_some(),
+            self.launcher.screen == page
+                && !self.start_waits()
+                && self.launcher.can_open_link()
+                && !self.launcher.pin.as_ref().is_some_and(|pin| pin.up()),
+            Instant::now() >= until,
+        );
+        match step {
+            AddedStep::Wait => return false,
+            AddedStep::Pair => self.command(Command::Pair(id)),
+            AddedStep::NoAnswer => self
+                .launcher
+                .toast(nightjar_desktop_config::failure_text::no_pc_there_text()),
+            AddedStep::Done => {}
+        }
+        self.added = None;
+        step != AddedStep::Done
+    }
+
     /// Add PC: an address adds the PC; a QR pairing link adds it and pairs with the link's
     /// one-time PIN and certificate, at once: it was typed or pasted here on purpose.
     fn add_entry(&mut self, text: &str) {
         match hosts::parse_entry(text) {
             Ok(hosts::Entry::Address(address, port)) => {
-                self.hosts.add_manual(&address, port);
+                let id = self.hosts.add_manual(&address, port);
+                self.added = Some((id, self.launcher.screen, Instant::now() + ADDED_WAIT));
                 self.save_hosts();
             }
             Ok(hosts::Entry::Link(link)) => self.pair_link(*link),
@@ -529,6 +558,40 @@ impl App {
             ),
             Err(why) => self.launcher.message(tr(why), text.trim()),
         }
+    }
+}
+
+/// How long a PC added by its address may take to answer and still be paired on its own.
+const ADDED_WAIT: Duration = Duration::from_secs(15);
+
+/// What a PC just added by its address needs next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AddedStep {
+    Wait,
+    Pair,
+    NoAnswer,
+    Done,
+}
+
+/// `pc`: how the PC was reached and whether it is paired, none once it left the list. `busy`: it
+/// is still being asked, or this device has no key to pair with yet. `free`: nothing else is open
+/// or starting; otherwise the player went on to something and pairs from the PC's card.
+pub(crate) fn added_step(
+    pc: Option<(hosts::Reach, bool)>,
+    busy: bool,
+    free: bool,
+    late: bool,
+) -> AddedStep {
+    match pc {
+        None | Some((_, true)) => AddedStep::Done,
+        Some(_) if !free => AddedStep::Done,
+        Some((hosts::Reach::Online, _)) if !busy => AddedStep::Pair,
+        // iOS refuses the first try while it still asks about the local network.
+        Some((hosts::Reach::Offline, _)) if !busy && !cfg!(target_os = "ios") => {
+            AddedStep::NoAnswer
+        }
+        Some(_) if late => AddedStep::NoAnswer,
+        Some(_) => AddedStep::Wait,
     }
 }
 

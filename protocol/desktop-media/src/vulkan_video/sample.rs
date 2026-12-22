@@ -22,6 +22,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use smallvec::SmallVec;
+
 use crate::native_decode::vk_decode::{OutputLease, PictureSlot};
 
 use super::device::plane_format;
@@ -418,7 +420,7 @@ impl SampleGpu for Queue<'_> {
             // One barrier and semaphore for a combined import's one image (slot 0), as for a
             // multiplanar Vulkan-video picture; two only for a split per-plane frame.
             let sources = vk_video_sources(source.img[1] != vk::Image::null());
-            let barriers: Vec<_> = (0..sources)
+            let barriers: SmallVec<[_; 4]> = (0..sources)
                 .map(|index| sampled_acquire(source, index, self.family))
                 .collect();
             // Presenter trace (test builds): the bound source image and the acquire
@@ -442,7 +444,7 @@ impl SampleGpu for Queue<'_> {
                     barrier.subresource_range.aspect_mask.as_raw(),
                 );
             }
-            let waits: Vec<_> = (0..sources)
+            let waits: SmallVec<[_; 2]> = (0..sources)
                 .map(|index| {
                     // `sampled_acquire` uses `src_stage_mask = ALL_COMMANDS` for the external QFOT
                     // barrier, so the wait scope must cover `ALL_COMMANDS` (matching the release signal).
@@ -477,7 +479,7 @@ impl SampleGpu for Queue<'_> {
             (self.lock_frame)(self.frames, frame);
             let mut source = frame_fields(frame);
             let sources = vk_video_sources(source.img[1] != vk::Image::null());
-            let ext_families: Vec<_> = (0..sources)
+            let ext_families: SmallVec<[_; 2]> = (0..sources)
                 .map(|index| {
                     let qf = source.queue_family[index];
                     if is_external_queue_family(qf) {
@@ -487,10 +489,10 @@ impl SampleGpu for Queue<'_> {
                     }
                 })
                 .collect();
-            let barriers: Vec<_> = (0..sources)
+            let barriers: SmallVec<[_; 4]> = (0..sources)
                 .map(|index| sampled_release(source.img[index], self.family, ext_families[index]))
                 .collect();
-            let signals: Vec<_> = (0..sources)
+            let signals: SmallVec<[_; 2]> = (0..sources)
                 .map(|index| {
                     // `sampled_release` uses `dst_stage_mask = NONE` for the QFOT/layout release;
                     // signal at `ALL_COMMANDS` so the release transition finishes before VA-API unblocks.
@@ -546,7 +548,7 @@ impl SampleGpu for Queue<'_> {
             // on the same image.
             let incoming_sources = vk_video_sources(incoming.img[1] != vk::Image::null());
             let old_sources = vk_video_sources(old.img[1] != vk::Image::null());
-            let old_ext_families: Vec<_> = (0..old_sources)
+            let old_ext_families: SmallVec<[_; 2]> = (0..old_sources)
                 .map(|index| {
                     let qf = old.queue_family[index];
                     if is_external_queue_family(qf) {
@@ -556,13 +558,13 @@ impl SampleGpu for Queue<'_> {
                     }
                 })
                 .collect();
-            let barriers: Vec<_> = (0..incoming_sources)
+            let barriers: SmallVec<[_; 4]> = (0..incoming_sources)
                 .map(|index| sampled_acquire(&incoming, index, self.family))
                 .chain((0..old_sources).map(|index| {
                     sampled_release(old.img[index], self.family, old_ext_families[index])
                 }))
                 .collect();
-            let waits: Vec<_> = (0..incoming_sources)
+            let waits: SmallVec<[_; 2]> = (0..incoming_sources)
                 .map(|index| {
                     // `sampled_acquire` uses `src_stage_mask = ALL_COMMANDS` for the external QFOT
                     // barrier, so the wait scope must cover `ALL_COMMANDS`.
@@ -572,7 +574,7 @@ impl SampleGpu for Queue<'_> {
                         .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
                 })
                 .collect();
-            let signals: Vec<_> = (0..old_sources)
+            let signals: SmallVec<[_; 2]> = (0..old_sources)
                 .map(|index| {
                     // `sampled_release` uses `dst_stage_mask = NONE` for the QFOT/layout release;
                     // signal at `ALL_COMMANDS` so the release transition finishes before VA-API unblocks.
@@ -709,10 +711,10 @@ impl SampleGpu for VkQueue<'_> {
             (self.lock_frame)(self.frames, self.incoming);
             let source = frame_now(self.incoming);
             let sources = vk_video_sources(source.img[1] != vk::Image::null());
-            let barriers: Vec<_> = (0..sources)
+            let barriers: SmallVec<[_; 4]> = (0..sources)
                 .map(|index| vk_sampled_acquire(&source, index, self.family))
                 .collect();
-            let waits: Vec<_> = (0..sources)
+            let waits: SmallVec<[_; 2]> = (0..sources)
                 .map(|index| {
                     // `sampled_acquire` uses `src_stage_mask = ALL_COMMANDS` for the external QFOT
                     // barrier, so the wait scope must cover `ALL_COMMANDS` (matching the release signal).
@@ -755,10 +757,10 @@ impl SampleGpu for VkQueue<'_> {
             let now = frame_now(frame);
             let sources = vk_video_sources(now.img[1] != vk::Image::null());
             let mut source = frame_fields(frame);
-            let barriers: Vec<_> = (0..sources)
+            let barriers: SmallVec<[_; 4]> = (0..sources)
                 .map(|index| vk_sampled_release(now.img[index]))
                 .collect();
-            let signals: Vec<_> = (0..sources)
+            let signals: SmallVec<[_; 2]> = (0..sources)
                 .map(|index| {
                     // `vk_sampled_release` uses `dst_stage_mask = NONE`; signal at `ALL_COMMANDS`
                     // so the layout release finishes before the decoder unblocks.
@@ -817,10 +819,10 @@ impl SampleGpu for VkQueue<'_> {
             let incoming_sources = vk_video_sources(incoming.img[1] != vk::Image::null());
             let old_sources = vk_video_sources(old_snapshot.img[1] != vk::Image::null());
             let barriers = vk_swap_barriers(&incoming, self.family, &old_snapshot);
-            let waits: Vec<_> = (0..incoming_sources)
+            let waits: SmallVec<[_; 2]> = (0..incoming_sources)
                 .map(|index| incoming_acquire_wait(incoming.sem[index], incoming.sem_value[index]))
                 .collect();
-            let signals: Vec<_> = (0..old_sources)
+            let signals: SmallVec<[_; 2]> = (0..old_sources)
                 .map(|index| {
                     vk::SemaphoreSubmitInfo::default()
                         .semaphore(old_snapshot.sem[index])
@@ -861,7 +863,7 @@ fn vk_swap_barriers(
     incoming: &FrameNow,
     family: u32,
     old: &FrameNow,
-) -> Vec<vk::ImageMemoryBarrier2<'static>> {
+) -> SmallVec<[vk::ImageMemoryBarrier2<'static>; 4]> {
     let incoming_sources = vk_video_sources(incoming.img[1] != vk::Image::null());
     let old_sources = vk_video_sources(old.img[1] != vk::Image::null());
     (0..incoming_sources)

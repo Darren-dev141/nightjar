@@ -5,7 +5,7 @@ mod batch;
 
 use super::batch::arrival_us;
 #[cfg(any(target_os = "linux", target_os = "android"))]
-use super::batch::{cmsg_timestamp_ns, SOL_SOCKET, SO_TIMESTAMPNS};
+use super::batch::{SO_TIMESTAMPNS, SOL_SOCKET, gro_and_stamp};
 use super::*;
 
 #[test]
@@ -631,15 +631,21 @@ fn a_timestamp_control_message_is_read_among_others() {
     for value in [12i64, 345_678_901] {
         timespec.extend_from_slice(&value.to_ne_bytes()[..word]);
     }
-    let mut control = control_message(SOL_UDP_FOR_TEST, 104, &1400i32.to_ne_bytes());
-    control.extend(control_message(SOL_SOCKET, SO_TIMESTAMPNS, &timespec));
-    assert_eq!(cmsg_timestamp_ns(&control), Some(12_345_678_901));
+    let gro = control_message(SOL_UDP_FOR_TEST, 104, &1400i32.to_ne_bytes());
+    let stamp = control_message(SOL_SOCKET, SO_TIMESTAMPNS, &timespec);
+    let expected = (Some(1400), Some(12_345_678_901));
+    assert_eq!(gro_and_stamp(&[&gro[..], &stamp].concat()), expected);
+    assert_eq!(gro_and_stamp(&[&stamp[..], &gro].concat()), expected);
+    assert_eq!(gro_and_stamp(&gro), (Some(1400), None));
+    assert_eq!(gro_and_stamp(&stamp), (None, expected.1));
+    assert_eq!(gro_and_stamp(&[]), (None, None));
+    let cut = &stamp[..stamp.len() - 1];
+    assert_eq!(gro_and_stamp(&[&gro[..], cut].concat()), (Some(1400), None));
+    let invalid = control_message(SOL_SOCKET, SO_TIMESTAMPNS, &[0xff; 4]);
     assert_eq!(
-        cmsg_timestamp_ns(&control[..24]),
-        None,
-        "no timestamp message"
+        gro_and_stamp(&[&invalid[..], &stamp, &gro].concat()),
+        (Some(1400), None)
     );
-    assert_eq!(cmsg_timestamp_ns(&[]), None);
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]

@@ -6,6 +6,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use nightjar_core::connect::LocalLaunchFailure;
 use nightjar_core::connect::launch::{
     ConfirmChoice, ConfirmReplace, HostClientLaunch, LaunchFlowError, LaunchFlowOptions,
     LaunchOutcome, LaunchTarget, execute_launch_or_resume,
@@ -16,10 +17,13 @@ use nightjar_core::sdp::*;
 use nightjar_core::session::{
     HostInfo, Interrupt, Listener, Location, Session, SessionConfig, Stage,
 };
+use nightjar_desktop_config::failure_text;
+use nightjar_desktop_config::strings::tr;
+use nightjar_policy::continue_here::APP_GONE;
 use nightjar_policy::http::{App, AppControl, AppRole, Feature};
 
 use crate::app::{Event, send_event};
-use crate::hosts::SelectedClient;
+use crate::hosts::{SelectedClient, request_text};
 use crate::logf;
 use crate::media::{self, MediaShared};
 use crate::settings::{Codec, StreamOptions};
@@ -215,11 +219,12 @@ impl Listener for EventListener {
     }
 
     fn connection_terminated(&self, error: i32) {
+        logf!("the stream ended with code {error}");
         send_event(
             &self.events,
             Event::StreamEnded {
                 session_id: self.session_id,
-                message: termination_text(error),
+                reason: termination_text(error),
             },
         );
     }
@@ -326,37 +331,38 @@ fn stage_words(stage: Stage) -> String {
     .to_owned()
 }
 
-pub fn termination_text(code: i32) -> String {
-    use nightjar_core::session::error::*;
-    match code {
-        GRACEFUL => "The stream ended.".into(),
-        HOST_GONE => "The PC went away: it shut down, or its host stopped.".into(),
-        NO_VIDEO_TRAFFIC => "No video arrived from the PC. Check that the PC's firewall lets the stream's UDP ports (47998–48010) through.".into(),
-        NO_VIDEO_FRAME => "Video arrived, but no complete picture. Try a lower bitrate or H.264.".into(),
-        UNEXPECTED_EARLY => "The stream ended right after it started. The PC may not be able to encode this size or codec.".into(),
-        PROTECTED_CONTENT => "The PC is showing protected content that cannot be streamed.".into(),
-        other => format!("The connection to the PC was lost ({other})."),
+/// Why a stream ended that nobody ended here; `None` when the PC ended it as asked.
+pub fn termination_text(code: i32) -> Option<String> {
+    if code == nightjar_core::session::error::HOST_GONE {
+        return Some("The PC shut down, or its streaming app stopped.".into());
     }
+    failure_text::termination_text(code)
 }
 
 fn flow_error_text(e: LaunchFlowError) -> String {
     match e {
-        LaunchFlowError::HostStatus { code, message } => {
-            if message.is_empty() {
-                format!("The PC refused to start the game ({code}).")
-            } else {
-                format!("The PC refused to start the game: {message} ({code})")
-            }
+        LaunchFlowError::HostStatus { code, message } => failure_text::refused_text(code, &message),
+        LaunchFlowError::Http(e) => request_text(&e),
+        LaunchFlowError::Declined { .. } => failure_text::declined_text(),
+        LaunchFlowError::QuitFailed => {
+            "The running game could not be closed. Quit it on the PC, then try again.".into()
         }
-        LaunchFlowError::Http(e) => format!("The PC could not be reached: {e}"),
-        LaunchFlowError::Declined { .. } => "The PC declined to start the game.".into(),
-        LaunchFlowError::QuitFailed => "The running game could not be closed.".into(),
         LaunchFlowError::SessionOwnerDenied => {
             "Another device's session is running on the PC and only it can end it.".into()
         }
-        LaunchFlowError::AppMinimized => "The game is minimized on the PC.".into(),
+        LaunchFlowError::AppMinimized => {
+            "The game is minimized on the PC. Open it there, then try again.".into()
+        }
+        // A way back into a game that is gone: the card then offers the PC's apps.
+        LaunchFlowError::SessionEnded
+        | LaunchFlowError::Local(
+            LocalLaunchFailure::RecoveryOnly | LocalLaunchFailure::SessionChanged,
+        ) => tr(APP_GONE).into(),
         LaunchFlowError::Local(kind) => kind.message().to_owned(),
-        other => format!("The stream could not start ({other:?})."),
+        other => {
+            logf!("the start failed: {other:?}");
+            failure_text::declined_text()
+        }
     }
 }
 
@@ -489,9 +495,7 @@ fn connect(
                 stage: "Moving the stream here…".into(),
             },
         );
-        client
-            .continue_here()
-            .map_err(|e| format!("Could not continue here: {e}"))?;
+        client.continue_here().map_err(|e| request_text(&e))?;
         if interrupt.is_interrupted() {
             return Err("Cancelled.".to_owned().into());
         }
@@ -656,9 +660,21 @@ fn connect(
         interrupt,
     )
     .map_err(|e| {
+        logf!("the stream could not start: {e}");
         let detail = shared.take_error();
         if detail.is_empty() {
-            format!("The stream could not start: {e}")
+            // A handshake the PC refused looks like a blocked port: ask the PC first.
+            failure_text::stage_failed_text(e.stage.name(), e.code, info.external_port, || {
+                nightjar_policy::launch::refused_in_handshake(Some(e.stage.name()))
+                    .then(|| {
+                        client
+                            .server_info(false)
+                            .ok()
+                            .filter(|now| now.unique_id == info.unique_id)?
+                            .last_failure
+                    })
+                    .flatten()
+            })
         } else {
             format!("The stream could not start: {detail}")
         }
@@ -737,6 +753,40 @@ pub fn stop(running: Running, quit: Option<(HostClient, Sender<Event>, String)>)
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn a_failure_never_shows_the_engines_own_words() {
+        use nightjar_core::http::Error as HttpError;
+        let refused = |code, message: &str| {
+            flow_error_text(LaunchFlowError::HostStatus {
+                code,
+                message: message.into(),
+            })
+        };
+        assert_eq!(
+            refused(503, "Encoder busy"),
+            "The PC could not start this stream: Encoder busy (error 503)"
+        );
+        assert!(refused(500, "").contains("(error 500)"));
+        let unreachable = flow_error_text(LaunchFlowError::Http(HttpError::Io(
+            std::io::Error::from_raw_os_error(110),
+        )));
+        assert_eq!(unreachable, failure_text::unreachable_text());
+        // A way back into a game that is gone leads to the PC's apps, by these exact words.
+        for gone in [
+            LaunchFlowError::SessionEnded,
+            LaunchFlowError::Local(LocalLaunchFailure::RecoveryOnly),
+            LaunchFlowError::Local(LocalLaunchFailure::SessionChanged),
+        ] {
+            assert_eq!(flow_error_text(gone), APP_GONE);
+        }
+        assert!(!flow_error_text(LaunchFlowError::InputOnlyOtherGame).contains("InputOnly"));
+        assert_eq!(termination_text(0), None);
+        for code in [-1, 104, 110, -100, -101, -102, -108, 0x8000_4005_u32 as i32] {
+            let text = termination_text(code).unwrap();
+            assert!(!text.contains("(1") && !text.contains("(-"), "{text}");
+        }
+    }
 
     #[test]
     fn offered_formats_respects_negotiated_hdr_false() {

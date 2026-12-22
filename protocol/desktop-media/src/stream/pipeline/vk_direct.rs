@@ -36,7 +36,8 @@ use super::native_common::{
     frame_pts, handle_parse_error, meta_color_range_for, meta_color_space_for, meta_color_trc,
     native_codec_of, parsed_centred_chroma, parsed_coded_size, parsed_display_size,
     parsed_is_keyframe, parsed_sei, parsed_transfer_characteristics, record_decode_window,
-    record_pipeline_full_drop, resolve_picture_geometry, sync_confirmed_decoded,
+    record_pipeline_full_drop, resolve_picture_geometry, starts_with_keyframe,
+    sync_confirmed_decoded,
 };
 use super::{Decoded, Shared};
 use crate::media::{Picture, VkMeta};
@@ -549,10 +550,7 @@ impl VkDirect {
                     .map_err(VkDirectError::Fallback);
                 }
             };
-            let au_is_keyframe = pictures
-                .iter()
-                .any(|parsed| parsed_is_keyframe(parsed, frame.frame_type));
-            if self.awaiting_idr && !au_is_keyframe {
+            if self.awaiting_idr && !starts_with_keyframe(&pictures, frame.frame_type) {
                 arm_stall_since(&mut self.stall_since_us, started);
                 return Ok(DecodeStatus::NeedIdr);
             }

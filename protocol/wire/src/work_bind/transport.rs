@@ -909,6 +909,13 @@ impl<B> Transport<B> {
 }
 
 impl ClientTransport {
+    /// Return a consumed RWVD allocation for the next framed read.
+    pub fn recycle_video(&mut self, record: Vec<u8>) {
+        if let Some(live) = &mut self.live {
+            live.records.decoder.recycle_video(record);
+        }
+    }
+
     /// Consume the completed, dedicated mTLS stream and the live host pin.
     pub fn new(
         stream: StreamOwned<ClientConnection, TcpStream>,

@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="host_update_available">Rubylight %1$s 更新可用</string>
-    <string name="host_update_stream_notice">Rubylight %1$s 已发布。请在 Rubylight 的“维护”选项卡中更新。</string>
+    <string name="host_update_stream_notice">Rubylight %1$s 已发布。请在电脑的 Web 界面的“Settings”中更新。</string>
     <string name="update_stream_notice">Nightjar %1$s 已发布。请打开 Nightjar 设置进行更新。</string>
     <string name="title_check_updates">自动检查更新</string>
     <string name="summary_check_updates">启动时自动检查更新，但不会自行安装。</string>
     <string name="title_check_updates_now">立即检查更新</string>
     <string name="summary_check_updates_now">立即检查是否有新版 Nightjar。</string>
     <string name="update_up_to_date">已是最新版本</string>
-    <string name="update_check_failed">无法检查更新</string>
+    <string name="update_check_failed">无法检查更新。请检查互联网连接，或稍后再试。</string>
     <string name="update_available_title">有可用更新</string>
     <string name="update_available_message">版本 %1$s 可用。当前版本为 %2$s。</string>
     <string name="update_action_update">更新</string>

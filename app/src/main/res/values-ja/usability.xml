@@ -27,4 +27,5 @@
     <string name="pc_accessibility_actions">PC の操作</string>
     <string name="app_details">名前: %1$s\nHDR 対応: %2$s\nアプリ ID: %3$d</string>
     <string name="app_hdr_unknown">不明</string>
+    <string name="startup_stream_blocked">PC は応答しましたが、ストリームが接続できませんでした。ファイアウォールがストリームをブロックしている可能性があります。</string>
 </resources>

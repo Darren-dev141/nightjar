@@ -1194,24 +1194,18 @@ impl Launcher {
             }
         } else {
             let section = self.settings_view.section;
-            if section == ESSENTIALS {
-                ui.label(
-                    RichText::new(tr("Blanket defaults"))
-                        .font(semibold(30.))
-                        .color(ON_SURFACE),
-                );
+            let size = if section == ESSENTIALS {
+                30.
+            } else if self.screen == Screen::Settings {
+                text::TITLE
             } else {
-                let size = if self.screen == Screen::Settings {
-                    text::TITLE
-                } else {
-                    text::SECTION
-                };
-                ui.label(
-                    RichText::new(tr(section))
-                        .font(semibold(size))
-                        .color(ON_SURFACE),
-                );
-            }
+                text::SECTION
+            };
+            ui.label(
+                RichText::new(tr(section))
+                    .font(semibold(size))
+                    .color(ON_SURFACE),
+            );
             if self.screen == Screen::Settings {
                 ui.label(
                     RichText::new(tr("Applies to every PC and game unless overridden"))

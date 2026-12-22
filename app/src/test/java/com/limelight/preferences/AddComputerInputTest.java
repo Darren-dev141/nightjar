@@ -227,6 +227,101 @@ public class AddComputerInputTest {
         LinkGate.reset();
     }
 
+    private static com.limelight.nvstream.http.ComputerDetails addedPc(
+            com.limelight.nvstream.http.PairingManager.PairState pairState) {
+        com.limelight.nvstream.http.ComputerDetails pc = new com.limelight.nvstream.http.ComputerDetails();
+        pc.uuid = "added";
+        pc.name = "Desk";
+        pc.state = com.limelight.nvstream.http.ComputerDetails.State.ONLINE;
+        pc.activeAddress = new com.limelight.nvstream.http.ComputerDetails.AddressTuple("127.0.0.1", 1);
+        pc.pairState = pairState;
+        return pc;
+    }
+
+    /** One step instead of two: the PIN follows the address. Cancel leaves the added PC in the list, to pair later. */
+    @Test public void aTypedAddressGoesStraightToThePin() throws Exception {
+        LinkGate.reset();
+        com.limelight.computers.ComputerManagerService manager = new com.limelight.computers.ComputerManagerService();
+        try (var controller = Robolectric.buildActivity(Screen.class).setup().visible()) {
+            Screen activity = controller.get();
+            ReflectionHelpers.setField(activity, "managerBinder", manager.new ComputerManagerBinder() {
+                @Override public String getUniqueId() { return "client"; }
+                @Override public void waitForPollingStopped() {
+                    try {
+                        new java.util.concurrent.CountDownLatch(1).await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            });
+            activity.addedByAddress(addedPc(com.limelight.nvstream.http.PairingManager.PairState.NOT_PAIRED));
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            Object actions = ReflectionHelpers.getField(activity, "hostActions");
+            Thread worker = ReflectionHelpers.getField(actions, "pairingThread");
+            androidx.appcompat.app.AlertDialog pin =
+                    (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertTrue(pin.isShowing());
+            assertEquals("Desk", ((TextView) pin.findViewById(R.id.pairing_cinema_pc)).getText().toString());
+            assertFalse("the form waits under the PIN", activity.isFinishing());
+
+            pin.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick();
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            worker.join(5000);
+            assertFalse(worker.isAlive());
+            assertTrue(activity.isFinishing());
+        }
+        LinkGate.reset();
+    }
+
+    /** The PC is in the list by now: closing the message leaves the form, trying again does not. */
+    @Test public void closingAFailedPairingLeavesTheForm() {
+        try (var controller = Robolectric.buildActivity(Screen.class).setup().visible()) {
+            Screen activity = controller.get();
+            Object actions = ReflectionHelpers.getField(activity, "hostActions");
+            boolean[] again = {false};
+            for (int button : new int[]{android.content.DialogInterface.BUTTON_POSITIVE,
+                    android.content.DialogInterface.BUTTON_NEGATIVE}) {
+                again[0] = false;
+                ReflectionHelpers.callInstanceMethod(actions, "showPairingFailure",
+                        ReflectionHelpers.ClassParameter.from(CharSequence.class, "PIN rejected."),
+                        ReflectionHelpers.ClassParameter.from(Runnable.class, (Runnable) () -> again[0] = true));
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                androidx.appcompat.app.AlertDialog failed =
+                        (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+                failed.getButton(button).performClick();
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                assertFalse(failed.isShowing());
+                boolean retry = button == android.content.DialogInterface.BUTTON_POSITIVE;
+                assertEquals(retry, again[0]);
+                assertEquals(!retry, activity.isFinishing());
+            }
+        }
+    }
+
+    /** A PIN nobody sees runs out on the PC: a PC found in the background is paired once the screen is back. */
+    @Test public void aPcFoundInTheBackgroundWaitsForTheScreen() {
+        try (var controller = Robolectric.buildActivity(Screen.class).setup().visible()) {
+            Screen activity = controller.get();
+            com.limelight.nvstream.http.ComputerDetails pc =
+                    addedPc(com.limelight.nvstream.http.PairingManager.PairState.PAIRED);
+            controller.pause();
+            activity.addedByAddress(pc);
+            assertFalse(activity.isFinishing());
+            controller.resume();
+            assertTrue(activity.isFinishing());
+        }
+    }
+
+    @Test public void aPcThatIsPairedAlreadyOnlyClosesTheForm() {
+        try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
+            Screen activity = controller.get();
+            activity.addedByAddress(addedPc(com.limelight.nvstream.http.PairingManager.PairState.PAIRED));
+            assertTrue(activity.isFinishing());
+            assertEquals(activity.getString(R.string.addpc_success),
+                    org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+        }
+    }
+
     @Test public void aFailedRequestLetsTheLinkThrough() {
         LinkGate.reset();
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {

@@ -132,7 +132,7 @@ fn terminations_read_well() {
     assert!(termination_text(0).is_none());
     assert_eq!(
         termination_text(-100).unwrap(),
-        "No video arrived from the PC. A firewall may be blocking UDP ports 47998-48000."
+        "The PC answered, but no video arrived. A firewall is probably blocking the stream.\n\nPorts to allow in the PC’s firewall, and to forward on the router if you play over the internet:\nUDP 47998\nUDP 48000"
     );
     // A stop before the first picture is usually the game closing, not protected content.
     assert_eq!(
@@ -142,18 +142,23 @@ fn terminations_read_well() {
     // Large (HRESULT-style) codes read in hex through the shared formatter, small ones decimal.
     assert_eq!(
         termination_text(0x8000_4005_u32 as i32).unwrap(),
-        "The stream ended unexpectedly (error 0x80004005)."
+        "The PC ended the stream with an error (0x80004005). Check the PC’s screen and its streaming app, then connect again."
     );
-    // Both lost-connection codes say so plainly: the core's DISCONNECTED (-1) and the
-    // classifier's disconnected code (-105).
-    assert_eq!(
-        termination_text(nightjar_core::session::error::DISCONNECTED).unwrap(),
-        "The connection to the PC was lost."
-    );
-    assert_eq!(
-        termination_text(-105).unwrap(),
-        "The connection to the PC was lost."
-    );
+    // Every lost connection says so plainly: the core's DISCONNECTED (-1), the classifier's
+    // disconnected code (-105) and a socket's own errors on Linux and Windows.
+    for code in [
+        nightjar_core::session::error::DISCONNECTED,
+        -105,
+        104,
+        111,
+        10054,
+    ] {
+        assert_eq!(
+            termination_text(code).unwrap(),
+            "The connection to the PC was lost.",
+            "{code}"
+        );
+    }
     // The renderer's and decoder's own failures name the device part that failed, decimal.
     assert_eq!(
         termination_text(-106).unwrap(),
@@ -163,36 +168,6 @@ fn terminations_read_well() {
         termination_text(-107).unwrap(),
         "The video decoder failed on this device (error -107)."
     );
-}
-
-#[test]
-fn a_start_the_pc_refused_in_the_handshake_shows_its_reason() {
-    let refused = connect::start_failure_text(
-        "Could not start the stream: RTSP handshake failed".into(),
-        Stage::RtspHandshake,
-        || Some("No encoder on this PC can stream HEVC".into()),
-    );
-    assert!(refused.starts_with("Could not start the stream: RTSP handshake failed"));
-    assert!(
-        refused.ends_with("The PC reported: No encoder on this PC can stream HEVC"),
-        "{refused}"
-    );
-    // A PC that keeps no reason, as other hosts never do, leaves today's text.
-    let plain = connect::start_failure_text(
-        "Could not start the stream: x".into(),
-        Stage::RtspHandshake,
-        || None,
-    );
-    assert_eq!(plain, "Could not start the stream: x");
-    assert_eq!(
-        connect::start_failure_text("e".into(), Stage::RtspHandshake, || Some(" ".into())),
-        "e"
-    );
-    // Another stage does not ask the PC at all.
-    let other = connect::start_failure_text("e".into(), Stage::VideoStreamStart, || {
-        panic!("asked the PC")
-    });
-    assert_eq!(other, "e");
 }
 
 #[test]

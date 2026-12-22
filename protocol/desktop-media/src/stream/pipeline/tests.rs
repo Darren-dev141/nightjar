@@ -622,6 +622,27 @@ fn at_the_pool_limit_with_every_pacer_picture_due_the_oldest_pacer_picture_goes(
 }
 
 #[test]
+fn pooled_insert_accounts_for_both_a_full_queue_and_a_due_surface() {
+    use super::super::present::{Pending, tests::decoded};
+    let shared = Shared::new(Arc::new(|| {}), 2);
+    lock(&shared.pacer_backlog).push_back(Pending {
+        decoded: decoded(1),
+        present_us: 1,
+        hold_us: 0,
+        late: false,
+        uploaded: false,
+        phase_sampled: false,
+    });
+    shared.queue(decoded(2));
+    shared.queue(decoded(3));
+    shared.queue_pooled(decoded(4), 3);
+    assert!(lock(&shared.pacer_backlog).is_empty());
+    let queued: Vec<_> = lock(&shared.frames).iter().map(|d| d.ready_us).collect();
+    assert_eq!(queued, [3, 4]);
+    assert_eq!(shared.counters.replaced.load(Ordering::Relaxed), 2);
+}
+
+#[test]
 fn frames_failing_for_a_second_open_the_decoder_again_once_then_end_the_stream() {
     let mut failing = Failing::default();
     assert_eq!(failing.failed(0, true, true), Escalation::Wait);

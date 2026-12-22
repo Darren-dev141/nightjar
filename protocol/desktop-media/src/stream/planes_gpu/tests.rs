@@ -850,12 +850,51 @@ fn the_direct_draw_matches_the_texture_path() {
     }
 }
 
+// The reference texture stores half floats. With wide-gamut input scRGB can
+// have negative components, so rounding before the BT.2020 matrix can turn a
+// black channel into several PQ codes. A direct draw skips that store. Bound
+// its reference using the original half-float rounding interval. All three
+// matrix rows have positive coefficients, and both encodings are monotone.
+fn encode_error(
+    linear: &[f32],
+    codes: &[[u32; 3]],
+    wide_gamut: bool,
+    encode: impl Fn([f32; 3]) -> [f32; 3],
+) -> f32 {
+    assert_eq!(linear.len(), codes.len() * 4);
+    let mut worst = 0.0_f32;
+    for (pixel, drawn) in linear.as_chunks::<4>().0.iter().zip(codes) {
+        let rgb = [pixel[0], pixel[1], pixel[2]];
+        let half_step = rgb.map(|c| {
+            if !wide_gamut {
+                return 0.0;
+            }
+            // One half-ULP in binary16, including subnormal values.
+            let exponent = (c.abs().to_bits() >> 23) as i32 - 127;
+            2.0_f32.powi(exponent.max(-14) - 11)
+        });
+        let lo = encode(std::array::from_fn(|i| rgb[i] - half_step[i]));
+        let hi = encode(std::array::from_fn(|i| rgb[i] + half_step[i]));
+        for i in 0..3 {
+            let code = drawn[i] as f32;
+            worst = worst.max((code - code.clamp(lo[i] * 1023.0, hi[i] * 1023.0)).abs());
+        }
+    }
+    worst
+}
+
 /// A video-only frame's draw (`PQ_TARGET_FLAG`) into an RGB10A2 target, the HDR10 swapchain
 /// image's format, is the PQ pass's encode of the scRGB direct draw, within a 10-bit code and a
 /// half: `cargo test -p nightjar-desktop -- --ignored stream::planes_gpu`.
 #[test]
 #[ignore = "needs a Vulkan device and SDL's offscreen video driver"]
 fn the_pq_draw_is_the_pq_pass_of_the_scrgb_draw() {
+    for matrix in [1, 9] {
+        check_pq_draw(matrix);
+    }
+}
+
+fn check_pq_draw(matrix: i32) {
     let (width, height) = (16usize, 8usize);
     let mut luma = (0..width * height)
         .map(|i| (16 + (i * 219) / (width * height)) as u8)
@@ -879,6 +918,7 @@ fn the_pq_draw_is_the_pq_pass_of_the_scrgb_draw() {
         assert_eq!(crate::sdl::renderer_name(renderer), "gpu");
         let mut info = picture(FRAME_NV12, &mut luma, &mut chroma, width as i32);
         (info.width, info.height) = (width as i32, height as i32);
+        info.color_space = matrix;
         let layout = PlanarLayout::of_semi_planar(&info).unwrap();
         let parameters = super::super::present::planar_parameters(&info, layout, false, 1.0, 1.0);
         let texture = |format: SDL_PixelFormat, space: SDL_Colorspace| {
@@ -960,36 +1000,34 @@ fn the_pq_draw_is_the_pq_pass_of_the_scrgb_draw() {
             },
         )
         .unwrap();
-        let readback = SDL_RenderReadPixels(renderer, ptr::null());
-        assert!(!readback.is_null(), "{}", crate::sdl::error());
-        assert_eq!(
-            (*readback).format.0,
-            SDL_PIXELFORMAT_ABGR2101010.0,
-            "read back as drawn, without a conversion"
-        );
-        let pitch = (*readback).pitch as usize;
-        // ABGR2101010 is one 32-bit word: red in its low 10 bits, then green, then blue.
-        let codes = (0..height)
-            .flat_map(|y| (0..width).map(move |x| (y, x)))
-            .map(|(y, x)| {
-                let word = (*readback)
-                    .pixels
-                    .cast::<u8>()
-                    .add(y * pitch + x * 4)
-                    .cast::<u32>()
-                    .read_unaligned();
-                [word & 0x3ff, (word >> 10) & 0x3ff, (word >> 20) & 0x3ff]
-            })
-            .collect::<Vec<[u32; 3]>>();
-        SDL_DestroySurface(readback);
-        SDL_SetRenderTarget(renderer, ptr::null_mut());
-        let mut worst = 0.0f32;
-        for (pixel, drawn) in linear.as_chunks::<4>().0.iter().zip(&codes) {
-            let expected = pq_of_scrgb([pixel[0], pixel[1], pixel[2]]);
-            for (want, got) in expected.iter().zip(drawn) {
-                worst = worst.max((want * 1023.0 - *got as f32).abs());
-            }
-        }
+        let read_codes = || {
+            let readback = SDL_RenderReadPixels(renderer, ptr::null());
+            assert!(!readback.is_null(), "{}", crate::sdl::error());
+            assert_eq!(
+                (*readback).format.0,
+                SDL_PIXELFORMAT_ABGR2101010.0,
+                "read back as drawn, without a conversion"
+            );
+            let pitch = (*readback).pitch as usize;
+            // ABGR2101010 is one 32-bit word: red in its low 10 bits, then green, then blue.
+            let codes = (0..height)
+                .flat_map(|y| (0..width).map(move |x| (y, x)))
+                .map(|(y, x)| {
+                    let word = (*readback)
+                        .pixels
+                        .cast::<u8>()
+                        .add(y * pitch + x * 4)
+                        .cast::<u32>()
+                        .read_unaligned();
+                    [word & 0x3ff, (word >> 10) & 0x3ff, (word >> 20) & 0x3ff]
+                })
+                .collect::<Vec<[u32; 3]>>();
+            SDL_DestroySurface(readback);
+            SDL_SetRenderTarget(renderer, ptr::null_mut());
+            codes
+        };
+        let codes = read_codes();
+        let worst = encode_error(&linear, &codes, matrix == 9, pq_of_scrgb);
         eprintln!(
             "PQ draw against the PQ pass of the scRGB draw: largest difference {worst} codes"
         );
@@ -1017,33 +1055,10 @@ fn the_pq_draw_is_the_pq_pass_of_the_scrgb_draw() {
             },
         )
         .unwrap();
-        let readback = SDL_RenderReadPixels(renderer, ptr::null());
-        assert!(!readback.is_null(), "{}", crate::sdl::error());
-        let pitch = (*readback).pitch as usize;
-        let codes = (0..height)
-            .flat_map(|y| (0..width).map(move |x| (y, x)))
-            .map(|(y, x)| {
-                let word = (*readback)
-                    .pixels
-                    .cast::<u8>()
-                    .add(y * pitch + x * 4)
-                    .cast::<u32>()
-                    .read_unaligned();
-                [word & 0x3ff, (word >> 10) & 0x3ff, (word >> 20) & 0x3ff]
-            })
-            .collect::<Vec<[u32; 3]>>();
-        SDL_DestroySurface(readback);
-        SDL_SetRenderTarget(renderer, ptr::null_mut());
-        let mut worst = 0.0f32;
-        for (pixel, drawn) in linear.as_chunks::<4>().0.iter().zip(&codes) {
-            let expected = gamma22_of_scrgb(
-                [pixel[0], pixel[1], pixel[2]],
-                [encoding[1], encoding[2], 0.0, 0.0],
-            );
-            for (want, got) in expected.iter().zip(drawn) {
-                worst = worst.max((want * 1023.0 - *got as f32).abs());
-            }
-        }
+        let codes = read_codes();
+        let worst = encode_error(&linear, &codes, matrix == 9, |rgb| {
+            gamma22_of_scrgb(rgb, [encoding[1], encoding[2], 0.0, 0.0])
+        });
         eprintln!(
             "gamma 2.2 draw against the scanout pass's encode of the scRGB draw: largest difference {worst} codes"
         );
@@ -1051,6 +1066,46 @@ fn the_pq_draw_is_the_pq_pass_of_the_scrgb_draw() {
             worst <= 1.5,
             "the gamma 2.2 draw differs from the scanout pass's encode by {worst} 10-bit codes"
         );
+        // A neutral full-range P010 ramp on an unscaled PQ target keeps
+        // its original 10-bit codes. No half-float or 8-bit reference here.
+        if matrix == 9 {
+            let ramp = (0..width * height).map(|i| (i * 1023 / (width * height - 1)) as u16);
+            let mut luma = ramp
+                .clone()
+                .flat_map(|v| (v << 6).to_le_bytes())
+                .collect::<Vec<_>>();
+            let mut chroma = (512u16 << 6).to_le_bytes().repeat(width * height / 2);
+            let mut info = picture(FRAME_P010, &mut luma, &mut chroma, 2 * width as i32);
+            (info.width, info.height) = (width as i32, height as i32);
+            info.color_trc = 16;
+            info.color_range = 2;
+            let layout = PlanarLayout::of_semi_planar(&info).unwrap();
+            let mut pass = PlanesPass::for_frames(renderer, layout).unwrap();
+            let pq_parameters = super::super::present::planar_parameters(
+                &info,
+                layout,
+                true,
+                look.sdr_white,
+                look.output_headroom,
+            );
+            pass.draw_frame(renderer, ptr::null_mut(), &info, &pq_parameters)
+                .unwrap();
+            assert!(SDL_SetRenderTarget(renderer, pq), "{}", crate::sdl::error());
+            pass.draw_direct(
+                renderer,
+                &pq_parameters,
+                &dst,
+                (width as i32, height as i32),
+                SdlLook {
+                    pq_target: true,
+                    ..look
+                },
+            )
+            .unwrap();
+            for (y, got) in ramp.zip(read_codes()) {
+                assert_eq!(got, [u32::from(y); 3], "PQ luma {y}");
+            }
+        }
         drop(pass);
         for texture in [scrgb, pq] {
             SDL_DestroyTexture(texture);

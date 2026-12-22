@@ -11,84 +11,14 @@
 //! (`punktfunk-core/src/fec/gf16.rs`: a cached decoder reset per block, restored shards copied
 //! into the caller's slots), Copyright (c) 2026 unom - Enrico Bühler, used under MIT
 //! (<https://github.com/punktfunk/punktfunk>).
+//! Modified 2026-12-21 for incremental block accounting in RamazanKara's
+//! Rubylight (<https://github.com/RamazanKara/Rubylight>).
 
 use rubylight_protocol::fec_gf16::{self, BlockHeader};
 
 use crate::fec::FecError;
 
-mod engine;
-use engine::FastGf16DecoderState;
-
-/// Rebuilds lost data shards, keeping one decoder across blocks and reshaping it for each.
-#[derive(Default)]
-pub struct Gf16Decoder {
-    state: FastGf16DecoderState,
-}
-
-impl Gf16Decoder {
-    /// Fills the data shards `have` marks missing, from those present and the parity shards in
-    /// `recovery` (`(parity index, bytes)`, each index below `parity_count`). Every shard is
-    /// `data[0].len()` bytes, an even number. Present shards are left as they are.
-    pub fn reconstruct(
-        &mut self,
-        parity_count: usize,
-        data: &mut [&mut [u8]],
-        have: &[bool],
-        recovery: &[(usize, &[u8])],
-    ) -> Result<(), FecError> {
-        let len = data.first().map_or(0, |shard| shard.len());
-        if data.is_empty()
-            || have.len() != data.len()
-            || !fec_gf16::shard_bytes_ok(len)
-            || data.iter().any(|shard| shard.len() != len)
-            || recovery
-                .iter()
-                .any(|&(j, bytes)| j >= parity_count || bytes.len() != len)
-        {
-            return Err(FecError::BadShards);
-        }
-        let missing = have.iter().filter(|present| !**present).count();
-        if missing == 0 {
-            return Ok(());
-        }
-        if missing > recovery.len() {
-            return Err(FecError::TooFewShards);
-        }
-        self.state
-            .reconstruct_slices(parity_count, data, have, recovery)
-    }
-
-    /// Flat-buffer variant of [`Self::reconstruct`] used by [`Block::finish`]: operates directly on
-    /// contiguous `data` and `parity` slabs with zero per-recovery `Vec` allocations.
-    pub(crate) fn reconstruct_flat(
-        &mut self,
-        shard_bytes: usize,
-        data: &mut [u8],
-        have: &[bool],
-        parity: &[u8],
-        parity_have: &[bool],
-    ) -> Result<(), FecError> {
-        let data_shards = have.len();
-        let parity_shards = parity_have.len();
-        if data_shards == 0
-            || !fec_gf16::shard_bytes_ok(shard_bytes)
-            || data.len() != data_shards * shard_bytes
-            || parity.len() != parity_shards * shard_bytes
-        {
-            return Err(FecError::BadShards);
-        }
-        let missing = have.iter().filter(|present| !**present).count();
-        if missing == 0 {
-            return Ok(());
-        }
-        let parity_present = parity_have.iter().filter(|present| **present).count();
-        if missing > parity_present {
-            return Err(FecError::TooFewShards);
-        }
-        self.state
-            .reconstruct_flat(shard_bytes, data, have, parity, parity_have)
-    }
-}
+pub use rubylight_wire::fec::Gf16Decoder;
 
 /// One block's shards as they arrive: data in place in one buffer, parity in a flat reusable buffer.
 struct Block {
@@ -371,6 +301,12 @@ pub struct Gf16FrameAssembler {
     active_data_bytes: usize,
     /// Number of blocks in the active frame that are not yet ready to decode.
     remaining_blocks: usize,
+    /// Advertised and actually received shard totals for this frame. Reconstructing
+    /// a missing shard does not count it as a datagram received from the network.
+    data_shards: u32,
+    parity_shards: u32,
+    received_data: u32,
+    received_parity: u32,
     finished: bool,
     failed: bool,
     decoder: Gf16Decoder,
@@ -391,6 +327,10 @@ impl Default for Gf16FrameAssembler {
             shard_bytes: 0,
             active_data_bytes: 0,
             remaining_blocks: 0,
+            data_shards: 0,
+            parity_shards: 0,
+            received_data: 0,
+            received_parity: 0,
             finished: false,
             failed: false,
             decoder: Gf16Decoder::default(),
@@ -477,16 +417,11 @@ impl Gf16FrameAssembler {
     /// Returns `(data_shards, parity_shards, data_received, parity_received)` summed over the
     /// blocks currently allocated for [`Self::current_frame`].
     pub(crate) fn shard_counts(&self) -> (u32, u32, u32, u32) {
-        self.blocks.iter().flatten().fold(
-            (0u32, 0u32, 0u32, 0u32),
-            |(data, parity, recv_d, recv_p), block| {
-                (
-                    data.saturating_add(u32::try_from(block.data_shards).unwrap_or(u32::MAX)),
-                    parity.saturating_add(u32::try_from(block.parity_shards).unwrap_or(u32::MAX)),
-                    recv_d.saturating_add(u32::try_from(block.data_received).unwrap_or(u32::MAX)),
-                    recv_p.saturating_add(u32::try_from(block.parity_received).unwrap_or(u32::MAX)),
-                )
-            },
+        (
+            self.data_shards,
+            self.parity_shards,
+            self.received_data,
+            self.received_parity,
         )
     }
 
@@ -517,7 +452,20 @@ impl Gf16FrameAssembler {
         packet: &[u8],
         out: &mut Vec<u8>,
     ) -> Result<Option<Gf16Frame>, FecError> {
+        self.push_with_header(packet, out, &mut None)
+    }
+
+    /// The receiver also needs the validated header for per-block feedback.
+    /// The assembler remains the only place that parses and accepts a wire shard.
+    pub(crate) fn push_with_header(
+        &mut self,
+        packet: &[u8],
+        out: &mut Vec<u8>,
+        parsed_header: &mut Option<BlockHeader>,
+    ) -> Result<Option<Gf16Frame>, FecError> {
+        *parsed_header = None;
         let (header, payload) = fec_gf16::parse_packet(packet).ok_or(FecError::BadShards)?;
+        *parsed_header = Some(header);
         if header.parity_shards > header.data_shards {
             return Err(FecError::BadShards);
         }
@@ -557,6 +505,10 @@ impl Gf16FrameAssembler {
                 self.failed = false;
                 self.shard_bytes = payload.len();
                 self.active_data_bytes = 0;
+                self.data_shards = 0;
+                self.parity_shards = 0;
+                self.received_data = 0;
+                self.received_parity = 0;
                 self.remaining_blocks = usize::from(header.block_count);
                 self.recycle_blocks(&header, payload.len());
                 self.blocks
@@ -580,9 +532,16 @@ impl Gf16FrameAssembler {
         });
         if is_new_block {
             self.active_data_bytes = self.active_data_bytes.saturating_add(block.data_len);
+            // The wire caps both counts at 8192 per block and 16 blocks per frame.
+            self.data_shards += u32::from(header.data_shards);
+            self.parity_shards += u32::from(header.parity_shards);
         }
         let was_ready = block.ready();
+        let data_before = block.data_received;
+        let parity_before = block.parity_received;
         block.add(&header, payload)?;
+        self.received_data += u32::from(block.data_received != data_before);
+        self.received_parity += u32::from(block.parity_received != parity_before);
         if !was_ready && block.ready() {
             self.remaining_blocks -= 1;
         }

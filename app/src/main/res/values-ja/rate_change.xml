@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_rate_change">ビットレート / フレームレートを変更</string>
-    <string name="stream_rate_change_help">PC が実行中のストリームを変更します。変更しなかった値はそのままです。</string>
+    <string name="stream_rate_change_help">ビットレートとフレームレートはこのセッションだけに適用されます。変更しなかった値はそのままです。</string>
     <string name="stream_rate_change_fps">フレームレート（fps）</string>
     <string name="stream_rate_change_fps_invalid">10 から 500 fps の範囲でフレームレートを入力してください</string>
     <string name="stream_rate_change_nothing">先にビットレートまたはフレームレートを変更してください</string>

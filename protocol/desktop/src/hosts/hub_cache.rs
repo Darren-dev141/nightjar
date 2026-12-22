@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use nightjar_core::http::native_api::hub::HubSnapshot;
 use nightjar_policy::hub_sync::OutboxOp;
 
-use crate::config::Store;
+use crate::config::{HostRecord, Store};
 
 /// Loaded per-host offline hub state from disk.
 #[derive(Clone, Debug, Default)]
@@ -18,18 +18,93 @@ pub struct CachedHub {
 }
 
 fn host_dir(store_dir: &Path, unique_id: &str) -> PathBuf {
-    let safe: String = unique_id
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
+    // A dot was impossible in legacy names. A bounded lowercase digest keeps two
+    // opaque keys distinct even on a case-insensitive filesystem.
+    let key = nightjar_core::update::sha256_hex(unique_id.as_bytes());
+    store_dir.join("hub").join(format!("pc.{key}"))
+}
+
+/// Older clients saved the outbox separately from its snapshot. A matching snapshot
+/// cannot prove ownership if more than one saved PC could write to the same folder.
+pub(super) fn migrate_host_caches<'a>(
+    store: &Store,
+    records: impl IntoIterator<Item = &'a mut HostRecord>,
+) {
+    if store.is_read_only() {
+        return;
+    }
+    const SHARED: &str = "desktop_shared_legacy_hub";
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    for pc in records {
+        let key = &pc.unique_id;
+        if key.is_empty() || key != pc.server_id() {
+            continue;
+        }
+        let old_name: String = key
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let old = store.dir().join("hub").join(old_name);
+        let Ok(meta) = std::fs::symlink_metadata(&old) else {
+            continue;
+        };
+        if !meta.is_dir() {
+            continue;
+        }
+        // Unix filesystems can fold case. Compare the actual device and inode.
+        #[cfg(unix)]
+        let identity = {
+            use std::os::unix::fs::MetadataExt;
+            (meta.dev(), meta.ino())
+        };
+        // Without Unix inode numbers, use the final path Windows returns for the opened folder.
+        #[cfg(not(unix))]
+        let Ok(identity) = old.canonicalize() else {
+            continue;
+        };
+        groups.entry(identity).or_default().push((pc, old));
+    }
+    for group in groups.into_values() {
+        let shared = group.len() > 1;
+        for (pc, old) in group {
+            let key = &pc.unique_id;
+            let target = host_dir(store.dir(), key);
+            // Write next to the new cache. The legacy folder may be read-only.
+            let marker = target.with_added_extension("shared");
+            if shared || pc.extra.get(SHARED).and_then(|v| v.as_str()) == Some(key.as_str()) {
+                // Removing one PC later must not release another PC's queued writes.
+                if let Err(e) = std::fs::File::create_new(marker)
+                    && e.kind() != std::io::ErrorKind::AlreadyExists
+                {
+                    // If the cache is read-only, keep the exclusion in the host
+                    // record. A later PC removal saves it with the surviving list.
+                    pc.extra.insert(SHARED.into(), key.clone().into());
+                }
+                continue;
             }
-        })
-        .collect();
-    let folder = if safe.is_empty() { "unknown" } else { &safe };
-    store_dir.join("hub").join(folder)
+            if pc.server_certificate.is_some()
+                && matches!(target.try_exists(), Ok(false))
+                && matches!(marker.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+                && read_snapshot(&old).is_some_and(|s| s.host_unique_id == *key)
+                && std::fs::rename(&old, &target).is_err()
+            {
+                eprintln!(
+                    "nightjar: could not move the old Hub cache. Queued changes remain in the old folder."
+                );
+            }
+        }
+    }
+}
+
+fn read_snapshot(dir: &Path) -> Option<HubSnapshot> {
+    let bytes = std::fs::read(dir.join("snapshot.json")).ok()?;
+    serde_json::from_slice(&bytes).ok()
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -66,9 +141,7 @@ pub fn load_host_cache(store_dir: &Path, unique_id: &str) -> CachedHub {
         sweep_cover_tmps_at(dir, std::time::SystemTime::now());
     }
     let dir = host_dir(store_dir, unique_id);
-    let snapshot = std::fs::read(dir.join("snapshot.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<HubSnapshot>(&b).ok());
+    let snapshot = read_snapshot(&dir);
     let outbox = std::fs::read(dir.join("outbox.json"))
         .ok()
         .and_then(|b| serde_json::from_slice::<Vec<OutboxOp>>(&b).ok())
@@ -249,6 +322,122 @@ pub fn clear_host_cache(store_dir: &Path, unique_id: &str) {
 mod tests {
     use super::*;
     use nightjar_core::http::native_api::hub::{ProfileScope, ProfileWrite};
+
+    #[test]
+    fn sibling_cache_cannot_alias_an_existing_literal_id() {
+        let root = Path::new("store");
+        assert_ne!(host_dir(root, "pc_123"), root.join("hub").join("pc_123"));
+        assert_ne!(host_dir(root, "pc#123"), host_dir(root, "pc_123"));
+        assert_ne!(host_dir(root, "pc#123"), host_dir(root, "pc%23123"));
+        assert_ne!(
+            host_dir(root, "pc").as_os_str().to_ascii_lowercase(),
+            host_dir(root, "PC").as_os_str().to_ascii_lowercase()
+        );
+    }
+
+    #[test]
+    fn legacy_outbox_moves_only_with_a_matching_snapshot_and_an_unmarked_owner() {
+        let dir = std::env::temp_dir().join(format!("nightjar-hub-upgrade-{}", std::process::id()));
+        let store = Store::at(dir.clone()).unwrap();
+        let old = dir.join("hub/pc_123");
+        let outbox = vec![OutboxOp::Delete {
+            id: "couch".into(),
+            base_revision: 3,
+            base: None,
+            queued_unix_ms: 42,
+        }];
+        write_json(&old.join("outbox.json"), &outbox).unwrap();
+        let mut pc = HostRecord {
+            unique_id: "pc_123".into(),
+            server_certificate: Some("pem".into()),
+            ..Default::default()
+        };
+        migrate_host_caches(&store, [&mut pc]);
+        assert!(load_host_cache(&dir, "pc_123").outbox.is_empty());
+        assert!(old.join("outbox.json").is_file());
+
+        let snap = HubSnapshot {
+            host_unique_id: "pc#123".into(),
+            ..Default::default()
+        };
+        write_json(&old.join("snapshot.json"), &snap).unwrap();
+        migrate_host_caches(&store, [&mut pc]);
+        assert!(load_host_cache(&dir, "pc_123").outbox.is_empty());
+        pc.set_host_key("pc#123".into(), "pc");
+        migrate_host_caches(&store, [&mut pc]);
+        assert!(load_host_cache(&dir, "pc#123").outbox.is_empty());
+        pc.set_host_key("pc#123".into(), "pc#123");
+        migrate_host_caches(&store, [&mut pc]);
+        assert_eq!(load_host_cache(&dir, "pc#123").outbox, outbox);
+        assert!(!old.exists());
+        clear_host_cache(&dir, "pc#123");
+        migrate_host_caches(&store, [&mut pc]);
+        assert!(load_host_cache(&dir, "pc#123").outbox.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shared_legacy_directories_cannot_replay_edits_even_after_one_pc_is_removed() {
+        let dir = std::env::temp_dir().join(format!("nightjar-hub-shared-{}", std::process::id()));
+        let store = Store::at(dir.clone()).unwrap();
+        let record = |id: &str| HostRecord {
+            unique_id: id.into(),
+            server_certificate: Some("pem".into()),
+            ..Default::default()
+        };
+        for (id, other, folder) in [("pc#123", "pc_123", "pc_123"), ("PC", "pc", "PC")] {
+            let old = dir.join("hub").join(folder);
+            let mut a = record(id);
+            let mut b = record(other);
+            let snap = HubSnapshot {
+                host_unique_id: id.into(),
+                ..Default::default()
+            };
+            let outbox = vec![OutboxOp::Delete {
+                id: "another-pcs-profile".into(),
+                base_revision: 3,
+                base: None,
+                queued_unix_ms: 42,
+            }];
+            write_json(&old.join("snapshot.json"), &snap).unwrap();
+            write_json(&old.join("outbox.json"), &outbox).unwrap();
+            let other_dir = dir.join("hub").join(other);
+            if !other_dir.try_exists().unwrap() {
+                let second = HubSnapshot {
+                    host_unique_id: other.into(),
+                    ..Default::default()
+                };
+                let mut second_edits = outbox.clone();
+                second_edits.push(outbox[0].clone());
+                write_json(&other_dir.join("snapshot.json"), &second).unwrap();
+                write_json(&other_dir.join("outbox.json"), &second_edits).unwrap();
+                migrate_host_caches(&store, [&mut a, &mut b]);
+                assert_eq!(load_host_cache(&dir, id).outbox, outbox);
+                assert_eq!(load_host_cache(&dir, other).outbox, second_edits);
+                continue;
+            }
+            let parent = dir.join("hub");
+            let original = parent.metadata().unwrap().permissions();
+            let mut read_only = original.clone();
+            read_only.set_readonly(true);
+            std::fs::set_permissions(&parent, read_only).unwrap();
+            migrate_host_caches(&store, [&mut a, &mut b]);
+            let registry = nightjar_core::hosts::HostStore::open(&dir);
+            registry.save_records(&[a]).unwrap();
+            std::fs::set_permissions(&parent, original).unwrap();
+            let mut saved: Vec<HostRecord> = registry.load_records(|_| {});
+            assert_eq!(saved.len(), 1);
+            migrate_host_caches(&store, &mut saved);
+            assert!(host_dir(&dir, id).with_added_extension("shared").is_file());
+            assert!(load_host_cache(&dir, id).outbox.is_empty());
+            assert!(load_host_cache(&dir, other).outbox.is_empty());
+            assert_eq!(
+                std::fs::read(old.join("outbox.json")).unwrap(),
+                serde_json::to_vec(&outbox).unwrap()
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn round_trips_snapshot_outbox_cover_etags_and_art_file() {

@@ -96,8 +96,7 @@ fn the_list_is_simple_first_and_more_settings_unfolds_the_rest() {
         let mut f = fresh_settings(width);
         assert_eq!(f.l.settings_view.section, "Essentials", "at {width}");
         assert!(
-            shows(&f, "Blanket defaults")
-                && shows(&f, "Applies to every PC and game unless overridden")
+            shows(&f, "Essentials") && shows(&f, "Applies to every PC and game unless overridden")
         );
         assert!(!shows(&f, "Manage profiles") && !shows(&f, "Stream smoothness"));
         assert_eq!(
@@ -1813,6 +1812,8 @@ fn settings_scope_screenshots() {
         }
         f.settle();
         if name == "customize" {
+            // Below the rows at this height; a PC's menu and a game's page lead there too.
+            f.scroll_to_end();
             click_text(&mut f, "Customize for one PC or game");
         } else if name == "manual" {
             f.l.settings.bitrate_kbps = 40_000;

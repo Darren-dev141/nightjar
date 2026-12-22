@@ -964,6 +964,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
             }
             Command::RetryLaunch => {
                 if let Some((host, app, resume, kind)) = self.failed_launch.take() {
+                    let host = self.hosts.canonical_id(host);
                     self.launch(host, app, resume, kind, LaunchFrom::Retry);
                 }
             }

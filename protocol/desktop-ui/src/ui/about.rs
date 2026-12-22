@@ -195,11 +195,9 @@ pub(super) fn update_status_line(status: &UpdateCheckStatus) -> Option<(String, 
         UpdateCheckStatus::Available(version) => {
             Some((trf("Nightjar {} is available.", &[version]), false))
         }
-        UpdateCheckStatus::Failed(reason) if reason.is_empty() => {
-            Some((tr("Couldn’t check for updates").to_owned(), true))
-        }
-        UpdateCheckStatus::Failed(reason) => Some((
-            format!("{}: {reason}", tr("Couldn’t check for updates")),
+        UpdateCheckStatus::Failed => Some((
+            tr("Couldn’t check for updates. Check your internet connection, or try again later.")
+                .to_owned(),
             true,
         )),
     }

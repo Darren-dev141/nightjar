@@ -79,10 +79,10 @@ Whether you pick up a phone on the couch, dock a Steam Deck to an OLED TV, unfol
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-pcs-light.webp">
     <img src="docs/assets/readme/desktop-pcs.webp" width="49%" alt="PCs overview showing a running stream, an online PC, an offline PC with Wake up, and an unpaired PC.">
   </picture>
-  <img src="docs/assets/readme/desktop-settings.webp" width="49%" alt="Blanket defaults on Desktop Settings applying resolution, frame rate, bitrate, HDR, controllers and audio across every PC and game.">
+  <img src="docs/assets/readme/desktop-settings.webp" width="49%" alt="Desktop Settings applying resolution, frame rate, bitrate, HDR, controllers and audio across every PC and game.">
 </p>
 <p align="center">
-  <sub><b>DEMO</b> · Multi-PC unified library, ruby running bookmarks, Wake-on-LAN, IGDB metadata rings and Blanket defaults with per-PC / per-game overrides</sub>
+  <sub><b>DEMO</b> · Multi-PC unified library, ruby running bookmarks, Wake-on-LAN, IGDB metadata rings and defaults with per-PC / per-game overrides</sub>
 </p>
 
 - **One library across every PC &amp; store.** Resume or launch recent games straight from Home, wake a sleeping PC from **PCs** (or from away through a wake relay), launch from Android home-screen PC widgets, and sync covers and per-game profiles across devices with **Host Hub Sync** (plus encrypted SAF backup and TLS-pinned host WebUI on Android).
@@ -470,6 +470,7 @@ Nightjar is a fork of [Moonlight Android](https://github.com/moonlight-stream/mo
 
 Nightjar incorporates work from these projects:
 
+- [rav1d](https://github.com/memorysafety/rav1d) by VideoLAN, the dav1d authors and Internet Security Research Group, for software AV1 decoding. Nightjar's [BSD-licensed copy](protocol/vendor/rav1d/COPYING) narrows the portable CDEF filter's row borrows at the left edge (2026-12-22).
 - [moonlight-common-c](https://github.com/moonlight-stream/moonlight-common-c), the protocol library Nightjar's Rust engine was ported from and the project Nightjar began as, and [moonlight-qt](https://github.com/moonlight-stream/moonlight-qt) by Cameron Gutman and contributors, for the desktop client's keyboard and controller tables, decoder setup, default bitrate curve, drawing straight to the display through DRM/KMS on Linux and the display's native resolution on macOS, and Moonlight's FFmpeg patch for HEVC 4:4:4 hardware decoding on Windows ([moonlight-qt-deps](https://github.com/moonlight-stream/moonlight-qt-deps))
 - [Artemis Android](https://github.com/ClassicOldSong/moonlight-android) by ClassicOldSong, for Apollo extension behavior, decoder setup and the touchpad gestures (tap to click, two-finger scroll, tap-and-drag), which Umberto Marotta ported
 - [Moonlight V+](https://github.com/qiin2333/moonlight-vplus) by qiin2333, for soft-keyboard, stylus handwriting isolation, Android 16.1+ keyboard capture, Nintendo Joy-Con L+R pairing, encrypted backup/SAF sync workflow, home-screen widget and embedded host WebUI concepts, decoder and controller handling, the GL renderer probe, inspiration for the Hold-Start radial quick wheel, draggable 4-style performance HUD and analog stick calibration wizard, the passive USB waveform haptics companion architecture for Razer Kishi Sensa HD and waveform-to-rumble fallback (`binding/input/haptics/`), audio-to-haptics UX inspiration, and in-stream microphone input switcher inspiration (#727), alongside [Moonlight V+ PC](https://github.com/qiin2333/moonlight-qt), for controller button hints, the desktop client's D3D11 draw pass, AI enhancement, touchpad input, Linux USB forwarding, crash dumps, update check, macOS DualSense Bluetooth HID research and the Universal macOS `.dmg` packaging flow

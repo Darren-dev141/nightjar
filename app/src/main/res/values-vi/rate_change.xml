@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_rate_change">Thay đổi tốc độ bit / tốc độ khung hình</string>
-    <string name="stream_rate_change_help">PC thay đổi stream đang chạy. Giá trị nào để nguyên sẽ được giữ nguyên.</string>
+    <string name="stream_rate_change_help">Tốc độ bit và tốc độ khung hình chỉ áp dụng cho phiên này. Giá trị nào để nguyên sẽ được giữ nguyên.</string>
     <string name="stream_rate_change_fps">Tốc độ khung hình (fps)</string>
     <string name="stream_rate_change_fps_invalid">Nhập tốc độ khung hình từ 10 đến 500 fps</string>
     <string name="stream_rate_change_nothing">Hãy thay đổi tốc độ bit hoặc tốc độ khung hình trước</string>

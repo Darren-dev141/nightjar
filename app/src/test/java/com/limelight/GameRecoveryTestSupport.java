@@ -52,6 +52,17 @@ final class GameRecoveryTestSupport {
         @Implementation public static int getPortFlagsFromTerminationErrorCode(int errorCode) { return 0; }
     }
 
+    /** A network whose test finds the streaming ports blocked. */
+    @Implements(value = MoonBridge.class, isInAndroidSdk = false)
+    public static class BlockedPortsBridge {
+        @Implementation protected static void __staticInitializer__() {}
+        @Implementation public static int testClientConnectivity(String server, int port, int portFlags) { return 1; }
+        @Implementation public static String stringifyPortFlags(int portFlags, String separator) {
+            return Integer.toString(portFlags);
+        }
+        @Implementation public static int getPortFlagsFromTerminationErrorCode(int errorCode) { return 1; }
+    }
+
     static class MuteConnection extends NvConnection {
         MuteConnection() {
             super(null, new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984, "test",

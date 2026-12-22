@@ -27,4 +27,5 @@
     <string name="pc_accessibility_actions">Ações do PC</string>
     <string name="app_details">Nome: %1$s\nHDR compatível: %2$s\nID do app: %3$d</string>
     <string name="app_hdr_unknown">Desconhecido</string>
+    <string name="startup_stream_blocked">O PC respondeu, mas a transmissão não conseguiu se conectar. Provavelmente um firewall está bloqueando a transmissão.</string>
 </resources>

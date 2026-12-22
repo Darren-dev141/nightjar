@@ -3,7 +3,7 @@
     <string name="host_update_available">Rubylight %1$s update available</string>
     <string name="host_update_pill">Update to %1$s</string>
     <string name="host_update_pill_a11y">Update the streaming app on %1$s to %2$s</string>
-    <string name="host_update_stream_notice">Rubylight %1$s is available. Update it in Rubylight’s Maintenance tab.</string>
+    <string name="host_update_stream_notice">Rubylight %1$s is available. Update it in the PC’s web UI, under Settings.</string>
     <string name="host_update_stream_notice_in_app">Rubylight %1$s is available. Update from the Control Center or the PC card.</string>
     <string name="host_update_stream_action">Update host to %1$s</string>
     <string name="host_update_stream_detail">Ends stream and restarts the PC’s streaming app</string>
@@ -14,7 +14,7 @@
     <string name="title_check_updates_now">Check for updates now</string>
     <string name="summary_check_updates_now">Check immediately for a newer Nightjar release.</string>
     <string name="update_up_to_date">You have the latest version</string>
-    <string name="update_check_failed">Couldn’t check for updates</string>
+    <string name="update_check_failed">Couldn’t check for updates. Check your internet connection, or try again later.</string>
     <string name="update_available_title">Update available</string>
     <string name="update_available_message">Version %1$s is available. You have %2$s.</string>
     <string name="update_action_update">Update</string>

@@ -1,8 +1,8 @@
 //! Cross-platform unit tests for the native D3D12VA decoder (`native_decode/d3d12_decode.rs`).
 
-use super::*;
 use super::super::hevc::{HEVC_DEFAULT_SCALING_LIST_INTER, HEVC_DEFAULT_SCALING_LIST_INTRA};
 use super::super::types::HevcScalingLists;
+use super::*;
 use crate::latency_bench::H264_CLIP;
 use crate::native_decode::Parser;
 
@@ -30,22 +30,33 @@ fn staging_reuse_waits_nothing_until_a_submit_is_outstanding() {
 }
 
 #[test]
-fn shared_fence_orders_decode_copy_and_show_existing_in_both_directions() {
+fn separate_fences_only_order_overlapping_dpb_slots() {
     use Queue::{Copy, Decode};
     let mut timeline = Timeline::default();
-    for (engine, expected_wait, signal) in [
-        (Decode, None, 1),
-        (Copy, Some(1), 2),
-        (Decode, Some(2), 3), // hidden picture, no copy
-        (Decode, None, 4),
-        (Copy, Some(4), 5),
-        (Copy, None, 6), // AV1 show-existing
-        (Decode, Some(6), 7),
+    let mut copies = [0; 4];
+    // Output 0 -> copy 0. Output 1 can decode while that copy is stalled.
+    // Output 2 reads 0 and 1, so wait on the later of their copies. Replaying
+    // slot 0 updates its hazard even though no decode is submitted for it.
+    for (queue, slot, refs, wait, signal) in [
+        (Decode, 0, &[][..], None, 1),
+        (Copy, 0, &[], Some(1), 1),
+        (Decode, 1, &[], None, 2),
+        (Copy, 1, &[], Some(2), 2),
+        (Decode, 2, &[1, 0], Some(2), 3),
+        (Decode, 3, &[0], None, 4),
+        (Copy, 0, &[], Some(4), 3),
+        (Copy, 0, &[], None, 4),
+        (Decode, 0, &[], Some(4), 5),
     ] {
+        let dependency = match queue {
+            Decode => copy_dependency(&copies, slot, refs),
+            Copy => timeline.decode.submitted,
+        };
         let mut waited = None;
         let submitted = timeline
             .submit(
-                engine,
+                queue,
+                dependency,
                 |target| {
                     waited = Some(target);
                     Ok(())
@@ -56,36 +67,62 @@ fn shared_fence_orders_decode_copy_and_show_existing_in_both_directions() {
                 },
             )
             .unwrap();
-        assert_eq!(waited, expected_wait);
+        if queue == Copy {
+            copies[slot] = submitted;
+        }
+        assert_eq!(waited, wait);
         assert_eq!(submitted, signal);
     }
+    let mut slots = Vec::new();
+    pool_reference_barrier_slots(&[0, 1], 3, true, &mut slots);
+    assert_eq!(
+        copy_dependency(&copies, 3, &slots),
+        0,
+        "shadows do not alias the display surfaces"
+    );
 }
 
 #[test]
 fn queue_failures_keep_the_correct_drain_target_and_block_unfenced_reuse() {
     let mut timeline = Timeline::default();
     timeline
-        .submit(Queue::Decode, |_| unreachable!(), |_| Ok(()))
+        .submit(Queue::Decode, 0, |_| unreachable!(), |_| Ok(()))
         .unwrap();
     assert!(
         timeline
             .submit(
                 Queue::Copy,
+                1,
                 |_| Err(D3d12DecodeError::Timeout),
                 |_| unreachable!()
             )
             .is_err()
     );
-    assert_eq!((timeline.last, timeline.value), (Some(Queue::Decode), 1));
+    assert_eq!(
+        (
+            timeline.decode.submitted,
+            timeline.copy.submitted,
+            timeline.copy.waited
+        ),
+        (1, 0, 0)
+    );
     assert!(
         timeline
-            .submit(Queue::Copy, |_| Ok(()), |_| Err(D3d12DecodeError::Timeout))
+            .submit(
+                Queue::Copy,
+                1,
+                |_| Ok(()),
+                |_| Err(D3d12DecodeError::Timeout)
+            )
             .is_err()
     );
-    assert_eq!((timeline.last, timeline.value), (Some(Queue::Copy), 2));
+    assert_eq!(
+        (timeline.failed, timeline.copy.submitted),
+        (Some(Queue::Copy), 1)
+    );
     assert!(
         timeline
-            .submit(Queue::Decode, |_| unreachable!(), |_| unreachable!())
+            .submit(Queue::Decode, 0, |_| unreachable!(), |_| unreachable!())
             .is_err()
     );
 }
@@ -102,18 +139,22 @@ fn picture_tracker_confirms_in_order_by_final_fence_value() {
     // not-for-output one at its decode signal; confirmation advances only
     // over the prefix the completed fence value covers, in submit order.
     let mut tracker = PictureTracker::default();
-    tracker.record(2); // picture 1: decode signal 1, copy signal 2
-    tracker.record(3); // picture 2 (not-for-output): decode signal 3
-    tracker.record(5); // picture 3: decode signal 4, copy signal 5
-    assert_eq!(tracker.poll_completed(0), 0, "nothing completed yet");
-    assert_eq!(tracker.poll_completed(2), 1, "picture 1's copy landed");
-    assert_eq!(tracker.poll_completed(2), 1, "polls are idempotent");
+    tracker.record(Queue::Copy, 1);
+    tracker.record(Queue::Decode, 2);
+    tracker.record(Queue::Copy, 2);
     assert_eq!(
-        tracker.poll_completed(4),
-        2,
-        "picture 2 landed; 3 waits its copy"
+        tracker.poll_completed(2, 0),
+        0,
+        "later decode cannot overtake the first copy"
     );
-    assert_eq!(tracker.poll_completed(5), 3);
+    assert_eq!(
+        tracker.poll_completed(2, 1),
+        2,
+        "one shown and one hidden picture"
+    );
+    assert_eq!(tracker.poll_completed(3, 1), 2, "picture 3 needs its copy");
+    assert_eq!(tracker.poll_completed(3, 2), 3);
+    assert_eq!(tracker.poll_completed(3, 2), 3, "polls are idempotent");
 }
 
 #[test]
@@ -127,8 +168,7 @@ fn transient_ring_is_sized_slots_plus_two() {
 fn transient_pick_skips_leased_takes_returned_and_reports_full() {
     use std::sync::atomic::Ordering as AtomicOrdering;
     // Two DPB-slot counters in front of a 3-entry transient ring (base 2).
-    let counters: Vec<Arc<AtomicUsize>> =
-        (0..5).map(|_| Arc::new(AtomicUsize::new(0))).collect();
+    let counters: Vec<Arc<AtomicUsize>> = (0..5).map(|_| Arc::new(AtomicUsize::new(0))).collect();
     let pick = |next: usize| pick_transient_from(&counters, 2, 3, next);
     assert_eq!(pick(0), Some(2), "first free transient");
     assert_eq!(pick(1), Some(3), "round-robin hint honoured");
@@ -243,7 +283,7 @@ fn h264_session_keeps_the_previous_surface_through_frame_number_wrap() {
     assert!(idr.is_idr);
     assert_eq!(idr.params.max_num_ref_frames, 1);
     let (_, _, mut dpb) = h264_open_params(&idr.params).unwrap();
-    let surfaces = reference_texture_slots(dpb.capacity());
+    let surfaces: Vec<_> = reference_texture_slots(dpb.capacity()).collect();
     let mut previous = None;
     let mut wrapped = false;
     for info in std::iter::once(idr).chain(pictures) {
@@ -564,7 +604,7 @@ fn submitted_ref_frame_list_reflects_the_spec_b_list_order() {
         vec![2, 1, 0, 4, 5, 3],
         "full submitted set keeps spec B list-0 order"
     );
-    let texture_slots = reference_texture_slots(dpb.capacity());
+    let texture_slots: Vec<_> = reference_texture_slots(dpb.capacity()).collect();
     assert_eq!(texture_slots, (0..7).collect::<Vec<_>>());
     let pp = build_h264_pic_params(&current, &refs, slot, dpb.capacity(), &[], 1).unwrap();
     let ref_frame_list = pp.ref_frame_list;
@@ -594,7 +634,7 @@ fn reference_texture_array_is_indexed_by_dpb_slot() {
     // with NumTexture2Ds = capacity — never a compacted reference list.
     let slots = reference_texture_slots(6);
     assert_eq!(slots.len(), 6);
-    for (slot, &indexed) in slots.iter().enumerate() {
+    for (slot, indexed) in slots.enumerate() {
         assert_eq!(indexed, slot, "texture index {slot} is DPB slot {slot}");
     }
     assert!(reference_texture_slots(0).is_empty());
@@ -726,15 +766,32 @@ fn poison_clears_only_when_a_recovery_picture_submits() {
 
 #[test]
 fn presenter_reuse_waits_only_a_signalled_copy() {
-    // A lease the presenter copied signalled its allocated value: reuse waits
-    // exactly that (next - 1). A lease dropped without a copy signalled
-    // nothing: reuse waits nothing, or the decoder would stall on a fence
-    // nobody will ever signal.
-    assert_eq!(presenter_copy_wait_target(true, 1), None);
-    assert_eq!(presenter_copy_wait_target(true, 2), Some(1));
-    assert_eq!(presenter_copy_wait_target(true, 7), Some(6));
-    assert_eq!(presenter_copy_wait_target(false, 1), None);
-    assert_eq!(presenter_copy_wait_target(false, 7), None);
+    let signal = PresenterSignal::default();
+    assert_eq!(signal.wait_target().unwrap(), None);
+    signal.record(1);
+    assert_eq!(signal.wait_target().unwrap(), Some(1));
+    signal.record(0); // queue dropped the next lease without any read
+    assert_eq!(signal.wait_target().unwrap(), None);
+    signal.record(7); // other transients use the intervening values
+    assert_eq!(signal.wait_target().unwrap(), Some(7));
+    // Signal failed after a read. No reuse attempt may submit a GPU wait
+    // for a promise the presenter never made.
+    signal.record(u64::MAX);
+    for _ in 0..2 {
+        assert!(matches!(
+            signal.wait_target(),
+            Err(D3d12DecodeError::Windows(_))
+        ));
+    }
+}
+
+#[test]
+fn queue_never_submits_the_device_removed_sentinel() {
+    let mut timeline = Timeline::default();
+    timeline.copy.submitted = u64::MAX - 1;
+    let result = timeline.submit(Queue::Copy, 1, |_| panic!("wait"), |_| panic!("submit"));
+    assert!(matches!(result, Err(D3d12DecodeError::Overflow)));
+    assert_eq!(timeline.copy.submitted, u64::MAX - 1);
 }
 
 #[test]
@@ -1713,12 +1770,20 @@ fn av1_poison_recovery_is_key_frames_only() {
     frame.frame_type = Av1FrameType::KeyFrame;
     frame.refresh_frame_flags = 0xFF;
     assert!(
-        av1_is_key_frame(&frame),
+        frame.is_recovery_point(),
         "a key frame is the poison recovery point"
     );
+    frame.show_frame = false;
+    frame.refresh_frame_flags = 1 << 2;
+    assert!(!frame.is_recovery_point(), "hidden key leaves stale slots");
+    frame.refresh_frame_flags = 0xff;
+    assert!(frame.is_recovery_point());
+    frame.show_existing_frame = true;
+    assert!(!frame.is_recovery_point(), "replay depends on the old slot");
+    frame.show_existing_frame = false;
     frame.frame_type = Av1FrameType::InterFrame;
     assert!(
-        !av1_is_key_frame(&frame),
+        !frame.is_recovery_point(),
         "an inter frame refreshing every slot still predicts from the holed DPB \
          and must not clear poison"
     );
@@ -1951,7 +2016,7 @@ fn h264_references_without_info_clone_matches_full_clone_lists() {
     probe_b.slice_type = SliceKind::B;
     probe_b.poc = 1;
     probe_b.frame_num = 2;
-    assert_eq!(h264_references(&dpb, &idr), Vec::new());
+    assert!(h264_references(&dpb, &idr).is_empty());
     let expected_slots: Vec<usize> = {
         let mut full = probe_b.clone();
         let active = u8::try_from(dpb.capacity()).unwrap_or(u8::MAX);

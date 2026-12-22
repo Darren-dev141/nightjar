@@ -5,7 +5,7 @@ use std::io;
 use std::net::UdpSocket;
 use std::os::fd::AsRawFd;
 
-use super::batch::{cmsg_int, cmsg_timestamp_ns, RECEIVE_BATCH, SOL_SOCKET, SO_TIMESTAMPNS};
+use super::batch::{RECEIVE_BATCH, SO_TIMESTAMPNS, SOL_SOCKET, gro_and_stamp};
 
 /// Control bytes per header: room for a UDP_GRO message (a `cmsghdr` and an int, 24 bytes on
 /// 64-bit Linux) and a receive time (a `cmsghdr` and a `timespec`, 32 bytes).
@@ -15,8 +15,10 @@ const CONTROL: usize = 128;
 /// messages.
 pub struct Batch {
     headers: Box<[libc::mmsghdr]>,
-    _iovecs: Box<[libc::iovec]>,
+    iovecs: Box<[libc::iovec]>,
     controls: Box<[u8]>,
+    /// Prefix whose control lengths the kernel overwrote on the previous successful read.
+    used: usize,
     /// The socket `SO_TIMESTAMPNS` was set on, or -1.
     stamped: std::os::fd::RawFd,
     /// The kernel refused `SO_TIMESTAMPNS`: datagrams come without a receive time.
@@ -40,13 +42,13 @@ fn refused() -> io::Result<()> {
 impl Batch {
     /// The headers for `buffer`'s slots of `slot` bytes. They hold pointers into it: the
     /// caller keeps it alive and its allocation in place while they are used.
-    pub fn new(buffer: &mut [u8], slot: usize) -> Self {
+    pub fn new(buffer: &mut [u8], slot: usize, stride: usize) -> Self {
         let mut iovecs: Box<[libc::iovec]> = buffer
-            .chunks_exact_mut(slot)
+            .chunks_exact_mut(stride)
             .take(RECEIVE_BATCH)
-            .map(|slot| libc::iovec {
-                iov_base: slot.as_mut_ptr().cast(),
-                iov_len: slot.len(),
+            .map(|chunk| libc::iovec {
+                iov_base: chunk[..slot].as_mut_ptr().cast(),
+                iov_len: slot,
             })
             .collect();
         let mut controls = vec![0u8; CONTROL * iovecs.len()].into_boxed_slice();
@@ -66,20 +68,41 @@ impl Batch {
             .collect();
         Self {
             headers,
-            _iovecs: iovecs,
+            iovecs,
             controls,
+            used: 0,
             stamped: -1,
             stamps_refused: false,
         }
     }
 
+    /// Refresh every pointer after a mutable borrow. A shorter buffer
+    /// would leave trailing headers pointing at the old borrow.
+    pub fn rebind(&mut self, buffer: &mut [u8], stride: usize) {
+        assert_eq!(buffer.chunks_exact(stride).len(), self.iovecs.len());
+        for ((header, iovec), slot) in self
+            .headers
+            .iter_mut()
+            .zip(self.iovecs.iter_mut())
+            .zip(buffer.chunks_exact_mut(stride))
+        {
+            iovec.iov_base = slot[..iovec.iov_len].as_mut_ptr().cast();
+            header.msg_hdr.msg_iov = iovec;
+        }
+    }
+
     /// Up to a batch: blocks for the first datagram only (`MSG_WAITFORONE`). `MSG_TRUNC`
     /// reports a cut datagram's length on the wire.
-    pub fn receive(&mut self, socket: &UdpSocket) -> io::Result<usize> {
+    ///
+    /// # Safety
+    /// The last buffer passed to `new` or `rebind` must still be writable,
+    /// unmoved and exclusively available to this call. Rebind after borrowing
+    /// its contents mutably.
+    pub(super) unsafe fn receive(&mut self, socket: &UdpSocket) -> io::Result<usize> {
         #[cfg(test)]
         refused()?;
         self.ask_for_stamps(socket);
-        for header in self.headers.iter_mut() {
+        for header in &mut self.headers[..std::mem::take(&mut self.used)] {
             // The kernel leaves the length of the control messages it wrote; each call
             // needs the whole control buffer again.
             header.msg_hdr.msg_controllen = CONTROL as _;
@@ -97,7 +120,8 @@ impl Batch {
         if count < 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(count as usize)
+        self.used = count as usize;
+        Ok(self.used)
     }
 
     pub fn length(&self, index: usize) -> usize {
@@ -136,14 +160,14 @@ impl Batch {
         self.stamped = -1;
     }
 
-    /// The kernel's receive time of datagram `index`, nanoseconds on `CLOCK_REALTIME`, from
-    /// its control messages. A UDP_GRO message has one for all its datagrams.
-    pub fn stamp_ns(&self, index: usize) -> Option<u64> {
+    /// A coalesced message's segment size and the kernel arrival time shared by
+    /// its datagrams, in nanoseconds on `CLOCK_REALTIME`.
+    pub fn gro_and_stamp(&self, index: usize) -> (Option<usize>, Option<u64>) {
         // `msg_controllen` is `usize` on glibc and Android but `socklen_t` elsewhere.
         #[allow(clippy::unnecessary_cast)]
         let used = (self.headers[index].msg_hdr.msg_controllen as usize).min(CONTROL);
         let start = index * CONTROL;
-        cmsg_timestamp_ns(&self.controls[start..start + used])
+        gro_and_stamp(&self.controls[start..start + used])
     }
 
     /// `CLOCK_REALTIME` now, nanoseconds.
@@ -157,16 +181,6 @@ impl Batch {
             return None;
         }
         Some(now.tv_sec as u64 * 1_000_000_000 + now.tv_nsec as u64)
-    }
-
-    /// The segment size of datagram `index` when UDP_GRO coalesced it, from its control
-    /// messages.
-    pub fn gro(&self, index: usize) -> Option<usize> {
-        // `msg_controllen` is `usize` on glibc and Android but `socklen_t` elsewhere.
-        #[allow(clippy::unnecessary_cast)]
-        let used = (self.headers[index].msg_hdr.msg_controllen as usize).min(CONTROL);
-        let start = index * CONTROL;
-        cmsg_int(&self.controls[start..start + used], gro::SOL_UDP, gro::UDP_GRO)
     }
 }
 

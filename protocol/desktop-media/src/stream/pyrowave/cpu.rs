@@ -1,6 +1,8 @@
 //! CPU PyroWave bitstream decoder: entropy decoding, early chunk assembly, and FP16 plane packing.
 //! Coefficient ordering and CDF 9/7 lifting follow Themaister/pyrowave a0d2e71 (MIT,
 //! Copyright (c) 2026 Hans-Kristian Arntzen; app/src/main/assets/pyrowave_notices.txt).
+//! Modified 2026-12-21 for batch timing and bitplane unpacking in RamazanKara's
+//! Rubylight (<https://github.com/RamazanKara/Rubylight>).
 
 use std::cell::RefCell;
 use std::time::Instant;
@@ -18,6 +20,22 @@ pub(super) struct Band {
     pub(super) y: usize,
     first: usize,
     pub(super) count: usize,
+}
+
+impl Band {
+    /// Offset and clipped extent of this band's 32x32 block in its padded plane.
+    #[inline]
+    fn area(&self, index: usize, stride: usize) -> (usize, usize, usize) {
+        let block = index - self.first;
+        let (bx, by) = (
+            block % self.width.div_ceil(32) * 32,
+            block / self.width.div_ceil(32) * 32,
+        );
+        let w = (self.width - bx).min(32);
+        let h = (self.height - by).min(32);
+        let offset = (self.y + by) * stride + self.x + bx;
+        (offset, w, h)
+    }
 }
 
 pub struct Decoder {
@@ -44,8 +62,8 @@ pub struct Decoder {
     pub(super) planes: [Vec<f32>; 3],
     pub(super) bands: Vec<Band>,
     pub(super) seen: Vec<bool>,
-    /// Coefficient magnitudes scratch reused across blocks: only the active 64-entry
-    /// sub-blocks are zeroed per block instead of the whole frame's plane writes.
+    /// Coefficient magnitudes scratch reused across blocks. Only active 8x8
+    /// sub-blocks are overwritten and consumed.
     pub(super) magnitudes: Vec<u32>,
     records: Records,
     packet: Vec<u8>,
@@ -153,17 +171,41 @@ impl Decoder {
         })
     }
 
-    /// Zeroes luma and only the active chroma rows (`rows / 2` for 4:2:0, full `rows` for 4:4:4).
+    /// Each coefficient write belongs to a block marked in `seen`, including
+    /// writes before a malformed record failed. Clear sparse frames by those
+    /// blocks, and keep contiguous fills for dense frames.
     fn clear_planes(&mut self) {
-        self.planes[0].fill(0.0);
-        let chroma = self.stride
-            * if self.chroma444 {
-                self.rows
-            } else {
-                self.rows / 2
-            };
-        self.planes[1][..chroma].fill(0.0);
-        self.planes[2][..chroma].fill(0.0);
+        let dirty = self.seen.iter().filter(|&&placed| placed).count();
+        // Below one eighth, clearing just the clipped rows saves substantially
+        // more traffic than is spent revisiting band geometry.
+        if dirty == 0 {
+            return;
+        }
+        if dirty * 8 < self.seen.len() {
+            for band in &self.bands {
+                let plane = &mut self.planes[band.component];
+                for index in band.first..band.first + band.count {
+                    if self.seen[index] {
+                        let (offset, width, height) = band.area(index, self.stride);
+                        for row in 0..height {
+                            let start = offset + row * self.stride;
+                            plane[start..start + width].fill(0.0);
+                        }
+                    }
+                }
+            }
+        } else {
+            self.planes[0].fill(0.0);
+            let chroma = self.stride
+                * if self.chroma444 {
+                    self.rows
+                } else {
+                    self.rows / 2
+                };
+            self.planes[1][..chroma].fill(0.0);
+            self.planes[2][..chroma].fill(0.0);
+        }
+        self.seen.fill(false);
     }
 
     /// The stream starts over on this decoder (a reconnect that reuses it): drops any frame in
@@ -181,7 +223,6 @@ impl Decoder {
         self.records =
             Records::with_geometry(self.width as u32, self.height as u32, self.chroma444);
         self.clear_planes();
-        self.seen.fill(false);
     }
 
     #[cfg(test)]
@@ -195,31 +236,39 @@ impl Decoder {
     /// as it arrives (`first` starts the frame), and decodes the blocks it completes. A frame
     /// that does not parse here is left for `coefficients`, which finds out from the envelope.
     pub fn chunk(&mut self, first: bool, flags: u32, payload: &[u8]) {
-        if first {
-            let step = Instant::now();
-            self.stages.get_mut().reset();
-            self.records.begin_frame();
-            self.clear_planes();
-            self.seen.fill(false);
-            self.early = Early::Active;
-            self.early_bytes = 4;
-            self.early_done = 0;
-            self.first_block_us = 0;
-            self.missed_start = false;
-            self.stages.get_mut().add(CLEAR, step);
-        } else if self.early == Early::Off {
-            self.missed_start = true;
-            return;
+        self.chunks([(first, flags, payload)]);
+    }
+
+    /// Time the batch as a whole. A new frame resets the timing along with the decoder.
+    pub(super) fn chunks<'a>(&mut self, chunks: impl IntoIterator<Item = (bool, u32, &'a [u8])>) {
+        let mut start = None;
+        for (first, flags, payload) in chunks {
+            if first {
+                let step = Instant::now();
+                self.stages.get_mut().reset();
+                self.records.begin_frame();
+                self.clear_planes();
+                self.early = Early::Active;
+                self.early_bytes = 4;
+                self.early_done = 0;
+                self.first_block_us = 0;
+                self.missed_start = false;
+                start = Some(self.stages.get_mut().lap(CLEAR, step));
+            } else if self.early == Early::Off {
+                self.missed_start = true;
+                continue;
+            }
+            if self.early == Early::Active {
+                start.get_or_insert_with(Instant::now);
+                self.take_chunk(flags, payload);
+            }
         }
-        let step = Instant::now();
-        self.take_chunk(flags, payload);
-        self.stages.get_mut().add(ENTROPY, step);
+        if let Some(step) = start {
+            self.stages.get_mut().add(ENTROPY, step);
+        }
     }
 
     fn take_chunk(&mut self, flags: u32, payload: &[u8]) {
-        if self.early != Early::Active {
-            return;
-        }
         self.early_bytes += 8 + payload.len();
         if !self.records.feed_packet(flags, payload) {
             self.early = Early::Failed;
@@ -331,7 +380,6 @@ impl Decoder {
                 return Err("Malformed PyroWave frame container");
             }
             self.clear_planes();
-            self.seen.fill(false);
             self.stages.get_mut().add(CLEAR, step);
         }
         self.loss_percent = if records {
@@ -384,6 +432,8 @@ impl Decoder {
 
     #[cfg(test)]
     pub(super) fn reconstruct(&mut self) {
+        // The reference inverse below writes the entire picture in place.
+        self.seen.fill(true);
         for (component, plane) in self.planes.iter_mut().enumerate() {
             let last = usize::from(component != 0 && !self.chroma444);
             for level in (last..5).rev() {
@@ -489,22 +539,46 @@ fn place_block(
     if index >= band.first + band.count {
         return Err("PyroWave block index exceeds the picture");
     }
-    let block = index - band.first;
-    let (bx, by) = (
-        block % band.width.div_ceil(32) * 32,
-        block / band.width.div_ceil(32) * 32,
-    );
-    let w = (band.width - bx).min(32);
-    let h = (band.height - by).min(32);
-    let offset = (band.y + by) * stride + band.x + bx;
+    let (offset, w, h) = band.area(index, stride);
     let plane = &mut planes[band.component][offset..offset + (h - 1) * stride + w];
     decode_block(record, plane, stride, (w, h), magnitudes)?;
     Ok(true)
 }
 
+/// Transpose one row of eight bitplane lanes. Up to eight bits per lane fit in
+/// a word without a shift carrying between adjacent bytes. Wider coefficients
+/// append another group, most significant bitplane first.
+#[inline]
+pub(super) fn unpack_row(planes: &[u8], row: &mut [u32]) {
+    const SPREAD: [u64; 256] = {
+        let mut table = [0; 256];
+        let mut i = 0;
+        while i < 256 {
+            let mut j = 0;
+            while j < 8 {
+                table[i] |= (((i >> j) & 1) as u64) << (j * 8);
+                j += 1;
+            }
+            i += 1;
+        }
+        table
+    };
+    let mut values = [0u32; 8];
+    for chunk in planes.chunks(8) {
+        let mut lanes = 0u64;
+        for &byte in chunk {
+            lanes = (lanes << 1) | SPREAD[byte as usize];
+        }
+        for (value, lane) in values.iter_mut().zip(lanes.to_le_bytes()) {
+            *value = (*value << chunk.len()) | u32::from(lane);
+        }
+    }
+    row.copy_from_slice(&values);
+}
+
 /// Decodes one 32x32 block's nonzero coefficients into `output` (starting at the block's
 /// top-left, clipped to `clip` columns/rows with row pitch `stride`). `magnitudes` is reused
-/// across blocks; only the active 64-entry sub-blocks are zeroed.
+/// across blocks. Only active 8x8 sub-blocks are read or written.
 pub(super) fn decode_block(
     data: &[u8],
     output: &mut [f32],
@@ -532,11 +606,8 @@ pub(super) fn decode_block(
         let q = data[8 + count * 2 + compact];
         scales[block] = scale32 * (f32::from(q >> 4) / 8.0 + 0.25);
         let base = block * 64;
-        // Zero only the active sub-block that this record actually fills; an all-zero
-        // control word is the encoder's empty 8x8 block marker, so it is never read.
-        if code != 0 {
-            magnitudes[base..base + 64].fill(0);
-        }
+        // A zero control word marks an empty 8x8 block, but its encoded bytes
+        // still count towards the following plane and sign offsets.
         for sub in 0..8 {
             let bits = ((code >> (sub * 2)) & 3) as usize + usize::from(q & 15);
             if offset + bits > data.len() {
@@ -544,11 +615,7 @@ pub(super) fn decode_block(
             }
             if code != 0 {
                 let row = &mut magnitudes[base + sub * 8..base + sub * 8 + 8];
-                for byte in &data[offset..offset + bits] {
-                    for (bit, value) in row.iter_mut().enumerate() {
-                        *value = (*value << 1) | u32::from((byte >> bit) & 1);
-                    }
-                }
+                unpack_row(&data[offset..offset + bits], row);
             }
             offset += bits;
         }

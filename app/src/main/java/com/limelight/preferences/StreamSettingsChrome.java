@@ -154,7 +154,7 @@ final class StreamSettingsChrome {
         boolean essentials = SettingsEssentials.showing(activity);
         boolean overview = essentials || activity.section == null || activity.twoPane;
         CharSequence title = activity.getString(!activity.searchQuery.isEmpty() ? R.string.settings_search_results :
-                essentials ? R.string.settings_blanket_defaults : overview ? R.string.settings : StreamSettings.sectionTitle(activity.section));
+                overview ? R.string.settings : StreamSettings.sectionTitle(activity.section));
         if (activity.searchQuery.isEmpty()) {
             activity.contextLabel.setText(R.string.settings_defaults_scope);
         } else {
@@ -180,10 +180,9 @@ final class StreamSettingsChrome {
             // pane opens on their count instead of saying "Search results" a second time.
             boolean searching = !activity.searchQuery.isEmpty();
             large.setVisibility(searching ? View.GONE : View.VISIBLE);
-            if (!searching && activity.section != null) large.setText(essentials ? R.string.settings_blanket_defaults : StreamSettings.sectionTitle(activity.section));
+            if (!searching && activity.section != null) large.setText(essentials ? R.string.settings_essentials : StreamSettings.sectionTitle(activity.section));
         } else if (overview && activity.searchQuery.isEmpty() && activity.searchView.getVisibility() != View.VISIBLE) {
-            // The overview is the one place these defaults live: name it so per-PC/game screens can point here.
-            large.setText(essentials ? R.string.settings_blanket_defaults : R.string.settings_main_title);
+            large.setText(essentials ? R.string.settings : R.string.settings_main_title);
         }
         updateNavigation();
         updateChips();

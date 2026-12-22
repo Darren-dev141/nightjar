@@ -2,9 +2,11 @@
 <resources>
     <string name="startup_host_message">Komputer nie mógł uruchomić tego strumienia: %1$s (błąd %2$d)</string>
     <string name="startup_launch_cancelled">Uruchamianie anulowane.</string>
-    <string name="startup_confirmation_timed_out">Upłynął limit czasu potwierdzenia. Uruchom kafelek ponownie, aby spróbować jeszcze raz.</string>
-    <string name="startup_confirmation_rejected">Sesja komputera zmieniła się lub potwierdzenie wygasło. Uruchom kafelek ponownie.</string>
+    <string name="startup_confirmation_timed_out">Nie potwierdzono na czas. Uruchom ponownie.</string>
+    <string name="startup_confirmation_rejected">Sesja komputera zmieniła się przed potwierdzeniem. Uruchom ponownie.</string>
     <string name="decoder_setup_rejected">Dekoder wideo tego urządzenia (%1$s) nie mógł uruchomić %2$s w %3$dx%4$d przy %5$d FPS: %6$s. Przyczyną nie jest komputer. W ustawieniach spróbuj H.264, niższej rozdzielczości lub niższej liczby klatek na sekundę. Jeśli problem się powtarza, użyj opcji „Zgłoś problem”.</string>
     <string name="decoder_setup_none">To urządzenie nie ma dekodera wideo dla %1$s. Wybierz w ustawieniach inny kodek wideo.</string>
     <string name="pyrowave_link_notice">PyroWave w %1$dx%2$d przy %3$d fps wymaga %4$d Mbps; to może być więcej, niż to łącze przenosi (%5$d Mbps). Zmniejsz rozdzielczość lub liczbę klatek albo użyj HEVC lub AV1.</string>
+    <string name="startup_not_started">Nie udało się uruchomić strumienia (błąd %1$s). Spróbuj ponownie. Jeśli to się powtarza, zaktualizuj Nightjar i aplikację do strumieniowania na komputerze.</string>
+    <string name="startup_audio_failed">Nie udało się uruchomić dźwięku na tym urządzeniu. Sprawdź wyjście dźwięku i spróbuj ponownie.</string>
 </resources>

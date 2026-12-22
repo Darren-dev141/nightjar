@@ -14,12 +14,42 @@ pub(crate) use helpers::{
 };
 use helpers::{decodes_on_device, synth_sc26_mouse_button, synth_sc26_mouse_motion};
 
+/// Dispatch focus before launcher shortcuts and the normal egui fallback.
+fn dispatch_launcher_focus(gui: &mut gui::Gui, event: &SDL_Event) -> bool {
+    // SAFETY: the type is the common SDL event discriminant.
+    match SDL_EventType(unsafe { event.r#type }) {
+        kind @ (SDL_EVENT_WINDOW_FOCUS_LOST | SDL_EVENT_WINDOW_FOCUS_GAINED) => {
+            gui.set_launcher_focus(kind == SDL_EVENT_WINDOW_FOCUS_GAINED);
+            true
+        }
+        SDL_EVENT_KEY_DOWN
+        | SDL_EVENT_KEY_UP
+        | SDL_EVENT_TEXT_INPUT
+        | SDL_EVENT_TEXT_EDITING
+        | SDL_EVENT_MOUSE_BUTTON_DOWN
+        | SDL_EVENT_MOUSE_BUTTON_UP
+        | SDL_EVENT_MOUSE_WHEEL
+        | SDL_EVENT_FINGER_DOWN
+        | SDL_EVENT_FINGER_MOTION
+        | SDL_EVENT_FINGER_UP
+        | SDL_EVENT_FINGER_CANCELED => !gui.window_focused(),
+        _ => false,
+    }
+}
+
 impl App {
     /// A retry must keep the original PC, app and resume intent, even if discovery has
     /// changed the current selection. The PC may have disappeared while connecting.
     fn attempt_failed(&mut self, connecting: &Connecting, body: String) {
         let plan = connecting.plan();
-        let kind = LaunchKind::of_plan(plan.join, plan.small_stream_input_only, plan.mic_only);
+        let kind = LaunchKind::of_plan(plan.joined, plan.small_stream_input_only, plan.mic_only);
+        // An automatic reconnect doesn't join, so the PC says that no game of this device runs. The
+        // game may well run: Reconnect joins it, and finds out.
+        let body = if plan.joined && !plan.join && body == nightjar_policy::continue_here::APP_GONE {
+            tr("The connection to the PC was lost.").to_owned()
+        } else {
+            body
+        };
         let mode = stream::stream_mode(&connecting.settings, plan.display);
         let view = ConnectingView {
             host_id: plan.host_id,
@@ -30,11 +60,16 @@ impl App {
             notice: None,
         };
         self.failed_launch = Some((plan.host_id, plan.app.id, plan.resume, kind));
+        self.muted_again = plan.microphone_muted;
         self.launcher.connection_failed(
             view,
             body,
             Some(ui::settings_line(mode)),
-            plan.recovery.is_some(),
+            if plan.recovery.is_some() {
+                ui::Failure::Reconnect
+            } else {
+                ui::Failure::Start
+            },
         );
     }
 }
@@ -265,11 +300,13 @@ impl App {
             // SAFETY: SDL window flags query on the main thread.
             unsafe { SDL_GetWindowFlags(self.window) }
         };
-        launcher_gamepad_input_allowed(
-            self.cli_disable_ui_gamepad,
-            self.launcher.settings.disable_ui_gamepad,
-            flags,
-        )
+        // SDL flags can already reflect a later focus gain in the same event batch.
+        self.gui.window_focused()
+            && launcher_gamepad_input_allowed(
+                self.cli_disable_ui_gamepad,
+                self.launcher.settings.disable_ui_gamepad,
+                flags,
+            )
     }
 
     /// Gamepad buttons and the left stick become arrow keys, Enter and Escape for egui.
@@ -734,6 +771,16 @@ impl App {
             }
         }
         let scale = Scale::of(self.window);
+        if kind == SDL_EVENT_WINDOW_FOCUS_LOST {
+            self.pads.stop_rumble();
+            self.stick_nav.clear();
+            self.trigger_nav.clear();
+            self.nav_repeat.clear();
+            self.cancel_sc26_launcher_pointer_buttons();
+        }
+        if dispatch_launcher_focus(&mut self.gui, event) {
+            return;
+        }
         // SAFETY: union members read by event type.
         unsafe {
             match SDL_EventType(event.r#type) {
@@ -749,13 +796,6 @@ impl App {
                     } else {
                         self.running = false;
                     }
-                }
-                SDL_EVENT_WINDOW_FOCUS_LOST => {
-                    self.pads.stop_rumble();
-                    self.stick_nav.clear();
-                    self.trigger_nav.clear();
-                    self.nav_repeat.clear();
-                    self.cancel_sc26_launcher_pointer_buttons();
                 }
                 SDL_EVENT_GAMEPAD_ADDED => {
                     if let Err(why) = self.pads.added(event.gdevice.which) {
@@ -1217,6 +1257,10 @@ impl App {
             state_changed = true;
         }
         self.save_host_caches();
+        // The poll after a stream can merge the PC its card names into another entry.
+        if let Dialog::ConnectFailed { launch, .. } = &mut self.launcher.dialog {
+            launch.host_id = self.hosts.canonical_id(launch.host_id);
+        }
         for event in events {
             match event {
                 HostEvent::Invited { result, id } => {
@@ -1527,6 +1571,7 @@ impl App {
         if had_replace && self.pending_replace.is_none() {
             state_changed = true;
         }
+        state_changed |= self.pair_added_step();
         self.autostream_step();
         self.cli_step();
         let had_second_screen = self.second_screen.is_some();
@@ -1848,6 +1893,7 @@ impl App {
         }
         ui::safe_area::set_mobile_context(&self.gui.ctx, mobile);
         ui::feedback_hook::set_sounds_enabled(&self.gui.ctx, launcher.settings.ui_sounds);
+        self.gui.apply_launcher_nav(launcher);
         let output = self.gui.run(self.window, ui_renderer, |ui| {
             #[cfg(feature = "demo-library")]
             if demo_scrolling {
@@ -2071,7 +2117,7 @@ pub(crate) fn route_sc26_launcher_pointer(
 ) -> Sc26StreamPointerOutcome {
     route_sc26_pointer_with(
         events,
-        route_local,
+        route_local && gui.window_focused(),
         scale,
         gui,
         apply_event,
@@ -2141,6 +2187,9 @@ pub(crate) fn finish_folder_pick(
         )
     })
 }
+
+#[cfg(test)]
+mod focus_tests;
 
 #[cfg(test)]
 mod idle_gate_tests {

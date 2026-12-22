@@ -579,10 +579,6 @@ mod tests {
             .collect()
     }
 
-    /// The Linux presenter's `pyrowave-planes.spv` is built by hand from `pyrowave.hlsl` and the
-    /// `frame_warp.hlsl` it includes (docs/pyrowave-decode.md): a shader change without the
-    /// module regenerated fails here, as does a module replaced without its stamp. The stamp
-    /// holds the three hashes.
     #[test]
     fn reconstruction_steps_cover_levels_passes_areas_and_alternating_textures() {
         let parameters = [132, 98, 160, 128, 0, 0, 5 | (1 << 4), 1.0f32.to_bits()];
@@ -617,6 +613,8 @@ mod tests {
         }
     }
 
+    /// Both SPIR-V entry points share pyrowave.hlsl. The planes entry also
+    /// includes frame_warp.hlsl. See docs/pyrowave-decode.md for regeneration.
     #[test]
     fn the_planes_module_was_built_from_the_shader_as_it_is() {
         let stamp = include_str!("../pyrowave-planes.spv.sha256");
@@ -639,11 +637,19 @@ mod tests {
                 "{name} changed: regenerate pyrowave-planes.spv with the glslangValidator command in docs/pyrowave-decode.md and update pyrowave-planes.spv.sha256"
             );
         }
-        assert_eq!(
-            sha256(include_bytes!("../pyrowave-planes.spv")),
-            recorded("pyrowave-planes.spv"),
-            "pyrowave-planes.spv changed without its stamp: put its SHA-256 in pyrowave-planes.spv.sha256"
-        );
+        for (name, module) in [
+            (
+                "pyrowave-planes.spv",
+                include_bytes!("../pyrowave-planes.spv").as_slice(),
+            ),
+            ("pyrowave.spv", include_bytes!("../pyrowave.spv").as_slice()),
+        ] {
+            assert_eq!(
+                sha256(module),
+                recorded(name),
+                "{name} changed without its stamp"
+            );
+        }
     }
 
     #[test]

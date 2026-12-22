@@ -127,7 +127,6 @@ pub(in crate::stream::pyrowave) fn upload_and_readback(
     renderer: *mut SDL_Renderer,
     texture: &mut VideoTexture,
     decoded: &Decoded,
-    ensure_sdl_texture: bool,
 ) -> Vec<f32> {
     assert!(
         texture.upload(renderer, decoded),
@@ -135,11 +134,11 @@ pub(in crate::stream::pyrowave) fn upload_and_readback(
         texture.failure,
         crate::sdl::error()
     );
-    if ensure_sdl_texture {
-        // Planes left for the back buffer (`draw_direct`) are drawn into the texture, as for SDL.
-        let drawn = texture.sdl_texture(renderer);
-        assert_eq!(drawn, texture.texture, "{:?}", texture.failure);
-    }
+    // Both presenters can defer drawing the planes until a texture is requested.
+    let drawn = texture.sdl_texture(renderer);
+    assert!(texture.failure.is_none(), "{:?}", texture.failure);
+    assert!(!drawn.is_null());
+    assert_eq!(drawn, texture.texture);
     // SAFETY: The texture belongs to the live renderer; the surfaces are destroyed here.
     unsafe {
         assert!(
@@ -214,7 +213,6 @@ pub(in crate::stream::pyrowave) fn cpu_picture(
     data: &[u8],
     setup: VideoSetup,
     hdr: bool,
-    ensure_sdl_texture: bool,
 ) -> Vec<f32> {
     let mut cpu = Pyrowave::cpu(case.width, case.height, case.full).unwrap();
     let output = cpu
@@ -222,12 +220,9 @@ pub(in crate::stream::pyrowave) fn cpu_picture(
         .unwrap_or_else(|e| panic!("CPU decode: {e:?}"));
     let mut texture = VideoTexture::default();
     texture.set_hdr_mode(hdr, None);
-    upload_and_readback(
-        renderer,
-        &mut texture,
-        &decoded(output, setup),
-        ensure_sdl_texture,
-    )
+    let pixels = upload_and_readback(renderer, &mut texture, &decoded(output, setup));
+    texture.destroy();
+    pixels
 }
 
 pub(in crate::stream::pyrowave) fn gpu_picture(
@@ -236,7 +231,6 @@ pub(in crate::stream::pyrowave) fn gpu_picture(
     data: &[u8],
     setup: VideoSetup,
     hdr: bool,
-    ensure_sdl_texture: bool,
 ) -> Vec<f32> {
     let output = gpu
         .frame(data, &mut || false)
@@ -247,10 +241,7 @@ pub(in crate::stream::pyrowave) fn gpu_picture(
     );
     let mut texture = VideoTexture::default();
     texture.set_hdr_mode(hdr, None);
-    upload_and_readback(
-        renderer,
-        &mut texture,
-        &decoded(output, setup),
-        ensure_sdl_texture,
-    )
+    let pixels = upload_and_readback(renderer, &mut texture, &decoded(output, setup));
+    texture.destroy();
+    pixels
 }

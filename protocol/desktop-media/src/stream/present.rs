@@ -486,6 +486,14 @@ impl VideoTexture {
         self.destroy_epoch
     }
 
+    #[cfg(all(test, windows))]
+    pub(in crate::stream) fn simulate_stalled_pyrowave_decode(&mut self) {
+        self.planes
+            .as_mut()
+            .expect("a current plane pass")
+            .age_decode_watchdog(PLANES_DECODE_DEADLINE);
+    }
+
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::stream) fn vulkan_has_copy_planes(&self) -> Option<bool> {
         self.vulkan

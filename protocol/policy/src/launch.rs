@@ -64,12 +64,12 @@ pub fn quits_on_leave(
 }
 
 /// Whether a stream that ended with `error_code` stops on a dialog the player has to read. That is
-/// only an error that comes with advice: the port test says the network blocks the stream, no
-/// video ever arrived, no complete frame, the PC could not start or encode the stream, or this
-/// device's video decoder failed. The host ending the stream or going away, a lost connection, a
-/// timeout and a reason only the PC knows close the stream with a message instead. A network grace
-/// period that may have run out and used up automatic reconnecting also keep the dialog, for its
-/// advice and its Reconnect button.
+/// an error that comes with advice: the port test says the network blocks the stream, no video
+/// ever arrived, no complete frame, the PC failed to start, encode or keep up the stream
+/// ([`host_ended_stream`]), or this device's video decoder failed. The host ending the stream as
+/// asked or going away, a lost connection and a timeout close the stream with a message instead.
+/// A network grace period that may have run out and used up automatic reconnecting also keep the
+/// dialog, for its advice and its Reconnect button.
 pub fn termination_needs_action(
     error_code: i32,
     port_test_blocked: bool,
@@ -82,14 +82,10 @@ pub fn termination_needs_action(
     port_test_blocked
         || network_grace_gave_up
         || recovery_exhausted
+        || host_ended_stream(error_code)
         || matches!(
             error_code,
-            NO_VIDEO_TRAFFIC
-                | NO_VIDEO_FRAME
-                | UNEXPECTED_EARLY_TERMINATION
-                | PROTECTED_CONTENT
-                | FRAME_CONVERSION
-                | CLIENT_ERROR_DECODER
+            NO_VIDEO_TRAFFIC | NO_VIDEO_FRAME | CLIENT_ERROR_DECODER
         )
 }
 

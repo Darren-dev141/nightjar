@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use nightjar_core::session::Interrupt;
 use nightjar_desktop_ui::hosts_model::Apps;
-use nightjar_desktop_ui::ui::{Command, ConnectingView, Dialog, Screen};
+use nightjar_desktop_ui::ui::{Command, ConnectingView, Dialog, Screen, settings_line};
 
 use crate::logf;
 use crate::settings::StreamOptions;
@@ -357,7 +357,7 @@ impl<'a> App<'a> {
         }
     }
 
-    fn host_name(&self, id: u64) -> String {
+    pub(super) fn host_name(&self, id: u64) -> String {
         self.model
             .get(id)
             .map(|h| h.display_name().to_owned())
@@ -501,8 +501,18 @@ impl<'a> App<'a> {
         let Some(address) = self.hosts.address(&uuid) else {
             return;
         };
-        // The PC's and the game's own settings over the shared ones, as the desktop starts them.
-        let mut settings = h.record.settings(&self.launcher.settings);
+        // The PC's and the game's own settings over the profile in use and the shared ones, as the
+        // desktop starts them.
+        let network = self
+            .launcher
+            .network
+            .kind(&self.launcher.profiles.home_wifi);
+        let mut settings = h.record.settings(
+            &self
+                .launcher
+                .profiles
+                .settings(&self.launcher.settings, network),
+        );
         if let Some(overrides) = h.record.app_settings(&app.uuid, app.id) {
             settings = overrides.apply(&settings);
         }
@@ -551,6 +561,7 @@ impl<'a> App<'a> {
                 app: app_id,
                 intent,
             },
+            mode: settings_line((width, height, fps, bitrate_kbps)),
             pending_events: Vec::new(),
         });
         let request = stream::Request {

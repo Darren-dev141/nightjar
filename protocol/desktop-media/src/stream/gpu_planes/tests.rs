@@ -92,6 +92,7 @@ fn a_set_released_after_a_copy_hands_its_reuse_value_to_the_next_decode() {
 struct Gpu {
     log: Vec<String>,
     value: u64,
+    refuse_flush: bool,
     refuse_sampled: bool,
     refuse_returned: bool,
 }
@@ -99,6 +100,9 @@ struct Gpu {
 impl SetGpu for Gpu {
     fn flush(&mut self) -> Result<(), String> {
         self.log.push("flush".into());
+        if self.refuse_flush {
+            return Err("flush failed".into());
+        }
         Ok(())
     }
 
@@ -132,13 +136,11 @@ impl HeldSet for Held {
         self.set
     }
 
-    fn give_back(mut self, after: u64) {
+    fn give_back(mut self, signal: Result<u64, String>) -> Result<(), String> {
         self.freed = true;
+        let after = signal?;
         self.pool.lock().unwrap().release(self.set, Some(after));
-    }
-
-    fn abandon(mut self) {
-        self.freed = true;
+        Ok(())
     }
 }
 
@@ -280,7 +282,10 @@ fn a_set_whose_return_fails_stays_out_of_use() {
 fn a_handed_over_lease_frees_its_set_once_through_the_new_owner() {
     let planes = unix_planes(2);
     let (picture, _) = planes.acquire().unwrap();
+    assert!(!picture.is_taken());
     let held = picture.hand_over().expect("not given back yet");
+    assert!(picture.is_taken());
+    assert!(!held.is_taken());
     assert!(picture.hand_over().is_none(), "handed over once");
     drop(picture);
     assert_eq!(
@@ -288,7 +293,7 @@ fn a_handed_over_lease_frees_its_set_once_through_the_new_owner() {
         1,
         "the picture's lease no longer holds it, the presenter's does"
     );
-    HeldSet::give_back(held, 4);
+    HeldSet::give_back(held, Ok(4)).unwrap();
     assert_eq!(planes.free_count(), 2);
     let (set, _) = planes.acquire().unwrap();
     let (second, after) = planes.acquire().unwrap();
@@ -297,10 +302,52 @@ fn a_handed_over_lease_frees_its_set_once_through_the_new_owner() {
         (1, 0, 4),
         "the given-back set waits for the presenter's value"
     );
-    set.hand_over().unwrap().abandon();
+    drop(set.hand_over().unwrap());
     drop(set);
-    assert_eq!(planes.free_count(), 0, "an abandoned set never comes back");
+    assert_eq!(planes.free_count(), 1, "an unread set goes back once");
     drop(second);
+}
+
+// Linux and macOS (unix): test the real Lease and pool with simulated Vulkan submissions.
+#[cfg(unix)]
+#[test]
+fn a_failed_sample_return_retires_the_decoder_before_the_pool_runs_dry() {
+    for (flush, why) in [(true, "flush failed"), (false, "device lost")] {
+        let planes = unix_planes(3);
+        let (mut gpu, mut handover) = (Gpu::default(), Handover::default());
+        for _ in 0..2 {
+            let (picture, _) = planes.acquire().unwrap();
+            handover
+                .show(&mut gpu, picture.hand_over().unwrap())
+                .unwrap();
+            gpu.refuse_flush = flush;
+            gpu.refuse_returned = !flush;
+        }
+        assert!(!planes.reusable());
+        assert_eq!(planes.try_acquire().err().as_deref(), Some(why));
+        gpu.refuse_flush = false;
+        gpu.refuse_returned = false;
+        handover.finish(&mut gpu);
+        assert_eq!(planes.try_acquire().err().as_deref(), Some(why));
+    }
+}
+
+// Linux and macOS (unix): exercise the same failed-signal state as D3D11 without GPU work.
+#[cfg(unix)]
+#[test]
+fn a_failed_copy_signal_retires_all_sets_including_outstanding_leases() {
+    let planes = unix_planes(3);
+    let (a, _) = planes.acquire().unwrap();
+    let (b, _) = planes.acquire().unwrap();
+    let why = "cannot submit reuse signal";
+    assert_eq!(a.finish_draw(Err(why.into())).unwrap_err(), why);
+    assert!(a.is_taken());
+    assert!(!planes.reusable());
+    assert!(planes.acquire().is_none());
+    b.release_after(7);
+    drop((a, b));
+    assert_eq!(planes.free_count(), 0);
+    assert_eq!(planes.try_acquire().err().as_deref(), Some(why));
 }
 
 // Linux and macOS (unix): helper constructing a CPU-buffer-backed Unix Planes pool.
@@ -320,6 +367,6 @@ fn unix_planes(sets: usize) -> Arc<Planes> {
                 .map(|_| Mutex::new([0, 1, 2].map(|plane| vec![0; config.plane_bytes(plane)])))
                 .collect(),
         ),
-        pool: Mutex::new(Pool::new(sets)),
+        pool: Mutex::new(Ok(Pool::new(sets))),
     })
 }

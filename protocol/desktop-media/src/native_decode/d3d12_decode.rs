@@ -33,16 +33,16 @@
 //! fence completes, and the slot is reusable the moment that copy has been submitted.
 //! The copy cannot ride the video-decode command list (the windows crate's
 //! `ID3D12VideoDecodeCommandList` vtable offers `DecodeFrame`/`ResourceBarrier` but no
-//! texture copy), so it runs on a separate direct list — ordered after the decode by
-//! a GPU-side wait at each switch between decode and copy. The next decode cannot
-//! overtake the copy's signal on the shared fence or reuse its source mid-copy.
+//! texture copy), so it runs on a separate direct list. Each queue signals its own
+//! fence. Copies wait for decode and the next decode waits for copies of its output
+//! or reference surfaces. Independent slots can overlap a stalled presenter.
 //! The bitstream staging buffer is a ring of three (one per in-flight decode): a
 //! buffer is overwritten only after a bounded CPU wait for *its* fence at reuse
-//! (every third submit), and submit entry polls the session fence non-blockingly
+//! (every third submit), and submit entry polls both fences non-blockingly
 //! to advance the confirmed-decode count pipeline stall accounting keys off.
 //! The presenter's D3D11 copy out of the transient is ordered the same way in the
 //! other direction: the presenter opens this session's shared fences as
-//! `ID3D11Fence`s (`ID3D11Device5::OpenSharedFence`), waits the decode fence on its
+//! `ID3D11Fence`s (`ID3D11Device5::OpenSharedFence`), waits the copy fence on its
 //! context (`ID3D11DeviceContext4::Wait`) before copying, and signals a per-transient
 //! shared fence (`Context4::Signal`) after the copy; the session queues a
 //! `copy_queue.Wait` on that same shared fence object before reusing the transient
@@ -55,21 +55,21 @@ use std::fmt;
 #[cfg(any(windows, test))]
 use std::sync::Arc;
 #[cfg(any(windows, test))]
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 #[cfg(any(windows, test))]
 use super::dpb::Dpb;
-use super::dpb::{DpbError, RefFrame};
+use super::dpb::{DpbError, RefFrame, RefList};
 use super::hevc::hevc_default_scaling_lists;
+#[cfg(any(windows, test))]
+use super::types::Av1SeqParams;
 use super::types::{
     Av1FilmGrainInfo, Av1FrameType, Av1PictureInfo, Codec, CodecParams, HevcParams,
     HevcPictureInfo, ParseError, PictureInfo, SliceKind,
 };
-#[cfg(any(windows, test))]
-use super::types::{Av1FrameInfo, Av1SeqParams, RefMarking};
 use super::vk_decode_av1::Av1SlotMirror;
 #[cfg(windows)]
-use super::vk_decode_av1::VkAv1DecodeError;
+use super::vk_decode_av1::{VkAv1DecodeError, plan_av1_setup};
 #[cfg(any(windows, test))]
 use super::vk_decode_hevc::HevcPocDpb;
 use super::vk_decode_hevc::PocRef;
@@ -382,7 +382,7 @@ pub fn build_h264_pic_params(
             "picture carries no H.264 session parameters",
         ))?;
     // Deduplicated reference entries in the caller's order, current slot excluded.
-    let mut refs: Vec<RefFrame> = Vec::new();
+    let mut refs = RefList::new();
     for reference in all_refs {
         if reference.slot != curr_slot && !refs.iter().any(|seen| seen.slot == reference.slot) {
             refs.push(*reference);
@@ -1221,15 +1221,6 @@ fn av1_frame_type_raw(frame_type: Av1FrameType) -> u8 {
         Av1FrameType::IntraOnlyFrame => 2,
         Av1FrameType::SwitchFrame => 3,
     }
-}
-
-/// Whether an AV1 picture is the recovery point that clears a poisoned session:
-/// only a key frame, which refreshes every reference slot and predicts from
-/// nothing. An inter frame refreshing all slots (`refresh_frame_flags == 0xFF`)
-/// still predicts from the possibly-holed DPB, so it must not clear poison. Pure.
-#[cfg(any(windows, test))]
-fn av1_is_key_frame(frame: &Av1FrameInfo) -> bool {
-    matches!(frame.frame_type, Av1FrameType::KeyFrame)
 }
 
 fn set_u32_bit(bits: &mut u32, bit: u32, value: bool) {
@@ -2125,21 +2116,28 @@ enum Queue {
     Copy,
 }
 
-/// Both queues signal one fence. On every queue change, order the new work
-/// after the previous signal. Otherwise decode 3 could pass a stalled copy 2,
-/// releasing its allocator and letting the presenter read an unfinished frame.
+/// Each queue alone signals its fence. A later decode can pass an unrelated
+/// copy without signalling a texture ready to the presenter prematurely.
+#[cfg(any(windows, test))]
+#[derive(Default)]
+struct QueueTail {
+    submitted: u64,
+    /// Highest dependency on the other fence already ordered on this queue.
+    waited: u64,
+}
+
 #[cfg(any(windows, test))]
 #[derive(Default)]
 struct Timeline {
-    last: Option<Queue>,
-    value: u64,
-    signal_failed: bool,
+    decode: QueueTail,
+    copy: QueueTail,
+    failed: Option<Queue>,
 }
 
 #[cfg(any(windows, test))]
 impl Timeline {
     fn check(&self) -> Result<()> {
-        if self.signal_failed {
+        if self.failed.is_some() {
             return Err(D3d12DecodeError::Windows(
                 "previous queue signal failed".into(),
             ));
@@ -2150,22 +2148,45 @@ impl Timeline {
     fn submit(
         &mut self,
         queue: Queue,
+        dependency: u64,
         wait: impl FnOnce(u64) -> Result<()>,
         execute_and_signal: impl FnOnce(u64) -> Result<()>,
     ) -> Result<u64> {
         self.check()?;
-        if self.last.is_some_and(|last| last != queue) {
-            wait(self.value)?;
+        let tail = match queue {
+            Queue::Decode => &mut self.decode,
+            Queue::Copy => &mut self.copy,
+        };
+        // D3D12 reserves UINT64_MAX for device removal.
+        let value = tail
+            .submitted
+            .checked_add(1)
+            .filter(|&value| value != u64::MAX)
+            .ok_or(D3d12DecodeError::Overflow)?;
+        if dependency > tail.waited {
+            wait(dependency)?;
+            tail.waited = dependency;
         }
-        self.last = Some(queue);
-        self.value += 1;
-        // After execution a failed signal leaves work with no completion
-        // marker. Only teardown may touch this queue again.
-        self.signal_failed = true;
-        execute_and_signal(self.value)?;
-        self.signal_failed = false;
-        Ok(self.value)
+        tail.submitted = value;
+        // A failed signal after execution leaves this queue without a
+        // completion marker. Only teardown may touch either queue again.
+        self.failed = Some(queue);
+        execute_and_signal(tail.submitted)?;
+        self.failed = None;
+        Ok(tail.submitted)
     }
+}
+
+/// A copy reads its DPB slot in COPY_SOURCE. Even read-only decode
+/// references transition from COMMON and must be ordered after that copy.
+/// Reference-only shadows never appear in the displayable barrier list.
+#[cfg(any(windows, test))]
+fn copy_dependency(last_copy: &[u64], output: usize, displayable_refs: &[usize]) -> u64 {
+    displayable_refs
+        .iter()
+        .fold(last_copy[output], |latest, &slot| {
+            latest.max(last_copy[slot])
+        })
 }
 
 #[cfg(any(windows, test))]
@@ -2176,30 +2197,27 @@ fn completed_value(value: u64) -> Result<u64> {
     Ok(value)
 }
 
-/// Pure confirmed-decode accounting for async submission: every acknowledged
-/// picture submit records the session-fence value that completes it (the copy
-/// signal for a leased picture, the decode signal for a not-for-output one),
-/// and a non-blocking poll of the fence's completed value confirms the
-/// in-order prefix. This count — not submit returns — is what pipeline stall
-/// accounting keys off once submits no longer wait.
+/// Count each acknowledged picture once, at its final signal. A completed
+/// hidden decode cannot advance past a visible picture whose copy is pending.
 #[cfg(any(windows, test))]
 #[derive(Debug, Default)]
 struct PictureTracker {
     confirmed: u64,
-    outstanding: VecDeque<u64>,
+    outstanding: VecDeque<(Queue, u64)>,
 }
 
 #[cfg(any(windows, test))]
 impl PictureTracker {
-    /// Records one acknowledged submit by its completing fence value.
-    fn record(&mut self, final_fence_value: u64) {
-        self.outstanding.push_back(final_fence_value);
+    fn record(&mut self, queue: Queue, value: u64) {
+        self.outstanding.push_back((queue, value));
     }
 
-    /// Confirms every outstanding submit the fence has passed
-    /// (`completed >= value`, oldest first) and returns the confirmed count.
-    fn poll_completed(&mut self, completed: u64) -> u64 {
-        while let Some(&value) = self.outstanding.front() {
+    fn poll_completed(&mut self, decode: u64, copy: u64) -> u64 {
+        while let Some(&(queue, value)) = self.outstanding.front() {
+            let completed = match queue {
+                Queue::Decode => decode,
+                Queue::Copy => copy,
+            };
             if value > completed {
                 break;
             }
@@ -2256,82 +2274,22 @@ fn apply_picture_guarded(dpb: &mut Dpb, info: &PictureInfo) -> Result<usize> {
     })
 }
 
-/// Every live DPB reference for the submitted `RefFrameList`
-/// (L0-then-L1 order, deduplicated): the DXVA combined
-/// list must carry every short- and long-term reference, since a slice-header
-/// modification may select any of them — more than `info`'s signalled active
-/// counts. `Dpb::default_ref_lists_for` truncates to those counts, so this asks
-/// for the pool bound instead: a copy of `info` with both active counts raised
-/// to the DPB capacity (and I/SI read through the P path, whose list 0 is the
-/// full reference set), never legacy-shim fake counts. For B pictures the
-/// result keeps the spec list-0 order (past descending POC, future ascending,
-/// long-term ascending). Pure.
+/// DXVA binds every live short- and long-term slot, even if a slice
+/// modification selects a reference outside the signalled active counts.
+/// The untruncated initial list 0 already contains each slot exactly once.
 #[cfg(any(windows, test))]
-fn h264_references(dpb: &Dpb, info: &PictureInfo) -> Vec<RefFrame> {
+fn h264_references(dpb: &Dpb, info: &PictureInfo) -> RefList {
     if info.is_idr {
-        return Vec::new();
+        RefList::new()
+    } else {
+        dpb.initial_list(info, false)
     }
-    let active = u8::try_from(dpb.capacity()).unwrap_or(u8::MAX);
-    let full = PictureInfo {
-        codec: info.codec,
-        params: CodecParams {
-            codec: info.codec,
-            profile_idc: 0,
-            level_idc: 0,
-            chroma_format_idc: 0,
-            bit_depth_luma: 0,
-            bit_depth_chroma: 0,
-            coded_width: 0,
-            coded_height: 0,
-            display_width: 0,
-            display_height: 0,
-            max_num_ref_frames: 0,
-            h264: None,
-        },
-        frame_num: info.frame_num,
-        poc: info.poc,
-        poc_lsb: 0,
-        poc_msb: 0,
-        delta_poc_bottom: 0,
-        slice_type: if matches!(info.slice_type, SliceKind::I | SliceKind::Si) {
-            SliceKind::P
-        } else {
-            info.slice_type
-        },
-        is_idr: false,
-        idr_pic_id: 0,
-        nal_ref_idc: 0,
-        is_reference: false,
-        ref_marking: RefMarking {
-            adaptive: false,
-            no_output_of_prior_pics_flag: false,
-            long_term_reference_flag: false,
-            ops: Vec::new(),
-        },
-        num_ref_idx_l0_active: active,
-        num_ref_idx_l1_active: active,
-        ref_list_modification_l0: Vec::new(),
-        ref_list_modification_l1: Vec::new(),
-        slices: Vec::new(),
-        sei: crate::native_decode::SeiMetadata {
-            hdr10_plus_peak: None,
-            dolby_vision: None,
-        },
-    };
-    let lists = dpb.default_ref_lists_for(&full);
-    let mut refs: Vec<RefFrame> = Vec::with_capacity(lists.l0.len().max(lists.l1.len()));
-    for reference in lists.l0.iter().chain(lists.l1.iter()) {
-        if !refs.iter().any(|seen| seen.slot == reference.slot) {
-            refs.push(*reference);
-        }
-    }
-    refs
 }
 
 /// Sliding-window and MMCO marking retire references for the *next* picture.
 /// Capture the surfaces needed by this decode first, including its barriers.
 #[cfg(any(windows, test))]
-fn reserve_h264_picture(dpb: &mut Dpb, info: &PictureInfo) -> Result<(usize, Vec<RefFrame>)> {
+fn reserve_h264_picture(dpb: &mut Dpb, info: &PictureInfo) -> Result<(usize, RefList)> {
     let references = h264_references(dpb, info);
     // The allocator uses empty and transient slots first. If none remain,
     // even an unlisted reference could be selected by a slice modification.
@@ -2347,20 +2305,32 @@ fn reserve_h264_picture(dpb: &mut Dpb, info: &PictureInfo) -> Result<(usize, Vec
 /// `CurrPic`/`RefFrameList` indices the driver dereferences are slot numbers
 /// (including the current picture at its own slot). Pure.
 #[cfg(any(windows, test))]
-fn reference_texture_slots(capacity: usize) -> Vec<usize> {
-    (0..capacity).collect()
+fn reference_texture_slots(capacity: usize) -> std::ops::Range<usize> {
+    0..capacity
 }
 
-/// The presenter-fence value a transient reuse must wait: the last value allocated
-/// to that transient (`next_value - 1`), and only when the presenter actually
-/// copied (signalled) that lease — a lease dropped from the picture queue without
-/// a presenter copy leaves nothing reading the transient, so reuse waits nothing.
-/// Pure.
+/// A dropped lease leaves zero. A D3D11 read signals this lease's copy value
+/// on the transient's own fence. A failed Signal leaves a read with no
+/// completion marker, so neither reuse nor a GPU wait is safe.
 #[cfg(any(windows, test))]
-fn presenter_copy_wait_target(copied: bool, next_value: u64) -> Option<u64> {
-    copied
-        .then(|| next_value.saturating_sub(1))
-        .filter(|value| *value > 0)
+#[derive(Default)]
+struct PresenterSignal(AtomicU64);
+
+#[cfg(any(windows, test))]
+impl PresenterSignal {
+    fn wait_target(&self) -> Result<Option<u64>> {
+        match self.0.load(Ordering::Acquire) {
+            0 => Ok(None),
+            u64::MAX => Err(D3d12DecodeError::Windows(
+                "D3D11 presenter signal failed after reading the transient".into(),
+            )),
+            value => Ok(Some(value)),
+        }
+    }
+
+    fn record(&self, value: u64) {
+        self.0.store(value, Ordering::Release);
+    }
 }
 
 /// Bitstream upload-buffer capacity; one access unit's packed slices must fit.
@@ -2376,7 +2346,7 @@ mod session_impl {
     use std::cell::Cell;
     use std::ptr;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
     use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
@@ -2508,11 +2478,7 @@ mod session_impl {
         /// this lease's resource; the session waits it before reusing the
         /// transient (see the module header's presenter bridge).
         presenter_fence: ID3D12Fence,
-        presenter_fence_value: u64,
-        /// Set by the presenter once its copy + signal are submitted; shared with
-        /// the session's per-transient bookkeeping so reuse knows whether a
-        /// signal is outstanding at all (a queue-dropped lease never copies).
-        presenter_copied: Arc<AtomicBool>,
+        presenter_signal: Arc<PresenterSignal>,
         width: u32,
         height: u32,
         format: DXGI_FORMAT,
@@ -2567,7 +2533,7 @@ mod session_impl {
         /// The fence value the presenter signals on this lease's per-transient
         /// fence after its D3D11 copy out of the leased resource.
         pub fn presenter_fence_value(&self) -> u64 {
-            self.presenter_fence_value
+            self.fence_value
         }
 
         fn export_fence(&self, fence: &ID3D12Fence, what: &str) -> Result<HANDLE> {
@@ -2604,7 +2570,12 @@ mod session_impl {
         /// and its signal queued behind it, so the session's transient reuse
         /// waits the presenter fence instead of overwriting the copy's source.
         pub fn mark_presenter_copy_signalled(&self) {
-            self.presenter_copied.store(true, Ordering::Release);
+            self.presenter_signal.record(self.presenter_fence_value());
+        }
+
+        /// A queued read may still own the transient even though Signal failed.
+        pub(crate) fn mark_presenter_signal_failed(&self) {
+            self.presenter_signal.record(u64::MAX);
         }
 
         /// An NT handle for the resource (pool resources are `D3D12_HEAP_FLAG_SHARED`), for the
@@ -2679,27 +2650,27 @@ mod session_impl {
             /// Open-time sizing identity; any later mismatch is refused (see
             /// [`SessionSizing`]).
             sizing: SessionSizing,
-            dpb: Dpb,
+            // Only H.264 needs this inline slot table. Allocate it once at open
+            // so the HEVC and AV1 session states do not carry its full size.
+            dpb: Box<Dpb>,
             /// Per-slot bottom-field POC recorded at `apply_picture` time (`RefFrame`
             /// carries only the top POC; `dpb.rs` is owned elsewhere, so the map lives
             /// here, indexed by slot and overwritten on slot reuse).
-            bottom_poc_by_slot: Vec<Option<i32>>,
+            bottom_poc_by_slot: smallvec::SmallVec<[Option<i32>; 17]>,
             /// Set by a `PipelineFull` drop (the dropped AU may be a reference the
             /// DPB never saw); cleared by the next IDR. See [`poisoned_blocks`].
             poisoned: bool,
         },
         Hevc {
-            /// Open-time parameter sets; a same-id redefinition is refused. Boxed: the
-            /// resolved lists make it several KiB, which would bloat every variant.
-            params: Box<HevcParams>,
+            /// Open-time parameter sets. A same-id redefinition is refused.
+            params: HevcParams,
             dpb: HevcPocDpb,
             /// See the H.264 variant: dropped references poison the session until an
             /// IDR clears the DPB.
             poisoned: bool,
         },
         Av1 {
-            /// Open-time sequence header; any sequence change is refused. Boxed with
-            /// the HEVC arm so no variant dominates the enum.
+            /// Open-time sequence header. Any sequence change is refused.
             params: Box<Av1SeqParams>,
             /// AV1 slot (0..8) to DPB-image mapping, refreshed after each submit.
             mirror: Av1SlotMirror,
@@ -2740,57 +2711,40 @@ mod session_impl {
         }
     }
 
-    /// One codec's picture-parameter argument. Boxed so the enum is pointer-sized in
-    /// [`PreparedPicture`] and the argument's address stays put while `DecodeFrame`
-    /// records it.
-    enum PicParamsArg {
-        H264(PicParamsH264),
-        Hevc(PicParamsHevc),
-        Av1(PicParamsAv1),
+    /// A typed stack argument borrowed until DecodeFrame records its bytes.
+    /// The matrices stay picture-specific, including same-sized PPS updates.
+    enum PicParamsArg<'a> {
+        H264(&'a mut PicParamsH264),
+        Hevc(&'a mut PicParamsHevc),
+        Av1(&'a mut PicParamsAv1),
     }
 
-    impl PicParamsArg {
-        /// The raw argument pointer and its `D3D12_VIDEO_DECODE_FRAME_ARGUMENT.Size`.
+    impl PicParamsArg<'_> {
         fn as_argument(&mut self) -> (*mut std::ffi::c_void, u32) {
             match self {
-                Self::H264(params) => (
-                    ptr::addr_of_mut!(*params).cast(),
-                    std::mem::size_of::<PicParamsH264>() as u32,
-                ),
-                Self::Hevc(params) => (
-                    ptr::addr_of_mut!(*params).cast(),
-                    std::mem::size_of::<PicParamsHevc>() as u32,
-                ),
-                Self::Av1(params) => (
-                    ptr::addr_of_mut!(*params).cast(),
-                    std::mem::size_of::<PicParamsAv1>() as u32,
-                ),
+                Self::H264(params) => frame_argument(*params),
+                Self::Hevc(params) => frame_argument(*params),
+                Self::Av1(params) => frame_argument(*params),
             }
         }
     }
 
-    /// The optional inverse-quantization-matrix argument (H.264 always carries one;
-    /// HEVC only when the SPS enables scaling lists), as its raw bytes stay typed.
-    enum AuxArg {
-        // Both boxed: the HEVC matrix is 1000 bytes and would dominate the enum
-        // (clippy::large_enum_variant); boxing both keeps the variants even.
-        H264(Box<QmatrixH264>),
-        Hevc(Box<QmatrixHevc>),
+    enum AuxArg<'a> {
+        H264(&'a mut QmatrixH264),
+        Hevc(&'a mut QmatrixHevc),
     }
 
-    impl AuxArg {
+    impl AuxArg<'_> {
         fn as_argument(&mut self) -> (*mut std::ffi::c_void, u32) {
             match self {
-                Self::H264(qmatrix) => (
-                    ptr::from_mut(qmatrix.as_mut()).cast(),
-                    std::mem::size_of::<QmatrixH264>() as u32,
-                ),
-                Self::Hevc(qmatrix) => (
-                    ptr::from_mut(qmatrix.as_mut()).cast(),
-                    std::mem::size_of::<QmatrixHevc>() as u32,
-                ),
+                Self::H264(matrix) => frame_argument(*matrix),
+                Self::Hevc(matrix) => frame_argument(*matrix),
             }
         }
+    }
+
+    fn frame_argument<T>(value: &mut T) -> (*mut std::ffi::c_void, u32) {
+        (ptr::from_mut(value).cast(), std::mem::size_of::<T>() as u32)
     }
 
     /// The typed control array lives in SubmitScratch until recording completes.
@@ -2858,42 +2812,46 @@ mod session_impl {
     }
 
     /// Reusable per-session scratch vectors for the decode submit and transient copy: barrier
-    /// batches, transition bookkeeping, and the slot-indexed reference-frame arguments. Cleared
-    /// and refilled per picture so every backing pointer passed to `DecodeFrame`/`ResourceBarrier`
-    /// stays put until the command list is closed.
+    /// batches, transition bookkeeping and slot-indexed reference-frame arguments.
+    /// The latter are immutable for this session, including reference-only shadows.
     struct SubmitScratch {
         // Only the active codec's vector ever allocates.
         h264_slices: Vec<SliceH264Short>,
         hevc_slices: Vec<SliceHevcShort>,
         av1_tiles: Vec<DxvaTileAv1>,
-        texture_slots: Vec<usize>,
         ref_resources: Vec<Option<ID3D12Resource>>,
         ref_subresources: Vec<u32>,
         ref_heaps: Vec<Option<mf::ID3D12VideoDecoderHeap>>,
         barriers: Vec<D3D12_RESOURCE_BARRIER>,
-        after_barriers: Vec<D3D12_RESOURCE_BARRIER>,
         transitioned: Vec<usize>,
-        returned: Vec<usize>,
-        copy_barriers: Vec<D3D12_RESOURCE_BARRIER>,
-        copy_after_barriers: Vec<D3D12_RESOURCE_BARRIER>,
     }
 
     impl SubmitScratch {
-        fn new(capacity: usize) -> Self {
+        fn new(
+            capacity: usize,
+            resources: &[ID3D12Resource],
+            shadows: &[Option<ID3D12Resource>],
+            heap: &mf::ID3D12VideoDecoderHeap,
+        ) -> Self {
+            // DXVA indices address the entire DPB by slot, including CurrPic.
+            // Retain these COM references once, until session teardown.
+            let (ref_resources, ref_heaps) = if shadows.is_empty() {
+                let textures = reference_texture_slots(capacity)
+                    .map(|slot| Some(resources[slot].clone()))
+                    .collect();
+                (textures, vec![Some(heap.clone()); capacity])
+            } else {
+                (shadows.to_vec(), Vec::new())
+            };
             Self {
                 h264_slices: Vec::new(),
                 hevc_slices: Vec::new(),
                 av1_tiles: Vec::new(),
-                texture_slots: reference_texture_slots(capacity),
-                ref_resources: Vec::with_capacity(capacity),
+                ref_resources,
                 ref_subresources: vec![0; capacity],
-                ref_heaps: Vec::with_capacity(capacity),
+                ref_heaps,
                 barriers: Vec::with_capacity(capacity * 2 + 4),
-                after_barriers: Vec::with_capacity(capacity * 2 + 4),
                 transitioned: Vec::with_capacity(capacity),
-                returned: Vec::with_capacity(capacity),
-                copy_barriers: Vec::with_capacity(2),
-                copy_after_barriers: Vec::with_capacity(2),
             }
         }
     }
@@ -2907,10 +2865,10 @@ mod session_impl {
         source: BitstreamSource<'a>,
         unpadded: usize,
         padded: usize,
-        pic_params: Box<PicParamsArg>,
-        aux: Option<AuxArg>,
+        pic_params: PicParamsArg<'a>,
+        aux: Option<AuxArg<'a>>,
         output_index: usize,
-        reference_slots: Vec<usize>,
+        reference_slots: &'a [usize],
         transient_index: Option<usize>,
     }
 
@@ -2923,12 +2881,13 @@ mod session_impl {
         submitted: SubmittedFence,
     }
 
-    /// A live D3D12VA session (H.264 or HEVC): device + video device, video-decode queue
-    /// (plus the direct queue the DPB-to-transient copy runs on), decoder + decoder heap
-    /// (DPB), slot/transient resource pools, a staging bitstream ring of three and one
-    /// fence signalled per submit. Not thread-safe; one session per stream, in-order
-    /// submits. Creating the session touches the GPU driver (device/decoder creation);
-    /// decoding through it is the ignored-test path only in this wave.
+    /// One in-order D3D12VA session per stream. The decode and DIRECT
+    /// queues each signal their own fence. A three-buffer staging ring and
+    /// a bounded set of transient textures back the submissions.
+    ///
+    /// Discard the session on a device error or timeout. A decode may already
+    /// have overwritten its physical slot when the following copy fails,
+    /// before the new logical reference map is committed.
     pub struct Session {
         #[allow(dead_code, reason = "kept alive for COM decoder/heap lifetime")]
         video_device: mf::ID3D12VideoDevice,
@@ -2937,7 +2896,10 @@ mod session_impl {
         copy_queue: ID3D12CommandQueue,
         decoder: mf::ID3D12VideoDecoder,
         decoder_heap: mf::ID3D12VideoDecoderHeap,
+        // Only DIRECT signals the shared fence exported to the presenter.
         fence: ID3D12Fence,
+        decode_fence: ID3D12Fence,
+        last_copy: Vec<u64>,
         timeline: Timeline,
         /// Confirmed-decode accounting for async submits (see `PictureTracker`).
         tracker: PictureTracker,
@@ -2947,9 +2909,6 @@ mod session_impl {
         /// DPB slot resources first (`state.capacity()`), then the transient ring
         /// (`transient_count` entries, [`transient_output_count`]).
         resources: Vec<ID3D12Resource>,
-        /// Tracked state of each `resources` entry; every entry rests in `Common`
-        /// between submits.
-        states: Vec<ResourceState>,
         /// Whether the probed configuration requires reference-only allocations
         /// (flag `0x4`): reference surfaces are the `ref_only` shadows below, never
         /// the decoder-heap slot resources.
@@ -2960,17 +2919,11 @@ mod session_impl {
         /// shared or handed to a presenter: they exist only as decode reference
         /// input and as the conversion source for their slot.
         ref_only: Vec<Option<ID3D12Resource>>,
-        /// Tracked state of each `ref_only` shadow, resting in COMMON between
-        /// decodes (parallel to `ref_only`, empty outside reference-only mode).
-        ref_only_states: Vec<ResourceState>,
         counters: Vec<Arc<AtomicUsize>>,
         /// Per-transient presenter fences (shared), aligned to the transient ring:
-        /// the presenter signals `presenter_fence_next[i] - 1` after copying lease
-        /// `i` out, and reuse of slot `i` waits it. `presenter_copied[i]` is the
-        /// flag that lease shares (replaced fresh at each lease).
+        /// each sees a strictly increasing subset of the copy queue's values.
         presenter_fences: Vec<ID3D12Fence>,
-        presenter_fence_next: Vec<u64>,
-        presenter_copied: Vec<Arc<AtomicBool>>,
+        presenter_signals: Vec<Arc<PresenterSignal>>,
         transient_count: usize,
         next_transient: usize,
         /// The staging bitstream ring (`STAGING_RING_DEPTH` mapped upload
@@ -2978,6 +2931,8 @@ mod session_impl {
         /// submit's fence completed (bounded wait at reuse).
         bitstreams: Vec<StagingBuffer>,
         next_bitstream: usize,
+        width: u32,
+        height: u32,
         format: DXGI_FORMAT,
         session_id: u64,
         alive: Arc<()>,
@@ -3116,8 +3071,8 @@ mod session_impl {
             let capacity = dpb.capacity();
             let state = SessionState::H264 {
                 sizing,
-                dpb,
-                bottom_poc_by_slot: vec![None; capacity],
+                dpb: Box::new(dpb),
+                bottom_poc_by_slot: smallvec::smallvec![None; capacity],
                 poisoned: false,
             };
             let format =
@@ -3167,7 +3122,7 @@ mod session_impl {
                     profile,
                     capacity,
                     state: SessionState::Hevc {
-                        params: Box::new(params.clone()),
+                        params: params.clone(),
                         dpb: HevcPocDpb::new(capacity),
                         poisoned: false,
                     },
@@ -3365,7 +3320,6 @@ mod session_impl {
             // shadows are. Creation failure refuses the open visibly rather than
             // falling back to heap reference surfaces mid-stream.
             let mut ref_only: Vec<Option<ID3D12Resource>> = Vec::new();
-            let mut ref_only_states: Vec<ResourceState> = Vec::new();
             if reference_only {
                 let mut desc = texture_desc(width, height, format);
                 desc.Flags = D3D12_RESOURCE_FLAG_VIDEO_DECODE_REFERENCE_ONLY
@@ -3397,7 +3351,6 @@ mod session_impl {
                         )
                     })?;
                     ref_only.push(Some(resource));
-                    ref_only_states.push(ResourceState::Common);
                 }
             }
             // The staging ring: `STAGING_RING_DEPTH` mapped upload buffers so
@@ -3464,6 +3417,10 @@ mod session_impl {
                 unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_SHARED) },
                 "CreateFence",
             )?;
+            let decode_fence: ID3D12Fence = win(
+                unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) },
+                "CreateFence(decode)",
+            )?;
             let mut presenter_fences = Vec::with_capacity(transient_count);
             for _ in 0..transient_count {
                 presenter_fences.push(win(
@@ -3471,7 +3428,7 @@ mod session_impl {
                     "CreateFence(presenter)",
                 )?);
             }
-            let states = vec![ResourceState::Common; count];
+            let scratch = SubmitScratch::new(capacity, &resources, &ref_only, &decoder_heap);
             Ok(Self {
                 video_device,
                 device,
@@ -3480,18 +3437,17 @@ mod session_impl {
                 decoder,
                 decoder_heap,
                 fence,
+                decode_fence,
+                last_copy: vec![0; capacity],
                 timeline: Timeline::default(),
                 tracker: PictureTracker::default(),
                 feedback: 0,
-                states,
                 reference_only,
                 ref_only,
-                ref_only_states,
                 counters: (0..count).map(|_| Arc::new(AtomicUsize::new(0))).collect(),
                 presenter_fences,
-                presenter_fence_next: vec![1; transient_count],
-                presenter_copied: (0..transient_count)
-                    .map(|_| Arc::new(AtomicBool::new(false)))
+                presenter_signals: (0..transient_count)
+                    .map(|_| Arc::new(PresenterSignal::default()))
                     .collect(),
                 resources,
                 state,
@@ -3505,7 +3461,9 @@ mod session_impl {
                 retired: Vec::new(),
                 free_decode_cmds: Vec::new(),
                 free_copy_cmds: Vec::new(),
-                scratch: SubmitScratch::new(capacity),
+                width,
+                height,
+                scratch,
             })
         }
 
@@ -3592,15 +3550,20 @@ mod session_impl {
             )
         }
 
-        /// Non-blocking health poll (submit entry): reads the session fence's
+        /// Non-blocking health poll (submit entry): reads both fences’
         /// completed value, retires every allocator/list the GPU has passed,
         /// and advances the confirmed-decode count over the submits it covers.
         /// Returns the confirmed count.
         fn poll_confirmed(&mut self) -> Result<u64> {
             self.timeline.check()?;
-            let completed = completed_value(unsafe { self.fence.GetCompletedValue() })?;
+            let decode = completed_value(unsafe { self.decode_fence.GetCompletedValue() })?;
+            let copy = completed_value(unsafe { self.fence.GetCompletedValue() })?;
             let mut idx = 0;
             while idx < self.retired.len() {
+                let completed = match self.retired[idx].kind {
+                    CommandKind::Decode(_) => decode,
+                    CommandKind::Copy(_) => copy,
+                };
                 if self.retired[idx].fence_value <= completed {
                     let done = self.retired.swap_remove(idx);
                     match done.kind {
@@ -3611,7 +3574,25 @@ mod session_impl {
                     idx += 1;
                 }
             }
-            Ok(self.tracker.poll_completed(completed))
+            Ok(self.tracker.poll_completed(decode, copy))
+        }
+
+        // A delayed presenter can stall the copy queue while hidden AV1
+        // decodes keep completing. Bound both pending acknowledgements and
+        // retained command lists even if callers drop their leases immediately.
+        fn begin_picture(&mut self) -> Result<()> {
+            self.poll_confirmed()?;
+            if self.tracker.outstanding.len() >= self.transient_count + STAGING_RING_DEPTH
+                && let Some(&(queue, value)) = self.tracker.outstanding.front()
+            {
+                let fence = match queue {
+                    Queue::Decode => &self.decode_fence,
+                    Queue::Copy => &self.fence,
+                };
+                Self::wait_fence(fence, value)?;
+                self.poll_confirmed()?;
+            }
+            Ok(())
         }
 
         /// How many decodes the GPU has confirmed complete, after a
@@ -3633,15 +3614,23 @@ mod session_impl {
             self.state.set_poisoned(poisoned);
         }
 
-        fn execute(&mut self, engine: Queue, kind: CommandKind) -> Result<u64> {
-            let queue = match engine {
-                Queue::Decode => &self.queue,
-                Queue::Copy => &self.copy_queue,
+        fn execute(&mut self, kind: CommandKind, dependency: u64) -> Result<u64> {
+            let (engine, queue, fence, other) = match &kind {
+                CommandKind::Decode(_) => {
+                    (Queue::Decode, &self.queue, &self.decode_fence, &self.fence)
+                }
+                CommandKind::Copy(_) => (
+                    Queue::Copy,
+                    &self.copy_queue,
+                    &self.fence,
+                    &self.decode_fence,
+                ),
             };
             let exec_list = kind.base().clone();
             self.timeline.submit(
                 engine,
-                |value| win(unsafe { queue.Wait(&self.fence, value) }, "queue Wait"),
+                dependency,
+                |value| win(unsafe { queue.Wait(other, value) }, "queue Wait"),
                 |value| {
                     // Retain both objects even if Signal fails after execution.
                     self.retired.push(InFlightCommand {
@@ -3649,9 +3638,37 @@ mod session_impl {
                         fence_value: value,
                     });
                     unsafe { queue.ExecuteCommandLists(&[Some(exec_list)]) };
-                    win(unsafe { queue.Signal(&self.fence, value) }, "queue Signal")
+                    win(unsafe { queue.Signal(fence, value) }, "queue Signal")
                 },
             )
+        }
+
+        // Only transition barriers enter this scratch. ResourceBarrier has
+        // recorded the arguments before we reuse them for the reverse batch.
+        fn transitions(
+            barriers: &mut [D3D12_RESOURCE_BARRIER],
+        ) -> impl Iterator<Item = &mut D3D12_RESOURCE_TRANSITION_BARRIER> {
+            barriers.iter_mut().map(|barrier| {
+                debug_assert_eq!(barrier.Type, D3D12_RESOURCE_BARRIER_TYPE_TRANSITION);
+                // SAFETY: transition() initialized this union member.
+                unsafe {
+                    &mut *ptr::addr_of_mut!(barrier.Anonymous.Transition)
+                        .cast::<D3D12_RESOURCE_TRANSITION_BARRIER>()
+                }
+            })
+        }
+
+        fn reverse_barriers(barriers: &mut [D3D12_RESOURCE_BARRIER]) {
+            for transition in Self::transitions(barriers) {
+                std::mem::swap(&mut transition.StateBefore, &mut transition.StateAfter);
+            }
+        }
+
+        fn release_barriers(barriers: &mut Vec<D3D12_RESOURCE_BARRIER>) {
+            for transition in Self::transitions(barriers) {
+                drop(transition.pResource.take());
+            }
+            barriers.clear();
         }
 
         fn transition(
@@ -3682,15 +3699,10 @@ mod session_impl {
         /// in the DPB through the DPB's protected allocation (spec default lists,
         /// MMCO-named and long-term slots protected; `Exhausted` surfaces as
         /// [`D3d12DecodeError::ReferenceEvicted`] before any submit); the submitted
-        /// `RefFrameList` then carries every post-allocation DPB reference. No
-        /// fence is waited on the submit path: `submit_prepared` bounded-waits
-        /// only the staging ring buffer it reuses (every third submit), polls
-        /// the session fence at entry, and GPU-orders the copy behind the
-        /// decode with `copy_queue.Wait` (the copy cannot ride the
-        /// video-decode list — see the module header). The caller waits the
-        /// returned lease's fence via [`OutputLease::wait`] (the presenter
-        /// does; [`Session::wait`] stays available for fence values the
-        /// session signalled).
+        /// `RefFrameList` then carries every post-allocation DPB reference.
+        /// CPU waits are bounded to staging reuse and backlog pressure. The
+        /// queues wait for dependencies on the GPU. The presenter waits for
+        /// the returned lease's copy fence through [`OutputLease::wait`].
         pub fn decode_picture_h264(
             &mut self,
             au: &[u8],
@@ -3747,7 +3759,8 @@ mod session_impl {
                 else {
                     unreachable!("state matched H.264 above")
                 };
-                let mut staged_dpb = dpb.clone();
+                // Stage the slots on the stack, never clone the session's box.
+                let mut staged_dpb = dpb.as_ref().clone();
                 let (slot_index, references) = reserve_h264_picture(&mut staged_dpb, info)?;
                 let mut staged_bottom_poc = bottom_poc_by_slot.clone();
                 staged_bottom_poc[slot_index] =
@@ -3755,10 +3768,10 @@ mod session_impl {
                 (staged_dpb, staged_bottom_poc, slot_index, references)
             };
             let output_index = slot_index;
-            let reference_slots: Vec<usize> =
+            let reference_slots: smallvec::SmallVec<[usize; 16]> =
                 all_refs.iter().map(|reference| reference.slot).collect();
             self.feedback = self.feedback.wrapping_add(1);
-            let pic_params = build_h264_pic_params(
+            let mut pic_params = build_h264_pic_params(
                 info,
                 &all_refs,
                 slot_index,
@@ -3766,15 +3779,15 @@ mod session_impl {
                 staged_bottom_poc.as_slice(),
                 self.feedback,
             )?;
-            let qmatrix = build_h264_qmatrix(info)?;
+            let mut qmatrix = build_h264_qmatrix(info)?;
             let prepared = PreparedPicture {
                 source: BitstreamSource::H264 { au, info },
                 unpadded,
                 padded,
-                pic_params: Box::new(PicParamsArg::H264(pic_params)),
-                aux: Some(AuxArg::H264(Box::new(qmatrix))),
+                pic_params: PicParamsArg::H264(&mut pic_params),
+                aux: Some(AuxArg::H264(&mut qmatrix)),
                 output_index,
-                reference_slots,
+                reference_slots: &reference_slots,
                 transient_index: Some(transient_index),
             };
             let submitted = self.submit_prepared(prepared).and_then(|lease| {
@@ -3796,7 +3809,7 @@ mod session_impl {
                 ..
             } = &mut self.state
             {
-                *dpb = staged_dpb;
+                **dpb = staged_dpb;
                 *bottom_poc_by_slot = staged_bottom_poc;
             }
             self.next_transient = (transient_index - capacity + 1) % self.transient_count;
@@ -3827,7 +3840,7 @@ mod session_impl {
                     "HEVC picture submitted to a non-HEVC session",
                 ));
             };
-            if info.params != *params.as_ref() {
+            if &info.params != params {
                 return Err(D3d12DecodeError::ParameterChange(
                     "HEVC parameter-set change needs a new D3D12VA session (the SPS/PPS \
                      sizing, DPB bound or depth differs from open)",
@@ -3866,7 +3879,7 @@ mod session_impl {
                 None
             };
             let capacity = self.state.capacity();
-            let mut reference_slots: Vec<usize> = Vec::with_capacity(refs.len());
+            let mut reference_slots = smallvec::SmallVec::<[usize; 16]>::new();
             for reference in &refs {
                 if !reference_slots.contains(&reference.slot) {
                     reference_slots.push(reference.slot);
@@ -3877,13 +3890,13 @@ mod session_impl {
             // Stage POC table updates onto a clone and commit solely after
             // `submit_prepared` succeeds, so a submit or build failure leaves no
             // phantom DPB state behind.
-            let (staged_dpb, slot_index, pic_params, aux) = match &self.state {
+            let (staged_dpb, slot_index, mut pic_params, mut qmatrix) = match &self.state {
                 SessionState::Hevc { dpb, .. } => {
                     let mut staged = dpb.clone();
                     let slot = staged.apply(info, &refs).map_err(hevc_error)?;
                     let pic_params = build_hevc_pic_params(info, &refs, slot, capacity, feedback)?;
                     let aux = if hevc_uses_qmatrix(&info.params) {
-                        Some(AuxArg::Hevc(Box::new(build_hevc_qmatrix(&info.params)?)))
+                        Some(build_hevc_qmatrix(&info.params)?)
                     } else {
                         None
                     };
@@ -3895,10 +3908,10 @@ mod session_impl {
                 source: BitstreamSource::Hevc { au, info },
                 unpadded,
                 padded,
-                pic_params: Box::new(PicParamsArg::Hevc(pic_params)),
-                aux,
+                pic_params: PicParamsArg::Hevc(&mut pic_params),
+                aux: qmatrix.as_mut().map(AuxArg::Hevc),
                 output_index: slot_index,
-                reference_slots,
+                reference_slots: &reference_slots,
                 transient_index,
             };
             let submitted = self.submit_prepared(prepared);
@@ -3931,7 +3944,8 @@ mod session_impl {
         /// the next decode records behind this one). `show_existing_frame` pictures are
         /// never submitted (no tile data/`show` field): they present the
         /// referenced slot again through the transient copy
-        /// (`show_existing_av1`), leaving mirror, refresh and poison untouched.
+        /// (`show_existing_av1`). A replayed keyframe refreshes the mirror
+        /// only in a healthy session.
         /// Film-grain pictures carry their grain block in the pic params
         /// ([`build_av1_film_grain`]); frame-id sequences refuse (`expectedFrameId`
         /// is not exposed).
@@ -3941,7 +3955,10 @@ mod session_impl {
             info: &Av1PictureInfo,
         ) -> Result<Option<OutputLease>> {
             let SessionState::Av1 {
-                params, poisoned, ..
+                params,
+                poisoned,
+                mirror,
+                ..
             } = &self.state
             else {
                 return Err(D3d12DecodeError::BadParams(
@@ -3953,15 +3970,13 @@ mod session_impl {
                     "AV1 sequence parameter change needs a new D3D12VA session",
                 ));
             }
-            // Show-existing bypasses the decode entirely (and the poison
-            // gate: presenting an already-decoded slot is safe against a
-            // holed DPB, and it must neither clear nor set poison).
-            if info.frame.show_existing_frame {
-                return self.show_existing_av1(info);
-            }
-            let key_frame = av1_is_key_frame(&info.frame);
+            let key_frame = info.frame.is_recovery_point();
             if poisoned_blocks(*poisoned, key_frame) {
                 return Err(D3d12DecodeError::Poisoned);
+            }
+            // Replaying a slot needs an intact mirror too.
+            if info.frame.show_existing_frame {
+                return self.show_existing_av1(info);
             }
             let unpadded = plan_av1_tiles(au, info, &mut self.scratch.av1_tiles)?;
             let padded = unpadded
@@ -3972,22 +3987,8 @@ mod session_impl {
                     "access unit packs to {padded} bytes, over the {BITSTREAM_CAPACITY}-byte bitstream buffer"
                 ));
             }
-            let (reference_dpbs, setup_dpb) = match &self.state {
-                SessionState::Av1 { mirror, .. } => {
-                    let references = mirror.reference_dpbs(&info.frame);
-                    if references.len() > 7 {
-                        return Err(D3d12DecodeError::BadParams(
-                            "AV1 picture names more than the seven reference names DXVA \
-                             carries",
-                        ));
-                    }
-                    let setup = mirror
-                        .allocate(&info.frame, &references)
-                        .map_err(av1_error)?;
-                    (references, setup)
-                }
-                _ => unreachable!("state matched AV1 above"),
-            };
+            let plan = plan_av1_setup(mirror, &info.frame).map_err(av1_error)?;
+            let setup_dpb = plan.setup_dpb;
             // Reserve the transient output only for a shown picture; a hidden
             // frame (`show_frame` clear) is decoded and refreshed into the DPB
             // but never presented, so a full ring cannot drop it.
@@ -4003,7 +4004,7 @@ mod session_impl {
                 None
             };
             let capacity = self.state.capacity();
-            let pic_params = match &self.state {
+            let mut pic_params = match &self.state {
                 SessionState::Av1 {
                     mirror, ref_sizes, ..
                 } => build_av1_pic_params(info, mirror, ref_sizes, setup_dpb)?,
@@ -4013,10 +4014,10 @@ mod session_impl {
                 source: BitstreamSource::Av1 { au, info },
                 unpadded,
                 padded,
-                pic_params: Box::new(PicParamsArg::Av1(pic_params)),
+                pic_params: PicParamsArg::Av1(&mut pic_params),
                 aux: None,
                 output_index: setup_dpb,
-                reference_slots: reference_dpbs,
+                reference_slots: &plan.ref_dpbs,
                 transient_index,
             };
             let submitted = self.submit_prepared(prepared);
@@ -4061,20 +4062,26 @@ mod session_impl {
             };
             let transient_index = match self.pick_transient() {
                 Some(index) => index,
-                None => return Err(D3d12DecodeError::PipelineFull),
+                None => {
+                    // Dropping a keyframe replay loses the parser's refresh of
+                    // all eight slots. A non-key replay leaves them unchanged.
+                    if info.frame.frame_type == Av1FrameType::KeyFrame {
+                        self.state.set_poisoned(true);
+                    }
+                    return Err(D3d12DecodeError::PipelineFull);
+                }
             };
+            self.begin_picture()?;
             let lease = self.copy_slot_to_transient(referenced, transient_index)?;
             let capacity = self.state.capacity();
             self.next_transient = (transient_index - capacity + 1) % self.transient_count;
-            if info.frame.frame_type == Av1FrameType::KeyFrame
-                && let SessionState::Av1 { mirror, .. } = &mut self.state
-            {
-                mirror.apply_refresh(&info.frame, referenced);
+            if let SessionState::Av1 { mirror, .. } = &mut self.state {
+                mirror.apply_show_existing_keyframe(info.frame.frame_to_show_map_idx as usize);
             }
             Ok(Some(lease))
         }
 
-        /// The shared submit tail: health-polls the session fence, stages the
+        /// The shared submit tail: health-polls both fences, stages the
         /// packed access unit into the next ring buffer (bounded-waiting only
         /// that buffer's previous submit at reuse), records one `DecodeFrame`
         /// with the codec's picture parameters/inverse-quantization matrix
@@ -4115,13 +4122,13 @@ mod session_impl {
             }
             // Submit-entry health poll: confirms completed submits and returns
             // their allocators/lists to the reusable pools.
-            self.poll_confirmed()?;
+            self.begin_picture()?;
             // Claim the next staging ring buffer. Reuse waits (bounded, the
             // session's [`WAIT`] via `wait_fence`) only this buffer's previous
             // submit — every third submit at most; a timeout is fatal.
             let staging_index = self.next_bitstream;
             if let Some(previous) = self.bitstreams[staging_index].submitted.wait_target() {
-                Self::wait_fence(&self.fence, previous)?;
+                Self::wait_fence(&self.decode_fence, previous)?;
                 self.poll_confirmed()?;
             }
             self.next_bitstream = (staging_index + 1) % STAGING_RING_DEPTH;
@@ -4144,14 +4151,11 @@ mod session_impl {
                 h264_slices,
                 hevc_slices,
                 av1_tiles,
-                texture_slots,
                 ref_resources,
                 ref_subresources,
                 ref_heaps,
                 barriers,
-                after_barriers,
                 transitioned,
-                returned,
                 ..
             } = &mut self.scratch;
             barriers.clear();
@@ -4161,23 +4165,24 @@ mod session_impl {
             // transitioning `self.resources[slot]` would emit spurious GPU
             // barriers on textures `DecodeFrame` never reads.
             pool_reference_barrier_slots(
-                &reference_slots,
+                reference_slots,
                 output_index,
                 self.reference_only,
                 transitioned,
             );
+            let dependency = copy_dependency(&self.last_copy, output_index, transitioned);
             for &slot in transitioned.iter() {
                 Self::transition(
                     barriers,
                     &self.resources[slot],
-                    self.states[slot],
+                    ResourceState::Common,
                     ResourceState::DecodeRead,
                 );
             }
             Self::transition(
                 barriers,
                 &self.resources[output_index],
-                self.states[output_index],
+                ResourceState::Common,
                 ResourceState::DecodeWrite,
             );
             // Reference-only shadows ride the same barrier batch: the output
@@ -4186,7 +4191,7 @@ mod session_impl {
             // transitioned in this batch. They rest in COMMON between decodes
             // (the post-decode batch below returns them).
             if self.reference_only {
-                unique_reference_slots(&reference_slots, output_index, transitioned);
+                unique_reference_slots(reference_slots, output_index, transitioned);
                 for &slot in transitioned.iter() {
                     let resource = self.ref_only[slot]
                         .as_ref()
@@ -4194,7 +4199,7 @@ mod session_impl {
                     Self::transition(
                         barriers,
                         resource,
-                        self.ref_only_states[slot],
+                        ResourceState::Common,
                         ResourceState::DecodeRead,
                     );
                 }
@@ -4204,36 +4209,12 @@ mod session_impl {
                 Self::transition(
                     barriers,
                     resource,
-                    self.ref_only_states[output_index],
+                    ResourceState::Common,
                     ResourceState::DecodeWrite,
                 );
             }
             if !barriers.is_empty() {
                 unsafe { list.ResourceBarrier(barriers.as_slice()) };
-            }
-            // ReferenceFrames arrays are slot-indexed (entry `slot` = that slot's
-            // resource, the current picture included at its slot), because the
-            // driver dereferences `ppTexture2Ds` by the DXVA `CurrPic`/
-            // `RefFrameList` slot indices — a compacted list would swap or
-            // overrun references. Valid through Execute below.
-            ref_resources.clear();
-            for &slot in texture_slots.iter() {
-                // In reference-only mode every slot (the current picture included,
-                // same slot-indexed order and count) names its individually allocated
-                // shadow; otherwise it names the decoder-heap slot resource, exactly
-                // as before.
-                let resource = if self.reference_only {
-                    self.ref_only[slot].clone()
-                } else {
-                    Some(self.resources[slot].clone())
-                };
-                ref_resources.push(resource);
-            }
-            ref_heaps.clear();
-            if !self.reference_only {
-                for _ in texture_slots.iter() {
-                    ref_heaps.push(Some(self.decoder_heap.clone()));
-                }
             }
             let mut input = mf::D3D12_VIDEO_DECODE_INPUT_STREAM_ARGUMENTS {
                 CompressedBitstream: mf::D3D12_VIDEO_DECODE_COMPRESSED_BITSTREAM {
@@ -4245,7 +4226,7 @@ mod session_impl {
                 },
                 pHeap: std::mem::ManuallyDrop::new(Some(self.decoder_heap.clone())),
                 ReferenceFrames: mf::D3D12_VIDEO_DECODE_REFERENCE_FRAMES {
-                    NumTexture2Ds: texture_slots.len() as u32,
+                    NumTexture2Ds: ref_resources.len() as u32,
                     ppTexture2Ds: ref_resources.as_mut_ptr(),
                     pSubresources: ref_subresources.as_mut_ptr(),
                     // Null in reference-only mode, as FFmpeg leaves it: the
@@ -4327,64 +4308,9 @@ mod session_impl {
                 ConversionArguments: conversion_arguments,
             };
             unsafe { list.DecodeFrame(&self.decoder, &output, &input) };
-            // Post-decode barriers: every pool resource returns to COMMON, the resting
-            // state between submits (FFmpeg's `d3d12va` swaps its pre-decode barriers
-            // back to COMMON in the same list). The VIDEO_DECODE_* states therefore
-            // appear only on this video-decode list, and the direct copy list below
-            // transitions the slot Common -> COPY_SOURCE -> Common — naming
-            // VIDEO_DECODE_READ there failed that list's Close (see
-            // [`COPY_PRE_TRANSITIONS`]). Each referenced slot at most once, and never
-            // the output slot (its own barrier follows).
-            after_barriers.clear();
-            pool_reference_barrier_slots(
-                &reference_slots,
-                output_index,
-                self.reference_only,
-                returned,
-            );
-            for &slot in returned.iter() {
-                Self::transition(
-                    after_barriers,
-                    &self.resources[slot],
-                    ResourceState::DecodeRead,
-                    ResourceState::Common,
-                );
-            }
-            Self::transition(
-                after_barriers,
-                &self.resources[output_index],
-                ResourceState::DecodeWrite,
-                ResourceState::Common,
-            );
-            // Reference-only shadows return to COMMON in the same batch:
-            // referenced shadows from VIDEO_DECODE_READ, the output shadow
-            // from VIDEO_DECODE_WRITE, each at most once.
-            if self.reference_only {
-                unique_reference_slots(&reference_slots, output_index, transitioned);
-                for &slot in transitioned.iter() {
-                    let resource = self.ref_only[slot]
-                        .as_ref()
-                        .expect("reference-only shadow validated at submit entry");
-                    Self::transition(
-                        after_barriers,
-                        resource,
-                        ResourceState::DecodeRead,
-                        ResourceState::Common,
-                    );
-                }
-                let resource = self.ref_only[output_index]
-                    .as_ref()
-                    .expect("reference-only shadow validated at submit entry");
-                Self::transition(
-                    after_barriers,
-                    resource,
-                    ResourceState::DecodeWrite,
-                    ResourceState::Common,
-                );
-            }
-            if !after_barriers.is_empty() {
-                unsafe { list.ResourceBarrier(after_barriers.as_slice()) };
-            }
+            // Restore COMMON on exactly the resources transitioned above.
+            Self::reverse_barriers(barriers);
+            unsafe { list.ResourceBarrier(barriers.as_slice()) };
             // Capture the Close result, release every ManuallyDrop clone unconditionally,
             // then propagate: an early `?` on Close leaked one clone per argument/barrier.
             let close = win(unsafe { list.Close() }, "video command list Close");
@@ -4402,44 +4328,16 @@ mod session_impl {
                 // outside that mode this drops a `None` and releases nothing.
                 std::mem::ManuallyDrop::drop(&mut output.ConversionArguments.pReferenceTexture2D);
             }
-            for barrier in barriers.iter_mut().chain(after_barriers.iter_mut()) {
-                // SAFETY: `barrier` is one we built above; its Transition union arm is live.
-                let transition = unsafe {
-                    &mut *ptr::addr_of_mut!(barrier.Anonymous.Transition)
-                        .cast::<D3D12_RESOURCE_TRANSITION_BARRIER>()
-                };
-                // SAFETY: as above — one clone per barrier, dropped once.
-                unsafe { std::mem::ManuallyDrop::drop(&mut transition.pResource) };
-            }
+            Self::release_barriers(barriers);
             close?;
-            let decode_fence_value = self.execute(Queue::Decode, CommandKind::Decode(cmd))?;
+            let decode_fence_value = self.execute(CommandKind::Decode(cmd), dependency)?;
             self.bitstreams[staging_index]
                 .submitted
                 .record(decode_fence_value);
-            if !self.reference_only {
-                for &slot in &reference_slots {
-                    self.states[slot] = ResourceState::Common;
-                }
-            }
-            self.states[output_index] = ResourceState::Common;
-            if self.reference_only {
-                for &slot in &reference_slots {
-                    if slot != output_index {
-                        self.ref_only_states[slot] = ResourceState::Common;
-                    }
-                }
-                self.ref_only_states[output_index] = ResourceState::Common;
-            }
-            // A not-for-output picture has no lease to copy: hand back no
-            // picture now. Its completion is bounded by the same machinery as
-            // every submit — the decode fence value is its confirmed-tracking
-            // completion, retired pruning at each submit entry frees its
-            // allocator once passed, and its staging buffer's reuse wait
-            // bounds how long the GPU may still read it.
-            // Record `decode_fence_value` BEFORE attempting the copy so a copy-lease failure never
-            // loses track of the already-submitted decode command list.
-            self.tracker.record(decode_fence_value);
+            // Each accepted picture counts exactly once. The command list
+            // itself is already retained even if a subsequent copy fails.
             let Some(transient_index) = transient_index else {
+                self.tracker.record(Queue::Decode, decode_fence_value);
                 return Ok(None);
             };
             // No CPU wait for the decode: the copy queues a GPU-side
@@ -4458,9 +4356,6 @@ mod session_impl {
         ) -> Result<OutputLease> {
             let capacity = self.state.capacity();
 
-            // Submit-entry health poll (the show-existing bypass reaches here
-            // without going through `submit_prepared`'s).
-            self.poll_confirmed()?;
             // Transient copy (HIGH-3): the lease must never alias the DPB slot, or the
             // next allocation that evicts this slot would overwrite a picture still being
             // shown. The copy cannot ride the video-decode list (its vtable has no texture
@@ -4486,18 +4381,11 @@ mod session_impl {
             // spin. (The presenter's own bounded wait on the *session* fence in
             // upload.rs is untouched.)
             let transient_slot = transient_index - capacity;
-            let presenter_wait = presenter_copy_wait_target(
-                self.presenter_copied[transient_slot].load(Ordering::Acquire),
-                self.presenter_fence_next[transient_slot],
-            );
+            let presenter_wait = self.presenter_signals[transient_slot].wait_target()?;
             let copy_cmd = self.acquire_copy_command()?;
             let copy_list = &copy_cmd.typed;
-            let SubmitScratch {
-                copy_barriers,
-                copy_after_barriers,
-                ..
-            } = &mut self.scratch;
-            copy_barriers.clear();
+            let copy_barriers = &mut self.scratch.barriers;
+            debug_assert!(copy_barriers.is_empty());
             Self::transition(
                 copy_barriers,
                 &self.resources[output_index],
@@ -4536,34 +4424,10 @@ mod session_impl {
                 std::mem::ManuallyDrop::drop(&mut src.pResource);
                 std::mem::ManuallyDrop::drop(&mut dst.pResource);
             }
-            copy_after_barriers.clear();
-            Self::transition(
-                copy_after_barriers,
-                &self.resources[output_index],
-                COPY_PRE_TRANSITIONS[0].1,
-                COPY_PRE_TRANSITIONS[0].0,
-            );
-            Self::transition(
-                copy_after_barriers,
-                &self.resources[transient_index],
-                COPY_PRE_TRANSITIONS[1].1,
-                COPY_PRE_TRANSITIONS[1].0,
-            );
-            unsafe { copy_list.ResourceBarrier(copy_after_barriers.as_slice()) };
-            // Release the recording clones in the barriers even if Close fails.
+            Self::reverse_barriers(copy_barriers);
+            unsafe { copy_list.ResourceBarrier(copy_barriers.as_slice()) };
             let copy_close = win(unsafe { copy_list.Close() }, "copy command list Close");
-            for barrier in copy_barriers
-                .iter_mut()
-                .chain(copy_after_barriers.iter_mut())
-            {
-                // SAFETY: `barrier` is one we built above; its Transition union arm is live.
-                let transition = unsafe {
-                    &mut *ptr::addr_of_mut!(barrier.Anonymous.Transition)
-                        .cast::<D3D12_RESOURCE_TRANSITION_BARRIER>()
-                };
-                // SAFETY: as above — one clone per barrier, dropped once.
-                unsafe { std::mem::ManuallyDrop::drop(&mut transition.pResource) };
-            }
+            Self::release_barriers(copy_barriers);
             copy_close?;
             if let Some(target) = presenter_wait {
                 win(
@@ -4574,21 +4438,16 @@ mod session_impl {
                     "copy queue Wait(presenter fence)",
                 )?;
             }
-            let fence_value = self.execute(Queue::Copy, CommandKind::Copy(copy_cmd))?;
-            // This picture's confirmed-tracking completion is the copy signal.
-            self.tracker.record(fence_value);
-            // The slot is restored to COMMON by the copy's after-barriers (already the
-            // tracked state); the transient rests in COMMON for the presenter's open.
-            self.states[transient_index] = ResourceState::Common;
+            let fence_value =
+                self.execute(CommandKind::Copy(copy_cmd), self.timeline.decode.submitted)?;
+            self.last_copy[output_index] = fence_value;
+            self.tracker.record(Queue::Copy, fence_value);
             self.counters[transient_index].fetch_add(1, Ordering::AcqRel);
-            // Allocate this lease's presenter-fence value and its fresh copied
-            // flag (the previous lease's flag was consumed by the reuse wait above).
-            let presenter_fence_value = self.presenter_fence_next[transient_slot];
-            self.presenter_fence_next[transient_slot] += 1;
-            let presenter_copied = Arc::new(AtomicBool::new(false));
-            self.presenter_copied[transient_slot] = presenter_copied.clone();
-            // SAFETY: the transient resource is live on this device; GetDesc is a plain read.
-            let desc = unsafe { self.resources[transient_index].GetDesc() };
+            // pick_transient acquired the zero lease count, and any previous
+            // presenter signal has been ordered before this copy. No previous
+            // lease can mark the slot again. Reset only after successful submit.
+            let presenter_signal = Arc::clone(&self.presenter_signals[transient_slot]);
+            presenter_signal.record(0);
             Ok(OutputLease {
                 #[cfg(test)]
                 source_index: output_index,
@@ -4600,10 +4459,9 @@ mod session_impl {
                 counters: self.counters[transient_index].clone(),
                 fence_value,
                 presenter_fence: self.presenter_fences[transient_slot].clone(),
-                presenter_fence_value,
-                presenter_copied,
-                width: desc.Width.min(u64::from(u32::MAX)) as u32,
-                height: desc.Height,
+                presenter_signal,
+                width: self.width,
+                height: self.height,
                 format: self.format,
             })
         }
@@ -4611,6 +4469,10 @@ mod session_impl {
         /// Waits (bounded, [`WAIT`]) until `fence` reaches `value` using a
         /// thread-local auto-reset Win32 event (`SetEventOnCompletion`).
         fn wait_fence(fence: &ID3D12Fence, value: u64) -> Result<()> {
+            Self::wait_for(fence, value, WAIT)
+        }
+
+        fn wait_for(fence: &ID3D12Fence, value: u64, timeout: std::time::Duration) -> Result<()> {
             // SAFETY: `GetCompletedValue` is a plain fence read; any armed event
             // is reclaimed clean after `WAIT_OBJECT_0` (auto-reset) or closed.
             unsafe {
@@ -4625,7 +4487,7 @@ mod session_impl {
                     )?,
                 };
                 let armed = fence.SetEventOnCompletion(value, event);
-                let timeout_ms = WAIT.as_millis().min(u128::from(u32::MAX - 1)) as u32;
+                let timeout_ms = timeout.as_millis().min(u128::from(u32::MAX - 1)) as u32;
                 let waited = armed
                     .is_ok()
                     .then(|| WaitForSingleObject(event, timeout_ms));
@@ -4647,7 +4509,7 @@ mod session_impl {
             }
         }
 
-        /// Waits (bounded, [`WAIT`]) until the session fence reaches `value`.
+        /// Waits (bounded, [`WAIT`]) until the copy fence reaches a lease’s `value`.
         pub fn wait(&self, value: u64) -> Result<()> {
             Self::wait_fence(&self.fence, value)
         }
@@ -4662,18 +4524,28 @@ mod session_impl {
             if self.retired.is_empty() {
                 return;
             }
-            // The final signal covers both queues. If Signal failed after
-            // execution, try to mark that same queue's tail for teardown only.
-            if self.timeline.signal_failed
-                && let Some(last) = self.timeline.last
-            {
-                let queue = match last {
-                    Queue::Decode => &self.queue,
-                    Queue::Copy => &self.copy_queue,
+            // Mark a failed signal only for teardown. Both queue tails
+            // must drain before resources can be released, within one WAIT.
+            if let Some(failed) = self.timeline.failed {
+                let (queue, fence, value) = match failed {
+                    Queue::Decode => (
+                        &self.queue,
+                        &self.decode_fence,
+                        self.timeline.decode.submitted,
+                    ),
+                    Queue::Copy => (&self.copy_queue, &self.fence, self.timeline.copy.submitted),
                 };
-                let _ = unsafe { queue.Signal(&self.fence, self.timeline.value) };
+                let _ = unsafe { queue.Signal(fence, value) };
             }
-            let wait_result = self.wait(self.timeline.value);
+            let start = std::time::Instant::now();
+            let wait_result = Self::wait_fence(&self.decode_fence, self.timeline.decode.submitted)
+                .and_then(|()| {
+                    Self::wait_for(
+                        &self.fence,
+                        self.timeline.copy.submitted,
+                        WAIT.saturating_sub(start.elapsed()),
+                    )
+                });
             let device_removed = unsafe { self.device.GetDeviceRemovedReason().is_err() };
             if should_retain_on_drop(wait_result.is_ok(), device_removed) {
                 // A removed device can be released. A live queue whose completion could not be
@@ -4688,6 +4560,7 @@ mod session_impl {
                     self.decoder.clone(),
                     self.decoder_heap.clone(),
                     self.fence.clone(),
+                    self.decode_fence.clone(),
                     std::mem::take(&mut self.presenter_fences),
                     std::mem::take(&mut self.retired),
                     std::mem::take(&mut self.bitstreams),
@@ -4705,8 +4578,10 @@ mod session_impl {
         use crate::native_decode::Parser;
 
         #[test]
-        fn matrix_arguments_point_at_the_entire_matrix_allocation() {
-            for mut arg in [AuxArg::H264(Box::default()), AuxArg::Hevc(Box::default())] {
+        fn matrix_arguments_point_at_the_entire_matrix() {
+            let mut h264 = QmatrixH264::default();
+            let mut hevc = QmatrixHevc::default();
+            for mut arg in [AuxArg::H264(&mut h264), AuxArg::Hevc(&mut hevc)] {
                 let (expected, size) = match &mut arg {
                     AuxArg::H264(matrix) => (ptr::from_mut(&mut **matrix).cast(), 224),
                     AuxArg::Hevc(matrix) => (ptr::from_mut(&mut **matrix).cast(), 1000),
@@ -4891,22 +4766,12 @@ mod session_impl {
             )
             .expect("copy list");
             let mut barriers = Vec::new();
-            // The lease resource is the session's transient output, resting in COMMON
-            // after its copy-in — no DecodeRead transition applies to it any more.
-            // COMMON -> COPY_SOURCE for the copy source.
-            let copy_barrier = D3D12_RESOURCE_BARRIER {
-                Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
-                Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
-                Anonymous: D3D12_RESOURCE_BARRIER_0 {
-                    Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
-                        pResource: std::mem::ManuallyDrop::new(Some(source.clone())),
-                        Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-                        StateBefore: D3D12_RESOURCE_STATE_COMMON,
-                        StateAfter: D3D12_RESOURCE_STATE_COPY_SOURCE,
-                    }),
-                },
-            };
-            barriers.push(copy_barrier);
+            Session::transition(
+                &mut barriers,
+                source,
+                ResourceState::Common,
+                ResourceState::CopySource,
+            );
             unsafe { list.ResourceBarrier(&barriers) };
             let mut src = D3D12_TEXTURE_COPY_LOCATION {
                 pResource: std::mem::ManuallyDrop::new(Some(source.clone())),
@@ -4923,23 +4788,37 @@ mod session_impl {
                 dst.Anonymous.PlacedFootprint = *footprint;
                 unsafe { list.CopyTextureRegion(&dst, 0, 0, 0, &src, None) };
             }
-            // SAFETY: release each recording clone once. The session owns
-            // the source and the readback stays alive until the copy completes.
-            unsafe {
-                std::mem::ManuallyDrop::drop(&mut src.pResource);
-                std::mem::ManuallyDrop::drop(&mut dst.pResource);
-                let mut transition =
-                    std::mem::ManuallyDrop::take(&mut barriers[0].Anonymous.Transition);
-                std::mem::ManuallyDrop::drop(&mut transition.pResource);
-            }
+            Session::reverse_barriers(&mut barriers);
+            unsafe { list.ResourceBarrier(&barriers) };
+            Session::release_barriers(&mut barriers);
+            drop(src.pResource.take());
+            drop(dst.pResource.take());
             win(unsafe { list.Close() }, "copy list Close").expect("close copy list");
             let list_any: ID3D12CommandList = win(list.cast(), "cast copy list").expect("cast");
             let readback_fence: ID3D12Fence =
                 unsafe { session.device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }
                     .expect("readback fence");
             unsafe { copy_queue.ExecuteCommandLists(&[Some(list_any)]) };
-            unsafe { copy_queue.Signal(&readback_fence, 1) }.expect("signal copy fence");
-            Session::wait_fence(&readback_fence, 1).expect("copy fence");
+            let ready = win(
+                unsafe { copy_queue.Signal(&readback_fence, 1) },
+                "signal copy fence",
+            )
+            .and_then(|()| Session::wait_fence(&readback_fence, 1));
+            if let Err(error) = ready {
+                // A failed signal or wait does not stop a live GPU from
+                // using the submitted list and either end of the copy.
+                if unsafe { session.device.GetDeviceRemovedReason().is_ok() } {
+                    std::mem::forget((
+                        copy_queue,
+                        allocator,
+                        list,
+                        readback_fence,
+                        readback,
+                        source.clone(),
+                    ));
+                }
+                panic!("readback fence: {error}");
+            }
             let mut mapped: *mut std::ffi::c_void = ptr::null_mut();
             win(
                 unsafe { readback.Map(0, None, Some(&mut mapped)) },
@@ -5077,9 +4956,11 @@ mod session_impl {
                         Some(lease) => lease
                             .wait()
                             .unwrap_or_else(|e| panic!("bench ready wait AU {index}: {e}")),
-                        None => session
-                            .wait(session.timeline.value)
-                            .unwrap_or_else(|e| panic!("bench ready wait AU {index}: {e}")),
+                        None => Session::wait_fence(
+                            &session.decode_fence,
+                            session.timeline.decode.submitted,
+                        )
+                        .unwrap_or_else(|e| panic!("bench ready wait AU {index}: {e}")),
                     }
                     let ready_elapsed = start.elapsed();
                     drop(lease);
@@ -5175,6 +5056,87 @@ mod session_impl {
                 hevc_capacity(&separate).is_err(),
                 "separate colour planes refuse even at 4:4:4"
             );
+        }
+
+        /// Keep three displays in flight, including hidden decodes and repeated
+        /// displays. Read back once, then time the same queue depth without the
+        /// readback. The reference is SHA-256 over libdav1d's 24 visible NV12
+        /// or P010 frames in order, Y then interleaved UV with no pitch padding.
+        #[test]
+        #[ignore = "GPU decode: known-good Windows 780M only, never the AMD Windows build host"]
+        fn gpu_bench_av1_d3d12_pipeline() {
+            use sha2::{Digest, Sha256};
+            for (bytes, sample_size, expected) in [
+                (
+                    crate::latency_bench::AV1_CLIP,
+                    1,
+                    "a1344506f99ba6bf226877a0dfe827c1dbf554cb018dbc2b23aa75a26403a97d",
+                ),
+                (
+                    AV1_PROFILE0_10BIT_CLIP,
+                    2,
+                    "fd6c16c05fdc7a4d01827a339ec53d29f9f0a87f110c4da1352d5e7c95500b87",
+                ),
+            ] {
+                let clip = crate::mp4::read(bytes).unwrap();
+                let mut parser = crate::native_decode::Av1Parser::new();
+                let mut pictures = Vec::new();
+                for au in &clip.samples {
+                    for info in parser.parse_access_unit_multi(au).unwrap() {
+                        pictures.push((au, info));
+                    }
+                }
+                let mut session = Session::open_av1(&pictures[0].1.params).unwrap();
+                let mut held = VecDeque::with_capacity(3);
+                let mut times = Vec::new();
+                for pass in 0..=7 {
+                    let mut digest = Sha256::new();
+                    let mut shown = 0;
+                    let mut present = |session: &Session, lease: OutputLease| {
+                        lease.wait().unwrap();
+                        if pass == 0 {
+                            let planes = read_planes(session, lease.resource());
+                            assert_eq!(planes.len(), 2);
+                            for (plane, rows) in planes.iter().zip([1080, 540]) {
+                                let stride = lease.width() as usize * sample_size;
+                                for row in plane.chunks_exact(stride).take(rows) {
+                                    digest.update(&row[..1920 * sample_size]);
+                                }
+                            }
+                        }
+                        shown += 1;
+                    };
+                    let start = std::time::Instant::now();
+                    for (au, info) in &pictures {
+                        if let Some(lease) = session.decode_picture_av1(au, info).unwrap() {
+                            held.push_back(lease);
+                            if held.len() == 3 {
+                                present(&session, held.pop_front().unwrap());
+                            }
+                        }
+                    }
+                    for lease in held.drain(..) {
+                        present(&session, lease);
+                    }
+                    let elapsed = start.elapsed();
+                    assert_eq!(shown, clip.samples.len());
+                    assert_eq!(
+                        session.confirmed_decoded(),
+                        (pass + 1) * pictures.len() as u64
+                    );
+                    if pass == 0 {
+                        assert_eq!(format!("{:x}", digest.finalize()), expected);
+                    } else {
+                        times.push(elapsed / shown as u32);
+                    }
+                }
+                let (median, _, _) = bench_stats(&times);
+                let worst = times.iter().max().expect("seven measured passes");
+                eprintln!(
+                    "AV1 D3D12 depth 3, {}-bit, shadows={}, per-pass mean/display: median {median:?}, worst {worst:?}",
+                    pictures[0].1.params.bit_depth, session.reference_only
+                );
+            }
         }
 
         /// NEVER RUN on this host (see the H.264 gate): the AV1 equivalent for the

@@ -12,24 +12,13 @@ use nightjar_policy::hosts::{
 use crate::http::{InfoPath, certificate_sha256_der};
 
 use super::manager::{HostManager, LinkAddOutcome};
-use super::poll::{PollIpSuccess, try_poll_ip_cancellable};
+use super::poll::{PollIpError, PollIpSuccess, try_poll_ip_cancellable};
 use super::store::HostEntry;
 
-// A literal server ID can itself end in "#123". Only records we marked when splitting
-// a collision use a different local key. HostStore preserves this field across writes.
-const SIBLING_OF: &str = "nightjar_sibling_of";
-
 impl HostEntry {
-    fn sibling(&self) -> Option<(&str, u16)> {
-        let id = self.extra.get(SIBLING_OF)?.as_str()?;
-        let (base, suffix) = self.shared.unique_id.rsplit_once('#')?;
-        let port = suffix.parse::<u16>().ok()?;
-        (id == base && !id.is_empty() && port != 0).then_some((id, port))
-    }
-
     /// Exact serverinfo ID. Only a marked sibling has a different local registry key.
     pub fn server_id(&self) -> &str {
-        self.sibling().map_or(&self.shared.unique_id, |(id, _)| id)
+        nightjar_policy::hosts::server_id(&self.shared.unique_id, &self.extra)
     }
 
     /// A literal ID resembling a local key or an unreadable pin must fail closed.
@@ -40,12 +29,7 @@ impl HostEntry {
     }
 
     pub(super) fn set_host_key(&mut self, key: String, id: &str) {
-        self.shared.unique_id = key;
-        if self.shared.unique_id != id {
-            self.extra.insert(SIBLING_OF.into(), id.into());
-        } else {
-            self.extra.remove(SIBLING_OF);
-        }
+        nightjar_policy::hosts::set_host_key(&mut self.shared.unique_id, &mut self.extra, key, id);
     }
 
     fn primary(&self) -> Option<&EndpointSlot> {
@@ -57,7 +41,7 @@ impl HostEntry {
     }
 }
 
-fn same_address(a: &str, b: &str) -> bool {
+pub fn same_address(a: &str, b: &str) -> bool {
     fn ip(s: &str) -> Option<IpAddr> {
         if s.eq_ignore_ascii_case("localhost") {
             return Some(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
@@ -108,7 +92,7 @@ impl Removals {
 
 /// Only the fields that can affect target selection need rechecking at commit.
 #[derive(PartialEq, Eq)]
-pub(super) struct Service {
+pub struct Service {
     pub(super) key: String,
     primary: Option<EndpointSlot>,
     known_route: bool,
@@ -207,29 +191,7 @@ impl HostManager {
                 }
                 continue;
             }
-            let cert = entry.server_certificate_der();
-            if entry.shared.server_certificate.is_some() && cert.is_none() {
-                return Err(LinkAddOutcome::CertificateMismatch);
-            }
-            let routes = [
-                entry.local_endpoint.as_ref(),
-                entry.manual_endpoint.as_ref(),
-                entry.ipv6_endpoint.as_ref(),
-                entry.remote_endpoint.as_ref(),
-                entry.pinned_endpoint.as_ref(),
-            ];
-            // Flat legacy alternatives belong to the primary address only if
-            // there is no typed slot assigning that port to a different address.
-            let known_route = routes.iter().flatten().any(|ep| matches(ep, probe))
-                || (entry.shared.other_http_ports.contains(&probe.port)
-                    && same_address(&entry.shared.address, &probe.address)
-                    && !routes.iter().flatten().any(|ep| ep.port == probe.port));
-            services.push(Service {
-                key: key.clone(),
-                primary: entry.primary().cloned(),
-                known_route,
-                cert,
-            });
+            services.push(Service::from_entry(entry, entry.primary().cloned(), probe)?);
         }
         services.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         Ok(services)
@@ -245,10 +207,6 @@ impl HostManager {
         sibling: &str,
     ) -> Result<(String, PollIpSuccess), LinkAddOutcome> {
         let id = &discovery.info.unique_id;
-        let probe = &discovery.candidate;
-        let owner = services
-            .iter()
-            .find(|s| s.primary.as_ref().is_some_and(|ep| matches(ep, probe)));
         let check = |candidate: &ProbeCandidate, cert: Option<&[u8]>| {
             try_poll_ip_cancellable(
                 &self.inner.pool,
@@ -259,16 +217,79 @@ impl HostManager {
                 Some(&self.inner.shutdown_cancel),
             )
         };
+        Service::resolve(services, discovery, link, sibling, check, |key| {
+            self.get_tuple(key).is_some()
+        })
+    }
+}
+
+impl Service {
+    /// Project a registry entry onto the facts used to select a service. Desktop
+    /// keeps its active primary in the flat fields, HostManager in typed slots.
+    pub fn from_entry(
+        entry: &HostEntry,
+        primary: Option<EndpointSlot>,
+        probe: &ProbeCandidate,
+    ) -> Result<Self, LinkAddOutcome> {
+        let cert = entry.server_certificate_der();
+        if entry.shared.server_certificate.is_some() && cert.is_none() {
+            return Err(LinkAddOutcome::CertificateMismatch);
+        }
+        let routes = [
+            entry.local_endpoint.as_ref(),
+            entry.manual_endpoint.as_ref(),
+            entry.ipv6_endpoint.as_ref(),
+            entry.remote_endpoint.as_ref(),
+            entry.pinned_endpoint.as_ref(),
+        ];
+        // Flat legacy alternatives belong to the primary address only if
+        // there is no typed slot assigning that port to a different address.
+        let known_route = routes.iter().flatten().any(|ep| matches(ep, probe))
+            || (entry.shared.other_http_ports.contains(&probe.port)
+                && same_address(&entry.shared.address, &probe.address)
+                && !routes.iter().flatten().any(|ep| ep.port == probe.port));
+        Ok(Self {
+            key: entry.shared.unique_id.clone(),
+            primary,
+            known_route,
+            cert,
+        })
+    }
+
+    /// Resolve a discovery against a snapshot. All network checks run through
+    /// the caller's worker, which must revalidate the snapshot before commit.
+    pub fn resolve(
+        services: &[Service],
+        discovery: &PollIpSuccess,
+        link: Option<[u8; 32]>,
+        sibling: &str,
+        check: impl Fn(&ProbeCandidate, Option<&[u8]>) -> Result<PollIpSuccess, PollIpError>,
+        occupied: impl Fn(&str) -> bool,
+    ) -> Result<(String, PollIpSuccess), LinkAddOutcome> {
+        let id = &discovery.info.unique_id;
+        let probe = &discovery.candidate;
+        let owner = services
+            .iter()
+            .find(|s| s.primary.as_ref().is_some_and(|ep| matches(ep, probe)));
         let mut tls = probe.clone();
         tls.https_port = discovery.info.https_port;
-        let colocated = |old: &EndpointSlot| {
+        // mDNS can deliver IPv6, complete a poll, then advertise IPv4.
+        // Before moving a saved PC across both address and port, check its
+        // previous LAN service even if the announcement has no shared IP yet.
+        // Never extend a manual link, WAN route or tunnel to another address.
+        let lan_sighting =
+            link.is_none() && matches!(probe.slot, CandidateSlot::Local | CandidateSlot::Ipv6);
+        let comparable = |old: &EndpointSlot| {
             !is_wan_candidate(probe)
                 && !is_tunnel_address(&probe.address)
                 && old.port != probe.port
-                && same_address(&old.address, &probe.address)
+                && (same_address(&old.address, &probe.address)
+                    || (lan_sighting
+                        && !nightjar_policy::hosts::poll::is_wan_address(&old.address)
+                        && !is_tunnel_address(&old.address)))
         };
         let distinct = |s: &Service| {
-            let Some(old) = s.primary.as_ref().filter(|old| colocated(old)) else {
+            let Some(old) = s.primary.as_ref().filter(|old| comparable(old)) else {
                 return false;
             };
             let previous = ProbeCandidate {
@@ -298,7 +319,7 @@ impl HostManager {
             // already contradicts its pin, regardless of HTTPS reachability.
             if conflicts
                 && (owner.is_some()
-                    || (services.len() == 1 && !service.primary.as_ref().is_some_and(colocated)))
+                    || (services.len() == 1 && !service.primary.as_ref().is_some_and(comparable)))
             {
                 return Err(LinkAddOutcome::CertificateMismatch);
             }
@@ -392,18 +413,19 @@ impl HostManager {
         };
         // A moved sibling keeps its key. If that port is reused, allocate a
         // vacant numeric suffix. Neither the suffix nor a literal ID is a route.
-        let key = if split && self.get_tuple(key).is_some() {
-            let tuples = self.inner.tuples.lock().unwrap_or_else(|e| e.into_inner());
+        let key = if split && occupied(key) {
             (1..=u16::MAX)
                 .map(|n| format!("{id}#{n}"))
-                .find(|key| !tuples.contains_key(key))
+                .find(|key| !occupied(key))
                 .ok_or(LinkAddOutcome::CertificateMismatch)?
         } else {
             key.to_owned()
         };
         Ok((key, discovery.clone()))
     }
+}
 
+impl HostManager {
     /// A sibling's primary address and port outrank stale alternate slots. The
     /// local key's suffix alone says nothing about a WAN remap or tunnel port.
     pub(super) fn owns_endpoint(&self, entry: &HostEntry, probe: &ProbeCandidate) -> bool {

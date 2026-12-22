@@ -53,6 +53,16 @@ public final class NightjarSessionJni {
 
     public static native String terminationTextKey(int code);
 
+    /** {@link #classifyStartupFailure}'s answers, {@code connect_text::StartupFailureKind} in order. */
+    public static final int STARTUP_DECODER_FAILURE = 0;
+    public static final int STARTUP_CONNECTION_MESSAGE = 1;
+    public static final int STARTUP_CONNECTION_FAILED = 2;
+    public static final int STARTUP_HOST_ERROR = 3;
+    public static final int STARTUP_STREAM_BLOCKED = 4;
+    public static final int STARTUP_VIDEO_START = 5;
+    public static final int STARTUP_AUDIO_START = 6;
+    public static final int STARTUP_NOT_STARTED = 7;
+
     public static native int classifyStartupFailure(
             boolean hasDecoderFailure,
             String stageName,

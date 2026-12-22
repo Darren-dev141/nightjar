@@ -140,7 +140,32 @@ static void aFrontBufferReturnsToOrdinaryQueueingBeforeDecoderHandover() {
     assert(!nwds::restoreBufferQueue(nullptr));
 }
 
+static void metadataFollowsDecodedPtsAndOutlivesQueueEntries() {
+    Hdr10PlusQueue queue;
+    auto first = std::make_shared<const std::vector<uint8_t>>(1, 1);
+    auto second = std::make_shared<const std::vector<uint8_t>>(1, 2);
+    queue.note(20, second);
+    queue.note(10, first);
+    queue.note(20, nullptr);
+    assert(!queue.decoded(9));
+    auto frame = queue.decoded(15);
+    assert(frame == first && queue.decoded(19) == first);
+    assert(!queue.decoded(20) && !queue.decoded(21));
+    assert(first.use_count() == 2 && second.use_count() == 1);
+
+    // Keep timestamps 32..95 across wraparound and a late, already evicted input.
+    for (int i = 31; i <= 95; ++i) queue.note(i, second);
+    queue.note(30, first);
+    queue.note(40, first);
+    assert(!queue.decoded(31));
+    assert(queue.decoded(32) == second);
+    assert(queue.decoded(40) == first);
+    assert(queue.decoded(95) == second);
+    assert(frame == first && first.use_count() == 2 && second.use_count() == 2);
+}
+
 int main() {
+    metadataFollowsDecodedPtsAndOutlivesQueueEntries();
     aFrontBufferReturnsToOrdinaryQueueingBeforeDecoderHandover();
     theMagicIsAndroidsWindowMagic();
     performGetsOperation34WithThePayload();

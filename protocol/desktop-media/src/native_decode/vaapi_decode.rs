@@ -1032,9 +1032,9 @@ struct H264Dpb {
 struct H264Picture {
     target: usize,
     curr: VaRefH264,
-    refs: Vec<VaRefH264>,
-    list0: Vec<VaRefH264>,
-    list1: Vec<VaRefH264>,
+    refs: smallvec::SmallVec<[VaRefH264; 16]>,
+    list0: smallvec::SmallVec<[VaRefH264; 16]>,
+    list1: smallvec::SmallVec<[VaRefH264; 16]>,
 }
 
 impl H264Dpb {
@@ -1073,7 +1073,7 @@ impl H264Dpb {
         // Snapshot the pre-marking DPB. An IDR uses no prior pictures, including
         // when the new sequence restarts its POC and frame numbers at zero.
         let (refs, list0, list1) = if info.is_idr {
-            (Vec::<VaRefH264>::new(), Vec::new(), Vec::new())
+            (smallvec::SmallVec::<[VaRefH264; 16]>::new(), smallvec::SmallVec::new(), smallvec::SmallVec::new())
         } else {
             let lists = self.dpb.ref_lists_for(info);
             (
@@ -2608,8 +2608,8 @@ mod linux {
         /// Creates every buffer in `specs` ((type, data pointer, byte size)) on this
         /// session's context, destroying the partial set on any failure (the local
         /// buffers die with the call, never leak into the driver).
-        fn create_all(&self, specs: &[(u32, *mut c_void, usize)]) -> Result<Vec<u32>> {
-            let mut created: Vec<u32> = Vec::with_capacity(specs.len());
+        fn create_all(&self, specs: &[(u32, *mut c_void, usize)]) -> Result<smallvec::SmallVec<[u32; 8]>> {
+            let mut created = smallvec::SmallVec::with_capacity(specs.len());
             for &(buffer_type, data, size) in specs {
                 match self.create_buffer(self.context_id(), buffer_type, data, size) {
                     Ok(buffer) => created.push(buffer),
@@ -3231,13 +3231,17 @@ mod linux {
             }
         }
 
-        fn render_buffers(&self, target: u32, buffers: &[u32]) -> Result<()> {
+        fn render_buffers(&self, target: u32, buffers: &mut [u32]) -> Result<()> {
             let inner = &self.inner;
             let context = inner.context_id();
             if context == 0 {
                 return bad_params("VA-API decode context is unavailable after a failed flush");
             }
-            // SAFETY: context/target are this session's; buffers were just created.
+            let Ok(count) = c_int::try_from(buffers.len()) else {
+                return bad_params("too many VA-API picture buffers");
+            };
+            // SAFETY: context/target are this session's. The just-created IDs stay
+            // live, in picture/IQ/slice order, until after vaEndPicture.
             unsafe {
                 check(
                     (inner.fns.begin_picture)(inner.display(), context, target),
@@ -3249,17 +3253,10 @@ mod linux {
                     context,
                     active: true,
                 };
-                for buffer in buffers {
-                    check(
-                        (inner.fns.render_picture)(
-                            inner.display(),
-                            context,
-                            buffer as *const u32 as *mut u32,
-                            1,
-                        ),
-                        "vaRenderPicture",
-                    )?;
-                }
+                check(
+                    (inner.fns.render_picture)(inner.display(), context, buffers.as_mut_ptr(), count),
+                    "vaRenderPicture",
+                )?;
                 pic_guard.disarm();
                 check(
                     (inner.fns.end_picture)(inner.display(), context),
@@ -3327,8 +3324,7 @@ mod linux {
                 )?;
                 slice_buffers.push((slice_params, data));
             }
-            let mut specs: Vec<(u32, *mut c_void, usize)> =
-                Vec::with_capacity(2 + slice_buffers.len() * 2);
+            let mut specs = smallvec::SmallVec::<[(u32, *mut c_void, usize); 8]>::with_capacity(2 + slice_buffers.len() * 2);
             specs.push((
                 VA_PICTURE_PARAMETER_BUFFER_TYPE,
                 &pic as *const VaPictureParamsH264 as *mut c_void,
@@ -3351,8 +3347,8 @@ mod linux {
                     data.len(),
                 ));
             }
-            let buffers = inner.create_all(&specs)?;
-            let rendered = self.render_buffers(curr.surface, &buffers);
+            let mut buffers = inner.create_all(&specs)?;
+            let rendered = self.render_buffers(curr.surface, &mut buffers);
             self.destroy_buffers(&buffers);
             rendered?;
             Ok(DecodedPicture {
@@ -3414,8 +3410,7 @@ mod linux {
                 )?;
                 slice_buffers.push((slice_params, data));
             }
-            let mut specs: Vec<(u32, *mut c_void, usize)> =
-                Vec::with_capacity(3 + slice_buffers.len() * 2);
+            let mut specs = smallvec::SmallVec::<[(u32, *mut c_void, usize); 8]>::with_capacity(3 + slice_buffers.len() * 2);
             specs.push((
                 VA_PICTURE_PARAMETER_BUFFER_TYPE,
                 &pic as *const VaPictureParamsHevc as *mut c_void,
@@ -3447,8 +3442,8 @@ mod linux {
                     data.len(),
                 ));
             }
-            let buffers = inner.create_all(&specs)?;
-            let rendered = self.render_buffers(self.inner.surfaces[target], &buffers);
+            let mut buffers = inner.create_all(&specs)?;
+            let rendered = self.render_buffers(self.inner.surfaces[target], &mut buffers);
             self.destroy_buffers(&buffers);
             rendered?;
             Ok(DecodedPicture {

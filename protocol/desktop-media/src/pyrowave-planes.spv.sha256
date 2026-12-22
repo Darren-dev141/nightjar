@@ -1,9 +1,6 @@
-# pyrowave-planes.spv is glslang 16.3.0's output for pyrowave.hlsl (16.3.0 rebuilt the module
-# before it, glslang 15.1.0's, byte for byte); the command is in
-# docs/pyrowave-decode.md ("Shader module"). Regenerate the module after any change to the
-# shader or to frame_warp.hlsl, which it includes, and put the three SHA-256s here (the shaders'
-# with LF line endings): a unit test
-# (`pyrowave_gpu::tests::the_planes_module_was_built_from_the_shader_as_it_is`) compares them.
-pyrowave.hlsl d5de535716876c08b8880e6a3936b13edf62e27c2add5b2884a889543d0116c4
-frame_warp.hlsl bee12b862902153e79354306d424e2796343d37f66059ebbc14258230fad7162
-pyrowave-planes.spv a6dba5f173d7b7800ae389f75ca7bca39aa014c81926c4c741237584557a22d4
+# Regenerate with glslang 16.7.0 (see docs/pyrowave-decode.md). Record the input
+# and output hashes with LF shader sources for the pyrowave_gpu freshness test.
+pyrowave.hlsl a24ef910139582d83392c9313c23271328a7f892e3db9bc97092c0a250f05f8c
+frame_warp.hlsl 9c9cc72e7c230f88bc3fa411c8a675d9d0c70dfda59a20481ce3cc25a299d3e7
+pyrowave-planes.spv ad9415db7ab676be48476677943cedf7f48d96e5f2b47c335c0fb22c4837b7cd
+pyrowave.spv 66a27ed9f4aa91e52180c1ef9b830d38497b95480ffc83574d61bdb9f2a188b0

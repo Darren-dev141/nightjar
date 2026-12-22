@@ -31,7 +31,7 @@ use vk::native::{
     StdVideoH264SequenceParameterSetVui, StdVideoH264SpsFlags, StdVideoH264SpsVuiFlags,
 };
 
-use super::dpb::{Dpb, DpbError, RefFrame};
+use super::dpb::{Dpb, DpbError, RefFrame, RefList};
 use super::types::{CodecParams, ParseError, PictureInfo, SliceKind};
 use super::vk_common::{
     self, OpenedSource, OpenedVideoDevice, OwnedOpenGuard, SessionCore, SessionOpenCoreSpec,
@@ -1099,9 +1099,9 @@ pub(super) fn begin_reference_slots<'a>(
 /// binds every live short- and long-term reference slot regardless of
 /// `num_ref_idx_l0/l1_active`, because `ref_pic_list_modification` (Moonlight
 /// RFI / LTR) can select any retained DPB slot.
-fn active_h264_references(dpb: &Dpb, info: &PictureInfo) -> Vec<RefFrame> {
+fn active_h264_references(dpb: &Dpb, info: &PictureInfo) -> RefList {
     if info.is_idr {
-        Vec::new()
+        RefList::new()
     } else {
         dpb.references().collect()
     }

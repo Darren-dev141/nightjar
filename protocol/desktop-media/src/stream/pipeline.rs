@@ -1646,9 +1646,7 @@ impl VideoDecoder for Decoder {
     fn chunks(&mut self, chunks: &[session::VideoChunk<'_>]) -> i32 {
         if let Some(decoder) = &mut self.pyrowave {
             let start = session::now_us();
-            for chunk in chunks {
-                decoder.chunk(chunk.first, chunk.flags, chunk.data);
-            }
+            decoder.chunks(chunks);
             self.shared
                 .counters
                 .early_us_total

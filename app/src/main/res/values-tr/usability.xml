@@ -27,4 +27,5 @@
     <string name="pc_accessibility_actions">Bilgisayar işlemleri</string>
     <string name="app_details">Ad: %1$s\nHDR desteği: %2$s\nUygulama kimliği: %3$d</string>
     <string name="app_hdr_unknown">Bilinmiyor</string>
+    <string name="startup_stream_blocked">Bilgisayar yanıt verdi ama yayın bağlanamadı. Büyük olasılıkla bir güvenlik duvarı yayını engelliyor.</string>
 </resources>

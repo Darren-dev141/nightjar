@@ -660,11 +660,11 @@ pub enum Dialog {
     ConfirmExit,
     /// Shut down, restart or sleep this PC? Asked once more from `ConfirmExit`.
     ConfirmPower(crate::power_types::Offer),
-    /// A start that failed before its first frame: the launch scene's card, with the start's
-    /// stream settings in a line and the network test it offers (`launch_scene`).
+    /// A stream that could not start, or ended with an error: the launch scene's card, with the
+    /// stream's settings in a line and the network test it offers (`launch_scene`).
     ConnectFailed {
         launch: ConnectingView,
-        interrupted: bool,
+        failure: launch_scene::Failure,
         body: String,
         settings: Option<String>,
         test: launch_scene::CardTest,
@@ -762,7 +762,8 @@ pub enum UpdateCheckStatus {
     Checking,
     UpToDate,
     Available(String),
-    Failed(String),
+    /// Why is in the log: GitHub's and the network's own words mean nothing to the player.
+    Failed,
 }
 
 /// What the launcher shows, borrowed from the app each frame.

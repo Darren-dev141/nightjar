@@ -66,11 +66,9 @@ typedef struct {
 static UIScreen *nj_ios_screen_for_window(void *ui_window) {
     if (ui_window) {
         UIWindow *win = (__bridge UIWindow *)ui_window;
-        if (win.windowScene && win.windowScene.screen) {
-            return win.windowScene.screen;
-        }
-        if (win.screen) {
-            return win.screen;
+        UIScreen *screen = win.windowScene.screen ?: win.screen;
+        if (screen) {
+            return screen;
         }
     }
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {

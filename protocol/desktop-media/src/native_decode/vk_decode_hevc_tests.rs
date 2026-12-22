@@ -1812,8 +1812,8 @@ fn dedup_references_merges_long_term_on_duplicate_slots() {
         },
     ];
     assert_eq!(
-        dedup_references(&refs),
-        vec![
+        dedup_references(&refs).as_slice(),
+        [
             PocRef {
                 slot: 2,
                 poc: 0,

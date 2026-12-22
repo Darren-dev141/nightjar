@@ -53,14 +53,14 @@ pub struct Summary {
 }
 
 impl Timing {
-    pub fn summary(&self) -> Option<Summary> {
+    pub fn summary(&mut self) -> Option<Summary> {
         if self.frames == 0 {
             return None;
         }
         let n = self.frames as f32;
         let ms = |us: u64| us as f32 / 1000.0;
         let host = (!self.host.is_empty()).then(|| {
-            let mut sorted = self.host.clone();
+            let sorted = &mut self.host;
             sorted.sort_unstable();
             let avg =
                 sorted.iter().map(|&v| f32::from(v)).sum::<f32>() / sorted.len() as f32 / 10.0;
@@ -103,6 +103,7 @@ pub struct MediaShared {
     hdr_asked: bool,
     load_gen: AtomicU64,
     error: Mutex<String>,
+    error_pending: AtomicBool,
     codec: Mutex<&'static str>,
     hdr_active: AtomicBool,
     pending_hdr: Mutex<PendingHdr>,
@@ -131,6 +132,7 @@ impl MediaShared {
             hdr_asked,
             load_gen: AtomicU64::new(0),
             error: Mutex::new(String::new()),
+            error_pending: AtomicBool::new(false),
             codec: Mutex::new("?"),
             hdr_active: AtomicBool::new(false),
             pending_hdr: Mutex::new(PendingHdr::default()),
@@ -148,7 +150,9 @@ impl MediaShared {
 
     fn fail(&self, message: String) {
         logf!("media: {message}");
-        *self.error.lock().unwrap_or_else(|p| p.into_inner()) = message;
+        let mut error = self.error.lock().unwrap_or_else(|p| p.into_inner());
+        *error = message;
+        self.error_pending.store(true, Ordering::Release);
     }
 
     /// The pictures waiting in the TV's render buffer: (after the last frame, the most since the
@@ -159,9 +163,16 @@ impl MediaShared {
         (now >= 0).then_some((now, most.max(now)))
     }
 
-    /// The frames' timings since the last call.
-    pub fn take_timing(&self) -> Timing {
-        std::mem::take(&mut *self.timing.lock().unwrap_or_else(|p| p.into_inner()))
+    /// Exchange samples with the overlay so the decoder gets back the previous
+    /// host buffer. Sorting the completed sample happens outside this lock.
+    pub fn take_timing(&self, sample: &mut Timing) {
+        sample.host.clear();
+        *sample = Timing {
+            host: std::mem::take(&mut sample.host),
+            ..Timing::default()
+        };
+        let mut timing = self.timing.lock().unwrap_or_else(|p| p.into_inner());
+        std::mem::swap(&mut *timing, sample);
     }
 
     /// Records one submitted frame's timings and returns the running frame count.
@@ -187,7 +198,14 @@ impl MediaShared {
     }
 
     pub fn take_error(&self) -> String {
-        std::mem::take(&mut *self.error.lock().unwrap_or_else(|p| p.into_inner()))
+        if !self.error_pending.load(Ordering::Acquire) {
+            return String::new();
+        }
+        let mut error = self.error.lock().unwrap_or_else(|p| p.into_inner());
+        // Both stores are under the same mutex, so a concurrent failure cannot
+        // lose its notification while the previous message is being consumed.
+        self.error_pending.store(false, Ordering::Relaxed);
+        std::mem::take(&mut *error)
     }
 
     pub fn codec_name(&self) -> &'static str {
@@ -1208,8 +1226,30 @@ mod tests {
     }
 
     #[test]
+    fn timing_exchange_reuses_host_storage_and_resets_window_totals() {
+        let shared = MediaShared::new(AudioConfiguration::STEREO, false);
+        let mut sample = Timing::default();
+        let mut frame = Frame::default();
+        for latency in [90, 10, 50] {
+            frame.host_processing_latency = latency;
+            shared.record_frame(&frame, 1, 2, 20);
+        }
+        shared.take_timing(&mut sample);
+        assert_eq!(sample.summary().unwrap().host, Some((5.0, 9.0)));
+        let storage = sample.host.as_ptr();
+        shared.take_timing(&mut sample);
+        assert!(sample.summary().is_none());
+        frame.host_processing_latency = 10;
+        shared.record_frame(&frame, 2, 4, 7);
+        shared.take_timing(&mut sample);
+        assert_eq!(sample.host.as_ptr(), storage);
+        assert_eq!((sample.frames, sample.bytes, sample.submit_us), (1, 7, 2));
+        assert_eq!(sample.summary().unwrap().host, Some((1.0, 1.0)));
+    }
+
+    #[test]
     fn timing_summary_exposes_submit_avg_ms() {
-        let timing = Timing {
+        let mut timing = Timing {
             frames: 4,
             queue_us: 2_000,
             submit_us: 60_000,
@@ -1322,6 +1362,7 @@ mod tests {
             };
             assert_eq!(decoder.setup(&setup), Err(-1));
             assert!(!shared.take_error().is_empty());
+            assert!(shared.take_error().is_empty());
         }
     }
 }

@@ -1,6 +1,8 @@
 //! Rust decoder for PyroWave's 186f0393 bitstream.
 //! Coefficient ordering and CDF 9/7 lifting follow Themaister/pyrowave a0d2e71 (MIT,
 //! Copyright (c) 2026 Hans-Kristian Arntzen; app/src/main/assets/pyrowave_notices.txt).
+//! Modified 2026-12-21 for chunk batching in RamazanKara's
+//! Rubylight (<https://github.com/RamazanKara/Rubylight>).
 
 use rubylight_protocol::pyrowave::Records;
 
@@ -111,6 +113,14 @@ impl Pyrowave {
         }
     }
 
+    pub fn chunks(&mut self, chunks: &[nightjar_core::session::VideoChunk<'_>]) {
+        let packets = chunks.iter().map(|c| (c.first, c.flags, c.data));
+        match self {
+            Self::Cpu(decoder) => decoder.chunks(packets),
+            Self::Gpu(stream) => stream.chunks(packets),
+        }
+    }
+
     /// Where the picture of the last `frame` came from, also after a frame that failed (the
     /// early and fallback counters count those too).
     pub fn source(&self) -> Source {
@@ -174,10 +184,9 @@ impl Pyrowave {
             Self::Cpu(_) => true,
             // Unix (Linux and macOS): a GPU decoder whose watchdog timed out is never reused.
             #[cfg(unix)]
-            Self::Gpu(stream) => !stream.gpu.stalled(),
-            // Non-Unix (Windows): D3D11 fence deadlines detect stalls per draw.
-            #[cfg(not(unix))]
-            Self::Gpu(_) => true,
+            Self::Gpu(stream) => !stream.gpu.stalled() && stream.planes.reusable(),
+            #[cfg(windows)]
+            Self::Gpu(stream) => stream.planes.reusable(),
         }
     }
 

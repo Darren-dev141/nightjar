@@ -1,6 +1,6 @@
 //! Headless checks of stream startup, interruption, cancellation and recovery on the same PC.
 
-use super::super::launch_scene::CardTest;
+use super::super::launch_scene::{CardTest, Failure};
 use super::*;
 use crate::conn_test::Outcome;
 
@@ -61,7 +61,12 @@ fn reconnect_failure_does_not_offer_to_start_another_game_or_quit() {
     let (mut f, launch) = interrupted();
     f.connecting = None;
     f.l.reconnecting = false;
-    f.l.connection_failed(launch, "The PC could not be reached.".into(), None, true);
+    f.l.connection_failed(
+        launch,
+        "The PC could not be reached.".into(),
+        None,
+        Failure::Reconnect,
+    );
     f.settle();
     assert!(shows(&f, "Connection interrupted") && shows(&f, "Reconnect"));
     assert!(!shows(&f, "Try again") && !shows(&f, "The stream could not start"));
@@ -73,6 +78,35 @@ fn reconnect_failure_does_not_offer_to_start_another_game_or_quit() {
         f.ctx.memory(|m| m.focused()),
         Some(Id::unique("launch-retry"))
     );
+    assert!(matches!(
+        f.frame(tap_key(Key::Enter).to_vec()).as_slice(),
+        [Command::RetryLaunch]
+    ));
+    assert!(f.no_dialog());
+}
+
+#[test]
+fn a_stream_that_ended_with_an_error_offers_the_way_back_to_it() {
+    let (mut f, launch) = launching();
+    f.connecting = None;
+    f.l.connection_failed(
+        launch,
+        "The connection to the PC was lost.".into(),
+        Some(settings_line((1920, 1080, 60, 20_000))),
+        Failure::Stream,
+    );
+    f.settle();
+    for word in [
+        "The stream ended",
+        "The connection to the PC was lost.",
+        "Reconnect",
+        "Stream settings",
+        "Test the network",
+        "Back",
+    ] {
+        assert!(shows(&f, word), "{word}: {:?}", f.drawn);
+    }
+    assert!(!shows(&f, "Try again") && !shows(&f, "The stream could not start"));
     assert!(matches!(
         f.frame(tap_key(Key::Enter).to_vec()).as_slice(),
         [Command::RetryLaunch]
@@ -119,7 +153,12 @@ fn a_removed_or_unpaired_pc_cannot_be_retried_from_a_stale_card() {
     for removed in [true, false] {
         let (mut f, launch) = launching();
         f.connecting = None;
-        f.l.connection_failed(launch, "The PC could not be reached.".into(), None, true);
+        f.l.connection_failed(
+            launch,
+            "The PC could not be reached.".into(),
+            None,
+            Failure::Reconnect,
+        );
         f.settle();
         if removed {
             // A different PC occupies the first position now.
@@ -137,11 +176,94 @@ fn a_removed_or_unpaired_pc_cannot_be_retried_from_a_stale_card() {
             }
         ));
         assert!(!shows(&f, "Reconnect") && !shows(&f, "Test the network"));
-        assert_eq!(
-            f.ctx.memory(|m| m.focused()),
-            Some(Id::unique("launch-back"))
+        let focus = if removed {
+            "launch-back"
+        } else {
+            "launch-pair"
+        };
+        assert_eq!(f.ctx.memory(|m| m.focused()), Some(Id::unique(focus)));
+        let host = f.hosts.list[0].id;
+        let commands = f.frame(tap_key(Key::Enter).to_vec());
+        // An unpaired PC is paired from here; a removed one leaves only the way back.
+        assert!(match commands.as_slice() {
+            [] => removed,
+            [Command::Pair(id)] => !removed && *id == host,
+            _ => false,
+        });
+        assert!(f.no_dialog());
+    }
+}
+
+#[test]
+fn why_a_stream_ended_outlasts_a_late_notice_and_what_blocks_going_back() {
+    for failure in [Failure::Stream, Failure::Start] {
+        let (mut f, launch) = launching();
+        f.connecting = None;
+        let why = "The connection to the PC was lost.";
+        f.l.connection_failed(launch, why.into(), None, failure);
+        f.settle();
+        f.hosts.list[0].record.server_certificate = None;
+        f.settle();
+        assert!(shows(&f, "Pair"), "{:?}", f.drawn);
+        let both = f
+            .drawn
+            .iter()
+            .any(|t| t.contains(why) && t.contains("Pair with this PC first"));
+        assert_eq!(both, failure == Failure::Stream, "{:?}", f.drawn);
+        // The notice of a controller, say, waits behind the end of a stream.
+        f.l.notify(
+            "Controller not connected",
+            "Unplug it and plug it in again.",
         );
-        assert!(f.frame(tap_key(Key::Enter).to_vec()).is_empty());
+        f.settle();
+        let stays = matches!(f.l.dialog, Dialog::ConnectFailed { .. });
+        assert_eq!(stays, failure == Failure::Stream);
+        f.press(Key::Escape);
+        f.settle();
+        assert_eq!(
+            shows(&f, "Controller not connected"),
+            stays,
+            "{:?}",
+            f.drawn
+        );
+    }
+}
+
+/// Changing the main settings would not help where the game or its PC has its own.
+#[test]
+fn stream_settings_opens_the_layer_that_decides() {
+    let own = || serde_json::from_str::<crate::config::Overrides>(r#"{"hdr":true}"#).unwrap();
+    for layer in ["main", "pc", "game"] {
+        let (mut f, launch) = launching();
+        f.connecting = None;
+        let (host, app) = (launch.host_id, launch.app_id);
+        let Apps::Loaded(apps) = &f.hosts.list[0].apps else {
+            panic!("the PC's games are loaded");
+        };
+        let game = apps.iter().find(|a| a.id == app).unwrap().clone();
+        let record = &mut f.hosts.list[0].record;
+        if layer != "main" {
+            record.settings = Some(own());
+        }
+        if layer == "game" {
+            record.save_app_settings(&game.uuid, game.id, own());
+        }
+        let line = Some(settings_line((1920, 1080, 60, 20_000)));
+        f.l.start_failed(launch, "HDR output unavailable", line);
+        f.settle();
+        let at = f
+            .ctx
+            .read_response(Id::unique("launch-settings"))
+            .unwrap()
+            .rect
+            .center();
+        f.click_at(at, egui::PointerButton::Primary);
+        let expected = match layer {
+            "main" => Screen::Settings,
+            "pc" => Screen::HostSettings(host),
+            _ => Screen::AppSettings(host),
+        };
+        assert_eq!(f.l.screen, expected, "{layer}");
         assert!(f.no_dialog());
     }
 }
@@ -160,6 +282,21 @@ fn a_decoder_blocker_points_to_stream_settings() {
 }
 
 #[test]
+fn a_webos_tv_offers_no_network_test_it_does_not_have() {
+    let (mut f, launch) = launching();
+    f.connecting = None;
+    f.l.tv = true;
+    f.l.start_failed(
+        launch,
+        "The PC did not answer.",
+        Some(settings_line((1920, 1080, 60, 20_000))),
+    );
+    f.settle();
+    assert!(shows(&f, "Try again") && shows(&f, "Stream settings"));
+    assert!(!shows(&f, "Test the network"), "{:?}", f.drawn);
+}
+
+#[test]
 fn a_pending_port_check_is_neither_a_success_nor_a_second_request() {
     let (mut f, launch) = launching();
     f.connecting = None;
@@ -175,7 +312,8 @@ fn a_pending_port_check_is_neither_a_success_nor_a_second_request() {
     *test = CardTest::Running(rx);
     f.settle();
     let row = f.ctx.read_response(Id::unique("launch-test")).unwrap();
-    let clear = "No blocked ports were found. Check that the PC is online.";
+    let clear =
+        "This network lets streams out. If the stream still fails, check the firewall on the PC.";
     assert!(shows(&f, "Testing…") && !shows(&f, clear));
     assert!(
         f.click_at(row.rect.center(), egui::PointerButton::Primary)
@@ -261,7 +399,7 @@ fn the_actions_fit_small_windows_and_scroll_to_keyboard_focus() {
         launch,
         "The PC did not answer. ".repeat(30),
         Some(settings_line((3840, 2160, 120, 45_000))),
-        true,
+        Failure::Reconnect,
     );
     for id in [
         "launch-retry",
@@ -391,18 +529,33 @@ fn launch_scene_screenshots() {
         }
         if failure {
             f.connecting = None;
-            let body = format!(
-                "{}\n\n{}",
-                tr("The PC did not answer in time."),
-                tr(
-                    "Automatic reconnecting stopped. Your game was not quit; check the connection and try again."
-                )
-            );
+            let (body, failure) = if matches!(name, "failed-de" | "failed-small") {
+                // The longest body: a stream a firewall blocks, with the ports to allow.
+                let body = format!(
+                    "{}\n\n{}\nTCP 48010\nUDP 47998\nUDP 47999\nUDP 48000",
+                    tr(
+                        "The PC answered, but the stream could not connect to it. A firewall is probably blocking the stream."
+                    ),
+                    tr(
+                        "Ports to allow in the PC’s firewall, and to forward on the router if you play over the internet:"
+                    ),
+                );
+                (body, Failure::Stream)
+            } else {
+                let body = format!(
+                    "{}\n\n{}",
+                    tr("The PC did not answer in time."),
+                    tr(
+                        "Automatic reconnecting stopped. Your game was not quit; check the connection and try again."
+                    )
+                );
+                (body, Failure::Reconnect)
+            };
             f.l.connection_failed(
                 launch,
                 body,
                 Some(settings_line((1920, 1080, 60, 20_000))),
-                true,
+                failure,
             );
             if let Dialog::ConnectFailed { test, .. } = &mut f.l.dialog {
                 *test = CardTest::Done(Outcome::Clear);

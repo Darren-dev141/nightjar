@@ -1,4 +1,5 @@
 // FramePacer core pacing, vsync selection, present-ahead commitment and partial deadlines.
+// Moonlight-X (see SOURCE), modified 2026-12-21 for RamazanKara/Rubylight to skip stable fits.
 
 #include "frame_pacer.h"
 #include "frame_pacer_internal.h"
@@ -702,6 +703,7 @@ bool FramePacer::setVsyncPeriod(int64_t periodNs, bool authoritative) {
     vsyncsSinceFit_ = 0;
     resumedSamples_ = 0;
     recentVsyncDeltas_.clear();
+    consecutiveInMode_ = 0;
     inferredSamples_.clear();
     // A fractional mode change can arrive in the middle of a stutter. Preserve the
     // slot count and any pending correction while resetting the clock fit and phase.
@@ -1310,9 +1312,25 @@ bool FramePacer::trackVsync(int64_t vsyncNs) {
         if (recentVsyncDeltas_.size() > kMinVsyncsForPeriod) {
             recentVsyncDeltas_.pop_front();
         }
-        const int64_t corroborated = detectCorroboratedPeriod(recentVsyncDeltas_, modePeriodNs());
-        if (corroborated > 0) {
-            changed = inferVsyncPeriod(corroborated);
+        // If every interval is within 2% of the same mode, all normalized multiples
+        // are one and their rounded mean is also within 2%. The detector must reject
+        // this window, so keep its history but skip the sort and fit. Even a small
+        // authoritative correction can move the bounds without clearing the history.
+        const int64_t mode = modePeriodNs();
+        if (deltaModeNs_ != mode) {
+            deltaModeNs_ = mode;
+            consecutiveInMode_ = 0;
+        }
+        if (std::llabs(sinceLastNs - mode) <= mode / 50) {
+            consecutiveInMode_ = std::min(consecutiveInMode_ + 1, kMinVsyncsForPeriod);
+        } else {
+            consecutiveInMode_ = 0;
+        }
+        if (consecutiveInMode_ < kMinVsyncsForPeriod) {
+            const int64_t corroborated = detectCorroboratedPeriod(recentVsyncDeltas_, mode);
+            if (corroborated > 0) {
+                changed = inferVsyncPeriod(corroborated);
+            }
         }
     }
     advanceVsyncIndex(vsyncNs);

@@ -36,7 +36,7 @@
     <string name="pair_fail">ПК перервав сполучення, наприклад тому, що PIN-код не було введено вчасно. Почніть сполучення знову й введіть новий PIN-код на ПК.</string>
     <string name="pair_already_in_progress">Інший запит на створення пари очікує на відповідь. Завершіть дію на ПК або зачекайте, доки мине термін дії запиту, і повторіть спробу.</string>
     <string name="wol_pc_online">Комп’ютер у мережі</string>
-    <string name="wol_no_mac">Спершу підключіться, поки ПК не спить.\nДив. «Налаштування Wake-on-LAN» у меню ПК.</string>
+    <string name="wol_no_mac">Nightjar поки не може розбудити цей ПК. Увімкніть його самостійно й дайте Nightjar один раз підключитися. Після цього Nightjar зможе спробувати його розбудити.</string>
     <string name="wol_waking_pc">ПК прокидається…</string>
     <string name="wol_fail">Не вдалося надіслати пакети Wake-on-LAN</string>
     <string name="unpair_success">Сполучення скасовано</string>
@@ -52,22 +52,20 @@
     <string name="message_decoding_reset">Декодування відео постійно не вдавалося.\nНалаштування трансляції скинуто.</string>
     <string name="error_usb_prohibited">Адміністратор пристрою заблокував доступ до USB.</string>
     <string name="unable_to_pin_shortcut">Ваш лаунчер не може додавати ярлики.</string>
-    <string name="video_decoder_init_failed">Не вдалося запустити відео.\nСпробуйте нижчу роздільну здатність або частоту кадрів.</string>
-    <string name="no_video_received_error">Від ПК не отримано відео.</string>
-    <string name="no_frame_received_error">Знизьте бітрейт або використайте швидшу мережу.</string>
-    <string name="early_termination_error">Не вдалося почати трансляцію.\nЗакрийте захищені відео або перезапустіть ПК.</string>
+    <string name="video_decoder_init_failed">Не вдалося запустити відео на цьому пристрої. Виберіть у налаштуваннях нижчу роздільну здатність або інший відеокодек і спробуйте ще раз.</string>
+    <string name="no_video_received_error">ПК відповів, але відео не надійшло. Імовірно, трансляцію блокує брандмауер.</string>
+    <string name="no_frame_received_error">Відео надійшло, але без жодного повного кадру. Знизьте бітрейт або використайте швидшу мережу і спробуйте ще раз.</string>
+    <string name="early_termination_error">На ПК відкрито захищене відео, яке не можна транслювати. Закрийте його на ПК і почніть трансляцію знову.</string>
     <string name="early_stop_error">ПК завершив трансляцію до першого кадру.\nМожливо, гра закрилася. Запустіть її знову.</string>
     <string name="host_failure_reason">ПК повідомляє: %1$s</string>
     <string name="frame_conversion_error">Помилка кодування відео на ПК.\nВимкніть HDR або змініть роздільну здатність.</string>
-    <string name="check_ports_msg">Перевірте брандмауер і переадресацію для портів:</string>
+    <string name="check_ports_msg">Порти, які треба дозволити в брандмауері ПК, а для гри через інтернет — ще й переадресувати на роутері:</string>
     <string name="conn_establishing_title">Підключення</string>
     <string name="conn_establishing_msg">Встановлення з’єднання</string>
     <string name="conn_metered">За дані в цій мережі може стягуватися плата, а трансляція використовує їх багато.</string>
     <string name="conn_starting">Запуск</string>
     <string name="conn_error_title">Не вдалося підключитися</string>
     <string name="conn_terminated_title">Трансляцію завершено</string>
-    <string name="conn_terminated_msg">З’єднання було розірвано.</string>
-    <string name="error_code_prefix">Код помилки:</string>
     <string name="ip_hint">IP-адреса або ім’я ПК</string>
     <string name="searching_pc">Пошук ПК…</string>
     <string name="yes">Так</string>
@@ -109,7 +107,7 @@
     <string name="addpc_success">ПК додано</string>
     <string name="addpc_unknown_host">ПК не знайдено. Перевірте адресу.</string>
     <string name="addpc_enter_ip">Введіть IP-адресу або ім’я ПК</string>
-    <string name="addpc_wrong_sitelocal">Для трансляції через інтернет використовуйте публічну IP-адресу роутера.</string>
+    <string name="addpc_wrong_sitelocal">Ця адреса належить до іншої домашньої мережі. Підключіть цей пристрій до мережі ПК або скористайтеся VPN чи зовнішньою адресою роутера.</string>
     <string name="title_resolution_list">Роздільна здатність</string>
     <string name="summary_resolution_list">Роздільність відео, яку надсилає ПК. Вища дає чіткішу картинку, але потребує більше каналу й потужності декодування.</string>
     <string name="title_fps_list">Частота кадрів</string>
@@ -370,11 +368,11 @@
     <string name="vulkan_reason_start">Не вдалося запустити рендерер.</string>
     <string name="vulkan_overrides_upscaling">Рендеринг через Vulkan увімкнено, тому масштабування не використовується.</string>
     <string name="upscaling_vulkan_short">Вимкнено під час рендерингу через Vulkan</string>
-    <string name="vulkan_renderer_failed">Рендерер Vulkan припинив працювати: %1$s\n\nВимкніть «Рендеринг через Vulkan» у налаштуваннях відео та запустіть трансляцію знову.</string>
-    <string name="stream_vulkan_behind">«Рендеринг через Vulkan» не встигає на цьому екрані. Вимкніть його в налаштуваннях відео, щоб зображення йшло плавно.</string>
+    <string name="vulkan_renderer_failed">Рендерер Vulkan припинив працювати: %1$s\n\nВимкніть «Рендеринг через Vulkan» у розділі Налаштування, Додатково та запустіть трансляцію знову.</string>
+    <string name="stream_vulkan_behind">«Рендеринг через Vulkan» не встигає на цьому екрані. Вимкніть його у розділі Налаштування, Додатково, щоб зображення йшло плавно.</string>
     <string name="vulkan_failure_unknown">невідома помилка</string>
     <string name="decoder_failed">Відеодекодер припинив працювати: %1$s\n\nЗапустіть трансляцію знову. Якщо це повториться, зменште роздільну здатність у налаштуваннях.</string>
-    <string name="decoder_failed_vulkan">Відеодекодер припинив працювати: %1$s\n\nВимкніть «Рендеринг через Vulkan» у налаштуваннях відео або зменште роздільну здатність і запустіть трансляцію знову.</string>
+    <string name="decoder_failed_vulkan">Відеодекодер припинив працювати: %1$s\n\nВимкніть «Рендеринг через Vulkan» у розділі Налаштування, Додатково або зменште роздільну здатність і запустіть трансляцію знову.</string>
     <string name="upscaling_fallback">Масштабування: прямий вивід. %1$s</string>
     <string name="upscaling_hdr">HDR/10-біт використовує прямий вивід, щоб зберегти колір і точність.</string>
     <string name="upscaling_pyrowave">Трансляції PyroWave використовують SGSR на GPU і для FSR, і для SGSR.</string>
@@ -546,7 +544,7 @@
     <string name="wake_relay_sent">Сигнал пробудження надіслано. Чекаємо запуску %1$s…</string>
     <string name="wake_relay_awake">ПК %1$s прокинувся.</string>
     <string name="wake_relay_sent_no_answer">Сигнал пробудження дійшов до домашньої мережі, але ретранслятор пробудження перестав відповідати. Можливо, %1$s ще запускається: перевірте знову за хвилину.</string>
-    <string name="wake_relay_timed_out">Сигнал пробудження дійшов до домашньої мережі, але ПК %1$s не відповів протягом 45 секунд. Перевірте «Налаштування Wake-on-LAN» у меню ПК.</string>
+    <string name="wake_relay_timed_out">Сигнал пробудження дійшов до домашньої мережі, але ПК %1$s не відповів протягом 45 секунд. Перевірте, що Wake-on-LAN увімкнено в мікропрограмі та налаштуваннях мережевого адаптера.</string>
     <string name="wake_relay_rate_limited">Забагато запитів на пробудження %1$s останнім часом. Повторіть через %2$d с.</string>
     <string name="wake_relay_refused">Ретранслятор пробудження відхилив запит. Перевірте, чи правильно йде годинник цього пристрою, або підключіться один раз із домашньої мережі, щоб оновити доступ до пробудження.</string>
     <string name="wake_relay_offline">Ретранслятор пробудження (%1$s) не в мережі, тому розбудити %2$s віддалено не вдалося. Увімкніть ретранслятор або розбудіть %2$s із домашньої мережі.</string>
@@ -1123,4 +1121,6 @@
     <string name="low_latency_release_fast_vsync">Швидкий V-Sync</string>
     <string name="low_latency_release_immediate">Негайно</string>
     <string name="tag_unused_fast_vsync_rate">Потрібен збіг FPS потоку та частоти екрана</string>
+    <string name="stream_ended_by_pc_error">ПК завершив трансляцію з помилкою (%1$s). Перевірте екран ПК і його застосунок для трансляції, потім підключіться знову.</string>
+    <string name="library_unpaired">%1$s більше не впізнає цей пристрій. Створіть пару знову, щоб побачити ігри.</string>
 </resources>

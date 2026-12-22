@@ -87,7 +87,8 @@ pub(super) fn pair_error(error: &nightjar_core::http::Error) -> String {
 impl Hosts {
     /// Starts pairing with `pin`; the host's user types it in its web UI.
     pub fn pair(&mut self, id: u64, pin: String, passphrase: Option<String>) {
-        self.start_pairing(
+        self.cancel_pairing();
+        self.begin_pairing(
             id,
             match passphrase {
                 Some(passphrase) => Secret::OneTime { pin, passphrase },
@@ -103,17 +104,17 @@ impl Hosts {
             .get(id)
             .is_some_and(|host| pins_another(&host.record, &link.cert_sha256))
         {
-            self.refuse_link(id);
+            self.refuse_pairing(id, PAIR_LINK_MISMATCH);
             return;
         }
+        self.cancel_pairing();
         self.link_claims.insert(id, link.cert_sha256);
-        self.start_pairing(id, Secret::Link(Box::new(link)));
+        self.begin_pairing(id, Secret::Link(Box::new(link)));
     }
 
-    /// Ends the pairing at `id`, if one runs, with what a link to another certificate gets.
-    fn refuse_link(&mut self, id: u64) {
+    fn refuse_pairing(&mut self, id: u64, reason: &str) {
         self.cancel_pairing();
-        let result = Err(PAIR_LINK_MISMATCH.into());
+        let result = Err(reason.into());
         let _ = self.sender.send(Event::Paired {
             id,
             request: self.pairing_generation,
@@ -125,30 +126,49 @@ impl Hosts {
     pub(super) fn drop_link_claiming_known_pc(&mut self, id: u64) {
         eprintln!("nightjar: a pairing link's address claims a known PC with another certificate");
         if self
-            .pairing
+            .pending_pair
             .as_ref()
-            .is_some_and(|(pairing, _)| *pairing == id)
+            .is_some_and(|(pending, _)| pending.id == id)
+            || self
+                .pairing
+                .as_ref()
+                .is_some_and(|(pairing, _)| *pairing == id)
         {
-            self.refuse_link(id);
+            self.refuse_pairing(id, PAIR_LINK_MISMATCH);
         }
         self.remove(id);
     }
 
-    fn start_pairing(&mut self, id: u64, secret: Secret) {
-        self.cancel_pairing();
+    pub(super) fn fail_pending_pair(&mut self, id: u64, why: &str) {
+        if self
+            .pending_pair
+            .as_ref()
+            .is_some_and(|(pending, _)| pending.id == id)
+        {
+            self.refuse_pairing(id, why);
+        }
+    }
+
+    pub(super) fn resume_pairing(&mut self, id: u64) {
+        if self
+            .pending_pair
+            .as_ref()
+            .is_some_and(|(pending, _)| pending.id == id)
+            && let Some((pending, secret)) = self.pending_pair.take()
+        {
+            let kept = self.canonical_id(id);
+            if self.get(kept).is_some_and(|host| {
+                pending.owns(host.connect_address(), http_port(host.record.http_port))
+            }) {
+                self.begin_pairing(kept, secret);
+            } else {
+                self.refuse_pairing(kept, PAIR_UNVERIFIED);
+            }
+        }
+    }
+
+    fn begin_pairing(&mut self, id: u64, secret: Secret) {
         let request = self.pairing_generation;
-        let known_otherwise: Vec<String> = match &secret {
-            Secret::Link(link) => self
-                .list
-                .iter()
-                .filter(|host| {
-                    !host.record.unique_id.is_empty()
-                        && pins_another(&host.record, &link.cert_sha256)
-                })
-                .map(|host| host.record.unique_id.clone())
-                .collect(),
-            _ => Vec::new(),
-        };
         let Some(identity) = self.identity.clone() else {
             let _ = self.sender.send(Event::Paired {
                 id,
@@ -170,8 +190,34 @@ impl Hosts {
             (self.waker)();
             return;
         };
-        let mut record = host.connect_record();
-        record.server_certificate = None;
+        if host.record.unique_id.is_empty() {
+            // Resolve first, so even a fast handshake cannot save credentials
+            // on a provisional card or race another service with the same ID.
+            let polling = host.asked_poll.is_some();
+            self.pending_pair = Some((Box::new(host.target()), secret));
+            if !polling {
+                self.poll_one(id);
+            }
+            return;
+        }
+        let selected = self.selection(Some(host), host.record.server_id());
+        let record = host.connect_record();
+        if !selected.accepts(&record.address, http_port(record.http_port)) {
+            self.refuse_pairing(id, PAIR_UNVERIFIED);
+            return;
+        }
+        if let Secret::Link(link) = &secret
+            && (pins_another(&record, &link.cert_sha256)
+                || (!link.unique_id.is_empty() && link.unique_id != record.server_id())
+                || !nightjar_core::hosts::siblings::same_address(&record.address, &link.host)
+                || http_port(record.http_port) != link.port)
+        {
+            self.refuse_pairing(id, PAIR_LINK_MISMATCH);
+            return;
+        }
+        let mut entry = nightjar_core::hosts::HostEntry::default();
+        entry.shared.unique_id = record.server_id().to_owned();
+        entry.shared.server_certificate = record.server_certificate.clone();
         let client = match client_for(&identity, &record, &record.address) {
             Ok(client) => Arc::new(client),
             Err(e) => {
@@ -185,33 +231,31 @@ impl Hosts {
             }
         };
         self.pairing = Some((id, client.clone()));
-        let core_secret = match secret {
-            Secret::Pin(pin) => nightjar_core::hosts::pairing::PairSecret::Pin(pin),
-            Secret::OneTime { pin, passphrase } => {
-                nightjar_core::hosts::pairing::PairSecret::OneTime { pin, passphrase }
-            }
-            Secret::Link(link) => nightjar_core::hosts::pairing::PairSecret::Link(link),
-        };
         self.spawn("pair", move || {
-            let result = nightjar_core::hosts::pairing::execute_pair(
-                &client,
-                &core_secret,
-                &known_otherwise,
+            let result = nightjar_core::hosts::pairing::execute_pair_for_entry(
+                &client, &secret, &entry, false,
             )
-            .map_err(|err| match err {
-                Ok(kind) => format_pair_failure(kind),
-                Err(e) => describe(&e),
+            .map_err(format_pair_failure)
+            .and_then(|der| {
+                if entry.shared.server_certificate.is_some()
+                    && entry.server_certificate_der().as_ref() != Some(&der)
+                {
+                    return Err(PAIR_UNVERIFIED.into());
+                }
+                Ok(nightjar_core::http::pem_encode_certificate(&der))
             });
-            Some(Event::Paired {
+            Some(selected.checked(Event::Paired {
                 id,
                 request,
                 result,
-            })
+            }))
         });
     }
 
     pub fn cancel_pairing(&mut self) {
         self.pairing_generation += 1;
+        self.pending_pair = None;
+        self.link_claims.clear();
         if let Some((_, client)) = self.pairing.take() {
             client.cancel_pending_requests();
         }
@@ -272,11 +316,24 @@ impl Hosts {
             return Ok(());
         };
         let record = host.connect_record();
+        let selected = self.selection(Some(host), record.server_id());
+        if !selected.accepts(&record.address, http_port(record.http_port)) {
+            return Err(UNPAIR_FAILED.into());
+        }
         self.spawn("unpair", move || {
             let result = client_for(&identity, &record, &record.address)
                 .map_err(|_| UNPAIR_FAILED.to_string())
-                .and_then(|client| client.unpair().map_err(|e| unpair_error(&e)));
-            Some(Event::Unpaired { id, result })
+                .and_then(|client| {
+                    let (info, path) = client
+                        .server_info_checked(true)
+                        .map_err(|_| UNPAIR_FAILED.to_owned())?;
+                    if path != InfoPath::Pinned || record.check_server_id(&info.unique_id).is_err()
+                    {
+                        return Err(UNPAIR_FAILED.to_owned());
+                    }
+                    client.unpair().map_err(|e| unpair_error(&e))
+                });
+            Some(selected.checked(Event::Unpaired { id, result }))
         });
         Ok(())
     }
@@ -287,6 +344,7 @@ impl Hosts {
         let uid = {
             let Some(host) = self.get_mut(id) else { return };
             host.record.server_certificate = None;
+            host.record.internet_play = None;
             host.apps = Apps::NotLoaded;
             Arc::make_mut(&mut host.art).clear();
             Arc::make_mut(&mut host.ambient).clear();
@@ -297,7 +355,7 @@ impl Hosts {
             host.native = Native::default();
             host.reset_hub_state();
             host.set_classic_apps(None);
-            host.native_epoch += 1;
+            host.invalidate_identity();
             host.record.unique_id.clone()
         };
         if !uid.is_empty()
