@@ -272,6 +272,10 @@ pub struct WorkstationCapabilities {
     /// Host supports full-desktop presentation mode in addition to individual app windows.
     #[serde(default, skip_serializing_if = "is_false")]
     pub desktop_presentation: bool,
+    /// Host says when it stops sending one window (`RWVD` with an `RWVE` payload), if the
+    /// video request asked for it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub window_end: bool,
 }
 
 impl WorkstationCapabilities {
@@ -285,6 +289,7 @@ impl WorkstationCapabilities {
             && !self.multi_app
             && !self.microphone
             && !self.desktop_presentation
+            && !self.window_end
     }
 }
 
@@ -1584,7 +1589,8 @@ mod tests {
             "files_download": true,
             "multi_app": true,
             "microphone": true,
-            "desktop_presentation": true
+            "desktop_presentation": true,
+            "window_end": true
         });
         let full: Status = serde_json::from_value(value.clone()).unwrap();
         assert!(!full.capabilities.security_key);
@@ -1595,6 +1601,7 @@ mod tests {
         assert!(full.capabilities.multi_app);
         assert!(full.capabilities.microphone);
         assert!(full.capabilities.desktop_presentation);
+        assert!(full.capabilities.window_end);
         assert!(!full.capabilities.is_empty());
         assert_eq!(serde_json::to_value(&full).unwrap(), value);
     }

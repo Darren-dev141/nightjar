@@ -5865,6 +5865,8 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
         multi_app: multi_app != JNI_FALSE,
         microphone: microphone != JNI_FALSE,
         desktop_presentation: desktop_presentation != JNI_FALSE,
+        // Android doesn't act on the end of a window yet, so it never asks for it.
+        window_end: false,
     };
     let reply = ok_json(set_capabilities(
         handle,

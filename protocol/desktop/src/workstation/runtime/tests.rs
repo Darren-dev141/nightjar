@@ -2334,6 +2334,7 @@ fn desktop_paused_resume_failure_cancels_old_stream_on_capable_host() {
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -2512,6 +2513,7 @@ fn desktop_paused_resume_refusal_cancels_old_stream_on_capable_host() {
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -2858,6 +2860,7 @@ fn verify_detached_cancellation(cancel_before_disconnect: bool) {
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -3431,6 +3434,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -3886,6 +3890,7 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -4128,6 +4133,7 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -4382,6 +4388,7 @@ fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_res
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -4603,6 +4610,7 @@ fn presentation_switch_keeps_stable_presentation_and_latest_continuity_tuple() {
         &record,
         &client,
         FakeWindowBackend::default(),
+        false,
     )
     .err()
     .expect("retired token must be rejected");
@@ -4689,6 +4697,7 @@ fn detached_resume_keeps_selection_history_without_a_transfer_and_rejects_retire
         &record,
         &client,
         FakeWindowBackend::default(),
+        false,
     );
     assert_eq!(
         result.err().as_deref(),
@@ -4814,6 +4823,7 @@ fn reattach_discards_detached_session_on_host_cert_generation_or_role_mismatch()
         &rec_b,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(!resumed);
@@ -5937,6 +5947,104 @@ fn a_refused_picture_requests_a_keyframe_at_most_once_a_second_and_only_for_a_vi
     let requests = host.join().unwrap();
     assert_eq!(requests.len(), 2, "one request for each refused picture");
     assert!(requests[1] - requests[0] >= Duration::from_millis(900));
+}
+
+#[test]
+fn a_window_the_host_stopped_is_asked_for_again_and_reported_if_it_keeps_failing() {
+    const HEVC_IDR: &[u8] =
+        include_bytes!("../../../../desktop-media/tests/fixtures/hevc-420-8.bin");
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
+    let ticket = test_ticket_on(server.port());
+    let record = test_record(server_id.certificate_pem());
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+
+    // The window fails right after each of the first three layouts.
+    let host =
+        std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&token, generation, Duration::from_secs(5))
+                .expect("accept");
+            let mut layouts = 0u8;
+            while let Ok(raw) = transport.receive() {
+                if !raw.starts_with(b"RWBN") {
+                    continue;
+                }
+                if !matches!(raw.get(5), Some(5 | 6)) {
+                    let _ = transport.respond(|srv, req_raw, _| -> Result<(), WireError> {
+                        let _ = srv.receive(&token, generation, req_raw)?;
+                        Err(WireError::Denied)
+                    });
+                    continue;
+                }
+                assert_eq!(raw[6] & 2, 2, "every request asks to hear about the end");
+                layouts += 1;
+                let mut track = sample_video_track(10, 1280, 720);
+                track.incarnation = u64::from(layouts);
+                let key =
+                    transport
+                        .respond(|srv, req_raw, send| -> Result<[u8; 16], WireError> {
+                            let (streams, reply) = srv
+                                .receive(&token, generation, req_raw)?
+                                .video([0xC0 + layouts; 16], &[track], &[], None)?;
+                            let key = *streams[0].key;
+                            send_reply(send, &reply)?;
+                            Ok(key)
+                        })
+                        .expect("accept video request");
+                if layouts <= 3 {
+                    let end = nightjar_core::work_video::end_of_track(&key, &track);
+                    let mut record = b"RWVD\x01\0\0\0".to_vec();
+                    for id in [generation, track.window, track.incarnation] {
+                        record.extend_from_slice(&id.to_le_bytes());
+                    }
+                    record.extend_from_slice(&end);
+                    transport.send(&record).unwrap();
+                } else {
+                    for rec in test_aes_gcm::build_rwvd_idr_records(
+                        generation,
+                        track.window,
+                        track.incarnation,
+                        &key,
+                        1,
+                        HEVC_IDR,
+                    ) {
+                        let _ = transport.send(&rec);
+                    }
+                }
+            }
+            layouts
+        });
+
+    let mut rt = WorkSessionRuntime::connect(
+        1,
+        ticket,
+        &record,
+        &client_id,
+        FakeWindowBackend::default(),
+        true,
+    )
+    .unwrap();
+    let mut sink = NoopVideoSink::default();
+    let mut notices = Vec::new();
+    // The requests wait 0, 1 and 2 seconds.
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while sink.presented_count == 0 && Instant::now() < deadline {
+        let _ = rt.poll_channels_or_teardown(&mut sink);
+        if let Some(notice) = rt.take_video_negotiation_notice() {
+            notices.push((rt.video_revision, notice));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(sink.presented_count, 1, "the window came back");
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(
+        notices[0].0, 2,
+        "the first failure recovers without a message"
+    );
+    drop(rt);
+    assert_eq!(host.join().unwrap(), 4);
 }
 
 #[test]

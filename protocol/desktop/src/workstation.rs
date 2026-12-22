@@ -4916,6 +4916,10 @@ impl WorkCoordinator {
             return;
         };
         let record = host.connect_record();
+        let window_end = self
+            .hosts
+            .get(&host_id)
+            .is_some_and(|entry| entry.extras.capabilities.window_end);
         let connect_result =
             if let Some(detached) = self.detached_sessions.remove(&host_id).filter(|_| retained) {
                 WorkSessionRuntime::reattach_from_ticket(
@@ -4925,14 +4929,16 @@ impl WorkCoordinator {
                     &record,
                     &identity,
                     SdlWindowBackend::new(),
+                    window_end,
                 )
             } else {
-                WorkSessionRuntime::connect_from_ticket(
+                WorkSessionRuntime::connect(
                     host_id,
                     ticket.clone(),
                     &record,
                     &identity,
                     SdlWindowBackend::new(),
+                    window_end,
                 )
                 .map(|runtime| (runtime, false))
             };

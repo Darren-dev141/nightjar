@@ -87,6 +87,18 @@ const MAX_VIDEO_NEGOTIATION_RETRIES: u8 = 2;
 /// Shortest and longest wait between two keyframe requests after decode failures.
 const KEYFRAME_REQUEST_MIN: Duration = Duration::from_secs(1);
 const KEYFRAME_REQUEST_MAX: Duration = Duration::from_secs(30);
+/// A window that the host stops again within this time after it came back keeps failing.
+const WINDOW_KEEPS_FAILING: Duration = Duration::from_secs(120);
+
+/// The last window that the host stopped.
+#[derive(Clone, Copy)]
+struct EndedWindow {
+    at: Instant,
+    /// The layout it was in, and how many windows that had.
+    layout: u64,
+    windows: usize,
+    reported: bool,
+}
 
 /// How long to wait after a keyframe request sent `now`, or `None` while the last one
 /// still has to wait. A request briefly releases input in every window, so a window that
@@ -520,6 +532,8 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     lost_pictures: BTreeSet<SurfaceKey>,
     /// Time of the last keyframe request for them and the wait after it.
     keyframe_request: Option<(Instant, Duration)>,
+    window_ended: Option<EndedWindow>,
+    window_notice: Option<&'static str>,
     has_presented_frame: bool,
     confirmed_clipboard_access: Option<ClipboardAccess>,
     pending_clipboard_bind: Option<(ClipboardAccess, bool)>,
@@ -648,6 +662,8 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             video_keyframe_needed_on_resume: false,
             lost_pictures: BTreeSet::new(),
             keyframe_request: None,
+            window_ended: None,
+            window_notice: None,
             has_presented_frame: false,
             confirmed_clipboard_access: None,
             pending_clipboard_bind: None,
@@ -737,6 +753,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         record: &HostRecord,
         identity: &ClientIdentity,
         backend: B,
+        window_end: bool,
     ) -> Result<(Self, bool), String> {
         let endpoint = WorkTlsEndpoint::prepare(&ticket, record, identity)?;
         if detached.retired_token(&ticket) {
@@ -750,7 +767,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 transfer.cancel();
             }
             drop(detached);
-            return Self::connect_from_ticket(host_id, ticket, record, identity, backend)
+            return Self::connect(host_id, ticket, record, identity, backend, window_end)
                 .map(|runtime| (runtime, false));
         }
         let scope = Scope {
@@ -778,6 +795,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         runtime.pending_file_cancels = detached.pending_file_cancels;
         runtime.pending_file_cancels_overflowed = detached.pending_file_cancels_overflowed;
         runtime.file_transfers = detached.transfers;
+        runtime.capabilities.window_end = window_end;
         if let Err(err) = runtime.dial_and_attach(identity) {
             runtime.shutdown_now();
             return Err(err);
@@ -823,6 +841,25 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     /// the live [`Channels`] and starting authenticated `work_video` negotiation.
     /// On dial failure, tears down locally and returns a truthful error without
     /// falling back to GameStream.
+    pub fn connect(
+        host_id: u64,
+        ticket: AttachmentTicket,
+        record: &HostRecord,
+        identity: &ClientIdentity,
+        backend: B,
+        window_end: bool,
+    ) -> Result<Self, String> {
+        let mut runtime = Self::open_from_ticket(host_id, ticket, record, identity, backend)?;
+        // The first video request already depends on it.
+        runtime.capabilities.window_end = window_end;
+        if let Err(err) = runtime.dial_and_attach(identity) {
+            runtime.shutdown_now();
+            return Err(err);
+        }
+        Ok(runtime)
+    }
+
+    #[cfg(test)]
     pub fn connect_from_ticket(
         host_id: u64,
         ticket: AttachmentTicket,
@@ -830,12 +867,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         identity: &ClientIdentity,
         backend: B,
     ) -> Result<Self, String> {
-        let mut runtime = Self::open_from_ticket(host_id, ticket, record, identity, backend)?;
-        if let Err(err) = runtime.dial_and_attach(identity) {
-            runtime.shutdown_now();
-            return Err(err);
-        }
-        Ok(runtime)
+        Self::connect(host_id, ticket, record, identity, backend, false)
     }
 
     /// Dials the validated mutual-TLS 1.3 ALPN `rubylight-work/1` endpoint,
@@ -1011,7 +1043,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     }
 
     pub fn take_video_negotiation_notice(&mut self) -> Option<&'static str> {
-        self.pending_video_error_notice.take()
+        self.pending_video_error_notice
+            .take()
+            .or_else(|| self.window_notice.take())
     }
 
     #[cfg(test)]
@@ -1438,7 +1472,8 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             return Err(VideoError::Conflict);
         }
         let next_rev = self.video_revision.saturating_add(1).max(1);
-        let pending = work_video::Pending::new(&mut self.controller, self.stamp, next_rev)?;
+        let pending = work_video::Pending::new(&mut self.controller, self.stamp, next_rev)?
+            .with_window_end(self.capabilities.window_end);
         let workspace = self.video_workspace;
         let Some(channels) = self.channels.as_mut() else {
             return Err(VideoError::Unavailable);
@@ -1497,6 +1532,32 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     fn note_lost_picture(&mut self, surface: SurfaceKey) {
         self.media_video.mark_idr_needed(surface);
         self.lost_pictures.insert(surface);
+    }
+
+    /// The host stopped a window because it closed, changed its size or can't be encoded.
+    /// Only a new layout tells which, so ask for one like after a lost picture. A closed
+    /// window is gone then. If one comes back and stops again, tell the player.
+    fn note_ended_window(&mut self, surface: SurfaceKey, now: Instant) {
+        self.note_lost_picture(surface);
+        let last = self.window_ended;
+        if last.is_some_and(|last| last.layout == self.video_revision) {
+            return;
+        }
+        let windows = self.windows.surface_count();
+        let failing = last.filter(|last| {
+            last.windows == windows && now.saturating_duration_since(last.at) < WINDOW_KEEPS_FAILING
+        });
+        if failing.is_some_and(|last| !last.reported) {
+            self.window_notice = Some(en(
+                "The PC can’t show one of your windows right now. Nightjar keeps trying.",
+            ));
+        }
+        self.window_ended = Some(EndedWindow {
+            at: now,
+            layout: self.video_revision,
+            windows,
+            reported: failing.is_some(),
+        });
     }
 
     /// The host sends keyframes only on request. After a lost picture, ask for one or the
@@ -2081,7 +2142,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             Ok(received) => received,
             Err(_) => return false,
         };
-        if received.request_keyframe {
+        if received.ended {
+            self.note_ended_window(surface, Instant::now());
+        } else if received.request_keyframe {
             self.note_lost_picture(surface);
         }
         if let Some(picture) = received.picture {
