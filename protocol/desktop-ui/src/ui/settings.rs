@@ -1474,6 +1474,10 @@ impl Launcher {
         if reset_all {
             *s = reset_to_defaults(s);
             (*custom_size_on, *custom_fps_on) = (None, None);
+            // The cap for mobile data is a row of the page too, though the profiles keep it.
+            if mobile_shown && !self.ios {
+                mobile_limit = 0;
+            }
             if self.sign_in == Some(true) {
                 commands.push(Command::SetSignIn(false));
             }

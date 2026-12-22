@@ -1116,8 +1116,13 @@ fn reset_all_asks_first_and_keeps_the_language() {
         f.l.settings.fps == 120 && shows(&f, "Reset all…"),
         "Cancel changes nothing"
     );
+    // The cap for mobile data is on the page while one is set.
+    f.l.profiles.mobile_limit_kbps = 5_000;
+    f.settle();
     click_text(&mut f, "Reset all…");
-    click_text(&mut f, "Reset all");
+    let commands = click_text(&mut f, "Reset all");
+    assert_eq!(f.l.profiles.mobile_limit_kbps, 0);
+    assert!(commands.iter().any(|c| matches!(c, Command::SaveProfiles)));
     assert_eq!(
         (f.l.settings.fps, f.l.settings.hdr, f.l.settings.language),
         (0, false, Language::English)
