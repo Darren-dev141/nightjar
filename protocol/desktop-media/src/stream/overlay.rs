@@ -38,8 +38,6 @@ pub struct Measures {
     pub decode_ms: Option<f32>,
     /// Nightjar's own drawing of a frame.
     pub render_ms: Option<f32>,
-    /// A decoded frame's other time until the display has it: its turn and the present call.
-    pub display_wait_ms: Option<f32>,
     /// Frames dropped because the decode queue overflowed: this device's, never in `loss_percent`.
     pub decoder_drops: Option<u64>,
     /// Negotiated video codec short label (e.g. `"HEVC"`, `"AV1"`, `"H.264"`, `"PyroWave"`).
@@ -167,6 +165,17 @@ pub fn health_rgb(health: Health) -> [u8; 3] {
     }
 }
 
+/// Debug's "Display wait": the average time a decoded frame spent waiting for its turn and in the
+/// present call, which "Present wait" also shows alone. `None` before a frame was measured.
+pub(super) fn display_wait_line(total_us: u64, frames: u32) -> Option<String> {
+    (frames > 0).then(|| {
+        format!(
+            "{:.2} ms (its turn and the present wait)",
+            total_us as f64 / f64::from(frames) / 1000.0
+        )
+    })
+}
+
 fn value(value: Option<f32>, decimals: usize) -> String {
     value
         .filter(|v| v.is_finite() && *v >= 0.0)
@@ -241,12 +250,6 @@ pub fn statistics(stream: &str, m: &Measures) -> Vec<(String, String)> {
         value(m.decode_ms, 2),
         value(m.render_ms, 2)
     );
-    if m.display_wait_ms.is_some() {
-        client.push_str(&format!(
-            " · {} ms display wait",
-            value(m.display_wait_ms, 2)
-        ));
-    }
     match m.decoder_sw {
         Some(true) => client.push_str(" · SW"),
         Some(false) => client.push_str(" · HW"),
@@ -485,7 +488,6 @@ mod tests {
             host_to_network_ms: None,
             decode_ms: Some(1.234),
             render_ms: Some(0.5),
-            display_wait_ms: None,
             decoder_drops: None,
             codec: None,
             chroma: None,
@@ -493,6 +495,15 @@ mod tests {
             capture_ms: None,
             decoder_sw: None,
         }
+    }
+
+    #[test]
+    fn the_display_wait_is_an_average_over_measured_frames() {
+        assert_eq!(display_wait_line(0, 0), None);
+        assert_eq!(
+            display_wait_line(12_300, 3).as_deref(),
+            Some("4.10 ms (its turn and the present wait)")
+        );
     }
 
     #[test]
@@ -761,18 +772,6 @@ mod tests {
                 "3.2 ms",
                 "1.23 ms decode · 0.50 ms render",
             ]
-        );
-        let waited = statistics(
-            "s",
-            &Measures {
-                display_wait_ms: Some(4.1),
-                decoder_sw: Some(false),
-                ..measured()
-            },
-        );
-        assert_eq!(
-            waited.last().unwrap().1,
-            "1.23 ms decode · 0.50 ms render · 4.10 ms display wait · HW"
         );
         let reported = statistics(
             "s",

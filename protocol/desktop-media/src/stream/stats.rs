@@ -474,6 +474,9 @@ impl Streaming {
                 avg(w.present_us as f64, w.shown) / 1000.0
             ),
         ));
+        if let Some(line) = overlay::display_wait_line(w.display_wait_us, w.display_wait_n) {
+            lines.push(("Display wait".into(), line));
+        }
         let mut pacing = pacing_label(self.pacer.mode, self.vrr.fell_back).to_owned();
         if self.pacer.host_grid() {
             pacing.push_str(", PC frame times");
@@ -672,8 +675,6 @@ impl Streaming {
                 .then(|| (avg(w.timing_host_us as f64, w.timing_n) / 1000.0) as f32),
             decode_ms: (decode_samples > 0).then_some(decode_ms as f32),
             render_ms: (w.shown > 0).then(|| (avg(w.render_us as f64, w.shown) / 1000.0) as f32),
-            display_wait_ms: (w.display_wait_n > 0)
-                .then(|| (avg(w.display_wait_us as f64, w.display_wait_n) / 1000.0) as f32),
             decoder_drops: (decoder_drops > 0).then_some(decoder_drops),
             codec: Some(codec_name(f.format)),
             chroma,
