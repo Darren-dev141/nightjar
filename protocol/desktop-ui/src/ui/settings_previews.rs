@@ -442,7 +442,12 @@ pub(super) fn paint_handle(
     } else {
         (knob_fill(interaction.active), *ON_SURFACE)
     };
-    out.push(Shape::circle(knob, R, fill, Stroke::new(1.5, ink_line)));
+    out.push(Shape::Circle(egui::epaint::CircleShape {
+        center: knob,
+        radius: R,
+        fill,
+        stroke: Stroke::new(1.5, ink_line),
+    }));
     for dir in [-1.0_f32, 1.0] {
         let (base, tip) = (knob.x + dir * 1.8, knob.x + dir * 4.4);
         out.push(Shape::line(

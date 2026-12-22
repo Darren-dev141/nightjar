@@ -768,7 +768,7 @@ pub fn show(
                 g.content.max,
             );
             // What the ring around a control at the page's edge needs.
-            let ring = glass::focus_reach();
+            let ring = glass::focus_reach(ctx);
             let pinned = footer_rect.top() - FOOTER_GAP - page_top >= LEAST_PAGE;
             let page_bottom = if pinned {
                 footer_rect.top() - FOOTER_GAP

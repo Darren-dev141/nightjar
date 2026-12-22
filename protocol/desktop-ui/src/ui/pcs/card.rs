@@ -5,6 +5,7 @@ use super::super::*;
 use super::{PcAction, PcLine};
 use crate::ui::design_tokens as t;
 use egui::{Galley, Shape};
+use std::sync::Arc;
 
 /// The narrowest a card gets while two or more share a row.
 const LEAST_W: f32 = 340.0;

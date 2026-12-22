@@ -259,7 +259,7 @@ impl Demo {
                             ui.add_space(gap);
                         }
                     }
-                    let tile = |id, icon, label, on| stream_menu::AppTile {
+                    let tile = |id: &'static str, icon: glyphs::Icon, label: &'static str, on: Option<bool>| stream_menu::AppTile {
                         id,
                         icon,
                         label,

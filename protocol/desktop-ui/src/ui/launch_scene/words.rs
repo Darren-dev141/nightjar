@@ -7,6 +7,7 @@ use crate::ui::design_tokens as t;
 use crate::ui::frame::{self, Form};
 use crate::ui::stage::{self, CoverAt, Picture};
 use egui::Galley;
+use std::sync::Arc;
 
 /// What stands before the first line.
 #[derive(Clone, Copy, Debug, PartialEq)]
