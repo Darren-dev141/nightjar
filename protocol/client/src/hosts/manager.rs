@@ -238,6 +238,12 @@ pub(super) struct Inner {
     pub(super) stun_resolver: Mutex<Option<ExternalIpv4Resolver>>,
     #[cfg(test)]
     pub(super) allow_loopback_stun: AtomicBool,
+    /// Loopback stands for a VPN's address in a test of what a PC gives there.
+    #[cfg(test)]
+    pub(super) loopback_is_vpn: AtomicBool,
+    /// Where a test says this device is.
+    #[cfg(test)]
+    pub(super) whereabouts: Mutex<Option<nightjar_policy::hosts::Whereabouts>>,
 }
 
 /// Default non-VPN direct UDP STUN resolver.
@@ -333,6 +339,10 @@ impl HostManager {
                 stun_resolver: Mutex::new(None),
                 #[cfg(test)]
                 allow_loopback_stun: AtomicBool::new(false),
+                #[cfg(test)]
+                loopback_is_vpn: AtomicBool::new(false),
+                #[cfg(test)]
+                whereabouts: Mutex::new(None),
             }),
         };
         mgr.reload_from_store();
@@ -759,8 +769,10 @@ impl HostManager {
             .collect();
         let mut handles = Vec::new();
         let mut cancels = Vec::new();
+        let mut uuids = Vec::new();
         for arc in arcs {
             let mut t = arc.lock().unwrap_or_else(|e| e.into_inner());
+            uuids.push(t.snapshot.entry.shared.unique_id.clone());
             t.poll_signal.stop();
             if let Some(h) = t.poll_thread.take() {
                 handles.push(h);
@@ -782,6 +794,10 @@ impl HostManager {
         for c in cancels {
             c.cancel();
         }
+        // After the cancels: a round that was about to start one finds itself cancelled.
+        for uuid in uuids {
+            crate::internet::end_beside(&uuid);
+        }
     }
 
     /// Stretches the background cadence for stably online and offline hosts. Values below
@@ -801,6 +817,7 @@ impl HostManager {
     /// requests. Resume forces one refresh per PC. Manual polls remain available.
     pub fn set_polling_paused(&self, paused: bool) {
         let mut cancels = Vec::new();
+        let mut uuids = Vec::new();
         {
             let tuples = self.inner.tuples.lock().unwrap_or_else(|e| e.into_inner());
             if self.inner.polling_paused.swap(paused, Ordering::AcqRel) == paused {
@@ -813,6 +830,9 @@ impl HostManager {
                 } else {
                     PollAction::Refresh
                 });
+                if paused {
+                    uuids.push(t.snapshot.entry.shared.unique_id.clone());
+                }
                 if paused
                     && t.active_is_background
                     && let Some(c) = t.active_cancel.take()
@@ -823,6 +843,9 @@ impl HostManager {
         }
         for cancel in cancels {
             cancel.cancel();
+        }
+        for uuid in uuids {
+            crate::internet::end_beside(&uuid);
         }
     }
 

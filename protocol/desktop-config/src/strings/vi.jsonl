@@ -3217,3 +3217,7 @@
 ["Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.", "Ẩn các thông báo trong lúc stream, chẳng hạn kết nối kém hoặc cài đặt mà stream này không dùng được. Tắt đi để thấy chúng khi hình hoặc tiếng có vấn đề."]
 ["Show games outside Nightjar", "Hiện trò chơi bên ngoài Nightjar"]
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "Trò chơi trên các PC của bạn xuất hiện trong phần tìm kiếm của thiết bị này, chạm vào để mở trang của trò chơi. Tên trò chơi chỉ nằm trên thiết bị này. Khóa bằng mã PIN sẽ tắt tính năng này."]
+["Offline · Looking over the internet…", "Ngoại tuyến · Đang tìm qua internet…"]
+["This device isn’t on this PC’s network, so Nightjar is looking for the PC over the internet. This can take a minute or two.", "Thiết bị này không ở trong mạng của PC này nên Nightjar đang tìm PC qua internet. Việc này có thể mất một hoặc hai phút."]
+["Looking for the PC…", "Đang tìm PC…"]
+["Not tried yet", "Chưa thử"]

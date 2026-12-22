@@ -11,4 +11,6 @@
     <string name="away_ready_connect_at_home">Fast fertig: Öffne Nightjar einmal in deinem Heimnetz, während der PC eingeschaltet ist. Danach erreicht dieses Gerät den PC auch aus anderen Netzwerken.</string>
     <string name="away_ready_not_offered">Die Streaming-App dieses PCs bietet „Über das Internet spielen“ nicht an. Nutze für unterwegs ein VPN wie Tailscale auf dem PC und auf diesem Gerät.</string>
     <string name="away_wake_unlikely">Dieses Gerät ist nicht im Netzwerk von %1$s, deshalb kommt ein Wecksignal von hier meist nicht an. Bitte jemanden zu Hause, den PC einzuschalten, oder lass ihn an, bevor du gehst.</string>
+    <string name="away_looking">Dieses Gerät ist nicht im Netzwerk dieses PCs. Nightjar sucht den PC deshalb über das Internet. Das kann ein bis zwei Minuten dauern.</string>
+    <string name="pc_offline_looking">Offline · Wird über das Internet gesucht…</string>
 </resources>

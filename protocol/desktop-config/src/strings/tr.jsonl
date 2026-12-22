@@ -3217,3 +3217,7 @@
 ["Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.", "Zayıf bağlantı veya bu yayının kullanamadığı bir ayar gibi yayın sırasındaki bildirimleri gizler. Görüntüde veya seste bir sorun olduğunda görmek için kapatın."]
 ["Show games outside Nightjar", "Oyunları Nightjar dışında göster"]
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "Bilgisayarlarınızdaki oyunlar bu cihazın aramasında görünür; dokununca oyunun sayfası açılır. Adları bu cihazda kalır. PIN kilidi bunu kapatır."]
+["Offline · Looking over the internet…", "Çevrimdışı · İnternet üzerinden aranıyor…"]
+["This device isn’t on this PC’s network, so Nightjar is looking for the PC over the internet. This can take a minute or two.", "Bu cihaz bu bilgisayarın ağında değil. Nightjar bu yüzden bilgisayarı internet üzerinden arıyor. Bu bir iki dakika sürebilir."]
+["Looking for the PC…", "Bilgisayar aranıyor…"]
+["Not tried yet", "Henüz denenmedi"]
