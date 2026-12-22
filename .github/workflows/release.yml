@@ -68,7 +68,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          sparse-checkout: app/build.gradle
+          sparse-checkout: |
+            app/build.gradle
+            RELEASE_NOTES.md
+            scripts/extract_release_notes.py
           sparse-checkout-cone-mode: false
       - name: Check the tag against the app version
         id: version
@@ -89,6 +92,32 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
+      # Without a section, the release body falls back to the short Play changelog. A stable tag
+      # fails here; a dry run only warns, because it may run before the notes are written.
+      - name: Check the stable release notes
+        if: ${{ !contains(steps.version.outputs.version, '-') }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PUBLISH: ${{ github.ref_type == 'tag' && !inputs.dry_run }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "scripts")
+          from extract_release_notes import extract_section
+
+          version = os.environ["VERSION"]
+          notes = Path("RELEASE_NOTES.md")
+          if not (notes.is_file() and extract_section(notes.read_text(encoding="utf-8"), version)):
+              message = (f"RELEASE_NOTES.md has no text for {version}; "
+                         f"add a '## New in {version}' section before tagging v{version}")
+              if os.environ["PUBLISH"] == "true":
+                  print(f"::error::{message}")
+                  raise SystemExit(1)
+              print(f"::warning::{message}")
+          PY
       - name: Check for a verified dry-run build to promote
         id: promote
         # Never promote prereleases / RCs. Only stable tag publications may promote a verified main
