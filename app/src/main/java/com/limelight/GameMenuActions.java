@@ -212,8 +212,9 @@ final class GameMenuActions {
         android.view.Surface target = surface;
         game.magnifier.withoutLens(restoreLens -> StreamScreenshot.capture(game, target, textureView, size[0], size[1], appLabel,
                 new StreamScreenshot.Callback() {
+                    @Override public void onCaptured() { restoreLens.run(); }
+
                     @Override public void onSaved(String filename) {
-                        restoreLens.run();
                         if (game.isFinishing() || game.isDestroyed()) return;
                         if (game.foreground && generation == game.foregroundGeneration) {
                             game.messages.alert(R.string.stream_screenshot_saved, Toast.LENGTH_SHORT);

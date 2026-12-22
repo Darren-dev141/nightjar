@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.PointerIcon;
 import android.view.View;
@@ -42,8 +43,7 @@ public final class MagnifierView extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), ink = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density;
     private Magnifier.Placement placement;
-    // The mouse button that is down was pressed on the lens.
-    private boolean mouseHeld;
+    private final MagnifierButtons buttons = new MagnifierButtons();
 
     public MagnifierView(Context context, Magnifier model, Host host) {
         super(context);
@@ -73,6 +73,7 @@ public final class MagnifierView extends View {
     public void place(Magnifier.Placement next) {
         placement = next;
         if (next == null) {
+            buttons.hidden();
             setVisibility(model.holdsPointers() ? INVISIBLE : GONE);
             return;
         }
@@ -90,14 +91,19 @@ public final class MagnifierView extends View {
         invalidate();
     }
 
-    /** Whether the mouse pressed the lens and still holds the button. */
-    public boolean ownsMouse() {
-        return mouseHeld;
+    /** Whether an event on its way to the stream belongs to a button that was pressed on the lens. */
+    public boolean takes(MotionEvent event) {
+        return buttons.overStream(event);
+    }
+
+    /** The same for a pen's or a mouse's button that comes as a key. */
+    public boolean takes(KeyEvent event) {
+        return buttons.takesKey(event);
     }
 
     /** Lets go of every pointer: the lens is hidden, or its stream is. */
     public void cancel() {
-        mouseHeld = false;
+        buttons.up();
         model.cancel();
     }
 
@@ -143,7 +149,7 @@ public final class MagnifierView extends View {
                 // A gesture that never ended would keep its fingers here for good.
                 cancel();
                 if (!model.down(id, x, y)) return false;
-                mouseHeld = event.getToolType(index) == MotionEvent.TOOL_TYPE_MOUSE;
+                buttons.down(event);
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
                 model.down(id, x, y);
@@ -162,7 +168,7 @@ public final class MagnifierView extends View {
                 boolean taken = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0;
                 int lift = model.up(id, taken ? Float.NaN : x, taken ? Float.NaN : y);
-                if (action == MotionEvent.ACTION_UP) mouseHeld = false;
+                if (action == MotionEvent.ACTION_UP) buttons.up();
                 if (lift == Magnifier.CLOSED) host.closed();
                 else host.changed();
                 if (action == MotionEvent.ACTION_UP) settle();
@@ -189,7 +195,11 @@ public final class MagnifierView extends View {
     /** The mouse passing over the lens is not passing over the game. */
     @Override
     public boolean onHoverEvent(MotionEvent event) {
-        return placement != null;
+        // TalkBack finds the lens under a finger through this.
+        super.onHoverEvent(event);
+        if (placement == null) return false;
+        buttons.hover(event);
+        return true;
     }
 
     @Override
@@ -204,8 +214,7 @@ public final class MagnifierView extends View {
                 return true;
             case MotionEvent.ACTION_BUTTON_PRESS:
             case MotionEvent.ACTION_BUTTON_RELEASE:
-                // A drag that began in the game keeps its buttons there while it crosses the lens.
-                return mouseHeld;
+                return buttons.overLens(event);
             default:
                 return false;
         }

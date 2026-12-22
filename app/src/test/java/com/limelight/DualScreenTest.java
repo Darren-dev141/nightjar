@@ -2,6 +2,7 @@ package com.limelight;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -143,6 +144,36 @@ public class DualScreenTest {
         game.dualScreenStarted = true;
         DualScreen.end(game);
         assertTrue(Shadows.shadowOf(RuntimeEnvironment.getApplication()).getBroadcastIntents().isEmpty());
+    }
+
+    /** The magnifier is open on the screen it was opened on, also after that screen's stream reconnected. */
+    @Test
+    public void theSecondScreenDoesNotOpenTheFirstOnesMagnifier() {
+        Application app = RuntimeEnvironment.getApplication();
+        String uuid = "dual-host";
+        com.limelight.computers.HostCapabilityCache.save(app, uuid,
+                com.limelight.nvstream.http.TestHosts.fixture("rubylight-30-serverinfo.xml"));
+        int displayId = org.robolectric.shadows.ShadowDisplayManager.addDisplay("w1920dp-h1080dp");
+        Intent intent = new Intent(app, Game.class).putExtra(Game.EXTRA_PC_UUID, uuid)
+                .putExtra(Game.EXTRA_APP_ID, 73).putExtra(Game.EXTRA_MAGNIFIER_OPEN, true);
+        try {
+            Game game = Robolectric.buildActivity(Game.class, intent).get();
+            PreferenceConfiguration prefs = new PreferenceConfiguration();
+            prefs.dualScreen = true;
+            ReflectionHelpers.setField(game, "prefConfig", prefs);
+            ReflectionHelpers.setField(game, "app", new com.limelight.nvstream.http.NvApp("Game", 73, false));
+
+            game.stageComplete("launch");
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+
+            Intent second = Shadows.shadowOf(game).getNextStartedActivity();
+            assertNotNull("the second stream starts", second);
+            assertTrue(DualScreen.isSecond(second));
+            assertFalse(second.hasExtra(Game.EXTRA_MAGNIFIER_OPEN));
+            assertTrue("the first keeps its own", game.getIntent().hasExtra(Game.EXTRA_MAGNIFIER_OPEN));
+        } finally {
+            org.robolectric.shadows.ShadowDisplayManager.removeDisplay(displayId);
+        }
     }
 
     @Test

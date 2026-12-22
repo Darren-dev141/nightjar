@@ -3,6 +3,8 @@ package com.limelight;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
@@ -99,9 +101,14 @@ final class GameMagnifier implements MagnifierView.Host {
         if (open) view.bringToFront();
     }
 
-    /** Whether the mouse holds the lens, so nothing it does is for the PC, a second button beside it included. */
-    boolean ownsMouse() {
-        return view != null && view.ownsMouse();
+    /** Whether an event on its way to the stream belongs to a mouse, touchpad or pen button pressed on the lens. */
+    boolean takes(MotionEvent event) {
+        return view != null && view.takes(event);
+    }
+
+    /** The same for a button that Android sends as a key. */
+    boolean takes(KeyEvent event) {
+        return view != null && view.takes(event);
     }
 
     /** Runs {@code capture} on a picture without the lens. It is given what brings the lens back. */

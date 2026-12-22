@@ -3,10 +3,12 @@ package com.limelight.ui;
 import android.app.Application;
 import android.content.Context;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 
+import com.limelight.binding.input.StylusButtonMapper;
 import com.limelight.binding.input.touch.Magnifier;
 
 import org.junit.Before;
@@ -15,6 +17,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -42,9 +45,10 @@ public class MagnifierViewTest implements MagnifierView.Host {
         Context context = RuntimeEnvironment.getApplication();
         frame = new FrameLayout(context);
         View game = new View(context);
-        game.setOnTouchListener((v, event) -> stream.add(name(event)));
-        game.setOnHoverListener((v, event) -> stream.add(name(event)));
-        game.setOnGenericMotionListener((v, event) -> stream.add(name(event)));
+        game.setOnTouchListener((v, event) -> view.takes(event) || stream.add(name(event)));
+        // As the stream does, which asks before it handles an event (GameTouchInput.routeMotionEvent).
+        game.setOnHoverListener((v, event) -> view.takes(event) || stream.add(name(event)));
+        game.setOnGenericMotionListener((v, event) -> view.takes(event) || stream.add(name(event)));
         frame.addView(game, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         model = new Magnifier(new float[] {Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN});
         model.setView(SCREEN, SCREEN, 2);
@@ -78,10 +82,10 @@ public class MagnifierViewTest implements MagnifierView.Host {
     }
 
     private void touch(int action, int index, float... points) {
-        dispatch(MotionEvent.TOOL_TYPE_FINGER, InputDevice.SOURCE_TOUCHSCREEN, action, index, 0, points);
+        dispatch(MotionEvent.TOOL_TYPE_FINGER, InputDevice.SOURCE_TOUCHSCREEN, action, index, 0, 0, 0, points);
     }
 
-    private boolean dispatch(int tool, int source, int action, int index, float scroll, float... points) {
+    private boolean dispatch(int tool, int source, int action, int index, float scroll, int button, int held, float... points) {
         int count = points.length / 2;
         MotionEvent.PointerProperties[] ids = new MotionEvent.PointerProperties[count];
         MotionEvent.PointerCoords[] at = new MotionEvent.PointerCoords[count];
@@ -95,7 +99,8 @@ public class MagnifierViewTest implements MagnifierView.Host {
             at[i].setAxisValue(MotionEvent.AXIS_VSCROLL, scroll);
         }
         MotionEvent event = MotionEvent.obtain(10, 20, action | index << MotionEvent.ACTION_POINTER_INDEX_SHIFT, count, ids, at,
-                0, 0, 1, 1, 0, 0, source, 0);
+                0, held, 1, 1, 0, 0, source, 0);
+        ReflectionHelpers.callInstanceMethod(event, "setActionButton", ReflectionHelpers.ClassParameter.from(int.class, button));
         try {
             boolean pointer = action == MotionEvent.ACTION_SCROLL || action == MotionEvent.ACTION_HOVER_MOVE ||
                     action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE;
@@ -202,28 +207,89 @@ public class MagnifierViewTest implements MagnifierView.Host {
         assertEquals(Collections.singletonList("ACTION_SCROLL/1"), stream);
     }
 
+    /** The pointers with buttons: a mouse, a touchpad as Android 14 reports it, and a pen. */
+    private static final int[][] POINTERS = {
+            {MotionEvent.TOOL_TYPE_MOUSE, InputDevice.SOURCE_MOUSE, MotionEvent.BUTTON_PRIMARY},
+            {MotionEvent.TOOL_TYPE_FINGER, InputDevice.SOURCE_MOUSE, MotionEvent.BUTTON_PRIMARY},
+            {MotionEvent.TOOL_TYPE_STYLUS, InputDevice.SOURCE_STYLUS, MotionEvent.BUTTON_STYLUS_PRIMARY},
+    };
+
     @Test
-    public void theMouseBelongsToTheLensOnlyWhileItPressedIt() {
+    public void aButtonPressedOnTheLensStaysTheLensesWhereverItIsReleased() {
+        for (int[] pointer : POINTERS) {
+            float[] lens = lens();
+            float x = lens[0] + 40, y = lens[1] + 150;
+            int button = pointer[2];
+            pointer(pointer, MotionEvent.ACTION_DOWN, 0, button, x, y);
+            pointer(pointer, MotionEvent.ACTION_BUTTON_PRESS, button, button, x, y);
+            pointer(pointer, MotionEvent.ACTION_MOVE, 0, button, GAME_X, GAME_Y);
+            pointer(pointer, MotionEvent.ACTION_BUTTON_RELEASE, button, 0, 5, 5);
+            pointer(pointer, MotionEvent.ACTION_UP, 0, 0, 5, 5);
+            assertEquals("tool " + pointer[0], Collections.emptyList(), stream);
+            // The next click beside the lens is the game's again.
+            pointer(pointer, MotionEvent.ACTION_DOWN, 0, button, 5, 5);
+            pointer(pointer, MotionEvent.ACTION_BUTTON_PRESS, button, button, 5, 5);
+            pointer(pointer, MotionEvent.ACTION_BUTTON_RELEASE, button, 0, 5, 5);
+            pointer(pointer, MotionEvent.ACTION_UP, 0, 0, 5, 5);
+            assertEquals("tool " + pointer[0], Arrays.asList("ACTION_DOWN/1", "ACTION_BUTTON_PRESS/1",
+                    "ACTION_BUTTON_RELEASE/1", "ACTION_UP/1"), stream);
+            stream.clear();
+        }
+    }
+
+    @Test
+    public void aButtonPressedInTheGameStaysTheGamesOverTheLens() {
         float[] lens = lens();
         float x = lens[0] + 40, y = lens[1] + 150;
-        // A drag of the game's crossing the lens: its right button is the game's too.
-        mouse(MotionEvent.ACTION_DOWN, 0, GAME_X, GAME_Y);
-        assertFalse(view.ownsMouse());
-        mouse(MotionEvent.ACTION_BUTTON_PRESS, 0, x, y);
-        mouse(MotionEvent.ACTION_UP, 0, x, y);
-        assertEquals(Arrays.asList("ACTION_DOWN/1", "ACTION_BUTTON_PRESS/1", "ACTION_UP/1"), stream);
-        stream.clear();
-        mouse(MotionEvent.ACTION_HOVER_MOVE, 0, x, y);
-        mouse(MotionEvent.ACTION_DOWN, 0, x, y);
-        assertTrue(view.ownsMouse());
-        mouse(MotionEvent.ACTION_BUTTON_PRESS, 0, x, y);
-        mouse(MotionEvent.ACTION_BUTTON_RELEASE, 0, x, y);
-        mouse(MotionEvent.ACTION_UP, 0, x, y);
-        assertFalse(view.ownsMouse());
+        int first = MotionEvent.BUTTON_PRIMARY, second = MotionEvent.BUTTON_SECONDARY;
+        int[] mouse = POINTERS[0];
+        pointer(mouse, MotionEvent.ACTION_DOWN, 0, first, GAME_X, GAME_Y);
+        pointer(mouse, MotionEvent.ACTION_BUTTON_PRESS, first, first, GAME_X, GAME_Y);
+        pointer(mouse, MotionEvent.ACTION_BUTTON_PRESS, second, first | second, x, y);
+        pointer(mouse, MotionEvent.ACTION_BUTTON_RELEASE, second, first, x, y);
+        pointer(mouse, MotionEvent.ACTION_BUTTON_RELEASE, first, 0, x, y);
+        pointer(mouse, MotionEvent.ACTION_UP, 0, 0, x, y);
+        assertEquals(Arrays.asList("ACTION_DOWN/1", "ACTION_BUTTON_PRESS/1", "ACTION_BUTTON_PRESS/1",
+                "ACTION_BUTTON_RELEASE/1", "ACTION_BUTTON_RELEASE/1", "ACTION_UP/1"), stream);
+    }
+
+    @Test
+    public void aPenButtonPressedWhileHoveringOverTheLensDoesNothingInTheGame() {
+        float[] lens = lens();
+        float x = lens[0] + 40, y = lens[1] + 150;
+        int button = MotionEvent.BUTTON_STYLUS_PRIMARY;
+        int[] pen = POINTERS[2];
+        pointer(pen, MotionEvent.ACTION_HOVER_MOVE, 0, 0, x, y);
+        assertTrue("Android 14 sends it as a key first", view.takes(penKey(KeyEvent.ACTION_DOWN)));
+        pointer(pen, MotionEvent.ACTION_BUTTON_PRESS, button, button, x, y);
+        // Still held as the pen goes on over the game, which would read the button from any event.
+        pointer(pen, MotionEvent.ACTION_HOVER_MOVE, 0, button, GAME_X, GAME_Y);
+        pointer(pen, MotionEvent.ACTION_BUTTON_RELEASE, button, 0, GAME_X, GAME_Y);
         assertEquals(Collections.emptyList(), stream);
+        assertTrue(view.takes(penKey(KeyEvent.ACTION_UP)));
+        pointer(pen, MotionEvent.ACTION_HOVER_MOVE, 0, 0, GAME_X, GAME_Y);
+        assertTrue(stream.contains("ACTION_HOVER_MOVE/1"));
+
+        // Pressed over the game, it stays the game's until it is let go over the lens.
+        assertFalse(view.takes(penKey(KeyEvent.ACTION_DOWN)));
+        pointer(pen, MotionEvent.ACTION_BUTTON_PRESS, button, button, GAME_X, GAME_Y);
+        pointer(pen, MotionEvent.ACTION_HOVER_MOVE, 0, button, x, y);
+        stream.clear();
+        pointer(pen, MotionEvent.ACTION_BUTTON_RELEASE, button, 0, x, y);
+        assertEquals(Collections.singletonList("ACTION_BUTTON_RELEASE/1"), stream);
+        assertFalse(view.takes(penKey(KeyEvent.ACTION_UP)));
+    }
+
+    private static KeyEvent penKey(int action) {
+        return new KeyEvent(0, 10, action, StylusButtonMapper.KEYCODE_STYLUS_BUTTON_PRIMARY, 0, 0, 0, 0, 0,
+                InputDevice.SOURCE_STYLUS);
+    }
+
+    private void pointer(int[] pointer, int action, int button, int held, float x, float y) {
+        dispatch(pointer[0], pointer[1], action, 0, 0, button, held, x, y);
     }
 
     private boolean mouse(int action, float scroll, float x, float y) {
-        return dispatch(MotionEvent.TOOL_TYPE_MOUSE, InputDevice.SOURCE_MOUSE, action, 0, scroll, x, y);
+        return dispatch(MotionEvent.TOOL_TYPE_MOUSE, InputDevice.SOURCE_MOUSE, action, 0, scroll, 0, 0, x, y);
     }
 }
