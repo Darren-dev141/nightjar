@@ -14,6 +14,9 @@ import android.media.tv.TvContract;
 import android.net.Uri;
 import android.os.Build;
 
+import androidx.annotation.ChecksSdkIntAtLeast;
+import androidx.annotation.RequiresApi;
+
 import com.limelight.LimeLog;
 import com.limelight.PcView;
 import com.limelight.R;
@@ -40,6 +43,7 @@ public final class ContinueChannel {
     private ContinueChannel() {
     }
 
+    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.O)
     private static boolean here(Context context) {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && TvChannelHelper.isTv(context);
     }
@@ -155,6 +159,7 @@ public final class ContinueChannel {
         return values;
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
     private static Map<String, Row> rows(Context context, long channel) {
         Map<String, Row> rows = new HashMap<>();
         try (Cursor cursor = context.getContentResolver().query(TvContract.buildPreviewProgramsUriForChannel(channel),
@@ -173,6 +178,7 @@ public final class ContinueChannel {
         return rows;
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
     private static void delete(Context context, Row row) {
         context.getContentResolver().delete(TvContract.buildPreviewProgramUri(row.id), null, null);
     }
