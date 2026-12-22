@@ -17,7 +17,7 @@ The iOS and iPadOS app runs the same Obsidian Ruby interface, Rust streaming eng
   - **On-screen PC keyboard & system keyboard:** a built-in PC keyboard (Esc, F1–F12, arrows, sticky modifiers; **Keys** in its header hides the function keys, the number row or the navigation keys for larger keys) alongside iOS's native soft keyboard that follows host text fields and adjusts for keyboard occlusion.
   - **Physical controllers, mouse/trackpad and Apple Pencil:** MFi, PlayStation DualSense / DualShock 4, Xbox and Nintendo controllers via Apple's `GameController` framework (through SDL3), DualSense trigger effects, optional `CoreMotion` device gyro fallback for telescopic controllers without an IMU, iPadOS Magic Keyboard trackpad gestures and external keyboards, and Apple Pencil pressure, tilt and double-tap support.
 - **Control Center and sharing:** the 4-tab Obsidian Ruby Control Center (docked on iPad / landscape, bottom sheet on portrait iPhone) with quick tiles for Keyboard, PC keyboard, Touch mode, On-screen controls, Layout editor, Reset zoom, Flip screen, Audio-to-haptics and, with a monitor connected, Video output, plus an optional draggable Floating Orb button, Quick Suspend, Instant Replay, Guests, Stream Doctor, bidirectional text and PNG image clipboard (`UIPasteboard` guarded by `changeCount` to avoid iOS paste banners), files and shared folders. Files to send are chosen in the system's file picker (`UIDocumentPickerViewController`). Downloads, saved clips and screenshots are in **Nightjar** in the Files app, and **Share** passes a saved clip on. The screen stays on while a file transfer runs in the launcher; after you lock the device or switch apps, iOS gives a transfer only a few more seconds.
-- **Monitor or TV** — a connected display shows the stream full screen while the device is its touchpad and keyboard. Not yet tested with a real monitor: see [Stream on a monitor or TV](#stream-on-a-monitor-or-tv).
+- **Monitor or TV** — a connected display shows the stream full screen while the device is its touchpad and keyboard. See [Stream on a monitor or TV](#stream-on-a-monitor-or-tv).
 - **iPhone Duo** — Open or close the phone during a stream to move the picture and touch controls between screens. Native resolution uses the inner screen size on both screens. Change the sidebar position on the inner screen under Settings › App › Side bar position.
   - New installations start at 2670×1808, 80 Mbps and Multi-touch with automatic keyboard opening off. Existing settings stay in place.
   - With automatic orientation, stand the phone half open in portrait to play above the fold. Turn on On-screen controls in Control Center to use the lower half as a gamepad. In landscape the picture spans the screen and Control Center opens to the right of the fold.
@@ -25,8 +25,6 @@ The iOS and iPadOS app runs the same Obsidian Ruby interface, Rust streaming eng
 - **Not on iOS:** Workstation Mode (its programs open in windows of their own, and Nightjar has only one there), USB device forwarding (iOS sandboxes raw USB access), DualSense Bluetooth speaker audio, desktop window modes, and desktop auto-start.
 
 ## Stream on a monitor or TV
-
-**This has not been tested with a real monitor yet.** It is written from Apple's documentation, and the Simulator's extra display cannot be added from the command line, so no automatic test covers it either. [The steps below](#test-it) say what a tester should look at.
 
 Connect a monitor or TV and start a stream, or connect it during one. The picture goes to the monitor full screen, and the PC is asked for the monitor's own resolution and refresh rate where Settings leave them on Display. HDR shows when HDR is on in Nightjar and the monitor takes it. The iPhone or iPad turns black and becomes the touchpad: keyboard, on-screen controls, statistics, notices and the floating button for Control Center stay on it. Fingers move the pointer (Trackpad or Touchpad), since they cannot see what they touch; Apple Pencil and an absolute mouse use the whole device for the whole monitor.
 
@@ -37,7 +35,9 @@ Connect a monitor or TV and start a stream, or connect it during one. The pictur
 - **Stage Manager:** with Nightjar's own window on the monitor the stream stays in that window. If iOS keeps the monitor for other apps' windows, the picture returns to the iPad after two seconds.
 - **Between streams** iOS mirrors the device, so Nightjar's library shows on both.
 
-### Test it
+### Check it on a device
+
+The Simulator's extra display cannot be added from the command line, so no automatic test covers the monitor itself.
 
 Needs an iPad or iPhone from the list above, a USB-C or HDMI monitor and, best, a Rubylight PC and one with another host. Note the iOS version, the device, the monitor and the cable or adapter.
 

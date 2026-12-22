@@ -122,7 +122,13 @@ void nj_ios_monitor_want(void *ui_window, bool want) {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000
     if (@available(iOS 27.0, *)) {
         @autoreleasepool {
-            UIViewController *controller = ((__bridge UIWindow *)ui_window).rootViewController;
+            UIWindow *window = (__bridge UIWindow *)ui_window;
+            UIViewController *controller = window.rootViewController;
+            // Only the app's own scene may ask, and only from the device's screen: a window that Stage
+            // Manager put on the monitor keeps the stream, and a second scene would cover it.
+            UIWindowScene *own = window.windowScene;
+            want = want && [own.session.role isEqualToString:UIWindowSceneSessionRoleApplication] &&
+                own.screen == UIScreen.mainScreen;
             if (g_registration && g_registered_on != controller) {
                 // The app's window was made anew: the registration went with the old controller.
                 [g_registered_on unregisterSceneAccessory:g_registration];

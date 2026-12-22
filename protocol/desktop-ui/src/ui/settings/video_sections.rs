@@ -1072,7 +1072,7 @@ pub(super) fn draw_video_sections(
                 rows,
                 &["external_display"],
                 "Stream on a connected monitor",
-                "Shows the stream full screen on a monitor or TV connected by cable or AirPlay, at its resolution, refresh rate and HDR. This screen becomes the touchpad. Off: iOS mirrors this screen. Not yet tested with a real monitor.",
+                "Shows the stream full screen on a monitor or TV connected by cable or AirPlay, at its resolution, refresh rate and HDR. This screen becomes the touchpad. Off: iOS mirrors this screen.",
                 |ui, s| toggle(ui, &mut s.external_display),
             );
         }

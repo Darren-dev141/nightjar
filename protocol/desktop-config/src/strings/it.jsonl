@@ -3089,7 +3089,7 @@
 ["Arrows, Home, End, Page Up, Page Down and Delete on the on-screen PC keyboard. When off, the other keys are larger.", "Frecce, Home, Fine, Pag su, Pag giù e Canc sulla tastiera PC a schermo. Se disattivato, gli altri tasti sono più grandi."]
 ["Keys", "Tasti"]
 ["Stream on a connected monitor", "Streaming su un monitor collegato"]
-["Shows the stream full screen on a monitor or TV connected by cable or AirPlay, at its resolution, refresh rate and HDR. This screen becomes the touchpad. Off: iOS mirrors this screen. Not yet tested with a real monitor.", "Mostra lo streaming a schermo intero su un monitor o una TV collegati via cavo o AirPlay, con la loro risoluzione, frequenza di aggiornamento e HDR. Questo schermo diventa il touchpad. Disattivato: iOS duplica questo schermo. Non ancora provato con un monitor reale."]
+["Shows the stream full screen on a monitor or TV connected by cable or AirPlay, at its resolution, refresh rate and HDR. This screen becomes the touchpad. Off: iOS mirrors this screen.", "Mostra lo streaming a schermo intero su un monitor o una TV collegati via cavo o AirPlay, con la loro risoluzione, frequenza di aggiornamento e HDR. Questo schermo diventa il touchpad. Disattivato: iOS duplica questo schermo."]
 ["Video is back on this device.", "Il video è di nuovo su questo dispositivo."]
 ["Video is on your external display. Use this screen as a touchpad. Keyboard, game buttons and the Control Center remain available here.", "Il video è sul display esterno. Usa questo schermo come touchpad. Tastiera, pulsanti di gioco e Centro di controllo restano disponibili qui."]
 ["Video output", "Uscita video"]

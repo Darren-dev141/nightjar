@@ -5,8 +5,6 @@
 //! screen keeps the renderer's window for what is touched or read: the touchpad's text, on-screen
 //! controls, statistics and the Control Center. Everything decided is in
 //! `nightjar_policy::monitor_output`. Other systems never have a monitor here.
-//!
-//! No one has tried this with a real monitor yet.
 
 use nightjar_policy::monitor_output::{self as policy, Buried, Change, Follow, Monitor};
 
