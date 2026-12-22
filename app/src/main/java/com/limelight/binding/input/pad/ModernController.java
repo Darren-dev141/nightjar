@@ -748,15 +748,9 @@ public final class ModernController {
         return true;
     }
 
+    /** Only the binding goes: a layout made under the game's other name was never on screen here, so it stays. */
     void unbindPresetForThisGame() {
-        if (gameKey == null) return;
-        for (String game : gameNames) {
-            PadNamedPresets.unbindGame(store, game);
-            if (game.equals(gameKey)) continue;
-            // Binding cleared the layouts under this start's own name: those under the other would show instead.
-            store.edit().remove(PadLayoutKeys.key(true, game)).remove(PadLayoutKeys.key(false, game))
-                    .remove(PadLayoutKeys.legacyKey(game)).apply();
-        }
+        for (String game : gameNames) PadNamedPresets.unbindGame(store, game);
     }
 
     String boundPresetForThisGame() {
@@ -899,7 +893,7 @@ public final class ModernController {
                 if (controllerModel != null) {
                     SharedPreferences.Editor edit = store.edit();
                     if (controllerPerGame && gameKey != null) {
-                        removeControllerGame(edit);
+                        removeControllerGame(edit, Collections.singletonList(gameKey));
                     } else {
                         PadControllerLayouts.removeAllGames(edit, store, controllerModel);
                     }
@@ -933,7 +927,7 @@ public final class ModernController {
         if (controllerModel == null) return;
         SharedPreferences.Editor edit = store.edit();
         if (controllerPerGame && gameKey != null) {
-            removeControllerGame(edit);
+            removeControllerGame(edit, gameNames);
         } else {
             PadControllerLayouts.removeAllGames(edit, store, controllerModel);
         }
@@ -943,9 +937,12 @@ public final class ModernController {
         finishEditing(false);
     }
 
-    /** Takes this game's layouts and preset for the controller whose layout shows out of the store. */
-    private void removeControllerGame(SharedPreferences.Editor edit) {
-        for (String game : gameNames) {
+    /**
+     * Takes the game's layouts and preset for the controller whose layout shows out of the store. Something new
+     * saved for this game decides from then on, so {@code names} needs the game's other name only without that.
+     */
+    private void removeControllerGame(SharedPreferences.Editor edit, List<String> names) {
+        for (String game : names) {
             PadControllerLayouts.removeForGame(edit, store, controllerModel, game);
             edit.remove(PadNamedPresets.padGamePresetKey(game, controllerModel));
         }
@@ -1003,7 +1000,7 @@ public final class ModernController {
         editTargetName = null;
         if (controllerModel != null) {
             if (controllerPerGame && gameKey != null) {
-                removeControllerGame(edit);
+                removeControllerGame(edit, forThisGame ? Collections.singletonList(gameKey) : gameNames);
             } else {
                 PadControllerLayouts.removeAllGames(edit, store, controllerModel);
             }
