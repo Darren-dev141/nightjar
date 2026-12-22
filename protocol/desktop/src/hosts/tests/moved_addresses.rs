@@ -375,3 +375,40 @@ fn an_announcement_with_the_pcs_own_ipv6_address_stays_with_it() {
     assert_eq!(hosts.list.len(), 2);
     assert!(hosts.list[0].announced.is_empty());
 }
+
+/// A check over the internet can take half a minute to fail. The PC is back meanwhile.
+#[test]
+fn an_older_failed_check_does_not_take_a_pc_offline_that_answered_as_a_new_one() {
+    let mut hosts = away(vec![pc("desk", HERE)]);
+    let id = hosts.list[0].id;
+    let host = &mut hosts.list[0];
+    (host.poll_seq, host.background_poll) = (1, Some(1));
+    (host.polling, host.checking) = (true, true);
+    let added = hosts.add_typed(HERE, None);
+    assert_ne!(added, id);
+    let answer = Event::Info {
+        id: added,
+        seq: 1,
+        address: HERE.into(),
+        path: InfoPath::Pinned,
+        result: Ok(Box::new(native_info_of("desk", true))),
+    };
+    send(&mut hosts, answer);
+    assert_eq!(hosts.list.len(), 1);
+    let host = &hosts.list[0];
+    assert_eq!((host.reach, host.checking), (Reach::Online, false));
+    let late = Event::Info {
+        id,
+        seq: 1,
+        address: HERE.into(),
+        path: InfoPath::Plain,
+        result: Err("The PC did not answer.".into()),
+    };
+    send(&mut hosts, late);
+    let host = &hosts.list[0];
+    assert_eq!(host.reach, Reach::Online);
+    assert!(
+        !host.polling && host.background_poll.is_none(),
+        "asked again when due"
+    );
+}

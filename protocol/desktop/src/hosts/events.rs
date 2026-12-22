@@ -1122,6 +1122,15 @@ impl Hosts {
                 changed = true;
                 let index = self.list.iter().position(|h| h.id == keep_id).unwrap_or(0);
                 if accepts(&self.list[index]) {
+                    if keep_id != id {
+                        // This answer is newer than a check of the kept PC that is still out: its
+                        // failure must not take the PC offline again.
+                        let kept = &mut self.list[index];
+                        kept.poll_seq += 1;
+                        kept.info_seq = kept.poll_seq;
+                        kept.polling = false;
+                        kept.checking = false;
+                    }
                     changed |= self.store_info(index, address, path, result);
                 }
                 // The sighting's poll is over with it: the kept PC is asked over pinned HTTPS now.
