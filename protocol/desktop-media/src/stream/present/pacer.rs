@@ -288,22 +288,41 @@ pub fn held_margin_us(base_us: u64, draw_us: Option<u64>, refresh_us: u64) -> u6
     (base_us + draw_us).min((refresh_us * 4 / 5).max(base_us))
 }
 
-/// How far ahead of the refresh the phase lock aims: `set_us` (a measurement run's) or that deadline,
-/// for a stream whose presents skip. A waiting present and exclusive fullscreen, which nothing
-/// composes, keep the refresh itself. A picture fractional V-Sync holds for its turn is aimed at the
-/// hold's own target instead (`phase::held_present_lead_us`, the refresh it is presented in plus the
-/// guard `phase::held_guard_us`): aimed at the deadline, a host that steers delivered the picture
+/// The longest a decoded picture lies before the render loop looks for it on a KMS plane, with some
+/// room: SDL has no events to wait for there and looks every millisecond. nightjar#412's logs have
+/// it spread evenly over 0 to 1.16 ms.
+pub const KMS_WAKE_US: u64 = 1_200;
+
+/// How far ahead of the refresh the phase lock aims: `set_us` (a measurement run's) or the deadline a
+/// picture has to make to be on that refresh. It is the desktop's (`deadline_before_refresh`), 2 ms in
+/// Windows' exclusive fullscreen, and on a KMS plane the late commit (`commit_us` before the refresh,
+/// `Scanout::commit_margin_us`) and the wait for the render loop. Aimed at the refresh itself, most
+/// pictures of a steering host came too late for it and waited for the next one. At most 3/5 of a
+/// refresh, as `deadline_before_refresh`.
+///
+/// Two keep the refresh itself: exclusive fullscreen that skips instead of waiting, and Apple's
+/// displays, whose deadline is not measured. A picture fractional V-Sync holds for its turn is aimed
+/// at the hold's own target instead (`phase::held_present_lead_us`, the refresh it is presented in plus
+/// the guard `phase::held_guard_us`): aimed at the deadline, a host that steers delivered the picture
 /// after the refresh that opens the turn, so the hold never waited.
 pub fn phase_lock_aim_us(
     skipping: bool,
     exclusive: bool,
+    commit_us: Option<u64>,
     set_us: Option<i64>,
     refresh_hz: f32,
 ) -> i64 {
-    if !skipping || exclusive {
+    if (skipping && exclusive) || (!skipping && cfg!(target_vendor = "apple")) {
         return 0;
     }
-    set_us.unwrap_or_else(|| deadline_before_refresh(refresh_hz))
+    set_us.unwrap_or_else(|| {
+        let uncomposed = uncomposed_fullscreen(exclusive, cfg!(windows));
+        let deadline_us = commit_us.map_or_else(
+            || held_base_margin_us(None, uncomposed, refresh_hz),
+            |margin_us| margin_us + KMS_WAKE_US,
+        );
+        deadline_us.min((600_000.0 / f64::from(refresh_hz.max(1.0))) as u64) as i64
+    })
 }
 
 /// Whether a stream of `frame_us` a frame on a display of `refresh_hz` skips a picture instead of

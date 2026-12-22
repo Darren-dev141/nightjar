@@ -1022,12 +1022,19 @@ impl Streaming {
             if self.phase_lock_enabled() && self.focused && !self.menu_visible {
                 if !p.phase_sampled {
                     p.phase_sampled = true;
-                    // With no refreshes to spare a picture has to make the desktop's deadline, which comes before the refresh.
+                    // A picture has to make its path's deadline, which comes before the refresh.
                     let refresh_hz = self.active_refresh_hz();
                     let skipping = self.no_wait_present
                         && !self.skipped.waits()
                         && self.pacer.skips_instead_of_waiting(refresh_hz);
                     let exclusive = exclusive_fullscreen(renderer);
+                    #[cfg(target_os = "linux")]
+                    let commit_us = self
+                        .kms
+                        .as_ref()
+                        .and_then(kms_scanout::Scanout::commit_margin_us);
+                    #[cfg(not(target_os = "linux"))]
+                    let commit_us = None;
                     let room_us = if self.pacer.host_grid() {
                         present::HOST_GRID_LATCH_ROOM_US
                     } else {
@@ -1080,6 +1087,7 @@ impl Streaming {
                         present::phase_lock_aim_us(
                             skipping,
                             exclusive,
+                            commit_us,
                             self.present_deadline_us,
                             refresh_hz,
                         ) + room_us

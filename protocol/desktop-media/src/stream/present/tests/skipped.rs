@@ -624,23 +624,49 @@ fn a_hold_before_the_draw_adds_the_draw_time_to_its_margin() {
 }
 
 #[test]
-fn the_phase_lock_aims_at_the_deadline_only_where_a_picture_has_to_make_it() {
-    assert_eq!(phase_lock_aim_us(true, false, None, 120.0), 5_000);
+fn the_phase_lock_aims_a_present_that_skips_at_the_desktops_deadline() {
+    assert_eq!(phase_lock_aim_us(true, false, None, None, 120.0), 5_000);
+    assert_eq!(phase_lock_aim_us(true, false, None, None, 60.0), 7_166);
     assert_eq!(
-        phase_lock_aim_us(true, false, Some(1_000), 120.0),
+        phase_lock_aim_us(true, false, None, Some(1_000), 120.0),
         1_000,
         "a measurement run's"
     );
     assert_eq!(
-        phase_lock_aim_us(false, false, None, 120.0),
-        0,
-        "a present that waits, Linux's among them"
-    );
-    assert_eq!(
-        phase_lock_aim_us(true, true, None, 120.0),
+        phase_lock_aim_us(true, true, None, None, 120.0),
         0,
         "exclusive fullscreen"
     );
+}
+
+/// Aimed at the refresh itself, a steering host sends most pictures too late for it.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn the_phase_lock_aims_every_present_that_waits_ahead_of_its_refresh() {
+    let aim_us =
+        |exclusive, commit_us, hz| phase_lock_aim_us(false, exclusive, commit_us, None, hz);
+    for hz in [48.0, 59.94, 60.0, 90.0, 120.0, 165.0, 240.0, 360.0, 480.0] {
+        let refresh_us = 1_000_000.0 / f64::from(hz);
+        for (path, exclusive, commit_us) in [
+            ("a desktop", false, None),
+            ("fullscreen", true, None),
+            ("a KMS plane", true, Some(refresh_us as u64 / 4)),
+            ("a KMS plane that missed", true, Some(refresh_us as u64 / 2)),
+        ] {
+            let aim_us = aim_us(exclusive, commit_us, hz);
+            assert!(
+                aim_us > 0 && aim_us as f64 <= refresh_us * 0.6,
+                "{path} at {hz} Hz: {aim_us}"
+            );
+        }
+    }
+    assert_eq!(aim_us(false, None, 60.0), 7_166, "the desktop's deadline");
+    assert_eq!(
+        aim_us(true, None, 60.0),
+        if cfg!(windows) { 2_000 } else { 7_166 },
+        "Windows' exclusive fullscreen has no desktop, Wayland's still has"
+    );
+    assert_eq!(aim_us(true, Some(4_000), 60.0), 5_200, "commit and wake-up");
 }
 
 /// 120 fps on 60 Hz waiting its turn was the 51 ms queue.

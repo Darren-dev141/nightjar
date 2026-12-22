@@ -909,6 +909,16 @@ impl Scanout {
         self.late_commit.wait_until_us(now_us, period_us)
     }
 
+    /// How long before the refresh a picture is committed now (µs), while commits block on it.
+    pub fn commit_margin_us(&self) -> Option<u64> {
+        if !self.blocks_on_picture_flip() {
+            return None;
+        }
+        let period_us =
+            late_commit::period_us_from_hz(self.engaged.as_ref()?.snapshot.mode.refresh_hz())?;
+        Some(self.late_commit.margin_us(period_us))
+    }
+
     /// Stateful counterpart of [`Self::late_commit_at_us`] for `Streaming::present()`: records the
     /// target vblank when deferring so a missed target can widen the lead margin.
     pub fn should_defer_commit(&mut self, now_us: u64) -> bool {
