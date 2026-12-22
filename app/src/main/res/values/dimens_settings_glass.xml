@@ -2,7 +2,6 @@
 <resources>
     <!-- Where a group's words start, from its edge. -->
     <dimen name="settings_row_inset">@dimen/row_padding</dimen>
-    <dimen name="settings_rail_width">260dp</dimen>
     <!-- Scrolled, the rows fade out under the title over this much, as they fade into the foot at the bottom (Nightjar #61). -->
     <dimen name="settings_top_fade">56dp</dimen>
 </resources>

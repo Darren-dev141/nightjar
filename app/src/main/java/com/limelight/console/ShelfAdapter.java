@@ -203,6 +203,8 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
     }
 
     static final class CardHolder extends RecyclerView.ViewHolder {
+        /** From this font size a cover's name has two lines. */
+        private static final float LARGE_TYPE = 1.5f;
         private final Env env;
         final ImageView image;
         final TextView imageText;
@@ -227,6 +229,8 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
             subtitle = view.findViewById(R.id.console_subtitle);
             badge = view.findViewById(R.id.console_badge);
             more = view.findViewById(R.id.console_more);
+            // Large type leaves room for a word or less on one line; always two, so a row's covers stay level.
+            if (cover && view.getResources().getConfiguration().fontScale >= LARGE_TYPE) title.setLines(2);
             view.setOnHoverListener((card, event) -> {
                 card.setHovered(event.getActionMasked() != android.view.MotionEvent.ACTION_HOVER_EXIT);
                 return false;

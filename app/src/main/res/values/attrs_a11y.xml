@@ -69,7 +69,6 @@
     <attr name="glassControlFill" format="color" />
     <attr name="glassControlRim" format="color" />
     <attr name="glassControlOverArt" format="color" />
-    <attr name="glassGroupOnArt" format="color" />
     <!-- A surface that holds rows, and its line: none at night and by day, a hairline on OLED, the rim in high contrast. -->
     <attr name="glassGroupFill" format="color" />
     <attr name="glassGroupRim" format="color" />
@@ -89,7 +88,6 @@
     <attr name="glassWarn" format="color" />
     <attr name="glassOffline" format="color" />
     <attr name="glassDetailCardFill" format="color" />
-    <attr name="glassDetailCardRim" format="color" />
     <attr name="glassSearchSkyTop" format="color" />
     <attr name="glassSearchSkyBottom" format="color" />
     <attr name="glassSettingsSearchFill" format="color" />

@@ -370,8 +370,8 @@ final class AppViewChrome {
         int visible = view.appGridAdapter == null ? 0 : view.appGridAdapter.getCount();
         GlassForm form = metrics.form;
         head.setCount(visible == 0 ? null : java.text.NumberFormat.getIntegerInstance().format(visible));
-        // A phone's covers and lines carry their games' names.
-        head.setNamed(!metrics.phone() && visible > 0 && !view.appGridAdapter.showsRows());
+        // A TV's covers have no names: the head has the one of the game the keys are on.
+        head.setNamed(form == GlassForm.TELEVISION && visible > 0 && !view.appGridAdapter.showsRows());
         updateHints();
         updateResume();
         if (ambience != null) {

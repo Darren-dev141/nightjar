@@ -3,5 +3,6 @@
     <!-- Wide windows and TVs: cards stand side by side, with more air inside them. -->
     <dimen name="pc_card_padding">20dp</dimen>
     <dimen name="pc_card_gap">@dimen/nj_space_l</dimen>
+    <dimen name="first_run_found_top">@dimen/nj_space_l</dimen>
     <dimen name="pair_panel_padding">28dp</dimen>
 </resources>

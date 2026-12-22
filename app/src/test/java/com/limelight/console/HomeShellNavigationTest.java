@@ -575,7 +575,7 @@ public class HomeShellNavigationTest extends HomeShellCase {
         try {
             HomeShellTest.Home screen = controller.get();
             RecyclerView list = screen.findViewById(R.id.console_list);
-            assertTrue(list instanceof HomeList);
+            assertTrue(list instanceof TopFadeRecyclerView);
             assertTrue("fades at its top", list.isVerticalFadingEdgeEnabled());
             float density = screen.getResources().getDisplayMetrics().density;
             assertTrue("room for the last shelf to reach the top", list.getPaddingBottom() >= Math.round(244 * density));

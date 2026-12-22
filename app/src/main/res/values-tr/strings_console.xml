@@ -43,10 +43,6 @@
     <string name="console_filter_installed">Yüklü</string>
     <string name="console_all_games_title">Tüm oyunlar</string>
     <string name="console_all_games_empty">Bu filtrede oyun yok.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="one">%1$d oyun</item>
-        <item quantity="other">Tüm %1$d oyun</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="one">%1$s: %2$d oyun</item>
         <item quantity="other">%1$s: tüm %2$d oyun</item>
@@ -56,7 +52,6 @@
         <item quantity="other">%1$s, %2$d oyun</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Yüklü</string>
     <string name="console_wake_and_play">Bilgisayarı uyandır ve oyna</string>
     <string name="console_wake_waiting">%1$s uyanana kadar bekleniyor…</string>
     <string name="console_wake_timeout">%1$s zamanında uyanmadı. Wake-on-LAN’ın kurulu olduğunu denetleyip yeniden deneyin.</string>

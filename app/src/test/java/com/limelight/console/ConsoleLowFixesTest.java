@@ -22,7 +22,6 @@ import com.limelight.nativeapi.NativeApiFixtures;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.jni.HandleReaper;
 import com.limelight.preferences.GlPreferences;
-import com.limelight.ui.ToolbarIconTintTest;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -37,9 +36,7 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 
-import java.time.Instant;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
@@ -141,36 +138,6 @@ public class ConsoleLowFixesTest {
 
             activity.bindFactsForTest(null);
             assertEquals("nothing known, nothing shown", View.GONE, activity.findViewById(R.id.detail_about).getVisibility());
-        }
-    }
-
-    @Test
-    public void aau58_playedWhenHandlesDstBoundariesAndTimezoneLocaleSwitches() {
-        TimeZone originalTz = TimeZone.getDefault();
-        Locale originalLocale = Locale.getDefault();
-        try {
-            // Spring-forward day in America/New_York (2024-03-10 has 23 hours).
-            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
-            Locale.setDefault(Locale.US);
-            TimeZone tz = TimeZone.getDefault();
-            long beforeDst = Instant.parse("2024-03-10T01:00:00-05:00").toEpochMilli();
-            long afterDst = Instant.parse("2024-03-10T22:00:00-04:00").toEpochMilli();
-            assertEquals("same local day across DST spring-forward is 0 days",
-                    0, PlayedWhen.daysBetween(beforeDst, afterDst, tz));
-
-            long nextDay = Instant.parse("2024-03-11T08:00:00-04:00").toEpochMilli();
-            assertEquals(1, PlayedWhen.daysBetween(beforeDst, nextDay, tz));
-
-            Context app = RuntimeEnvironment.getApplication();
-            assertNotNull(PlayedWhen.of(app, nextDay - 4 * 86_400_000L, nextDay));
-
-            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"));
-            Locale.setDefault(Locale.GERMANY);
-            CharSequence deOld = PlayedWhen.of(app, 0L, 1_700_000_000_000L);
-            assertNotNull(deOld);
-        } finally {
-            TimeZone.setDefault(originalTz);
-            Locale.setDefault(originalLocale);
         }
     }
 

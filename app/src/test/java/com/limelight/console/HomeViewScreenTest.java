@@ -648,15 +648,20 @@ public class HomeViewScreenTest {
     }
 
     @Test
-    public void aPhonesListFadesOutUnderTheTopRowOnlyAtTheTop() {
+    public void aPhonesTopRowLeavesWithTheRowsAndTheCanvasStandsBehindTheStatusBar() {
         HomeShellTest.Home home = home().get();
         shadowOf(Looper.getMainLooper()).idle();
-        HomeList list = home.findViewById(R.id.console_list);
-        assertTrue("scrolled rows fade under the PC capsule instead of passing whole under it", list.isVerticalFadingEdgeEnabled());
-        assertTrue(list.getPaddingTop() > 0);
-        assertEquals("the fade covers the top row, down to where the list rests", list.getPaddingTop(), list.getVerticalFadingEdgeLength());
-        assertEquals("the foot has its own fade over the tabs", 0f,
-                (float) ReflectionHelpers.callInstanceMethod(list, "getBottomFadingEdgeStrength"), 0f);
+        com.limelight.ui.ShellFrame frame = home.findViewById(R.id.glass_host);
+        com.limelight.ui.ScreenShots.fit(home, 824, 1830);
+        View row = frame.topRow(), shade = ReflectionHelpers.getField(frame, "shade");
+        frame.setScroll(0);
+        assertEquals("at the start the art reaches the window's edge", 0f, shade.getAlpha(), 0f);
+        assertEquals(0f, row.getTranslationY(), 0f);
+        frame.setScroll(40);
+        assertEquals("the PC picker moves with the rows, so nothing passes under it", -40f, row.getTranslationY(), 0f);
+        frame.setScroll(4000);
+        assertEquals("scrolled, no row shows through the clock", 1f, shade.getAlpha(), 0f);
+        assertTrue("and the top row has left", row.getBottom() + row.getTranslationY() <= 0f);
     }
 
     @Test

@@ -8,7 +8,6 @@
     <color name="glass_controlfill">@color/nj_day_tint_control_fill</color>
     <color name="glass_controlrim">@android:color/transparent</color>
     <color name="glass_control_over_art">@color/nj_day_tint_control_fill</color>
-    <color name="glass_grouponart">@color/nj_day_tint_group_on_art_fill</color>
     <color name="glass_grouprim">@android:color/transparent</color>
     <color name="glass_groupfill">@color/nj_day_tint_group_fill</color>
     <color name="glass_hover">@color/nj_day_hover_fill_lift</color>
@@ -22,7 +21,6 @@
     <color name="glass_warn">@color/nj_day_color_warn</color>
     <color name="glass_offline">@color/nj_day_color_offline</color>
     <color name="glass_detail_card_fill">@color/nj_day_detail_card_fill</color>
-    <color name="glass_detail_card_rim">@color/nj_day_detail_card_rim</color>
     <color name="glass_search_sky_top">@color/nj_day_search_sky_top</color>
     <color name="glass_search_sky_bottom">@color/nj_day_search_sky_bottom</color>
     <color name="glass_settings_search_fill">@color/nj_day_tint_control_fill</color>

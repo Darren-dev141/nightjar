@@ -9,7 +9,6 @@
     <!-- The words' widest line, the rows' widest surface, and the free space under Cancel. -->
     <dimen name="connecting_words_width">600dp</dimen>
     <dimen name="connecting_rows_width">720dp</dimen>
-    <dimen name="connecting_foot">48dp</dimen>
 
     <!-- The Control Center: the panel's gap to the window's edges, and the sheet's to the bottom one. -->
     <dimen name="control_center_margin">12dp</dimen>

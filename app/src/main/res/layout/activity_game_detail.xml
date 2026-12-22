@@ -12,7 +12,7 @@
                 <com.limelight.console.GameStage android:id="@+id/detail_stage" android:layout_width="match_parent" android:layout_height="wrap_content" />
                 <com.limelight.ui.GlassButton android:id="@+id/detail_back" style="@style/Widget.Nightjar.Glass.Link"
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
-                    android:paddingStart="9dp" android:paddingEnd="14dp" android:text="@string/home_games"
+                    android:paddingStart="9dp" android:paddingLeft="9dp" android:paddingEnd="14dp" android:paddingRight="14dp" android:text="@string/home_games"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     app:icon="@drawable/ic_glass_left" app:iconPadding="4dp" />
                 <LinearLayout android:id="@+id/detail_rows" android:layout_width="match_parent" android:layout_height="wrap_content"

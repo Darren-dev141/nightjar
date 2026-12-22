@@ -43,9 +43,6 @@
     <string name="console_filter_installed">已安装</string>
     <string name="console_all_games_title">全部游戏</string>
     <string name="console_all_games_empty">此筛选条件下没有游戏。</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="other">全部 %1$d 款</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="other">%1$s：全部 %2$d 款游戏</item>
     </plurals>
@@ -53,7 +50,6 @@
         <item quantity="other">%1$s，%2$d 款游戏</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">已安装</string>
     <string name="console_wake_and_play">唤醒电脑并开始玩</string>
     <string name="console_wake_waiting">正在等待 %1$s 唤醒…</string>
     <string name="console_wake_timeout">%1$s 未能及时唤醒。请检查是否已设置 Wake-on-LAN，然后重试。</string>

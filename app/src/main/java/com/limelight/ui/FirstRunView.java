@@ -55,6 +55,7 @@ public final class FirstRunView extends ScrollView {
         if (this.head == head) return;
         this.head = head;
         if (head) scrollTo(0, 0);
+        requestLayout();
     }
 
     public void setOnScrolled(Runnable scrolled) {
@@ -67,7 +68,7 @@ public final class FirstRunView extends ScrollView {
         View found = column.findViewById(R.id.first_run_found);
         int before = found.getVisibility();
         found.setVisibility(VISIBLE);
-        fit(column, width);
+        fit(column, width, true);
         column.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         int height = column.getMeasuredHeight();
         found.setVisibility(before);
@@ -78,19 +79,23 @@ public final class FirstRunView extends ScrollView {
 
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
-        if (getChildCount() > 0) fit((ViewGroup) getChildAt(0), MeasureSpec.getSize(widthSpec));
+        if (getChildCount() > 0) fit((ViewGroup) getChildAt(0), MeasureSpec.getSize(widthSpec), head);
         super.onMeasure(widthSpec, heightSpec);
     }
 
-    /** Gives the words their width and the space over them, which depends on their height. */
-    private void fit(ViewGroup column, int width) {
+    /**
+     * Gives the words their width and the space over them, which depends on their height. Over a TV's list they start at the page's top
+     * and run wider: with a row of PCs and the keys' line under them they fit the screen.
+     */
+    private void fit(ViewGroup column, int width, boolean overList) {
+        boolean tight = overList && metrics.form == GlassForm.TELEVISION;
         View words = column.findViewById(R.id.first_run_words);
         int room = Math.max(1, width - column.getPaddingLeft() - column.getPaddingRight());
         int most = Math.min(room, metrics.px(WORDS_MOST_DP));
-        if (!metrics.phone()) most = Math.min(most, Math.round(width * (isNarrow(getContext()) ? WORDS_SHARE_NARROW : WORDS_SHARE)));
+        if (!metrics.phone()) most = Math.min(most, Math.round(width * (tight || isNarrow(getContext()) ? WORDS_SHARE_NARROW : WORDS_SHARE)));
         words.measure(MeasureSpec.makeMeasureSpec(most, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         MarginLayoutParams at = (MarginLayoutParams) words.getLayoutParams();
-        int over = foot == 0 ? top : Math.max(top, foot - words.getMeasuredHeight());
+        int over = foot == 0 || tight ? top : Math.max(top, foot - words.getMeasuredHeight());
         if (at.width == most && at.topMargin == over) return;
         at.width = most;
         at.topMargin = over;

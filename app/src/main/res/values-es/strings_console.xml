@@ -43,11 +43,6 @@
     <string name="console_filter_installed">Instalados</string>
     <string name="console_all_games_title">Todos los juegos</string>
     <string name="console_all_games_empty">No hay juegos con este filtro.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="one">%1$d juego</item>
-        <item quantity="many">Los %1$d juegos</item>
-        <item quantity="other">Los %1$d juegos</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="one">%1$s: %2$d juego</item>
         <item quantity="many">%1$s: los %2$d juegos</item>
@@ -59,7 +54,6 @@
         <item quantity="other">%1$s, %2$d juegos</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Instalado</string>
     <string name="console_wake_and_play">Activar el PC y jugar</string>
     <string name="console_wake_waiting">Esperando a que %1$s se active…</string>
     <string name="console_wake_timeout">%1$s no se activó a tiempo. Comprueba que Wake-on-LAN está configurado e inténtalo de nuevo.</string>

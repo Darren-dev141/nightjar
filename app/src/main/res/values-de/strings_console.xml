@@ -43,10 +43,6 @@
     <string name="console_filter_installed">Installiert</string>
     <string name="console_all_games_title">Alle Spiele</string>
     <string name="console_all_games_empty">Mit diesem Filter gibt es keine Spiele.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="one">%1$d Spiel</item>
-        <item quantity="other">Alle %1$d Spiele</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="one">%1$s: %2$d Spiel</item>
         <item quantity="other">%1$s: alle %2$d Spiele</item>
@@ -56,7 +52,6 @@
         <item quantity="other">%1$s, %2$d Spiele</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Installiert</string>
     <string name="console_wake_and_play">PC aufwecken und spielen</string>
     <string name="console_wake_waiting">Warte darauf, dass %1$s aufwacht…</string>
     <string name="console_wake_timeout">%1$s ist nicht rechtzeitig aufgewacht. Prüfe, ob Wake-on-LAN eingerichtet ist, und versuche es erneut.</string>

@@ -75,7 +75,8 @@ public final class ShellFrame extends GlassHost {
         shade.setAlpha(0f);
         addView(shade, new LayoutParams(LayoutParams.MATCH_PARENT, 0, Gravity.TOP));
         bar = inflater.inflate(phone ? R.layout.view_shell_bottom : R.layout.view_shell_top, this, false);
-        barHeight = bar.getLayoutParams().height;
+        // A phone's bar grows with large type, so the pill and the word under it stay whole.
+        barHeight = phone ? Math.max(bar.getLayoutParams().height, ShellItem.stackedHeight(getContext())) : bar.getLayoutParams().height;
         ((LayoutParams) bar.getLayoutParams()).gravity = phone ? Gravity.BOTTOM : Gravity.TOP;
         addView(bar);
         if (!phone && !overStage) bar.setBackgroundColor(canvas);

@@ -11,9 +11,7 @@
             android:importantForAccessibility="noHideDescendants">
             <com.limelight.ui.PosterImageView android:id="@id/grid_image"
                 android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" />
-            <TextView android:id="@id/grid_text" android:layout_width="match_parent" android:layout_height="match_parent"
-                android:textAppearance="@style/TextAppearance.Nightjar.Display" android:textColor="?attr/colorOnSurfaceVariant"
-                android:includeFontPadding="false" android:gravity="center" android:maxLines="1" />
+            <com.limelight.ui.NoArtTile android:id="@id/grid_text" android:layout_width="match_parent" android:layout_height="match_parent" />
             <com.limelight.ui.StatusDisc android:id="@id/grid_status" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:layout_gravity="bottom|end" android:layout_margin="6dp" android:visibility="gone" />
         </com.limelight.ui.CoverFrame>

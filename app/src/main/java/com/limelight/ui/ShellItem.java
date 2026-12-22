@@ -20,6 +20,8 @@ public final class ShellItem extends MaterialButton {
     /** On a phone: the icon stands in the middle of a pill this high, the word this far under the pill. */
     static final int PILL_HEIGHT_DP = 32, PILL_WIDTH_DP = 58, UNDER_PILL_DP = 3;
     private static final int STACKED_ICON_DP = 23;
+    /** Over the pill and under the word. */
+    private static final int STACKED_ROOM_DP = 6;
     private boolean stacked;
     private float wordSize;
 
@@ -27,6 +29,8 @@ public final class ShellItem extends MaterialButton {
         super(context, attrs);
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) setDefaultFocusHighlightEnabled(false);
         setStateListAnimator(Motion.press(context));
+        // The word's own inks: the style's come from a cache that can still hold the other look's after a change of theme.
+        setIconTint(getTextColors());
     }
 
     /** A phone's bar: the word under the icon. */
@@ -43,6 +47,13 @@ public final class ShellItem extends MaterialButton {
         setPadding(0, Math.round((PILL_HEIGHT_DP - STACKED_ICON_DP) / 2f * density), 0, 0);
         setMaxLines(1);
         setIncludeFontPadding(false);
+    }
+
+    /** The least height of a bar that holds a stacked item in this font size. */
+    static int stackedHeight(Context context) {
+        android.content.res.Resources res = context.getResources();
+        return Math.round((PILL_HEIGHT_DP + UNDER_PILL_DP + 2 * STACKED_ROOM_DP) * res.getDisplayMetrics().density)
+                + res.getDimensionPixelSize(R.dimen.nj_type_tab_line);
     }
 
     boolean stacked() {

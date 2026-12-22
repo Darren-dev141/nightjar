@@ -9,11 +9,6 @@ import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeApiTransport;
 
-import com.limelight.nvstream.jni.Json;
-import com.limelight.nvstream.jni.NightjarConsoleJni;
-
-import java.io.File;
-
 /**
  * The native API of the demo hosts, answered from fixtures so Home and the game detail run without a host:
  * the library is {@link #LIBRARY} and the games not added, Racing Game runs, and this device has host control unless a capture
@@ -153,6 +148,7 @@ final class DemoConsole {
     }
 
     private static String library(String argument) {
+        if (DemoFixtures.noApps) return "{\"ok\":{\"revision\":\"demo-empty\",\"games\":[]}}";
         StringBuilder games = new StringBuilder();
         for (int i = 0; i < LIBRARY.length; i++) {
             String[] game = LIBRARY[i];

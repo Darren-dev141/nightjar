@@ -10,7 +10,6 @@
     <color name="glass_controlrim">@android:color/transparent</color>
     <!-- A control that stands on art keeps the plain, opaque control fill. -->
     <color name="glass_control_over_art">@color/nj_tint_control_fill</color>
-    <color name="glass_grouponart">@color/nj_tint_group_on_art_fill</color>
     <color name="glass_grouprim">@android:color/transparent</color>
     <color name="glass_groupfill">@color/nj_tint_group_fill</color>
     <color name="glass_hover">@color/nj_hover_fill_lift</color>
@@ -24,7 +23,6 @@
     <color name="glass_warn">@color/nj_color_warn</color>
     <color name="glass_offline">@color/nj_color_offline</color>
     <color name="glass_detail_card_fill">@color/nj_detail_card_fill</color>
-    <color name="glass_detail_card_rim">@color/nj_detail_card_rim</color>
     <color name="glass_search_sky_top">@color/nj_search_sky_top</color>
     <color name="glass_search_sky_bottom">@color/nj_search_sky_bottom</color>
     <color name="glass_settings_search_fill">@color/nj_tint_control_fill</color>
@@ -37,7 +35,6 @@
     <color name="night_glass_controlfill">@color/nj_tint_control_fill</color>
     <color name="night_glass_controlrim">@android:color/transparent</color>
     <color name="night_glass_control_over_art">@color/nj_tint_control_fill</color>
-    <color name="night_glass_grouponart">@color/nj_tint_group_on_art_fill</color>
     <color name="night_glass_grouprim">@android:color/transparent</color>
     <color name="night_glass_groupfill">@color/nj_tint_group_fill</color>
     <color name="night_glass_hover">@color/nj_hover_fill_lift</color>
@@ -51,11 +48,8 @@
     <color name="night_glass_warn">@color/nj_color_warn</color>
     <color name="night_glass_offline">@color/nj_color_offline</color>
     <color name="night_glass_detail_card_fill">@color/nj_detail_card_fill</color>
-    <color name="night_glass_detail_card_rim">@color/nj_detail_card_rim</color>
     <color name="night_glass_search_sky_top">@color/nj_search_sky_top</color>
     <color name="night_glass_search_sky_bottom">@color/nj_search_sky_bottom</color>
     <color name="night_glass_settings_search_fill">@color/nj_tint_control_fill</color>
     <color name="night_glass_settings_search_rim">@color/nj_tint_control_rim_top</color>
-    <!-- The ruby fill of Play and of a dialog's primary action. -->
-    <color name="glass_moon_low">@color/nj_play_fill_bottom</color>
 </resources>

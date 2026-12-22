@@ -26,7 +26,6 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.AdaptiveGridView;
-import com.limelight.ui.Motion;
 import com.limelight.ui.MotionTest;
 
 import org.junit.After;

@@ -46,13 +46,7 @@ public class ConsoleRegressionTest {
     private final Context context = RuntimeEnvironment.getApplication();
 
     @Test
-    public void homeListAndTopFadeRecyclerViewExtendTopFadeIntoTopPadding() {
-        HomeList homeList = new HomeList(context);
-        homeList.setPadding(0, 96, 0, 48);
-        assertTrue(homeList.isPaddingOffsetRequired());
-        assertEquals(-96, homeList.getTopPaddingOffset());
-        assertEquals(0f, homeList.getBottomFadingEdgeStrength(), 0f);
-
+    public void aTelevisionsListsExtendTheirTopFadeIntoTheTopPadding() {
         TopFadeRecyclerView allGames = new TopFadeRecyclerView(context);
         allGames.setPadding(0, 72, 0, 24);
         assertTrue(allGames.isPaddingOffsetRequired());

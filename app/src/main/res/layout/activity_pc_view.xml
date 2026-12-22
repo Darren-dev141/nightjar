@@ -2,7 +2,7 @@
 <!-- PCs in the frame: the title with Add PC and the list, or on the first run the words over the scan, with the PCs it has found under
      them. PcViewChrome gives each its place: title and words leave with the list as it scrolls. -->
 <com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/glass_host" android:layout_width="match_parent" android:layout_height="match_parent">
+    android:id="@+id/glass_host" android:layout_width="match_parent" android:layout_height="match_parent" app:shellOverStage="true">
     <FrameLayout android:id="@+id/pc_content" android:layout_width="match_parent" android:layout_height="match_parent"
         android:clipChildren="false" android:clipToPadding="false">
         <com.limelight.ui.ScanPulseView android:id="@+id/first_run_pulse" android:layout_width="match_parent" android:layout_height="match_parent" />
@@ -24,7 +24,7 @@
                         app:indicatorSize="16dp" app:indicatorInset="0dp" app:trackThickness="2dp" app:indicatorColor="?attr/colorOnSurfaceVariant"
                         app:trackColor="?attr/colorOutlineVariant" app:indicatorTrackGapSize="0dp" app:indeterminateTrackVisible="true"
                         android:importantForAccessibility="no" />
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    <TextView android:id="@+id/pc_list_searching" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
                         android:layout_marginStart="@dimen/nj_space_m" android:text="@string/pc_list_searching"
                         android:textAppearance="@style/TextAppearance.Nightjar.Supporting" android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>

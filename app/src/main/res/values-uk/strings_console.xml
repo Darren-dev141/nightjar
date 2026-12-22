@@ -43,12 +43,6 @@
     <string name="console_filter_installed">Встановлені</string>
     <string name="console_all_games_title">Усі ігри</string>
     <string name="console_all_games_empty">З цим фільтром ігор немає.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="one">Усі %1$d гра</item>
-        <item quantity="few">Усі %1$d гри</item>
-        <item quantity="many">Усі %1$d ігор</item>
-        <item quantity="other">Усі %1$d гри</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="one">%1$s: усі %2$d гра</item>
         <item quantity="few">%1$s: усі %2$d гри</item>
@@ -62,7 +56,6 @@
         <item quantity="other">%1$s, %2$d гри</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Встановлено</string>
     <string name="console_wake_and_play">Розбудити ПК і грати</string>
     <string name="console_wake_waiting">Чекаємо, поки %1$s прокинеться…</string>
     <string name="console_wake_timeout">%1$s не прокинувся вчасно. Перевірте, що Wake-on-LAN налаштовано, і спробуйте ще раз.</string>

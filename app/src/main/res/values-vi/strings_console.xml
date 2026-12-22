@@ -43,9 +43,6 @@
     <string name="console_filter_installed">Đã cài đặt</string>
     <string name="console_all_games_title">Tất cả trò chơi</string>
     <string name="console_all_games_empty">Không có trò chơi nào với bộ lọc này.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="other">Tất cả %1$d trò chơi</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="other">%1$s: tất cả %2$d trò chơi</item>
     </plurals>
@@ -53,7 +50,6 @@
         <item quantity="other">%1$s, %2$d trò chơi</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Đã cài đặt</string>
     <string name="console_wake_and_play">Đánh thức PC và chơi</string>
     <string name="console_wake_waiting">Đang chờ đánh thức %1$s…</string>
     <string name="console_wake_timeout">%1$s không được đánh thức kịp thời. Hãy kiểm tra Wake-on-LAN đã được thiết lập, rồi thử lại.</string>

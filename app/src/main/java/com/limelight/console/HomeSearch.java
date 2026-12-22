@@ -37,7 +37,7 @@ import java.util.regex.Pattern;
  */
 final class HomeSearch {
     private static final int FADE_MS = 150;
-    private static final int QUICK_FILTERS = 6;
+    private static final int QUICK_FILTERS = 6, BETWEEN_ROWS_DP = 16;
     private static final String SHELF = "search";
     private static final String STATE_QUERY = "home_search_query";
     private static final String STATE_FILTER = "home_search_filter";
@@ -103,6 +103,12 @@ final class HomeSearch {
         grid = new GridLayoutManager(activity, 2);
         results.setLayoutManager(grid);
         results.setItemAnimator(null);
+        int between = metrics.px(BETWEEN_ROWS_DP);
+        results.addItemDecoration(new RecyclerView.ItemDecoration() {
+            @Override public void getItemOffsets(Rect out, View view, RecyclerView parent, RecyclerView.State state) {
+                out.bottom = between;
+            }
+        });
         results.setAdapter(adapter);
         // Home's content doesn't clip its children, for the focus rings: the results do, at their own top.
         results.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -292,7 +298,8 @@ final class HomeSearch {
     private void fitKeyboard() {
         WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(results);
         int ime = insets == null ? 0 : insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
-        int free = Math.max(bottom, ime) + metrics.px(16);
+        // The last row brings its own gap.
+        int free = Math.max(bottom, ime);
         if (results.getPaddingBottom() != free) {
             results.setPadding(results.getPaddingLeft(), results.getPaddingTop(), results.getPaddingRight(), free);
         }

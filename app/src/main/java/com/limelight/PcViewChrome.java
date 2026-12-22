@@ -1,6 +1,7 @@
 package com.limelight;
 
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Rect;
 import android.text.TextUtils;
 import android.view.KeyEvent;
@@ -139,7 +140,12 @@ final class PcViewChrome {
         handler.removeCallbacks(stillLooking);
         if (discoveryMessage != null) {
             writeWords();
-            view.findViewById(R.id.pc_list_spinner).setVisibility(discovering && !Motion.reduced(view) ? View.VISIBLE : View.GONE);
+            boolean spins = discovering && !Motion.reduced(view);
+            view.findViewById(R.id.pc_list_spinner).setVisibility(spins ? View.VISIBLE : View.GONE);
+            // Without the spinner the footer's words start on the page's edge.
+            Resources res = view.getResources();
+            startMargin(R.id.pc_list_searching, spins ? res.getDimensionPixelSize(R.dimen.nj_space_m) : 0);
+            startMargin(R.id.pc_list_help, res.getDimensionPixelSize(spins ? R.dimen.pc_list_help_start : R.dimen.pair_link_start));
             view.findViewById(R.id.first_run_searching).setVisibility(discovering ? View.VISIBLE : View.GONE);
         }
         showScan();
@@ -266,6 +272,14 @@ final class PcViewChrome {
         pulse.place(x, y, step);
         noPcFoundLayout.place(left + side, over, right + side, foot, metrics.px(UNDER_HEAD_DP));
         bottomMargin(noPcFoundLayout, bottom);
+    }
+
+    private void startMargin(int id, int margin) {
+        View part = view.findViewById(id);
+        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) part.getLayoutParams();
+        if (params.getMarginStart() == margin) return;
+        params.setMarginStart(margin);
+        part.setLayoutParams(params);
     }
 
     private static void bottomMargin(View part, int margin) {

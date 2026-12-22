@@ -43,9 +43,6 @@
     <string name="console_filter_installed">インストール済み</string>
     <string name="console_all_games_title">すべてのゲーム</string>
     <string name="console_all_games_empty">このフィルタに該当するゲームはありません。</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="other">全 %1$d 本</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="other">%1$s: 全 %2$d 本</item>
     </plurals>
@@ -53,7 +50,6 @@
         <item quantity="other">%1$s、%2$d 本</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">インストール済み</string>
     <string name="console_wake_and_play">PC をウェイクしてプレイ</string>
     <string name="console_wake_waiting">%1$s のウェイクを待っています…</string>
     <string name="console_wake_timeout">%1$s が時間内にウェイクしませんでした。Wake-on-LAN が設定されているか確認して、もう一度お試しください。</string>
