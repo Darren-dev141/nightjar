@@ -460,6 +460,67 @@ fn linux_usage_page_zero_deduplicates_and_unannounced_vanish_emits_no_removal() 
 }
 
 #[test]
+fn puck_opens_one_handle_per_paired_controller_and_yields_them_together() {
+    let node = |path: &str, usage_page: u16, interface_number: i32| HidDeviceInfo {
+        path: path.into(),
+        vid: VALVE_VENDOR_ID,
+        pid: SC26_PUCK_PRODUCT_ID,
+        usage_page,
+        interface_number,
+        busid: Some("1-6".into()),
+    };
+    let interfaces = |devices: &[HidDeviceInfo]| -> Vec<i32> {
+        select_sc26_interfaces(devices.to_vec())
+            .iter()
+            .map(|d| d.interface_number)
+            .collect()
+    };
+    // Linux: hidraw nodes without a usage page; interface 6 belongs to the puck, not a controller.
+    let linux = [
+        node("/dev/hidraw9", 0, 6),
+        node("/dev/hidraw4", 0, 2),
+        node("/dev/hidraw5", 0, 3),
+        node("/dev/hidraw6", 0, 4),
+        node("/dev/hidraw7", 0, 5),
+    ];
+    assert_eq!(interfaces(&linux), [2, 3, 4, 5]);
+    // Windows: one interface can list its vendor collection twice.
+    let windows = [
+        node("mi_02&col03", HID_VENDOR_USAGE_PAGE, 2),
+        node("mi_02&col04", HID_VENDOR_USAGE_PAGE, 2),
+        node("mi_03&col03", HID_VENDOR_USAGE_PAGE, 3),
+    ];
+    assert_eq!(interfaces(&windows), [2, 3]);
+    // Without interface numbers the entries cannot be told apart, so one stays open as before.
+    let unnumbered = [
+        node("a", HID_VENDOR_USAGE_PAGE, -1),
+        node("b", HID_VENDOR_USAGE_PAGE, -1),
+    ];
+    assert_eq!(interfaces(&unnumbered).len(), 1);
+
+    let state = Arc::new(Mutex::new(MockState {
+        devices: linux.to_vec(),
+        ..Default::default()
+    }));
+    let registry = Registry::new();
+    let mut mgr = Sc26Manager::with_backend(Arc::new(MockBackend(Arc::clone(&state))));
+    assert!(mgr.scan(&registry, &[], false, 16, true).is_empty());
+    assert_eq!((mgr.open_count(), mgr.count()), (4, 0));
+
+    // Forwarding the puck to the PC needs every one of its interfaces.
+    let claim = registry.claim(
+        registry.owner(),
+        usb_arbitration::Forwarded::new(VALVE_VENDOR_ID, SC26_PUCK_PRODUCT_ID, "1-6"),
+    );
+    let _ = mgr.arbitrate(&registry, &[], false, 16, None);
+    assert_eq!((mgr.open_count(), mgr.paused_count()), (0, 4));
+    assert_eq!(state.lock().unwrap().close_count, 4);
+    drop(claim);
+    let _ = mgr.arbitrate(&registry, &[], false, 16, None);
+    assert_eq!((mgr.open_count(), mgr.paused_count()), (4, 0));
+}
+
+#[test]
 fn skips_empty_attributes_probe_and_paces_motion_below_250hz() {
     struct EmptyProbeBackend(Arc<Mutex<MockState>>);
     struct EmptyProbeDev(Arc<Mutex<MockState>>);

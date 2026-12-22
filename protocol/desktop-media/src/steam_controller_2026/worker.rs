@@ -628,6 +628,14 @@ impl DeviceActor {
         self.actor.wake.notify_one();
     }
 
+    /// Stops every actor before joining the first, so that a puck's idle interfaces end together.
+    fn stop_all(actors: &mut Vec<Self>) {
+        for actor in actors.iter() {
+            actor.send(ActorCmd::Stop);
+        }
+        actors.clear();
+    }
+
     fn stop_and_join(&mut self) -> bool {
         self.send(ActorCmd::Stop);
         if let Some(thread) = self.thread.take() {
@@ -655,6 +663,8 @@ fn run_device_actor(
     let read_slice =
         (ble_keepalive_interval / 4).clamp(Duration::from_millis(2), Duration::from_millis(8));
     let blocking_ms = i32::try_from(read_slice.as_millis()).unwrap_or(8);
+    // An idle puck has no commands to wait for, only a report, which ends the read at once.
+    let idle_blocking_ms = blocking_ms * 4;
 
     loop {
         let (stopped, cmds) = {
@@ -734,7 +744,11 @@ fn run_device_actor(
         let mut timed_out_fast = false;
         let mut disconnected = false;
         for iter in 0..MAX_REPORTS_PER_TICK {
-            let timeout_ms = if iter == 0 { blocking_ms } else { 0 };
+            let timeout_ms = match iter {
+                0 if dev.linked => blocking_ms,
+                0 => idle_blocking_ms,
+                _ => 0,
+            };
             let len = match dev.device.read_timeout(&mut buf, timeout_ms) {
                 Ok(0) => {
                     if iter == 0 && read_started.elapsed() < Duration::from_millis(1) {
@@ -883,12 +897,12 @@ fn run_sc26_worker(
         for cmd in pending_cmds {
             match cmd {
                 WorkerCmd::Shutdown => {
-                    actors.clear();
+                    DeviceActor::stop_all(&mut actors);
                     return;
                 }
                 WorkerCmd::CloseAll { epoch: new_epoch } => {
                     epoch = new_epoch;
-                    actors.clear();
+                    DeviceActor::stop_all(&mut actors);
                     paused.clear();
                     open_failures.clear();
                     scanning = false;

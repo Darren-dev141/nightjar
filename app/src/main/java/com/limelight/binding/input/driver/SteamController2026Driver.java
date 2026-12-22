@@ -1,6 +1,7 @@
 /**
  * Direct Android {@link android.hardware.usb.UsbManager} HID driver for the physical Steam
  * Controller (2026) over USB ({@code 28de:1302}) and its wireless puck ({@code 28de:1304}).
+ * A puck has one HID interface for each controller paired to it, and each gets its own driver.
  *
  * <p>Claims the vendor HID interface, disables lizard mode, reads hardware firmware attributes
  * ({@code 0x5500_0008}) for host {@code vhf_steam} parity on connect and reconnect, decodes
@@ -29,6 +30,9 @@ import com.limelight.nvstream.jni.MoonBridge;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class SteamController2026Driver extends AbstractSteamController2026Driver {
@@ -36,6 +40,9 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
     public static final int PRODUCT_ID_USB = 0x1302;
     public static final int PRODUCT_ID_BLE = 0x1303;
     public static final int PRODUCT_ID_PUCK = 0x1304;
+    // The puck's controller interfaces, as in SDL's SDL_hidapi_steam_triton.c (zlib).
+    private static final int PUCK_FIRST_CONTROLLER_INTERFACE = 2;
+    private static final int PUCK_LAST_CONTROLLER_INTERFACE = 5;
 
     // Arrival capabilities scoped to LI_CTYPE_STEAM (0x04).
     public static final short LI_CCAP_GRIP_SENSE = 0x0200;
@@ -222,6 +229,7 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
     static final float GYRO_SCALE = 1000.0f / 16384.0f;
 
     private final UsbDevice device;
+    private final UsbInterface assignedInterface;
     private final UsbDeviceConnection connection;
     private final Object stateLock = new Object();
     private final Object usbWriteLock = new Object();
@@ -254,9 +262,19 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
 
     public SteamController2026Driver(UsbDevice device, UsbDeviceConnection connection,
                                      int deviceId, UsbDriverListener listener) {
+        this(device, null, connection, deviceId, listener);
+    }
+
+    /**
+     * Drives the controller behind {@code hidInterface}, or the device's first one when null.
+     * {@code connection} belongs to this driver alone.
+     */
+    SteamController2026Driver(UsbDevice device, UsbInterface hidInterface, UsbDeviceConnection connection,
+                              int deviceId, UsbDriverListener listener) {
         super(deviceId, listener, device.getVendorId(), device.getProductId(),
                 device.getDeviceName(), FULL_CAPABILITIES);
         this.device = device;
+        this.assignedInterface = hidInterface;
         this.connection = connection;
         this.linked = !isPuckDevice(device.getVendorId(), device.getProductId());
         for (int i = 0; i < HAPTIC_POOL_SIZE; i++) {
@@ -345,29 +363,58 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
                 && findHidInterface(device) != null;
     }
 
+    /** The HID interfaces that carry a controller: one, or one per pairing slot of a wireless puck. */
+    static List<UsbInterface> findHidInterfaces(UsbDevice device) {
+        if (isPuckDevice(device.getVendorId(), device.getProductId())) {
+            List<UsbInterface> slots = new ArrayList<>();
+            int lastId = -1;
+            for (int i = 0; i < device.getInterfaceCount(); i++) {
+                UsbInterface iface = device.getInterface(i);
+                int id = iface.getId();
+                // Alternate settings repeat the interface number.
+                if (id != lastId
+                        && id >= PUCK_FIRST_CONTROLLER_INTERFACE && id <= PUCK_LAST_CONTROLLER_INTERFACE
+                        && isReadableHid(iface) && !isBootHid(iface)) {
+                    slots.add(iface);
+                    lastId = id;
+                }
+            }
+            if (!slots.isEmpty()) {
+                return slots;
+            }
+        }
+        UsbInterface only = findHidInterface(device);
+        return only == null ? Collections.emptyList() : Collections.singletonList(only);
+    }
+
+    private static boolean isReadableHid(UsbInterface iface) {
+        if (iface.getInterfaceClass() != UsbConstants.USB_CLASS_HID) {
+            return false;
+        }
+        for (int e = 0; e < iface.getEndpointCount(); e++) {
+            UsbEndpoint ep = iface.getEndpoint(e);
+            if (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_INT
+                    && ep.getDirection() == UsbConstants.USB_DIR_IN) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isBootHid(UsbInterface iface) {
+        return iface.getInterfaceSubclass() == 1
+                && (iface.getInterfaceProtocol() == 1 || iface.getInterfaceProtocol() == 2);
+    }
+
     static UsbInterface findHidInterface(UsbDevice device) {
         UsbInterface fallback = null;
         for (int i = 0; i < device.getInterfaceCount(); i++) {
             UsbInterface iface = device.getInterface(i);
-            if (iface.getInterfaceClass() != UsbConstants.USB_CLASS_HID) {
-                continue;
-            }
-            boolean hasIn = false;
-            for (int e = 0; e < iface.getEndpointCount(); e++) {
-                UsbEndpoint ep = iface.getEndpoint(e);
-                if (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_INT
-                        && ep.getDirection() == UsbConstants.USB_DIR_IN) {
-                    hasIn = true;
-                    break;
-                }
-            }
-            if (!hasIn) {
+            if (!isReadableHid(iface)) {
                 continue;
             }
             // Prefer non-boot vendor HID collection over boot mouse/keyboard interfaces.
-            boolean isBootHid = iface.getInterfaceSubclass() == 1
-                    && (iface.getInterfaceProtocol() == 1 || iface.getInterfaceProtocol() == 2);
-            if (!isBootHid) {
+            if (!isBootHid(iface)) {
                 return iface;
             }
             if (fallback == null) {
@@ -737,7 +784,7 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
             if (stopped || started) {
                 return false;
             }
-            claimed = findHidInterface(device);
+            claimed = assignedInterface != null ? assignedInterface : findHidInterface(device);
             if (claimed == null) {
                 LimeLog.warning("SteamController2026: no usable HID interface on " + device.getDeviceName());
                 return false;
