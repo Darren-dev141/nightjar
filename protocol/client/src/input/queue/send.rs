@@ -166,6 +166,9 @@ impl InputQueue {
 
     pub fn send_mouse_button(&mut self, button: u8, down: bool) -> Result<(), InputError> {
         self.check()?;
+        if down {
+            self.play.pressed();
+        }
         self.offer_event(InputEvent::MouseButton { button, down })
     }
 
@@ -259,6 +262,14 @@ impl InputQueue {
                 }
             }
         }
+        self.play.controller(
+            usize::from(number),
+            active_mask,
+            buttons,
+            [left_trigger, right_trigger],
+            [left_stick, right_stick],
+            Instant::now(),
+        );
         if self.gyro.controller(
             usize::from(number),
             active_mask,
@@ -721,6 +732,9 @@ impl InputQueue {
         if self.feature_flags & feature::PEN_TOUCH_EVENTS == 0 {
             return Err(InputError::Unsupported);
         }
+        if event == touch_event::DOWN {
+            self.play.pressed();
+        }
         self.offer_event(InputEvent::Touch {
             event,
             pointer_id,
@@ -753,6 +767,9 @@ impl InputQueue {
         self.check()?;
         if self.feature_flags & feature::PEN_TOUCH_EVENTS == 0 {
             return Err(InputError::Unsupported);
+        }
+        if event == touch_event::DOWN {
+            self.play.pressed();
         }
         // Moves and hovers without a button change may be dropped for a newer one.
         let delivery = if touch_event::is_batchable(event) && buttons == self.pen_buttons {

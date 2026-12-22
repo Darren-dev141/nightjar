@@ -17,6 +17,7 @@ pub use watch::{InputKind, LATE_INPUT};
 use watch::{entry_kind, Entries, InputWatch, Miss};
 
 use nightjar_policy::controller::gyro_button::{GyroButton, GyroGate};
+use nightjar_policy::controller::play::Play;
 
 use super::packets::{touch_event, InputEvent, MAX_CONTROLLERS};
 use crate::control::negotiation::HostCapabilities;
@@ -279,6 +280,7 @@ pub struct InputQueue {
     controllers_in_use: u16,
     /// The player's "Gyro button": which gyro samples leave.
     gyro: GyroGate,
+    play: Play,
 }
 
 impl InputQueue {
@@ -321,9 +323,15 @@ impl InputQueue {
             controller_direct_state: [None; MAX_CONTROLLERS as usize],
             controllers_in_use: 0,
             gyro: GyroGate::default(),
+            play: Play::default(),
         };
         let _ = queue.offer(Entry::Event(Pending::new(InputEvent::EnableHaptics)));
         queue
+    }
+
+    /// Whether somebody is playing with a controller, so nothing may open over the game by itself.
+    pub fn playing(&self, now: Instant) -> bool {
+        self.play.playing(now)
     }
 
     /// Attaches or clears the direct-UDP continuous input sender.
