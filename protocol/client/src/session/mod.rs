@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 
 pub use audio::AUDIO_QUEUE_BOUND;
 pub use gauges::{AudioGauges, VideoGauges};
+pub(crate) use net::route_toward;
 pub use net::{is_nat64_with, is_on_link, is_private, ReceiveBuffer};
 pub(crate) use net::local_address_toward;
 pub use roam::{NetworkChange, NetworkHint, RoamingConfig};
@@ -40,6 +41,8 @@ use shared::{lost_code, HostWatch, Microphone, Parts};
 use start::start;
 
 use crate::audio::AudioStats;
+use crate::connect::jumbo_memory::JumboPath;
+pub use rubylight_wire::launch_timeline::Timeline;
 use crate::control::driver::ControlHandle;
 use crate::control::{
     ClientMessage, ConnectionStatus, ControlEvent, HdrMetadata, SendError,
@@ -189,6 +192,11 @@ pub struct SessionConfig {
     /// The host advertised `CursorShapeVersion` 3: automatic mouse mode may ask for cursor
     /// state (visibility, clip, composited) on `0x5542`.
     pub cursor_state: bool,
+    /// The path the packet size was picked for: how the stream ends decides whether the next start
+    /// there needs a jumbo packet test.
+    pub jumbo_path: Option<JumboPath>,
+    /// The launch this session belongs to, begun by the app; logged with the first frame.
+    pub timeline: Arc<Timeline>,
 }
 
 /// The decoder's answer for a frame (`DR_OK`, `DR_NEED_IDR`).
@@ -522,6 +530,7 @@ impl Session {
         listener: Arc<dyn Listener>,
         interrupt: &Interrupt,
     ) -> Result<Session, StartError> {
+        let jumbo_path = config.jumbo_path.clone();
         let mut parts = Parts::new(
             listener.clone(),
             config.network_priority,
@@ -538,6 +547,8 @@ impl Session {
         ) {
             Ok(()) => {
                 parts.shared.started();
+                // Only now: a start that failed says nothing about the packets.
+                parts.jumbo_path = jumbo_path;
                 Ok(Session { parts })
             }
             Err(mut error) => {

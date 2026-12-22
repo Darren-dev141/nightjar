@@ -1121,6 +1121,7 @@ impl Microphone {
             channels: 1,
             freq: 48000,
         };
+        self.shared.sdl_microphone.store(true, Ordering::Release);
         // SAFETY: `spec` is valid for the call; `capture` is heap-pinned in a `Box` stored in
         // `self._capture` and outlives `stream` because `Drop` destroys `stream` first.
         let stream = unsafe {

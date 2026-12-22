@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">Jumbo çerçeveler (9000 bayt)</string>
     <string name="summary_jumbo_frames">Jumbo çerçeve yapılandırılmış kablolu ağlarda daha büyük 9000 bayt paketler kullanır. Kısa bir başlangıç denetimi ekler; desteklenmiyorsa otomatik geri döner.</string>
     <string name="jumbo_frames_fallback">Jumbo çerçeveler ağ denetiminden geçemedi; bunun yerine standart paketler kullanılıyor.</string>
+    <string name="jumbo_untested_no_video">Jumbo çerçeveler burada daha önce bir ağ denetiminden geçtiği için bu başlatmada denetim atlandı. Yayını yeniden başlatın, Nightjar önce ağı denetler.</string>
     <string name="game_info_category">Kapaklar ve oyun bilgileri</string>
     <string name="game_info_sgdb_title">SteamGridDB API anahtarı</string>
     <string name="game_info_sgdb_summary">Eksik kapak görsellerini SteamGridDB\'den alır (oyun adlarını gönderir). Yalnızca bilgisayarınızdaki kapakları kullanmak için boş bırakın.</string>

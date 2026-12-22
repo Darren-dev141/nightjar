@@ -642,6 +642,10 @@ impl App {
             }
             ProbeStep::Done(result) => {
                 let (host, app, resume, kind) = probe.launch();
+                eprintln!(
+                    "nightjar: the checks before this start took {} ms",
+                    probe.elapsed().as_millis()
+                );
                 match result {
                     ProbeResult::ColorAndBase { color, base } => {
                         if let Some((key, found)) = color {

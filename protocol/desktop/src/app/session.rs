@@ -705,6 +705,7 @@ impl App {
         // The stream doctor's report when it found something, unless the stream goes on.
         let health = streaming.health_summary().filter(|_| reconnect.is_none());
         let http_port = streaming.http_port();
+        let jumbo_untested = streaming.facts.jumbo_untested;
         let again = StreamAgain::of(&streaming).filter(|_| reconnect.is_none());
         eprintln!(
             "nightjar: stream ended ({})",
@@ -849,6 +850,15 @@ impl App {
                     None
                 }
                 Exit::User | Exit::Reconnect | Exit::Ended(None) => None,
+                Exit::Terminated(nightjar_core::session::error::NO_VIDEO_TRAFFIC)
+                    if jumbo_untested =>
+                {
+                    stream::termination_text(
+                        nightjar_core::session::error::NO_VIDEO_TRAFFIC,
+                        http_port,
+                    )
+                    .map(|text| format!("{text}\n\n{}", stream::jumbo_untested_text()))
+                }
                 Exit::Terminated(code) => stream::termination_text(code, http_port),
                 // Not reconnecting after all (minimized since the network came back): the connection is lost.
                 Exit::NetworkReturned => {

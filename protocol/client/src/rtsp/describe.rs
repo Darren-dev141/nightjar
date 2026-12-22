@@ -73,6 +73,8 @@ pub struct DescribeInfo {
     pub hires_pcm: Option<audio_ext::PcmFormat>,
     /// `a=x-rl-cipher:<mask>`: session cipher capabilities (`1` AES-GCM, `2` ChaCha20, `4` AEAD audio/mic).
     pub cipher_mask: u8,
+    /// `a=x-rl-rtsp-parallel:1`: the host takes the SETUP requests together.
+    pub parallel_setup: bool,
 }
 
 /// moonlight-common-c's parseSdpAttributeToUInt: the first occurrence of `name` anywhere,
@@ -275,6 +277,8 @@ impl DescribeInfo {
             hires_pcm: attribute(sdp, audio_ext::HIRES_PCM_DESCRIBE_ATTRIBUTE)
                 .and_then(audio_ext::PcmFormat::parse),
             cipher_mask: attribute_bits(sdp, session_cipher::DESCRIBE_ATTRIBUTE, session_cipher::MASK_ALL),
+            parallel_setup: attribute(sdp, rubylight_protocol::rtsp_parallel::DESCRIBE_ATTRIBUTE)
+                .is_some_and(rubylight_protocol::rtsp_parallel::offered),
         }
     }
 

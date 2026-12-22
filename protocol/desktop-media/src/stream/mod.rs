@@ -151,6 +151,8 @@ pub(crate) mod stage_times;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod wl_scanout;
 // amdgpu's sysfs files are Linux's; the parsing is tested everywhere.
+#[cfg(target_vendor = "apple")]
+mod coreaudio;
 #[cfg(windows)]
 mod d3d11;
 #[cfg(windows)]
@@ -159,6 +161,8 @@ pub(crate) mod direct_planes;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) mod gpu_clocks;
 pub mod gpu_planes;
+#[cfg(any(windows, target_vendor = "apple", test))]
+mod pull_queue;
 pub mod pyrowave_sdk;
 #[cfg(windows)]
 mod wasapi;
@@ -238,7 +242,7 @@ pub use connect::env_flag;
 use connect::*;
 pub use connect::{
     Attempts, CONNECT_TIMEOUT, ConnectFailed, Connecting, LEAVE_WAIT, connect_timeout_text,
-    end_all_before, host_ended_stream, offers_714, termination_text,
+    end_all_before, host_ended_stream, jumbo_untested_text, offers_714, termination_text,
 };
 pub use frame_warp::frame_warp_notice;
 use negotiate::*;

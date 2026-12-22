@@ -1526,6 +1526,7 @@
 ["Jumbo frames (9000-byte)", "ジャンボフレーム (9000バイト)"]
 ["Uses larger 9000-byte packets on wired networks configured for jumbo frames. Adds a brief startup check; falls back automatically if unsupported.", "ジャンボフレーム設定済みの有線 LAN で 9000バイトの大型パケットを使用します。開始時に短い確認を行い、非対応なら自動で戻します。"]
 ["Jumbo frames failed the network check; using standard packets instead.", "ジャンボフレームはネットワーク確認に失敗したため、標準パケットを使用します。"]
+["Jumbo frames passed a network test here before, so this start skipped it. Start the stream again and Nightjar tests the network first.", "ジャンボフレームは以前ここでネットワーク確認に合格したため、今回の開始では確認を省略しました。もう一度ストリームを開始すると、Nightjar が先にネットワークを確認します。"]
 ["Vibration", "振動"]
 ["Adjusts rumble intensity. Standard uses the game's original vibration; Strong boosts weak rumble for small motors, Subtle softens harsh rumble.", "振動の強さを調整します。標準はゲーム本来の振動、強めは小型モーター向けに弱い振動を補強、控えめは強い振動を和らげます。"]
 ["Standard", "標準"]

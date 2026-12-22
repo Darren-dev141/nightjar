@@ -1526,6 +1526,7 @@
 ["Jumbo frames (9000-byte)", "Jumbo-кадры (9000 байт)"]
 ["Uses larger 9000-byte packets on wired networks configured for jumbo frames. Adds a brief startup check; falls back automatically if unsupported.", "Использует увеличенные пакеты 9000 байт в проводных сетях с поддержкой jumbo-кадров. Добавляет краткую проверку при запуске и сам откатывается при отсутствии поддержки."]
 ["Jumbo frames failed the network check; using standard packets instead.", "Jumbo-кадры не прошли проверку сети; используются стандартные пакеты."]
+["Jumbo frames passed a network test here before, so this start skipped it. Start the stream again and Nightjar tests the network first.", "Jumbo-кадры уже проходили здесь проверку сети, поэтому при этом запуске она была пропущена. Запустите трансляцию снова, и Nightjar сначала проверит сеть."]
 ["Vibration", "Вибрация"]
 ["Adjusts rumble intensity. Standard uses the game's original vibration; Strong boosts weak rumble for small motors, Subtle softens harsh rumble.", "Настраивает силу вибрации. Стандартная использует вибрацию игры; Сильная усиливает слабую вибрацию на мелких моторах, Мягкая смягчает слишком сильную."]
 ["Standard", "Стандартная"]

@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">巨型帧（9000 字节）</string>
     <string name="summary_jumbo_frames">在已配置巨型帧的有线网络上使用更大的 9000 字节数据包。启动时会短暂检测，不支持则自动回退。</string>
     <string name="jumbo_frames_fallback">巨型帧未通过网络检测，已改用标准数据包。</string>
+    <string name="jumbo_untested_no_video">巨型帧之前已在此通过网络检测，因此本次启动跳过了检测。请重新开始串流，Nightjar 会先检测网络。</string>
     <string name="game_info_category">封面与游戏信息</string>
     <string name="game_info_sgdb_title">SteamGridDB API 密钥</string>
     <string name="game_info_sgdb_summary">从 SteamGridDB 获取缺失的游戏封面（会发送游戏名称）。留空则仅使用电脑上的封面。</string>

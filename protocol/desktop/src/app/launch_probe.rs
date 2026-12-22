@@ -199,6 +199,11 @@ impl LaunchProbe {
         }
     }
 
+    /// How long the start has waited for the checks.
+    pub(crate) fn elapsed(&self) -> Duration {
+        self.started.elapsed()
+    }
+
     pub(crate) fn is_dock_vrr(&self) -> bool {
         self.cancel.is_some()
     }

@@ -915,7 +915,8 @@ fn connect(
         return Err("Cancelled.".to_owned().into());
     }
     stage(en("Finding the PC"));
-    let (client, mut info) = client.verify()?;
+    let timeline = Arc::new(nightjar_core::session::Timeline::default());
+    let (client, mut info) = timeline.step("serverinfo", || client.verify())?;
     if request.intent.ask_first && request.names_other_device {
         stage(en("Checking your paired PC…"));
         let pc = client.detached();
@@ -1029,8 +1030,10 @@ fn connect(
         );
     };
     let launched = match unless_cancelled(interrupt, || {
-        saying_a_join_wait(&client, &info.capabilities, waiting, || {
-            execute_launch_or_resume(&transport, &info, &target, opts, &confirm)
+        timeline.step("launch request", || {
+            saying_a_join_wait(&client, &info.capabilities, waiting, || {
+                execute_launch_or_resume(&transport, &info, &target, opts, &confirm)
+            })
         })
     })? {
         LaunchOutcome::Started { launched, .. } => launched,
@@ -1095,6 +1098,7 @@ fn connect(
         receive_decode_priority: true,
         unbatched_input: true,
         decode_queue_bound: 2,
+        timeline,
         ..Default::default()
     };
     let host = HostInfo {

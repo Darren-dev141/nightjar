@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
+use nightjar_core::connect::jumbo_memory::JumboPath;
 use nightjar_core::control::ClientMessage;
 use nightjar_core::control::clipboard_sync::{
     ClipboardItem, ClipboardSync, PreparedLocal, Received,
@@ -15,7 +16,7 @@ use nightjar_core::rtsp::MicrophoneState;
 use nightjar_core::sdp::{self, StreamConfig};
 use nightjar_core::session::{
     AudioGauges, HostInfo, InputHandle, Interrupt, NetworkChange, NetworkHint, Session,
-    SessionConfig, VideoGauges,
+    SessionConfig, Timeline, VideoGauges,
 };
 use rubylight_protocol::capture_latency::{
     CaptureClockReply, CaptureClockTracker, CaptureLatencyStats, CaptureLatencyTracker,
@@ -192,6 +193,10 @@ struct Engine {
     host_packed444_modes: AtomicI32,
     /// The HDR format this stream's ANNOUNCE asked for, 0 until the handshake has it.
     announced_hdr_format: AtomicI32,
+    /// The path the packet size was picked for, from the preflight to the start that follows it.
+    jumbo_path: Mutex<Option<JumboPath>>,
+    /// The launch in progress, from the app's first request to its first frame.
+    launch: Mutex<Arc<Timeline>>,
     /// Clipboard sync (0x5508) from `clipboardSyncStart` until the stream stops. Locked before
     /// `session` when both are.
     clipboard: Mutex<Option<ClipboardSync>>,
@@ -227,6 +232,8 @@ static ENGINE: LazyLock<Engine> = LazyLock::new(|| Engine {
     phase_lock_supported: AtomicBool::new(false),
     host_packed444_modes: AtomicI32::new(-1),
     announced_hdr_format: AtomicI32::new(0),
+    jumbo_path: Mutex::new(None),
+    launch: Mutex::default(),
     clipboard: Mutex::new(None),
 });
 
@@ -236,6 +243,26 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn now_ms() -> u64 {
     platform::monotonic_us() / 1000
+}
+
+/// A launch begins: its steps go to one line when its first frame is decoded.
+pub fn begin_launch() {
+    *lock(&ENGINE.launch) = Arc::default();
+}
+
+/// The launch in progress.
+pub fn launch() -> Arc<Timeline> {
+    lock(&ENGINE.launch).clone()
+}
+
+/// Keeps the path the next stream's packet size was picked for.
+pub fn set_jumbo_path(path: Option<JumboPath>) {
+    *lock(&ENGINE.jumbo_path) = path;
+}
+
+/// Hands that path to the stream which starts now.
+pub fn take_jumbo_path() -> Option<JumboPath> {
+    lock(&ENGINE.jumbo_path).take()
 }
 
 /// Runs `f` on the running session, or returns `default` without one.

@@ -61,15 +61,21 @@ struct Run {
     underruns: usize,
     dropped: usize,
     concealed: u64,
-    /// The most queued over the last 100 ms, in samples.
+    /// The most left when the device had taken a period, over the last 100 ms, in samples: the
+    /// latency that stays.
     late_max: usize,
 }
 
-/// Plays 2 s of packets sent every 5 ms to a device asking for `request` samples whenever it
+fn run(request: usize, arrive: impl Fn(usize) -> (u64, bool)) -> Run {
+    run_for(400, request, arrive)
+}
+
+/// Plays `count` packets sent every 5 ms to a device asking for `request` samples whenever it
 /// has played that many. `arrive(n)` is when packet n arrives (ms) and whether it is lost;
 /// the receiver hands packets over in order, so one held back holds the rest too.
-fn run(request: usize, arrive: impl Fn(usize) -> (u64, bool)) -> Run {
-    let source = packets(400);
+fn run_for(count: usize, request: usize, arrive: impl Fn(usize) -> (u64, bool)) -> Run {
+    let source = packets(count);
+    let end = 5 * count as u64;
     let mut playout = playout(request);
     let mut result = Run::default();
     let mut queued = 0usize;
@@ -88,13 +94,13 @@ fn run(request: usize, arrive: impl Fn(usize) -> (u64, bool)) -> Run {
     // Samples the device has asked for since it started, kept in step with real time.
     let mut pulled = 0usize;
     let mut start = 0u64;
-    for ms in 0..2100u64 {
+    for ms in 0..end + 100 {
         while let Some(&&(at, packet)) = next.peek() {
             if at > ms {
                 break;
             }
             next.next();
-            match playout.packet(packet, queued) {
+            match playout.packet(packet, queued, ms * 1000) {
                 Fed::Play { underrun, .. } => {
                     queued += playout.pcm().len() / 2;
                     if !started {
@@ -103,22 +109,22 @@ fn run(request: usize, arrive: impl Fn(usize) -> (u64, bool)) -> Run {
                     started = true;
                     result.underruns += usize::from(underrun);
                 }
-                Fed::Dropped => result.dropped += 1,
-                Fed::Trimmed => panic!("no clock drift here, nothing to trim"),
+                Fed::Skipped | Fed::Passed => result.dropped += 1,
                 Fed::Failed => panic!("a packet failed to decode"),
             }
         }
-        if started && ms < 2000 && pulled <= (ms - start) as usize * 48 {
+        if started && ms < end && pulled <= (ms - start) as usize * 48 {
             pulled += request;
+            playout.taken(ms * 1000);
             if queued < request {
-                queued += playout.starve(request - queued).len() / 2;
+                queued += playout.starve(request - queued, ms * 1000).len() / 2;
             }
             let played = queued.min(request);
             result.silent += request - played;
             queued -= played;
-        }
-        if (1900..2000).contains(&ms) {
-            result.late_max = result.late_max.max(queued);
+            if ms >= end - 100 {
+                result.late_max = result.late_max.max(queued);
+            }
         }
     }
     result.concealed = playout.take_concealed();
@@ -134,7 +140,7 @@ fn a_lost_packet_is_concealed_for_its_own_length_only() {
     let source = packets(3);
     let mut playout = playout(480);
     assert!(matches!(
-        playout.packet(Some(&source[0]), 0),
+        playout.packet(Some(&source[0]), 0, 0),
         Fed::Play {
             lead: 480,
             underrun: false
@@ -142,7 +148,7 @@ fn a_lost_packet_is_concealed_for_its_own_length_only() {
     ));
     assert_eq!(playout.pcm().len(), (480 + 240) * 2);
     assert_eq!(
-        playout.packet(None, 720),
+        playout.packet(None, 720, 0),
         Fed::Play {
             lead: 0,
             underrun: false
@@ -166,13 +172,13 @@ fn pcm_plays_its_packets_and_fills_what_is_missing_with_silence() {
     // 240 stereo frames at half scale.
     let packet: Vec<u8> = (0..480).flat_map(|_| 16384i16.to_le_bytes()).collect();
     assert!(matches!(
-        playout.packet(Some(&packet), 0),
+        playout.packet(Some(&packet), 0, 0),
         Fed::Play { lead: 480, .. }
     ));
     assert_eq!(playout.pcm().len(), (480 + 240) * 2);
     assert!(playout.pcm()[480 * 2..].iter().all(|&v| v == 0.5));
     assert_eq!(
-        playout.packet(None, 720),
+        playout.packet(None, 720, 0),
         Fed::Play {
             lead: 0,
             underrun: false
@@ -181,10 +187,16 @@ fn pcm_plays_its_packets_and_fills_what_is_missing_with_silence() {
     assert_eq!(playout.pcm().len(), 240 * 2, "one packet of silence");
     assert!(playout.pcm().iter().all(|&v| v == 0.0));
     // The device asks for 500 samples: whole packets of silence cover it, as Opus
-    // concealment does, and the packets they stand for are skipped when they arrive.
-    let filled = playout.starve(500).len();
+    // concealment does. Lost packets had their time then; the next one plays.
+    let filled = playout.starve(500, 0).len();
     assert_eq!(filled, 3 * 240 * 2);
-    assert_eq!(playout.packet(Some(&packet), 0), Fed::Dropped);
+    for _ in 0..3 {
+        assert_eq!(playout.packet(None, 0, 0), Fed::Passed);
+    }
+    assert!(matches!(
+        playout.packet(Some(&packet), 0, 0),
+        Fed::Play { lead: 0, .. }
+    ));
 }
 
 #[test]
@@ -236,8 +248,9 @@ fn loss_patterns_are_concealed_without_silence_or_added_latency() {
 
 #[test]
 fn late_packets_are_concealed_and_the_queue_shrinks_back() {
-    // Every packet from 100 on arrives 40 ms late at once, none lost.
-    let late = run(480, |n| {
+    // Every packet from 100 on arrives 40 ms late at once, none lost. Two seconds without
+    // another stall show that it was a single one; within four its delay is gone.
+    let late = run_for(800, 480, |n| {
         if (100..108).contains(&n) {
             (540, false)
         } else {
@@ -251,33 +264,36 @@ fn late_packets_are_concealed_and_the_queue_shrinks_back() {
         late.concealed,
         late.dropped
     );
-    assert!(late.late_max <= run(480, on_time).late_max + 240);
+    assert!(late.late_max <= run_for(800, 480, on_time).late_max + 240);
 }
 
 #[test]
 fn an_outage_longer_than_concealment_falls_back_to_silence_and_starts_again() {
     let source = packets(2);
     let mut playout = playout(480);
-    playout.packet(Some(&source[0]), 0);
+    playout.packet(Some(&source[0]), 0, 0);
     let mut concealed = 0;
     for _ in 0..30 {
-        concealed += playout.starve(480).len() / 2;
+        concealed += playout.starve(480, 0).len() / 2;
     }
     assert_eq!(
         concealed,
         48 * CONCEAL_MS,
         "{CONCEAL_MS} ms concealed, then silence"
     );
+    // The packets of the outage are gone, and silence is their time.
+    assert_eq!(playout.packet(None, 0, 0), Fed::Passed);
+    // 5 ms of lateness, 2.5 ms to be safe and the device's 10 ms, less the packet itself.
     assert_eq!(
-        playout.packet(Some(&source[1]), 0),
+        playout.packet(Some(&source[1]), 0, 0),
         Fed::Play {
-            lead: 480,
+            lead: 600,
             underrun: true
         }
     );
     assert_eq!(
         playout.pcm().len(),
-        (480 + 240) * 2,
+        (600 + 240) * 2,
         "a new start is played, not skipped"
     );
 }
@@ -286,10 +302,10 @@ fn an_outage_longer_than_concealment_falls_back_to_silence_and_starts_again() {
 fn nothing_is_concealed_before_the_first_packet_or_after_a_stop() {
     let source = packets(1);
     let mut playout = playout(480);
-    assert!(playout.starve(480).is_empty());
-    playout.packet(Some(&source[0]), 0);
+    assert!(playout.starve(480, 0).is_empty());
+    playout.packet(Some(&source[0]), 0, 0);
     playout.stop();
-    assert!(playout.starve(480).is_empty());
+    assert!(playout.starve(480, 0).is_empty());
     assert_eq!(playout.take_concealed(), 0);
 }
 
@@ -298,11 +314,12 @@ fn without_device_requests_an_empty_queue_is_an_underrun_led_with_silence() {
     let source = packets(2);
     let mut playout = playout(480);
     playout.without_requests();
-    playout.packet(Some(&source[0]), 0);
+    playout.packet(Some(&source[0]), 0, 0);
+    // 15 ms were put out, and 30 have passed.
     assert_eq!(
-        playout.packet(Some(&source[1]), 0),
+        playout.packet(Some(&source[1]), 0, 30_000),
         Fed::Play {
-            lead: 480,
+            lead: 600,
             underrun: true
         }
     );
@@ -321,9 +338,8 @@ fn pcm_tone(n: usize) -> Vec<u8> {
 
 #[derive(Default)]
 struct Drift {
-    trims: usize,
-    /// Dropped at the queue's limit, unfaded: what the trim keeps from happening.
-    full: usize,
+    /// Packets left out.
+    skipped: usize,
     /// The least queued over the last quarter of the run, in samples: the latency that stays.
     late_min: usize,
     /// When the device ran short and concealment stood in, in ms.
@@ -332,8 +348,8 @@ struct Drift {
 
 /// `seconds` of packets in pairs every 10 ms, as hosts send them, to a device taking `request`
 /// samples at a time on its own clock, slower by `ppm` (negative: faster). `held(pair)` holds
-/// a pair back in ms; the receiver hands packets over in order. `trim` off plays as before.
-fn drift(seconds: u64, ppm: f64, request: usize, held: impl Fn(usize) -> u64, trim: bool) -> Drift {
+/// a pair back in ms; the receiver hands packets over in order.
+fn drift(seconds: u64, ppm: f64, request: usize, held: impl Fn(usize) -> u64) -> Drift {
     let source: Vec<Vec<u8>> = (0..200).map(pcm_tone).collect();
     let mut playout = Playout::new(AudioDecoder::Pcm { channels: 2 }, 5, request);
     let mut result = Drift {
@@ -358,24 +374,21 @@ fn drift(seconds: u64, ppm: f64, request: usize, held: impl Fn(usize) -> u64, tr
         }
         while network.front().is_some_and(|&t| t <= at) {
             network.pop_front();
-            if !trim {
-                playout.above = 0;
-            }
-            match playout.packet(Some(&source[sent % source.len()]), queued) {
+            match playout.packet(Some(&source[sent % source.len()]), queued, at) {
                 Fed::Play { .. } => {
                     queued += playout.pcm().len() / 2;
                     started = true;
                 }
-                Fed::Trimmed => result.trims += 1,
-                Fed::Dropped => result.full += usize::from(queued > playout.max_queued),
-                Fed::Failed => panic!("a packet failed to decode"),
+                Fed::Skipped => result.skipped += 1,
+                Fed::Passed | Fed::Failed => panic!("nothing is lost here"),
             }
             sent += 1;
         }
         if started && at as f64 >= pulls * period {
             pulls += 1.0;
+            playout.taken(at);
             if queued < request {
-                let filled = playout.starve(request - queued).len() / 2;
+                let filled = playout.starve(request - queued, at).len() / 2;
                 if filled > 0 {
                     result.starved.push(at / 1000);
                 }
@@ -392,28 +405,22 @@ fn drift(seconds: u64, ppm: f64, request: usize, held: impl Fn(usize) -> u64, tr
 }
 
 #[test]
-fn a_slow_device_clock_is_trimmed_a_packet_at_a_time_before_the_queue_limit() {
-    for request in [480, 1024] {
-        // 35 ppm measured: 42 ms of surplus in 20 minutes, which ran into the queue's limit.
-        let untrimmed = drift(1200, 35.0, request, |_| 0, false);
-        assert!(untrimmed.full > 0, "{request}: untrimmed, the limit drops");
-        // The lead led with on an empty queue; trims start a packet above it.
-        let lead = request.max(480);
+fn a_slow_device_clock_is_followed_a_packet_at_a_time() {
+    for request in [240, 480, 1024] {
+        // 35 ppm measured: 42 ms of surplus in 20 minutes.
         for (seconds, ppm) in [(1200, 35.0), (300, 300.0)] {
-            let run = drift(seconds, ppm, request, |_| 0, true);
-            assert_eq!(run.full, 0, "{request}, {ppm} ppm");
-            // A trim a packet of surplus, less what the queue held below the trim line first
-            // (up to the lead and a packet, depending on the device's phase).
+            let run = drift(seconds, ppm, request, |_| 0);
+            assert_eq!(run.starved, [0u64; 0], "{request}, {ppm} ppm");
             let surplus = (seconds as f64 * ppm / 1e6 * 1000.0 / 5.0) as usize;
+            // The memory of the last half minute follows 300 ppm 9 ms behind, and the lead at the
+            // start was more than a clean stream needs.
             assert!(
-                (surplus.saturating_sub(lead / 240 + 2)..=surplus + 1).contains(&run.trims),
-                "{request}, {ppm} ppm: {} trims for {surplus} packets of drift",
-                run.trims
+                (surplus.saturating_sub(4)..=surplus + 5).contains(&run.skipped),
+                "{request}, {ppm} ppm: {} left out for {surplus} packets of drift",
+                run.skipped
             );
-            // What stays is at most two packets over the lead (`full` above: the peaks never
-            // reach the limit).
             assert!(
-                run.late_min <= lead + 2 * 240,
+                run.late_min <= 4 * 240,
                 "{request}, {ppm} ppm: at least {} queued",
                 run.late_min
             );
@@ -422,52 +429,43 @@ fn a_slow_device_clock_is_trimmed_a_packet_at_a_time_before_the_queue_limit() {
 }
 
 #[test]
-fn steady_state_fast_devices_and_jitter_bursts_are_never_trimmed() {
+fn a_fast_device_clock_costs_only_the_sound_it_is_ahead() {
+    for request in [240, 480, 1024] {
+        for ppm in [-35.0, -300.0] {
+            let run = drift(300, ppm, request, |_| 0);
+            // Each gap fills at least a packet, and takes at most the request's worth back.
+            let ahead_ms = 300.0 * -ppm / 1000.0;
+            assert!(
+                run.starved.len() as f64 <= ahead_ms / 5.0 + 1.0,
+                "{request}, {ppm} ppm: starved {:?}",
+                run.starved
+            );
+        }
+    }
+}
+
+#[test]
+fn jitter_that_keeps_coming_is_held_for() {
     // A 30 ms hold every 3 s, and a 12 ms one every 0.5 s.
     let jitter = |pair: usize| match pair {
         p if p % 300 == 7 => 30,
         p if p % 50 == 3 => 12,
         _ => 0,
     };
-    for request in [480, 1024] {
-        for ppm in [0.0, -35.0, -300.0] {
-            for bursts in [false, true] {
-                let run = drift(
-                    300,
-                    ppm,
-                    request,
-                    |p| if bursts { jitter(p) } else { 0 },
-                    true,
-                );
-                assert_eq!(run.trims, 0, "{request}, {ppm} ppm, bursts {bursts}");
-                if ppm == 0.0 {
-                    assert_eq!(run.full, 0, "{request}, bursts {bursts}");
-                }
-            }
+    for request in [240, 480, 1024] {
+        for ppm in [0.0, 35.0] {
+            let run = drift(300, ppm, request, jitter);
+            assert!(
+                run.starved.iter().all(|&ms| ms < 15_000),
+                "{request}, {ppm} ppm: starved {:?}",
+                run.starved
+            );
         }
-        // Jitter on top of drift still trims only the drift. A queue that dips below the trim
-        // line every 0.5 s is never trimmed, so the drift case has only the 3 s holds: with a
-        // 1024-sample device period on top, the 12 ms ones leave the limit to drop as before.
-        let run = drift(
-            1200,
-            35.0,
-            request,
-            |p| if p % 300 == 7 { 30 } else { 0 },
-            true,
-        );
-        assert_eq!(run.full, 0, "{request}");
-        // The 5 s cushion hold decays a burst-grown cushion sooner than the old 15 s one did,
-        // letting one more drift packet reach the trim line over 1200 s (11 trims at 480).
-        assert!(
-            (4..=12).contains(&run.trims),
-            "{request}: {} trims",
-            run.trims
-        );
     }
 }
 
 #[test]
-fn a_minute_of_late_bursts_grows_the_cushion_once_and_trims_it_back_after() {
+fn a_minute_of_late_bursts_grows_the_reserve_once_and_gives_it_back_after() {
     // #68: for a minute the packets arrived late p50 10 p99 16 max 18 ms, as four at a time
     // every 20 ms do (here from 10 s to 70 s); each burst used to starve the device, its packets were skipped, and
     // the next burst starved it again for the whole minute.
@@ -475,8 +473,9 @@ fn a_minute_of_late_bursts_grows_the_cushion_once_and_trims_it_back_after() {
         p if (1000..7000).contains(&p) && p % 2 == 0 => 10 + if p % 26 == 0 { 3 } else { 0 },
         _ => 0,
     };
-    for request in [480, 1024] {
-        let run = drift(100, 0.0, request, held, true);
+    for request in [240, 480, 1024] {
+        let quiet = drift(130, 0.0, request, |_| 0);
+        let run = drift(130, 0.0, request, held);
         let during = run
             .starved
             .iter()
@@ -487,277 +486,134 @@ fn a_minute_of_late_bursts_grows_the_cushion_once_and_trims_it_back_after() {
             "{request}: starved {during} times once the bursts settled"
         );
         assert!(
-            run.starved.iter().filter(|&&ms| ms >= 70_000).count() == 0,
+            run.starved.iter().all(|&ms| ms < 70_000),
             "{request}: clean after"
         );
-        assert_eq!(run.full, 0, "{request}");
-        // The cushion the bursts needed is trimmed away once they stop.
-        let lead = request.max(480);
         assert!(
-            run.late_min <= lead + 2 * 240,
-            "{request}: {} queued at the end",
-            run.late_min
+            run.late_min <= quiet.late_min + 240,
+            "{request}: {} queued at the end, {} without the bursts",
+            run.late_min,
+            quiet.late_min
         );
     }
 }
 
+/// The most the sound moves between two samples. The 440 Hz tone itself moves `TONE_STEP`.
+fn worst_step(sound: &[f32]) -> f32 {
+    sound
+        .windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+const TONE_STEP: f32 = 0.5 * std::f32::consts::TAU * 440.0 / 48000.0;
+
 #[test]
-fn a_trimmed_packet_fades_into_the_next_without_a_click() {
+fn a_packet_left_out_fades_into_the_next_without_a_click() {
     let mut playout = Playout::new(AudioDecoder::Pcm { channels: 2 }, 5, 480);
     let mut out: Vec<f32> = Vec::new();
-    let mut trimmed = None;
-    // The queue sits 15 ms above the lead: the 400th packet, 2 s on, is trimmed.
-    for n in 0..402 {
-        match playout.packet(Some(&pcm_tone(n)), 480 + 720) {
+    let mut skipped = Vec::new();
+    // 25 ms wait where a clean stream needs 18: once the reserve has settled, one packet goes.
+    for n in 0..2_000 {
+        let queued = if skipped.is_empty() { 1200 } else { 960 };
+        match playout.packet(Some(&pcm_tone(n)), queued, n as u64 * 5_000) {
             Fed::Play { lead, .. } => out.extend(playout.pcm()[lead * 2..].iter().step_by(2)),
-            Fed::Trimmed => trimmed = Some(n),
+            Fed::Skipped => skipped.push(n),
             other => panic!("{other:?}"),
         }
     }
-    assert_eq!(trimmed, Some(399));
-    // The tone moves at most this much a sample; the splice without the fade jumps ~0.3.
-    let natural = 0.5 * std::f32::consts::TAU * 440.0 / 48000.0;
-    let worst = out
-        .windows(2)
-        .map(|w| (w[1] - w[0]).abs())
-        .fold(0.0, f32::max);
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert!(skipped[0] >= 1_600, "only after 8 s: {skipped:?}");
+    // The splice without the fade jumps ~0.3.
+    let worst = worst_step(&out);
     assert!(
-        worst <= natural * 1.5,
-        "a step of {worst}, the tone's own {natural}"
+        worst <= TONE_STEP * 1.5,
+        "a step of {worst}, the tone's own {TONE_STEP}"
+    );
+}
+
+/// 8.0.1 skipped the packets a stall delayed without a fade, and the sound jumped.
+#[test]
+fn a_late_burst_ends_without_a_click() {
+    let source = packets(400);
+    let mut playout = playout(480);
+    let mut queue = std::collections::VecDeque::new();
+    let mut heard = Vec::new();
+    let mut skipped = 0;
+    let mut next = 0;
+    for ms in 0..1_900u64 {
+        // The packets of 1000 to 1040 ms come together at 1040.
+        while next < source.len() && 5 * next as u64 <= ms && !(1_000..1_040).contains(&ms) {
+            match playout.packet(Some(&source[next]), queue.len(), ms * 1000) {
+                Fed::Play { .. } => queue.extend(playout.pcm().iter().step_by(2).copied()),
+                Fed::Skipped => skipped += 1,
+                other => panic!("{other:?}"),
+            }
+            next += 1;
+        }
+        if ms % 10 == 3 {
+            playout.taken(ms * 1000);
+            if queue.len() < 480 {
+                let filled = playout.starve(480 - queue.len(), ms * 1000);
+                queue.extend(filled.iter().step_by(2).copied());
+            }
+            let take = queue.len().min(480);
+            heard.extend(queue.drain(..take));
+        }
+    }
+    assert!(skipped >= 3, "{skipped} left out for the stall");
+    assert!(playout.take_concealed() >= 4);
+    // From the settled tone on: the encoder's own start is not the point.
+    let worst = worst_step(&heard[4_800..]);
+    assert!(
+        worst <= TONE_STEP * 3.0,
+        "a step of {worst}, the tone's own {TONE_STEP}"
     );
 }
 
 #[test]
 fn a_full_queue_drops_packets() {
-    let source = packets(1);
+    let source = packets(2);
     let mut playout = playout(480);
+    playout.packet(Some(&source[0]), 0, 0);
     assert_eq!(
-        playout.packet(Some(&source[0]), 48 * QUEUE_MS + 241),
-        Fed::Dropped
+        playout.packet(Some(&source[1]), 48 * 70, 5_000),
+        Fed::Skipped
     );
 }
 
 #[test]
-fn sustained_clean_delivery_reduces_lead_to_one_packet_and_trims_surplus() {
-    for device_frames in [0, 128] {
-        let mut playout = Playout::new(AudioDecoder::Pcm { channels: 2 }, 5, device_frames);
-        assert_eq!(
-            playout.lead, 480,
-            "starts at 10 ms lead (device_frames={device_frames})"
-        );
-        assert_eq!(playout.min_lead, 240);
-
-        // Queue sits at 600 samples (12.5 ms): below base_lead + frame (720), so nothing trims
-        // while lead is 10 ms. After CLEAN_REDUCE_MS (800 x 5 ms packets), lead steps down to
-        // 1 packet (240) and TRIM_AFTER_MS (400 x 5 ms packets) trims the surplus smoothly.
-        let mut queued = 0usize;
-        let mut trims = 0usize;
-        for n in 0..1250 {
-            let fed = playout.packet(Some(&pcm_tone(n)), queued);
-            match fed {
-                Fed::Play { lead, underrun } => {
-                    assert!(!underrun);
-                    if n == 0 {
-                        assert_eq!(lead, 480);
-                        queued = 600;
-                    } else {
-                        assert_eq!(lead, 0);
-                    }
-                }
-                Fed::Trimmed => {
-                    assert!(n >= 800, "no trim before CLEAN_REDUCE_MS (trimmed at {n})");
-                    trims += 1;
-                    queued = queued.saturating_sub(240);
-                }
-                other => panic!("unexpected {other:?} at {n}"),
-            }
-            if n == 798 {
-                assert_eq!(playout.lead, 480, "still 10 ms before 4000 ms");
-                assert_eq!(trims, 0);
-            }
-            if n == 799 {
-                assert_eq!(playout.lead, 240, "steps down to 1 packet at 4000 ms");
-            }
-        }
-        assert_eq!(
-            trims, 1,
-            "trims surplus down into [min_lead, min_lead + frame]"
-        );
-        assert_eq!(queued, 360);
-    }
-}
-
-#[test]
-fn single_starve_or_concealment_immediately_restores_base_lead() {
-    let mut playout = Playout::new(AudioDecoder::Pcm { channels: 2 }, 5, 128);
-    assert_eq!(
-        playout.packet(Some(&pcm_tone(0)), 0),
-        Fed::Play {
-            lead: 480,
-            underrun: false
-        }
-    );
-    for n in 1..800 {
-        assert_eq!(
-            playout.packet(Some(&pcm_tone(n)), 300),
-            Fed::Play {
-                lead: 0,
-                underrun: false
-            }
-        );
-    }
-    assert_eq!(playout.lead, 240);
-
-    // A single starve immediately restores the 10 ms base_lead and resets the clean counter.
-    assert!(!playout.starve(128).is_empty());
-    assert_eq!(playout.lead, 480);
-    assert_eq!(playout.clean_samples, 0);
-    assert_eq!(playout.packet(Some(&pcm_tone(800)), 300), Fed::Dropped);
-
-    // Full 4000 ms of clean packets is required again to reduce lead back to 240.
-    for n in 801..1600 {
-        assert_eq!(
-            playout.packet(Some(&pcm_tone(n)), 300),
-            Fed::Play {
-                lead: 0,
-                underrun: false
-            }
-        );
-    }
-    assert_eq!(playout.lead, 480);
-    assert_eq!(
-        playout.packet(Some(&pcm_tone(1600)), 300),
-        Fed::Play {
-            lead: 0,
-            underrun: false
-        }
-    );
-    assert_eq!(playout.lead, 240);
-
-    // A single lost packet concealment also restores base_lead immediately.
-    assert_eq!(
-        playout.packet(None, 300),
-        Fed::Play {
-            lead: 0,
-            underrun: false
-        }
-    );
-    assert_eq!(playout.lead, 480);
-    assert_eq!(playout.clean_samples, 0);
-
-    // Post-outage recovery still leads with 10 ms (480 samples).
-    for _ in 0..30 {
-        let _ = playout.starve(240);
-    }
-    assert_eq!(
-        playout.packet(Some(&pcm_tone(1601)), 0),
-        Fed::Play {
-            lead: 480,
-            underrun: true
-        }
-    );
-    assert_eq!(playout.lead, 480);
-}
-
-#[test]
-fn dropped_packets_still_advance_opus_decoder_state() {
+fn packets_left_out_still_advance_the_opus_decoder() {
     let source = packets(20);
     let mut reference = playout(480);
-    let mut dropped_overflow = playout(480);
-    let mut played_after_starve = playout(480);
-    let mut dropped_owed = playout(480);
-    let mut skipped_without_decode = playout(480);
-
-    // Prime all decoders identically through packet 9.
-    for (idx, pkt) in source.iter().enumerate().take(10) {
-        let q = if idx == 0 { 0 } else { 480 };
-        assert!(matches!(reference.packet(Some(pkt), q), Fed::Play { .. }));
+    let mut left_out = playout(480);
+    for (n, packet) in source.iter().enumerate().take(17) {
+        let queued = if n == 0 { 0 } else { 480 };
         assert!(matches!(
-            dropped_overflow.packet(Some(pkt), q),
+            reference.packet(Some(packet), queued, 0),
             Fed::Play { .. }
         ));
+        // Packets 10 to 13 find a full queue.
+        if (10..14).contains(&n) {
+            assert_eq!(left_out.packet(Some(packet), 48 * 70, 0), Fed::Skipped);
+            assert!(left_out.pcm().is_empty());
+            continue;
+        }
         assert!(matches!(
-            played_after_starve.packet(Some(pkt), q),
+            left_out.packet(Some(packet), queued, 0),
             Fed::Play { .. }
         ));
-        assert!(matches!(
-            dropped_owed.packet(Some(pkt), q),
-            Fed::Play { .. }
-        ));
-        assert!(matches!(
-            skipped_without_decode.packet(Some(pkt), q),
-            Fed::Play { .. }
-        ));
+        // Packet 14 fades in; the ones after it are the reference's to the last bit.
+        if n > 14 {
+            let worst = reference
+                .pcm()
+                .iter()
+                .zip(left_out.pcm())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0f32, f32::max);
+            assert!(worst < 1e-6, "packet {n} differs by {worst}");
+        }
     }
-
-    // Overflow drop packets 10..14 on `dropped_overflow`, while `reference` plays them normally.
-    // On `dropped_owed`, starve for 4 packets then drop packets 10..14 as owed (still decoded),
-    // comparing against `played_after_starve` (identical starve + played 10..14) and
-    // `skipped_without_decode` (identical starve, skipping decode of 10..14).
-    assert_eq!(played_after_starve.starve(4 * 240).len(), 4 * 240 * 2);
-    played_after_starve.owed = 0;
-    assert_eq!(dropped_owed.starve(4 * 240).len(), 4 * 240 * 2);
-    assert_eq!(skipped_without_decode.starve(4 * 240).len(), 4 * 240 * 2);
-    skipped_without_decode.owed = 0;
-    for pkt in &source[10..14] {
-        assert!(matches!(reference.packet(Some(pkt), 480), Fed::Play { .. }));
-        assert!(matches!(
-            played_after_starve.packet(Some(pkt), 480),
-            Fed::Play { .. }
-        ));
-        assert_eq!(
-            dropped_overflow.packet(Some(pkt), dropped_overflow.max_queued + 1),
-            Fed::Dropped
-        );
-        assert!(dropped_overflow.pcm().is_empty());
-        assert_eq!(dropped_owed.packet(Some(pkt), 480), Fed::Dropped);
-        assert!(dropped_owed.pcm().is_empty());
-    }
-
-    // Packet 14 plays on all decoders.
-    assert!(matches!(
-        reference.packet(Some(&source[14]), 480),
-        Fed::Play { .. }
-    ));
-    assert!(matches!(
-        dropped_overflow.packet(Some(&source[14]), 480),
-        Fed::Play { .. }
-    ));
-    assert!(matches!(
-        played_after_starve.packet(Some(&source[14]), 480),
-        Fed::Play { .. }
-    ));
-    assert!(matches!(
-        dropped_owed.packet(Some(&source[14]), 480),
-        Fed::Play { .. }
-    ));
-    assert!(matches!(
-        skipped_without_decode.packet(Some(&source[14]), 480),
-        Fed::Play { .. }
-    ));
-
-    let max_diff = |a: &[f32], b: &[f32]| -> f32 {
-        a.iter()
-            .zip(b)
-            .map(|(x, y)| (x - y).abs())
-            .fold(0.0f32, f32::max)
-    };
-
-    let diff_overflow = max_diff(reference.pcm(), dropped_overflow.pcm());
-    assert!(
-        diff_overflow < 1e-6,
-        "overflow drop diverged Opus state (max diff {diff_overflow})"
-    );
-    let diff_owed = max_diff(played_after_starve.pcm(), dropped_owed.pcm());
-    assert!(
-        diff_owed < 1e-6,
-        "owed drop diverged Opus state (max diff {diff_owed})"
-    );
-    let diff_skipped = max_diff(played_after_starve.pcm(), skipped_without_decode.pcm());
-    assert!(
-        diff_skipped > 0.01,
-        "sanity check: skipping decode must measurably diverge Opus state (max diff {diff_skipped})"
-    );
 }
 
 #[test]
@@ -766,13 +622,13 @@ fn opus_plc_is_capped_and_fades_smoothly_to_silence() {
     let mut playout = playout(240);
     for (idx, pkt) in source.iter().enumerate() {
         let q = if idx == 0 { 0 } else { 480 };
-        assert!(matches!(playout.packet(Some(pkt), q), Fed::Play { .. }));
+        assert!(matches!(playout.packet(Some(pkt), q, 0), Fed::Play { .. }));
     }
 
     // Pull concealment one 5 ms packet at a time until capped.
     let mut blocks: Vec<Vec<f32>> = Vec::new();
     for _ in 0..20 {
-        let pcm = playout.starve(240);
+        let pcm = playout.starve(240, 0);
         if pcm.is_empty() {
             break;
         }
@@ -810,13 +666,16 @@ fn opus_plc_is_capped_and_fades_smoothly_to_silence() {
     for (idx, pkt) in source.iter().enumerate() {
         let q = if idx == 0 { 0 } else { 480 };
         assert!(matches!(
-            lost_playout.packet(Some(pkt), q),
+            lost_playout.packet(Some(pkt), q, 0),
             Fed::Play { .. }
         ));
     }
     let mut last_lost_rms = 1.0f32;
     for _ in 0..(CONCEAL_MS / 5 + 2) {
-        assert!(matches!(lost_playout.packet(None, 480), Fed::Play { .. }));
+        assert!(matches!(
+            lost_playout.packet(None, 480, 0),
+            Fed::Play { .. }
+        ));
         last_lost_rms = rms(lost_playout.pcm());
     }
     assert_eq!(
@@ -826,126 +685,19 @@ fn opus_plc_is_capped_and_fades_smoothly_to_silence() {
 }
 
 #[test]
-fn periodic_bursts_hold_grown_cushion_and_decay_slowly_without_sawtooth() {
-    // Periodic 18 ms jitter bursts every 3 s for 45 s (between the old 1 s BURSTS_MS and
-    // 2 s TRIM_AFTER_MS that used to sawtooth), followed by 35 s of clean arrivals.
-    let held = |pair: usize| match pair {
-        p if (200..4700).contains(&p) && p % 300 == 0 => 18,
-        _ => 0,
-    };
-    let run = drift(80, 0.0, 480, held, true);
-    let after_settle = run
-        .starved
-        .iter()
-        .filter(|&&ms| (8_000..47_000).contains(&ms))
-        .count();
-    assert_eq!(
-        after_settle, 0,
-        "grown cushion absorbs 3 s periodic bursts without sawtooth starves: {:?}",
-        run.starved
-    );
-    assert_eq!(run.full, 0);
-    assert!(
-        run.late_min <= 480 + 2 * 240,
-        "cushion steps back down after bursts stop (late_min={})",
-        run.late_min
-    );
-
-    // Directly verify hysteresis timing: after growing lead above base_lead, hold across
-    // CUSHION_HOLD_MS of clean arrivals before stepping down one packet per CUSHION_STEP_MS.
-    let mut playout = Playout::new(AudioDecoder::Pcm { channels: 2 }, 5, 480);
-    assert!(matches!(
-        playout.packet(Some(&pcm_tone(0)), 0),
-        Fed::Play { .. }
-    ));
-    // First starve + owed drop + resumed packet starts the burst window.
-    assert!(!playout.starve(240).is_empty());
-    assert_eq!(playout.packet(Some(&pcm_tone(1)), 240), Fed::Dropped);
-    assert!(matches!(
-        playout.packet(Some(&pcm_tone(2)), 240),
-        Fed::Play { .. }
-    ));
-    // Second starve within BURSTS_MS activates bursts and grows lead by 2 packets (+480 -> 960).
-    assert!(!playout.starve(480).is_empty());
-    assert!(playout.bursts);
-    assert_eq!(playout.lead, 960);
-    assert!(matches!(
-        playout.packet(Some(&pcm_tone(3)), 480),
-        Fed::Play { .. }
-    ));
-    assert!(matches!(
-        playout.packet(Some(&pcm_tone(4)), 720),
-        Fed::Play { .. }
-    ));
-
-    // Clear burst mode after BURSTS_MS of clean packets; cushion must stay at 960.
-    let mut n = 5usize;
-    while playout.bursts {
-        assert_eq!(
-            playout.packet(Some(&pcm_tone(n)), 960),
-            Fed::Play {
-                lead: 0,
-                underrun: false,
-            }
-        );
-        n += 1;
-    }
-    assert!(!playout.bursts);
-    assert_eq!(playout.lead, 960);
-    // The packet that cleared burst mode counted as the first 5 ms of clean delivery.
-    let remaining_hold = (48 * CUSHION_HOLD_MS - playout.clean_samples) / 240;
-    assert!(remaining_hold >= CUSHION_HOLD_MS / 5 - 1);
-
-    // Across the rest of CUSHION_HOLD_MS - 5 ms of clean packets, cushion stays held at 960.
-    for _ in 0..(remaining_hold - 1) {
-        assert_eq!(
-            playout.packet(Some(&pcm_tone(n)), 960),
-            Fed::Play {
-                lead: 0,
-                underrun: false,
-            }
-        );
-        n += 1;
-    }
-    assert_eq!(playout.lead, 960, "cushion held for full CUSHION_HOLD_MS");
-
-    // One more clean packet hits CUSHION_HOLD_MS -> steps down by exactly 1 packet (960 -> 720).
-    assert!(matches!(
-        playout.packet(Some(&pcm_tone(n)), 960),
-        Fed::Play { .. }
-    ));
-    n += 1;
-    assert_eq!(playout.lead, 720);
-
-    // Next step-down waits CUSHION_STEP_MS (720 -> 480).
-    for _ in 0..(CUSHION_STEP_MS / 5 - 1) {
-        assert!(matches!(
-            playout.packet(Some(&pcm_tone(n)), 720),
-            Fed::Play { .. }
-        ));
-        n += 1;
-    }
-    assert_eq!(playout.lead, 720);
-    assert!(matches!(
-        playout.packet(Some(&pcm_tone(n)), 720),
-        Fed::Play { .. }
-    ));
-    assert_eq!(playout.lead, 480);
-}
-
-#[test]
-fn set_device_frames_updates_cushion_for_hotplugged_device() {
+fn a_new_output_leads_with_its_own_period() {
     let mut playout = Playout::new(AudioDecoder::Pcm { channels: 2 }, 5, 256);
-    assert_eq!(playout.base_lead, 480);
-    assert_eq!(playout.lead, 480);
-
-    // Switching to a Bluetooth / CoreAudio output with a 1024-frame period raises base_lead,
-    // min_lead, max_queued, and active lead immediately.
+    assert!(matches!(
+        playout.packet(Some(&pcm_tone(0)), 0, 0),
+        Fed::Play { lead: 480, .. }
+    ));
+    // A Bluetooth output with a 1024-frame period.
     playout.set_device_frames(1024);
-    assert_eq!(playout.base_lead, 1024);
-    assert_eq!(playout.min_lead, 1024);
-    assert_eq!(playout.lead, 1024);
-    assert!(playout.max_queued >= 2 * 1024 + 240);
+    playout.stop();
+    assert!(matches!(
+        playout.packet(Some(&pcm_tone(1)), 0, 0),
+        Fed::Play { lead: 1024, .. }
+    ));
 }
 
 #[test]
@@ -953,29 +705,35 @@ fn muted_playout_is_silent_and_the_sound_comes_back_in_step() {
     let packets = packets(12);
     let mut p = playout(0);
     let loud = |pcm: &[f32]| pcm.iter().any(|s| s.abs() > 1e-3);
-    assert!(matches!(p.packet(Some(&packets[0]), 0), Fed::Play { .. }));
-    assert!(matches!(p.packet(Some(&packets[1]), 480), Fed::Play { .. }));
+    assert!(matches!(
+        p.packet(Some(&packets[0]), 0, 0),
+        Fed::Play { .. }
+    ));
+    assert!(matches!(
+        p.packet(Some(&packets[1]), 480, 0),
+        Fed::Play { .. }
+    ));
     assert!(loud(p.pcm()), "the tone plays unmuted");
 
     p.set_muted(true);
     for packet in &packets[2..6] {
         assert!(
-            matches!(p.packet(Some(packet), 480), Fed::Play { .. }),
+            matches!(p.packet(Some(packet), 480, 0), Fed::Play { .. }),
             "packets still play, as silence"
         );
         assert!(!p.pcm().is_empty() && !loud(p.pcm()), "muted: silence");
     }
     // Concealment for a starved device is silent too, and still counted.
-    assert!(!p.starve(240).is_empty());
+    assert!(!p.starve(240, 0).is_empty());
     assert!(!loud(p.pcm()), "muted concealment: silence");
     assert_eq!(p.take_concealed(), 1);
-    // Concealment stood in for that packet's time: it is skipped as ever.
-    assert_eq!(p.packet(Some(&packets[6]), 480), Fed::Dropped);
+    // Concealment stood in for that packet's time: lost, it has had its turn.
+    assert_eq!(p.packet(None, 480, 0), Fed::Passed);
 
     p.set_muted(false);
     let mut sound = false;
     for packet in &packets[7..] {
-        if matches!(p.packet(Some(packet), 480), Fed::Play { .. }) {
+        if matches!(p.packet(Some(packet), 480, 0), Fed::Play { .. }) {
             sound |= loud(p.pcm());
         }
     }

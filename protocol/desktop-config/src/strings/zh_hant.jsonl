@@ -1526,6 +1526,7 @@
 ["Jumbo frames (9000-byte)", "巨型影格（9000 位元組）"]
 ["Uses larger 9000-byte packets on wired networks configured for jumbo frames. Adds a brief startup check; falls back automatically if unsupported.", "在已設定巨型影格的有線網路上使用較大的 9000 位元組封包。啟動時會進行短暫檢查，不支援則自動回退。"]
 ["Jumbo frames failed the network check; using standard packets instead.", "巨型影格未通過網路檢查，已改用標準封包。"]
+["Jumbo frames passed a network test here before, so this start skipped it. Start the stream again and Nightjar tests the network first.", "巨型影格先前已在此通過網路檢查，因此這次啟動略過了檢查。請重新開始串流，Nightjar 會先檢查網路。"]
 ["Vibration", "震動"]
 ["Adjusts rumble intensity. Standard uses the game's original vibration; Strong boosts weak rumble for small motors, Subtle softens harsh rumble.", "調整震動強度。標準使用遊戲原始震動；強可放大弱馬達的震動；柔和則能減輕過強震動。"]
 ["Standard", "標準"]

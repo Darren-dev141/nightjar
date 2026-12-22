@@ -1526,6 +1526,7 @@
 ["Jumbo frames (9000-byte)", "Trames Jumbo (9000 octets)"]
 ["Uses larger 9000-byte packets on wired networks configured for jumbo frames. Adds a brief startup check; falls back automatically if unsupported.", "Utilise des paquets de 9000 octets sur les réseaux filaires configurés pour les trames Jumbo. Ajoute un bref test au démarrage et bascule automatiquement sinon."]
 ["Jumbo frames failed the network check; using standard packets instead.", "Les trames Jumbo ont échoué au contrôle réseau ; utilisation de paquets standard."]
+["Jumbo frames passed a network test here before, so this start skipped it. Start the stream again and Nightjar tests the network first.", "Les trames Jumbo ont déjà réussi un contrôle réseau ici, ce démarrage l’a donc ignoré. Relancez le stream et Nightjar contrôlera d’abord le réseau."]
 ["Vibration", "Vibration"]
 ["Adjusts rumble intensity. Standard uses the game's original vibration; Strong boosts weak rumble for small motors, Subtle softens harsh rumble.", "Règle l’intensité des vibrations. Standard garde les vibrations d’origine du jeu ; Fort renforce les petits moteurs, Doux adoucit les vibrations brusques."]
 ["Standard", "Standard"]

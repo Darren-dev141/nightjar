@@ -1526,6 +1526,7 @@
 ["Jumbo frames (9000-byte)", "Jumbo çerçeveler (9000 bayt)"]
 ["Uses larger 9000-byte packets on wired networks configured for jumbo frames. Adds a brief startup check; falls back automatically if unsupported.", "Jumbo çerçeve yapılandırılmış kablolu ağlarda daha büyük 9000 bayt paketler kullanır. Kısa bir başlangıç denetimi ekler; desteklenmiyorsa otomatik geri döner."]
 ["Jumbo frames failed the network check; using standard packets instead.", "Jumbo çerçeveler ağ denetiminden geçemedi; bunun yerine standart paketler kullanılıyor."]
+["Jumbo frames passed a network test here before, so this start skipped it. Start the stream again and Nightjar tests the network first.", "Jumbo çerçeveler burada daha önce bir ağ denetiminden geçtiği için bu başlatmada denetim atlandı. Yayını yeniden başlatın, Nightjar önce ağı denetler."]
 ["Vibration", "Titreşim"]
 ["Adjusts rumble intensity. Standard uses the game's original vibration; Strong boosts weak rumble for small motors, Subtle softens harsh rumble.", "Titreşim yoğunluğunu ayarlar. Standart oyunun özgün titreşimini kullanır; Güçlü küçük motorlar için zayıf titreşimi artırır, Yumuşak sert titreşimi hafifletir."]
 ["Standard", "Standart"]
