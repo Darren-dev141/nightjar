@@ -32,7 +32,7 @@ In the model, displays that need a picture 0.5 to 9 ms before a refresh, and 0 t
 The queue also hid uneven arrival. When pictures give way in three of ten seconds, the reserve grows a step (`Depth`):
 
 1. The phase lock asks a Rubylight PC for pictures a quarter of a refresh earlier: 4 ms at 60 Hz, 2 ms at 120 Hz.
-2. Two pictures may wait, as with Balanced. That costs a whole refresh, so pictures have to give way in five of ten seconds for it.
+2. Two pictures may wait, as with Balanced. In the model of very uneven Wi-Fi at 60 Hz this takes 9 jumps a minute down to 4, for 4 ms more delay.
 
 After 30 even seconds it shrinks a step. If that was too early, it waits twice as long the next time.
 
