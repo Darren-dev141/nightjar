@@ -476,13 +476,24 @@ fn disconnect_asks_before_it_quits_the_game() {
     use super::overlay::MenuPage;
     use super::session::{DisconnectStep, disconnect_step};
 
-    let question = DisconnectStep::Show(MenuPage::ConfirmDisconnect);
-    assert_eq!(disconnect_step(true, None), question);
-    assert_eq!(disconnect_step(true, Some(true)), DisconnectStep::Leave);
-    let back = DisconnectStep::Show(MenuPage::Grid);
-    assert_eq!(disconnect_step(true, Some(false)), back);
-    // The game keeps running: there is nothing to ask.
-    assert_eq!(disconnect_step(false, None), DisconnectStep::Leave);
+    // Both Disconnect buttons are in the open Control Center; the quit combo finds it closed.
+    for menu_open in [true, false] {
+        let question = DisconnectStep::Show {
+            page: MenuPage::ConfirmDisconnect,
+            open_menu: !menu_open,
+        };
+        assert_eq!(disconnect_step(true, menu_open, None), question);
+        // The game keeps running: there is nothing to ask.
+        let step = disconnect_step(false, menu_open, None);
+        assert_eq!(step, DisconnectStep::Leave);
+    }
+    let yes = disconnect_step(true, true, Some(true));
+    assert_eq!(yes, DisconnectStep::Leave);
+    let back = DisconnectStep::Show {
+        page: MenuPage::Grid,
+        open_menu: false,
+    };
+    assert_eq!(disconnect_step(true, true, Some(false)), back);
 }
 
 #[test]

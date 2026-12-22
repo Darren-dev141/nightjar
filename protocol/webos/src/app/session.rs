@@ -204,22 +204,21 @@ impl<'a> App<'a> {
             .is_some_and(|host| leaving_quits(&host.record, &running.app_uuid, spec))
     }
 
-    /// Disconnect in the Control Center: it asks first when it would also quit the game. `answer` is
-    /// the player's to that question.
+    /// The player leaves the stream, with Disconnect in the Control Center or with the quit combo:
+    /// Nightjar asks first when that would also quit the game. `answer` is the player's to that
+    /// question. All of them come through here, so none can skip it.
     pub(super) fn menu_disconnect(&mut self, answer: Option<bool>) {
-        match disconnect_step(self.disconnect_quits(), answer) {
-            DisconnectStep::Leave => self.disconnect(),
-            DisconnectStep::Show(page) => {
+        let quits = self.disconnect_quits();
+        match disconnect_step(quits, self.overlay.open, answer) {
+            DisconnectStep::Leave => self.end_stream(quits, None),
+            DisconnectStep::Show { page, open_menu } => {
+                if open_menu {
+                    self.open_menu();
+                }
                 self.overlay.page = page;
                 self.overlay.focus_first = true;
             }
         }
-    }
-
-    /// The player leaves the stream, from the Control Center or with the quit combo.
-    pub(super) fn disconnect(&mut self) {
-        let quit = self.disconnect_quits();
-        self.end_stream(quit, None);
     }
 
     pub(super) fn menu_back(&mut self) {
@@ -602,19 +601,31 @@ impl<'a> App<'a> {
     }
 }
 
-/// What Disconnect in the Control Center does next.
+/// What leaving the stream does next.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum DisconnectStep {
     Leave,
-    Show(MenuPage),
+    /// `open_menu`: the page is in the Control Center, which is still closed after the quit combo.
+    Show {
+        page: MenuPage,
+        open_menu: bool,
+    },
 }
 
-pub(super) fn disconnect_step(quits: bool, answer: Option<bool>) -> DisconnectStep {
-    match answer {
-        Some(false) => DisconnectStep::Show(MenuPage::Grid),
+pub(super) fn disconnect_step(
+    quits: bool,
+    menu_open: bool,
+    answer: Option<bool>,
+) -> DisconnectStep {
+    let page = match answer {
+        Some(false) => MenuPage::Grid,
         // Unsaved progress goes with the game, so one press never does it.
-        None if quits => DisconnectStep::Show(MenuPage::ConfirmDisconnect),
-        _ => DisconnectStep::Leave,
+        None if quits => MenuPage::ConfirmDisconnect,
+        _ => return DisconnectStep::Leave,
+    };
+    DisconnectStep::Show {
+        page,
+        open_menu: !menu_open,
     }
 }
 
