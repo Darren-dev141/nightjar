@@ -14,12 +14,13 @@ use nightjar_policy::reanchor_gate::REANCHOR_FREEZE_MAX_MS;
 /// Control message type of [`FecStatus`] reports.
 pub const FEC_STATUS_TYPE: u16 = 0x5502;
 
-/// No speculative RFI for 5 minutes after out-of-order data or a wrong loss prediction.
+/// No speculative RFI for 5 minutes after a wrong loss prediction. Reordering alone starts no
+/// cooldown: the grace before a prediction already absorbs it.
 const SPECULATIVE_RFI_COOLDOWN_PERIOD_US: u64 = 300_000_000;
 
 /// Monotonically unwraps 32-bit 90 kHz RTP timestamps into a continuous 64-bit tick epoch so
-/// crossing the ~13.25-hour `2^32` boundary neither latches OOS cooldowns nor wraps PTS to zero,
-/// while single corrupted datagrams with wild timestamps cannot poison the epoch.
+/// crossing the ~13.25-hour `2^32` boundary neither latches the prediction cooldown nor wraps
+/// PTS to zero, while single corrupted datagrams with wild timestamps cannot poison the epoch.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct RtpTimestampUnwrapper {
     base_epoch: u64,
@@ -123,8 +124,9 @@ pub(super) struct RtpQueue {
     current_block: u8,
     last_block: u8,
 
-    last_oos_frame_pts: u64,
-    received_oos_data: bool,
+    /// Presentation time of the last frame that completed although it was predicted lost,
+    /// while its cooldown runs.
+    wrong_prediction_us: Option<u64>,
 
     packet_size: usize,
     pub(super) rfi: bool,
@@ -175,8 +177,7 @@ impl RtpQueue {
             current_frame: 1,
             current_block: 0,
             last_block: 0,
-            last_oos_frame_pts: 0,
-            received_oos_data: false,
+            wrong_prediction_us: None,
             packet_size: config.packet_size,
             rfi: config.rfi,
             records: config.pyrowave_records,
@@ -304,7 +305,6 @@ impl RtpQueue {
         &mut self,
         mut packet: Packet,
         is_parity: bool,
-        is_fec_recovery: bool,
     ) -> Result<(), Packet> {
         // The block's offsets are a contiguous run, so a bitmap covers them all.
         let offset = usize::from(packet.seq.wrapping_sub(self.buffer_lowest_seq));
@@ -317,12 +317,9 @@ impl RtpQueue {
             *w |= bit;
             self.seen_words = self.seen_words.max(word + 1);
         }
-        let mut out_of_sequence = false;
         if self.use_fast_queue_path && packet.seq == self.next_contiguous_seq {
             self.next_contiguous_seq = packet.seq.wrapping_add(1);
         } else {
-            out_of_sequence = !self.pending.is_empty()
-                && is_before16(packet.seq.into(), self.received_highest_seq.into());
             self.use_fast_queue_path = false;
         }
 
@@ -340,19 +337,10 @@ impl RtpQueue {
         };
         packet.rtp_timestamp = packet.timestamp;
 
-        // Recovered packets are ours, so they say nothing about reordering on the network.
-        if !is_fec_recovery {
-            if out_of_sequence {
-                self.last_oos_frame_pts = packet.presentation_time_us;
-                self.received_oos_data = true;
-            } else if self.received_oos_data
-                && packet.presentation_time_us
-                    > self
-                        .last_oos_frame_pts
-                        .saturating_add(SPECULATIVE_RFI_COOLDOWN_PERIOD_US)
-            {
-                self.received_oos_data = false;
-            }
+        if self.wrong_prediction_us.is_some_and(|at| {
+            packet.presentation_time_us > at.saturating_add(SPECULATIVE_RFI_COOLDOWN_PERIOD_US)
+        }) {
+            self.wrong_prediction_us = None;
         }
 
         let slot = self.pending.len();
@@ -447,7 +435,7 @@ impl RtpQueue {
             // remember when the first gap exceeded what this block could repair.
             if self.rfi
                 && self.rfi_retry_us.is_none()
-                && !self.received_oos_data
+                && self.wrong_prediction_us.is_none()
                 && self.buffer_parity_packets > 0
                 && self.missing_packets > self.buffer_parity_packets
             {
@@ -567,7 +555,7 @@ impl RtpQueue {
         let mut staged = std::mem::take(&mut self.fec_staged);
         for recovered in staged.drain(..) {
             io.stats.packets_recovered += 1;
-            if let Err(packet) = self.queue_packet(recovered, false, true) {
+            if let Err(packet) = self.queue_packet(recovered, false) {
                 io.pools.recycle_packet(packet.buf);
             }
         }
@@ -869,7 +857,7 @@ impl RtpQueue {
 
         let seq = packet.seq;
         let is_parity = !is_before16(seq.into(), self.buffer_first_parity_seq.into());
-        self.queue_packet(packet, is_parity, false)?;
+        self.queue_packet(packet, is_parity)?;
 
         if self.pending.len() == 1 {
             self.missing_packets += u32::from(seq.wrapping_sub(self.buffer_lowest_seq));
@@ -895,10 +883,9 @@ impl RtpQueue {
 
         if self.reconstruct_frame(io) == 0 {
             self.gap_since_us = None;
-            if self.rfi_retry_us.is_some() && !self.received_oos_data {
+            if self.rfi_retry_us.is_some() && self.wrong_prediction_us.is_none() {
                 // The prediction was wrong; stop predicting for a while.
-                self.received_oos_data = true;
-                self.last_oos_frame_pts = self.pending[0].presentation_time_us;
+                self.wrong_prediction_us = Some(self.pending[0].presentation_time_us);
             }
             self.finish_fec_block(io, false);
             self.stage_complete_fec_block(depacketizer, io);
@@ -1005,52 +992,34 @@ mod wrap_tests {
     }
 
     #[test]
-    fn oos_cooldown_clears_across_rtp_wrap() {
+    fn prediction_cooldown_clears_across_rtp_wrap() {
         let mut queue = RtpQueue::new(&test_config());
 
-        // Block 1 before wrap: seq 10 then seq 12, then OOS seq 11 sets received_oos_data.
-        queue.use_fast_queue_path = false;
-        assert!(
-            queue
-                .queue_packet(pkt(10, 0xFFFF_FC00), false, false)
-                .is_ok()
-        );
-        queue.received_highest_seq = 12;
-        assert!(
-            queue
-                .queue_packet(pkt(12, 0xFFFF_FC00), false, false)
-                .is_ok()
-        );
-        assert!(
-            queue
-                .queue_packet(pkt(11, 0xFFFF_FC00), false, false)
-                .is_ok()
-        );
-        assert!(queue.received_oos_data);
-        let oos_pts = queue.last_oos_frame_pts;
+        // A frame just before the wrap completes although it was predicted lost.
+        assert!(queue.queue_packet(pkt(10, 0xFFFF_FC00), false).is_ok());
+        let wrong_us = queue.pending[0].presentation_time_us;
+        queue.wrong_prediction_us = Some(wrong_us);
 
-        // Block 2 wraps past 0 shortly after OOS: still inside cooldown, PTS advances monotonically.
+        // The next one wraps past 0: still inside the cooldown, PTS advances monotonically.
         queue.pending.clear();
-        queue.received_highest_seq = 13;
-        assert!(queue.queue_packet(pkt(13, 1_500), false, false).is_ok());
-        assert!(queue.block_presentation_us > oos_pts);
-        assert!(
-            queue.received_oos_data,
+        assert!(queue.queue_packet(pkt(13, 1_500), false).is_ok());
+        assert!(queue.block_presentation_us > wrong_us);
+        assert_eq!(
+            queue.wrong_prediction_us,
+            Some(wrong_us),
             "must stay latched until SPECULATIVE_RFI_COOLDOWN_PERIOD_US elapses"
         );
 
-        // Advance smoothly past 300s cooldown clear (> 27_000_000 ticks past wrap): OOS latch must reset.
+        // Advance smoothly past the 300 s cooldown (> 27_000_000 ticks past the wrap).
         let mut ts = 1_500u32;
         for step in 0..10u16 {
             queue.pending.clear();
-            let seq = 14 + step;
-            queue.received_highest_seq = seq;
             ts = ts.wrapping_add(31 * 90_000);
-            assert!(queue.queue_packet(pkt(seq, ts), false, false).is_ok());
+            assert!(queue.queue_packet(pkt(14 + step, ts), false).is_ok());
         }
-        assert!(
-            !queue.received_oos_data,
-            "OOS cooldown must clear across 2^32 RTP wrap instead of latching for 13.25h"
+        assert_eq!(
+            queue.wrong_prediction_us, None,
+            "the cooldown must clear across 2^32 RTP wrap instead of latching for 13.25h"
         );
     }
 }
