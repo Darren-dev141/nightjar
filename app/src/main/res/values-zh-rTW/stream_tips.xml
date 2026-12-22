@@ -7,8 +7,8 @@
     <string name="stream_tip_decoder">此裝置處理一張 %2$s 畫面需要 %1$s 毫秒，但每 %3$s 毫秒就有新畫面到達。</string>
     <string name="stream_tip_heat">此裝置以 %2$s 執行 %1$s 分鐘後會發熱。</string>
     <string name="stream_tip_heat_steady">此裝置以 %2$s 執行 %1$s 分鐘後會發熱。%3$s 則保持穩定。</string>
-    <string name="stream_tip_room_wifi">您的 Wi-Fi 可無遺失地傳輸 %1$s。您目前使用 %2$s。</string>
-    <string name="stream_tip_room">您的網路可無遺失地傳輸 %1$s。您目前使用 %2$s。</string>
+    <string name="stream_tip_room_wifi">你的 Wi-Fi 可無遺失地傳輸 %1$s。你目前使用 %2$s。</string>
+    <string name="stream_tip_room">你的網路可無遺失地傳輸 %1$s。你目前使用 %2$s。</string>
     <string name="stream_tip_missed">%1$s 在此處未達到預期效果。要恢復為 %2$s 嗎？</string>
     <string name="stream_tip_heading">串流提示</string>
     <string name="stream_tip_switch">切換到 %1$s</string>
@@ -25,7 +25,7 @@
     <string name="stream_tip_lossy">%1$s %% 的秒數內遺失畫面</string>
     <string name="stream_tip_hot">%1$s 分鐘後發熱</string>
     <string name="stream_tip_large">大畫面以 %1$s 到達</string>
-    <string name="stream_tip_source">由此裝置在您來自 %1$s 的串流中測得。未向任何地方傳送資料。</string>
+    <string name="stream_tip_source">由此裝置在你來自 %1$s 的串流中測得。未向任何地方傳送資料。</string>
     <string name="stream_tip_promise">變更將從下次串流起對 %1$s 生效。之後 Nightjar 會檢查是否有幫助。</string>
     <string name="stream_tip_done">已為 %2$s 設定 %1$s。</string>
     <string name="stream_tip_undo">復原</string>

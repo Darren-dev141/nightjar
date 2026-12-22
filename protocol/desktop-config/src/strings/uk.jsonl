@@ -2306,7 +2306,7 @@
 ["Full Desktop", "Увесь робочий стіл"]
 ["GPU cap (%)", "Ліміт ГП (%)"]
 ["GPU cap is unavailable because this provider cannot enforce per-session GPU quotas.", "Ліміт ГП недоступний, оскільки цей провайдер не підтримує квоти ГП для сеансу."]
-["Grant required", "Потрібен дозвіл"]
+["Permission needed", "Потрібен дозвіл"]
 ["Healthy", "Справно"]
 ["Height", "Висота"]
 ["Host quality profile switching is not yet supported by this host.", "Перемикання профілю якості хоста поки не підтримується цим хостом."]

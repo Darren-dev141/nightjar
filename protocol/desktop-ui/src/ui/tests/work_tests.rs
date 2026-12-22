@@ -878,7 +878,7 @@ fn apps_handoff_task_manager_and_terminal_grant_gating_are_strictly_enforced() {
 
     // Terminal grant is false initially: launch button must NOT exist.
     assert!(f.ctx.read_response(Id::unique(OPEN_TERMINAL_ID)).is_none());
-    assert!(shows(&f, "Grant required"));
+    assert!(shows(&f, "Permission needed"));
 
     // Unsafe single-instance app shows refusal reason and disabled launch button emits nothing.
     assert!(shows(

@@ -26,7 +26,6 @@
     <string name="console_detail_profile">Paramètres du stream</string>
     <string name="console_detail_replaces">%1$s est en cours. Lancer ce jeu le quittera.</string>
     <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbit/s</string>
-    <string name="console_profile_main">Paramètres principaux</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Joués récemment</string>
     <string name="console_row_other">Autres applications</string>

@@ -34,5 +34,5 @@
     <string name="summary_stream_tips">Dopo alcuni stream, Nightjar suggerisce un’impostazione che rende meglio su questo dispositivo, con i relativi dati. Misura solo su questo dispositivo e non cambia nulla da solo. Disattivando l’opzione le misurazioni vengono eliminate.</string>
     <string name="stream_tip_router">Il router Wi-Fi lascia il suo canale ogni %1$s secondi per controllarne altri, e ogni volta l’immagine si blocca un attimo.</string>
     <string name="stream_tip_router_hint">Un canale Wi-Fi fisso nelle impostazioni del router può evitarlo.</string>
-    <string name="stream_tip_seen">Visto negli streaming: %1$s su %2$s</string>
+    <string name="stream_tip_seen">Visto negli stream: %1$s su %2$s</string>
 </resources>

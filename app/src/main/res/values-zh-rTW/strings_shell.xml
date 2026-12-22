@@ -73,7 +73,7 @@
     <string name="reduce_motion_full">完整</string>
     <!-- tv-mode-toggle -->
     <string name="title_ui_mode">介面版面配置</string>
-    <string name="summary_ui_mode">自動會配合您的裝置。外接螢幕需要大尺寸控制器友善列距可選電視，觸控介面可選掌機。</string>
+    <string name="summary_ui_mode">自動會配合你的裝置。外接螢幕需要大尺寸控制器友善列距可選電視，觸控介面可選掌機。</string>
     <string name="ui_mode_auto">自動</string>
     <string name="ui_mode_tv">電視</string>
     <string name="ui_mode_handheld">掌機</string>

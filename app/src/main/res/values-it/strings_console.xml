@@ -26,7 +26,6 @@
     <string name="console_detail_profile">Impostazioni dello stream</string>
     <string name="console_detail_replaces">%1$s è in esecuzione e verrà chiuso se avvii questo gioco.</string>
     <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
-    <string name="console_profile_main">Impostazioni principali</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Giocati di recente</string>
     <string name="console_row_other">Altre app</string>

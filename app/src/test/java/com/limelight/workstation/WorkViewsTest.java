@@ -1150,7 +1150,7 @@ public class WorkViewsTest {
                 assertFalse("Missing Clipboard write grant must disable clipboard upload",
                         button(views.filesPage(), "Send file via clipboard").isEnabled());
                 assertTrue(texts(views.filesPage()).stream()
-                        .anyMatch(t -> t.contains("Clipboard write")));
+                        .anyMatch(t -> t.contains("“Write clipboard”")));
 
                 state.applyStatusJson(Json.parseObject(both
                         .replace("\"files_write\":true", "\"files_write\":false")));
@@ -1158,7 +1158,7 @@ public class WorkViewsTest {
                 assertFalse("Missing Files write grant must disable clipboard upload",
                         button(views.filesPage(), "Send file via clipboard").isEnabled());
                 assertTrue(texts(views.filesPage()).stream()
-                        .anyMatch(t -> t.contains("Files write")));
+                        .anyMatch(t -> t.contains("“Write files”")));
             } finally {
                 views.dispose();
             }
