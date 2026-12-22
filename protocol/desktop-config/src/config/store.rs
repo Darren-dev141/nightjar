@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::files::{Files, Kind};
 use super::kinds::{
-    CONTROLLERS, FAVOURITES, HIDDEN_GAMES, HOSTS, HOTKEYS, PROFILES, SETTINGS, SHORTCUTS,
+    CONTROLLERS, FAVOURITES, HIDDEN_GAMES, HOSTS, HOTKEYS, PROFILES, RECENTS, SETTINGS, SHORTCUTS,
 };
 use super::{HostRecord, Identity, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
@@ -936,11 +936,11 @@ impl Store {
     }
 
     pub fn recents(&self) -> Vec<Recent> {
-        self.read_or_keep_readable("recent.json", keep_readable_array::<Recent>)
+        self.read_shared(&RECENTS, keep_readable_array::<Recent>)
     }
 
     pub fn save_recents(&self, recents: &[Recent]) -> std::io::Result<()> {
-        self.write(&self.dir.join("recent.json"), &recents)
+        self.save(&RECENTS, &recents)
     }
 
     pub fn open_play(&self) -> OpenPlayState {

@@ -1,6 +1,7 @@
 //! What the shared config files are made of: which of their fields are one choice, how the entries of
 //! their lists are told apart, and what another version may have left in them.
 
+use nightjar_policy::console::RECENT_LIMIT;
 use serde_json::Value;
 
 use super::files::Kind;
@@ -148,6 +149,19 @@ pub(super) static HIDDEN_GAMES: Kind = Kind {
     check: None,
 };
 
+pub(super) static RECENTS: Kind = Kind {
+    name: "recent.json",
+    rule: Rule::Entries {
+        id: game_id,
+        entry: &Rule::Whole,
+        // It was played again here.
+        comes_back: |_, _| true,
+    },
+    tidy: None,
+    keep: None,
+    check: Some(latest_first),
+};
+
 /// Every field a choice of its own.
 const FIELDS: Rule = Rule::Fields {
     named: &[],
@@ -256,4 +270,13 @@ fn game_id(game: &Value) -> String {
         None | Some("") => format!("{} {}", game["host"], game["app_id"]),
         Some(id) => format!("{} {}", game["host"], id.to_ascii_lowercase()),
     }
+}
+
+/// The games both windows played, as `remember` keeps the list.
+fn latest_first(recents: &mut Value) -> Result<(), String> {
+    if let Some(list) = recents.as_array_mut() {
+        list.sort_by_key(|recent| std::cmp::Reverse(recent["at"].as_u64()));
+        list.truncate(RECENT_LIMIT);
+    }
+    Ok(())
 }

@@ -368,3 +368,26 @@ fn games_starred_and_hidden_in_two_windows_are_all_kept() {
     }
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn games_played_in_two_windows_are_all_recent_the_latest_first() {
+    let (dir, launcher, stream) = windows("recents");
+    let mut ours = launcher.recents();
+    for n in 1..=11 {
+        remember(&mut ours, recent("pc", &format!("G{n}"), n, u64::from(n)));
+    }
+    launcher.save_recents(&ours).unwrap();
+    let mut theirs = stream.recents();
+    remember(&mut ours, recent("pc", "Here", 90, 30));
+    launcher.save_recents(&ours).unwrap();
+    // One game both know, played again there, and one more.
+    remember(&mut theirs, recent("pc", "g5", 5, 40));
+    remember(&mut theirs, recent("pc", "There", 91, 20));
+    stream.save_recents(&theirs).unwrap();
+
+    let saved = Store::at(dir.clone()).unwrap().recents();
+    let played: Vec<u64> = saved.iter().map(|recent| recent.at).collect();
+    assert_eq!(played, [40, 30, 20, 11, 10, 9, 8, 7, 6, 4, 3, 2]);
+    assert_eq!(played.len(), RECENT_LIMIT);
+    std::fs::remove_dir_all(dir).ok();
+}
