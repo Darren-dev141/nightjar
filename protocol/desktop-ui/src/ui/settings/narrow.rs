@@ -16,7 +16,11 @@ impl Launcher {
         commands: &mut Vec<Command>,
     ) -> (Vec<(&'static str, Id)>, bool) {
         if !layered {
+            let screen = self.screen;
             self.page_head(ui, view, tr("Settings"), commands);
+            if self.screen != screen {
+                return (Vec::new(), false);
+            }
         }
         self.settings_search(ui);
         ui.add_space(space::S);

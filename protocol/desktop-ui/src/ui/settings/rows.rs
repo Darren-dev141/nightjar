@@ -600,6 +600,10 @@ pub(in crate::ui) struct Rows<'a> {
     /// The heading waiting for the first row drawn under it: the section's while searching
     /// (true), a group's title (empty: a gap only).
     pub(super) heading: Option<(bool, &'static str)>,
+    /// Each Reset or Keep button drawn, with the control of its row.
+    pub(super) actions: Vec<(Id, Id)>,
+    /// On the page of the essential settings, the rows of this pass over the sections.
+    pub(super) only: &'static [&'static str],
     /// Rows drawn, per section.
     pub(super) found: [usize; SECTION_COUNT],
     /// On a TV, whose rows for the desktop alone are left out (`super::tv`).
@@ -671,6 +675,16 @@ pub(super) struct FoldRow {
 impl Rows<'_> {
     pub(super) fn searching(&self) -> bool {
         !self.words.is_empty()
+    }
+
+    /// Whether this is the page of the essential settings.
+    pub(super) fn essentials(&self) -> bool {
+        self.open == ESSENTIALS && !self.searching()
+    }
+
+    /// Whether this pass over the sections leaves the row `id` to another one.
+    pub(super) fn elsewhere(&self, id: &str) -> bool {
+        self.essentials() && !self.only.contains(&id)
     }
 
     /// Starts `title`'s rows.
@@ -781,7 +795,7 @@ impl Rows<'_> {
             && (self.ios || !super::ios::is_ios_only(id))
             && (self.searching()
                 || self.section == self.open
-                || (self.open == ESSENTIALS && essentials::includes(id)))
+                || (self.open == ESSENTIALS && !self.elsewhere(id)))
     }
 
     /// Whether the row `id` is drawn; draws the fold and the headings waiting for it. An `idle`
@@ -851,19 +865,13 @@ impl Rows<'_> {
             return false;
         }
         let heading = self.heading.take();
-        if let Some(group) = (self.open == ESSENTIALS && !self.searching())
-            .then(|| essentials::group(id))
-            .flatten()
-        {
+        if self.essentials() {
             // The groups of the sections these rows come from say nothing here.
-            let before = self.drawn.last().and_then(|(id, _)| essentials::group(id));
-            if before != Some(group) {
+            let of = |id: &str| essentials::group(id);
+            let before = self.drawn.last().and_then(|(id, _)| of(id));
+            if let Some(group) = of(id).filter(|group| before != Some(*group)) {
                 let above = if before.is_some() { space::XL } else { 0.0 };
-                if group.is_empty() {
-                    ui.add_space(above);
-                } else {
-                    group_heading(ui, group, above);
-                }
+                group_heading(ui, group, above);
             }
         } else if let Some((section, title)) = heading {
             if section {
@@ -941,7 +949,10 @@ impl Rows<'_> {
         if let Some(at) = self.fold_at.take() {
             self.fold_row(ui, at);
         }
-        flush_group_run(ui.ctx());
+        // The rows of several sections share a surface there.
+        if !self.essentials() {
+            flush_group_run(ui.ctx());
+        }
         let Some(fold) = self.fold.take() else { return };
         let name = tr(self.section);
         let words = if fold.open {

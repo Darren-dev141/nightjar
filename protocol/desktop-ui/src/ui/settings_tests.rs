@@ -116,14 +116,26 @@ fn the_list_is_simple_first_and_more_settings_unfolds_the_rest() {
             [
                 "width",
                 "fps",
-                "bitrate_kbps",
                 "hdr",
-                "lower_bitrate",
                 "codec",
                 "frame_pacing",
-                "controllers",
-                "audio"
+                "bitrate_kbps",
+                "lower_bitrate",
+                "audio",
+                "controllers"
             ]
+        );
+        // Every row stands in one of the three groups, at any width.
+        let heads: Vec<&str> = f
+            .drawn
+            .iter()
+            .map(String::as_str)
+            .filter(|t| ["Picture", "Connection", "Sound and input"].contains(t))
+            .collect();
+        assert_eq!(
+            heads,
+            ["Picture", "Connection", "Sound and input"],
+            "at {width}"
         );
         assert!(shows(&f, "Essentials") && shows(&f, "All PCs and games"));
         if narrow {

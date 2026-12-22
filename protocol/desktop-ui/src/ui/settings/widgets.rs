@@ -436,6 +436,7 @@ pub(in crate::ui) fn setting_row(
         let _ = rows.preview_override.take();
         rows.preview_matched = false;
         if (has_reason || !super::rows::main_row(id))
+            && !rows.elsewhere(id)
             && ui.ctx().data(|d| d.get_temp::<egui::Id>(kept_id)).is_some()
         {
             ui.ctx().data_mut(|d| d.remove::<egui::Id>(kept_id));
@@ -614,6 +615,7 @@ pub(in crate::ui) fn setting_row(
                             size,
                             width,
                         );
+                        rows.actions.push((button.id, value.id));
                         let name = if own {
                             trf("Reset {} to its default, {}", &[&tr(label), &inherited_val])
                         } else {
@@ -647,7 +649,7 @@ pub(in crate::ui) fn setting_row(
                 },
             )
         }
-        (None, Some(_)) if rows.open == ESSENTIALS && rows.words.is_empty() => {
+        (None, Some(_)) if rows.essentials() => {
             let text = row::RowText {
                 label,
                 hint: description,
@@ -706,6 +708,7 @@ pub(in crate::ui) fn setting_row(
                     if differs {
                         let button =
                             text_button(ui, "Reset").on_hover_text(trf("Default: {}", &[&default]));
+                        rows.actions.push((button.id, value.id));
                         let name = trf("Reset {} to its default, {}", &[&tr(label), &default]);
                         ui.ctx()
                             .accesskit_node_builder(button.id, |node| node.set_label(name));
@@ -944,12 +947,12 @@ fn list_item(
     shapes.push(egui::Shape::galley(at, name, ink));
     ui.painter().extend(shapes);
     let ring = if page { rect.shrink(4.0) } else { rect };
-    focus_ring(ui, ring, &response, radius::CONTROL);
-    response
-}
     if page {
         focused_surface_row(ui, &response);
     }
+    focus_ring(ui, ring, &response, radius::CONTROL);
+    response
+}
 
 /// An entry in the list beside the rows (a section, or Profiles). `role` is what a screen reader calls it.
 /// While searching, one without a hit steps back.

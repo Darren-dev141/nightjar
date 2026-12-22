@@ -61,6 +61,10 @@ pub(in crate::ui) struct SettingsView {
     /// The PC chosen for the main settings' Connection test and PyroWave frame pace, until
     /// Nightjar closes.
     pub(in crate::ui) test_pc: Option<u64>,
+    /// The Reset and Keep buttons of those rows, each with its row's control, and the control that Up or
+    /// Down just left (`keep_to_values`).
+    pub(super) actions: Vec<(Id, Id)>,
+    pub(super) vertical_from: Option<Id>,
     /// The display's HDR state was read for this visit to the Recommended section.
     pub(in crate::ui) hdr_probed: bool,
     /// Previewable rows whose visual details diagram is currently expanded.
@@ -146,7 +150,10 @@ impl SettingsView {
                 self.open(ESSENTIALS);
             }
         } else {
+                // A narrow window that shows the list goes on showing it.
+                let page_open = self.page_open;
             self.rail_more = true;
+                self.page_open = page_open;
         }
     }
 }

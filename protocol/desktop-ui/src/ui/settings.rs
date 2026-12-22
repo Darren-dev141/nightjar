@@ -685,6 +685,7 @@ impl Launcher {
         if self.settings_view.stacked == wide {
             self.settings_view.stacked = !wide;
             ui.ctx().request_repaint();
+        let screen = self.screen;
         }
         // A window made narrow keeps the page it shows.
         self.settings_view.page_open |= wide;
@@ -762,6 +763,10 @@ impl Launcher {
                 && std::mem::take(&mut self.settings_view.focus_rows)
                 && let Some(&(_, entry)) = entries
                     .iter()
+        if self.screen != screen {
+            // The menu of who the settings are for led to Profiles, which takes the focus.
+            return;
+        }
                     .find(|&&(name, _)| name == self.settings_view.section)
             {
                 ui.memory_mut(|m| m.request_focus(entry));
@@ -769,13 +774,14 @@ impl Launcher {
             return;
         }
         let mut column = ui.new_child(
+            self.settings_view.drawn.clear();
+            self.settings_view.actions.clear();
             UiBuilder::new()
                 .id_salt("settings-rows")
                 .max_rect(rows_rect)
                 .layout(Layout::top_down(Align::Min)),
         );
         let keys = !matches!(self.input_source, crate::input_source::InputSource::None);
-        let screen = self.screen;
         let profile_result = !layered && self.profiles_match_search();
         let mut manage = self.section_title(&mut column, view, profile_result, commands);
         if self.screen != screen {
@@ -843,6 +849,7 @@ impl Launcher {
     /// before it replaces them (`Dialog::ConfirmPreset`). The chips are one line beside the label
     /// where the row has room for both and under it where it has not: one line while they fit,
     /// then two lines of two with shared columns as on a phone, then a chip a line.
+            self.keep_to_values(ui);
     fn presets_row(&mut self, ui: &mut Ui) {
         /// The least the label keeps beside the chips.
         const LABEL_MIN: f32 = 120.0;
@@ -998,7 +1005,38 @@ impl Launcher {
         }
     }
 
-    /// Left from a control in the rows goes to the open section's entry in the list never to whatever egui's nearest-widget search finds above, such as
+    /// Up and Down from a row's value go to the next row's value, not to the Reset or Keep beside it, which
+    /// can stand right under a wider value. From one of those they stay with them. egui moves the focus at
+    /// the end of the frame, so its move is corrected on the next one.
+    fn keep_to_values(&mut self, ui: &Ui) {
+        let view = &mut self.settings_view;
+        let from = view.vertical_from.take();
+        let Some(id) = ui.memory(|m| m.focused()) else {
+            return;
+        };
+        if egui::Popup::is_any_open(ui.ctx()) {
+            return;
+        }
+        let beside = view.actions.iter().find(|(action, _)| *action == id);
+        if let (Some(from), Some(&(_, value))) = (from, beside)
+            && from != value
+        {
+            ui.memory_mut(|m| m.request_focus(value));
+            ui.ctx().request_repaint();
+            return;
+        }
+        let vertical = ui.input(|i| {
+            i.events.iter().any(|e| {
+                matches!(e, egui::Event::Key { key: Key::ArrowDown | Key::ArrowUp, pressed: true, modifiers, .. } if !modifiers.any())
+            })
+        });
+        if vertical && beside.is_none() {
+            view.vertical_from = Some(id);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// Left from a control in the rows goes to the open section's entry in the list, never to whatever egui's nearest-widget search finds above, such as
     /// the header, another chip or another row's Reset. egui moves the focus at the end of the
     /// frame, so a move to anything outside the row it left is corrected on the next one: a
     /// control with another left of it in its row (its Reset) still goes there, and a slider or a
@@ -1187,6 +1225,8 @@ impl Launcher {
             focus_first,
             reset_drawn: Vec::new(),
             defaults: default_settings(),
+            only: &[],
+            actions: Vec::new(),
             display,
             style,
             drawn: Vec::new(),
@@ -1341,9 +1381,20 @@ impl Launcher {
                 screen,
                 style,
             };
-            video_sections::draw_video_sections(ui, view, s, &mut rows, &mut ctx);
-            controls_sections::draw_controls_sections(ui, view, commands, s, &mut rows, &mut ctx);
-            advanced_sections::draw_advanced_sections(ui, commands, s, &mut rows, &mut ctx);
+            let once: [(&str, &[&'static str]); 1] = [("", &[])];
+            let passes = if rows.essentials() {
+                &essentials::PASSES[..]
+            } else {
+                &once[..]
+            };
+            for (_, only) in passes {
+                rows.only = *only;
+                video_sections::draw_video_sections(ui, view, s, &mut rows, &mut ctx);
+                controls_sections::draw_controls_sections(
+                    ui, view, commands, s, &mut rows, &mut ctx,
+                );
+                advanced_sections::draw_advanced_sections(ui, commands, s, &mut rows, &mut ctx);
+            }
             mobile_limit = ctx.mobile_limit;
             reset_all = ctx.reset_all;
             reset_stream = ctx.reset_stream;
@@ -1400,7 +1451,7 @@ impl Launcher {
         }
         let toggled = rows.toggled;
         let found = rows.found;
-        let drawn = rows.drawn;
+        let (drawn, actions) = (rows.drawn, rows.actions);
         let focus_first = rows.focus_first;
         if searching && found != self.settings_view.found {
             ui.ctx().request_repaint();
@@ -1419,6 +1470,7 @@ impl Launcher {
         }
         if let Some(test) = open_controllers {
             self.controller_test = test;
+        self.settings_view.actions = actions;
             commands.push(Command::ControllerSettings);
         }
         if open_help {
