@@ -12,6 +12,8 @@ pub use semver::{SemVer, is_strict_stable_tag, newer_stable_tag};
 pub const CHECK_INTERVAL_MS: i64 = 12 * 60 * 60 * 1000;
 /// Store package that manages updates itself; the self-updater stays out of its way.
 pub const PLAY_STORE: &str = "com.android.vending";
+/// Obtainium, from GitHub and from F-Droid: it finds the same releases and asks by itself.
+const OBTAINIUM: [&str; 2] = ["dev.imranr.obtainium", "dev.imranr.obtainium.fdroid"];
 
 /// Pure policy decisions for when to check and whether to show an update offer.
 pub struct UpdatePolicy;
@@ -44,7 +46,8 @@ impl UpdatePolicy {
     }
 
     pub fn is_managed_by_store(installer_package: Option<&str>) -> bool {
-        installer_package == Some(PLAY_STORE)
+        installer_package
+            .is_some_and(|package| package == PLAY_STORE || OBTAINIUM.contains(&package))
     }
 
     pub fn is_self_update_available(
@@ -229,6 +232,12 @@ mod tests {
             Some("v0.8.0")
         ));
         assert!(UpdatePolicy::is_managed_by_store(Some(PLAY_STORE)));
+        for obtainium in OBTAINIUM {
+            assert!(!UpdatePolicy::is_self_update_available(
+                Some(obtainium),
+                true
+            ));
+        }
         assert!(UpdatePolicy::is_self_update_available(None, true));
         assert!(!UpdatePolicy::is_self_update_available(
             Some(PLAY_STORE),

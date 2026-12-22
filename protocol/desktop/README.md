@@ -493,6 +493,7 @@ All are off unless set, but for the A/B switches that say otherwise.
 | `src/pin_lock.rs` | The PIN lock, with the Android app's modes, grace time, backoff and hash format |
 | `src/update_check.rs` | The update check and its notice (Windows, AppImage, macOS) |
 | `src/self_update.rs` | Update now: which kind of copy this is, the checked download, the setup or AppImage hand-over |
+| `src/self_update/package.rs` | Which package manager installed this copy, and its command for an update |
 | `src/self_update/mac_app.rs` | Update now on a Mac: which bundles can be replaced, the copy out of the release's disk image and its check, the swap and the start of the new one |
 | `src/update_net.rs` | The GET under both: WinHTTP on Windows, ureq elsewhere, redirects judged by `self_update.rs` |
 | `src/crash_dump.rs` | Windows minidumps for unhandled crashes |

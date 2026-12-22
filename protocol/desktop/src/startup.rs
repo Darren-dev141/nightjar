@@ -730,6 +730,7 @@ pub(crate) fn register_hooks() {
         audio_playback_devices: stream::audio_playback_devices,
         audio_recording_devices: stream::audio_recording_devices,
         self_update_checks: || self_update::current().checks(),
+        installed_by: || self_update::installed_by().map(|package| (package.name, package.command)),
         kms_active: kms::active,
         fills_screen: handheld::fills_screen,
         fullscreen_spaces: sdl::fullscreen_spaces_on,

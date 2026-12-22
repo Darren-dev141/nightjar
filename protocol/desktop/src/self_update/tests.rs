@@ -111,7 +111,7 @@ fn an_appimage_is_its_runtimes_word_and_where_this_program_runs() {
     assert_eq!(
         appimage_copy(None, None, &exe),
         CopyKind::Managed,
-        "a deb, an rpm or a Flatpak"
+        "an archive, a build or a package (package.rs)"
     );
     assert_eq!(
         appimage_copy(Some(&image), None, &exe),
@@ -315,6 +315,10 @@ fn the_setup_keeps_what_the_update_relies_on() {
         "old libraries go only after success"
     );
     assert!(iss.contains("if CurStep = ssInstall then begin\n    WasUpgrade := IsUpgradeOfThisFolder();\n    if WasUpgrade then\n      BackUpDlls();"), "the libraries [Files] replaces are kept first");
+    assert!(
+        iss.contains(r#"Subkey: "Software\Nightjar"; ValueType: string; ValueName: "InstalledBy"; ValueData: "{param:INSTALLEDBY}"; Flags: uninsdeletevalue uninsdeletekeyifempty; Check: HasInstalledBy"#),
+        "a package manager's name is kept by later updates and goes with the uninstall"
+    );
     let closing = iss.split("procedure DeinitializeSetup").nth(1).unwrap();
     assert!(
         closing.find("RestoreDlls()").unwrap() < closing.find("nightjar.exe").unwrap(),
