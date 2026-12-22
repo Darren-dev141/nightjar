@@ -237,7 +237,8 @@ final class HomeChrome {
 
     private void bringCardIn() {
         int at = current().getTop();
-        list.scrollBy(0, ShelfLayoutManager.rowShift(at, at + current().getHeight(), top, list.getHeight() - list.getPaddingBottom()));
+        list.scrollBy(0, ShelfLayoutManager.rowShift(at, at + current().getHeight(), top,
+                metrics.phone() ? 0 : ShellFrame.fade(metrics), list.getHeight() - list.getPaddingBottom()));
     }
 
     private void placeCard() {

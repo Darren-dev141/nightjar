@@ -93,7 +93,7 @@ The Android test page also shows the following controls.
 
 - **Buttons** light up while held, and the line under them names them for screen readers. LT and RT count as pressed past half travel.
 - **Sticks and triggers** draw both sticks and both triggers and print their values, followed by every raw axis the controller reports.
-- **Rumble** runs each motor the controller exposes (strong, weak, and the triggers where present) for a moment; **Stop** ends it.
+- **Rumble** runs each motor the controller exposes (strong, weak, and the triggers where present) for a moment; **Stop** ends it. **Try rumble** appears for a GameSir controller Nightjar doesn't know yet, see [below](#dualsense-and-usb).
 - **Lights** sets an RGB lightbar to red, green or blue where Android 12+ or Nightjar's USB driver can drive it; **Reset** gives it back.
 - **Motion sensors** and **Touchpad** show the gyro, accelerometer and finger position where the controller has them.
 
@@ -122,6 +122,8 @@ The separate **USB controller driver** setting supplies Xbox USB support. **Alwa
 Android's USB access request for a controller Nightjar drives itself, including the Xbox Wireless Adapter and a DualSense on the USB DualSense driver, offers **Always allow**. With it ticked, Android keeps the answer after Nightjar restarts and stops asking for that controller.
 
 For a GameSir G8+ MFi, green **Xbox mode** uses direct USB input and rumble (keep **USB controller driver** enabled, allow Nightjar’s USB access request when you start a stream or open **Controller test**, and enable **Always use the USB driver** if Android already recognizes it). Blue **Android mode** (`3537:0112`) keeps Android’s native gamepad input and also supports rumble in Nightjar through the controller’s vendor HID interface (`0xFF7A`) once you allow Android’s USB access request during a stream. See the [GameSir manual](https://gamesir.com/support/manuals/gamesir-g8-plus-mfi) for switching modes.
+
+Other controllers with GameSir's vendor number (`3537`) and the same kind of second USB interface, such as the Lenovo Legion G9 models, get no rumble commands until you ask for them. Connect the controller, open **Controller test**, choose **Try rumble** and allow Android's USB access request. Both motors run for half a second, then Nightjar asks whether you felt it. After **Yes**, controllers of that model also rumble in streams on this device. **Turn rumble off again** on the same page takes it back. After **No**, nothing changes. Nightjar stops the motors when you leave the page or a stream ends, and the controller stops them itself after a quarter of a second without a new command.
 
 Nightjar 7.0 also includes direct HID support for the physical **Steam Controller (2026)** over USB (`28de:1302`) and its wireless puck (`28de:1304`) on both Android and desktop, forwarding dual capacitive trackpads, back grips, stick touch, gyro/accelerometer, firmware attributes, and host haptics and settings (`0x5504`, `0x5505`), while yielding cleanly when the controller or puck is forwarded over USB.
 

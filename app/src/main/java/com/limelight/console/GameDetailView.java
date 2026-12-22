@@ -126,7 +126,7 @@ final class GameDetailView {
         boolean phone = metrics.phone();
         scroll.setPadding(0, 0, 0, bottom + (phone ? metrics.px(UNDER_LAST_DP) : HomeHints.room(metrics)));
         // A phone's top row leaves with the page.
-        scroll.setCovered(phone ? frame.windowTop() : top, bottom + (phone ? 0 : HomeHints.room(metrics)));
+        scroll.setCovered((phone ? frame.windowTop() : top) + ShellFrame.fade(metrics), bottom + (phone ? 0 : HomeHints.room(metrics)));
         ViewGroup.MarginLayoutParams line = (ViewGroup.MarginLayoutParams) loading.getLayoutParams();
         if (line.topMargin != frame.windowTop()) {
             line.topMargin = frame.windowTop();

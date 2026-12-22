@@ -55,4 +55,13 @@
     <string name="usb_switch_pro_denied">Brak dostępu do USB; Switch Pro Controller nadal używa wejścia Androida.\nPodłącz kabel ponownie, aby spróbować jeszcze raz.</string>
     <string name="title_seekbar_mouse_emulation_sensitivity">Czułość myszy kontrolera</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Szybkość kursora w trybie myszy kontrolera. Niższe wartości ułatwiają precyzyjne celowanie.</string>
+    <string name="controller_test_rumble_try">Wypróbuj wibracje</string>
+    <string name="controller_test_rumble_try_note">Nightjar nie zna jeszcze wibracji tego kontrolera. Podczas próby kontroler wibruje przez pół sekundy. Potem Nightjar pyta, czy było to czuć.</string>
+    <string name="controller_test_rumble_try_question">Czy kontroler zawibrował?</string>
+    <string name="controller_test_rumble_try_message">Po wybraniu „Tak” kontrolery tego modelu będą wibrować także podczas strumieniowania. Możesz to ponownie wyłączyć na tej stronie.</string>
+    <string name="controller_test_rumble_try_no">Nie</string>
+    <string name="controller_test_rumble_try_refused">Aby wypróbować wibracje tego kontrolera, Nightjar potrzebuje dostępu do USB w Androidzie.</string>
+    <string name="controller_test_rumble_try_failed">Nightjar nie znalazł sposobu na uruchomienie wibracji tego kontrolera. Jego wibracje pozostają wyłączone.</string>
+    <string name="controller_test_rumble_try_not_felt">Wibracje tego kontrolera pozostają wyłączone. Jeśli siła wibracji ustawiona w samym kontrolerze wynosi 0, zwiększ ją i spróbuj ponownie.</string>
+    <string name="controller_test_rumble_forget">Wyłącz ponownie wibracje</string>
 </resources>

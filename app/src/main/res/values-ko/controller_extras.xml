@@ -55,4 +55,13 @@
     <string name="usb_switch_pro_denied">USB 접근 권한이 없어 Switch Pro Controller는 Android 입력을 사용합니다.\n다시 시도하려면 케이블을 다시 연결하세요.</string>
     <string name="title_seekbar_mouse_emulation_sensitivity">컨트롤러 마우스 감도</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">컨트롤러 마우스 모드의 커서 속도입니다. 낮추면 세밀한 조준이 쉬워집니다.</string>
+    <string name="controller_test_rumble_try">진동 시험하기</string>
+    <string name="controller_test_rumble_try_note">Nightjar는 아직 이 컨트롤러의 진동 방식을 모릅니다. 시험하면 컨트롤러가 0.5초 동안 진동합니다. 그런 다음 진동을 느꼈는지 묻습니다.</string>
+    <string name="controller_test_rumble_try_question">컨트롤러가 진동했나요?</string>
+    <string name="controller_test_rumble_try_message">‘예’를 선택하면 이 모델의 컨트롤러가 스트리밍 중에도 진동합니다. 이 페이지에서 다시 끌 수 있습니다.</string>
+    <string name="controller_test_rumble_try_no">아니요</string>
+    <string name="controller_test_rumble_try_refused">이 컨트롤러의 진동을 시험하려면 Android의 USB 접근 권한이 필요합니다.</string>
+    <string name="controller_test_rumble_try_failed">Nightjar가 이 컨트롤러를 진동시킬 방법을 찾지 못했습니다. 진동은 꺼진 상태로 유지됩니다.</string>
+    <string name="controller_test_rumble_try_not_felt">이 컨트롤러의 진동은 꺼진 상태로 유지됩니다. 컨트롤러 자체의 진동 세기가 0이면 높인 뒤 다시 시도하세요.</string>
+    <string name="controller_test_rumble_forget">진동 다시 끄기</string>
 </resources>

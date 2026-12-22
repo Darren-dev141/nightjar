@@ -14,6 +14,7 @@ import com.limelight.ui.InputSource;
 import com.limelight.ui.Motion;
 import com.limelight.ui.PageMetrics;
 import com.limelight.ui.ShellBar;
+import com.limelight.ui.ShellFrame;
 import com.limelight.ui.StreamMenuHint;
 
 import java.util.function.BooleanSupplier;
@@ -136,7 +137,9 @@ final class HomeFocusManager {
             return;
         }
         host.adapter().placeStage(left, windowTop, right, barFoot, listLeft, listRight);
-        ((HomeGridLayoutManager) host.grid()).setBarFoot(host.isTelevision() ? 0 : barFoot);
+        PageMetrics metrics = PageMetrics.of(host.activity());
+        ((HomeGridLayoutManager) host.grid()).setBarFoot(host.isTelevision() ? 0 : barFoot,
+                metrics.phone() ? 0 : ShellFrame.fade(metrics));
     }
 
     /** A PC is being asked or has answered: the stage's button says so, with the same games on the page. */
