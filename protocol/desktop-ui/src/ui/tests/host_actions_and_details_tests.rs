@@ -1819,7 +1819,7 @@ fn the_top_bar_marks_the_destination_of_the_page_shown() {
     let pcs = tab(&f, "PCs");
     let settings = tab(&f, "Settings");
     let filled = |f: &Frames, at: Rect| {
-        rects_filled(f, shade::TINT_SELECTED_FILL.get())
+        meshes_holding(&f.shapes, shade::TINT_SELECTED_FILL.get())
             .iter()
             .any(|r| r.contains_rect(at))
     };
