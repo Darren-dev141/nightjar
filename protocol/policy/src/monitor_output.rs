@@ -235,6 +235,105 @@ pub fn pass(picture: bool, redraw: bool, waiting: u32, device_ms: Option<u64>) -
     }
 }
 
+/// How long the monitor may leave a picture unshown before it counts as asleep.
+pub const ASLEEP_AFTER_MS: u64 = 500;
+
+/// How often a monitor that sleeps is offered a picture.
+pub const WAKE_EVERY_MS: u64 = 2_000;
+
+/// A try that failed after this long waited for the monitor, and the next one would again.
+const BLOCKED_MS: u64 = 100;
+
+/// What [`Sleep::look`] asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// Nothing changed.
+    Same,
+    /// The monitor owes answers that may never come: its layer is made anew, which takes a picture at
+    /// once, and gets the newest one.
+    Renew,
+    /// It shows pictures again: the newest one goes there.
+    Woke,
+}
+
+/// Notices a monitor that is there but shows nothing: switched off at its button, or an AirPlay
+/// receiver that hangs. Its few pictures are all taken then, and asking for one more holds up the main
+/// thread for up to a second. So it gets one picture every [`WAKE_EVERY_MS`] until it shows one, and the
+/// device goes on meanwhile.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sleep {
+    /// The pictures it had not shown at the last look, with those that went since.
+    waiting: u32,
+    /// Its last sign of life, or the last try to wake it.
+    since_ms: u64,
+    asleep: bool,
+    /// The one picture for a monitor that sleeps has yet to go.
+    tries: bool,
+}
+
+impl Sleep {
+    /// Once a pass, before anything is drawn. `waiting`: pictures the monitor has not shown yet.
+    pub fn look(&mut self, now_ms: u64, waiting: u32) -> Look {
+        let before = std::mem::replace(&mut self.waiting, waiting);
+        if waiting < before || (waiting == 0 && !self.asleep) {
+            self.since_ms = now_ms;
+            self.tries = false;
+            return if std::mem::take(&mut self.asleep) {
+                Look::Woke
+            } else {
+                Look::Same
+            };
+        }
+        let patience_ms = if self.asleep {
+            WAKE_EVERY_MS
+        } else {
+            ASLEEP_AFTER_MS
+        };
+        if now_ms.saturating_sub(self.since_ms) < patience_ms {
+            return Look::Same;
+        }
+        *self = Self {
+            waiting: 0,
+            since_ms: now_ms,
+            asleep: true,
+            tries: true,
+        };
+        Look::Renew
+    }
+
+    pub fn asleep(&self) -> bool {
+        self.asleep
+    }
+
+    /// As [`pass`]. While the monitor sleeps no picture is refused and no redraw owed: the newest one
+    /// goes there once it wakes.
+    pub fn pass(&self, picture: bool, redraw: bool, waiting: u32, device_ms: Option<u64>) -> Pass {
+        let awake = pass(picture, redraw, waiting, device_ms);
+        if !self.asleep {
+            return awake;
+        }
+        Pass {
+            monitor: self.tries,
+            refused: false,
+            again: false,
+            ..awake
+        }
+    }
+
+    /// The monitor was given a picture at `now_ms`, which took `took_ms`, and took it or not. False
+    /// when that picture is not worth another try now.
+    pub fn gave(&mut self, now_ms: u64, took_ms: u64, taken: bool) -> bool {
+        self.tries = false;
+        if taken {
+            self.waiting += 1;
+        } else if took_ms >= BLOCKED_MS {
+            self.asleep = true;
+            self.since_ms = now_ms;
+        }
+        !self.asleep
+    }
+}
+
 /// Where something on the monitor lies on the device's surface: `rect` (x, y, width, height) within
 /// `area`, both the monitor's pixels, spread over `surface`. A Pencil and an absolute mouse use the
 /// whole surface as a tablet for the whole monitor.
@@ -455,6 +554,91 @@ mod tests {
             let got = pass(picture, redraw, waiting, ago);
             assert_eq!((got.monitor, got.device, got.refused, got.again), expected);
         }
+    }
+
+    /// A made-up monitor that takes three pictures, as a Metal layer does, and holds up whoever asks for
+    /// a fourth for a second. It shows one each 16 ms while it is on, and answers then.
+    struct Taken {
+        pictures: u32,
+        blocks: bool,
+    }
+
+    /// Streams 60 pictures a second to it for `until_ms`; `on` says when it is on. How long the main
+    /// thread stood still in all, the longest time between two passes, and the pictures shown.
+    fn stream(until_ms: u64, blocks: bool, on: impl Fn(u64) -> bool) -> (u64, u64, Vec<u64>) {
+        let mut sleep = Sleep::default();
+        let mut layer = Taken {
+            pictures: 0,
+            blocks,
+        };
+        let (mut now, mut stood, mut longest, mut shown) = (0, 0, 0, Vec::new());
+        while now < until_ms {
+            let begun = now;
+            if on(now) && layer.pictures > 0 {
+                layer.pictures -= 1;
+                shown.push(now);
+            }
+            if sleep.look(now, layer.pictures) == Look::Renew {
+                layer.pictures = 0;
+            }
+            if sleep.pass(true, false, layer.pictures, Some(0)).monitor {
+                let taken = layer.pictures < 3 && (on(now) || !layer.blocks);
+                let took = if taken { 0 } else { 1_000 };
+                now += took;
+                stood += took;
+                layer.pictures += u32::from(taken);
+                sleep.gave(now, took, taken);
+            }
+            now += 16;
+            longest = longest.max(now - begun);
+        }
+        (stood, longest, shown)
+    }
+
+    #[test]
+    fn a_monitor_that_sleeps_does_not_hold_up_the_device() {
+        // On, off from 5 to 65 s, on again.
+        let on = |ms: u64| !(5_000..65_000).contains(&ms);
+        let (stood, longest, shown) = stream(70_000, false, on);
+        assert_eq!((stood, longest), (0, 16));
+        let back = shown.iter().filter(|ms| **ms >= 65_000).count();
+        assert!(back > 250, "{back} pictures once it is on again");
+        // Even a new layer has nothing to give: one try in a while, not one a pass.
+        let (stood, _, shown) = stream(70_000, true, on);
+        assert!(stood <= 22_000, "stood still for {stood} ms of a minute");
+        assert!(shown.iter().any(|ms| *ms > 65_000));
+    }
+
+    #[test]
+    fn a_monitor_that_sleeps_gets_one_picture_now_and_then_and_the_newest_when_it_wakes() {
+        let mut sleep = Sleep::default();
+        assert_eq!(sleep.look(0, 0), Look::Same);
+        assert!(sleep.gave(0, 0, true) && sleep.gave(16, 0, true));
+        // Two wait: the next picture is refused and tried again, as ever.
+        assert_eq!(sleep.look(499, 2), Look::Same);
+        assert!(sleep.pass(true, false, 2, Some(0)).refused);
+        assert_eq!(sleep.look(500, 2), Look::Renew);
+        let pass = sleep.pass(false, true, 0, Some(0));
+        assert_eq!((pass.monitor, pass.device), (true, true));
+        assert!(!sleep.gave(500, 0, true), "nothing is owed to a sleeper");
+        // One went: no other until the next try, none refused, no redraw again and again.
+        for (now, picture) in [(516, true), (1_000, false), (2_499, true)] {
+            assert_eq!(sleep.look(now, 1), Look::Same);
+            let pass = sleep.pass(picture, false, 1, Some(0));
+            assert_eq!(
+                (pass.monitor, pass.refused, pass.again),
+                (false, false, false)
+            );
+        }
+        assert_eq!(sleep.look(2_500, 1), Look::Renew);
+        sleep.gave(2_500, 0, true);
+        // It shows that one, before the next look even.
+        assert_eq!(sleep.look(2_516, 0), Look::Woke);
+        assert!(sleep.pass(true, false, 0, Some(0)).monitor);
+        assert_eq!(sleep.look(9_000, 0), Look::Same, "an idle stream");
+        // A picture of another size is refused at once, and tried again.
+        assert!(sleep.gave(9_000, 1, false));
+        assert!(sleep.pass(true, false, 0, Some(0)).monitor);
     }
 
     #[test]

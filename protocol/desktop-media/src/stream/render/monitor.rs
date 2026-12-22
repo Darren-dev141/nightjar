@@ -6,7 +6,9 @@
 //! controls, statistics and the Control Center. Everything decided is in
 //! `nightjar_policy::monitor_output`. Other systems never have a monitor here.
 
-use nightjar_policy::monitor_output::{self as policy, Buried, Change, Follow, Monitor};
+use nightjar_policy::monitor_output::{
+    self as policy, Buried, Change, Follow, Look, Monitor, Sleep,
+};
 
 use super::super::*;
 use super::Flipped;
@@ -40,6 +42,7 @@ impl Canvas {
 pub(in crate::stream) struct MonitorOutput {
     follow: Follow,
     buried: Buried,
+    sleep: Sleep,
     /// iOS offers a monitor, whether or not the setting uses it.
     offered: bool,
     /// The stream looked for a monitor before.
@@ -60,6 +63,7 @@ impl Default for MonitorOutput {
         Self {
             follow: Follow::default(),
             buried: Buried::default(),
+            sleep: Sleep::default(),
             offered: false,
             looked: false,
             failed: false,
@@ -184,8 +188,30 @@ impl Streaming {
         // A monitor's HDR can come and go with its own setting, as a window's does.
         if self.on_monitor() {
             bridge::note_hdr(Some(self.monitor.headroom > 1.0));
+            self.wake_monitor(now);
         }
         self.ask_for_screen(device);
+    }
+
+    /// A monitor switched off at its button keeps its pictures: the device goes on without it.
+    fn wake_monitor(&mut self, now_ms: u64) {
+        let slept = self.monitor.sleep.asleep();
+        match self.monitor.sleep.look(now_ms, bridge::waiting()) {
+            Look::Same => {}
+            Look::Renew => {
+                if !slept {
+                    eprintln!(
+                        "nightjar: the monitor shows no pictures, it is offered one now and then"
+                    );
+                }
+                bridge::renew();
+                self.needs_redraw = true;
+            }
+            Look::Woke => {
+                eprintln!("nightjar: the monitor shows pictures again");
+                self.needs_redraw = true;
+            }
+        }
     }
 
     /// The picture is on another screen now: nothing of the last one holds.
@@ -204,6 +230,7 @@ impl Streaming {
         (self.mobile.zoom_scale, self.mobile.pan_x, self.mobile.pan_y) = (1.0, 0.0, 0.0);
         self.monitor.drop_canvas();
         self.monitor.device_drawn = None;
+        self.monitor.sleep = Sleep::default();
         bridge::note_hdr(on.then_some(self.monitor.headroom > 1.0));
         let display = self.picture_display(device);
         self.monitor.asks =
@@ -330,7 +357,7 @@ impl Streaming {
             self.give_up_monitor(&crate::sdl::error());
             return None;
         };
-        let mut pass = policy::pass(
+        let mut pass = self.monitor.sleep.pass(
             picture,
             self.monitor.redraw,
             bridge::waiting(),
@@ -374,8 +401,13 @@ impl Streaming {
                     canvas.linear,
                 )
             };
-            pass.refused = picture && !shown;
-            pass.again = !picture && !shown;
+            let worth_it = self.monitor.sleep.gave(
+                self.started.elapsed().as_millis() as u64,
+                session::now_us().saturating_sub(issued_us) / 1000,
+                shown,
+            );
+            pass.refused = picture && !shown && worth_it;
+            pass.again = !picture && !shown && worth_it;
         }
         let returned_us = session::now_us();
         if pass.device || self.capture_wanted {
