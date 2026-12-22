@@ -263,7 +263,8 @@ public class StreamGlassTest {
             panel.setFillOpacity(0.5f);
             assertEquals("50% scales the recipe fill alpha", Math.round(recipeAlpha * 0.5f), Color.alpha(panel.fillColor()));
             // Rubylight #145: the PC keyboard tray scales softer than the keys below 100% so the two layers stay translucent.
-            PcKeyboardOverlay overlay = new PcKeyboardOverlay(activity, "auto", 50, 50, (vk, down, modifiers) -> { }, () -> { });
+            PcKeyboardOverlay overlay = new PcKeyboardOverlay(activity, "auto",
+                    com.limelight.binding.input.keyboard.PcKeyGroups.ALL, 50, 50, (vk, down, modifiers) -> { }, groups -> { }, () -> { });
             assertEquals(1f, overlay.getAlpha(), 0);
             float expectedTrayFactor = PcKeyboardOverlay.panelOpacity(50);
             assertTrue("tray backdrop scales softer than key caps (0.5 * 0.6 = 0.30)", expectedTrayFactor < 0.30f);

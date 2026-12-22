@@ -20,6 +20,19 @@ public final class KeyboardFocus {
         focus("G");
     }
 
+    /**
+     * The selection of the same keyboard showing other groups of keys: the same key wherever it went, or, when its
+     * group is hidden, the nearest one in the row that has its place counted from the bottom.
+     */
+    KeyboardFocus(PcKeyboardLayout layout, KeyboardFocus from) {
+        this.layout = layout;
+        PcKey key = from.focused();
+        if (focus(key.id)) return;
+        anchorX = key.centerX() / from.layout.widthUnits() * layout.widthUnits();
+        moveToRow(Math.max(0, layout.rowCount() - (from.layout.rowCount() - from.row)));
+        anchorX = focused().centerX();
+    }
+
     public PcKey focused() {
         return layout.rows().get(row).get(column);
     }
