@@ -221,7 +221,7 @@ fn primary_button_label_never_overlaps_shortcut_cap() {
     );
 }
 
-/// `note` and `problem` stay indented at `LABEL_X` and wrap cleanly inside narrow groups.
+/// `note` and `problem` line up with the rows' labels and wrap cleanly inside narrow groups.
 #[test]
 fn note_and_problem_wrap_inside_group_without_expanding_width() {
     crate::theme::own_palette();
@@ -274,7 +274,7 @@ fn note_and_problem_wrap_inside_group_without_expanding_width() {
             .unwrap_or_else(|| panic!("{needle:?} was not drawn"));
         assert!(rows >= 2, "{needle:?} should wrap across multiple lines");
         assert!(
-            bounds.left() >= group_rect.left() + LABEL_X - 2.0,
+            bounds.left() >= group_rect.left() + PAD - 2.0,
             "{needle:?} lost indent: {bounds:?} in {group_rect:?}"
         );
         assert!(
@@ -284,7 +284,7 @@ fn note_and_problem_wrap_inside_group_without_expanding_width() {
     }
 }
 
-/// Hover lightens a row one step and focus rings it in amber, inside: nothing moves.
+/// Hover lightens a row one step, a little past its words, and focus rings it: nothing moves.
 #[test]
 fn a_row_lightens_on_hover_and_focus_does_not_move_it() {
     crate::theme::own_palette();
@@ -322,7 +322,7 @@ fn a_row_lightens_on_hover_and_focus_does_not_move_it() {
     // The window is still fading in here, so its colours carry its opacity: compare without it.
     let row = fills(&shapes)
         .into_iter()
-        .find(|(r, _)| *r == rest)
+        .find(|(r, _)| *r == rest.expand2(vec2(HOVER_OUT, 0.0)))
         .map(|(_, c)| c)
         .expect("the row's fill");
     let expected_fill = shade::TINT_CONTROL_FILL.get();
@@ -447,15 +447,14 @@ fn keys_too_wide_for_a_tile_close_up_instead_of_being_cut() {
         let mut out = Vec::new();
         for _ in 0..2 {
             let output = run(&ctx, Vec::new(), |ui| {
-                tile(
-                    ui,
-                    width,
-                    Icon::Keyboard,
-                    "Task-Manager",
-                    Some(detail),
-                    None,
-                    None,
-                );
+                let card = cards::Card {
+                    icon: None,
+                    label: "Task-Manager",
+                    state: Some(detail),
+                    on: None,
+                    cap: None,
+                };
+                cards::card(ui, egui::Id::unique("keys"), width, &card);
             });
             out = output
                 .shapes
@@ -468,7 +467,7 @@ fn keys_too_wide_for_a_tile_close_up_instead_of_being_cut() {
         }
         out
     };
-    let narrow = texts(100.0, "Ctrl + Shift + Esc");
+    let narrow = texts(136.0, "Ctrl + Shift + Esc");
     assert!(narrow.iter().all(|(_, elided)| !elided), "{narrow:?}");
     assert!(
         narrow.iter().any(|(text, _)| text == "Ctrl+Shift+Esc"),
