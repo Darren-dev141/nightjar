@@ -130,16 +130,18 @@ public class RemoteSetupActivityTest {
     public void startTestDefersComputerLookupOffUiThreadWhileHostManagerInitializes() throws Exception {
         java.util.concurrent.CountDownLatch lookupEntered = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch releaseLookup = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean lookupReturned = new java.util.concurrent.atomic.AtomicBoolean();
         com.limelight.computers.ComputerManagerService serviceInstance = new com.limelight.computers.ComputerManagerService();
         com.limelight.computers.ComputerManagerService.ComputerManagerBinder blockingBinder =
                 serviceInstance.new ComputerManagerBinder() {
                     @Override public com.limelight.nvstream.http.ComputerDetails getComputer(String uuid) {
                         lookupEntered.countDown();
                         try {
-                            releaseLookup.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                            releaseLookup.await(30, java.util.concurrent.TimeUnit.SECONDS);
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
                         }
+                        lookupReturned.set(true);
                         return null;
                     }
 
@@ -162,10 +164,9 @@ public class RemoteSetupActivityTest {
             View testButton = activity.findViewById(R.id.remote_test);
             assertTrue(testButton.isEnabled());
 
-            long startNs = System.nanoTime();
             testButton.performClick();
-            long elapsedMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
-            assertTrue("startTest must not block UI thread (took " + elapsedMs + "ms)", elapsedMs < 300);
+            // A click that looked the computer up itself would return only once the lookup gave up.
+            assertFalse("startTest must not block UI thread", lookupReturned.get());
             assertEquals(activity.getString(R.string.remote_running),
                     ((TextView) activity.findViewById(R.id.remote_result)).getText().toString());
             assertTrue("worker entered background getComputer",
