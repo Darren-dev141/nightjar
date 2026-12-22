@@ -1408,10 +1408,10 @@ impl DvrClipSource for OneClip {
     fn download(
         &self,
         _id: &str,
-        _dest: &std::path::Path,
+        dest: &std::path::Path,
         _progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(std::path::PathBuf, u64), String> {
-        Err("not asked for".into())
+        Ok((dest.to_path_buf(), 42_000_000))
     }
     fn delete(&self, id: &str) -> Result<(), String> {
         self.0.lock().unwrap().push(id.to_owned());
@@ -1420,8 +1420,8 @@ impl DvrClipSource for OneClip {
     fn cancel(&self) {}
 }
 
-#[test]
-fn a_second_press_on_delete_does_not_lose_the_clip() {
+/// The host's page with [`OneClip`] listed.
+fn clips_page() -> (Frames, u64, Arc<OneClip>) {
     use crate::hosts::tests::{native_caps, native_info, native_lands};
     let mut f = Frames::with(
         record("uid", true, false),
@@ -1442,14 +1442,81 @@ fn a_second_press_on_delete_does_not_lose_the_clip() {
         Ok(std::path::PathBuf::from("clips")),
         Arc::new(|| {}),
     );
-    f.ctx.enable_accesskit();
+    settle_until(&mut f, "Racing Game");
+    (f, id, clips)
+}
+
+/// The clips answer from a thread of their own.
+fn settle_until(f: &mut Frames, text: &str) {
     for _ in 0..200 {
         f.settle();
-        if shows(&f, "Racing Game") {
-            break;
+        if shows(f, text) {
+            return;
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+    panic!("{text} in {:?}", f.drawn);
+}
+
+/// A path is no use to a player: the saved clip's folder opens from there, where the device has a
+/// file manager.
+#[test]
+fn a_saved_clip_offers_its_folder() {
+    let (mut f, id, _) = clips_page();
+    assert!(!shows(&f, "Open folder"));
+    let clip = f.l.dvr_clips.state_for(id).unwrap().clips[0].clone();
+    f.l.dvr_clips.save_clip(id, &clip);
+    settle_until(&mut f, "Open folder");
+    let button = f
+        .placed
+        .iter()
+        .rfind(|(text, ..)| text == "Open folder")
+        .map(|placed| placed.1)
+        .unwrap();
+    let commands = f.click_at(button.center(), egui::PointerButton::Primary);
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::ShowFolder(dir) if dir == std::path::Path::new("clips")))
+    );
+    f.l.tv = true;
+    f.settle();
+    assert!(!shows(&f, "Open folder"), "a TV has no file manager");
+}
+
+/// iOS shows a saved clip in the Files app only: Share takes it to Photos or a message.
+#[test]
+fn a_saved_clip_can_be_shared_on_an_iphone_only() {
+    for ios in [true, false] {
+        let (mut f, ..) = clips_page();
+        f.l.ios = ios;
+        f.settle();
+        assert!(!shows(&f, "Share"), "nothing is saved yet");
+        click_text(&mut f, "Save to device");
+        for _ in 0..200 {
+            f.settle();
+            if f.drawn.iter().any(|t| t.starts_with("Saved clip to ")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(shows(&f, "Share"), ios, "{:?}", f.drawn);
+        if ios {
+            let commands = click_text(&mut f, "Share");
+            assert!(
+                matches!(&commands[..], [Command::ShareFile(path)]
+                    if path.ends_with("Racing Game-clip-1.mp4")),
+                "the saved file"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_second_press_on_delete_does_not_lose_the_clip() {
+    let (mut f, _, clips) = clips_page();
+    f.ctx.enable_accesskit();
+    f.settle();
     let delete = f
         .access
         .as_ref()

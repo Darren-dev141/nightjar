@@ -14,7 +14,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use super::net::{self, NextSocket};
-use super::shared::{join_bounded, TEARDOWN_JOIN_BUDGET};
+use super::shared::{ends_by, join_bounded, TEARDOWN_JOIN_BUDGET};
 use super::trace::{PacketTrace, Stream};
 use super::{now_us, AudioRenderer, Shared};
 use crate::audio::{AudioOutput, AudioReceiver, AudioStats};
@@ -413,6 +413,8 @@ pub struct AudioStream {
     stop: Arc<AtomicBool>,
     receive: Option<JoinHandle<Option<Box<dyn AudioRenderer>>>>,
     decode: Option<JoinHandle<Option<Box<dyn AudioRenderer>>>>,
+    /// [`AudioRenderer::can_be_left_behind`] of the renderer the threads hold.
+    can_be_left_behind: bool,
 }
 
 impl AudioStream {
@@ -426,6 +428,7 @@ impl AudioStream {
         session: Arc<Shared>,
     ) -> std::io::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
+        let can_be_left_behind = renderer.can_be_left_behind();
         let (mut direct_guard, mut queued_guard) = if direct_submit {
             (
                 RendererCleanupGuard::new(renderer),
@@ -445,6 +448,7 @@ impl AudioStream {
             stop: stop.clone(),
             receive: None,
             decode: None,
+            can_be_left_behind,
         };
         let receive_shared = shared.clone();
         let decode_session = session.clone();
@@ -501,20 +505,23 @@ impl AudioStream {
         self.shared.queue.shutdown();
         let session = self.session.clone();
         let log = |line: &str| session.warn(line);
-        let mut renderer = None;
-        if let Some(thread) = self.receive.take()
-            && let Some(joined) = join_bounded(thread, "AudioRecv", deadline, &log)
-        {
-            renderer = joined;
-        }
-        if let Some(thread) = self.decode.take()
-            && let Some(Some(joined)) = join_bounded(thread, "AudioDec", deadline, &log)
-        {
-            renderer = Some(joined);
-        }
-        // A thread abandoned at the deadline hands back nothing here, so the renderer it
-        // still holds is never stopped or cleaned up from this side.
-        renderer
+        let (receive, decode) = (self.receive.take(), self.decode.take());
+        let join = |thread: JoinHandle<Option<Box<dyn AudioRenderer>>>, name: &str| {
+            if !self.can_be_left_behind && !ends_by(&thread, deadline) {
+                session.warn(&format!(
+                    "SEVERE: the {name} thread did not end by the teardown deadline; \
+                     the next stream waits for it"
+                ));
+                lock(&session.stuck_audio).push(thread);
+                return None;
+            }
+            join_bounded(thread, name, deadline, &log).flatten()
+        };
+        let received = receive.and_then(|thread| join(thread, "AudioRecv"));
+        let decoded = decode.and_then(|thread| join(thread, "AudioDec"));
+        // A thread still running at the deadline hands back nothing here, so the renderer it
+        // still holds is never stopped or cleaned up while it runs.
+        decoded.or(received)
     }
 
     /// Stops and joins the threads under the caller's teardown deadline, returning the

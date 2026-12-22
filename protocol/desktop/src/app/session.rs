@@ -332,7 +332,7 @@ impl App {
         if notices_changed || frame_warp_changed || color_changed {
             self.save_hosts();
         }
-        let hdr_note = std::mem::take(&mut self.hdr_note).then(|| tr(HDR_OFF_NOTE));
+        let hdr_note = self.hdr_note.take();
         #[cfg(target_os = "linux")]
         let decoder_notes =
             self.linux_stream_start(&settings, pacing == stream::present::PacingMode::Vsync);
@@ -349,6 +349,7 @@ impl App {
         let dock_vrr_note = self.dock_vrr_note.take();
         let kms_notes = std::mem::take(&mut self.kms_notes);
         let notices: Vec<&str> = hdr_note
+            .as_deref()
             .into_iter()
             .chain(kms_notes.iter().map(String::as_str))
             .chain(packed_note.as_deref())
@@ -412,7 +413,10 @@ impl App {
             (!notices.is_empty()).then_some(notices.as_str()),
             pad,
             source.names_keys(),
-        ) {
+        )
+        // HDR was asked for and is off: said also where the start's notices are hidden.
+        .or(hdr_note)
+        {
             streaming.show_toast(toast);
         }
         // Controllers this PC has no player slot for: said below the start's own notice.
@@ -1171,6 +1175,12 @@ impl App {
             radial_enabled
                 || self.overlay.radial_wheel.phase() != nightjar_policy::radial_wheel::Phase::Idle,
         );
+        if pad_active {
+            // A controller that only holds a button or stick sends nothing, yet it is in use.
+            streaming
+                .direct_motion
+                .keep_pads_in_use(|| self.pads.held());
+        }
         let direct_pad_us = streaming.direct_motion.last_pad_activity_us();
         // The launch curtain's ring turns as the menu animates; PC keyboard, radial wheel, and MCP
         // agent banner also drive interactive local UI.
@@ -1452,7 +1462,10 @@ impl App {
         // present thread on the PNG compression.
         for result in sdl::take_screenshot_results() {
             match result {
-                Ok(path) => streaming.show_toast(trf("Saved to {}", &[&path.display()])),
+                Ok(path) => streaming.show_toast(trf(
+                    "Saved to {}",
+                    &[&nightjar_desktop_config::shown_path(&path)],
+                )),
                 Err(error) => {
                     eprintln!("nightjar: screenshot failed: {error}");
                     streaming.show_toast(trf("Screenshot failed: {}", &[&error]));
@@ -4208,6 +4221,21 @@ pub(crate) const KMS_GPU_OFF: &str = strings::en(
 /// An HDR stream under gamescope without HDR output plays in SDR and says so (handheld.rs).
 pub(crate) const HDR_OFF_NOTE: &str =
     strings::en("HDR is off: gamescope offers no HDR output here, so this stream is in SDR.");
+
+/// Why an HDR stream straight to the display has no HDR output: `work` is what in its settings
+/// needs the GPU renderer (`kms_renderer_work`), `planes` whether it goes on video planes, which
+/// show HDR where the display takes it.
+pub(crate) fn kms_no_hdr(work: Option<&'static str>, planes: bool) -> String {
+    match work {
+        Some(work) => trf(
+            "{} needs the GPU renderer, which has no HDR output here.",
+            &[&tr(work)],
+        ),
+        None if planes => tr("HDR10 is not available on this display.").to_owned(),
+        None => tr("The GPU renderer has no HDR output here. Set Renderer to Automatic for HDR.")
+            .to_owned(),
+    }
+}
 
 /// Stream-start toast gated on `!hide_warnings` (`Settings::hide_connection_warnings`, on by
 /// default). Returns `None` when warnings/hints are hidden or nothing would be shown.

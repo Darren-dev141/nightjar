@@ -191,6 +191,8 @@ pub enum Command {
     SaveHotkeys,
     ImportShortcuts,
     ExportShortcuts,
+    /// Show the folder a saved clip went to in the file manager.
+    ShowFolder(std::path::PathBuf),
     /// Show the folder with Nightjar's log files in the file manager.
     OpenLogs,
     /// Settings → App → Check for updates now: GitHub's latest release, asked once, now.
@@ -306,6 +308,8 @@ pub enum Command {
     OpenFiles(u64),
     /// Show the system's file dialog for files to send from the open Files page.
     ChooseFiles,
+    /// iPhone and iPad: offer a file saved here to other apps (the system's share sheet).
+    ShareFile(std::path::PathBuf),
     /// The PIN screen let a start through (or unlocked the app): the start that waited goes on.
     PinPassed,
     /// The PIN screen for a stream start was cancelled: the start that waited is dropped.

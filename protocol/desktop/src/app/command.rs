@@ -560,6 +560,15 @@ impl App {
                     self.shortcut_file = Some((export, sdl::choose_json_file(self.window, export)));
                 }
             }
+            Command::ShowFolder(dir) => {
+                #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+                if let Err(e) = logfile::show_folder(&dir) {
+                    self.launcher.message(tr("Could not open the folder"), e);
+                }
+                // An iPhone or Apple TV has no file manager to open one in; the button is not there.
+                #[cfg(any(target_os = "ios", target_os = "tvos"))]
+                drop(dir);
+            }
             Command::OpenLogs => {
                 if let Err(e) = logfile::open_folder() {
                     self.launcher
@@ -658,7 +667,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 display_name,
                 kind,
             } => {
-                if !cfg!(any(target_os = "ios", target_os = "tvos"))
+                if !cfg!(target_os = "tvos")
                     && self.color_lut_file.is_none()
                     && !display_id.trim().is_empty()
                 {
@@ -847,6 +856,12 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 self.launcher
                     .files
                     .choose(|done| sdl::choose_files(window, done));
+            }
+            Command::ShareFile(path) => {
+                let window = crate::ios_bridge::uikit_window(self.window);
+                if !crate::ios_bridge::share_file(window, &path) {
+                    eprintln!("nightjar: no share sheet for {}", path.display());
+                }
             }
             Command::OpenWebUi(url) => {
                 if let Some((title, body)) = host_page::open_web_ui(&url, sdl::open_url) {

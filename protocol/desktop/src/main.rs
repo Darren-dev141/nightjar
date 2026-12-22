@@ -190,8 +190,9 @@ struct App {
     quit_requested: bool,
     /// Under gamescope, hidden while a controller is in use outside streams.
     pointer: handheld::Pointer,
-    /// The stream being started plays in SDR although HDR was asked for (gamescope without HDR): its start says so.
-    hdr_note: bool,
+    /// Why the stream being started plays in SDR although HDR was asked for (gamescope without HDR,
+    /// or HDR at Auto straight to the display): its start says so.
+    hdr_note: Option<String>,
     /// The launcher keeps the screen awake for a while after controller input or a stream.
     screen_awake: sdl::LauncherAwake,
     /// What the stream being started plays without, straight to the display without the GPU renderer
@@ -532,6 +533,17 @@ mod ios_main {
 #[cfg(any(target_os = "ios", target_os = "tvos"))]
 fn main() {
     ios_main::enter();
+}
+
+/// `screenshots` beside the settings, or on iPhone and iPad, where nobody can open that folder,
+/// `Screenshots` in Nightjar's folder of the Files app.
+fn default_screenshot_dir(store: &Store) -> PathBuf {
+    config::downloads_dir()
+        .filter(|_| cfg!(target_os = "ios"))
+        .map_or_else(
+            || store.dir().join("screenshots"),
+            |folder| folder.join("Screenshots"),
+        )
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
@@ -1077,7 +1089,7 @@ fn init_app_inner(
     };
     let screenshot_dir = std::env::var_os("NIGHTJAR_SCREENSHOT_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| store.dir().join("screenshots"));
+        .unwrap_or_else(|| default_screenshot_dir(&store));
     let mut pads = Gamepads::default();
     pads.mappings = mappings;
     pads.configure(&settings);
@@ -1214,7 +1226,7 @@ fn init_app_inner(
         ui_feedback: ui_feedback::UiFeedbackPlayer::new(),
         quit_requested: false,
         pointer: handheld::Pointer::new(handheld::gamescope()),
-        hdr_note: false,
+        hdr_note: None,
         screen_awake: sdl::LauncherAwake::default(),
         kms_notes: Vec::new(),
         packed_note: None,

@@ -225,9 +225,9 @@ impl Streaming {
                 safe_insets,
                 &self.settings,
             );
-            self.mobile.last_video_rect = Some((dst, (w, h)));
             let output = (dst.w as i32, dst.h as i32);
             let input = self.texture.size();
+            self.mobile.keep_video_rect(input, dst, (w, h));
             // An OS cursor is made at the size the picture draws it, and made again when a
             // resize or scaling change moves that scale.
             self.cursor.set_picture(&dst, input, density);
@@ -887,6 +887,11 @@ impl Streaming {
                     tr("This display stopped showing HDR. The stream is drawn in SDR.")
                 });
                 self.needs_redraw = true;
+            }
+            #[cfg(target_os = "linux")]
+            {
+                let lost = self.hdr_output.is_some_and(|output| !output.shown);
+                self.needs_redraw |= crate::sdl::stream_white(renderer, lost);
             }
         }
         self.sync_vrr(renderer, false);
