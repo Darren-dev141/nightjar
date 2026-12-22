@@ -410,6 +410,7 @@ pub(super) fn start(
         }
     }
     let events = parts.shared.clone();
+    let ended = control.clone();
     let hdr_video = video_shared.clone();
     // Set once the streams run. Only the roamer moves sockets, so a roam that commits before
     // it exists left nothing behind.
@@ -421,6 +422,9 @@ pub(super) fn start(
             .spawn(move || {
                 events.prioritize_thread();
                 client.run(|event| match event {
+                    ControlEvent::Terminated { error } if ended.gave_up() => {
+                        events.host_gave_up(error)
+                    }
                     ControlEvent::Terminated { error } => events.terminate(error),
                     event => {
                         if let ControlEvent::HdrMode { enabled, .. } = event {

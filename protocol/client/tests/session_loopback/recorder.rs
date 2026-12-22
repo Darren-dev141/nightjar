@@ -36,6 +36,8 @@ pub(crate) struct Record {
     /// The DESCRIBE's packed modes as the listener got them, and whether the decoder was set up.
     pub(crate) packed_modes: Option<(u8, bool)>,
     pub(crate) logs: Vec<String>,
+    /// What the PC answers when asked why it ended the stream.
+    pub(crate) host_failure: Option<&'static str>,
 }
 
 pub(crate) struct Recorder {
@@ -126,6 +128,10 @@ impl Listener for Recorder {
 
     fn connection_terminated(&self, error: i32) {
         self.record.lock().unwrap().terminated = Some(error);
+    }
+
+    fn host_failure(&self) -> Option<String> {
+        self.record.lock().unwrap().host_failure.map(str::to_owned)
     }
 
     fn control_event(&self, event: ControlEvent) {

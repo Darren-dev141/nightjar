@@ -45,7 +45,7 @@ use rubylight_protocol::roaming::PROBE_FLAG_MEDIA_REBOUND;
 use rusty_enet::{PacketReceived, MTU_MAX};
 use rusty_enet::{Event, Host, HostSettings, Packet, PacketKind, Peer, PeerID, PeerState};
 
-use super::events::{termination, ControlEvent};
+use super::events::ControlEvent;
 use super::messages::FrameFecStatus;
 use super::negotiation::HostCapabilities;
 use super::session::{ControlSession, SessionOptions};
@@ -322,6 +322,7 @@ pub fn connect(
         contact_lost: Arc::new(AtomicBool::new(false)),
         rtt: Mutex::new(None),
         goodbye: AtomicBool::new(false),
+        gave_up: AtomicBool::new(false),
         roaming,
         roam_request: Mutex::new(None),
         roam_held: AtomicBool::new(false),
@@ -581,9 +582,11 @@ impl ControlClient {
                     let back = self.host.socket().back_from_silence;
                     session.set_after_silence(speaks_of_silence(back, now));
                     let _ = session.handle_datagram(now, packet.data());
-                    if session.terminated() == Some(termination::DISCONNECTED) {
+                    if session.gave_up() {
+                        // Before the termination it brings, as for a goodbye below.
+                        self.shared.gave_up.store(true, Ordering::SeqCst);
                         self.config.warn.say(
-                            "The PC gave this device up while the network was away: the connection is lost, the stream did not fail",
+                            "The PC ended the stream while the network was away: it counts as a lost connection unless the PC names another reason",
                         );
                     }
                     confirmed = confirmed.max(session.take_input_confirmed());
