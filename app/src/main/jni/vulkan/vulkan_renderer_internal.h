@@ -99,6 +99,11 @@ static_assert(vkr::kVkComponentSwizzleIdentity == VK_COMPONENT_SWIZZLE_IDENTITY 
               vkr::kVkComponentSwizzleB == VK_COMPONENT_SWIZZLE_B &&
               vkr::kVkFormatG10X6B10X6R10X6TwoPlane420Unorm3Pack16 ==
                       VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16);
+static_assert(vkr::kVkYcbcrModel709 == VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_709 &&
+              vkr::kVkYcbcrModel601 == VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_601 &&
+              vkr::kVkYcbcrModel2020 == VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_2020 &&
+              vkr::kVkYcbcrRangeFull == VK_SAMPLER_YCBCR_RANGE_ITU_FULL &&
+              vkr::kVkYcbcrRangeNarrow == VK_SAMPLER_YCBCR_RANGE_ITU_NARROW);
 
 // Quarter turns clockwise for a pre-rotation, or -1 for a transform we can't render
 inline int quarterTurns(VkSurfaceTransformFlagBitsKHR transform) {
