@@ -2146,7 +2146,8 @@ public class SteamControllerBleDriver extends AbstractSteamController2026Driver 
                 return;
             }
             activeRumbleReport = SteamController2026Driver.buildRumbleReport(lowFreqMotor, highFreqMotor);
-            rumbleDeadlineMs = SystemClock.uptimeMillis() + RUMBLE_HOLD_MS;
+            // Hosts send ordinary rumble only when it changes, so it lasts until they send zero.
+            rumbleDeadlineMs = Long.MAX_VALUE;
             rumbleRefresh.run();
         });
     }
