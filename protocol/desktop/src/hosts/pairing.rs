@@ -76,6 +76,16 @@ pub(super) fn unpair_error(error: &nightjar_core::http::Error) -> String {
     }
 }
 
+/// Whether to ask the PC that answered over `path` to forget this device. A PC that refused this
+/// device under its own certificate already has.
+pub(super) fn may_unpair(path: InfoPath, same_pc: bool) -> Result<(), String> {
+    match path {
+        InfoPath::Pinned if same_pc => Ok(()),
+        InfoPath::Refused if same_pc => Err(UNPAIR_NOT_PAIRED.into()),
+        _ => Err(UNPAIR_FAILED.into()),
+    }
+}
+
 /// A pairing request that failed on the way: a network problem, or whatever the client says.
 #[cfg(test)]
 pub(super) fn pair_error(error: &nightjar_core::http::Error) -> String {
@@ -344,10 +354,7 @@ impl Hosts {
                     let (info, path) = client
                         .server_info_checked(true)
                         .map_err(|_| UNPAIR_FAILED.to_owned())?;
-                    if path != InfoPath::Pinned || record.check_server_id(&info.unique_id).is_err()
-                    {
-                        return Err(UNPAIR_FAILED.to_owned());
-                    }
+                    may_unpair(path, record.check_server_id(&info.unique_id).is_ok())?;
                     client.unpair().map_err(|e| unpair_error(&e))
                 });
             Some(selected.checked(Event::Unpaired { id, result }))

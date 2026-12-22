@@ -660,6 +660,22 @@ fn pairing_texts_follow_the_android_wording() {
         UNPAIR_NOT_PAIRED
     );
     assert_eq!(unpair_error(&io), UNPAIR_FAILED);
+    // The PC removed this device first: it refuses under its own certificate, so nothing is left
+    // to unpair. Nobody else's answer says that.
+    assert_eq!(may_unpair(InfoPath::Pinned, true), Ok(()));
+    assert_eq!(
+        may_unpair(InfoPath::Refused, true),
+        Err(UNPAIR_NOT_PAIRED.to_owned())
+    );
+    for (path, same_pc) in [
+        (InfoPath::Pinned, false),
+        (InfoPath::Refused, false),
+        (InfoPath::Unauthorized, true),
+        (InfoPath::CertificateMismatch, true),
+        (InfoPath::Plain, true),
+    ] {
+        assert_eq!(may_unpair(path, same_pc), Err(UNPAIR_FAILED.to_owned()));
+    }
 
     let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], Arc::new(|| {}));
     assert_eq!(hosts.list[0].pairing_blocked(), None);
