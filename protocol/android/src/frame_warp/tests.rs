@@ -79,7 +79,6 @@ fn warps_encode_their_mask_and_inactive_draws_as_is() {
         armed: false,
         mask_generation: Some(3),
         v2: [0.35, 2.0, 0.75, 33.0],
-        ahead: 0,
     };
     assert_eq!(
         WARP_STILL,

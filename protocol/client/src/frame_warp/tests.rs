@@ -896,7 +896,7 @@ fn a_picture_that_stands_in_for_a_later_one_joins_the_moves_with_the_input() {
             }
             if frame <= 30 {
                 let drawn = warp.warp_at(frame, at(frame) + delay);
-                assert_eq!((drawn.ahead, drawn.active), (0, false), "frame {frame}");
+                assert!(!drawn.active, "frame {frame}");
                 assert!(drawn.armed, "a renderer keeps looking");
             }
         }
@@ -910,7 +910,6 @@ fn a_picture_that_stands_in_for_a_later_one_joins_the_moves_with_the_input() {
             "a peek counts nothing"
         );
         let drawn = warp.warp_at(30, late);
-        assert_eq!(drawn.ahead, 3, "{drawn:?}");
         assert!(drawn.active);
         assert_eq!(warp.status().cover.unwrap().pictures, 3);
         let input = if warps { -0.02 } else { 0.0 };
@@ -928,7 +927,8 @@ fn a_picture_that_stands_in_for_a_later_one_joins_the_moves_with_the_input() {
                 );
             }
         }
-        assert!((drawn.pixels[0] - drawn.uv[0] * 1000.0).abs() < 1e-3);
+        // What it is drawn again by is where it moves most: a corner, farther than its centre.
+        assert!(drawn.pixels[0].hypot(drawn.pixels[1]) > (drawn.uv[0] * 1000.0).abs());
     }
 }
 
@@ -937,17 +937,21 @@ fn a_picture_that_only_grows_is_not_taken_for_one_that_stands_still() {
     let grown = Move([0.99, 0.0, 0.0, 0.0, 0.99, 0.0, 0.0, 0.0]);
     let placed = Placed {
         target: 8,
-        ahead: 1,
         by: grown,
     };
     let warp = Warp::default().on(&placed, DEFAULT_ROW, (1000, 500));
     assert!(warp.active && warp.uv != [0.0, 0.0], "{warp:?}");
+    let [x, y] = warp.pixels.map(f32::abs);
+    assert!(
+        (x - 5.0).abs() < 1e-3 && (y - 2.5).abs() < 1e-3,
+        "a corner's"
+    );
     let still = Placed {
         by: Move::STILL,
         ..placed
     };
     let warp = Warp::default().on(&still, DEFAULT_ROW, (1000, 500));
-    assert_eq!((warp.active, warp.ahead), (false, 1));
+    assert!(!warp.active);
 }
 
 #[test]
@@ -962,5 +966,5 @@ fn a_host_keeps_only_what_it_offers() {
     assert!(both.status().warps && both.status().cover.is_none());
     assert!(!FrameWarp::asking(None, 0, false, true).keep_offered(&[0x5543]));
     let plain = FrameWarp::new(None, 0);
-    assert!(plain.warps() && !plain.covers() && !plain.cover_pending());
+    assert!(plain.warps() && !plain.covers() && !plain.cover_watches());
 }

@@ -23,6 +23,7 @@ use nightjar_core::frame_warp::{
     FLAT, FRAME_WARP_REQUEST_MESSAGE_TYPE, FrameWarp, Mask, Model, Status, Warp,
 };
 use nightjar_core::frame_warp_v2::meta_flags;
+use rubylight_protocol::motion_cover::{MOTION_COVER_MESSAGE_TYPE, Request};
 
 use crate::engine;
 
@@ -120,6 +121,13 @@ impl Default for FrameRing {
     }
 }
 
+/// The state for a stream that asks for Frame Warp, motion cover (`nightjar_core::motion_cover`),
+/// both or neither. The renderers draw motion cover as they draw Frame Warp.
+pub fn for_stream(warps: bool, covers: bool) -> Option<Arc<FrameWarp>> {
+    (warps || covers)
+        .then(|| FrameWarp::asking(warps.then_some(CONTROLLER), MASK_MAX_WIDTH, warps, covers))
+}
+
 static CURRENT: RwLock<Option<Arc<FrameWarp>>> = RwLock::new(None);
 static FRAMES: Mutex<FrameRing> = Mutex::new(FrameRing::new());
 static DECLINED: AtomicBool = AtomicBool::new(false);
@@ -169,10 +177,31 @@ pub fn with_current<R>(f: impl FnOnce(Option<&FrameWarp>) -> R) -> R {
     f(guard.as_deref())
 }
 
-/// Whether this stream draws with Frame Warp: it asked for it, and the host announced the
-/// request message. Known from the end of the RTSP handshake, so while the renderers start.
+/// Whether this stream draws with Frame Warp or motion cover: it asked for it, and the host
+/// announced the request message. Known from the end of the RTSP handshake, so while the renderers
+/// start.
 pub fn offered() -> bool {
-    read_current().is_some() && engine::host_supports(FRAME_WARP_REQUEST_MESSAGE_TYPE)
+    warp_offered()
+        || with_current(|warp| warp.is_some_and(FrameWarp::covers))
+            && engine::host_supports(MOTION_COVER_MESSAGE_TYPE)
+}
+
+/// [`offered`] for Frame Warp itself.
+fn warp_offered() -> bool {
+    with_current(|warp| warp.is_some_and(FrameWarp::warps))
+        && engine::host_supports(FRAME_WARP_REQUEST_MESSAGE_TYPE)
+}
+
+/// Tells the host to stop what this stream asked it for.
+fn stop(warp: &FrameWarp) {
+    if warp.warps() {
+        engine::send(ClientMessage::FrameWarpRequest(warp.request(false)));
+    }
+    if warp.covers() {
+        engine::send(ClientMessage::MotionCoverRequest(Request {
+            enabled: false,
+        }));
+    }
 }
 
 /// The renderer cannot draw Frame Warp for this stream (HDR without Vulkan, full chroma, a
@@ -185,7 +214,7 @@ pub fn decline() {
     if let Some(warp) = current()
         && engine::session_id().is_some()
     {
-        engine::send(ClientMessage::FrameWarpRequest(warp.request(false)));
+        stop(&warp);
     }
 }
 
@@ -197,7 +226,7 @@ pub fn declined() -> bool {
 /// repeated stop is harmless.
 pub fn after_start() {
     if let (true, Some(warp)) = (declined(), current()) {
-        engine::send(ClientMessage::FrameWarpRequest(warp.request(false)));
+        stop(&warp);
     }
 }
 
@@ -247,12 +276,15 @@ pub fn input_seq() -> u32 {
     read_current().as_deref().map_or(0, FrameWarp::input_seq)
 }
 
-/// Whether the tracked right stick is deflected, whose turn grows without new input; false
-/// without a stream.
+/// Whether the shift may change without new input: the tracked right stick is deflected, whose
+/// turn grows, or the picture on the screen may have to stand in for a later one that is missing
+/// (motion cover); false without a stream.
 pub fn stick_deflected() -> bool {
-    read_current()
-        .as_deref()
-        .is_some_and(FrameWarp::stick_deflected)
+    read_current().as_deref().is_some_and(moves_by_itself)
+}
+
+fn moves_by_itself(warp: &FrameWarp) -> bool {
+    warp.stick_deflected() || warp.cover_watches()
 }
 
 /// [`input_state`]'s bit set while the stick is deflected; the input count is the low 32 bits.
@@ -263,7 +295,7 @@ pub const INPUT_STICK_DEFLECTED: i64 = 1 << 32;
 pub fn input_state() -> i64 {
     let guard = read_current();
     match guard.as_deref() {
-        Some(warp) => pack_input_state(warp.input_seq(), warp.stick_deflected()),
+        Some(warp) => pack_input_state(warp.input_seq(), moves_by_itself(warp)),
         None => 0,
     }
 }
@@ -411,8 +443,8 @@ pub fn status(numbers: &mut [f32; STATUS_NUMBERS]) -> i32 {
     let warp = current();
     let status = warp.as_ref().map(|w| w.status());
     status_numbers(
-        warp.is_some(),
-        offered(),
+        warp.is_some_and(|warp| warp.warps()),
+        warp_offered(),
         declined(),
         status.as_ref(),
         numbers,
@@ -527,7 +559,7 @@ pub struct FrameWarpApi {
     /// [`input_seq`]: read before a draw's `warp`, so a redraw between pictures can tell, without
     /// a `peek`, that no input was sent since.
     pub input_seq: extern "C" fn() -> u32,
-    /// [`stick_deflected`]: 1 while the tracked right stick is deflected, else 0.
+    /// [`stick_deflected`]: 1 while the shift may change without new input, else 0.
     pub stick_deflected: extern "C" fn() -> i32,
 }
 

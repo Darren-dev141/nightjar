@@ -70,7 +70,7 @@ fn play(
         let Some(picture) = held else { continue };
         let last_draw = out.last().map_or(0, |shown| shown.at_us);
         if !fresh {
-            if at_us < last_draw + 8_333 || !cover.pending(at_us) {
+            if at_us < last_draw + 8_333 || !cover.watches(at_us) {
                 continue;
             }
             let looked = cover.place(picture, at_us, false);
@@ -102,7 +102,8 @@ fn nothing_moves_while_every_picture_comes() {
     let jitter = |frame: u32| Some(sent(frame) + 7_000 + u64::from(frame * 7919 % 14) * 1_000);
     let shown = play(&mut cover, 400, |_| turn(TURN), |_| true, jitter);
     assert!(shown.iter().all(|shown| shown.placed.is_none()));
-    assert_eq!(cover.status(), Status::default());
+    let status = cover.status();
+    assert_eq!((status.gaps, status.pictures, status.heard), (0, 0, 400));
 }
 
 #[test]
@@ -184,7 +185,8 @@ fn a_stream_that_stops_sending_stands_still() {
     for later in 0..60 {
         let at_us = sent(60) + DELAY + later * 8_333;
         assert_eq!(cover.place(60, at_us, true), None);
-        assert!(!cover.pending(at_us));
+        // The looks for it end soon.
+        assert_eq!(cover.watches(at_us), later * 8_333 <= cover.longest_us());
     }
 }
 
@@ -208,14 +210,13 @@ fn a_cut_a_long_gap_and_a_far_move_end_it() {
     assert_eq!(cover.place(100, far, true).unwrap().target, 102);
     // A quarter of a second at 60 fps.
     feed(&mut cover, &|_| turn(TURN));
-    assert_eq!(cover.place(100, far, true).unwrap().ahead, 15);
+    assert_eq!(cover.place(100, far, true).unwrap().target, 115);
     feed(&mut cover, &|_| turn(0.1));
-    assert_eq!(cover.place(100, far, true).unwrap().ahead, 3);
+    assert_eq!(cover.place(100, far, true).unwrap().target, 103);
     // A still camera needs no other place, and says which picture it shows.
     feed(&mut cover, &|_| Step::Still);
     let placed = cover.place(100, far, true).unwrap();
-    assert_eq!((placed.by, placed.ahead), (Move::STILL, 15));
-    assert!(!cover.pending(far + MAX_COVER_US * 2));
+    assert_eq!((placed.by, placed.target), (Move::STILL, 115));
 }
 
 #[test]

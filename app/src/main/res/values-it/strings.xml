@@ -5,6 +5,8 @@
     <string name="summary_frame_warp">Sposta l’ultimo fotogramma durante i movimenti della telecamera con mouse o stick destro per una risposta visiva immediata. Richiede supporto sul PC (usa HDR10 sugli schermi Dolby Vision).</string>
     <string name="title_motion_cover">Compensa i fotogrammi persi</string>
     <string name="summary_motion_cover">Quando si perdono fotogrammi, l’ultimo continua a muoversi con la telecamera invece di bloccarsi. I personaggi mantengono la posa e i bordi possono apparire sfocati. Richiede supporto sul PC.</string>
+    <string name="motion_cover_unavailable">“Compensa i fotogrammi persi” è disattivato per questo streaming: %1$s</string>
+    <string name="motion_cover_replaces_upscaling">“Compensa i fotogrammi persi” disegna l’immagine senza upscaling.</string>
     <string name="frame_warp_overlay_mouse">Frame Warp: agganciato %1$s px/unità, ritardo %2$s ms, spostamento %3$s px (picco %4$s)</string>
     <string name="frame_warp_overlay_stick">Frame Warp: agganciato %1$s px/s, ritardo %2$s ms, spostamento %3$s px (picco %4$s)</string>
     <string name="frame_warp_overlay_learning">Frame Warp: in apprendimento</string>

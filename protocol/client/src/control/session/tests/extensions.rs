@@ -979,16 +979,15 @@ fn motion_cover_is_asked_of_a_host_that_announced_it_and_heard_after_that() {
         .encode()
         .unwrap()
     };
-    warp.warp(5);
     session
         .handle_datagram(Instant::now(), &from_host(0, 0x5559, &moves(6)))
         .unwrap();
-    assert!(!warp.cover_pending(), "not asked yet");
+    assert_eq!(warp.status().cover.unwrap().heard, 0, "not asked yet");
     session.send(request(true)).unwrap();
     let sent = host_reads(&mut session);
     assert_eq!((sent[0].2, &sent[0].3[..]), (0x5559, &[1, 1, 1, 0][..]));
     session
         .handle_datagram(Instant::now(), &from_host(1, 0x5559, &moves(6)))
         .unwrap();
-    assert!(warp.cover_pending(), "picture 6 is on its way");
+    assert_eq!(warp.status().cover.unwrap().heard, 1);
 }

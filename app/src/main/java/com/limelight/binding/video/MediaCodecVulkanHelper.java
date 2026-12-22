@@ -259,7 +259,7 @@ final class MediaCodecVulkanHelper {
         frameWarp = false;
         // Only with the setting on: MoonBridge's statics load the native engine.
         boolean warpOffered = false;
-        if (r.prefs.frameWarp) {
+        if (r.prefs.frameWarp || r.prefs.motionCover) {
             warpOffered = MoonBridge.isFrameWarpStream();
         }
         boolean pyroWave = (r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0;
@@ -299,7 +299,8 @@ final class MediaCodecVulkanHelper {
             // Drawn without upscaling: the GLES presenter shifts the picture instead.
             frameWarp = true;
             if (choice.upscalingOverridden) {
-                notifyFrameWarp(r.context.getString(R.string.frame_warp_replaces_upscaling));
+                notifyFrameWarp(r.context.getString(r.prefs.frameWarp ? R.string.frame_warp_replaces_upscaling :
+                        R.string.motion_cover_replaces_upscaling));
             }
             GlesUpscaler candidate = new GlesUpscaler(r.context, r.renderTarget, UpscalingPolicy.Mode.BILINEAR, r.initialWidth,
                     r.initialHeight, r.prefs.stretchVideo, 0, r.upscalingPolicy, null, false, null, true);
@@ -457,11 +458,12 @@ final class MediaCodecVulkanHelper {
         showNotice(message);
     }
 
-    /** The stream offers Frame Warp but this renderer cannot draw it: the host stops its work, and the user is told. */
+    /** The stream offers Frame Warp or motion cover but this renderer cannot draw it: the host stops its work, and the user is told. */
     void declineFrameWarp(int reason) {
         frameWarp = false;
         MoonBridge.frameWarpDecline();
-        notifyFrameWarp(r.context.getString(R.string.frame_warp_unavailable, r.context.getString(reason)));
+        notifyFrameWarp(r.context.getString(r.prefs.frameWarp ? R.string.frame_warp_unavailable :
+                R.string.motion_cover_unavailable, r.context.getString(reason)));
     }
 
     void notifyFrontBufferUnavailable() {

@@ -5,6 +5,8 @@
     <string name="summary_frame_warp">Зсуває останній кадр під час повороту камери мишею чи правим стіком для миттєвого візуального відгуку. Потрібна підтримка ПК (використовує HDR10 на екранах Dolby Vision).</string>
     <string name="title_motion_cover">Згладжувати втрачені кадри</string>
     <string name="summary_motion_cover">Коли кадри губляться, останній і далі рухається разом із камерою, а не завмирає. Персонажі зберігають позу, а краї можуть розмиватися. Потрібна підтримка ПК.</string>
+    <string name="motion_cover_unavailable">«Згладжувати втрачені кадри» вимкнено для цієї трансляції: %1$s</string>
+    <string name="motion_cover_replaces_upscaling">«Згладжувати втрачені кадри» виводить зображення без апскейлінгу.</string>
     <string name="frame_warp_overlay_mouse">Frame Warp: зафіксовано %1$s пікс./відлік, затримка %2$s мс, зсув %3$s пікс. (пік %4$s)</string>
     <string name="frame_warp_overlay_stick">Frame Warp: зафіксовано %1$s пікс./с, затримка %2$s мс, зсув %3$s пікс. (пік %4$s)</string>
     <string name="frame_warp_overlay_learning">Frame Warp: навчання</string>

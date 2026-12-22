@@ -5,6 +5,8 @@
     <string name="summary_frame_warp">Сдвигает последний кадр при повороте камеры мышью или правым стиком для мгновенного визуального отклика. Требует поддержки ПК (использует HDR10 на экранах Dolby Vision).</string>
     <string name="title_motion_cover">Сглаживать потерянные кадры</string>
     <string name="summary_motion_cover">Когда кадры теряются, последний продолжает двигаться вместе с камерой, а не застывает. Персонажи сохраняют позу, а края могут размываться. Требует поддержки ПК.</string>
+    <string name="motion_cover_unavailable">«Сглаживать потерянные кадры» отключено для этой трансляции: %1$s</string>
+    <string name="motion_cover_replaces_upscaling">«Сглаживать потерянные кадры» выводит изображение без апскейлинга.</string>
     <string name="frame_warp_overlay_mouse">Frame Warp: зафиксирован %1$s пикс./отсчёт, задержка %2$s мс, сдвиг %3$s пикс. (пик %4$s)</string>
     <string name="frame_warp_overlay_stick">Frame Warp: зафиксирован %1$s пикс./с, задержка %2$s мс, сдвиг %3$s пикс. (пик %4$s)</string>
     <string name="frame_warp_overlay_learning">Frame Warp: обучение</string>

@@ -15,7 +15,7 @@ use std::collections::VecDeque;
 use rubylight_protocol::motion_cover::{Move, Moves, Step};
 
 /// The longest a picture is moved on past its own time.
-pub const MAX_COVER_US: u64 = 250_000;
+const MAX_COVER_US: u64 = 250_000;
 /// For how long the last move known is carried on while the next ones have not come.
 const CARRY_US: u64 = 50_000;
 /// The farthest the picture's centre may move, in fractions of the picture: past it, more is edge
@@ -41,8 +41,6 @@ fn after(a: u32, b: u32) -> bool {
 pub struct Placed {
     /// The frame it shows now.
     pub target: u32,
-    /// How many pictures after its own that is.
-    pub ahead: u32,
     /// Where the points of the target lie in the picture.
     pub by: Move,
 }
@@ -54,6 +52,8 @@ pub struct Status {
     pub gaps: u64,
     /// How many missing pictures it stood in for.
     pub pictures: u64,
+    /// The host's messages so far.
+    pub heard: u64,
 }
 
 /// The state behind it, on microseconds of one clock.
@@ -106,6 +106,7 @@ impl Cover {
     }
 
     pub fn on_moves(&mut self, moves: &Moves, now_us: u64) {
+        self.status.heard += 1;
         let newest = self.arrivals.back().map(|&(frame, _)| frame);
         if newest.is_some_and(|newest| {
             !after(moves.frame, newest) && newest.wrapping_sub(moves.frame) >= STEP_SLOTS as u32
@@ -227,7 +228,6 @@ impl Cover {
         let mut unknown = 0;
         let mut placed = Placed {
             target: frame,
-            ahead: 0,
             by: Move::STILL,
         };
         for ahead in 1..=wanted {
@@ -259,12 +259,12 @@ impl Cover {
             };
             match by.then(&placed.by) {
                 Some(by) if by.0[2].abs().max(by.0[5].abs()) <= MAX_SHIFT => {
-                    placed = Placed { target, ahead, by };
+                    placed = Placed { target, by };
                 }
                 _ => break,
             }
         }
-        (placed.ahead > 0).then_some(placed)
+        (placed.target != frame).then_some(placed)
     }
 
     /// The first move known among `frames`, none past a cut.
@@ -279,13 +279,17 @@ impl Cover {
             .flatten()
     }
 
-    /// Whether a later picture than the one on the screen is on its way, so that the one shown
-    /// may have to move on without it: worth a look at every refresh.
-    pub fn pending(&self, now_us: u64) -> bool {
-        let (Some((shown, at_us)), Some(&(newest, _))) = (self.shown, self.arrivals.back()) else {
-            return false;
-        };
-        after(newest, shown) && now_us.saturating_sub(at_us) <= MAX_COVER_US + self.period_us
+    /// Whether the picture on the screen may still have to move on without the next one, whose
+    /// message may be late too: worth a look at every refresh until then.
+    pub fn watches(&self, now_us: u64) -> bool {
+        self.shown
+            .is_some_and(|(_, at_us)| now_us.saturating_sub(at_us) <= self.longest_us())
+    }
+
+    /// How long after a picture nothing can move it on any more: the longest cover and a frame for
+    /// its last message.
+    pub fn longest_us(&self) -> u64 {
+        MAX_COVER_US + self.period_us
     }
 }
 

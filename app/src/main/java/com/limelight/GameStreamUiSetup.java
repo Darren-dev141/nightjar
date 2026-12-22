@@ -454,6 +454,7 @@ final class GameStreamUiSetup {
                         game.prefConfig.layers == null ? null : game.prefConfig.layers.network, game.prefConfig.mobileBitrateLimit))
                 .setFecChoice(game.prefConfig.fecChoice).setRateChange(!smallStream)
                 .setHdrStaticOnly(game.prefConfig.hdrFormat == HdrFormatChoice.HDR10)
+                .setMovedPicture(mediaStream && game.prefConfig.frameWarp, mediaStream && game.prefConfig.motionCover)
                 .setEnableSops(false)
                 .enableLocalAudioPlayback(smallStream || game.prefConfig.playHostAudio)
                 .setMaxPacketSize(1392).setRemoteConfiguration(StreamConfiguration.STREAM_CFG_AUTO)

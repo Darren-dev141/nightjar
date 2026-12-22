@@ -5,6 +5,8 @@
     <string name="summary_frame_warp">Anında görsel tepki için fare veya sağ çubuk kamera dönüşlerinde son kareyi kaydırır. Bilgisayar desteği gerekir (Dolby Vision ekranlarda HDR10 kullanır).</string>
     <string name="title_motion_cover">Kayıp kareleri telafi et</string>
     <string name="summary_motion_cover">Kareler kaybolduğunda son kare donmak yerine kamerayla birlikte hareket etmeyi sürdürür. Karakterler duruşunu korur ve kenarlar bulanıklaşabilir. Bilgisayar desteği gerekir.</string>
+    <string name="motion_cover_unavailable">“Kayıp kareleri telafi et” bu yayın için kapalı: %1$s</string>
+    <string name="motion_cover_replaces_upscaling">“Kayıp kareleri telafi et” görüntüyü yükseltme olmadan çizer.</string>
     <string name="frame_warp_overlay_mouse">Frame Warp: kilitli %1$s px/sayım, gecikme %2$s ms, kayma %3$s px (en çok %4$s)</string>
     <string name="frame_warp_overlay_stick">Frame Warp: kilitli %1$s px/sn, gecikme %2$s ms, kayma %3$s px (en çok %4$s)</string>
     <string name="frame_warp_overlay_learning">Frame Warp: öğreniyor</string>

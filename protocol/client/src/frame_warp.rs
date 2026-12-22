@@ -172,6 +172,8 @@ pub fn destination(at: [f32; 2], shift: [f32; 2], lens: [f32; 4]) -> Option<[f32
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Warp {
     /// How far to move the content at the picture's centre, in picture pixels (x right, y down).
+    /// For a picture that stands in for a later one, how far it moves where it moves most: it can
+    /// grow around a still centre, and this is what a presenter draws it again by.
     pub pixels: [f32; 2],
     /// The same as fractions of the picture's width and height.
     pub uv: [f32; 2],
@@ -191,9 +193,6 @@ pub struct Warp {
     /// the HUD probe's reach in mask cells, and the off-diagonal 3x3 rotational homography cross
     /// terms `[h01, h10]`; [`DEFAULT_ROW`] without a shift.
     pub v2: [f32; 4],
-    /// How many pictures after its own this one is moved on to, because those are missing
-    /// ([`crate::motion_cover`]); 0 for a picture on time.
-    pub ahead: u32,
 }
 
 impl Default for Warp {
@@ -206,7 +205,6 @@ impl Default for Warp {
             armed: false,
             mask_generation: None,
             v2: DEFAULT_ROW,
-            ahead: 0,
         }
     }
 }
@@ -226,26 +224,40 @@ impl Warp {
     fn on(self, placed: &Placed, row: [f32; 4], size: (u16, u16)) -> Self {
         // Too far together: the cover alone.
         let whole = self.as_move().then(&placed.by).unwrap_or(placed.by);
-        let [h00, h01, x, h10, h11, y, kx, ky] = whole.0;
         if whole == Move::STILL {
             return Self {
-                ahead: placed.ahead,
-                ..self
+                armed: self.armed,
+                ..Self::default()
             };
         }
+        let [h00, h01, x, h10, h11, y, kx, ky] = whole.0;
         // The shaders skip a picture whose centre does not move, but one can grow around it.
         let x = if (x, y, h01, h10) == (0.0, 0.0, 0.0, 0.0) {
             1e-6
         } else {
             x
         };
+        let size = [f32::from(size.0), f32::from(size.1)];
+        let pixels = [
+            [0.0, 0.0],
+            [-0.5, -0.5],
+            [0.5, -0.5],
+            [-0.5, 0.5],
+            [0.5, 0.5],
+        ]
+        .map(|p| {
+            let from = whole.apply(p);
+            [(p[0] - from[0]) * size[0], (p[1] - from[1]) * size[1]]
+        })
+        .into_iter()
+        .max_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])))
+        .unwrap_or_default();
         Self {
-            pixels: [-x * f32::from(size.0), -y * f32::from(size.1)],
+            pixels,
             uv: [-x, -y],
             lens: [kx, ky, h00, h11],
             active: true,
             v2: [row[0], row[1], h01, h10],
-            ahead: placed.ahead,
             ..self
         }
     }
@@ -392,10 +404,15 @@ impl FrameWarp {
         self.cover().on_moves(moves, self.us(at));
     }
 
-    /// Whether the picture on the screen may have to stand in for a later one soon: worth a look
+    /// Whether the picture on the screen may still have to stand in for a later one: worth a look
     /// ([`Self::peek_at`]) at every refresh.
-    pub fn cover_pending(&self) -> bool {
-        self.covers() && self.cover().pending(self.us(Instant::now()))
+    pub fn cover_watches(&self) -> bool {
+        self.covers() && self.cover().watches(self.us(Instant::now()))
+    }
+
+    /// How long after a picture motion cover can move it on ([`Cover::longest_us`]).
+    pub fn longest_cover_us(&self) -> u64 {
+        self.cover().longest_us()
     }
 
     /// The shift of `frame` at `now`: its own, or for a picture that is overdue the one of the
@@ -1192,7 +1209,6 @@ impl Predictor {
             armed: true,
             mask_generation: self.mask_generation.filter(|_| active),
             v2: if active { row } else { DEFAULT_ROW },
-            ahead: 0,
         }
     }
 

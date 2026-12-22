@@ -32,7 +32,6 @@ use std::time::{Duration, Instant};
 use nightjar_core::frame_warp::{FLAT, FrameWarp, Mask, Model, Status, Warp};
 #[cfg(test)]
 use nightjar_core::frame_warp::{MIN_DEPTH, source_homography};
-use nightjar_core::motion_cover::MAX_COVER_US;
 #[cfg(test)]
 use sdl3_sys::everything::SDL_FRect;
 
@@ -687,10 +686,7 @@ impl Presenter {
         {
             return false;
         }
-        // Past the longest cover and a frame for its last message.
-        let over_us = MAX_COVER_US.saturating_add(self.warp.period_us());
-        self.cover_over |= now_us > held.ready_us.saturating_add(over_us);
-        let waiting = timing.next_picture_us.is_some();
+        self.cover_over = now_us > held.ready_us.saturating_add(self.warp.longest_cover_us());
         let expected = held.ready_us.saturating_add(frame_us);
         let next_picture_us = Some(
             timing
@@ -717,14 +713,6 @@ impl Presenter {
                 ..timing
             },
         );
-        // A picture that stands in for the next one goes out also when that is hardly a move at its
-        // centre, unless the real one is already waiting.
-        let decision = match decision {
-            RepeatDecision::Unchanged if peeked.ahead != self.drawn.warp.ahead && !waiting => {
-                RepeatDecision::Redraw
-            }
-            decision => decision,
-        };
         match decision {
             RepeatDecision::Redraw => {
                 self.stationary = None;

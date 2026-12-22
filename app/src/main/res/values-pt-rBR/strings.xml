@@ -5,6 +5,8 @@
     <string name="summary_frame_warp">Desloca o quadro mais recente ao girar a câmera com o mouse ou analógico direito para resposta visual instantânea. Requer suporte do PC (usa HDR10 em telas Dolby Vision).</string>
     <string name="title_motion_cover">Suavizar quadros perdidos</string>
     <string name="summary_motion_cover">Quando quadros se perdem, o último continua se movendo com a câmera em vez de congelar. Os personagens mantêm a pose e as bordas podem ficar borradas. Requer suporte do PC.</string>
+    <string name="motion_cover_unavailable">“Suavizar quadros perdidos” está desativado nesta transmissão: %1$s</string>
+    <string name="motion_cover_replaces_upscaling">“Suavizar quadros perdidos” desenha a imagem sem upscaling.</string>
     <string name="frame_warp_overlay_mouse">Frame Warp: travado %1$s px/contagem, atraso %2$s ms, deslocamento %3$s px (pico %4$s)</string>
     <string name="frame_warp_overlay_stick">Frame Warp: travado %1$s px/s, atraso %2$s ms, deslocamento %3$s px (pico %4$s)</string>
     <string name="frame_warp_overlay_learning">Frame Warp: aprendendo</string>
