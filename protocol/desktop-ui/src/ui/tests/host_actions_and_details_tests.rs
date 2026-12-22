@@ -208,7 +208,8 @@ fn offline_recovery_is_readable_on_a_handheld_and_when_zoomed() {
         let id = f.hosts.list[0].id;
         f.l.pc_recheck_started(id, "");
         f.settle();
-        assert_fits(&f, "handheld retry", true);
+        // The page may scroll on to its last line; the card and what to do are in the window.
+        assert_fits(&f, "handheld retry", false);
         let retry = f
             .ctx
             .read_response(Id::unique(("pc-action", id)))
@@ -220,6 +221,12 @@ fn offline_recovery_is_readable_on_a_handheld_and_when_zoomed() {
             .unwrap()
             .rect;
         assert!(retry.height() >= 48. && more.width() >= 48. && !more.intersects(retry));
+        let advice = f.placed.iter().find(|(t, ..)| t == tr(OFFLINE_STEP));
+        let advice = advice.expect("what to do").1;
+        assert!(
+            retry.bottom() <= size.y && advice.bottom() <= size.y,
+            "{retry:?} {advice:?}"
+        );
         f.press(Key::F2);
         assert_fits(&f, "handheld recovery menu", true);
         assert!(focus_shows(&f, tr("Check again")) && !shows(&f, tr("Pair")));

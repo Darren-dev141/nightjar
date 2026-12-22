@@ -545,7 +545,8 @@ pub(super) fn hint(text: &str, font: egui::FontId) -> egui::text::LayoutJob {
     job.append(
         text,
         CARET_ROOM,
-        egui::TextFormat::simple(font, Color32::PLACEHOLDER),
+        // Its own colour: egui draws a layout job's placeholder ink like typed text.
+        egui::TextFormat::simple(font, *ON_SURFACE_VARIANT),
     );
     job
 }

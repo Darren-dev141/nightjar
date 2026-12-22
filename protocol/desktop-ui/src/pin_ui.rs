@@ -657,7 +657,7 @@ impl PinLock {
             } else {
                 0.0
             }
-            + space::M;
+            + space::L;
         let spare = screen.height() - 2.0 * edge - head - STATUS_ROW;
         let slot_height = (spare * 0.2).clamp(52.0, 76.0);
         let key_height = ((spare - slot_height - 3.0 * KEY_GAP) / 4.0).clamp(40.0, 64.0);
@@ -708,7 +708,7 @@ impl PinLock {
                         },
                     );
                 }
-                ui.add_space(space::M);
+                ui.add_space(space::L);
                 let digits = vec!['*'; entered];
                 pin_slots(
                     ui,

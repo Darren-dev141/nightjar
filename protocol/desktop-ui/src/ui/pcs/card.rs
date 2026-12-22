@@ -4,6 +4,7 @@
 use super::super::*;
 use super::{PcAction, PcLine};
 use crate::ui::design_tokens as t;
+use crate::ui::frame::Form;
 use egui::{Galley, Shape};
 use std::sync::Arc;
 
@@ -15,7 +16,9 @@ const PICTURE: f32 = 56.0;
 const PICTURE_GAP: f32 = 16.0;
 /// Each line of the head stands in the middle of this much room.
 const LINE_H: f32 = t::TYPE_SECTION_LINE;
+/// Between the head and the actions, and in a low window, where two rows of cards have to fit.
 const HEAD_TO_ACTIONS: f32 = 20.0;
+const HEAD_TO_ACTIONS_LOW: f32 = 12.0;
 /// The actions, and the square of a quiet icon beside them.
 pub(super) const ACTION_H: f32 = t::SIZE_TOUCH_MIN;
 /// The quiet icons end this far from the card's edge, so what they draw lines up with its padding.
@@ -42,6 +45,8 @@ pub(in crate::ui) struct Head {
     /// Where the PC is, when that does not fit beside its status.
     place: Option<Arc<Galley>>,
     line: PcLine,
+    /// The room under it to the actions.
+    under: f32,
 }
 
 impl Head {
@@ -90,6 +95,11 @@ impl Head {
             status,
             place,
             line,
+            under: if Form::of(ui.ctx()).is_low() {
+                HEAD_TO_ACTIONS_LOW
+            } else {
+                HEAD_TO_ACTIONS
+            },
         }
     }
 
@@ -110,7 +120,8 @@ impl Head {
 /// The height of a row of cards with these heads.
 pub(in crate::ui) fn height(heads: &[Head]) -> f32 {
     let head = heads.iter().map(Head::height).fold(PICTURE, f32::max);
-    PAD + head + HEAD_TO_ACTIONS + ACTION_H + PAD
+    let under = heads.first().map_or(HEAD_TO_ACTIONS, |head| head.under);
+    PAD + head + under + ACTION_H + PAD
 }
 
 fn lead_width(line: &PcLine) -> f32 {
@@ -143,6 +154,44 @@ fn mark(out: &mut Vec<Shape>, ctx: &egui::Context, rect: Rect) {
     out.extend(icons::shapes(Icon::Monitor, at, *ON_SURFACE_VARIANT));
 }
 
+/// The running game: its wide art when that is here, else its cover, cut to the square lower down, where
+/// a cover rarely has its title.
+fn picture_of(ui: &Ui, out: &mut Vec<Shape>, rect: Rect, host: &Host, app: i32) {
+    const LOWER: f32 = 0.85;
+    let ctx = ui.ctx();
+    let cover = host.art.get(&app);
+    let texture = match (host.hero_art.get(&app), cover) {
+        (Some(Art::Ready(texture)), _) | (_, Some(Art::Ready(texture))) => texture,
+        _ => {
+            let (id, name) = (Id::unique(("pc-card-cover", host.id)), running_name(host));
+            return cover_art(
+                ui,
+                out,
+                rect,
+                PICTURE,
+                t::RADIUS_COVER,
+                id,
+                &name,
+                cover,
+                false,
+            );
+        }
+    };
+    let uv = cover_uv(texture.size_vec2(), rect.size());
+    let uv = uv.translate(vec2(0.0, (1.0 - uv.height()) * LOWER - uv.top()));
+    glass::image(
+        out,
+        ctx,
+        rect,
+        t::RADIUS_COVER,
+        texture.id(),
+        uv,
+        Color32::WHITE,
+    );
+    glass::cover_finish(out, ctx, rect, t::RADIUS_COVER);
+    crate::hosts::cover_used(ctx, texture);
+}
+
 /// The card's surface, `lift`ed while it is pointed at or held, with its picture and words.
 pub(in crate::ui) fn paint(ui: &Ui, rect: Rect, host: &Host, head: &Head, lift: (bool, bool)) {
     let ctx = ui.ctx();
@@ -151,17 +200,7 @@ pub(in crate::ui) fn paint(ui: &Ui, rect: Rect, host: &Host, head: &Head, lift: 
     lift_shapes(&mut out, ctx, rect, t::RADIUS_PANEL, lift.0, lift.1);
     let picture = Rect::from_min_size(rect.min + Vec2::splat(PAD), Vec2::splat(PICTURE));
     match super::card_game(host) {
-        Some(app) => cover_art(
-            ui,
-            &mut out,
-            picture,
-            PICTURE,
-            t::RADIUS_COVER,
-            Id::unique(("pc-card-cover", host.id)),
-            &running_name(host),
-            host.art.get(&app),
-            false,
-        ),
+        Some(app) => picture_of(ui, &mut out, picture, host, app),
         None => mark(&mut out, ctx, picture),
     }
     let left = picture.right() + PICTURE_GAP;
@@ -254,6 +293,11 @@ pub(in crate::ui) fn action_button_as(
     let response = button_in(ui, rect, id, face, true);
     if checking {
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, false, said));
+        // It keeps the focus, so it is no disabled widget to egui, which offered a click for it.
+        ui.ctx().accesskit_node_builder(id, |node| {
+            node.set_disabled();
+            node.remove_action(egui::accesskit::Action::Click);
+        });
     }
     response
 }
