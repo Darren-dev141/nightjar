@@ -194,8 +194,8 @@ mod tests {
         beat: SourceBeat,
         own: OwnRhythm,
         at_ns: i64,
-        /// When the client changed its answer, in seconds, and to what.
-        answers: Vec<(f64, bool)>,
+        /// When the client changed its answer, and to what.
+        answers: Vec<(i64, bool)>,
         kept_ns: i64,
     }
 
@@ -241,18 +241,19 @@ mod tests {
             }
             self.at_ns = at_ns;
             if self.own.keeps() != before {
-                self.answers.push((at_ns as f64 / 1e9, !before));
+                self.answers.push((at_ns, !before));
             }
         }
 
         /// The answers so far: after how many seconds each came, up to a second more, and what it was.
-        fn answered(&self, expected: &[(f64, bool)]) {
+        fn answered(&self, expected: &[(i64, bool)]) {
             assert_eq!(self.answers.len(), expected.len(), "{:?}", self.answers);
-            let mut last = 0.0;
+            let mut last = 0;
             for (&(at, keeps), &(after, wanted)) in self.answers.iter().zip(expected) {
                 assert_eq!(keeps, wanted, "{:?}", self.answers);
+                let waited = (at - last) / 1_000_000;
                 assert!(
-                    (after..after + 1.0).contains(&(at - last)),
+                    (after * 1000..after * 1000 + 1000).contains(&waited),
                     "{:?}",
                     self.answers
                 );
@@ -283,10 +284,10 @@ mod tests {
     fn an_uneven_game_goes_to_the_pc_with_new_tries_further_and_further_apart() {
         let mut stream = Stream::default();
         let mut expected = Vec::new();
-        for wait in [30.0, 60.0, 120.0, 240.0, 240.0] {
-            expected.extend([(10.0, false), (wait, true)]);
+        for wait in [30, 60, 120, 240, 240] {
+            expected.extend([(10, false), (wait, true)]);
         }
-        expected.push((10.0, false));
+        expected.push((10, false));
         stream.play(800, &EMULATOR, true).answered(&expected);
         assert_eq!(stream.kept_ns, 0);
         assert!(!stream.own.keeps(), "ends with the PC");
@@ -296,10 +297,10 @@ mod tests {
     fn a_steady_game_comes_back_after_an_uneven_stretch_and_the_wait_starts_anew() {
         let mut stream = Stream::default();
         stream.play(20, &HALF, true).play(12, &EMULATOR, true);
-        stream.answered(&[(30.0, false)]);
+        stream.answered(&[(30, false)]);
         // Even again at once, but the PC has it until the next try.
         stream.play(98, &HALF, true);
-        stream.answered(&[(30.0, false), (30.0, true)]);
+        stream.answered(&[(30, false), (30, true)]);
         assert_eq!(
             stream.own.wait_ns, FIRST_WAIT_NS,
             "followed for long enough"
