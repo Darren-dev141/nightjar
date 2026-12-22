@@ -75,6 +75,17 @@ fn waiting_text(what: recovery::WaitingFor) -> &'static str {
 
 /// Android's `guest_waiting`.
 const JOIN_WAITS: &str = en("Waiting for the person playing to let you in…");
+/// Android's `steam_account_waiting`.
+const STEAM_ACCOUNT_WAITS: &str = en("Changing the Steam account on the PC…");
+
+/// What a start says while the PC holds its answer back.
+fn wait_text(wait: nightjar_core::connect::join_wait::StartWait) -> &'static str {
+    use nightjar_core::connect::join_wait::StartWait;
+    match wait {
+        StartWait::Join => JOIN_WAITS,
+        StartWait::SteamAccount => STEAM_ACCOUNT_WAITS,
+    }
+}
 
 fn stage_text(stage: Stage) -> &'static str {
     match nightjar_core::connect::stage_key(stage) {

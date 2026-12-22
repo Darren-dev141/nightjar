@@ -652,7 +652,8 @@ final class GameConnection {
                 if (warning != null) {
                     boolean known = com.limelight.nvstream.http.LaunchWarning.VIRTUAL_DISPLAY_UNAVAILABLE.equals(warningCode)
                             || com.limelight.nvstream.http.LaunchWarning.VIRTUAL_DISPLAY_DISABLED_BY_CLIENT.equals(warningCode);
-                    if (known && !game.prefConfig.disableWarnings) game.messages.alert(warning, Toast.LENGTH_LONG);
+                    boolean always = com.limelight.nvstream.http.LaunchWarning.always(warningCode);
+                    if (always || known && !game.prefConfig.disableWarnings) game.messages.alert(warning, Toast.LENGTH_LONG);
                     else game.messages.note(warning);
                 }
             }

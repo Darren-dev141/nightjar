@@ -283,8 +283,9 @@ mod tests {
                 } else if path.extension().is_some_and(|kind| kind == "rs")
                     && !path.ends_with("own_lines.rs")
                 {
-                    // A long string goes on after a backslash, from its next line's first word.
-                    let source = std::fs::read_to_string(&path).unwrap();
+                    // A long string goes on after a backslash, from its next line's first word. A
+                    // checkout on Windows can end its lines with a carriage return as well.
+                    let source = std::fs::read_to_string(&path).unwrap().replace('\r', "");
                     let mut parts = source.split("\\\n");
                     text.push_str(parts.next().unwrap_or_default());
                     parts.for_each(|part| text.push_str(part.trim_start()));

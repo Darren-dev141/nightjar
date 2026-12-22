@@ -91,7 +91,6 @@ struct App {
     /// on; null while they are on `renderer`.
     gui_overlay: *mut SDL_Renderer,
     store: Store,
-    host_store: nightjar_core::hosts::HostStore,
     identity_store: nightjar_core::hosts::IdentityStore,
     hosts: Hosts,
     launcher: Launcher,
@@ -429,6 +428,7 @@ mod ios_main {
             None,
             false,
             cli::McpBridgeCli::default(),
+            None,
         ) {
             Ok(app) => {
                 let state = Box::new(IosState {
@@ -820,13 +820,17 @@ fn main() {
         Err(e) => eprintln!("nightjar: crash dumps off: no logs folder: {e}"),
     }
     // A restore waits for a start with nothing open yet. A second screen reads the first's files.
+    let mut restore_failed = None;
     if !second_screen::this_process()
         && let Ok(dir) = config::config_dir()
     {
         match config::backup::apply_pending(&dir) {
             Ok(true) => eprintln!("nightjar: the backup is restored"),
             Ok(false) => {}
-            Err(e) => eprintln!("nightjar: restoring the backup failed: {e}"),
+            Err(e) => {
+                eprintln!("nightjar: restoring the backup failed: {}", e.why);
+                restore_failed = Some(e);
+            }
         }
     }
     let error_box = cli::shows_error_box(launch.as_ref());
@@ -839,6 +843,7 @@ fn main() {
         link,
         disable_ui_gamepad,
         mcp_bridge_cli,
+        restore_failed,
     ) {
         eprintln!("nightjar: {e}");
         if error_box {
@@ -867,6 +872,7 @@ fn run(
     link: Option<String>,
     cli_disable_ui_gamepad: bool,
     mcp_bridge_cli: cli::McpBridgeCli,
+    restore_failed: Option<config::backup::RestoreError>,
 ) -> Result<(), String> {
     let Some(mut app) = init_app_or_restart(
         launch,
@@ -874,6 +880,7 @@ fn run(
         link,
         cli_disable_ui_gamepad,
         mcp_bridge_cli,
+        restore_failed,
     )?
     else {
         return Ok(());
@@ -891,6 +898,7 @@ fn init_app_or_restart(
     link: Option<String>,
     cli_disable_ui_gamepad: bool,
     mcp_bridge_cli: cli::McpBridgeCli,
+    restore_failed: Option<config::backup::RestoreError>,
 ) -> Result<Option<Box<App>>, String> {
     init_app_inner(
         launch,
@@ -898,6 +906,7 @@ fn init_app_or_restart(
         link,
         cli_disable_ui_gamepad,
         mcp_bridge_cli,
+        restore_failed,
     )
 }
 
@@ -908,6 +917,7 @@ fn init_app(
     link: Option<String>,
     cli_disable_ui_gamepad: bool,
     mcp_bridge_cli: cli::McpBridgeCli,
+    restore_failed: Option<config::backup::RestoreError>,
 ) -> Result<Box<App>, String> {
     init_app_inner(
         launch,
@@ -915,6 +925,7 @@ fn init_app(
         link,
         cli_disable_ui_gamepad,
         mcp_bridge_cli,
+        restore_failed,
     )?
     .ok_or_else(|| "unexpected restart request on iOS".to_owned())
 }
@@ -925,6 +936,7 @@ fn init_app_inner(
     link: Option<String>,
     cli_disable_ui_gamepad: bool,
     mcp_bridge_cli: cli::McpBridgeCli,
+    restore_failed: Option<config::backup::RestoreError>,
 ) -> Result<Option<Box<App>>, String> {
     startup::register_hooks();
     startup::init_sdl()?;
@@ -937,8 +949,6 @@ fn init_app_inner(
     } else {
         store
     };
-    let host_store =
-        nightjar_core::hosts::HostStore::open(store.dir()).with_read_only(store.is_read_only());
     let identity_store =
         nightjar_core::hosts::IdentityStore::open(store.dir()).with_read_only(store.is_read_only());
     // Asked before anything here saves them.
@@ -960,8 +970,7 @@ fn init_app_inner(
     stream::scan_sync::restore(&store.scan_untrusted().displays);
     let profiles = store.profiles();
     let mappings = store.controller_mappings();
-    let hosts =
-        host_store.load_records::<config::HostRecord, _>(config::keep_readable_settings_value);
+    let hosts = store.hosts();
     let (gpu, vulkan_video) = startup::choose_renderer_gpu(&settings, &hosts, &profiles);
 
     // The GPU before the renderer: Windows applies Nightjar's graphics preference at a start, so
@@ -970,7 +979,7 @@ fn init_app_inner(
     if !second_screen::this_process()
         && gpu_adapters::choose_at_start(
             settings.graphics_card,
-            any_yuv444_asked(&store, &settings),
+            any_yuv444_asked(&settings, &hosts, &profiles),
             store.dir(),
         )
     {
@@ -1011,6 +1020,11 @@ fn init_app_inner(
         }
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         ios_main::wake();
+    });
+
+    store.on_late_failure({
+        let waker = waker.clone();
+        move || waker()
     });
 
     let mut gui = Gui::new();
@@ -1099,8 +1113,7 @@ fn init_app_inner(
         })
     };
     #[cfg(not(feature = "demo-library"))]
-    let records =
-        host_store.load_records::<config::HostRecord, _>(config::keep_readable_settings_value);
+    let records = store.hosts();
     #[cfg(feature = "demo-library")]
     let records = ui::demo::records();
     // An install from before Home's setup card that has a PC paired made its first pairing long ago.
@@ -1125,6 +1138,7 @@ fn init_app_inner(
         Hosts::new(records, waker.clone())
     };
     hosts.set_wake_on_lan(launcher.wake_enabled_for(None));
+    hosts.pair_with_key_of(identity_store.clone());
     let mut by_command_line = false;
     let cli = match launch {
         Some(_) if std::env::var_os("NIGHTJAR_AUTOSTREAM").is_some() => {
@@ -1237,6 +1251,10 @@ fn init_app_inner(
             }
         }
     };
+    if let Some(error) = &restore_failed {
+        let (title, body) = app::backup::restore_failed(error);
+        launcher.notify(title, body);
+    }
     let screenshot_dir = std::env::var_os("NIGHTJAR_SCREENSHOT_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| default_screenshot_dir(&store));
@@ -1290,7 +1308,6 @@ fn init_app_inner(
         gui,
         gui_overlay: std::ptr::null_mut(),
         store,
-        host_store,
         identity_store,
         hosts,
         launcher,
@@ -1458,6 +1475,9 @@ impl App {
         self.sync_mcp_bridge();
         self.sync_assist();
         self.handle_tray_events();
+        if self.store.failed_late() {
+            self.save_failed();
+        }
         self.answer_control();
         if !self.running {
             return;

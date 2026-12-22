@@ -11,4 +11,6 @@
     <string name="away_ready_connect_at_home">거의 다 되었습니다. PC가 켜져 있을 때 집 네트워크에서 Nightjar를 한 번 여세요. 그러면 이 기기에서 다른 네트워크를 통해 PC에 연결할 수 있습니다.</string>
     <string name="away_ready_not_offered">이 PC의 스트리밍 앱은 \'인터넷으로 플레이\'를 지원하지 않습니다. 외부에서 플레이하려면 PC와 이 기기에서 Tailscale 같은 VPN을 사용하세요.</string>
     <string name="away_wake_unlikely">이 기기는 %1$s의 네트워크에 있지 않아 여기서 보낸 깨우기 신호는 대개 도달하지 않습니다. 집에 있는 사람에게 PC를 켜 달라고 하거나, 나가기 전에 PC를 켜 두세요.</string>
+    <string name="away_looking">이 기기가 이 PC의 네트워크에 있지 않아 Nightjar가 인터넷으로 PC를 찾고 있습니다. 1~2분 걸릴 수 있습니다.</string>
+    <string name="pc_offline_looking">오프라인 · 인터넷으로 찾는 중…</string>
 </resources>

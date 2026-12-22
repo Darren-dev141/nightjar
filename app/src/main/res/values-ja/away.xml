@@ -11,4 +11,6 @@
     <string name="away_ready_connect_at_home">あと少しです。PC の電源が入っている間に、自宅のネットワークで Nightjar を一度開いてください。その後は、このデバイスから別のネットワーク経由で PC に接続できます。</string>
     <string name="away_ready_not_offered">この PC のストリーミングアプリは「インターネット経由でプレイ」に対応していません。外出先でプレイするには、PC とこのデバイスの両方で Tailscale などの VPN を使ってください。</string>
     <string name="away_wake_unlikely">このデバイスは %1$s と同じネットワークにないため、ここからのウェイク信号は通常届きません。家にいる人に PC の電源を入れてもらうか、外出前に PC をオンのままにしておいてください。</string>
+    <string name="away_looking">このデバイスはこの PC と同じネットワークにないため、Nightjar がインターネット経由で PC を探しています。1～2 分かかることがあります。</string>
+    <string name="pc_offline_looking">オフライン · インターネット経由で検索中…</string>
 </resources>

@@ -82,9 +82,12 @@ public final class NativeSession {
     public final List<Action> actions;
     /** This device's microphone reaches the PC, but another device's plays (one at a time). */
     public final boolean microphoneBusy;
+    /** This device's start waits for Steam on the PC to change to the account chosen for it. */
+    public final boolean changesSteamAccount;
 
     NativeSession(long revision, State state, Owner owner, App app, boolean gameRunning, long sinceUnixMs,
-                  long suspendedUntilUnixMs, List<Action> actions, boolean microphoneBusy) {
+                  long suspendedUntilUnixMs, List<Action> actions, boolean microphoneBusy,
+                  boolean changesSteamAccount) {
         this.revision = revision;
         this.state = state;
         this.owner = owner;
@@ -94,6 +97,7 @@ public final class NativeSession {
         this.suspendedUntilUnixMs = suspendedUntilUnixMs;
         this.actions = Collections.unmodifiableList(actions);
         this.microphoneBusy = microphoneBusy;
+        this.changesSteamAccount = changesSteamAccount;
     }
 
     public static NativeSession parse(Json.Obj json) {
@@ -110,7 +114,8 @@ public final class NativeSession {
                 app == null ? null : new App(app.getString("install_id"), app.getInt("app_id"),
                         app.getString("title")),
                 json.optBoolean("game_running"), json.optLong("since_unix_ms"),
-                json.optLong("suspended_until_unix_ms"), actions, json.optBoolean("microphone_busy"));
+                json.optLong("suspended_until_unix_ms"), actions, json.optBoolean("microphone_busy"),
+                "steam_account".equals(json.optString("launch_step")));
     }
 
     /** The action as the host offers it, or null when the host does not list it. */

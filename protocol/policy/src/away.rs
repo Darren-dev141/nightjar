@@ -65,6 +65,8 @@ pub enum PathFailure {
     PcSilent,
     /// The network this device is on lets no direct path through.
     NetworkBlocks,
+    /// It is being tried, or the next check tries it: nothing failed yet.
+    Looking,
 }
 
 /// What to do about a PC that cannot be reached from another network.
@@ -81,6 +83,8 @@ pub enum Advice {
     PcSilent = 3,
     /// Use another network or a VPN.
     NetworkBlocks = 4,
+    /// Nothing to do: the PC is still being looked for over the internet.
+    Looking = 5,
 }
 
 /// What to do about an unreachable PC. `away` says that this device is on another network than the
@@ -108,6 +112,7 @@ pub fn advice(away: bool, own_way: bool, setup: Setup, failure: PathFailure) -> 
         PathFailure::Unknown => None,
         PathFailure::PcSilent => Some(Advice::PcSilent),
         PathFailure::NetworkBlocks => Some(Advice::NetworkBlocks),
+        PathFailure::Looking => Some(Advice::Looking),
     }
 }
 
@@ -193,6 +198,7 @@ mod tests {
             PathFailure::Unknown,
             PathFailure::PcSilent,
             PathFailure::NetworkBlocks,
+            PathFailure::Looking,
         ] {
             assert_eq!(
                 advice(false, false, setup(true, Some(1), true), failure),
@@ -238,7 +244,18 @@ mod tests {
             of(true, ready, PathFailure::NetworkBlocks),
             Some(Advice::NetworkBlocks)
         );
-        // Not tried yet: the next poll says more.
+        // Nothing failed yet, and a VPN of the player's own changes nothing about that.
+        for own_way in [false, true] {
+            assert_eq!(
+                of(own_way, ready, PathFailure::Looking),
+                Some(Advice::Looking)
+            );
+        }
+        // Without this device's key there is nothing to look for.
+        assert_eq!(
+            of(false, setup(true, None, false), PathFailure::Looking),
+            Some(Advice::SetUpAtHome)
+        );
         assert_eq!(of(false, ready, PathFailure::Unknown), None);
     }
 

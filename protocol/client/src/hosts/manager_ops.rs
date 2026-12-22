@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use nightjar_policy::hosts::{
     CandidateSlot, EndpointSlot, HostReachState, filter_probe_plan_for_vpn, has_non_wan_candidate,
-    is_tunnel_address, is_wan_candidate, poll::is_wan_address, probe_plan_with_extras, punches_now,
+    is_tunnel_address, is_wan_candidate, path_plan, poll::is_wan_address, probe_plan_with_extras,
 };
 
 use crate::http::{ServerInfo, certificate_sha256_der, pem_decode_certificate};
@@ -472,6 +472,10 @@ impl HostManager {
         if let Some(poll) = superseded {
             poll.cancel();
         }
+        if snapshot.pinned_endpoint.is_some() {
+            // Nothing but that address is asked from here on.
+            internet::end_beside(uuid);
+        }
         self.emit(&snapshot);
         Ok(true)
     }
@@ -682,6 +686,7 @@ impl HostManager {
                 } else {
                     self.inner.network_epoch.fetch_add(1, Ordering::AcqRel);
                     t.poll_state.has_polled_successfully = false;
+                    t.poll_state.failed_rounds = 0;
                     t.snapshot.state = if available {
                         HostReachState::Unknown
                     } else {
@@ -771,11 +776,8 @@ impl HostManager {
             let active_is_tunnel = active_endpoint
                 .as_ref()
                 .is_some_and(|e| nightjar_policy::hosts::is_tunnel_address(&e.address));
-            let allow_punch = punches_now(
-                slots.local.is_some(),
-                initial_state == HostReachState::Offline,
-                active_is_tunnel,
-            );
+            // One check, with no rounds after it to run anything beside.
+            let plan = path_plan(initial_state, 0, active_is_tunnel, Default::default);
             match poll_over_the_internet_cancellable(
                 &self.inner.pool,
                 &uuid,
@@ -785,7 +787,7 @@ impl HostManager {
                 &probes,
                 direct.tried,
                 likely_online,
-                allow_punch,
+                plan.waits,
                 Some(&self.inner.shutdown_cancel),
             ) {
                 Ok((_, win)) => winner = Some(win),

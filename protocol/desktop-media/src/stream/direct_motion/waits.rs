@@ -28,7 +28,8 @@ pub(in crate::stream) fn delay_ns(ns: u64) {
 }
 
 /// Whether [`delay_ns`] reads input now, so a wait in it serves the player better than one in the
-/// system's present.
+/// system's present. Metal's present asks nothing of the kind.
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 pub(in crate::stream) fn reads_input() -> bool {
     #[cfg(windows)]
     let reads = queue::is_open();

@@ -31,4 +31,5 @@
     <string name="session_error_not_owner">Only the device that is playing, or one with Host control, can do that.</string>
     <string name="session_error_guests_watching">Guests are watching the stream on the other device. End it there first, or let them leave.</string>
     <string name="guests_failed_gone">They already left, or no longer want to join.</string>
+    <string name="steam_account_waiting">Changing the Steam account on the PC…</string>
 </resources>

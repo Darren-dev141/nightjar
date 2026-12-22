@@ -38,11 +38,12 @@ It also fails when the assets, excluding video, exceed 6 MB.
   Studio PC, Redline and a simulated session. Keep its caption and Work
   availability note in both languages when updating the capture.
 - `assets/shot-library.webp`, `shot-pcs.webp`, `shot-presets.webp` and
-  `shot-upscaling.webp`: dark-theme demo-mode captures from `docs/screenshots/demo/`
+  `shot-upscaling.webp`: dark-theme demo-mode captures by
+  [`capture-stills.ps1`](../docs/demo/README.md#capture-stills-and-the-guided-tour)
   (`library.png`, `pc-list.png`, `settings-presets.png`,
   `upscaling-options.png`), resized to 720 px wide. Both homepages link these
   as examples from an earlier version alongside the archived trailer.
-- `assets/shot-stream.webp`: `docs/screenshots/demo/landscape-compact.png`
+- `assets/shot-stream.webp`: its `landscape-compact.png`
   cropped to 16:9 (x 150 to 2070, so the compact overlay in the screen's
   top-left corner stays whole) and resized to 1600 × 900.
 - `assets/launcher.png` (192 × 192) and `assets/favicon.png` (32 × 32): the

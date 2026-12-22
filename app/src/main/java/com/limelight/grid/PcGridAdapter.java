@@ -282,7 +282,8 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
             case WAKING:
                 return context.getString(R.string.pc_status_waking);
             case OFFLINE:
-                return context.getString(computer.checking ? R.string.pc_checking : R.string.pc_offline);
+                return context.getString(computer.checking ? R.string.pc_checking
+                        : com.limelight.computers.Away.offlineText(computer.details));
             default:
                 return context.getString(R.string.pc_checking);
         }

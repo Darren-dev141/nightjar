@@ -13,6 +13,7 @@ fn session(state: SessionState, actions: &[(ActionId, bool, Option<ErrorCode>)])
         since_unix_ms: None,
         suspended_until_unix_ms: None,
         launcher: None,
+        launch_step: None,
         radeon_profile: None,
         microphone_busy: false,
         playing_on: None,

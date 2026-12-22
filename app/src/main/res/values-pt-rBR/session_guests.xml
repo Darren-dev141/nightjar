@@ -30,4 +30,5 @@
     <string name="session_error_not_owner">Só o dispositivo que está jogando, ou um com Controle do host, pode fazer isso.</string>
     <string name="session_error_guests_watching">Há convidados assistindo à transmissão no outro dispositivo. Encerre-a lá primeiro ou espere que eles saiam.</string>
     <string name="guests_failed_gone">A pessoa já saiu ou não quer mais entrar.</string>
+    <string name="steam_account_waiting">Trocando a conta Steam no PC…</string>
 </resources>

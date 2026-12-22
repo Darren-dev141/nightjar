@@ -77,6 +77,7 @@ final class PadEditorPanel {
      * moves out of the picked control's way by itself.
      */
     private boolean panelPlaced;
+    private final PadEditorBar bar;
     private float panelX, panelY, gripRawX, gripRawY, gripFromX, gripFromY;
     /** Once a change of the panel has played, it moves out of the picked control's way with its final size. */
     private final Transition.TransitionListener settled = new Transition.TransitionListener() {
@@ -109,6 +110,7 @@ final class PadEditorPanel {
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         capsuleParams.bottomMargin = Math.round(10 * density);
         editor.addView(modeCapsule, capsuleParams);
+        bar = new PadEditorBar(modeCapsule, editor);
         panel.findViewById(R.id.pad_editor_grip).setOnTouchListener((grip, event) -> dragPanel(event));
         // A panel that grows or shrinks (the picked control's rows), or a surface that turns or folds, keeps a
         // placed panel whole on the surface.
@@ -275,6 +277,7 @@ final class PadEditorPanel {
         } else {
             editor.post(this::showPlacedPanel);
         }
+        editor.post(bar::restore);
         // Keep the bottom mode capsule in the open center bay: flush bottom-center in landscape,
         // lifted above the lower stick/D-pad row in portrait so it never covers controls.
         int desiredBottomMargin = h > w ? Math.round(h * 0.21f) : Math.round(10 * density);

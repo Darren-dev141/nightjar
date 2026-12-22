@@ -37,11 +37,11 @@ Rubylight lists approved devices in **Devices**. Review the permissions there if
 
 ## From Moonlight
 
-If Moonlight is on the same Windows, macOS or Linux computer, Nightjar can use its PCs without pairing again. The first start offers it, and later it is under **Add PC → From Moonlight**. Nightjar reads Moonlight's settings only after you choose **Use its PCs**, and never changes them.
+If Moonlight is on the same Windows, macOS or Linux computer, Nightjar can use its PCs without pairing again. The first start offers it when it finds Moonlight, and later it is under **Add PC → From Moonlight**. Nightjar reads Moonlight's settings only after you choose **Use its PCs**, and never changes them.
 
 - **One device, one set of permissions.** Nightjar takes over Moonlight's pairing key, so each PC sees both apps as the same device. Unpairing one unpairs both.
 - **If a PC is already paired in Nightjar**, Nightjar keeps its own key. Moonlight's other PCs are added with their addresses and wake addresses, and you pair each of them once. The same happens when Moonlight's key is damaged or not an RSA key.
-- **In the Flatpak** Nightjar can't see Moonlight's folder. Choose the file `Moonlight.conf` yourself. Flathub's Moonlight keeps it in `~/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project`, other packages in `~/.config/Moonlight Game Streaming Project`. File dialogs hide folders that start with a dot until you show hidden files.
+- **In the Flatpak** Nightjar can't see Moonlight's folder, so the first start doesn't offer it. Go to **Add PC → From Moonlight** and choose the file `Moonlight.conf` yourself. Flathub's Moonlight keeps it in `~/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project`, other packages in `~/.config/Moonlight Game Streaming Project`. File dialogs hide folders that start with a dot until you show hidden files.
 - **A portable Moonlight** keeps its PCs in `Moonlight Game Streaming Project/Moonlight.ini` beside `portable.dat`. Use **Choose file…**.
 
 Nightjar keeps its earlier key as `identity.json.before-moonlight` in its [settings folder](../protocol/desktop/README.md). Phones, tablets and TVs don't let one app read another's data, so this works on computers only.
@@ -134,7 +134,7 @@ During a stream, **Permissions and frame limits** on the Control Center's PC pag
 
 Updates of the same installation keep its pairing. Android backups and device transfers exclude the client certificate, private key and installation identity, so a restored installation pairs again.
 
-To move from one computer to another, **Settings → App → Save a backup** can take the pairings along. Only do that for a computer that replaces this one: the PCs can't tell the two apart. The file is encrypted (AES-256-GCM) with a key made from your password, and Nightjar keeps neither. A lost password can't be recovered; save a new backup. If somebody else may have the file and its password, remove this device in the host's web UI on every PC and pair it again. After a restore the replaced pairing stays beside the new one as `identity.json.before-restore`; delete it when all is well, since it holds a private key.
+To move from one computer to another, **Settings → App → Save a backup** can take the pairings along. Only do that for a computer that replaces this one: the PCs can't tell the two apart. The file is encrypted (AES-256-GCM) with a key made from your password, and Nightjar keeps neither. A lost password can't be recovered; save a new backup. If somebody else may have the file and its password, remove this device in the host's web UI on every PC and pair it again. After a restore the replaced pairing stays beside the new one as `identity.json.before-restore`; delete it when all is well, since it holds a private key. A restore never changes **Enable MCP computer use** and **Require session approval**.
 
 **Remove PC** clears the PC's saved entry, per-PC settings, cached library and artwork, and hidden-app choices. Other PCs and this installation's identity are unaffected. To revoke the device's access, remove it in the host's web UI. Clearing app storage or uninstalling removes the installation's identity. Launcher entries exported to a folder are separate files and remain after a PC is removed.
 

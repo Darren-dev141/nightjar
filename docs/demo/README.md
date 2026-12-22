@@ -131,7 +131,7 @@ bounds; missing UI stops capture and preserves `out/demo/capture/last-ui.xml`.
 PiP capture checks that Android actually entered pinned window mode. The presets still applies the Native
 preset first (confirming its dialog), so a preset is selected; every launch writes the demo preferences again.
 
-Stills go to `docs/screenshots/demo/`: `pc-list.png`, `library.png`, `stream.png`,
+Stills go to `out/demo/stills/`, which Git ignores: `pc-list.png`, `library.png`, `stream.png`,
 `stream-compact.png`, `stream-advanced.png`, `settings-presets.png`,
 `upscaling-options.png`, `controller.png`, `touch-controller.png`, `pip.png`, `pc-settings.png`,
 `video-codecs.png`, `gpu-driver.png`, `usb-controllers.png`.
@@ -219,12 +219,11 @@ still screen shows 1.
 ## README assets
 
 ```powershell
-.\scripts\demo\readme-assets.ps1 -Docs C:\path\to\readme-checkout   # shots/*.png under docs/assets
 .\scripts\demo\readme-preview.ps1 -Docs C:\path\to\readme-checkout  # 1440 px and 393 px README previews
 ```
 
-`readme-assets.ps1` builds the four phone shots (PCs, library, the landscape stream's top-left slice with the
-compact overlay, picture-in-picture) from the stills. The README's animated teaser comes from the [trailer](#trailer).
+The README's pictures come from `docs/media/build_readme_media.py` in the Rubylight repository. Keep `desktop-home.png`,
+`desktop-settings.png` and `stream.png` in `docs/assets/shots`: the Linux app's store entry of 8.0.1 and earlier loads them.
 `readme-preview.ps1` renders the README with GitHub's own markdown renderer
 (read-only) in headless Edge so legibility can be checked at phone width before pushing.
 
@@ -262,7 +261,7 @@ the debug APK.
 
 ## Trailer
 
-`scripts/demo/trailer.py` renders the feature trailer (the README teaser, the site's two videos and their posters)
+`scripts/demo/trailer.py` renders the feature trailer (the site's two videos and their posters, and a short looping teaser)
 from real demo-mode recordings. Everything around them (rings, device frames, type, the moon-and-nightjar mark) is
 drawn in the script with Pillow in the Nightjar palette and Figtree from `protocol/desktop/assets`. Requires
 Python 3 with Pillow and numpy, and FFmpeg with libx264 and libwebp on PATH.
@@ -287,8 +286,8 @@ screenrecord writes frames only when the screen changes; put each take on a 60 f
 python scripts\demo\trailer.py --normalize clips\tv-home.raw.mp4 clips\tv-home.mp4
 ```
 
-The platform beat uses the published stills (`docs/assets/shots/tv-home.png`, `desktop-home.png`,
-`handheld-home.png`); a missing clip falls back to its still from `docs/assets/shots` or `docs/screenshots/demo`.
+The platform beat uses the published stills (`docs/assets/readme/tv-home.webp`, `desktop-home.webp`,
+`handheld-home.webp`); a missing clip falls back to its still from the same folder.
 
 **Render.**
 
@@ -299,7 +298,7 @@ python scripts\demo\trailer.py --clips C:\src\nj-trailer\clips --out frames --fr
 
 `--cut 16x9|9x16|teaser` renders one cut. **Outputs** in `--out`: `trailer-16x9.mp4` (1920x1080/60, H.264 High,
 about 54 s), `trailer-9x16.mp4` (1080x1920), `teaser.webp` (a 14.8 s loop at 960 px and 25 fps) and `poster.webp`
-(the TV library beat). Publish them as `docs/assets/nightjar-trailer.webp` (the README's teaser), `site/assets/trailer-16x9.mp4` and
+(the TV library beat). Publish them as `site/assets/trailer-16x9.mp4` and
 `site/assets/trailer-9x16.mp4` (the site's video, linked from the README), and the site posters
 `site/assets/poster-16x9.webp` (`poster.webp` at 1280x720) and `poster-9x16.webp` (a 720x1280 frame of the 9:16
 cut's TV beat). Stream-overlay numbers in demo footage are scripted and

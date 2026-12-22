@@ -53,6 +53,28 @@ public class PadGyroTest {
         assertNull(PadLayout.parse(saved + saved.substring(saved.indexOf("|kbm="))).touchZone(zone.id).gyro);
     }
 
+    @Test public void builtInButtonsAreSavedApartFromCustomOnes() {
+        PadLayout layout = PadLayout.parse(LEGACY);
+        layout.addCustomButton(new PadCustomButton("LT"));
+        PadTouchZone zone = layout.touchZone("zone1");
+        zone.gyro = PadGyroConfig.always().hold(Arrays.asList("LT", PadGyroConfig.id(PadLayout.Control.LT)));
+        String saved = layout.serialize();
+        assertTrue(saved, saved.contains("g1:h:100:0:LT:@LT"));
+        assertEquals(saved, PadLayout.parse(saved).serialize());
+        PadLayout json = new PadLayout();
+        assertTrue(PadCustomButtonCodec.applyJson(json, PadCustomButtonCodec.toJson(layout)));
+        assertEquals(zone.gyro, json.touchZone("zone1").gyro);
+        PadLayout copy = layout.copy();
+        copy.removeCustomButton("LT");
+        assertEquals(Collections.singletonList("@LT"), copy.touchZone("zone1").gyro.buttons);
+        layout.clearCustomButtons();
+        assertEquals(Collections.singletonList("@LT"), layout.touchZone("zone1").gyro.buttons);
+        // A stick, a whole cluster and a name this version does not know turn it off, as every bad list does.
+        for (String id : new String[]{"@LEFT_STICK", "@FACE", "@NEW", "@", "@LT:@LT"}) {
+            assertEquals(LEGACY, PadLayout.parse(LEGACY + ",,g1:h:100:0:" + id).serialize());
+        }
+    }
+
     @Test public void malformedAndAmbiguousOwnershipFailsClosed() {
         for (String tail : new String[]{"g1:a:100:1:fire", "g1:h:100:0", "g1:h:100:0:missing",
                 "g1:h:100:0:bad id", "g1:a:999:0", "g1:a:100:x", "g1:a:100:1,more", "g2:a:100:0"}) {

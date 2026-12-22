@@ -552,8 +552,10 @@ impl<'a> App<'a> {
                 if running.role == AppRole::Stream && curtain.offered(curtain_offered).is_none() {
                     self.overlay.curtain = Some(curtain);
                 }
+                let mut running = *running;
                 let notice = running.notice.clone();
-                self.running = Some(*running);
+                let steam_account_kept = running.steam_account_kept.take();
+                self.running = Some(running);
                 self.sync_stream_input_mode();
                 nightjar_desktop_ui::theme::set_over_video(&self.egui, true);
                 if let Some(hint) = stream_start_controls_toast(
@@ -563,8 +565,9 @@ impl<'a> App<'a> {
                 ) {
                     self.overlay.toast = Some((hint, Instant::now()));
                 }
-                if let Some(notice) = notice {
-                    self.overlay.toast = Some((notice, Instant::now()));
+                // Whose saves the game opens comes before everything else.
+                if let Some(text) = steam_account_kept.or(notice) {
+                    self.overlay.toast = Some((text, Instant::now()));
                 }
                 self.dirty = true;
                 // Replay any control events that arrived before `StreamStarted` landed on the UI thread.
