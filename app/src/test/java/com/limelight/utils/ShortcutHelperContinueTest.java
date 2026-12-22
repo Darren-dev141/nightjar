@@ -18,7 +18,7 @@ import java.util.List;
 
 import static org.junit.Assert.*;
 
-/** Long-pressing the app icon offers "Continue <last game>" first, for one game. */
+/** Long-pressing the app icon offers to continue the last game first, without its name. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 29, application = Application.class)
 public class ShortcutHelperContinueTest {
@@ -64,7 +64,9 @@ public class ShortcutHelperContinueTest {
             }
         }
         assertEquals("one game, the last", 1, continues);
-        assertEquals("Continue Celeste", cont.getShortLabel().toString());
+        assertEquals("no name of a game outside the app unless the player lets it", "Continue playing",
+                cont.getShortLabel().toString());
+        assertEquals("Continue playing", cont.getLongLabel().toString());
         assertEquals(0, cont.getRank());
         assertEquals("lounge", cont.getIntent().getStringExtra(com.limelight.AppView.UUID_EXTRA));
         assertEquals("3-6f1c2a2e-4f4b-4f6e-9a65-0f3cbb0d4d11",

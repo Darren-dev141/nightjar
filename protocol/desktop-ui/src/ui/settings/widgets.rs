@@ -592,6 +592,7 @@ pub(in crate::ui) fn setting_row(
             .x
             + 2.0 * size.pad
     };
+    let essential = rows.open == ESSENTIALS && !rows.searching();
     let response = match (rows.layer.as_mut(), first) {
         (Some((inherited, overrides)), Some(key)) => {
             let inherited = *inherited;
@@ -713,7 +714,7 @@ pub(in crate::ui) fn setting_row(
                 },
             )
         }
-        (None, Some(_)) if rows.open == ESSENTIALS && !rows.searching() => {
+        (None, Some(_)) if essential => {
             essentials::row(ui, label, description, note, |ui| control(ui, settings))
         }
         (None, Some(key)) => {

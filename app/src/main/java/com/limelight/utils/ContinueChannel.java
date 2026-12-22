@@ -141,11 +141,11 @@ public final class ContinueChannel {
         NvApp app = game.forShortcut(context);
         ContentValues values = new ContentValues();
         values.put(TvContract.PreviewPrograms.COLUMN_CHANNEL_ID, channel);
-        values.put(TvContract.PreviewPrograms.COLUMN_TYPE, TvContract.PreviewPrograms.TYPE_GAME);
+        values.put(TvContract.PreviewPrograms.COLUMN_TYPE, TvChannelHelper.TYPE_GAME);
         values.put(TvContract.PreviewPrograms.COLUMN_TITLE, game.title());
         values.put(TvContract.PreviewPrograms.COLUMN_SHORT_DESCRIPTION, game.pc.displayName());
         values.put(TvContract.PreviewPrograms.COLUMN_POSTER_ART_ASPECT_RATIO,
-                TvContract.PreviewPrograms.ASPECT_RATIO_MOVIE_POSTER);
+                TvChannelHelper.ASPECT_RATIO_MOVIE_POSTER);
         values.put(TvContract.PreviewPrograms.COLUMN_POSTER_ART_URI,
                 TvChannelHelper.posterUri(context, game.pc.uuid, artKey, game.title()).toString());
         values.put(TvContract.PreviewPrograms.COLUMN_INTENT_URI,
