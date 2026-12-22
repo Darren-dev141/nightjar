@@ -5,7 +5,8 @@ use super::*;
 use crate::strings::{Lang, with_lang};
 use egui::{Context, Key, Modifiers, Pos2, Rect};
 use nightjar_policy::doctor_v2::{
-    Advice, HostStageName, KeyNumber, RecommendedUpscaler, Stage, UpscaleBlocker, UpscalerVerdict,
+    Advice, HostStageName, KeyNumber, Platform, RecommendedUpscaler, Stage, UpscaleBlocker,
+    UpscalerVerdict,
 };
 use rubylight_native_api::doctor::{
     EncoderFacts, HostProblem, HostStages, PipelineRates, RemedyId, StageTimes,
@@ -93,6 +94,19 @@ fn advices() -> Vec<Advice> {
         Advice::PeriodicScans {
             period_ms: 150_000,
             stalls: 4,
+        },
+        Advice::RouterScan {
+            returns_ms: 5_013,
+            pause_ms: 28,
+        },
+        Advice::StopScans {
+            platform: Platform::Windows,
+        },
+        Advice::StopScans {
+            platform: Platform::Linux,
+        },
+        Advice::StopScans {
+            platform: Platform::MacOs,
         },
         Advice::RaiseReceiveBuffer {
             asked_bytes: 4_194_304,

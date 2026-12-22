@@ -5,6 +5,7 @@
 //! the language's decimal comma and digit grouping. Upscalers are named by their product names,
 //! the same in every language.
 
+use nightjar_desktop_config::failure_text;
 use nightjar_policy::doctor_v2::{
     ActiveUpscaler, Advice, Diagnosis, HostStageName, KeyNumber, RecommendedUpscaler, Remedy,
     RootCause, Stage, UpscaleBlocker, UpscalerVerdict,
@@ -334,6 +335,11 @@ pub fn advice(advice: &Advice) -> String {
             "{} stalls came about every {}: background Wi-Fi scans on this device or the PC cause a rhythm like this.",
             &[&stalls, &period(period_ms)],
         ),
+        Advice::RouterScan {
+            returns_ms,
+            pause_ms,
+        } => failure_text::router_scan(returns_ms, pause_ms),
+        Advice::StopScans { platform } => failure_text::stop_scans(platform).to_owned(),
         Advice::RaiseReceiveBuffer {
             asked_bytes,
             linux_command: true,

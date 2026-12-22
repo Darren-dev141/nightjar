@@ -17,6 +17,7 @@ use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jstring};
 use nightjar_core::http::native_api::doctor::DoctorSnapshot;
+use nightjar_policy::channel_scan::Beat;
 use nightjar_policy::doctor_v2::{
     Abilities, ActiveUpscaler, DeviceFacts, Diagnosis, Platform, StreamFacts, diagnose,
 };
@@ -45,6 +46,8 @@ struct ReportJson {
     host_includes_send: bool,
     #[serde(default)]
     late_samples: usize,
+    #[serde(default)]
+    channel_scan: Option<Beat>,
 }
 
 #[derive(Deserialize)]
@@ -138,6 +141,7 @@ fn verdict(request: &str) -> Result<Diagnosis, String> {
         stall_period_ms: r.report.stall_period_ms,
         host_includes_send: r.report.host_includes_send,
         late_samples: r.report.late_samples,
+        channel_scan: r.report.channel_scan,
     };
     let stream = StreamFacts {
         width: r.stream.width,

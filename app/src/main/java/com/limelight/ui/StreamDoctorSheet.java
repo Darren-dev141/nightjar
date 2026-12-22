@@ -292,6 +292,8 @@ public final class StreamDoctorSheet implements StreamDoctorController.View {
             case "wifi_keep_awake": return context.getString(R.string.doctor_advice_wifi_keepawake);
             case "periodic_scans":
                 return context.getString(R.string.doctor_advice_scans, WifiDiagnostics.period(context, a.periodMs));
+            case "router_scan": return WifiDiagnostics.routerScan(context, a.returnsMs, a.pauseMs);
+            case "stop_scans": return context.getString(R.string.doctor_advice_stop_scans);
             case "raise_receive_buffer": return context.getString(R.string.doctor_advice_receive_buffer);
             case "ease_the_pc": return context.getString(R.string.doctor_advice_ease_pc);
             case "lower_frame_rate": return context.getString(R.string.doctor_advice_frame_rate);

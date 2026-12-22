@@ -971,7 +971,7 @@ final class MediaCodecSession {
         r.framePresenter.cadenceGuard.resetDisplayCallbacks();
         r.refreshSlots.close(); r.vsyncPacer.holdStamp.close(); r.residency.close(); r.debt.close();
         r.inFlight.close(); r.framePresenter.displayQueue.close(); r.presentScheduler.close(); r.compositorWatch.close();
-        r.telemetry.lossWindow.close(); r.telemetry.pyroWaveLossWindow.close();
+        r.telemetry.lossWindow.close(); r.telemetry.pyroWaveLossWindow.close(); r.lateFrames.close();
         if (r.recoveryBackoff != null) r.recoveryBackoff.close();
         ExternalHold externalHold = r.vsyncPacer.externalHold;
         if (externalHold != null) externalHold.close();

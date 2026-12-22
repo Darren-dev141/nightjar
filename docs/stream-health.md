@@ -17,7 +17,7 @@ The card leads with one finding, the stage that cost the stream its smoothness, 
 | Screen: frames are shown late | How long frames waited to be shown, beside how long a frame lasts |
 | This device: the receive buffer is too small | How much receive buffer the system granted of what Nightjar asked for |
 
-Until it has a few seconds of video it reads **Checking your stream**, and with nothing repeated in the last 30 seconds **Your stream is running smoothly**. Advice follows the finding: a cable or a less busy 5 or 6 GHz Wi-Fi channel, background Wi-Fi scans when stalls come on a beat, closing other work on the PC or capping the game's frame rate, a lower frame rate or another frame pacing mode for the next stream, or letting this device cool down.
+Until it has a few seconds of video it reads **Checking your stream**, and with nothing repeated in the last 30 seconds **Your stream is running smoothly**. Advice follows the finding: a cable or a less busy 5 or 6 GHz Wi-Fi channel, a fixed Wi-Fi channel when the router keeps leaving its own, this device's setting against background Wi-Fi scans when stalls come on a beat, closing other work on the PC or capping the game's frame rate, a lower frame rate or another frame pacing mode for the next stream, or letting this device cool down.
 
 With a PC that offers its own measurements (Rubylight), the finding also uses the PC's stage report: how many pictures left the PC late and the time lost in capture, colour conversion, encoding, packetizing and sending, under **Show technical measurements**. Other PCs get the finding from this device's measurements alone.
 
@@ -77,9 +77,20 @@ To reduce scans:
 - On Android, open **Settings → Location → Location services** and turn off **Wi-Fi scanning** and **Bluetooth scanning**. The names and path vary by device.
 - Leave **Developer options → Wi-Fi scan throttling** on, so apps cannot scan often.
 - Close apps that look for networks or nearby devices while you stream.
+- On Windows, lower the Wi-Fi adapter's **Roaming Aggressiveness** in Device Manager and close the list of Wi-Fi networks while you stream.
+- On a Mac, iPhone or iPad, turn off AirDrop and Handoff while you stream: they use the same Wi-Fi radio.
+- On Linux, set the router's BSSID in the Wi-Fi connection's settings: NetworkManager then stops looking for other networks.
 - On the PC, use a cable, or stop tools that scan for Wi-Fi networks.
 
 Nightjar already holds Android's low-latency Wi-Fi lock while streaming, which asks the system to defer scans and power saving. Some devices scan anyway, which is why the rhythm check exists.
+
+## Stalls every few seconds
+
+Some Wi-Fi routers keep leaving their channel for a moment to listen to others. Until they are back, no device on them gets a packet, then everything arrives at once: the picture hitches although nothing is lost and the signal is perfect. A Wi-Fi 7 router measured on 22 December 2026 was away for up to 30 ms, 3 to 6 times 225 ms apart, every 5 seconds.
+
+Nightjar recognises this from two distances that stay the same for minutes: from one stall to the next, and from one series of stalls to the next. Only stalls of at least 12 ms count, after the PC's own time is taken off (see [Frames in bursts](#frames-in-bursts)). The doctor then says how often the Wi-Fi pauses and for how long, with the measured numbers. It takes at least two minutes of streaming, more at a high frame rate or with other disturbances. When the rhythm is not certain, the doctor says nothing about it. A rhythm that ended is forgotten after about five minutes.
+
+What helps: choose a fixed Wi-Fi channel in the router's settings instead of an automatic one, or use a cable. No setting on this device stops it, so the doctor does not offer **Keep Wi-Fi awake** then.
 
 ## Frames in bursts
 
