@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_list_gyro_button">Gyro-Taste</string>
-    <string name="summary_list_gyro_button">Mit dem Gyro nur zielen, solange du diese Taste hältst, oder ihn damit ein- und ausschalten. Im Spiel wirkt die Taste weiterhin.</string>
+    <string name="summary_list_gyro_button">Mit dem Gyro nur zielen, solange du diese Taste hältst, oder ihn damit ein- und ausschalten. Im Spiel wirkt die Taste weiterhin. Reagiert ein Spiel nicht auf den Gyro, schalte dafür auf dem PC Steam Input ein.</string>
     <string name="gyro_button_hold_l2">L2 (LT) halten</string>
     <string name="gyro_button_hold_r2">R2 (RT) halten</string>
     <string name="gyro_button_hold_l1">L1 (LB) halten</string>

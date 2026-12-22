@@ -3059,7 +3059,7 @@
 ["This PC was set up again, or another PC has its address.", "この PC をセットアップし直したか、別の PC がこのアドレスを使っています。"]
 ["Windows shows games at most four Xbox controllers, and four are in use. So one of yours plays as a DualShock 4. Many games know it too, but not all.", "Windowsがゲームに見せるXboxコントローラーは最大4台で、すでに4台が使われています。そのため、あなたのコントローラーのうち1台はDualShock 4として動作します。多くのゲームが対応していますが、すべてではありません。"]
 ["Gyro button", "ジャイロのボタン"]
-["Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game.", "このボタンを押している間だけジャイロで狙うか、ボタンでジャイロのオンとオフを切り替えます。ゲームでのボタンの働きは変わりません。"]
+["Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game. If a game ignores the gyro, turn on Steam Input for it on the PC.", "このボタンを押している間だけジャイロで狙うか、ボタンでジャイロのオンとオフを切り替えます。ゲームでのボタンの働きは変わりません。ゲームがジャイロに反応しない場合は、PC でそのゲームの Steam Input をオンにしてください。"]
 ["Hold L2 (LT)", "L2 (LT) を押している間"]
 ["Hold R2 (RT)", "R2 (RT) を押している間"]
 ["Hold L1 (LB)", "L1 (LB) を押している間"]

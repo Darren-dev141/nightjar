@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_list_gyro_button">ジャイロのボタン</string>
-    <string name="summary_list_gyro_button">このボタンを押している間だけジャイロで狙うか、ボタンでジャイロのオンとオフを切り替えます。ゲームでのボタンの働きは変わりません。</string>
+    <string name="summary_list_gyro_button">このボタンを押している間だけジャイロで狙うか、ボタンでジャイロのオンとオフを切り替えます。ゲームでのボタンの働きは変わりません。ゲームがジャイロに反応しない場合は、PC でそのゲームの Steam Input をオンにしてください。</string>
     <string name="gyro_button_hold_l2">L2 (LT) を押している間</string>
     <string name="gyro_button_hold_r2">R2 (RT) を押している間</string>
     <string name="gyro_button_hold_l1">L1 (LB) を押している間</string>

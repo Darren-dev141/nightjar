@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_list_gyro_button">Botão do giroscópio</string>
-    <string name="summary_list_gyro_button">Mire com o giroscópio só enquanto segura este botão, ou ligue e desligue o giroscópio com ele. O botão continua funcionando no jogo.</string>
+    <string name="summary_list_gyro_button">Mire com o giroscópio só enquanto segura este botão, ou ligue e desligue o giroscópio com ele. O botão continua funcionando no jogo. Se um jogo ignorar o giroscópio, ative o Steam Input para ele no PC.</string>
     <string name="gyro_button_hold_l2">Segurar L2 (LT)</string>
     <string name="gyro_button_hold_r2">Segurar R2 (RT)</string>
     <string name="gyro_button_hold_l1">Segurar L1 (LB)</string>

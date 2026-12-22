@@ -3059,7 +3059,7 @@
 ["This PC was set up again, or another PC has its address.", "Bu bilgisayar yeniden kuruldu veya adresi başka bir bilgisayarda."]
 ["Windows shows games at most four Xbox controllers, and four are in use. So one of yours plays as a DualShock 4. Many games know it too, but not all.", "Windows oyunlara en fazla dört Xbox kumandası gösterir ve dördü de kullanımda. Bu yüzden kumandalarınızdan biri DualShock 4 olarak çalışır. Birçok oyun onu da tanır, ama hepsi değil."]
 ["Gyro button", "Jiroskop düğmesi"]
-["Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game.", "Jiroskopla yalnızca bu düğmeyi basılı tutarken nişan alın veya jiroskopu bu düğmeyle açıp kapatın. Düğme oyunda da çalışmaya devam eder."]
+["Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game. If a game ignores the gyro, turn on Steam Input for it on the PC.", "Jiroskopla yalnızca bu düğmeyi basılı tutarken nişan alın veya jiroskopu bu düğmeyle açıp kapatın. Düğme oyunda da çalışmaya devam eder. Bir oyun jiroskopa tepki vermezse bilgisayarda o oyun için Steam Input'u açın."]
 ["Hold L2 (LT)", "L2 (LT) basılıyken"]
 ["Hold R2 (RT)", "R2 (RT) basılıyken"]
 ["Hold L1 (LB)", "L1 (LB) basılıyken"]

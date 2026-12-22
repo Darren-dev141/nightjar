@@ -3059,7 +3059,7 @@
 ["This PC was set up again, or another PC has its address.", "这台电脑重新安装过，或者另一台电脑占用了它的地址。"]
 ["Windows shows games at most four Xbox controllers, and four are in use. So one of yours plays as a DualShock 4. Many games know it too, but not all.", "Windows 最多只向游戏显示四个 Xbox 手柄，而现在已有四个在使用。因此，你的一个手柄会作为 DualShock 4 工作。许多游戏也支持它，但并非全部。"]
 ["Gyro button", "陀螺仪按键"]
-["Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game.", "仅在按住此键时用陀螺仪瞄准，或用它开关陀螺仪。该键在游戏中的作用不变。"]
+["Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game. If a game ignores the gyro, turn on Steam Input for it on the PC.", "仅在按住此键时用陀螺仪瞄准，或用它开关陀螺仪。该键在游戏中的作用不变。如果游戏对陀螺仪没有反应，请在电脑上为该游戏开启 Steam Input。"]
 ["Hold L2 (LT)", "按住 L2 (LT)"]
 ["Hold R2 (RT)", "按住 R2 (RT)"]
 ["Hold L1 (LB)", "按住 L1 (LB)"]

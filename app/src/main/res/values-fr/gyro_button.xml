@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_list_gyro_button">Bouton du gyroscope</string>
-    <string name="summary_list_gyro_button">Visez avec le gyroscope seulement tant que vous maintenez ce bouton, ou activez-le et désactivez-le avec. Le bouton garde sa fonction dans le jeu.</string>
+    <string name="summary_list_gyro_button">Visez avec le gyroscope seulement tant que vous maintenez ce bouton, ou activez-le et désactivez-le avec. Le bouton garde sa fonction dans le jeu. Si un jeu ignore le gyroscope, activez Steam Input pour ce jeu sur le PC.</string>
     <string name="gyro_button_hold_l2">Maintenir L2 (LT)</string>
     <string name="gyro_button_hold_r2">Maintenir R2 (RT)</string>
     <string name="gyro_button_hold_l1">Maintenir L1 (LB)</string>

@@ -3059,7 +3059,7 @@
 ["This PC was set up again, or another PC has its address.", "Цей ПК налаштували заново, або його адресу має інший ПК."]
 ["Windows shows games at most four Xbox controllers, and four are in use. So one of yours plays as a DualShock 4. Many games know it too, but not all.", "Windows показує іграм щонайбільше чотири контролери Xbox, і чотири вже зайняті. Тому один із ваших працює як DualShock 4. Багато ігор знають і його, але не всі."]
 ["Gyro button", "Кнопка гіроскопа"]
-["Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game.", "Цільтеся гіроскопом, лише поки утримуєте цю кнопку, або вмикайте й вимикайте його нею. У грі кнопка працює як завжди."]
+["Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game. If a game ignores the gyro, turn on Steam Input for it on the PC.", "Цільтеся гіроскопом, лише поки утримуєте цю кнопку, або вмикайте й вимикайте його нею. У грі кнопка працює як завжди. Якщо гра не реагує на гіроскоп, увімкніть для неї Steam Input на ПК."]
 ["Hold L2 (LT)", "Утримувати L2 (LT)"]
 ["Hold R2 (RT)", "Утримувати R2 (RT)"]
 ["Hold L1 (LB)", "Утримувати L1 (LB)"]

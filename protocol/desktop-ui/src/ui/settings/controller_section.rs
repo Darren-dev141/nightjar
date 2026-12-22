@@ -364,7 +364,7 @@ pub(super) fn draw_controller_section(
         rows,
         &["gyro_button"],
         "Gyro button",
-        "Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game.",
+        "Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game. If a game ignores the gyro, turn on Steam Input for it on the PC.",
         |ui, s| {
             Combo::from_id_salt("gyro-button")
                 .selected_text(gyro_button_name(s.gyro_button))

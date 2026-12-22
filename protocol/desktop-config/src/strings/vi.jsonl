@@ -3059,7 +3059,7 @@
 ["This PC was set up again, or another PC has its address.", "PC này đã được cài đặt lại hoặc một PC khác đang dùng địa chỉ của nó."]
 ["Windows shows games at most four Xbox controllers, and four are in use. So one of yours plays as a DualShock 4. Many games know it too, but not all.", "Windows chỉ cho trò chơi thấy tối đa bốn tay cầm Xbox, và bốn tay cầm đã được dùng. Vì vậy, một tay cầm của bạn hoạt động như DualShock 4. Nhiều trò chơi cũng nhận ra loại này, nhưng không phải tất cả."]
 ["Gyro button", "Nút con quay hồi chuyển"]
-["Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game.", "Chỉ ngắm bằng con quay hồi chuyển khi bạn giữ nút này, hoặc dùng nút để bật tắt nó. Nút vẫn hoạt động bình thường trong trò chơi."]
+["Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game. If a game ignores the gyro, turn on Steam Input for it on the PC.", "Chỉ ngắm bằng con quay hồi chuyển khi bạn giữ nút này, hoặc dùng nút để bật tắt nó. Nút vẫn hoạt động bình thường trong trò chơi. Nếu trò chơi không phản hồi con quay hồi chuyển, hãy bật Steam Input cho trò chơi đó trên PC."]
 ["Hold L2 (LT)", "Giữ L2 (LT)"]
 ["Hold R2 (RT)", "Giữ R2 (RT)"]
 ["Hold L1 (LB)", "Giữ L1 (LB)"]

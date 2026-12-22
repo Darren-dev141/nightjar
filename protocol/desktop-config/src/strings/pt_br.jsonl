@@ -3059,7 +3059,7 @@
 ["This PC was set up again, or another PC has its address.", "Este PC foi configurado de novo ou outro PC está com o endereço dele."]
 ["Windows shows games at most four Xbox controllers, and four are in use. So one of yours plays as a DualShock 4. Many games know it too, but not all.", "O Windows mostra aos jogos no máximo quatro controles Xbox, e quatro já estão em uso. Por isso, um dos seus joga como um DualShock 4. Muitos jogos também o reconhecem, mas não todos."]
 ["Gyro button", "Botão do giroscópio"]
-["Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game.", "Mire com o giroscópio só enquanto segura este botão, ou ligue e desligue o giroscópio com ele. O botão continua funcionando no jogo."]
+["Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game. If a game ignores the gyro, turn on Steam Input for it on the PC.", "Mire com o giroscópio só enquanto segura este botão, ou ligue e desligue o giroscópio com ele. O botão continua funcionando no jogo. Se um jogo ignorar o giroscópio, ative o Steam Input para ele no PC."]
 ["Hold L2 (LT)", "Segurar L2 (LT)"]
 ["Hold R2 (RT)", "Segurar R2 (RT)"]
 ["Hold L1 (LB)", "Segurar L1 (LB)"]

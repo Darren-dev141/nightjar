@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_list_gyro_button">Jiroskop düğmesi</string>
-    <string name="summary_list_gyro_button">Jiroskopla yalnızca bu düğmeyi basılı tutarken nişan alın veya jiroskopu bu düğmeyle açıp kapatın. Düğme oyunda da çalışmaya devam eder.</string>
+    <string name="summary_list_gyro_button">Jiroskopla yalnızca bu düğmeyi basılı tutarken nişan alın veya jiroskopu bu düğmeyle açıp kapatın. Düğme oyunda da çalışmaya devam eder. Bir oyun jiroskopa tepki vermezse bilgisayarda o oyun için Steam Input\'u açın.</string>
     <string name="gyro_button_hold_l2">L2 (LT) basılıyken</string>
     <string name="gyro_button_hold_r2">R2 (RT) basılıyken</string>
     <string name="gyro_button_hold_l1">L1 (LB) basılıyken</string>
