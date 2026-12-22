@@ -774,6 +774,9 @@ public final class WorkHostState {
     @Nullable private volatile String role;
     @Nullable private NativeWorkstation.AttachmentTicket lastTicket;
     @Nullable private RetainedContinuity retainedContinuity;
+    /** This device's own entry as the controller, as the PC named it while attached. */
+    @Nullable private Member ownVisit;
+    private boolean lossUnnoticed;
     @Nullable private AttachmentIdentity continuedAttachmentIdentity;
     @Nullable private NativeWorkstation.Refused lastRefusal;
     @Nullable private String lastMessage;
@@ -1246,6 +1249,11 @@ public final class WorkHostState {
     /** True while detached state is retained for an explicit, binding-checked resume. */
     public boolean hasRetainedResumeState() {
         return retainedContinuity != null;
+    }
+
+    /** The PC still names the visit whose connection was lost, so its status says nothing yet. */
+    public boolean isLossUnnoticed() {
+        return lossUnnoticed && retainedContinuity != null;
     }
 
     /** Fingerprint of the paired host, pinned certificate and local client identity. */
@@ -3977,6 +3985,8 @@ public final class WorkHostState {
                         attachmentEpoch, ticket.generation, filesPolicyRevision,
                         ticket.role, ticket.scope);
                 currentIdentity = newIdentity;
+                ownVisit = null;
+                lossUnnoticed = false;
                 continuedAttachmentIdentity = continued ? newIdentity : null;
                 if (!continued && discard) notifyRetainedFilesDiscarded();
                 presentationKind = NativeWorkstation.PRESENTATION_DESKTOP.equals(ticket.scope)
@@ -4034,6 +4044,7 @@ public final class WorkHostState {
         phase = json.optString("phase", "unknown");
         ready = json.optBoolean("ready", false);
         controller = parseMember(json.optObject("controller"), 0);
+        followOwnVisit();
         // A label and join time are display metadata. Only retain a known
         // visit from the same authoritative audience, never across revisions.
         List<Member> previousViewers = previousGeneration == generation
@@ -4108,6 +4119,27 @@ public final class WorkHostState {
                 rawTelemetry.optInt("bitrate_kbps", 0),
                 rawTelemetry.optLong("sample_age_ms", 0));
         reconcileRetainedContinuityAfterStatus();
+    }
+
+    /**
+     * Right after a lost connection the PC may not have noticed it yet and names this device as
+     * before. That is neither somebody else's visit nor the end of the offer to resume.
+     */
+    private void followOwnVisit() {
+        lossUnnoticed = false;
+        if (hasAttachment()) {
+            // The first entry only: a later one can belong to somebody who took over.
+            if (ownVisit == null && currentIdentity != null
+                    && "control".equals(currentIdentity.role)) {
+                ownVisit = controller;
+            }
+        } else if (retainedContinuity != null && ownVisit != null && controller != null
+                && "active".equals(phase) && ownVisit.device.equals(controller.device)
+                && ownVisit.sinceUnixMs == controller.sinceUnixMs) {
+            lossUnnoticed = true;
+            phase = "detached";
+            controller = null;
+        }
     }
 
     private void reconcileRetainedContinuityAfterStatus() {

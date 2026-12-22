@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use nightjar_core::http::native_api::workstation::{
     AttachmentTicket, ClientDisplay, Displays, FilesOperation, MAX_REAUTHORIZE_VIEWERS,
-    PresentationTarget, RefusalReason, SessionAction, SessionReply, SessionRequest,
+    MemberSummary, PresentationTarget, RefusalReason, SessionAction, SessionReply, SessionRequest,
     ViewersOperation, ViewersRequest, WorkOrientation, WorkRole as WireRole,
 };
 use nightjar_core::work_clipboard::FileEntry as ClipboardFileEntry;
@@ -473,6 +473,8 @@ struct HostWorkState {
     /// B5: Authoritative `(generation, revision)` from the latest `GET /workstation/status`
     /// (`Some((0, rev))` is distinct from `None` = unknown baseline).
     latest_status: Option<(u64, u64)>,
+    /// This device's own entry as the controller, as the PC named it while attached.
+    own_visit: Option<MemberSummary>,
 }
 
 /// Top-level desktop coordinator for Workstation Mode, owned by `App`.
@@ -3983,6 +3985,21 @@ impl WorkCoordinator {
                 if status_is_newer {
                     entry.latest_status = Some((status.generation, status.revision));
                 }
+                // The first entry only: a later one can belong to somebody who took over.
+                if status_is_newer
+                    && entry.own_visit.is_none()
+                    && entry.extras.local_role == Some(WorkRole::Control)
+                    && self
+                        .runtime
+                        .as_ref()
+                        .is_some_and(|rt| rt.host_id() == host_id)
+                {
+                    entry.own_visit = status.controller.clone();
+                }
+                // Right after a lost connection the PC may not have noticed it yet and names this
+                // device as before. The next check of the PC asks again.
+                let nobody_else =
+                    status.controller.is_none() || status.controller == entry.own_visit;
                 let status_running = matches!(
                     status.phase,
                     nightjar_core::http::native_api::workstation::WorkPhase::Active
@@ -4045,7 +4062,7 @@ impl WorkCoordinator {
                     if offered
                         && continuous
                         && status.caller.control
-                        && status.controller.is_none()
+                        && nobody_else
                         && matches!(
                             status.phase,
                             nightjar_core::http::native_api::workstation::WorkPhase::Detached
@@ -5024,6 +5041,7 @@ impl WorkCoordinator {
                     .is_some_and(|w| w.grants.can_files_read() || w.grants.can_files_write());
                 let entry = self.hosts.entry(host_id).or_default();
                 entry.ticket = Some(ticket.clone());
+                entry.own_visit = None;
                 entry.pending_viewers = None;
                 entry.extras.local_role = Some(role);
                 entry.extras.ticket_scope = Some(ticket.scope.clone());

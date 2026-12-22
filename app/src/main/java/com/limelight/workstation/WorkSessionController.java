@@ -115,6 +115,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     }
 
     private static final long POLL_INTERVAL_MS = 4;
+    private static final long LOSS_ASK_AGAIN_MS = 2_000L;
     private static final long AGENT_POLL_INTERVAL_NS = TimeUnit.MILLISECONDS.toNanos(1500L);
     private static final long AGENT_SAFETY_SHUTDOWN_TIMEOUT_MS = 5_000L;
     private static final long AGENT_TAKEOVER_SHUTDOWN_TIMEOUT_MS = 20_000L;
@@ -756,6 +757,40 @@ public final class WorkSessionController implements WorkHostState.Listener {
 
     void setFdAdopterForTest(@NonNull FdAdopter adopter) {
         this.fdAdopter = adopter;
+    }
+
+    /** Runs a step on the main thread after a delay. */
+    interface Later {
+        void run(@NonNull Runnable step, long delayMs);
+    }
+
+    private Later later = this::runLater;
+    private boolean askingAgain;
+
+    void setLaterForTest(@NonNull Later later) {
+        this.later = later;
+    }
+
+    private void runLater(@NonNull Runnable step, long delayMs) {
+        if (transportExecutor == null || transportExecutor.isShutdown()) return;
+        try {
+            transportExecutor.schedule(() -> runOnMain(step), delayMs, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException closing) {
+            // Work is being closed, so nobody waits for the answer.
+        }
+    }
+
+    /** The PC hasn't noticed the lost connection yet: ask until its status says what became of Work. */
+    private void askAgainAfterLoss() {
+        if (askingAgain || released || !state.isLossUnnoticed()) return;
+        askingAgain = true;
+        later.run(() -> {
+            askingAgain = false;
+            // In the background nothing is asked; coming back asks anyway.
+            if (released || paused || !state.isLossUnnoticed()) return;
+            state.refreshStatus();
+            askAgainAfterLoss();
+        }, LOSS_ASK_AGAIN_MS);
     }
 
     /** Test seam to bound graceful safety-executor drain timeout deterministically. */
@@ -3769,6 +3804,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
             inputRouter.releaseHeldInput();
         }
         syncAttachment();
+        askAgainAfterLoss();
         syncInputReleased();
         if (projected && host.primarySurfaceHost() != null) {
             bindPrimarySurfaceHost(host.primarySurfaceHost());
