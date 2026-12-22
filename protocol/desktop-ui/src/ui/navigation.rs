@@ -316,6 +316,19 @@ impl Launcher {
         self.focus_dialog = true;
     }
 
+    /// "Paste link" found no link: says so, over the address typed before if there was one.
+    pub fn no_link_pasted(&mut self, title: &str, reason: &str) {
+        let text = std::mem::take(&mut self.typed_address);
+        if text.trim().is_empty() {
+            self.message(title, reason);
+        } else {
+            self.ask(Dialog::AddHost {
+                text,
+                error: Some(reason.to_owned()),
+            });
+        }
+    }
+
     /// Opens `dialog` once the open one is closed: for an answer that arrives by itself, which must
     /// not take away what the player is reading or answering.
     pub fn ask_after(&mut self, dialog: Dialog) {

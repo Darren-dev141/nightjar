@@ -875,7 +875,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 }
                 _ => self
                     .launcher
-                    .message(tr("No pairing link to paste"), tr(hosts::CLIPBOARD_NO_LINK)),
+                    .no_link_pasted(tr("No pairing link to paste"), tr(hosts::CLIPBOARD_NO_LINK)),
             },
             Command::Unpair(host) => {
                 // The library and the certificate go when the PC has answered (see the event).

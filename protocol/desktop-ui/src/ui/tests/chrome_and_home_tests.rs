@@ -890,6 +890,33 @@ fn add_pc_takes_a_pasted_pairing_link_or_one_from_the_clipboard() {
 }
 
 #[test]
+fn an_address_typed_before_paste_link_is_kept_when_there_is_no_link() {
+    let mut f = Frames::new(record("PC", true, false), Reach::Online);
+    let paste = |f: &mut Frames, typed: &str| {
+        f.l.ask(Dialog::AddHost {
+            text: typed.into(),
+            error: None,
+        });
+        f.settle();
+        let commands = click_in_dialog(f, tr("Paste link"));
+        assert!(
+            commands
+                .iter()
+                .any(|c| matches!(c, Command::AddFromClipboard))
+        );
+        f.l.no_link_pasted("No pairing link to paste", "Copy a link first.");
+        f.settle();
+    };
+    paste(&mut f, "gaming-pc.local");
+    assert!(
+        matches!(&f.l.dialog, Dialog::AddHost { text, error: Some(e) } if text == "gaming-pc.local" && e == "Copy a link first.")
+    );
+    f.press(Key::Escape);
+    paste(&mut f, "");
+    assert!(matches!(f.l.dialog, Dialog::Message { .. }));
+}
+
+#[test]
 fn add_pc_keeps_an_address_that_does_not_read_with_its_reason() {
     let mut f = Frames::new(record("PC", false, false), Reach::Online);
     for (typed, why) in [

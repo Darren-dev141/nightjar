@@ -428,6 +428,7 @@ impl Launcher {
                     }
                     let submitted = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                     if separate_paste && pairing_panel::paste_row(ui).clicked() {
+                        self.typed_address = text.clone();
                         commands.push(Command::AddFromClipboard);
                         close = true;
                     }
@@ -456,6 +457,7 @@ impl Launcher {
                             && pairing_panel::form_button(ui, tr("Paste link"), Tone::Quiet, true)
                                 .clicked()
                         {
+                            self.typed_address = text.clone();
                             commands.push(Command::AddFromClipboard);
                             close = true;
                         }

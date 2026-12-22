@@ -169,6 +169,8 @@ pub struct Launcher {
     sleep_asks: u64,
     /// Messages that came while the user was busy with another dialog, shown once it closes.
     queued: std::collections::VecDeque<Dialog>,
+    /// What Add a PC held when "Paste link" closed it, for when the clipboard has no link.
+    typed_address: String,
     settings_return: Screen,
     /// Where Back goes: the screens left by moving forward, with the item that had focus.
     trail: Vec<(Screen, Option<String>)>,
@@ -414,6 +416,7 @@ impl Launcher {
             pad_back: false,
             sleep_asks: 0,
             queued: Default::default(),
+            typed_address: String::new(),
             settings_return: Screen::Hosts,
             trail: Vec::new(),
             focused_key: None,
