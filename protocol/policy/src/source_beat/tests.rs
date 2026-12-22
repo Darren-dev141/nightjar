@@ -207,8 +207,7 @@ fn a_steady_slower_game_keeps_its_rhythm_wherever_it_lies_in_the_refresh() {
             assert!(run.longest_hold <= (1e9 / hz) as i64, "{name}: {run:?}");
         }
         // No place in the refresh costs more than the share, on top of the wait for the first refresh.
-        let share = Hold::Firm.limits().share;
-        let most = share.0 as f64 / share.1 as f64 * refresh_ms;
+        let most = SHARE.0 as f64 / SHARE.1 as f64 * refresh_ms;
         assert!(
             firm_worst < 1.6 * refresh_ms + 0.5 + most,
             "{name}: {firm_worst}"

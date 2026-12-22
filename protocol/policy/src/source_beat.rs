@@ -9,11 +9,11 @@
 //! Here a picture goes to the refresh that lies as many refreshes after the previous one as the host's own picture
 //! times say. It waits one refresh at most, and only while pictures really arrive on both sides of the limit: which
 //! of the two refreshes the pictures take is decided by how many of the last [`LAST`] would miss the earlier one
-//! ([`Hold`]). On average waiting costs three quarters of a refresh at most, half of one in Lowest latency, which
-//! only a game that stays right on the limit or restless Wi-Fi comes close to.
+//! ([`Hold`]). On average waiting costs three quarters of a refresh at most ([`SHARE`]), which only a game that
+//! stays right on the limit or restless Wi-Fi comes close to.
 //!
 //! A screen is hardly ever at exactly twice the game's rate: at 59.92 Hz a 30 fps game passes through the whole
-//! refresh every 12 s (measured on a handheld). The share makes that one change of refresh for each time round.
+//! refresh every 12 s (measured on a handheld). Deciding by how many miss makes that one change for each time round.
 //! Deciding by single late pictures changed back and forth all along the limit and gained nothing on that screen.
 //!
 //! This is only for a game whose period is a whole number of refreshes, two at least (30 fps on 60 Hz; 24, 30 and 40
@@ -46,7 +46,10 @@ const OFF_REFRESH_KEEP: f64 = 0.01;
 const REMEMBER_NS: i64 = 5_000_000_000;
 /// Over how many pictures the ones that miss a refresh are counted: a second at 30 fps.
 const LAST: usize = 32;
-/// Over how many pictures the average of what waiting costs is kept.
+/// Waiting may cost this share of a refresh on average. With half of one, Lowest latency ran out of it wherever a
+/// quarter to a half of the pictures missed the earlier refresh, and went to and fro.
+const SHARE: (i64, i64) = (3, 4);
+/// Over how many pictures that average is kept.
 const AVERAGE_OVER: i64 = 120;
 /// Refreshes outside of this (10 to 1000 Hz) and times beyond this are no screen's.
 const INTERVAL_NS: std::ops::RangeInclusive<i64> = 1_000_000..=100_000_000;
@@ -56,10 +59,10 @@ const MAX_TIME_NS: i64 = i64::MAX / 8;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hold {
     /// Balanced and Smoothest: pictures take the later refresh once 6 of the last 32 missed the earlier one, and the
-    /// earlier one again once at most 2 of 32 would miss it. Waiting costs 3/4 of a refresh on average at most.
+    /// earlier one again once at most 2 of 32 would miss it.
     #[default]
     Firm,
-    /// Lowest latency: from 8 of 32, back at 3, and half a refresh on average at most.
+    /// Lowest latency: from 8 of 32, back at 3.
     Gentle,
 }
 
@@ -67,7 +70,6 @@ pub enum Hold {
 struct Limits {
     later: usize,
     earlier: usize,
-    share: (i64, i64),
 }
 
 /// Pictures count as making the earlier refresh with this much to spare.
@@ -79,12 +81,10 @@ impl Hold {
             Self::Firm => Limits {
                 later: 6,
                 earlier: 2,
-                share: (3, 4),
             },
             Self::Gentle => Limits {
                 later: 8,
                 earlier: 3,
-                share: (1, 2),
             },
         }
     }
@@ -352,7 +352,7 @@ impl SourceBeat {
             beat = self.change(beat, beat - iv);
         }
 
-        let part = iv * limits.share.0 / limits.share.1;
+        let part = iv * SHARE.0 / SHARE.1;
         let full = part * AVERAGE_OVER;
         let credit = (self.credit_ns.unwrap_or(full) + part).min(full);
         self.spent &= credit < full / 2;
