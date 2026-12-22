@@ -8,6 +8,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.limelight.preferences.LinkGate;
 import com.limelight.preferences.PairLinkActivity;
+import com.limelight.update.UpdateInstallReceiver;
 
 /** Applies appearance before views or restored fragments are created, including on deep links. */
 public abstract class NightjarActivity extends AppCompatActivity {
@@ -139,6 +140,7 @@ public abstract class NightjarActivity extends AppCompatActivity {
         followForm();
         hideBarsOnForcedTelevision();
         if (!(this instanceof PairLinkActivity)) LinkGate.showWaiting(this);
+        UpdateInstallReceiver.screenResumed(this);
     }
 
     /**
@@ -152,6 +154,7 @@ public abstract class NightjarActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
+        UpdateInstallReceiver.screenPaused();
         dpadEchoes.reset();
         resetTriggers();
         super.onPause();
