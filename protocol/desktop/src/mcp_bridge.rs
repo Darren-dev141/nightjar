@@ -203,6 +203,10 @@ struct BridgeShared {
     pending_capture_count: Arc<AtomicUsize>,
     last_human_epoch: AtomicU64,
     last_press_epoch: AtomicU64,
+    /// Counts the requests for approval. Written under the guard's lock, like the next one.
+    request_seq: AtomicU64,
+    /// The request the human last saw on the screen.
+    shown_request_seq: AtomicU64,
     last_idle_overhead_us: AtomicU64,
     cmd_tx: SyncSender<QueuedCommand>,
     wake: Waker,
@@ -669,7 +673,11 @@ impl BridgeShared {
                         HeldRelease::default(),
                     )
                 } else {
+                    let waiting = guard.state(now) == AgentState::AwaitingApproval;
                     let res = guard.request_control(now, reason);
+                    if !waiting && matches!(res, Ok(AgentState::AwaitingApproval)) {
+                        self.request_seq.fetch_add(1, Ordering::AcqRel);
+                    }
                     if let Ok(AgentState::Active | AgentState::AwaitingApproval) = res
                         && conn_id.is_some()
                     {
@@ -842,8 +850,20 @@ impl BridgeShared {
         (self.wake)();
     }
 
-    fn approve_local(&self) -> Result<AgentState, McpIpcError> {
-        let res = self.lock_guard().approve_session(now_ms());
+    fn approve_shown_local(&self) -> Result<AgentState, McpIpcError> {
+        let res = {
+            let mut guard = self.lock_guard();
+            if self.shown_request_seq.load(Ordering::Acquire)
+                == self.request_seq.load(Ordering::Acquire)
+            {
+                guard.approve_session(now_ms())
+            } else {
+                Err(McpIpcError::new(
+                    McpErrorCode::Invalid,
+                    "another agent asked for control meanwhile; check its request first",
+                ))
+            }
+        };
         (self.wake)();
         res
     }
@@ -922,6 +942,8 @@ impl McpBridge {
             pending_capture_count: Arc::new(AtomicUsize::new(0)),
             last_human_epoch: AtomicU64::new(0),
             last_press_epoch: AtomicU64::new(0),
+            request_seq: AtomicU64::new(0),
+            shown_request_seq: AtomicU64::new(0),
             last_idle_overhead_us: AtomicU64::new(0),
             cmd_tx,
             wake,
@@ -995,6 +1017,8 @@ impl McpBridge {
             pending_capture_count: Arc::new(AtomicUsize::new(0)),
             last_human_epoch: AtomicU64::new(0),
             last_press_epoch: AtomicU64::new(0),
+            request_seq: AtomicU64::new(0),
+            shown_request_seq: AtomicU64::new(0),
             last_idle_overhead_us: AtomicU64::new(0),
             cmd_tx,
             wake,
@@ -1042,9 +1066,18 @@ impl McpBridge {
         self.shared.lock_guard().config().panic_hotkey.clone()
     }
 
-    /// Approves a pending `AwaitingApproval` agent control request from the human UI.
+    /// Approves the pending agent control request from the human UI, provided that it is the
+    /// one the last [`Self::hud_snapshot`] showed. The agent that made that one may have left
+    /// between the click and this call, and another one may be asking.
+    pub fn approve_shown_session(&self) -> Result<AgentState, McpIpcError> {
+        self.shared.approve_shown_local()
+    }
+
+    /// Approves whatever request is pending, for tests that show nothing.
+    #[cfg(test)]
     pub fn approve_session(&self) -> Result<AgentState, McpIpcError> {
-        self.shared.approve_local()
+        let _ = self.hud_snapshot();
+        self.approve_shown_session()
     }
 
     /// Denies a pending or active agent control session from the human UI.
@@ -1066,7 +1099,10 @@ impl McpBridge {
 
     /// Returns the current [`AgentHudSnapshot`] for overlay rendering.
     pub fn hud_snapshot(&self) -> AgentHudSnapshot {
-        self.shared.lock_guard().hud_snapshot(now_ms())
+        let guard = self.shared.lock_guard();
+        let seq = self.shared.request_seq.load(Ordering::Acquire);
+        self.shared.shown_request_seq.store(seq, Ordering::Release);
+        guard.hud_snapshot(now_ms())
     }
 
     /// Records the last idle poll overhead in microseconds for `DevTelemetry`.
@@ -2470,6 +2506,46 @@ mod tests {
         // 8. Local UI reset_killed() succeeds -> Idle.
         bridge.reset_killed();
         assert_eq!(bridge.hud_snapshot().state, AgentState::Idle);
+    }
+
+    #[test]
+    fn approve_only_counts_for_the_request_on_the_screen() {
+        let (_woken, wake) = test_waker();
+        let bridge = McpBridge::new_for_test(
+            AgentGuardConfig {
+                enabled: true,
+                require_session_approval: true,
+                ..AgentGuardConfig::default()
+            },
+            wake,
+        );
+        let ask = |conn| {
+            let op = McpOp::AgentControl {
+                action: AgentControlAction::RequestControl,
+                reason: None,
+                limit: None,
+            };
+            let req = McpIpcRequest {
+                id: conn,
+                version: IPC_PROTOCOL_VERSION,
+                profile: McpProfile::ComputerUse,
+                op,
+            };
+            assert!(bridge.shared.handle_request(Some(conn), req).resp.ok);
+        };
+        ask(1);
+        assert_eq!(bridge.hud_snapshot().state, AgentState::AwaitingApproval);
+        // The agent on the screen leaves and another one asks before the click arrives.
+        bridge.shared.on_disconnect(1);
+        ask(2);
+        assert_eq!(
+            bridge.approve_shown_session().unwrap_err().code,
+            McpErrorCode::Invalid
+        );
+        assert_eq!(bridge.hud_snapshot().state, AgentState::AwaitingApproval);
+        // Asking twice is still the same request.
+        ask(2);
+        assert_eq!(bridge.approve_shown_session(), Ok(AgentState::Active));
     }
 
     #[test]
