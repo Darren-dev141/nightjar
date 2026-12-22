@@ -8,6 +8,7 @@ import android.util.JsonToken;
 import com.limelight.binding.input.pad.PadCustomButton;
 import com.limelight.binding.input.pad.PadLayout;
 import com.limelight.binding.input.pad.PadNamedPresets;
+import com.limelight.binding.input.pad.PadTouchZone;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -47,6 +48,13 @@ final class TouchPresetTransfer {
         }
     }
 
+    /** A saved preset that export cannot write; the message is its name. */
+    static final class InvalidPreset extends IOException {
+        InvalidPreset(String name, IOException cause) {
+            super(name, cause);
+        }
+    }
+
     private static void require(boolean valid) throws IOException {
         if (!valid) throw new IOException("Invalid touch preset data");
     }
@@ -72,8 +80,14 @@ final class TouchPresetTransfer {
             require(land != null || port != null);
             remaining -= (land == null ? 0 : land.length()) + (port == null ? 0 : port.length());
             require(remaining >= 0);
-            rows.put(new JSONArray().put(ids.get(entry.id)).put(entry.name).put(entry.updatedAtMs)
-                    .put(checkedLayout(land, ids)).put(checkedLayout(port, ids)));
+            try {
+                rows.put(new JSONArray().put(ids.get(entry.id)).put(entry.name).put(entry.updatedAtMs)
+                        .put(checkedLayout(land, ids)).put(checkedLayout(port, ids)));
+            } catch (MissingTarget e) {
+                throw e;
+            } catch (IOException e) {
+                throw new InvalidPreset(entry.name, e);
+            }
         }
         byte[] raw = new JSONObject().put(SCHEMA, rows).toString().getBytes(StandardCharsets.UTF_8);
         try {
@@ -188,6 +202,15 @@ final class TouchPresetTransfer {
     private static boolean matchesRoundedControls(PadLayout layout, String wire) {
         PadLayout copy = layout.copy();
         for (String token : wire.split("\\|")) {
+            if (token.startsWith("zone=")) {
+                // A smallest box can print one step under MIN_SIZE. Parsing widens it again.
+                String[] box = token.split(",", -1);
+                PadTouchZone zone = box.length < 6 ? null : copy.touchZone(box[0].substring("zone=".length()));
+                if (zone == null) return false;
+                zone.right = beforeWidening(zone.right, box[4]);
+                zone.bottom = beforeWidening(zone.bottom, box[5]);
+                continue;
+            }
             if (token.indexOf(',') < 0 || token.indexOf('=') >= 0) continue;
             String[] fields = token.split(",", -1);
             PadLayout.Control control;
@@ -207,6 +230,16 @@ final class TouchPresetTransfer {
             }
         }
         return copy.serialize().equals(wire);
+    }
+
+    // Only undo a widening of one printed step. Any other edit still changes the serialization.
+    private static float beforeWidening(float parsed, String field) {
+        try {
+            float printed = Float.parseFloat(field);
+            return parsed > printed && parsed - printed < 1.5e-4f ? printed : parsed;
+        } catch (NumberFormatException e) {
+            return parsed;
+        }
     }
 
     private static String target(Map<String, String> ids, String id) throws IOException {

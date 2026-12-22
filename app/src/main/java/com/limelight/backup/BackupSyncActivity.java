@@ -444,7 +444,10 @@ public class BackupSyncActivity extends NightjarActivity {
         int message = error instanceof TouchPresetTransfer.MissingTarget
                 ? R.string.touch_presets_missing : R.string.touch_presets_invalid;
         runOnUiThread(() -> {
-            if (generation == presetGeneration) showError(getString(message, error.getMessage()));
+            if (generation != presetGeneration) return;
+            String text = getString(message, error.getMessage());
+            showError(error instanceof TouchPresetTransfer.InvalidPreset
+                    ? getString(R.string.native_title_field, error.getMessage(), text) : text);
         });
     }
 
