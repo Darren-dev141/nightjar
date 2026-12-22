@@ -52,7 +52,11 @@ impl Streaming {
                         // One surface per warning: the Control Center line only, no toast beside
                         // it. The protocol carries no severity and the two known codes are
                         // continuations, not failures, so there is no known-severe set to toast
-                        // for; a severity field would be a separate protocol decision.
+                        // for; a severity field would be a separate protocol decision. Another
+                        // Steam account is the exception: it decides whose saves the game opens.
+                        if warning.code == nightjar_core::http::launch_warning::STEAM_ACCOUNT_KEPT {
+                            self.show_toast(text.clone());
+                        }
                         self.launch_notice = Some(text);
                     }
                 }
@@ -289,7 +293,7 @@ impl Streaming {
                     }
                 }
                 Notice::Stage(_)
-                | Notice::JoinWaits
+                | Notice::StartWaits(_)
                 | Notice::Reconnecting(_)
                 | Notice::WaitingFor(_)
                 | Notice::Started => {}
@@ -518,10 +522,8 @@ impl Streaming {
                 if let Some(csv) = &self.timing_csv {
                     csv.reports(&records);
                 }
-                for (r, _) in records {
-                    self.window.timing_host_us += u64::from(r.host_us);
-                    self.window.timing_encode_us += u64::from(r.encode_us);
-                    self.window.timing_n += 1;
+                for (r, extra) in records {
+                    self.window.host_timing(&r, extra.as_ref());
                     self.doctor.host_sent(r.frame, r.host_us, r.send_us);
                     self.timings.push_back((r.frame, u64::from(r.host_us)));
                     if self.timings.len() > 64 {

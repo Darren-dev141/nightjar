@@ -472,9 +472,20 @@ public class AllGamesScreenTest {
         options.dismiss();
     }
 
-    /** Search on the page: the field takes the head's place, the grid narrows as one types, and Back brings every game back. */
+    /** Search on the page: the grid narrows as one types, and Back brings every game back. A TV's head stays, under the field. */
     @Test
     public void searchNarrowsTheGridAndBackBringsEveryGameBack() {
+        searchNarrowsTheGrid(View.VISIBLE);
+    }
+
+    /** Away from a TV the field takes the head's place. */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    public void onAPhoneTheSearchFieldTakesTheHeadsPlace() {
+        searchNarrowsTheGrid(View.INVISIBLE);
+    }
+
+    private void searchNarrowsTheGrid(int headDuringSearch) {
         tower(DOOM, HADES, PORTAL);
         Grid grid = open(null);
         RecyclerView list = list(grid);
@@ -485,7 +496,7 @@ public class AllGamesScreenTest {
 
         search.performClick();
         assertEquals(View.VISIBLE, bar.getVisibility());
-        assertEquals("the field takes the head's place", View.INVISIBLE, grid.findViewById(R.id.all_games_header).getVisibility());
+        assertEquals("the head during a search", headDuringSearch, grid.findViewById(R.id.all_games_header).getVisibility());
         assertTrue(field.hasFocus());
 
         field.setText("por");

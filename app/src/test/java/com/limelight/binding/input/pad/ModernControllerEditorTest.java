@@ -252,6 +252,36 @@ public class ModernControllerEditorTest extends ModernControllerHarness {
         controller.finishEditing(true);
     }
 
+    /** The bar with Test inputs can cover a button at the bottom: its grip moves it, and it stays where it was left. */
+    @Test public void theTestInputsBarMovesByItsGripAndReopensWhereItWasLeft() {
+        ModernController controller = controller(GAME);
+        controller.startEditing();
+        settle();
+        PadEditor editor = (PadEditor) frame.getChildAt(frame.getChildCount() - 1);
+        View bar = editor.findViewById(com.limelight.R.id.pad_editor_mode_capsule);
+        View grip = editor.findViewById(com.limelight.R.id.pad_editor_bar_grip);
+        float x = bar.getX(), y = bar.getY(), dock = editor.panel().getX();
+        assertTrue("At the bottom at first", y > frame.getHeight() / 2f);
+        drag(grip, 20, 20, 20 - 200, 20 - 300);
+        assertEquals(x - 200, bar.getX(), 1);
+        assertEquals(y - 300, bar.getY(), 1);
+        assertEquals("The dock stays", dock, editor.panel().getX(), 0);
+        settle();
+        assertEquals(y - 300, bar.getY(), 1);
+        controller.finishEditing(false);
+        controller.startEditing();
+        settle();
+        editor = (PadEditor) frame.getChildAt(frame.getChildCount() - 1);
+        bar = editor.findViewById(com.limelight.R.id.pad_editor_mode_capsule);
+        assertEquals(x - 200, bar.getX(), 1);
+        assertEquals(y - 300, bar.getY(), 1);
+        // Dragged far past a corner, it stops there, whole.
+        drag(editor.findViewById(com.limelight.R.id.pad_editor_bar_grip), 20, 20, 5000, 5000);
+        assertEquals(frame.getWidth(), bar.getX() + bar.getWidth(), 1);
+        assertEquals(frame.getHeight(), bar.getY() + bar.getHeight(), 1);
+        controller.finishEditing(false);
+    }
+
     /** A remembered place that no longer fits (a larger screen, a fold) shows the panel whole at the nearest edge. */
     @Test public void aRememberedPanelPlaceOffTheScreenKeepsThePanelOnIt() {
         RuntimeEnvironment.getApplication().getSharedPreferences(ModernController.PREFS, Context.MODE_PRIVATE).edit()

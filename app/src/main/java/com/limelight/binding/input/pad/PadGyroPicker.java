@@ -46,26 +46,34 @@ final class PadGyroPicker {
     }
 
     private static void chooseButtons(Context context, PadEditor editor, PadTouchZone zone) {
+        PadGyroConfig config = zone.gyro == null ? PadGyroConfig.always() : zone.gyro;
         List<PadCustomButton> buttons = new ArrayList<>(editor.draft().customButtons());
-        if (buttons.isEmpty()) {
+        List<String> offered = new ArrayList<>(), labels = new ArrayList<>();
+        for (PadCustomButton button : buttons) {
+            offered.add(button.id);
+            labels.add(button.effectiveLabel() + " · " + button.id);
+        }
+        // The controller's own buttons on the screen, and one chosen before it was hidden.
+        for (PadLayout.Control control : PadLayout.Control.values()) {
+            String id = PadGyroConfig.id(control);
+            if (!PadGyroConfig.choosable(control) || !editor.onSurface(control) && !config.buttons.contains(id)) continue;
+            offered.add(id);
+            labels.add(PadEditorPanel.name(context, control, editor.draft().glyph()));
+        }
+        if (offered.isEmpty()) {
             Toast.makeText(context, R.string.touch_gyro_add, Toast.LENGTH_LONG).show();
             return;
         }
-        PadGyroConfig config = zone.gyro == null ? PadGyroConfig.always() : zone.gyro;
-        boolean[] selected = new boolean[buttons.size()];
-        String[] names = new String[buttons.size()];
-        for (int i = 0; i < names.length; i++) {
-            PadCustomButton button = buttons.get(i);
-            names[i] = button.effectiveLabel() + " · " + button.id;
-            selected[i] = config.buttons.contains(button.id);
-        }
+        String[] names = labels.toArray(new String[0]);
+        boolean[] selected = new boolean[names.length];
+        for (int i = 0; i < names.length; i++) selected[i] = config.buttons.contains(offered.get(i));
         editor.showSubDialog(new NavigationDialogBuilder(context).setTitle(R.string.touch_gyro_hold)
                 .setMultiChoiceItems(names, selected, (dialog, i, checked) -> selected[i] = checked)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     if (!buttons.equals(editor.draft().customButtons())) return;
                     List<String> ids = new ArrayList<>();
-                    for (int i = 0; i < selected.length; i++) if (selected[i]) ids.add(buttons.get(i).id);
+                    for (int i = 0; i < selected.length; i++) if (selected[i]) ids.add(offered.get(i));
                     commit(editor, zone, config.hold(ids));
                 }).create());
     }

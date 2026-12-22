@@ -6,9 +6,12 @@ import java.util.Collections;
 import java.util.List;
 
 final class PadGyroConfig {
+    /** Starts the id of a built-in control. No custom button's id can hold it, and an older version reads Off. */
+    private static final char CONTROL = '@';
     final int sensitivity;
     final boolean accelerate;
-    // Empty only for an explicit Always selection. An empty hold selection means Off (null).
+    // Ids of custom buttons and built-in controls. Empty only for an explicit Always selection.
+    // An empty hold selection means Off (null).
     final List<String> buttons;
 
     private PadGyroConfig(int sensitivity, boolean accelerate, List<String> buttons) {
@@ -30,6 +33,30 @@ final class PadGyroConfig {
         return ids.isEmpty() ? null : new PadGyroConfig(sensitivity, accelerate, ids);
     }
 
+    /** Whether a finger can hold this control as one button: not a stick, a touchpad or a whole cluster. */
+    static boolean choosable(PadLayout.Control control) {
+        return control.supportsDragAim();
+    }
+
+    static String id(PadLayout.Control control) {
+        return CONTROL + control.name();
+    }
+
+    /** The built-in control an id names; null for a custom button's id or a control that cannot be chosen. */
+    static PadLayout.Control control(String id) {
+        if (id.isEmpty() || id.charAt(0) != CONTROL) return null;
+        PadLayout.Control control = PadLayout.Control.named(id.substring(1));
+        return control != null && choosable(control) ? control : null;
+    }
+
+    /** What stays when every custom button goes. */
+    PadGyroConfig withoutCustomButtons() {
+        if (buttons.isEmpty()) return this;
+        List<String> remaining = new ArrayList<>(buttons);
+        remaining.removeIf(id -> control(id) == null);
+        return hold(remaining);
+    }
+
     PadGyroConfig without(String id) {
         if (!buttons.contains(id)) return this;
         List<String> remaining = new ArrayList<>(buttons);
@@ -49,7 +76,9 @@ final class PadGyroConfig {
         for (PadTouchZone zone : layout.touchZones()) {
             if (zone.gyro == null) continue;
             if (owner != null || !zone.kind.isLook()) return null;
-            for (String id : zone.gyro.buttons) if (layout.customButton(id) == null) return null;
+            for (String id : zone.gyro.buttons) {
+                if (control(id) == null && layout.customButton(id) == null) return null;
+            }
             owner = zone;
         }
         return owner;
@@ -63,9 +92,10 @@ final class PadGyroConfig {
     }
 
     static PadGyroConfig parse(String text) {
-        if (text == null || text.length() > 16 + 33 * PadCustomButton.MAX_CUSTOM_BUTTONS) return null;
+        int most = PadCustomButton.MAX_CUSTOM_BUTTONS + PadLayout.Control.values().length;
+        if (text == null || text.length() > 16 + 33 * most) return null;
         String[] parts = text.split(":", -1);
-        if (parts.length < 4 || parts.length > 4 + PadCustomButton.MAX_CUSTOM_BUTTONS
+        if (parts.length < 4 || parts.length > 4 + most
                 || !"g1".equals(parts[0]) || !(parts.length == 4 ? "a" : "h").equals(parts[1])
                 || !("0".equals(parts[3]) || "1".equals(parts[3]))) return null;
         int sensitivity;
@@ -79,7 +109,7 @@ final class PadGyroConfig {
         List<String> ids = new ArrayList<>();
         for (int i = 4; i < parts.length; i++) {
             String id = parts[i];
-            if (!id.equals(PadTouchZone.sanitizeId(id, null)) || ids.contains(id)) return null;
+            if (control(id) == null && !id.equals(PadTouchZone.sanitizeId(id, null)) || ids.contains(id)) return null;
             ids.add(id);
         }
         return new PadGyroConfig(sensitivity, "1".equals(parts[3]), ids);
