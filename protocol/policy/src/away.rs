@@ -34,16 +34,18 @@ pub struct Setup {
     pub key: bool,
 }
 
-/// How far `setup` is, or None while nothing is known of the PC.
-pub fn readiness(setup: Setup) -> Option<Readiness> {
-    Some(match setup.host_version {
+/// How far `setup` is, or None while nothing is known of the PC. `own_way` is [`has_own_way`]: a
+/// player with a VPN has no step left, so none is named.
+pub fn readiness(own_way: bool, setup: Setup) -> Option<Readiness> {
+    let readiness = match setup.host_version {
         Some(0) => Readiness::TurnOnPc,
         None if !setup.key => return None,
         Some(version) if version < 0 && !setup.key => Readiness::NotOffered,
         _ if !setup.on_here => Readiness::TurnOnHere,
         _ if !setup.key => Readiness::ConnectAtHome,
         _ => Readiness::Ready,
-    })
+    };
+    (readiness == Readiness::Ready || !own_way).then_some(readiness)
 }
 
 /// Why the direct path over the internet failed, as far as it changes what to do.
@@ -128,7 +130,7 @@ mod tests {
 
     #[test]
     fn readiness_names_the_one_step_that_is_left() {
-        let of = |on, version, key| readiness(setup(on, version, key));
+        let of = |on, version, key| readiness(false, setup(on, version, key));
         assert_eq!(of(true, Some(1), true), Some(Readiness::Ready));
         assert_eq!(of(false, Some(1), true), Some(Readiness::TurnOnHere));
         assert_eq!(of(true, Some(1), false), Some(Readiness::ConnectAtHome));
@@ -139,6 +141,14 @@ mod tests {
         // The PC did not answer since the app started: its key is what is known.
         assert_eq!(of(true, None, true), Some(Readiness::Ready));
         assert_eq!(of(true, None, false), None);
+        // With a VPN nothing is missing, whatever the PC offers.
+        for version in [Some(-1), Some(0), Some(1)] {
+            assert_eq!(readiness(true, setup(true, version, false)), None);
+        }
+        assert_eq!(
+            readiness(true, setup(true, Some(1), true)),
+            Some(Readiness::Ready)
+        );
     }
 
     #[test]

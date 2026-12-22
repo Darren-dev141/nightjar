@@ -784,6 +784,48 @@ fn the_remote_check_runs_shows_its_measurements_and_errors_verbatim() {
     assert!(!shows(&f, "Relay (DERP)"), "the last check's route is gone");
 }
 
+#[test]
+fn a_pcs_page_says_before_leaving_home_whether_it_is_ready_for_playing_away() {
+    use nightjar_policy::away::{Advice, Readiness};
+    let mut f = details(Reach::Online, "MJOLNIR_STATE_FREE", "");
+    let says = |f: &Frames, words: &str| f.drawn.iter().any(|t| t.contains(words));
+    for (readiness, words) in [
+        (Readiness::Ready, "Ready to play away from home"),
+        (Readiness::TurnOnHere, "that’s off on this device"),
+        (Readiness::TurnOnPc, "All settings › Network"),
+        (Readiness::ConnectAtHome, "once on your home network"),
+        (Readiness::NotOffered, "such as Tailscale"),
+    ] {
+        f.hosts.list[0].away_readiness = Some(readiness);
+        f.settle();
+        assert!(says(&f, words), "{words}: {:?}", f.drawn);
+    }
+    // From another network what to do now comes first, but not the advice to open this page.
+    f.hosts.list[0].reach = Reach::Offline;
+    f.hosts.list[0].away_readiness = Some(Readiness::Ready);
+    f.hosts.list[0].away_advice = Some(Advice::PcSilent);
+    f.settle();
+    assert!(says(&f, "didn’t answer over the internet") && !says(&f, "Ready to play"));
+    f.hosts.list[0].away_readiness = Some(Readiness::TurnOnPc);
+    f.hosts.list[0].away_advice = Some(Advice::SetUpAtHome);
+    f.settle();
+    assert!(says(&f, "All settings › Network") && !says(&f, "Once you’re home"));
+}
+
+#[test]
+fn a_check_over_the_internet_names_that_path_and_not_a_missing_vpn_route() {
+    let mut f = details(Reach::Online, "MJOLNIR_STATE_FREE", "");
+    let id = f.hosts.list[0].id;
+    f.hosts.list[0].path_override = Some(nightjar_policy::internet_path::InternetPath::Punched);
+    let probe = FakeProbe::answering(relay_check());
+    f.l.remote
+        .start(id, probe.clone(), "uid".into(), Arc::new(|| {}));
+    probe.release();
+    finish_check(&mut f);
+    assert!(shows(&f, "Internet (direct path)"), "{:?}", f.drawn);
+    assert!(!shows(&f, "Relay (DERP)") && !f.drawn.iter().any(|t| t.starts_with("Tailscale")));
+}
+
 /// With two PCs' pages on the trail (PC 1's details, PC 2's games, PC 2's details), Settings
 /// over the newest keeps PC 2's check and Files page, not PC 1's.
 #[test]

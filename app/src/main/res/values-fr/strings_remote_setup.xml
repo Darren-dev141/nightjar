@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="remote_setup_title">Jouer hors de chez vous</string>
-    <string name="remote_step">Étape %1$d sur 3</string>
+    <string name="remote_step">Étape %1$d sur %2$d</string>
     <string name="remote_prepare">Préparez-vous à la maison\n\nAssociez cet appareil à votre PC sur votre réseau domestique et vérifiez qu’un stream normal fonctionne. Gardez le PC allumé et son application de streaming lancée.\n\nLe Wake-on-LAN à distance nécessite un routeur compatible ou un appareil toujours allumé à la maison ; le téléphone ne peut pas réveiller seul un PC injoignable.</string>
     <string name="remote_vpn">Connectez vos appareils\n\nUn VPN privé comme Tailscale peut relier votre téléphone et votre PC sans exposer l’interface Web du PC sur Internet. Installez-le sur les deux appareils, connectez-vous à votre propre compte et activez leur connexion. Une configuration VPN existante peut aussi être utilisée.\n\nLe lien ouvre le guide de téléchargement officiel. Cette appli n’installe aucun logiciel, ne crée aucun compte, ne modifie pas les paramètres du routeur et n’active pas de redirection de port.</string>
     <string name="remote_verify">Vérifiez depuis un autre réseau\n\nAjoutez l’adresse VPN du PC avec Ajouter une adresse, avec son port HTTP de streaming s’il a été personnalisé. Cela met à jour le PC enregistré si son identité correspond. Revenez ensuite ici.\n\nDéconnectez-vous de votre Wi-Fi domestique et utilisez les données mobiles ou un autre réseau. Le test vérifie l’identité du PC associé et effectue cinq petites requêtes HTTPS ; il ne lance pas de stream et ne télécharge pas de fichier de test de vitesse. Un test effectué uniquement à la maison ne prouve pas l’accessibilité depuis Internet.</string>
@@ -22,4 +22,5 @@
     <string name="remote_peer_relay">Tailscale indique un relais pair. Les performances dépendent de ce relais et des deux chemins réseau ; comparez avec un vrai stream.</string>
     <string name="remote_unknown">Chemin direct ou relayé : indisponible. Ce PC, ce VPN ou cette connexion n’indique pas la classification actuelle de l’itinéraire. Vérifiez l’état de votre VPN ; un ping faible ne prouve pas à lui seul un chemin direct.</string>
     <string name="remote_measurements">Moyenne des requêtes HTTPS : %1$.1f ms\nRequêtes échouées : %2$.0f %%\nCe sont des mesures de requêtes applicatives, pas de la perte de paquets vidéo ni de la latence de saisie.</string>
+    <string name="remote_verify_ready">Essayer depuis un autre réseau\n\nConnectez cet appareil à un autre réseau que celui de votre domicile, comme le partage de connexion d’un téléphone ou les données mobiles, puis choisissez « Tester ce PC ». Le test vérifie seulement que votre PC répond. Il ne lance aucun stream.</string>
 </resources>

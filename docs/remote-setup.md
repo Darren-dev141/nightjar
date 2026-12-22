@@ -6,7 +6,7 @@ Nightjar streams from outside the home network over a private VPN such as Tailsc
 
 ## Set up on Android
 
-Long-press a saved PC, choose **PC settings…**, then **Play away from home**. The guide has three steps:
+Long-press a saved PC, choose **PC settings…**, then **Play away from home**. The first step says whether this PC is ready to be played from other networks, or which step is left: turning on Play over the internet on the PC or on this device, or opening Nightjar once at home. Desktop says the same in the PC's **View details**. A PC that is ready needs no VPN, so the guide goes straight to the test. Otherwise it has three steps:
 
 1. **Prepare at home.** Pair on the home network, check that a normal stream works, and keep the PC awake. Waking a sleeping PC from outside needs an always-on device on the home network, such as a [wake relay](#wake-the-pc-from-away); the guide does not set one up.
 2. **Connect your devices.** **Open Tailscale setup** opens the official installation guide. Install Tailscale on the PC and on this device, sign in to your own account on both, and enable the connection. An existing VPN works as well. If Nightjar does not find the PC on the VPN, save its VPN address with **Add address**.

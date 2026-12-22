@@ -3,7 +3,7 @@
 //! cannot be reached from the network this device is on.
 
 use nightjar_core::http::ServerInfo;
-use nightjar_policy::away::{self, Advice, Setup};
+use nightjar_policy::away::{self, Advice, Readiness, Setup};
 
 use super::ANOTHER_PC_ANSWERS;
 use super::poll::{internet_enabled_for, internet_reply};
@@ -11,7 +11,7 @@ use super::wake_relay::{Subnet, on_pc_network_in, pc_local_addresses};
 use crate::config::HostRecord;
 
 /// How far Play over the internet is set up for the PC, `info` being its last answer.
-pub(super) fn setup(record: &HostRecord, info: Option<&ServerInfo>) -> Setup {
+fn setup(record: &HostRecord, info: Option<&ServerInfo>) -> Setup {
     Setup {
         on_here: internet_enabled_for(record),
         // Only a paired device is told.
@@ -20,6 +20,19 @@ pub(super) fn setup(record: &HostRecord, info: Option<&ServerInfo>) -> Setup {
             .and_then(|info| info.capabilities.internet_play_version()),
         key: internet_reply(record).is_some_and(|reply| reply.enabled && reply.secret.is_some()),
     }
+}
+
+/// Whether the PC is set up for playing away from home, `info` being its last answer.
+pub(super) fn readiness(record: &HostRecord, info: Option<&ServerInfo>) -> Option<Readiness> {
+    away::readiness(has_own_way(record), setup(record, info))
+}
+
+fn has_own_way(record: &HostRecord) -> bool {
+    let typed = record.manual_endpoint.as_ref().map(|e| e.address.as_str());
+    away::has_own_way(
+        typed.or(record.manual.then_some(record.address.as_str())),
+        &record.other_addresses,
+    )
 }
 
 /// Whether a device on the subnets `own` is on another network than the PC's home network. False
@@ -49,11 +62,9 @@ pub(super) fn advice(
     {
         return None;
     }
-    let typed = record.manual_endpoint.as_ref().map(|e| e.address.as_str());
-    let typed = typed.or(record.manual.then_some(record.address.as_str()));
     away::advice(
         is_away(record, own),
-        away::has_own_way(typed, &record.other_addresses),
+        has_own_way(record),
         setup(record, info),
         nightjar_core::internet::path_failure(error),
     )
@@ -110,5 +121,27 @@ mod tests {
             advice(&pc, None, "timed out", &on([10, 20, 30, 5])),
             Some(Advice::CheckVpn)
         );
+    }
+
+    #[test]
+    fn a_kept_key_makes_a_pc_ready_until_it_says_play_over_the_internet_is_off() {
+        let mut pc = paired();
+        assert_eq!(readiness(&pc, None), None);
+        pc.internet_play = Some(format!(
+            r#"{{"version":1,"enabled":true,"secret":"{}","ports":{{"http":47989,"https":47984,"rtsp":48010,"video":47998,"audio":48000,"control":47999,"mic":48002}}}}"#,
+            "ab".repeat(32)
+        ));
+        assert!(setup(&pc, None).key);
+        let says = |version: u8| {
+            ServerInfo::parse(
+                &format!(
+                    r#"<root status_code="200"><hostname>PC</hostname><uniqueid>uid</uniqueid><PairStatus>1</PairStatus><state>SUNSHINE_SERVER_FREE</state><RustHostInternetPlayVersion>{version}</RustHostInternetPlayVersion></root>"#
+                ),
+                47989,
+            )
+            .unwrap()
+        };
+        assert_eq!(setup(&pc, Some(&says(1))).host_version, Some(1));
+        assert_eq!(readiness(&pc, Some(&says(0))), Some(Readiness::TurnOnPc));
     }
 }

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
 
-use nightjar_policy::away::Advice;
+use nightjar_policy::away::{Advice, Readiness};
 use nightjar_policy::game_info::cache::Facts;
 use nightjar_policy::game_info::job::Game as FactsGame;
 use nightjar_policy::game_info::names;
@@ -219,6 +219,8 @@ pub struct Host {
     pub error: Option<String>,
     /// What to do about the PC while it is offline and this device is on another network.
     pub away_advice: Option<Advice>,
+    /// Whether the paired PC is set up for playing away from home, once something is known of it.
+    pub away_readiness: Option<Readiness>,
     pub checking: bool,
     pub via_remote: Option<String>,
     pub path_override: Option<InternetPath>,
@@ -247,6 +249,7 @@ impl Host {
             classic: None,
             error: None,
             away_advice: None,
+            away_readiness: None,
             checking: false,
             via_remote: None,
             path_override: None,

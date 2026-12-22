@@ -6,7 +6,7 @@ use super::first_run::first_run_of;
 use super::*;
 use super::{glass, spring};
 use egui::Shape;
-use nightjar_policy::away::Advice;
+use nightjar_policy::away::{Advice, Readiness};
 use nightjar_policy::internet_path::InternetPath;
 
 mod glyph;
@@ -218,6 +218,27 @@ fn away_advice_words(advice: Advice) -> &'static str {
         ),
         Advice::NetworkBlocks => tr(
             "No direct connection to the PC is possible from this network. Try another network or a phone’s hotspot, or use a VPN such as Tailscale.",
+        ),
+    }
+}
+
+/// Whether a PC is set up for playing away from home, and the step that is left if not.
+pub(super) fn away_readiness_words(readiness: Readiness) -> &'static str {
+    match readiness {
+        Readiness::Ready => tr(
+            "Ready to play away from home: Nightjar reaches this PC over the internet by itself while the PC is on. Try it once from another network before you need it.",
+        ),
+        Readiness::TurnOnHere => tr(
+            "This PC can be reached over the internet, but that’s off on this device. Turn on Play over the internet in Nightjar’s settings.",
+        ),
+        Readiness::TurnOnPc => tr(
+            "One step is left on the PC: turn on Play over the internet in its web UI, under All settings › Network, and restart its streaming app. Then open Nightjar once at home.",
+        ),
+        Readiness::ConnectAtHome => tr(
+            "Almost ready: open Nightjar once on your home network while the PC is on. After that, this device can reach the PC from other networks.",
+        ),
+        Readiness::NotOffered => tr(
+            "This PC’s streaming app doesn’t offer Play over the internet. To play away from home, use a VPN such as Tailscale on the PC and on this device.",
         ),
     }
 }

@@ -5,4 +5,9 @@
     <string name="away_turn_on_here">Dieses Gerät ist nicht im Netzwerk dieses PCs. Schalte „Über das Internet spielen“ in den Einstellungen von Nightjar ein, um ihn von hier zu erreichen.</string>
     <string name="away_pc_silent">Der PC hat über das Internet nicht geantwortet. Vielleicht ist er aus, im Ruhezustand oder ohne Internet. Wecke ihn oder lass ihn einschalten und prüfe es dann erneut.</string>
     <string name="away_network_blocks">Von diesem Netzwerk aus ist keine direkte Verbindung zum PC möglich. Versuche es mit einem anderen Netzwerk oder dem Hotspot eines Handys, oder nutze ein VPN wie Tailscale.</string>
+    <string name="away_ready">Bereit für unterwegs: Nightjar erreicht diesen PC von selbst über das Internet, solange er eingeschaltet ist. Probiere es einmal aus einem anderen Netzwerk, bevor du es brauchst.</string>
+    <string name="away_ready_turn_on_here">Dieser PC ist über das Internet erreichbar, aber auf diesem Gerät ist das ausgeschaltet. Schalte „Über das Internet spielen“ in den Einstellungen von Nightjar ein.</string>
+    <string name="away_ready_turn_on_pc">Am PC fehlt noch ein Schritt: Schalte in seiner Web-UI unter „All settings“ › „Network“ die Option „Play over the internet“ ein und starte die Streaming-App neu. Öffne Nightjar danach einmal zu Hause.</string>
+    <string name="away_ready_connect_at_home">Fast fertig: Öffne Nightjar einmal in deinem Heimnetz, während der PC eingeschaltet ist. Danach erreicht dieses Gerät den PC auch aus anderen Netzwerken.</string>
+    <string name="away_ready_not_offered">Die Streaming-App dieses PCs bietet „Über das Internet spielen“ nicht an. Nutze für unterwegs ein VPN wie Tailscale auf dem PC und auf diesem Gerät.</string>
 </resources>

@@ -5,4 +5,9 @@
     <string name="away_turn_on_here">This device isn’t on this PC’s network. Turn on Play over the internet in Nightjar’s settings to reach it from here.</string>
     <string name="away_pc_silent">The PC didn’t answer over the internet. It may be off, asleep or without internet. Wake it or have it turned on, then check again.</string>
     <string name="away_network_blocks">No direct connection to the PC is possible from this network. Try another network or a phone’s hotspot, or use a VPN such as Tailscale.</string>
+    <string name="away_ready">Ready to play away from home: Nightjar reaches this PC over the internet by itself while the PC is on. Try it once from another network before you need it.</string>
+    <string name="away_ready_turn_on_here">This PC can be reached over the internet, but that’s off on this device. Turn on Play over the internet in Nightjar’s settings.</string>
+    <string name="away_ready_turn_on_pc">One step is left on the PC: turn on Play over the internet in its web UI, under All settings › Network, and restart its streaming app. Then open Nightjar once at home.</string>
+    <string name="away_ready_connect_at_home">Almost ready: open Nightjar once on your home network while the PC is on. After that, this device can reach the PC from other networks.</string>
+    <string name="away_ready_not_offered">This PC’s streaming app doesn’t offer Play over the internet. To play away from home, use a VPN such as Tailscale on the PC and on this device.</string>
 </resources>

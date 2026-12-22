@@ -133,6 +133,8 @@ public class ComputerDetails {
     public String unreachable;
     /** The PC gave this device its key for Play over the internet. Not saved here: the engine keeps it. */
     public boolean internetKey;
+    /** The PC has an address outside its network that the player gave it, such as a VPN's (away.rs). Not saved here. */
+    public boolean ownWay;
     /** What to do about an offline PC from another network, for Away.adviceText; Away.NONE for nothing. Not saved. */
     public int awayAdvice = -1;
     /**
@@ -257,6 +259,7 @@ public class ComputerDetails {
         this.internetPath = details.internetPath;
         this.unreachable = details.unreachable;
         this.internetKey = details.internetKey;
+        this.ownWay = details.ownWay;
         this.awayAdvice = details.awayAdvice;
         this.anotherCertificate = details.anotherCertificate;
         this.name = details.name;
@@ -338,7 +341,7 @@ public class ComputerDetails {
                 virtualDisplayFrameLimiterEnabled, frameLimiterFpsLimitMilliHz, pyroWaveHostLinkMbps,
                 pyroWaveBandwidthProbeBytes, pyroWaveBurstProbe, pyroWaveCriticalFecPercentage,
                 pyroWaveMinParityShards, packed444Modes, hostPlatform, hostLastFailure, internetPath, unreachable,
-                anotherCertificate, internetKey, awayAdvice,
+                anotherCertificate, internetKey, ownWay, awayAdvice,
         };
     }
 

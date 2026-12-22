@@ -45,11 +45,13 @@ fn setup(on_here: jboolean, host_version: jint, key: jboolean) -> Setup {
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_awayReadiness(
     _: JNIEnv,
     _: JClass,
+    own_way: jboolean,
     on_here: jboolean,
     host_version: jint,
     key: jboolean,
 ) -> jint {
-    away::readiness(setup(on_here, host_version, key)).map_or(-1, |readiness| readiness as jint)
+    away::readiness(own_way != 0, setup(on_here, host_version, key))
+        .map_or(-1, |readiness| readiness as jint)
 }
 
 /// The ordinal of `away::Advice` for a PC that was not reached, or -1 for none. `words` are the

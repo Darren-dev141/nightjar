@@ -82,4 +82,25 @@ public class AwayTest {
         assertEquals(R.string.pc_offline, Away.adviceText(pc, R.string.pc_offline));
         assertEquals(R.string.pc_offline, Away.adviceText(null, R.string.pc_offline));
     }
+
+    @Test
+    public void aPcSaysWhichStepIsLeftBeforePlayingAwayFromHome() {
+        int unknown = HostCapabilities.UNKNOWN.internetPlayVersion();
+        assertEquals(0, NightjarPolicyJni.awayReadiness(false, true, 1, true));
+        assertEquals(1, NightjarPolicyJni.awayReadiness(false, false, 1, true));
+        assertEquals(2, NightjarPolicyJni.awayReadiness(false, true, 0, true));
+        assertEquals(3, NightjarPolicyJni.awayReadiness(false, true, 1, false));
+        assertEquals(4, NightjarPolicyJni.awayReadiness(false, true, -1, false));
+        assertEquals(Away.NONE, NightjarPolicyJni.awayReadiness(false, true, unknown, false));
+        assertEquals("a VPN leaves no step", Away.NONE, NightjarPolicyJni.awayReadiness(true, true, 0, false));
+
+        Context context = RuntimeEnvironment.getApplication();
+        ComputerDetails pc = new ComputerDetails();
+        pc.internetKey = true;
+        assertEquals("not paired: pairing comes first", 0, Away.readinessText(context, pc));
+        pc.serverCert = com.limelight.nativeapi.NativeApiFixtures.certificate();
+        assertEquals(R.string.away_ready, Away.readinessText(context, pc));
+        assertTrue(Away.isReady(context, pc));
+        assertEquals(0, Away.readinessText(context, null));
+    }
 }

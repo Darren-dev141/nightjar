@@ -460,6 +460,10 @@ impl Host {
             classic: self.classic.clone(),
             error: self.error.clone(),
             away_advice: self.away_advice,
+            away_readiness: self
+                .paired()
+                .then(|| super::away::readiness(&self.record, self.info.as_ref()))
+                .flatten(),
             checking: self.checking,
             via_remote: self.via_remote.clone(),
             path_override: self.path().map(to_policy_path),

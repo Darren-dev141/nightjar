@@ -2948,3 +2948,8 @@
 ["This device isn’t on this PC’s network. Turn on Play over the internet in Nightjar’s settings to reach it from here.", "此裝置不在這台電腦的網路中。若要從這裡連線，請在 Nightjar 設定中開啟「透過網際網路遊玩」。"]
 ["The PC didn’t answer over the internet. It may be off, asleep or without internet. Wake it or have it turned on, then check again.", "電腦沒有透過網際網路回應。它可能已關機、處於睡眠狀態或沒有連上網際網路。請喚醒它或請人開機，然後再檢查一次。"]
 ["No direct connection to the PC is possible from this network. Try another network or a phone’s hotspot, or use a VPN such as Tailscale.", "無法從此網路直接連線到電腦。請嘗試其他網路或手機熱點，或使用 Tailscale 等 VPN。"]
+["Ready to play away from home: Nightjar reaches this PC over the internet by itself while the PC is on. Try it once from another network before you need it.", "已可在外遊玩：只要電腦開著，Nightjar 就會自動透過網際網路連線到它。請在需要之前先從其他網路試一次。"]
+["This PC can be reached over the internet, but that’s off on this device. Turn on Play over the internet in Nightjar’s settings.", "這台電腦可以透過網際網路連線，但此裝置上已關閉該功能。請在 Nightjar 設定中開啟「透過網際網路遊玩」。"]
+["One step is left on the PC: turn on Play over the internet in its web UI, under All settings › Network, and restart its streaming app. Then open Nightjar once at home.", "電腦上還差一步：在其網頁 UI 的「All settings」›「Network」中開啟「Play over the internet」，然後重新啟動串流應用程式。之後在家中開啟一次 Nightjar。"]
+["Almost ready: open Nightjar once on your home network while the PC is on. After that, this device can reach the PC from other networks.", "就快好了：請在電腦開著時，在家用網路中開啟一次 Nightjar。之後，此裝置就能從其他網路連線到電腦。"]
+["This PC’s streaming app doesn’t offer Play over the internet. To play away from home, use a VPN such as Tailscale on the PC and on this device.", "這台電腦的串流應用程式不支援「透過網際網路遊玩」。若要在外遊玩，請在電腦和此裝置上使用 Tailscale 等 VPN。"]

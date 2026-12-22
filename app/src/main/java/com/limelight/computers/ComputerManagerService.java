@@ -1048,8 +1048,8 @@ public class ComputerManagerService extends Service {
             }
         }
         target.internetKey = snap.optBoolean("internet_key", false);
-        target.awayAdvice = applyReachState && target.uuid != null
-                ? Away.advice(this, target, snap.optBoolean("own_way", false)) : Away.NONE;
+        target.ownWay = snap.optBoolean("own_way", false);
+        target.awayAdvice = applyReachState && target.uuid != null ? Away.advice(this, target) : Away.NONE;
     }
 
     private static Json.Obj detailsToDto(ComputerDetails d, String internetPlay) {

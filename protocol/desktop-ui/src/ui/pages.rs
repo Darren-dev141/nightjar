@@ -3,6 +3,7 @@
 
 use super::host_details_limiter::value_row;
 use super::*;
+use nightjar_policy::{away::Advice, internet_path::InternetPath};
 
 impl Launcher {
     pub(super) fn shortcuts_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
@@ -576,6 +577,17 @@ impl Launcher {
                 self.frame_limiter_status(ui, info, caps);
             }
             section(ui, "Play away from home");
+            // From another network what to do now, else whether the PC is ready for one.
+            let away = host
+                .away_advice
+                // This one leads to this page, which says more.
+                .filter(|advice| *advice != Advice::SetUpAtHome || host.away_readiness.is_none())
+                .and_then(|_| super::pcs::offline_guidance(host))
+                .or(host.away_readiness.map(super::pcs::away_readiness_words));
+            if let Some(words) = away {
+                ui.label(RichText::new(words).color(ON_SURFACE));
+                ui.add_space(space::S);
+            }
             // A quiet button: the web UI's above is the page's other action, and neither is the main one.
             let button = row(
                 ui,
@@ -619,7 +631,9 @@ impl Launcher {
                         .color(ON_SURFACE_VARIANT),
                     );
                 }
-                Some(CheckState::Done(report)) => remote_report(ui, report),
+                Some(CheckState::Done(report)) => {
+                    remote_report(ui, report, host.path().filter(|p| *p != InternetPath::Lan))
+                }
             }
             self.connection_address(ui, host, commands);
             if caps.has(nightjar_policy::http::Feature::SharedFolders) && crate::device::HAS_FILES {
@@ -1304,7 +1318,13 @@ fn name_for_item(ui: &Ui, button: &Response, name: &str) {
 }
 
 /// What the remote access check found; an error as it came.
-pub(super) fn remote_report(ui: &mut Ui, report: &crate::host_page::Report) {
+/// `internet` is the path to a PC reached over the internet without a VPN: the route the PC
+/// reports is Tailscale's and says nothing of it.
+pub(super) fn remote_report(
+    ui: &mut Ui,
+    report: &crate::host_page::Report,
+    internet: Option<InternetPath>,
+) {
     ui.label(RichText::new(tr(report.summary)).color(ON_SURFACE));
     if let Some(error) = &report.error {
         ui.label(RichText::new(error).color(ERROR));
@@ -1312,7 +1332,7 @@ pub(super) fn remote_report(ui: &mut Ui, report: &crate::host_page::Report) {
     if !report.verified {
         return;
     }
-    if let Some(route) = report.route {
+    if let Some(route) = report.route.filter(|_| internet.is_none()) {
         ui.add_space(6.0);
         ui.label(RichText::new(tr(route)).color(ON_SURFACE_VARIANT));
     }
@@ -1323,7 +1343,10 @@ pub(super) fn remote_report(ui: &mut Ui, report: &crate::host_page::Report) {
     value_row(
         ui,
         tr("Network path"),
-        tr(report.path.unwrap_or(en("Unavailable"))),
+        tr(internet.map_or(
+            report.path.unwrap_or(en("Unavailable")),
+            super::pcs::path_words,
+        )),
     );
     value_row(ui, tr("HTTPS request average"), &ms(report.latency_ms));
     value_row(ui, tr("Jitter"), &ms(report.jitter_ms));
