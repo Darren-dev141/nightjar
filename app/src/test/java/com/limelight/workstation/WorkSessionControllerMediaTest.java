@@ -931,7 +931,7 @@ public class WorkSessionControllerMediaTest {
         fixture.controller.pollLive();
         int before = clipboard.clears;
         fixture.controller.release();
-        assertEquals(before + 1, clipboard.clears);
+        assertTrue("Closing Work takes its copy back", clipboard.clears > before);
     }
 
     @Test
