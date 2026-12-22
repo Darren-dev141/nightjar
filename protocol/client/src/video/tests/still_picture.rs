@@ -169,7 +169,8 @@ fn a_frame_lost_from_a_still_picture_is_no_sign_of_a_bad_network() {
 
 #[test]
 fn a_running_games_loss_is_judged_as_before() {
-    let losses: [(&str, fn(usize) -> bool); 4] = [
+    type Lost = fn(usize) -> bool;
+    let losses: [(&str, Lost); 4] = [
         ("one frame", |i| i == 300),
         ("one in fifty", |i| i % 50 == 49),
         ("a stall of 48 frames", |i| (300..348).contains(&i)),
