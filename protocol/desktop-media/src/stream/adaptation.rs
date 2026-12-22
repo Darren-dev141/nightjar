@@ -88,8 +88,9 @@ impl Streaming {
         // Before any field takes the asked mode: a request the host does not apply goes back to
         // this.
         if self.mode_before.is_none() {
+            let (width, height) = self.stream_sizes.size();
             self.mode_before = Some(ModeBefore::of(
-                (self.facts.width, self.facts.height, self.facts.fps),
+                (width, height, self.facts.fps),
                 self.shared.fps_millihz.load(Ordering::Relaxed),
                 &self.settings,
             ));
@@ -183,13 +184,16 @@ impl Streaming {
 
     /// One picture's RTP interval toward confirming an fps-only reconfigure: the host's own frame
     /// timestamps show it applied the rate. A request that changes the size is confirmed by the
-    /// pictures' size instead (`StreamSizes::arrive`); a request that only changes the rate has no
-    /// other evidence, and without this the pacing stays at the old frame time for the stream.
+    /// pictures' size instead (`StreamSizes::arrive`); a request that only changes the rate, or a
+    /// size the PC scales down to the one it sends already (`StreamSizes::shows`), has no other
+    /// evidence, and without this the pacing stays at the old frame time for the stream.
     pub(super) fn fps_evidence_step(&mut self, ticks: i32) {
         let Some((mode, _)) = self.pending_mode else {
             return;
         };
-        if (i32::from(mode.width), i32::from(mode.height)) != (self.facts.width, self.facts.height)
+        if !self
+            .stream_sizes
+            .shows((i32::from(mode.width), i32::from(mode.height)))
         {
             return;
         }
@@ -202,6 +206,7 @@ impl Streaming {
             return;
         }
         self.fps_evidence = 0;
+        self.stream_sizes.applied();
         self.mode_before = None;
         self.late_mode = None;
         if let Some((mode, _)) = self.pending_mode.take() {
