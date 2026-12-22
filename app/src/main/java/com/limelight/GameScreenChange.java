@@ -44,8 +44,8 @@ final class GameScreenChange {
                 || game.app.getRole() != NvApp.Role.STREAM || game.externalPresentation != null
                 || prefs.dualScreen || DualScreen.isSecond(game.getIntent())
                 || game.streamOrientation == StreamOrientation.ROTATE
-                // Neither can change its size while it runs.
-                || prefs.packed444 || prefs.videoFormat == PreferenceConfiguration.FormatOption.FORCE_PYROWAVE
+                // None of these changes its size while it runs, or tells when a picture is drawn.
+                || prefs.packed444 || prefs.vulkanRender || prefs.videoFormat == PreferenceConfiguration.FormatOption.FORCE_PYROWAVE
                 || !game.getPackageManager().hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE)) {
             return null;
         }
