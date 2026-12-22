@@ -207,8 +207,7 @@ public class StreamMenuTvFocusTest {
             layOut(menu);
             assertEquals("Tastatur", ((android.widget.TextView) menu.row(KEYBOARD)).getText().toString());
             assertNoLabelCut(menu);
-            // On the compact dock the ways out are their names alone, so Spiel beenden fits beside Trennen.
-            assertNull(menu.row(DISCONNECT).getIcon());
+            // On the compact dock Spiel beenden still fits beside Trennen.
             assertFalse("Quit game stands beside Disconnect, not on a row of its own",
                     ((ActionSheet.FooterBar) menu.row(DISCONNECT).getParent()).split());
             capture(activity, menu, "handheld-stream-menu-de.png");

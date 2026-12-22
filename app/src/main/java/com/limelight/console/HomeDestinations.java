@@ -460,8 +460,11 @@ public final class HomeDestinations {
         ShellPc.publishWork(uuid, eligible);
         if (eligible == available && showingWork == selected) {
             if (selected && pc != null) {
-                if (!workspacesOffered(pc)) clearPanel();
+                boolean retires = !workspacesOffered(pc), hadFocus = retires && workView.contentSlot().hasFocus();
+                if (retires) clearPanel();
                 bindWorkView(pc);
+                // The keys stay on the page they were on, not on whatever stands next to the panel that left.
+                if (hadFocus && !tabs.isInTouchMode()) workView.refreshButton().requestFocus();
             }
             return;
         }

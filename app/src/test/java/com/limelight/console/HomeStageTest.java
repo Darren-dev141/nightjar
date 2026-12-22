@@ -422,7 +422,6 @@ public class HomeStageTest {
             show(home, NOBODY, true);
             HostFeed feed = ReflectionHelpers.getField(home, "feed");
             ComputerDetails pc = nativeHost("tower", "Tower", false);
-            pc.macAddress = "aa:bb:cc:dd:ee:ff";
             feed.update(pc);
             ConsoleSnapshot snapshot = ReflectionHelpers.getField(home, "shownSnapshot");
             HomeModel offline = HomeModel.of(snapshot, Collections.emptySet());
@@ -564,9 +563,11 @@ public class HomeStageTest {
                 HomeAmbience ambience = ReflectionHelpers.getField(home, "ambience");
                 ShelfAdapter.Item item = new ShelfAdapter.Item(first.key, first, null), next = new ShelfAdapter.Item(other.key, other, null);
                 List<Runnable> queued = new ArrayList<>();
+                // The made-up games share one store id, and with it one picture: only the first game's is looked up here.
+                covers.heroArt().setTestHooks(queued::add, null);
                 ambience.refresh(next);
                 settle(home);
-                covers.heroArt().setTestHooks(queued::add, null);
+                queued.clear();
                 ambience.refresh(item);
                 assertTrue("the keys must rest before a picture is looked up", queued.isEmpty());
                 settle(home);

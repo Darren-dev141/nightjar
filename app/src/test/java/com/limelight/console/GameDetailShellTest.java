@@ -134,12 +134,25 @@ public class GameDetailShellTest {
         try {
             rig.transport.reply("tower", "library", NativeApiFixtures.ok(NativeApiFixtures.library("t1",
                     "{\"install_id\":\"t-portal\",\"app_id\":11,\"title\":\"Portal\",\"installed\":true,\"running\":true,"
-                            + "\"hdr_supported\":true,\"store\":{\"source\":\"steam\",\"id\":\"400\"}}")));
+                            + "\"store\":{\"source\":\"steam\",\"id\":\"400\"}}")));
             rig.transport.reply("tower", "session", NativeApiFixtures.ok(NativeApiFixtures.session(
                     "active", "you", "{\"id\":11,\"title\":\"Portal\"}", "[\"close_game\"]")));
             ConsoleSnapshot snapshot = rig.repository.refresh(
                     Collections.singletonList(NativeApiFixtures.nativeHost("tower", "Tower", true)));
             return GameDetailModel.of(snapshot, "tower", 11, "Portal", "Tower", true, true, true);
+        } finally {
+            rig.close();
+        }
+    }
+
+    /** Portal on a PC without a library of its own, which says of each game whether it has HDR. */
+    private GameDetailModel withHdr() throws Exception {
+        ConsoleRig rig = new ConsoleRig(temporary.newFolder());
+        try {
+            rig.classicApps.put("tower", Collections.singletonList(new com.limelight.nvstream.http.NvApp("Portal", 11, true)));
+            ConsoleSnapshot snapshot = rig.repository.refresh(
+                    Collections.singletonList(NativeApiFixtures.classicHost("tower", "Tower")));
+            return GameDetailModel.of(snapshot, "tower", 11, "Portal", "Tower", true, false, false);
         } finally {
             rig.close();
         }
@@ -163,8 +176,7 @@ public class GameDetailShellTest {
             page.render(running(), towerRunning());
             assertEquals(page.getString(R.string.console_running_on, "Tower"), text(page, R.id.stage_status));
             assertTrue("with the green dot", page.findViewById(R.id.stage_status_dot).isShown());
-            assertTrue("the store and HDR stand under the title", text(page, R.id.hero_line).contains("Steam")
-                    && text(page, R.id.hero_line).contains(page.getString(R.string.host_profile_hdr)));
+            assertEquals("the store stands under the title", "Steam", text(page, R.id.hero_line));
             assertEquals(page.getString(R.string.applist_menu_resume), text(page, R.id.hero_play));
             View end = page.findViewById(R.id.detail_end);
             assertTrue(end.isShown() && end.isEnabled());
@@ -173,6 +185,10 @@ public class GameDetailShellTest {
             page.render(portal(",\"installed\":true"), tower());
             assertFalse("nothing runs, nothing to quit", end.isShown() || end.isEnabled());
             assertFalse(page.findViewById(R.id.stage_status_dot).isShown());
+
+            page.render(withHdr(), tower());
+            assertTrue("HDR stands under the title: " + text(page, R.id.hero_line),
+                    text(page, R.id.hero_line).contains(page.getString(R.string.host_profile_hdr)));
         } finally {
             controller.pause().stop().destroy();
         }
@@ -572,10 +588,18 @@ public class GameDetailShellTest {
         }
     }
 
+    /** All of it anew, as the window does when something asks for it while it is laid out. */
     private static void layOut(Detail page) {
         View decor = page.getWindow().getDecorView();
+        forceLayout(decor);
         decor.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(4000, View.MeasureSpec.EXACTLY));
         decor.layout(0, 0, 1080, 4000);
+    }
+
+    private static void forceLayout(View view) {
+        view.forceLayout();
+        if (!(view instanceof android.view.ViewGroup)) return;
+        for (int i = 0; i < ((android.view.ViewGroup) view).getChildCount(); i++) forceLayout(((android.view.ViewGroup) view).getChildAt(i));
     }
 
     /**

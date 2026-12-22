@@ -196,10 +196,10 @@ public class LibraryCardsTest {
                 "{\"install_id\":\"i1\",\"app_id\":1,\"title\":\"Hades\",\"game_id\":\"g1\","
                         + "\"store\":{\"source\":\"steam\",\"name\":\"Steam\"},\"installed\":true,\"running\":false,"
                         + "\"playtime_minutes\":150,\"last_played\":" + twoDaysAgo + "}");
-        assertEquals(context.getString(R.string.console_played_time, "2.5 h") + " · "
+        assertEquals(context.getString(R.string.console_played_time, "2.5\u00a0h") + " · "
                 + ConsoleHomeListAdapter.listLine(context, null, twoDaysAgo, now), facts(named(model(), "Hades")));
-        assertEquals("45 min", HomeStage.playtime(context, 45L));
-        assertEquals("42 h", HomeStage.playtime(context, 2520L));
+        assertEquals("45\u00a0min", HomeStage.playtime(context, 45L));
+        assertEquals("42\u00a0h", HomeStage.playtime(context, 2520L));
         assertNull(HomeStage.playtime(context, 0L));
         assertEquals("two genres at most", Arrays.asList("Action", "Roguelike"),
                 HomeStage.genresOf(new org.json.JSONObject("{\"genres\":[\"Action\",\"Roguelike\",\"Indie\"]}")));

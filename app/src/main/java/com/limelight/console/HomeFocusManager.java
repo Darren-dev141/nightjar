@@ -121,9 +121,6 @@ final class HomeFocusManager {
         list.setLayoutManager(grid);
         list.setItemAnimator(null);
         list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitColumns(r - l));
-        // A TV's rows go under the stage, which stands still: they fade there as under All games' head.
-        list.setVerticalFadingEdgeEnabled(host.isTelevision());
-        list.setFadingEdgeLength(PageMetrics.of(activity).px(16));
         ConsoleHomeListAdapter adapter = new ConsoleHomeListAdapter(activity, null, host.feed()::host, listener);
         adapter.setListLayout(host.view().layout == HomeView.Layout.LIST);
         adapter.setWithStage(!host.isTelevision());
@@ -134,7 +131,8 @@ final class HomeFocusManager {
     /** Where the stage stands behind the frame's bar. It spans the window, also in a list that keeps its sides free. */
     void placeStage(int left, int windowTop, int right, int barFoot, int listLeft, int listRight) {
         if (host.shelves() != null) {
-            host.shelves().placeStage(left, windowTop, right, barFoot);
+            // A TV's shelves have a list of their own under the stage: nothing covers its top.
+            host.shelves().placeStage(left, windowTop, right, host.isTelevision() ? 0 : barFoot);
             return;
         }
         host.adapter().placeStage(left, windowTop, right, barFoot, listLeft, listRight);

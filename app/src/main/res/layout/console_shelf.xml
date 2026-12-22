@@ -8,7 +8,7 @@
         android:orientation="horizontal" android:gravity="center_vertical" android:clipChildren="false" android:clipToPadding="false">
         <LinearLayout android:id="@+id/shelf_head" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:minHeight="@dimen/touch_target" android:orientation="horizontal" android:gravity="center_vertical"
-            android:paddingStart="10dp" android:paddingEnd="10dp" android:background="@drawable/row_touch"
+            android:paddingStart="@dimen/shelf_head_side" android:paddingEnd="@dimen/shelf_head_side" android:background="@drawable/row_touch"
             android:defaultFocusHighlightEnabled="false" android:accessibilityHeading="true">
             <TextView android:id="@+id/shelf_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:maxLines="1" android:ellipsize="end"
@@ -21,7 +21,7 @@
         </LinearLayout>
         <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
         <com.limelight.ui.GlassIconButton android:id="@+id/shelf_view" android:layout_width="@dimen/touch_target" android:layout_height="@dimen/touch_target"
-            android:layout_marginEnd="-13dp" android:src="@drawable/ic_glass_grid" android:padding="13dp" android:scaleType="fitCenter"
+            android:layout_marginEnd="@dimen/shelf_view_end" android:src="@drawable/ic_glass_grid" android:padding="13dp" android:scaleType="fitCenter"
             android:contentDescription="@string/home_view" android:visibility="gone" />
     </LinearLayout>
     <androidx.recyclerview.widget.RecyclerView android:id="@+id/shelf_cards" android:layout_width="match_parent" android:layout_height="wrap_content"

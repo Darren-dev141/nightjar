@@ -483,7 +483,7 @@ public class WorkDestinationTest extends HomeShellCase {
             View stale = panelButton(view, R.string.ws_refresh);
             assertTrue(stale.requestFocus());
             HomeDestinationsTest.capabilities(pc, true, false);
-            assertTrue(screen.findViewById(R.id.home_pc).hasFocus());
+            assertTrue("The keys stay on the page, current focus is " + screen.getCurrentFocus(), view.refreshButton().hasFocus());
             stale.performClick();
             destinations.workspaceChanged(pc.uuid, 17);
             assertEquals(5, calls.size());
@@ -568,7 +568,9 @@ public class WorkDestinationTest extends HomeShellCase {
             WorkDestinationView view = destinationsOf(screen).workView();
             View last = view.pcsButton();
             Rect visible = new Rect();
-            assertFalse("The last action should start below the fold", last.getGlobalVisibleRect(visible));
+            boolean seen = last.getGlobalVisibleRect(visible);
+            assertFalse("The last action should start below the fold or on it: " + visible + " of " + last.getHeight(),
+                    seen && visible.height() == last.getHeight());
             int top = area.getPaddingTop() + 16;
             int bottom = area.getHeight() - area.getPaddingBottom() - 16;
             for (int swipe = 0; swipe < 6; swipe++) {

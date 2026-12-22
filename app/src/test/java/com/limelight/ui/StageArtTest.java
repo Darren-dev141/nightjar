@@ -42,6 +42,15 @@ import java.time.Duration;
 public class StageArtTest {
     private static int pictures;
 
+    @org.junit.Before
+    public void setUp() {
+        // Another test may have left the system's animations off.
+        android.provider.Settings.Global.putFloat(RuntimeEnvironment.getApplication().getContentResolver(),
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+        org.robolectric.util.ReflectionHelpers.callStaticMethod(android.animation.ValueAnimator.class, "setDurationScale",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(float.class, 1f));
+    }
+
     @After
     public void tearDown() {
         PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit().clear().commit();
@@ -134,7 +143,7 @@ public class StageArtTest {
     }
 
     @Test
-    @Config(qualifiers = "w960dp-h540dp-land-night-television-xhdpi")
+    @Config(qualifiers = "w960dp-h540dp-land-television-night-xhdpi")
     public void aTelevisionsWordsReadOverAnyPicture() throws Exception {
         assertWordsRead("television, night", AppTheme.Look.NIGHT);
     }

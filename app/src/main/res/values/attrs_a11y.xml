@@ -23,7 +23,6 @@
     <attr name="nightjarCardStrokeWidth" format="dimension" />
     <!-- What a press moves (res/animator): the full and the still version. Focus moves nothing. -->
     <attr name="nightjarPressAnimator" format="reference" />
-    <attr name="nightjarCardFocusAnimator" format="reference" />
     <attr name="nightjarPinKeyStyle" format="reference" />
     <!-- A TV library poster: its focus tween (large and small), its ring and its glow. High contrast thickens the
          ring and drops the glow; Reduce motion stops the zoom and the fades. -->

@@ -34,6 +34,8 @@ tv-home tv state=home host=native
 tv-home-day tv state=home host=native look=day
 tv-home-hc tv state=home host=native look=contrast
 tv-home-shelf tv state=home host=native keys=DPAD_DOWN,DPAD_RIGHT,DPAD_RIGHT
+tv-home-second tv state=home host=native keys=DPAD_DOWN,DPAD_DOWN
+tv-home-heading tv state=home host=native keys=DPAD_DOWN,DPAD_DOWN,DPAD_UP
 tv-home-noart tv state=home host=native session=idle noart=true
 tv-home-empty tv state=home host=native noapps=true
 tv-search tv state=home host=native click=home_search

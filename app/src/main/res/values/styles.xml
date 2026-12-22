@@ -137,7 +137,6 @@
         <item name="nightjarDangerFill">@color/danger_soft_fill</item>
         <item name="nightjarDangerBorder">@color/danger_border</item>
         <item name="nightjarDangerText">@color/danger_text</item>
-        <item name="nightjarCardFocusAnimator">@animator/tv_card_focus</item>
         <item name="nightjarPressAnimator">@animator/press</item>
         <item name="nightjarPinKeyStyle">@style/NightjarPinKey</item>
         <item name="nightjarPosterFocusAnimator">@animator/tv_poster_focus</item>
@@ -296,7 +295,6 @@
         <item name="nightjarDangerFill">@color/night_danger_soft_fill</item>
         <item name="nightjarDangerBorder">@color/night_danger_border</item>
         <item name="nightjarDangerText">@color/night_danger_text</item>
-        <item name="nightjarCardFocusAnimator">@animator/tv_card_focus</item>
         <item name="nightjarPressAnimator">@animator/press</item>
         <item name="nightjarPinKeyStyle">@style/NightjarPinKey</item>
         <item name="nightjarPosterFocusAnimator">@animator/tv_poster_focus</item>
@@ -421,7 +419,6 @@
         <item name="nightjarDangerFill">@color/nj_hc_color_night</item>
         <item name="nightjarDangerBorder">@color/nj_hc_color_error</item>
         <item name="nightjarDangerText">@color/nj_hc_color_error</item>
-        <item name="nightjarCardFocusAnimator">@animator/tv_card_focus_hc</item>
         <item name="nightjarPosterRing">@drawable/tv_poster_ring_hc</item>
         <item name="nightjarPosterGlow">@drawable/tv_focus_glow_none</item>
     </style>
@@ -433,7 +430,6 @@
 
     <!-- Reduced motion: focus changes only the ring, with no zoom. See Motion. -->
     <style name="ThemeOverlay.Nightjar.ReducedMotion" parent="">
-        <item name="nightjarCardFocusAnimator">@animator/tv_card_focus_static</item>
         <item name="nightjarPressAnimator">@animator/press_still</item>
         <item name="nightjarPosterFocusAnimator">@animator/tv_poster_focus_static</item>
         <item name="nightjarPosterRing">@drawable/tv_poster_ring_static</item>
@@ -442,7 +438,6 @@
     </style>
 
     <style name="ThemeOverlay.Nightjar.HighContrast.ReducedMotion" parent="ThemeOverlay.Nightjar.HighContrast">
-        <item name="nightjarCardFocusAnimator">@animator/tv_card_focus_hc_static</item>
         <item name="nightjarPressAnimator">@animator/press_still</item>
         <item name="nightjarPosterFocusAnimator">@animator/tv_poster_focus_static</item>
         <item name="nightjarPosterRing">@drawable/tv_poster_ring_hc_static</item>

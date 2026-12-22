@@ -63,7 +63,6 @@ public class HomeShellNavigationTest extends HomeShellCase {
         try {
             HomeShellTest.Home home = controller.get();
             showHosts(home, NativeApiFixtures.nativeHost("tower", "Tower", true));
-            View card = hostCard(home, "tower");
             View homeButton = home.findViewById(R.id.shell_home);
             View pcs = home.findViewById(R.id.shell_pcs);
             View settings = home.findViewById(R.id.shell_settings);
@@ -73,15 +72,17 @@ public class HomeShellNavigationTest extends HomeShellCase {
             View below = HomeShellTest.focusAfter(home, homeButton, View.FOCUS_DOWN);
             assertNotNull("down from the bar reaches a card", below);
             assertTrue("a card of the list", isInside(list(home), below));
-            // The library's game is first on the page; the PC's card sits under it.
             ConsoleHomeAdapter adapter = ReflectionHelpers.getField(home, "shelves");
             View first = adapter.cardView(list(home), adapter.initialFocus());
             assertNotNull(first);
-            assertSame("up from the PC's card reaches the game above it", first,
-                    HomeShellTest.focusAfter(home, card, View.FOCUS_UP));
-            View above = HomeShellTest.focusAfter(home, first, View.FOCUS_UP);
-            assertNotNull("up from the first card reaches the bar", above);
-            assertTrue("a button of the bar", isInside(home.findViewById(R.id.shell_bar), above));
+            // Over a shelf's cards stands its heading, which opens all of its games, and at the first one how Home is laid out.
+            View heading = HomeShellTest.focusAfter(home, first, View.FOCUS_UP);
+            assertNotNull("up from the first card", heading);
+            assertEquals("reaches its shelf's heading", R.id.shelf_head, heading.getId());
+            assertSame("beside it is View", list(home).findViewById(R.id.console_view),
+                    HomeShellTest.focusAfter(home, heading, View.FOCUS_RIGHT));
+            View above = walkUp(home, first, 6);
+            assertTrue("and then a button of the bar, not " + above, isInside(home.findViewById(R.id.shell_bar), above));
         } finally {
             controller.pause().stop().destroy();
         }
@@ -130,9 +131,9 @@ public class HomeShellNavigationTest extends HomeShellCase {
             assertNotNull("a phone keeps the list of cards", adapter);
             RecyclerView.ViewHolder top = list(home).findViewHolderForAdapterPosition(adapter.initialFocus());
             assertNotNull(top);
-            View above = HomeShellTest.focusAfter(home, top.itemView, View.FOCUS_UP);
-            assertNotNull("up from the first card reaches the top row", above);
-            assertTrue("a control of the top row (the tabs are at the foot)", isInside(home.findViewById(R.id.home_top_row), above));
+            // Over it stand its heading's View and the stage's actions.
+            View above = walkUp(home, top.itemView, 8);
+            assertTrue("a control of the top row (the tabs are at the foot), not " + above, isInside(home.findViewById(R.id.home_top_row), above));
             View below = HomeShellTest.focusAfter(home, above, View.FOCUS_DOWN);
             assertNotNull("down from the bar reaches a card", below);
             assertTrue("a card of the list", isInside(list(home), below));
@@ -154,7 +155,7 @@ public class HomeShellNavigationTest extends HomeShellCase {
             HomeShellTest.focusAfter(home, at, View.FOCUS_UP);
             if (!home.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP))) {
                 View next = HomeShellTest.focusAfter(home, at, View.FOCUS_UP);
-                if (next == null) return null;
+                assertNotNull("something above " + at + " after " + i + " steps", next);
                 if (next != at) next.requestFocus();
             }
             View now = home.getWindow().getDecorView().findFocus();
@@ -196,20 +197,13 @@ public class HomeShellNavigationTest extends HomeShellCase {
             FrameLayout.LayoutParams banner = (FrameLayout.LayoutParams) root.getLayoutParams();
             assertEquals(Gravity.BOTTOM, banner.gravity & Gravity.VERTICAL_GRAVITY_MASK);
             assertTrue(banner.bottomMargin >= home.getResources().getDimensionPixelSize(R.dimen.nj_size_tab_bar_height));
-            // A pad's hints stand there too: they ran through each other. The banner rests on them, and comes back down.
-            View hints = home.findViewById(R.id.home_hints);
-            View decor = home.getWindow().getDecorView();
-            hints.setVisibility(View.VISIBLE);
-            hints.layout(0, 0, 100, 40);
-            decor.getViewTreeObserver().dispatchOnGlobalLayout();
-            assertTrue("lifted over the hints: " + root.getTranslationY(), root.getTranslationY() <= -40);
-            hints.setVisibility(View.GONE);
-            decor.getViewTreeObserver().dispatchOnGlobalLayout();
-            assertEquals(0f, root.getTranslationY(), 0f);
+            // A pad's hints stood there too and ran through it: a phone has no such line, whatever key is pressed.
+            home.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN));
+            ShadowLooper.idleMainLooper();
+            assertFalse("no line of keys under the banner", home.findViewById(R.id.home_hints).isShown());
             // Over a bright sky their words vanished, and a cover's label read through the chip.
             int fill = ((GradientDrawable) root.getBackground()).getColor().getDefaultColor();
             assertTrue("dense over art: " + Integer.toHexString(fill), Color.alpha(fill) >= 0xD0);
-            assertEquals(R.drawable.glass_chip_over_art, shadowOf(hints.getBackground()).getCreatedFromResId());
         } finally {
             controller.pause().stop().destroy();
         }
@@ -318,6 +312,8 @@ public class HomeShellNavigationTest extends HomeShellCase {
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void onTelevisionNothingIsPaintedOverTheTopOfTheListWhileItScrolls() throws Exception {
+        // One shelf fills a TV's list: the grid is what scrolls by less than a row.
+        chooseGrid();
         ActivityController<HomeShellTest.Home> controller = home();
         try {
             HomeShellTest.Home home = controller.get();
@@ -325,7 +321,7 @@ public class HomeShellNavigationTest extends HomeShellCase {
             root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY));
             root.layout(0, 0, 1920, 1080);
-            RecyclerView list = showHosts(home, 14, NativeApiFixtures.nativeHost("tower", "Tower", true));
+            RecyclerView list = showHosts(home, 60, NativeApiFixtures.nativeHost("tower", "Tower", true));
             list.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY));
             list.layout(0, 0, 1920, 1080);
@@ -490,7 +486,7 @@ public class HomeShellNavigationTest extends HomeShellCase {
         }
     }
 
-    /** Right along the top of a TV: tabs, PC, View, search, then a wall. The remote has no other way up there. */
+    /** Right along the top of a TV: tabs, search, PC, then a wall. The remote has no other way up there. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void onATelevisionRightWalksTheWholeTopRow() {
@@ -502,7 +498,7 @@ public class HomeShellNavigationTest extends HomeShellCase {
             home.findViewById(R.id.home_pc).setVisibility(View.VISIBLE);
             layOut(home);
             View at = home.findViewById(R.id.shell_settings);
-            for (int id : new int[] {R.id.home_pc, R.id.console_view, R.id.home_search}) {
+            for (int id : new int[] {R.id.home_search, R.id.home_pc}) {
                 View next = at.focusSearch(View.FOCUS_RIGHT);
                 assertEquals(home.findViewById(id), next);
                 at = next;
@@ -565,8 +561,8 @@ public class HomeShellNavigationTest extends HomeShellCase {
 
     /**
      * nightjar#7 (TCL C6K): scrolled, the TV's shelves drew over the hero and the top row, since nothing clipped the
-     * list; and the last shelf could not reach the top. The list now clips at its own top, fades there, and has the
-     * foot to bring its last shelf up.
+     * list; and the last shelf could not reach the top. The list now clips at its own top, fades there, and every shelf is
+     * as high as the list, the last one too. Under it the list ends over the line of keys.
      */
     @Test
     @Config(qualifiers = "television")
@@ -577,12 +573,17 @@ public class HomeShellNavigationTest extends HomeShellCase {
             RecyclerView list = screen.findViewById(R.id.console_list);
             assertTrue(list instanceof TopFadeRecyclerView);
             assertTrue("fades at its top", list.isVerticalFadingEdgeEnabled());
-            float density = screen.getResources().getDisplayMetrics().density;
-            assertTrue("room for the last shelf to reach the top", list.getPaddingBottom() >= Math.round(244 * density));
+            assertTrue(list.getVerticalFadingEdgeLength() > 0);
             list.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY));
             list.layout(0, 168, 800, 568);
-            assertEquals(new Rect(0, 0, 800, 400), list.getClipBounds());
+            assertEquals(new Rect(0, 0, 800, 400 - list.getPaddingBottom()), list.getClipBounds());
+            assertTrue("room for the line of keys", list.getPaddingBottom() > 0);
+            ShadowLooper.idleMainLooper();
+            int shelf = ReflectionHelpers.getField(ReflectionHelpers.getField(screen, "shelves"), "rowHeight");
+            assertTrue(shelf > 0);
+            assertEquals("a shelf fills the list, so the last one reaches the top too",
+                    list.getHeight() - list.getPaddingTop() - list.getPaddingBottom(), shelf);
         } finally {
             controller.pause().stop().destroy();
         }
@@ -651,7 +652,11 @@ public class HomeShellNavigationTest extends HomeShellCase {
             assertTrue("without a strip, Down reaches the shelf below", isInside(
                     list(home).getLayoutManager().findViewByPosition(1), next));
             assertTrue(next.requestFocus());
-            assertSame(play, next.focusSearch(View.FOCUS_UP));
+            // Up from a card stops on its shelf's heading, which opens all of its games.
+            View heading = next.focusSearch(View.FOCUS_UP);
+            assertEquals(R.id.shelf_head, heading.getId());
+            assertTrue(heading.requestFocus());
+            assertSame(play, heading.focusSearch(View.FOCUS_UP));
         } finally {
             controller.pause().stop().destroy();
         }

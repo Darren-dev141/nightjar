@@ -62,6 +62,9 @@ final class HomeChrome {
         fixedStage = form() == GlassForm.TELEVISION ? activity.findViewById(R.id.home_stage) : null;
         if (fixedStage == null) HomeHints.fade(hints);
         else {
+            // A TV's rows go under the stage, which stands still: they fade there, a shelf only over what its heading keeps free at rest.
+            list.setVerticalFadingEdgeEnabled(true);
+            list.setFadingEdgeLength(metrics.px(shelves ? 8 : 16));
             // Nothing on Home clips its children, for the focus rings: the list does, at its own top, so its rows never draw over the stage.
             list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 list.setClipBounds(new Rect(0, 0, r - l, b - t - list.getPaddingBottom()));
