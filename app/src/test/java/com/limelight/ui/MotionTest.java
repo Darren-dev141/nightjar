@@ -91,16 +91,67 @@ public class MotionTest {
         NodeList items = parse("src/main/res/animator/press.xml").getElementsByTagName("item");
         assertEquals("pressed and at rest, no focus state", 2, items.getLength());
         assertTrue(((Element) items.item(0)).hasAttribute("android:state_pressed"));
-        assertEquals("@dimen/nj_press_scale", ((Element) ((Element) items.item(0)).getElementsByTagName("objectAnimator").item(0)).getAttribute("android:valueTo"));
-        NodeList still = parse("src/main/res/animator/press_still.xml").getElementsByTagName("objectAnimator");
-        for (int i = 0; i < still.getLength(); i++) {
-            assertEquals("1", ((Element) still.item(i)).getAttribute("android:valueTo"));
-            assertEquals("0", ((Element) still.item(i)).getAttribute("android:duration"));
+        assertEquals(java.util.Map.of("scaleX", "@dimen/nj_press_scale", "scaleY", "@dimen/nj_press_scale"), moves(tween((Element) items.item(0))));
+        Element still = tween(parse("src/main/res/animator/press_still.xml"));
+        assertEquals(java.util.Map.of("scaleX", "1", "scaleY", "1"), moves(still));
+        assertEquals("0", still.getAttribute("android:duration"));
+    }
+
+    /** The one animator of a state; several values stand in it, and no set. */
+    private static Element tween(Element state) {
+        assertEquals("no set of animators", 0, state.getElementsByTagName("set").getLength());
+        NodeList tweens = state.getElementsByTagName("objectAnimator");
+        assertEquals("one animator per state", 1, tweens.getLength());
+        return (Element) tweens.item(0);
+    }
+
+    /** What an animator moves, and to which value. */
+    private static java.util.Map<String, String> moves(Element tween) {
+        java.util.Map<String, String> moves = new java.util.HashMap<>();
+        NodeList values = tween.getElementsByTagName("propertyValuesHolder");
+        for (int i = 0; i < values.getLength(); i++) {
+            Element value = (Element) values.item(i);
+            moves.put(value.getAttribute("android:propertyName"), value.getAttribute("android:valueTo"));
         }
+        return moves;
     }
 
     private static Element parse(String path) throws Exception {
         return DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new File(path)).getDocumentElement();
+    }
+
+    /**
+     * A page or a menu that is built again lets go of controls that were never on a screen, while their animator still runs to
+     * its first state. Android 10 and older then restarted an animator set on every frame, for as long as the app lived.
+     */
+    @Test
+    @Config(sdk = {28, 29, 34})
+    public void anAnimatorOfAControlThatWasLetGoComesToRest() throws Exception {
+        for (int animator : new int[] {R.animator.press, R.animator.press_still, R.animator.tv_poster_focus, R.animator.tv_poster_focus_static}) {
+            java.lang.ref.WeakReference<android.view.View> gone = letGo(animator);
+            for (int i = 0; i < 40 && gone.get() != null; i++) {
+                System.gc();
+                System.runFinalization();
+                Thread.sleep(25);
+            }
+            assertEquals("the control was collected", null, gone.get());
+            org.robolectric.shadows.ShadowLooper looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper());
+            int frames = 0;
+            while (frames < 500 && looper.getNextScheduledTaskTime().toMillis() > 0) {
+                looper.runOneTask();
+                frames++;
+            }
+            assertTrue(RuntimeEnvironment.getApplication().getResources().getResourceEntryName(animator) + " still runs", frames < 500);
+        }
+    }
+
+    /** A control whose animator has started and which nothing holds on to. */
+    private static java.lang.ref.WeakReference<android.view.View> letGo(int animator) {
+        android.view.View view = new android.view.View(RuntimeEnvironment.getApplication());
+        view.setStateListAnimator(android.animation.AnimatorInflater.loadStateListAnimator(view.getContext(), animator));
+        view.setPressed(true);
+        view.setPressed(false);
+        return new java.lang.ref.WeakReference<>(view);
     }
 
     /** The poster tweens are the spec's: 200 ms to the focus scale, 150 ms back, 70 ms to the press scale; nothing else moves. */
@@ -111,39 +162,30 @@ public class MotionTest {
             boolean pressed = false, focused = false, rest = false;
             for (int i = 0; i < items.getLength(); i++) {
                 Element item = (Element) items.item(i);
-                NodeList tweens = item.getElementsByTagName("objectAnimator");
-                for (int t = 0; t < tweens.getLength(); t++) {
-                    String property = ((Element) tweens.item(t)).getAttribute("android:propertyName");
-                    assertTrue(spec[0] + " animates " + property, property.matches("scaleX|scaleY|translationZ"));
-                }
-                Element first = (Element) tweens.item(0);
+                Element tween = tween(item);
+                java.util.Map<String, String> moves = moves(tween);
+                assertEquals(spec[0], java.util.Set.of("scaleX", "scaleY", "translationZ"), moves.keySet());
+                assertEquals("both ways alike", moves.get("scaleX"), moves.get("scaleY"));
                 if (item.hasAttribute("android:state_pressed")) {
                     pressed = true;
-                    assertEquals("0.96", first.getAttribute("android:valueTo"));
-                    assertEquals("70", first.getAttribute("android:duration"));
+                    assertEquals("0.96", moves.get("scaleX"));
+                    assertEquals("70", tween.getAttribute("android:duration"));
                 } else if (item.hasAttribute("android:state_selected")) {
                     focused = true;
-                    assertEquals(spec[1], first.getAttribute("android:valueTo"));
-                    assertEquals("200", first.getAttribute("android:duration"));
+                    assertEquals(spec[1], moves.get("scaleX"));
+                    assertEquals("200", tween.getAttribute("android:duration"));
                 } else if (!item.hasAttribute("android:state_focused") && !item.hasAttribute("android:state_hovered")) {
                     rest = true;
-                    assertEquals("1", first.getAttribute("android:valueTo"));
-                    assertEquals("150", first.getAttribute("android:duration"));
+                    assertEquals("1", moves.get("scaleX"));
+                    assertEquals("150", tween.getAttribute("android:duration"));
                 }
             }
             assertTrue(spec[0], pressed && focused && rest);
         }
-        NodeList still = parse("src/main/res/animator/tv_poster_focus_static.xml").getElementsByTagName("objectAnimator");
-        java.util.Set<String> reset = new java.util.HashSet<>();
-        for (int i = 0; i < still.getLength(); i++) {
-            Element tween = (Element) still.item(i);
-            assertEquals("0", tween.getAttribute("android:duration"));
-            String property = tween.getAttribute("android:propertyName");
-            reset.add(property);
-            assertEquals(property, property.equals("translationZ") ? "0dp" : "1", tween.getAttribute("android:valueTo"));
-        }
+        Element still = tween(parse("src/main/res/animator/tv_poster_focus_static.xml"));
+        assertEquals("0", still.getAttribute("android:duration"));
         assertEquals("the still animator undoes everything the full one moves",
-                new java.util.HashSet<>(java.util.Arrays.asList("scaleX", "scaleY", "translationZ")), reset);
+                java.util.Map.of("scaleX", "1", "scaleY", "1", "translationZ", "0dp"), moves(still));
     }
 
     /** Focus gives a cover its ring and nothing else, and a press pushes it in. */
