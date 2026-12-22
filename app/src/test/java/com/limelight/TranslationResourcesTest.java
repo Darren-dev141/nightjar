@@ -271,15 +271,15 @@ public class TranslationResourcesTest {
         assertTrue(String.join("\n", problems), problems.isEmpty());
     }
 
-    /** The widget has only toasts, and Android 12 and later cut one after two lines, about this many columns on a phone. */
+    /** The widget and a stream's notes have only toasts, and Android 12 and later cut one after two lines, about this many columns. */
     @Test
-    public void whatTheWidgetSaysFitsATwoLineToastInEveryLanguage() throws Exception {
+    public void whatOnlyAToastSaysFitsTwoLinesInEveryLanguage() throws Exception {
         List<File> dirs = new ArrayList<>(java.util.Arrays.asList(translatedDirs()));
         dirs.add(new File("src/main/res/values"));
         for (File dir : dirs) {
             Map<String, Entry> strings = load(dir);
             for (String name : new String[] {"widget_wake_away", "widget_wake_no_mac", "widget_wake_failed", "widget_wake_sent",
-                    "scut_pc_gone", "wol_disabled"}) {
+                    "scut_pc_gone", "wol_disabled", "stream_wifi_direct_stopped", "stream_wifi_direct_miracast"}) {
                 Entry entry = strings.get(name);
                 assertNotNull(dir.getName() + ": " + name, entry);
                 for (String text : entry.values.values()) {

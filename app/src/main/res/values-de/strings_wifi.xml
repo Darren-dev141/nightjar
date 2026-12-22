@@ -35,6 +35,6 @@
     <string name="wifi_line_rhythm">Ruckel-Rhythmus: etwa alle %1$s</string>
     <string name="wifi_period_seconds">%1$d s</string>
     <string name="wifi_period_minutes">%1$s min</string>
-    <string name="stream_wifi_direct_stopped">Dieser Fernseher hat ständig auf Bildschirmfreigaben und Funklautsprecher gewartet und dabei sein WLAN unterbrochen. Nightjar hat das gestoppt.</string>
-    <string name="stream_wifi_direct_miracast">Bis der Fernseher wieder wartet, finden Handys (Miracast) und neue Funklautsprecher ihn vielleicht nicht.</string>
+    <string name="stream_wifi_direct_stopped">Die Gerätesuche dieses Fernsehers hat sein WLAN gestört. Nightjar hat sie gestoppt.</string>
+    <string name="stream_wifi_direct_miracast">Handys (Miracast) und neue Funklautsprecher finden ihn vorerst vielleicht nicht.</string>
 </resources>
