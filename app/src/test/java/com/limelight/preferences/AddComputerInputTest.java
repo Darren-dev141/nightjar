@@ -669,6 +669,8 @@ public class AddComputerInputTest {
             ReflectionHelpers.callInstanceMethod(controller.get(), "setSubmitting",
                     ReflectionHelpers.ClassParameter.from(boolean.class, false));
             controller.recreate();
+            // Made again while it was away, it is still away: the message waits for the player's return.
+            controller.restart().resume();
             Screen activity = controller.get();
             awaitMessage("It was used already.");
             assertTrue("not sent again", queue(activity).isEmpty());
