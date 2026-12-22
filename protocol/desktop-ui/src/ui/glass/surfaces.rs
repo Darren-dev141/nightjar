@@ -518,7 +518,7 @@ pub fn defer(ui: &Ui, shapes: Vec<Shape>) {
 /// [`defer`] for what has the focus: its ring may reach past the scroll area, whose edge would cut it
 /// straight. A focused thing has been scrolled into view, so nothing else shows over its neighbours.
 pub fn defer_focused(ui: &Ui, shapes: Vec<Shape>) {
-    let clip = ui.clip_rect().expand(focus_reach());
+    let clip = ui.clip_rect().expand(focus_reach(ui.ctx()));
     push_deferred(ui, clip, shapes);
 }
 

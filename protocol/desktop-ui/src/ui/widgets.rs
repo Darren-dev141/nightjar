@@ -8,9 +8,9 @@ mod buttons;
 pub use buttons::Tone;
 pub(crate) use buttons::{
     Face, Size, button, button_at_least, button_in, button_with, danger_button, pin_key,
-    primary_button, quiet_button, round_button, round_button_working, segments,
+    primary_button, quiet_button, round_button, segments,
 };
-pub(super) use buttons::{contextual_icon, link_button, quiet_icon, text_button};
+pub(super) use buttons::{link_button, quiet_icon, text_button};
 
 /// A switch, ruby when on; returns whether it changed.
 pub(crate) fn toggle(ui: &mut Ui, on: &mut bool) -> Response {

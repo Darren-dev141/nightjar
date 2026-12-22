@@ -36,7 +36,7 @@ fn grid(facts: &Facts, tv: bool) -> Vec<(&'static str, String)> {
             .collect();
         (!named.is_empty()).then(|| named.join(", "))
     };
-    let time = |label: &'static str, seconds: Option<u32>| {
+    let time = |label: &'static str, seconds: Option<u64>| {
         let hours = hours(seconds)?;
         Some(format!("{} {}", tr(label), trf("{} h", &[&hours])))
     };

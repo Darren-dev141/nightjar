@@ -380,18 +380,17 @@ impl Launcher {
                 None => self.press_play(host, game, state, commands),
             }
         }
-        let menu = GameTarget::Library {
-            app: game.app_id,
-            favourite: false,
-        };
-        let menu = Dialog::GameMenu {
+        let menu = || Dialog::GameMenu {
             host: host.id,
-            game: menu,
+            game: GameTarget::Library {
+                app: game.app_id,
+                favourite: false,
+            },
         };
         if main.needs.is_none()
             && let Some(anchor) = menu_request_going(ui, &play, None, main.said)
         {
-            self.open_menu(menu.clone(), anchor, "hero-play".into());
+            self.open_menu(menu(), anchor, "hero-play".into());
         }
         let mut x = play_rect.right() + ACTION_GAP;
         if problem {
@@ -413,7 +412,7 @@ impl Launcher {
         let asked = menu_request_going(ui, &options, None, en("Options"));
         let pressed = options.clicked().then_some(Anchor::Below(rect));
         if let Some(anchor) = asked.or(pressed) {
-            self.open_menu(menu, anchor, "hero-options".into());
+            self.open_menu(menu(), anchor, "hero-options".into());
         }
     }
 
