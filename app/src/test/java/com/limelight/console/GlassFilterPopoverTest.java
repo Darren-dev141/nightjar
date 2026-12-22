@@ -231,8 +231,8 @@ public class GlassFilterPopoverTest {
     private static boolean drawsForFocus(View view) {
         android.graphics.Bitmap[] looks = new android.graphics.Bitmap[2];
         for (int i = 0; i < 2; i++) {
-            android.graphics.drawable.Drawable background = view.getBackground().getConstantState()
-                    .newDrawable(view.getResources(), view.getContext().getTheme()).mutate();
+            // The app's own drawables have no constant state to copy from.
+            android.graphics.drawable.Drawable background = view.getBackground();
             background.setBounds(0, 0, 200, 80);
             background.setState(i == 0 ? new int[] {android.R.attr.state_enabled}
                     : new int[] {android.R.attr.state_enabled, android.R.attr.state_focused});
