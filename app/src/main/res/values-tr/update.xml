@@ -8,7 +8,7 @@
     <string name="title_check_updates_now">Güncellemeleri şimdi denetle</string>
     <string name="summary_check_updates_now">Daha yeni bir Nightjar sürümü olup olmadığını hemen denetleyin.</string>
     <string name="update_up_to_date">En son sürümü kullanıyorsunuz</string>
-    <string name="update_check_failed">Güncellemeler denetlenemedi</string>
+    <string name="update_check_failed">Güncellemeler denetlenemedi. İnternet bağlantınızı kontrol edin veya daha sonra yeniden deneyin.</string>
     <string name="update_available_title">Güncelleme var</string>
     <string name="update_available_message">%1$s sürümü mevcut. Sizdeki sürüm %2$s.</string>
     <string name="update_action_update">Güncelle</string>

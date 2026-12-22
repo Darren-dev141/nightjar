@@ -8,7 +8,7 @@
     <string name="title_check_updates_now">Rechercher les mises à jour maintenant</string>
     <string name="summary_check_updates_now">Vérifie immédiatement si une nouvelle version de Nightjar est disponible.</string>
     <string name="update_up_to_date">La version installée est la plus récente</string>
-    <string name="update_check_failed">Impossible de rechercher les mises à jour</string>
+    <string name="update_check_failed">Impossible de rechercher des mises à jour. Vérifiez votre connexion Internet ou réessayez plus tard.</string>
     <string name="update_available_title">Mise à jour disponible</string>
     <string name="update_available_message">La version %1$s est disponible. Vous avez la %2$s.</string>
     <string name="update_action_update">Mettre à jour</string>

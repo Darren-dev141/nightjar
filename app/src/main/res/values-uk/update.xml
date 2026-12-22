@@ -8,7 +8,7 @@
     <string name="title_check_updates_now">Перевірити оновлення зараз</string>
     <string name="summary_check_updates_now">Перевірити негайно наявність новішої версії Nightjar.</string>
     <string name="update_up_to_date">Встановлено останню версію</string>
-    <string name="update_check_failed">Не вдалося перевірити оновлення</string>
+    <string name="update_check_failed">Не вдалося перевірити оновлення. Перевірте з’єднання з інтернетом або спробуйте пізніше.</string>
     <string name="update_available_title">Доступне оновлення</string>
     <string name="update_available_message">Доступна версія %1$s. Зараз встановлено %2$s.</string>
     <string name="update_action_update">Оновити</string>

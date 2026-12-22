@@ -8,7 +8,7 @@
     <string name="title_check_updates_now">Kiểm tra bản cập nhật ngay</string>
     <string name="summary_check_updates_now">Kiểm tra ngay bản Nightjar mới hơn.</string>
     <string name="update_up_to_date">Bạn đang dùng phiên bản mới nhất</string>
-    <string name="update_check_failed">Không thể kiểm tra bản cập nhật</string>
+    <string name="update_check_failed">Không thể kiểm tra bản cập nhật. Hãy kiểm tra kết nối Internet hoặc thử lại sau.</string>
     <string name="update_available_title">Có bản cập nhật</string>
     <string name="update_available_message">Đã có phiên bản %1$s. Bạn đang dùng %2$s.</string>
     <string name="update_action_update">Cập nhật</string>

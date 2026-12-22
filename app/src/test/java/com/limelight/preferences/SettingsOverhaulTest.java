@@ -67,7 +67,7 @@ public class SettingsOverhaulTest {
             settle(screen);
             TextView title = (TextView) screen.findViewById(R.id.settings_title);
             assertEquals(View.VISIBLE, title.getVisibility());
-            assertEquals(screen.getString(R.string.settings_blanket_defaults), title.getText().toString());
+            assertEquals(screen.getString(R.string.settings), title.getText().toString());
             assertEquals(screen.getString(R.string.settings_defaults_scope), screen.contextLabel.getText().toString());
             assertTrue(screen.findViewById(R.id.settings_search_button).performClick());
             assertEquals(View.VISIBLE, ((SearchView) screen.findViewById(R.id.settings_search)).getVisibility());

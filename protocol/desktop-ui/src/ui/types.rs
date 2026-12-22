@@ -762,7 +762,8 @@ pub enum UpdateCheckStatus {
     Checking,
     UpToDate,
     Available(String),
-    Failed(String),
+    /// Why is in the log: GitHub's and the network's own words mean nothing to the player.
+    Failed,
 }
 
 /// What the launcher shows, borrowed from the app each frame.

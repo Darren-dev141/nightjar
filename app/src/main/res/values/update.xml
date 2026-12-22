@@ -14,7 +14,7 @@
     <string name="title_check_updates_now">Check for updates now</string>
     <string name="summary_check_updates_now">Check immediately for a newer Nightjar release.</string>
     <string name="update_up_to_date">You have the latest version</string>
-    <string name="update_check_failed">Couldn’t check for updates</string>
+    <string name="update_check_failed">Couldn’t check for updates. Check your internet connection, or try again later.</string>
     <string name="update_available_title">Update available</string>
     <string name="update_available_message">Version %1$s is available. You have %2$s.</string>
     <string name="update_action_update">Update</string>

@@ -239,11 +239,14 @@ fn check_now_asks_once_when_chosen_with_the_setting_off() {
         !updates.checking()
     });
     assert_eq!(updates.answer(), Some(Answer::Failed));
-    assert_eq!(Answer::Failed.toast(), Some("Couldn’t check for updates"));
+    assert_eq!(
+        Answer::Failed.toast(),
+        Some("Couldn’t check for updates. Check your internet connection, or try again later.")
+    );
     assert_eq!(Answer::Found.toast(), None, "the notice says it");
     assert!(matches!(
         updates.ui_status(),
-        crate::ui::UpdateCheckStatus::Failed(_)
+        crate::ui::UpdateCheckStatus::Failed
     ));
 }
 

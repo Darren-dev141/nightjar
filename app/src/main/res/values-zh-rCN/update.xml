@@ -8,7 +8,7 @@
     <string name="title_check_updates_now">立即检查更新</string>
     <string name="summary_check_updates_now">立即检查是否有新版 Nightjar。</string>
     <string name="update_up_to_date">已是最新版本</string>
-    <string name="update_check_failed">无法检查更新</string>
+    <string name="update_check_failed">无法检查更新。请检查互联网连接，或稍后再试。</string>
     <string name="update_available_title">有可用更新</string>
     <string name="update_available_message">版本 %1$s 可用。当前版本为 %2$s。</string>
     <string name="update_action_update">更新</string>
