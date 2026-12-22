@@ -336,7 +336,7 @@ final class MediaCodecFramePresenter {
                 if (tracksReleaseDiagnostic()) {
                     recordObservedRelease(RELEASE_STATE_INACTIVE, "not lowest latency");
                 }
-                queueOutputForDisplay(outIndex, ptsUs);
+                if (!releaseInGameRhythm(outIndex, ptsUs)) queueOutputForDisplay(outIndex, ptsUs);
             }
         }
         // Confirm deferred MediaTek full-range fallback only after releasing/queuing the current
@@ -548,6 +548,26 @@ final class MediaCodecFramePresenter {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Balanced on a screen faster than the stream: a picture of a steady slower game goes out at once with the time of
+     * its refresh ({@link MediaCodecVsyncPacer#beatDisplayNs}). False: it waits for the vsync callback.
+     */
+    private boolean releaseInGameRhythm(int index, long ptsUs) {
+        long releaseNs = r.nowNs();
+        long displayAtNs = r.vsyncPacer.beatDisplayNs(ptsUs, releaseNs);
+        if (displayAtNs == 0) return false;
+        dropOutputsQueuedForDisplay();
+        if (displayQueueDropDue(releaseNs)) {
+            dropForDisplayQueue(index, releaseNs);
+        } else {
+            countRenderRelease(index, releaseNs, r.vsyncPacer.refreshSlotHandoffNs(releaseNs, displayAtNs), displayAtNs);
+            releaseOutputFrame(index, displayAtNs);
+            r.noteFrameRendered();
+        }
+        r.frameLatencyStats.onArtemisDecodeCounted(ptsUs);
+        return true;
     }
 
     int releaseNewestOutput(int outIndex, long ptsUs, BufferInfo info, long outputDrainStartNs) {
@@ -798,6 +818,9 @@ final class MediaCodecFramePresenter {
                 // reporting 60 Hz UI mode, nightjar#231): release immediately instead of quantizing to 60 Hz.
                 displayAtNs = releaseNs;
                 handoffAtNs = releaseNs;
+            } else if (!displayQueueDrop && !fastVsyncActive &&
+                    (displayAtNs = r.vsyncPacer.beatDisplayNs(lastPtsUs, releaseNs)) != 0) {
+                handoffAtNs = r.vsyncPacer.refreshSlotHandoffNs(releaseNs, displayAtNs);
             } else if (r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ||
                     r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_CAP_FPS) {
                 displayAtNs = r.vsyncPacer.smoothDisplayNs(releaseNs);
