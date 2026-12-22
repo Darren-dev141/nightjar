@@ -35,7 +35,7 @@ permissions:
 # One group for each release or tested commit: GitHub keeps a single waiting run in a group, and a Mac run of
 # other code must not push out the one a release waits for. Publishing has a group of its own below.
 concurrency:
-  group: release-apple-${{ inputs.tag || github.event.client_payload.sha || 'latest' }}
+  group: release-apple-${{ inputs.tag || github.event.client_payload.sha || 'latest' }}${{ inputs.build_only && '-build' || '' }}
   cancel-in-progress: false
 
 defaults:
