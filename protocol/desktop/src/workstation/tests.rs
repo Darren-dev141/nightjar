@@ -968,7 +968,7 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
     assert_eq!(clip_state.lock().unwrap().sets, 1);
     assert!(clip_state.lock().unwrap().owned);
 
-    // The PC takes the right to read back and leaves the one to write: the text goes at once.
+    // Turning the sync off here only ends the exchange.
     let mut read_on = |coord: &mut WorkCoordinator, on: bool| {
         let work = hosts.get_mut(id).unwrap().native.work.as_mut().unwrap();
         work.device_settings.clipboard_write_enabled = true;
@@ -976,13 +976,25 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
         assert!(work.grants.can_clipboard_read() && work.grants.can_clipboard_write());
         coord.sync_clipboard_access(id, &hosts);
     };
-    read_on(&mut coord, true);
-    assert!(clip_state.lock().unwrap().owned);
-    read_on(&mut coord, false);
+    for on in [true, false, true] {
+        read_on(&mut coord, on);
+        assert!(clip_state.lock().unwrap().owned);
+    }
+    // The PC takes the right to read back and leaves the one to write: the text goes at once.
+    let mut withdrawn = work_status(WorkPhase::Active, true);
+    withdrawn.revision += 1;
+    withdrawn.caller.clipboard_read = false;
+    let mut withdraw = |coord: &mut WorkCoordinator| {
+        withdrawn.revision += 1;
+        let status = WorkstationEvent::Status(Ok(withdrawn.clone()));
+        coord.handle_event(id, status, &mut launcher, &mut hosts);
+        assert!(coord.has_active_session());
+    };
+    withdraw(&mut coord);
     assert!(!clip_state.lock().unwrap().owned);
     // Only at that moment: a code copied since stays.
     clip_state.lock().unwrap().owned = true;
-    read_on(&mut coord, false);
+    withdraw(&mut coord);
     assert!(clip_state.lock().unwrap().owned);
 
     // Another app in front: sound stops, but the text can still be pasted there.
@@ -1020,8 +1032,179 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(!coord.has_active_session());
-    // The session ended while another app was in front: now the text from Work goes.
+    // The connection was lost while another app was in front, and Work offers to resume.
+    assert!(coord.detached_sessions.contains_key(&id));
+    assert!(clip_state.lock().unwrap().owned);
+    coord.shutdown();
     assert!(!clip_state.lock().unwrap().owned);
+}
+
+/// What came from Work stays on the clipboard until somebody has really left Work.
+#[test]
+fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
+    use std::sync::atomic::AtomicU32;
+    struct Clip(Arc<AtomicU32>);
+    impl WorkClipboardBackend for Clip {
+        fn get_text(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn set_text(&mut self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn clear_session_state(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Then {
+        Ended,
+        ReadWithdrawn,
+        Unpaired,
+        EndedFromHere,
+        Resumed,
+        NightjarCloses,
+        // Without a lost connection.
+        Disconnected,
+        ResetForAFile,
+    }
+    use Then::*;
+    for then in [
+        Ended,
+        ReadWithdrawn,
+        Unpaired,
+        EndedFromHere,
+        Resumed,
+        NightjarCloses,
+        Disconnected,
+        ResetForAFile,
+    ] {
+        let (mut hosts, id, identity) = setup_host(true);
+        let clears = Arc::new(AtomicU32::new(0));
+        let mut coord = WorkCoordinator::new();
+        coord.clipboard_backend = Box::new(Clip(Arc::clone(&clears)));
+        let mut launcher = test_launcher();
+        let mut status = work_status(WorkPhase::Active, true);
+        let mut say = |coord: &mut WorkCoordinator,
+                       launcher: &mut Launcher,
+                       hosts: &mut Hosts,
+                       phase,
+                       clipboard_read| {
+            status.revision += 1;
+            status.phase = phase;
+            status.caller.clipboard_read = clipboard_read;
+            let event = WorkstationEvent::Status(Ok(status.clone()));
+            coord.handle_event(id, event, launcher, hosts);
+            let _ = coord.poll_runtime();
+        };
+        say(
+            &mut coord,
+            &mut launcher,
+            &mut hosts,
+            WorkPhase::Active,
+            true,
+        );
+        let mut server = PassiveLoopbackServer::spawn(&identity, "kept_1", 7);
+        let ticket = control_ticket("kept_1", 7, "desktop", server.port());
+        let start = SessionAction::Start {};
+        deliver_ticket(&mut coord, &mut launcher, &mut hosts, id, 1, start, ticket);
+        server.wait_accepted();
+        let since = clears.load(Ordering::SeqCst);
+        let gone = || clears.load(Ordering::SeqCst) - since;
+        if matches!(then, Disconnected | ResetForAFile) {
+            if then == ResetForAFile {
+                coord.pending_file_transport_reset = Some(PendingFileTransportReset {
+                    host_id: id,
+                    generation: 7,
+                    revision: 4,
+                    stage: FileTransportResetStage::Disconnecting {
+                        disconnect_request_id: 2,
+                    },
+                    queued_ops: VecDeque::new(),
+                });
+            }
+            let released = control_ticket("released", 7, "desktop", 0);
+            let action = SessionAction::Disconnect {};
+            deliver_ticket(
+                &mut coord,
+                &mut launcher,
+                &mut hosts,
+                id,
+                2,
+                action,
+                released,
+            );
+            let _ = coord.poll_runtime();
+            assert!(coord.detached_sessions.contains_key(&id), "{then:?}");
+            assert_eq!(gone(), u32::from(then == Disconnected), "{then:?}");
+            server.close();
+            coord.shutdown();
+            continue;
+        }
+        server.close();
+        let deadline = Instant::now() + std::time::Duration::from_secs(3);
+        while Instant::now() < deadline && coord.has_active_session() {
+            let _ = coord.poll_runtime();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!coord.has_active_session());
+        say(
+            &mut coord,
+            &mut launcher,
+            &mut hosts,
+            WorkPhase::Detached,
+            true,
+        );
+        assert_eq!(gone(), 0, "{then:?}: Work still offers to resume");
+        match then {
+            Ended => say(
+                &mut coord,
+                &mut launcher,
+                &mut hosts,
+                WorkPhase::Ended,
+                true,
+            ),
+            ReadWithdrawn => say(
+                &mut coord,
+                &mut launcher,
+                &mut hosts,
+                WorkPhase::Detached,
+                false,
+            ),
+            Unpaired => {
+                coord.teardown_host_session(id, Some(LossReason::Revoked));
+                let _ = coord.poll_runtime();
+            }
+            EndedFromHere => {
+                let released = control_ticket("released", 7, "desktop", 0);
+                let action = SessionAction::End { confirm_end: true };
+                deliver_ticket(
+                    &mut coord,
+                    &mut launcher,
+                    &mut hosts,
+                    id,
+                    3,
+                    action,
+                    released,
+                );
+            }
+            Resumed => {
+                let mut server = PassiveLoopbackServer::spawn(&identity, "kept_2", 7);
+                let ticket = control_ticket("kept_2", 7, "desktop", server.port());
+                let resume = SessionAction::Resume {};
+                deliver_ticket(&mut coord, &mut launcher, &mut hosts, id, 3, resume, ticket);
+                server.wait_accepted();
+                let _ = coord.poll_runtime();
+                assert!(coord.has_active_session());
+                assert_eq!(gone(), 0, "the same Work goes on");
+                coord.shutdown();
+                server.close();
+            }
+            NightjarCloses => coord.shutdown(),
+            Disconnected | ResetForAFile => unreachable!(),
+        }
+        assert_ne!(gone(), 0, "{then:?}");
+        coord.shutdown();
+    }
 }
 
 #[test]

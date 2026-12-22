@@ -898,6 +898,43 @@ public class WorkSessionControllerMediaTest {
     }
 
     @Test
+    public void aCopyFromWorkStaysWhileResumingIsOfferedAndGoesWhenWorkIsOver() {
+        String detached = STATUS_ACTIVE.replace("\"phase\":\"active\"", "\"phase\":\"detached\"")
+                .replaceFirst("\"controller\":\\{[^}]*\\},", "").replace("\"revision\":7", "\"revision\":8");
+        String[] ends = {
+                detached.replace("\"phase\":\"detached\"", "\"phase\":\"ended\""),
+                STATUS_ACTIVE.replace("\"revision\":7", "\"revision\":8").replace("\"device\":\"Laptop\"", "\"device\":\"Somebody else's\""),
+                detached.replace("\"clipboard_read\":true", "\"clipboard_read\":false"),
+        };
+        bridge.reconnectSupported = true;
+        for (String end : ends) {
+            Fixture fixture = createController();
+            attach(fixture);
+            int before = clipboard.clears;
+            bridge.connected = false;
+            fixture.controller.pollLive();
+            assertTrue(fixture.controller.state().isDetached());
+            for (int i = 0; i < 2; i++) {
+                transport.reply("pc", "workstation.status", NativeApiFixtures.ok(detached));
+                fixture.controller.refresh(true);
+                assertEquals(before, clipboard.clears);
+            }
+            transport.reply("pc", "workstation.status", NativeApiFixtures.ok(end));
+            fixture.controller.refresh(true);
+            assertEquals(end, before + 1, clipboard.clears);
+            fixture.controller.release();
+        }
+        // Closing Nightjar's Work without an answer to the offer is leaving it too.
+        Fixture fixture = createController();
+        attach(fixture);
+        bridge.connected = false;
+        fixture.controller.pollLive();
+        int before = clipboard.clears;
+        fixture.controller.release();
+        assertEquals(before + 1, clipboard.clears);
+    }
+
+    @Test
     public void explicitBrowserCopyFencesQueuedRemoteClipboardAndKeepsNewerContentAndFileOffers() {
         List<Runnable> deferredMain = new ArrayList<>();
         Fixture fixture = createController(deferredMain::add);

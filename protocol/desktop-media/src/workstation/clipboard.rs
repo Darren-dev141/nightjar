@@ -192,6 +192,8 @@ enum SdlPublishedOwnership {
 pub struct SdlWorkClipboard<O: OsClipboard = Sdl> {
     os: O,
     published: SdlPublishedOwnership,
+    /// [`OsClipboard::change_number`] after the last copy from Work: while it stays, that copy is there.
+    number: Option<u64>,
     pending_self_updates: u32,
     local_change_seq: u64,
     /// When to try clearing it again, and how long to wait after that. Set while it is still to do.
@@ -219,13 +221,18 @@ impl SdlWorkClipboard {
 impl<O: OsClipboard> SdlWorkClipboard<O> {
     fn note_published(&mut self, published: SdlPublishedOwnership) {
         self.published = published;
+        self.number = self.os.change_number();
         self.pending_self_updates = self.pending_self_updates.saturating_add(1);
         self.clearing = None;
     }
 
     fn held(&self) -> Held {
+        let number = self.os.change_number();
         let from_work = match &self.published {
             SdlPublishedOwnership::None => false,
+            _ if number.is_some() && number == self.number => true,
+            // SDL hears of another program's copy only with the next focus.
+            SdlPublishedOwnership::Image { .. } if number.is_some() => false,
             SdlPublishedOwnership::Image { live } => live.load(Ordering::SeqCst),
             // If an image is now present, our text no longer owns the clipboard.
             SdlPublishedOwnership::Text(_) if !self.os.ready() || self.os.has_image() => false,
@@ -434,7 +441,11 @@ impl<O: OsClipboard> WorkClipboardBackend for SdlWorkClipboard<O> {
     }
 
     fn note_external_clipboard_update(&mut self) {
-        if self.pending_self_updates > 0 {
+        if self.os.change_number().is_some() {
+            if self.held() == Held::FromWork {
+                return;
+            }
+        } else if self.pending_self_updates > 0 {
             self.pending_self_updates -= 1;
             return;
         }
@@ -1481,6 +1492,17 @@ mod tests {
         text: Option<String>,
         busy: bool,
         clears: u32,
+        /// Windows and macOS count every change.
+        number: Option<u64>,
+        /// SDL still lists the picture that Work copied before.
+        old_picture: bool,
+    }
+
+    impl FakeOs {
+        fn copied(&mut self, text: &str) {
+            self.text = Some(text.into());
+            self.number = self.number.map(|number| number + 1);
+        }
     }
 
     impl OsClipboard for FakeOs {
@@ -1495,10 +1517,10 @@ mod tests {
             Ok(Some(if self.busy { String::new() } else { text }))
         }
         fn has_image(&self) -> bool {
-            false
+            self.old_picture
         }
         fn set_text(&mut self, text: &str) -> Result<(), String> {
-            self.text = Some(text.replace("\r\n", "\n").replace('\n', "\r\n"));
+            self.copied(&text.replace("\r\n", "\n").replace('\n', "\r\n"));
             Ok(())
         }
         fn clear(&mut self) -> bool {
@@ -1508,6 +1530,76 @@ mod tests {
             }
             !self.busy
         }
+        fn change_number(&self) -> Option<u64> {
+            self.number
+        }
+    }
+
+    /// Work's clipboard on Windows or a Mac, where each change has a number.
+    fn counting() -> SdlWorkClipboard<FakeOs> {
+        let mut work = SdlWorkClipboard::<FakeOs>::default();
+        work.os.number = Some(7);
+        work
+    }
+
+    fn a_picture_is_copied_in_work(work: &mut SdlWorkClipboard<FakeOs>) {
+        work.os.number = work.os.number.map(|number| number + 1);
+        work.note_published(SdlPublishedOwnership::Image {
+            live: Arc::new(AtomicBool::new(true)),
+        });
+    }
+
+    #[test]
+    fn a_copy_that_sdl_has_not_heard_of_yet_stays() {
+        let mut work = counting();
+        a_picture_is_copied_in_work(&mut work);
+        // In another program, with Work in the background: no window of Nightjar got the focus.
+        work.os.copied("mine");
+        assert!(!work.owns_current_os_clipboard());
+        work.clear_session_state();
+        assert_eq!(work.os.text.as_deref(), Some("mine"));
+
+        a_picture_is_copied_in_work(&mut work);
+        assert!(work.owns_current_os_clipboard());
+        let clears = work.os.clears;
+        work.clear_session_state();
+        assert_eq!(work.os.clears, clears + 1);
+    }
+
+    #[test]
+    fn text_from_work_goes_although_sdl_still_lists_an_earlier_picture() {
+        let mut work = counting();
+        a_picture_is_copied_in_work(&mut work);
+        work.set_text("from Work").unwrap();
+        work.os.old_picture = true;
+        assert!(work.owns_current_os_clipboard());
+        work.clear_session_state();
+        assert_eq!(work.os.text, None);
+    }
+
+    #[test]
+    fn with_change_numbers_one_event_is_never_taken_for_another() {
+        let mut work = counting();
+        work.set_text("from Work").unwrap();
+        // SDL reports Work's own copy with the next focus, once or not at all.
+        let before = work.local_change_seq();
+        work.note_external_clipboard_update();
+        work.note_external_clipboard_update();
+        assert_eq!(work.local_change_seq(), before);
+        assert!(work.owns_current_os_clipboard());
+        // Somebody's own copy counts with its first event, even without one for Work's before it.
+        work.set_text("again from Work").unwrap();
+        work.os.copied("mine");
+        work.note_external_clipboard_update();
+        assert_ne!(work.local_change_seq(), before);
+        work.clear_session_state();
+        assert_eq!(work.os.text.as_deref(), Some("mine"));
+        // A clipboard manager that writes Work's text back doesn't make it theirs.
+        work.set_text("from Work").unwrap();
+        work.os.copied("from Work");
+        work.note_external_clipboard_update();
+        work.clear_session_state();
+        assert_eq!(work.os.text, None);
     }
 
     #[test]

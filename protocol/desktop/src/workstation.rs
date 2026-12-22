@@ -558,8 +558,10 @@ pub struct WorkCoordinator {
     /// Latest synced desktop `work_shortcut_mode` applied to `runtime.media_input_mut()`.
     shortcut_mode: nightjar_desktop_media::workstation::input::WorkShortcutMode,
     local_clipboard_dirty: bool,
-    /// Copies from Work come to this device's clipboard.
-    clipboard_read_on: bool,
+    /// The PC lets this device have what is copied in Work.
+    clipboard_read_allowed: bool,
+    /// The PC whose lost connection Work offers to resume: its copies stay until that is over.
+    clipboard_kept_for: Option<u64>,
     clipboard_upload_route_held: bool,
     /// Suppresses Workstation's stereo SDL audio sink while a GameStream is connecting or active
     /// so SDL3 releases the 2-channel physical device before surround GameStream audio opens (#299).
@@ -680,7 +682,8 @@ impl WorkCoordinator {
             clipboard_backend,
             shortcut_mode: nightjar_desktop_media::workstation::input::WorkShortcutMode::Smart,
             local_clipboard_dirty: false,
-            clipboard_read_on: false,
+            clipboard_read_allowed: false,
+            clipboard_kept_for: None,
             clipboard_upload_route_held: false,
             stream_audio_suppressed: false,
             #[cfg(test)]
@@ -1355,9 +1358,20 @@ impl WorkCoordinator {
         self.pause_local_media();
     }
 
+    /// The connection to `host_id` was lost. While Work offers to resume, nobody has left it.
+    fn flush_local_media_lost(&mut self, host_id: u64) {
+        if self.detached_sessions.contains_key(&host_id) {
+            self.pause_local_media();
+            self.clipboard_kept_for = Some(host_id);
+        } else {
+            self.flush_local_media_teardown();
+        }
+    }
+
     /// Work was left: closed, disconnected, handed over, signed out or refused. What came from it goes too.
     fn flush_local_media_teardown(&mut self) {
         self.pause_local_media();
+        self.clipboard_kept_for = None;
         if let Some(rt) = self.runtime.as_mut() {
             rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
         } else {
@@ -3920,13 +3934,14 @@ impl WorkCoordinator {
         let os_write_allowed = auto_write || !file_write_grants;
         rt.set_os_clipboard_sync(os_read_allowed, os_write_allowed);
         rt.sync_clipboard_grant(access);
-        if std::mem::replace(&mut self.clipboard_read_on, auto_read) && !auto_read {
-            // What may no longer come from Work doesn't stay either.
-            self.clipboard_backend.clear_session_state();
-        }
         if !access.read && !access.write {
-            rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
+            rt.media_clipboard_mut().teardown();
             self.local_clipboard_dirty = false;
+        }
+        let allowed = work.grants.can_clipboard_read();
+        if std::mem::replace(&mut self.clipboard_read_allowed, allowed) && !allowed {
+            // The PC took the permission back. Turning the sync off here only ends the exchange.
+            self.clipboard_backend.clear_session_state();
         }
     }
 
@@ -4048,6 +4063,9 @@ impl WorkCoordinator {
                         self.detached_sessions.remove(&host_id);
                     }
                     self.clear_host_session_ui_snapshots(host_id, hosts);
+                }
+                if self.clipboard_kept_for == Some(host_id) && !status.caller.clipboard_read {
+                    self.flush_local_media_teardown();
                 }
                 // If the host ended or blocked the workstation while we had a live runtime, tear down immediately.
                 let live_phase = hosts
@@ -4750,7 +4768,11 @@ impl WorkCoordinator {
                         _ => {}
                     }
                 }
-                self.flush_local_media_teardown();
+                if is_reset_disconnect {
+                    self.flush_local_media_lost(host_id);
+                } else {
+                    self.flush_local_media_teardown();
+                }
                 self.sync_webauthn_banner(launcher);
                 self.clear_host_session_ui_snapshots(host_id, hosts);
                 if let Some(entry) = self.hosts.get_mut(&host_id) {
@@ -4773,6 +4795,9 @@ impl WorkCoordinator {
                 // Request was sent while detached (e.g. End/Restart from detached Overview).
                 if !matches!(action, SessionAction::Disconnect {}) {
                     self.detached_sessions.remove(&host_id);
+                }
+                if self.clipboard_kept_for == Some(host_id) {
+                    self.flush_local_media_teardown();
                 }
                 self.clear_host_session_ui_snapshots(host_id, hosts);
                 if let Some(entry) = self.hosts.get_mut(&host_id) {
@@ -4947,7 +4972,12 @@ impl WorkCoordinator {
             }
             self.clear_host_session_ui_snapshots(old_host, hosts);
         }
-        self.flush_local_media_teardown();
+        if retained && self.clipboard_kept_for == Some(host_id) {
+            // The same Work goes on, unless connecting fails.
+            self.pause_local_media();
+        } else {
+            self.flush_local_media_teardown();
+        }
 
         let (Some(identity), Some(host)) = (hosts.identity().cloned(), hosts.get(host_id)) else {
             launcher.toast(en("Client identity or paired PC is unavailable."));
@@ -5022,6 +5052,7 @@ impl WorkCoordinator {
                 let new_identity = AttachmentIdentity::from_ticket(host_id, epoch, &ticket);
                 self.active_identity = Some(new_identity.clone());
                 self.runtime = Some(rt);
+                self.clipboard_kept_for = None;
                 self.sync_work_input_settings(launcher, hosts);
                 self.sync_runtime_capabilities_and_peripherals(host_id, hosts);
                 self.sync_clipboard_access(host_id, hosts);
@@ -5257,7 +5288,7 @@ impl WorkCoordinator {
                     }
                 }
             }
-            self.flush_local_media_teardown();
+            self.flush_local_media_lost(host_id);
         } else if loss.is_some() {
             self.detached_sessions.remove(&host_id);
         }
@@ -5329,6 +5360,13 @@ impl WorkCoordinator {
     fn poll_runtime_mode(&mut self, media_fast: bool) -> WorkMediaPoll {
         if !media_fast {
             self.clipboard_backend.retry_clear(Instant::now());
+            // Resuming is no longer offered: Work was ended, taken over or unpaired.
+            if self
+                .clipboard_kept_for
+                .is_some_and(|host_id| !self.detached_sessions.contains_key(&host_id))
+            {
+                self.flush_local_media_teardown();
+            }
         }
         let Some(rt) = self.runtime.as_mut() else {
             return WorkMediaPoll {
@@ -5416,8 +5454,8 @@ impl WorkCoordinator {
                     entry.extras.ticket_scope = None;
                     entry.last_video_display_layout = None;
                 }
+                self.flush_local_media_lost(host_id);
             }
-            self.flush_local_media_teardown();
             self.pending_ui_state_changed = media_fast;
             return WorkMediaPoll {
                 state_changed: true,

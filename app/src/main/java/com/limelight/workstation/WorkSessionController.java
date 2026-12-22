@@ -145,6 +145,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private final WorkVideoDecoder videoDecoder;
     private final WorkAudioPlayer audioPlayer;
     private final WorkClipboardBridge clipboardBridge;
+    /** The connection was lost, and what came from Work stays until resuming it is over. */
+    private boolean clipboardKeptToResume;
     private final WorkWebAuthnBridge webAuthnBridge;
     private final Host host;
     @Nullable private final byte[] hostCertDer;
@@ -1826,7 +1828,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
         manualInputReleased = false;
         releasedByFocusLoss = false;
         focusRegainedWhilePaused = false;
-        clearLiveMediaOnLoss();
+        if (bridge.supportsReconnect()) stopLiveMediaToResume();
+        else clearLiveMediaOnLoss();
         inputRouter.releaseHeldInput();
         if (bridge.supportsReconnect()) {
             stopPollLoop();
@@ -3256,13 +3259,12 @@ public final class WorkSessionController implements WorkHostState.Listener {
             if (clipboardRequested && attached && !inputReleased) {
                 bridge.controlChannel("{\"op\":\"stop_clipboard\"}");
             }
-            if (attached && liveControl && inputReleased && state.grants().canClipboardRead()
-                    && state.clipboardReadEnabled()) {
+            if (clipboardKeptToResume || (attached && liveControl && state.grants().canClipboardRead())) {
                 clipboardBridge.pause();
             } else {
                 clipboardBridge.detach();
             }
-            // The permission went away, not only the focus.
+            // The permission went away or the exchange was turned off, not only the focus.
             if (attached && !inputReleased) clipboardBridge.startSession();
             clipboardRequested = false;
             lastClipboardRead = false;
@@ -3298,7 +3300,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     lastClipboardFilesWrite = filesWrite;
                 }
             }
-            clipboardBridge.updateGrants(read, write);
+            clipboardBridge.updateGrants(read, write, state.grants().canClipboardRead());
             clipboardBridge.catchUp(System.nanoTime() / 1_000_000L);
         }
 
@@ -3560,8 +3562,19 @@ public final class WorkSessionController implements WorkHostState.Listener {
         microphoneHostStopped = false;
     }
 
+    /** The connection is gone, but Work offers to resume: nobody has left it, so its copies stay. */
+    private void stopLiveMediaToResume() {
+        stopLiveMedia();
+        clipboardKeptToResume = true;
+    }
+
     private void clearLiveMediaOnLoss() {
         stopLiveMedia();
+        clearClipboard();
+    }
+
+    private void clearClipboard() {
+        clipboardKeptToResume = false;
         clipboardBridge.detach();
     }
 
@@ -4004,6 +4017,11 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 && !ticket.token.isEmpty();
         if (!hold) {
             attachingTicket = null;
+            // Work was ended, disconnected or taken over instead of resumed, or the PC withdrew the permission.
+            if (clipboardKeptToResume && (releasedAck || !state.isDetached()
+                    || !state.grants().canClipboardRead())) {
+                clearClipboard();
+            }
             if (disconnectRetention && attachedTicket != null) {
                 stopPollLoop();
                 clearLiveMediaOnLoss();
@@ -4036,7 +4054,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     && !releasedAck && !handoffOrDisconnect && state.isDetached()) {
                 // Reconnectable transport loss: keep resumable downloads and native handle alive.
                 stopPollLoop();
-                clearLiveMediaOnLoss();
+                stopLiveMediaToResume();
                 inputRouter.releaseHeldInput();
                 attachedTicket = null;
                 attachedPhase = null;
@@ -4126,6 +4144,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
             return;
         }
         attachedTicket = token;
+        clipboardKeptToResume = false;
         clipboardBridge.startSession();
         suppressedTicket = null;
         attachedRevision = state.revision();

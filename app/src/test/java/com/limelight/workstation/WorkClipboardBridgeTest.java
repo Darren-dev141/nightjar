@@ -357,6 +357,27 @@ public class WorkClipboardBridgeTest {
     }
 
     @Test
+    public void turningTheExchangeOffHereKeepsWhatCameUntilThePcWithdrawsItOrWorkEnds() {
+        FakeClipboard clipboard = new FakeClipboard();
+        WorkClipboardBridge bridge = new WorkClipboardBridge(clipboard, null);
+        for (boolean write : new boolean[]{true, false}) {
+            clipboard.clears = 0;
+            bridge.sync(grants(true, true), true, write);
+            assertTrue(bridge.applyRemote(1, "from the host"));
+            bridge.sync(grants(true, true), false, write);
+            bridge.sync(grants(true, true), false, write);
+            assertFalse(bridge.applyRemote(2, "too late"));
+            assertEquals(0, clipboard.clears);
+            bridge.sync(grants(false, true), false, write);
+            assertEquals("Read clipboard was withdrawn", 1, clipboard.clears);
+            bridge.sync(grants(false, true), false, write);
+            assertEquals(1, clipboard.clears);
+            bridge.detach();
+            assertEquals(2, clipboard.clears);
+        }
+    }
+
+    @Test
     public void echoOfLastSentTextIsStillSuppressedAfterDetachAndReattach() {
         FakeClipboard clipboard = new FakeClipboard();
         List<String> localSends = new ArrayList<>();

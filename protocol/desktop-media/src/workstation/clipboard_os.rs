@@ -19,6 +19,9 @@ pub trait OsClipboard {
     fn set_text(&mut self, text: &str) -> Result<(), String>;
     /// Empties it, whoever filled it. False while another program has it open.
     fn clear(&mut self) -> bool;
+    /// The number the system gives each change of the clipboard, whoever made it. SDL itself looks at
+    /// it only when a window of Nightjar gets the focus. None where the system has none.
+    fn change_number(&self) -> Option<u64>;
 }
 
 #[derive(Default)]
@@ -84,6 +87,38 @@ impl OsClipboard for Sdl {
     fn clear(&mut self) -> bool {
         // SAFETY: as `has_text`.
         !self.ready() || unsafe { SDL_ClearClipboardData() }
+    }
+
+    #[cfg(windows)]
+    fn change_number(&self) -> Option<u64> {
+        // SAFETY: a query without conditions. Zero: no access to the clipboard.
+        match unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() } {
+            0 => None,
+            number => Some(number.into()),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn change_number(&self) -> Option<u64> {
+        use objc2::{
+            msg_send,
+            runtime::{AnyClass, AnyObject},
+        };
+        let class = AnyClass::get("NSPasteboard")?;
+        // SAFETY: main thread; the general pasteboard is shared and lives as long as the program.
+        unsafe {
+            let board: *mut AnyObject = msg_send![class, generalPasteboard];
+            if board.is_null() {
+                return None;
+            }
+            let count: isize = msg_send![board, changeCount];
+            u64::try_from(count).ok()
+        }
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    fn change_number(&self) -> Option<u64> {
+        None
     }
 }
 
@@ -178,7 +213,10 @@ mod tests {
                     None,
                 );
                 SetThreadDesktop(desktop.unwrap()).unwrap();
+                let before = Sdl.change_number().unwrap();
                 set_private_text("from\nWork").unwrap();
+                let ours = Sdl.change_number();
+                assert!(ours.unwrap() > before);
                 let clipboard = crate::clipboard_files::WinClipboardOpen::open().unwrap();
                 let read = |format: u32| {
                     use windows::Win32::Foundation::HGLOBAL;
@@ -198,6 +236,10 @@ mod tests {
                     assert!(read(RegisterClipboardFormatW(name)).starts_with(&[0; 4]));
                 }
                 drop(clipboard);
+                // Reading it changes nothing, a copy does.
+                assert_eq!(Sdl.change_number(), ours);
+                set_private_text("another").unwrap();
+                assert_ne!(Sdl.change_number(), ours);
             }
         })
         .join();

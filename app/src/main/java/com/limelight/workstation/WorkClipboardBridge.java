@@ -151,7 +151,7 @@ public final class WorkClipboardBridge {
     private long localClipboardFenceRevision;
     @Nullable private LastSyncedSelection lastSyncedSelection;
     private boolean applyingRemote;
-    /** A copy from the host may still be on the device's clipboard although the exchange is paused. */
+    /** A copy from the host may still be on the device's clipboard although the exchange is paused or off. */
     private boolean keptWhilePaused;
 
     /** Before the first look at the local clipboard. */
@@ -262,16 +262,24 @@ public final class WorkClipboardBridge {
                                   boolean readToggle, boolean writeToggle) {
         boolean read = grants != null && grants.clipboardRead && readToggle;
         boolean write = grants != null && grants.clipboardWrite && writeToggle;
-        updateGrants(read, write);
+        updateGrants(read, write, grants != null && grants.clipboardRead);
     }
 
-    /** Enables or disables the two clipboard directions; disables detach the platform listener. */
+    /** As {@link #updateGrants(boolean, boolean, boolean)}, where only the PC turns reading off. */
     public synchronized void updateGrants(boolean read, boolean write) {
+        updateGrants(read, write, read);
+    }
+
+    /**
+     * Enables or disables the two clipboard directions; disables detach the platform listener. What came from
+     * the host goes when the PC no longer allows it, not when somebody only turns the exchange off here.
+     */
+    public synchronized void updateGrants(boolean read, boolean write, boolean readAllowed) {
         // What is copied without permission to send it never goes out later.
         if (!write) forgetLocalCopies();
         boolean wasRead = readGranted || keptWhilePaused;
-        keptWhilePaused = false;
-        if (readGranted == read && writeGranted == write && wasRead == read) return;
+        keptWhilePaused = wasRead && !read && readAllowed;
+        if (readGranted == read && writeGranted == write && (wasRead == read || keptWhilePaused)) return;
         readGranted = read;
         writeGranted = write;
         if (!read && !write) {
@@ -301,7 +309,7 @@ public final class WorkClipboardBridge {
             if (lastSyncedSelection != null && lastSyncedSelection.fromRemote) {
                 lastSyncedSelection = null;
             }
-            if (wasRead) {
+            if (wasRead && !keptWhilePaused) {
                 try {
                     clipboard.clearOwnedClipboard();
                 } catch (RuntimeException ignored) {
