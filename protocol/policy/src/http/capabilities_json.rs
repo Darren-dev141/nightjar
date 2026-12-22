@@ -226,6 +226,10 @@ impl Evidence {
         map.insert("sessionCiphers".into(), Value::from(self.session_ciphers));
         map.insert("ltrAckVersion".into(), Value::from(self.ltr_ack_version));
         map.insert(
+            "inputRepeatVersion".into(),
+            Value::from(self.input_repeat_version),
+        );
+        map.insert(
             "hdrCalibrationVersion".into(),
             Value::from(self.hdr_calibration_version),
         );
@@ -416,6 +420,7 @@ impl Evidence {
             pairing_pake_version: opt_i32("pairingPakeVersion", -1)?,
             session_ciphers: opt_i32("sessionCiphers", -1)?,
             ltr_ack_version: opt_i32("ltrAckVersion", -1)?,
+            input_repeat_version: opt_i32("inputRepeatVersion", -1)?,
             hdr_calibration_version: opt_i32("hdrCalibrationVersion", -1)?,
             gamepad_override_version: opt_i32("gamepadOverrideVersion", -1)?,
             pairing_guide_version: opt_i32("pairingGuideVersion", -1)?,

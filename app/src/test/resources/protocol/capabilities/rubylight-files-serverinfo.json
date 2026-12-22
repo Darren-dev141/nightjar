@@ -79,6 +79,7 @@
     "chacha_cipher": "unsupported",
     "aead_audio": "unsupported",
     "acked_ltr": "unsupported",
+    "input_repeat": "unsupported",
     "hdr_calibration": "unsupported",
     "gamepad_override": "unsupported",
     "workstation_workspaces": "unsupported",
