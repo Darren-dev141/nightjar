@@ -1426,11 +1426,11 @@ impl DvrClipSource for OneClip {
 
 /// The host's page with [`OneClip`] listed.
 fn clips_page() -> (Frames, u64, Arc<OneClip>) {
-    use crate::hosts::tests::{native_caps, native_info, native_lands};
+    use crate::hosts::tests::{native_caps, native_info_with, native_lands};
     let mut f = Frames::with(
         record("uid", true, false),
         Reach::Online,
-        Some(native_info()),
+        Some(native_info_with("<StreamDvrVersion>1</StreamDvrVersion>")),
         Vec::new(),
     );
     f.size = vec2(1280.0, 6000.0);

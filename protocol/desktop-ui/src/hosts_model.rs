@@ -960,8 +960,14 @@ pub mod tests {
     }
 
     pub fn native_info() -> nightjar_policy::http::ServerInfo {
+        native_info_with("")
+    }
+
+    /// [`native_info`] with more elements in its answer.
+    pub fn native_info_with(more: &str) -> nightjar_policy::http::ServerInfo {
         let xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><root status_code=\"200\"><hostname>PC</hostname><uniqueid>uid</uniqueid><HttpsPort>47984</HttpsPort><ExternalPort>47989</ExternalPort><PairStatus>1</PairStatus><currentgame>0</currentgame><state>SUNSHINE_SERVER_FREE</state><RustHostVersion>3.0.0</RustHostVersion><NativeApiVersion>1</NativeApiVersion><Permission>100859904</Permission></root>";
-        nightjar_policy::http::ServerInfo::parse(xml, 47989).unwrap()
+        let xml = xml.replace("</root>", &format!("{more}</root>"));
+        nightjar_policy::http::ServerInfo::parse(&xml, 47989).unwrap()
     }
 
     pub fn info_lands(

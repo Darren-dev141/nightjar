@@ -1851,7 +1851,7 @@ mod sc26_warp_echo_tests {
     use nightjar_core::control::HostCapabilities;
     use std::time::{Duration, Instant};
 
-    struct TestInput(Mutex<InputQueue>);
+    pub(super) struct TestInput(Mutex<InputQueue>);
 
     impl TestInput {
         fn new() -> Self {
@@ -1875,7 +1875,7 @@ mod sc26_warp_echo_tests {
         }
     }
 
-    fn test_shared(active: bool) -> Shared<TestInput> {
+    pub(super) fn test_shared(active: bool) -> Shared<TestInput> {
         Shared {
             input: TestInput::new(),
             active: AtomicBool::new(active),

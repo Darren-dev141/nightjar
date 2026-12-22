@@ -829,7 +829,7 @@ mod tests {
                 screen_rect: Some(window(width, 700.0)),
                 ..Default::default()
             };
-            let _ = ctx.run_ui(input, |ui| {
+            let mut output = ctx.run_ui(input, |ui| {
                 let without = SearchActions::new(ui, true, true, false);
                 assert!(without.settings.is_none());
                 let with = SearchActions::new(ui, true, true, true);
@@ -839,6 +839,7 @@ mod tests {
                 assert!(ui.max_rect().x_range().contains(settings.right()));
                 assert_eq!(with.height(), settings.bottom());
             });
+            output.textures_delta.clear();
         }
     }
 

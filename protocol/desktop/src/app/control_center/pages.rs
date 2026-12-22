@@ -293,7 +293,7 @@ impl Host<'_> {
         }
         if self.s.controllers_off_here(self.pads).is_some() {
             let words = tr("Turn on controllers for this stream");
-            if menu_style::action(ui, Icon::Controller, words, None).clicked() {
+            if menu_style::action(ui, glyphs::Icon::Controller, words, None).clicked() {
                 self.s.turn_on_controllers(self.pads);
             }
             ui.add_space(cards::GAP);
