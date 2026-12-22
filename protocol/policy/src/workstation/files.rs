@@ -1,5 +1,6 @@
 //! Ownership of private file handles and traffic keys follows the presented
 //! controller attachment. Clean disconnection preserves only the file handle.
+//! A new window layout of the same attachment changes nothing for them.
 
 use super::{FrameStamp, Refusal, WorkSession};
 use std::sync::{Arc, Mutex, Weak};
@@ -128,7 +129,7 @@ impl FileBinding {
 
     pub fn check(&self, session: &WorkSession) -> Result<FrameStamp, Refusal> {
         self.belongs_to(session)?;
-        session.check_presented_owner(self.stamp)?;
+        session.check_live_owner(self.stamp)?;
         let slot = self.slot.lock().map_err(|_| Refusal::Blocked)?;
         if slot.paused || slot.object.is_none() {
             return Err(Refusal::StaleResponse);

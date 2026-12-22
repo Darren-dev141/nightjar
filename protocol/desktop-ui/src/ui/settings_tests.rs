@@ -1033,8 +1033,12 @@ fn a_search_draws_each_row_once_best_first() {
         f.settle();
         let ids: Vec<&str> = f.l.settings_view.drawn.iter().map(|(id, _)| *id).collect();
         let once: std::collections::BTreeSet<&str> = ids.iter().copied().collect();
+        // The Control Center's four buttons have a row each and one name.
+        let buttons = ids.iter().filter(|id| **id == "stream_menu_buttons");
+        let buttons = buttons.count().saturating_sub(1);
+        assert!(buttons <= 3, "{query}: {ids:?}");
         // Custom resolution and Bitrate share their setting with the row above them.
-        let twice = ids.len() - once.len();
+        let twice = ids.len() - once.len() - buttons;
         assert!(twice <= 2, "{query}: {ids:?}");
         let cards = f.drawn.iter().filter(|t| *t == "Copy MCP config").count();
         assert!(cards <= 1, "{query}: {cards} cards");

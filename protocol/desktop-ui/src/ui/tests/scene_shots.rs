@@ -283,6 +283,7 @@ fn asked(name: &str) -> Result<Dialog, String> {
             pcs: 3,
             has_pairings: true,
             pairings: false,
+            assistants: false,
         },
         "moonlight" => Dialog::FromMoonlight,
         "shortcut" => Dialog::Shortcut {

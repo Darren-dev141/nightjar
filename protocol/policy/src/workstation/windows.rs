@@ -870,7 +870,10 @@ impl WindowController {
             self.input = None;
         }
         if replacing_video {
-            self.session.stop_files();
+            // A file belongs to no window. Only a lost video binding ends it.
+            if self.session.video.is_orphaned() {
+                self.session.stop_files();
+            }
             self.session.video.retire_active();
         }
         self.session.video.retire_stale_pending(snapshot.revision);

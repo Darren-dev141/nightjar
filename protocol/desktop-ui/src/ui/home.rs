@@ -252,7 +252,7 @@ impl Launcher {
             self.below_stage(ui, Some("pairing-banner".into()));
         } else if self.setup_card_words(view).is_some() {
             self.below_stage(ui, Some("setup-card-dismiss".into()));
-        } else if self.tip_waits(view) {
+        } else if self.tip_shows(view) {
             self.below_stage(ui, Some("tip-main".into()));
         }
         self.pairing_banner(ui, view);

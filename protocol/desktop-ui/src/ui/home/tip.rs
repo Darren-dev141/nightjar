@@ -236,7 +236,7 @@ impl Launcher {
             .show(ui, |ui| {
                 ui.set_width(width - 36.0);
                 ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                let line = |ui: &mut Ui, words: &str, font: FontId, ink: Color32| {
+                let line = |ui: &mut Ui, words: &str, font: egui::FontId, ink: Color32| {
                     ui.add(egui::Label::new(RichText::new(words).font(font).color(ink)).wrap());
                 };
                 line(ui, &heading, regular(text::LABEL), *ON_SURFACE_VARIANT);
@@ -255,7 +255,7 @@ impl Launcher {
                         }
                         button
                     };
-                    entry = Some(answer(ui, main, Tone::Raised, "tip-main"));
+                    entry = Some(answer(ui, main, Tone::Quiet, "tip-main"));
                     if let Some(other) = other {
                         answer(ui, other, Tone::Plain, "tip-other");
                     }
