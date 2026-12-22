@@ -1412,14 +1412,11 @@ pub fn h264_slice_type_raw(kind: SliceKind) -> u8 {
 /// Pure `VASliceParameterBufferH264` builder for slice `slice_index` of `info`:
 /// `list0`/`list1` are the active reference lists in order (the session resolves
 /// them from the DPB; entries past the active counts and past each list's end are
-/// the invalid filler), `slice_data_offset`/`slice_data_size` address this slice's
-/// NAL bytes inside the slice-data buffer the session creates (the buffer carries
-/// the start-code prefix per [`slice_data_span_in`], so the offset is the prefix
-/// length and the size counts from the NAL header, per va.h). `slice_data_bit_offset` is
-/// the parser's `header_bit_size` verbatim: cros-codecs counts it from the whole
-/// NAL size against a reader started after the header byte, so it already
-/// includes the 8-bit NAL header — adding the header again (the NUC decode
-/// error) starts the driver's slice-data parse 8 bits late. Weighted
+/// the invalid filler). The slice has a data buffer of its own ([`slice_data`]).
+/// `slice_data_bit_offset` is the parser's `header_bit_size` verbatim: cros-codecs
+/// counts it from the whole NAL size against a reader started after the header byte,
+/// so it already includes the 8-bit NAL header — adding the header again (the NUC
+/// decode error) starts the driver's slice-data parse 8 bits late. Weighted
 /// prediction tables copy verbatim from the slice's parsed table (present-vector
 /// flags set from its presence — cros-codecs does not expose the per-entry
 /// implicit-weight flags, a documented gap for weighted-prediction streams).
@@ -1428,8 +1425,6 @@ pub fn build_h264_slice_params(
     slice_index: usize,
     list0: &[VaRefH264],
     list1: &[VaRefH264],
-    slice_data_offset: u32,
-    slice_data_size: u32,
 ) -> Result<VaSliceParamsH264> {
     let slice = info
         .slices
@@ -1439,8 +1434,9 @@ pub fn build_h264_slice_params(
         ))?;
     let intra = matches!(info.slice_type, SliceKind::I | SliceKind::Si);
     let mut params = VaSliceParamsH264 {
-        slice_data_size,
-        slice_data_offset,
+        slice_data_size: u32::try_from(slice.nal_range.len())
+            .map_err(|_| VaapiDecodeError::Overflow)?,
+        slice_data_offset: 0,
         slice_data_flag: VA_SLICE_DATA_FLAG_ALL,
         slice_data_bit_offset: u16::try_from(slice.header_bit_size)
             .map_err(|_| VaapiDecodeError::Overflow)?,
@@ -1502,26 +1498,13 @@ pub fn build_h264_slice_params(
     Ok(params)
 }
 
-/// The byte span of one slice's Annex-B bytes inside an access unit: `(start,
-/// start_code_len)` where `start` is the start code's first byte and the NAL header
-/// byte sits at `start + start_code_len`. Locates the 3- or 4-byte start code
-/// immediately before the NAL header byte at `nal_start` (no start code — a raw
-/// NAL at the AU head — spans from `nal_start` with length 0). `nal_start`/
-/// `nal_end` are the parser's slice range (NAL header byte included, end at the
-/// next NAL or AU end); a range the AU does not cover yields `None`. Pure so the
-/// span derivation tests on any host.
-pub fn slice_data_span_in(au: &[u8], nal_start: usize, nal_end: usize) -> Option<(usize, usize)> {
-    if nal_end > au.len() || nal_start > nal_end {
-        return None;
-    }
-    let code_len = if nal_start >= 4 && au[nal_start - 4..nal_start] == [0, 0, 0, 1] {
-        4
-    } else if nal_start >= 3 && au[nal_start - 3..nal_start] == [0, 0, 1] {
-        3
-    } else {
-        0
-    };
-    Some((nal_start - code_len, code_len))
+/// What a slice's data buffer holds: the slice from its NAL header on, without the start code,
+/// as FFmpeg hands it over. Mesa reads the order of an HEVC picture's long-term references from
+/// the slice header at the start of the buffer, and with a start code in front it does not.
+pub fn slice_data(au: &[u8], nal_range: std::ops::Range<usize>) -> Result<&[u8]> {
+    au.get(nal_range).ok_or(VaapiDecodeError::BadParams(
+        "slice range outside the access unit",
+    ))
 }
 
 // ---- pure HEVC builders ----
@@ -1701,11 +1684,8 @@ pub fn build_hevc_picture_params(
     );
     set_bits(&mut slice_parsing_fields, 11, 1, u32::from(info.is_irap));
     set_bits(&mut slice_parsing_fields, 12, 1, u32::from(info.is_idr));
-    let intra = info
-        .slices
-        .iter()
-        .all(|slice| slice.header.slice_type == SliceKind::I);
-    set_bits(&mut slice_parsing_fields, 13, 1, u32::from(intra));
+    // `IntraPicFlag` as FFmpeg sets it: a picture of I slices that keeps references has it clear.
+    set_bits(&mut slice_parsing_fields, 13, 1, u32::from(info.is_irap));
     let mut out = VaPictureParamsHevc {
         curr_pic: VaPictureHevc {
             picture_id: curr_surface,
@@ -1904,10 +1884,8 @@ fn hevc_slice_lists(
 }
 
 /// Pure `VASliceParameterBufferHEVC` (long format) builder for slice segment
-/// `slice_index` of `info`: `used` is what [`hevc_slice_lists`] takes, `slice_data_offset`/
-/// `slice_data_size` address this segment's NAL bytes inside its slice-data buffer
-/// (the buffer carries the start-code prefix per [`slice_data_span_in`], so the
-/// offset is the prefix length and the size counts from the NAL header, per va.h).
+/// `slice_index` of `info`: `used` is what [`hevc_slice_lists`] takes. The segment has a
+/// data buffer of its own ([`slice_data`]).
 /// `slice_data_byte_offset` is the HEVC header's definition: bytes from the NAL
 /// unit header to `slice_data()`, counted after emulation-prevention removal.
 /// The parser's `header_bit_size` already is that count in bits: cros-codecs
@@ -1928,8 +1906,6 @@ pub fn build_hevc_slice_params(
     info: &HevcPictureInfo,
     slice_index: usize,
     used: &[u8],
-    slice_data_offset: u32,
-    slice_data_size: u32,
 ) -> Result<VaSliceParamsHevc> {
     let slice = info
         .slices
@@ -1975,8 +1951,9 @@ pub fn build_hevc_slice_params(
         u32::from(header.loop_filter_across_slices_enabled_flag),
     );
     let mut params = VaSliceParamsHevc {
-        slice_data_size,
-        slice_data_offset,
+        slice_data_size: u32::try_from(slice.nal_range.len())
+            .map_err(|_| VaapiDecodeError::Overflow)?,
+        slice_data_offset: 0,
         slice_data_flag: VA_SLICE_DATA_FLAG_ALL,
         slice_data_byte_offset: u32::try_from(slice.header_bit_size.div_ceil(8))
             .map_err(|_| VaapiDecodeError::Overflow)?,
@@ -3120,20 +3097,10 @@ mod linux {
             let iq = build_h264_iq_matrix(info)?;
             let mut slices: Vec<(VaSliceParamsH264, &[u8])> = Vec::with_capacity(info.slices.len());
             for (index, slice) in info.slices.iter().enumerate() {
-                let (span_start, code_len) =
-                    slice_data_span_in(au, slice.nal_range.start, slice.nal_range.end).ok_or(
-                        VaapiDecodeError::BadParams("slice range outside the access unit"),
-                    )?;
-                let data = &au[span_start..slice.nal_range.end];
-                let slice_params = build_h264_slice_params(
-                    info,
-                    index,
-                    &list0,
-                    &list1,
-                    code_len as u32,
-                    (data.len() - code_len) as u32,
-                )?;
-                slices.push((slice_params, data));
+                slices.push((
+                    build_h264_slice_params(info, index, &list0, &list1)?,
+                    slice_data(au, slice.nal_range.clone())?,
+                ));
             }
             let mut specs = BufferSpecs::with_capacity(2 + slices.len() * 2);
             specs.push(BufferSpec::one(VA_PICTURE_PARAMETER_BUFFER_TYPE, &pic));
@@ -3171,19 +3138,10 @@ mod linux {
             };
             let mut slices: Vec<(VaSliceParamsHevc, &[u8])> = Vec::with_capacity(info.slices.len());
             for (index, slice) in info.slices.iter().enumerate() {
-                let (span_start, code_len) =
-                    slice_data_span_in(au, slice.nal_range.start, slice.nal_range.end).ok_or(
-                        VaapiDecodeError::BadParams("slice range outside the access unit"),
-                    )?;
-                let data = &au[span_start..slice.nal_range.end];
-                let slice_params = build_hevc_slice_params(
-                    info,
-                    index,
-                    &used,
-                    code_len as u32,
-                    (data.len() - code_len) as u32,
-                )?;
-                slices.push((slice_params, data));
+                slices.push((
+                    build_hevc_slice_params(info, index, &used)?,
+                    slice_data(au, slice.nal_range.clone())?,
+                ));
             }
             let mut specs = BufferSpecs::with_capacity(3 + slices.len() * 2);
             specs.push(BufferSpec::one(VA_PICTURE_PARAMETER_BUFFER_TYPE, &pic));

@@ -545,9 +545,12 @@ fn h264_builders_pin_fields_from_the_bundled_clip() {
     let iq = build_h264_iq_matrix(&info).unwrap();
     assert_eq!(iq.scaling_list_4x4, h264.pps_scaling_lists_4x4);
     assert_eq!(iq.scaling_list_8x8[0], h264.pps_scaling_lists_8x8[0]);
-    let slice = build_h264_slice_params(&info, 0, &[], &[], 4, 100).unwrap();
-    assert_eq!(slice.slice_data_offset, 4);
-    assert_eq!(slice.slice_data_size, 100);
+    let slice = build_h264_slice_params(&info, 0, &[], &[]).unwrap();
+    let range = info.slices[0].nal_range.clone();
+    assert_eq!(slice.slice_data_offset, 0);
+    assert_eq!(slice.slice_data_size as usize, range.len());
+    let data = slice_data(&clip.samples[0], range).unwrap();
+    assert_eq!(data[0] & 0x1f, 5, "an IDR slice's NAL header comes first");
     assert_eq!(slice.slice_data_flag, VA_SLICE_DATA_FLAG_ALL);
     assert_eq!(
         slice.slice_data_bit_offset, info.slices[0].header_bit_size as u16,
@@ -610,9 +613,15 @@ fn hevc_builders_pin_fields_from_the_bundled_clip() {
         iq.scaling_list_16x16[5],
         raster(&lists.scaling_list_16x16[5], &DIAGONAL_8X8)
     );
-    let slice = build_hevc_slice_params(&info, 0, &[], 3, 100).unwrap();
-    assert_eq!(slice.slice_data_offset, 3);
-    assert_eq!(slice.slice_data_size, 100);
+    let slice = build_hevc_slice_params(&info, 0, &[]).unwrap();
+    let range = info.slices[0].nal_range.clone();
+    assert_eq!(slice.slice_data_offset, 0);
+    assert_eq!(slice.slice_data_size as usize, range.len());
+    let data = slice_data(&clip.samples[0], range).unwrap();
+    assert!(
+        (16..=23).contains(&(data[0] >> 1 & 0x3f)),
+        "an IRAP slice's NAL header comes first"
+    );
     assert_eq!(slice.slice_segment_address, 0);
     assert_eq!(
         info.slices[0].header_bit_size % 8,
@@ -725,7 +734,7 @@ fn hevc_tiled_clip_slice_params_carry_entry_point_subsets() {
         !info.slices[0].entry_point_offset_minus1.is_empty(),
         "the clip AU is the entry-point stream the gate refused"
     );
-    let slice = build_hevc_slice_params(&info, 0, &[], 3, 100).unwrap();
+    let slice = build_hevc_slice_params(&info, 0, &[]).unwrap();
     assert_eq!(
         slice.entry_offset_to_subset_array, 0,
         "first segment starts the array"
@@ -748,7 +757,7 @@ fn hevc_tiled_clip_slice_params_carry_entry_point_subsets() {
     second.entry_point_offset_minus1 = vec![10, 20];
     second.entry_point_offsets = vec![11, 31];
     two.slices.push(second);
-    let second_params = build_hevc_slice_params(&two, 1, &[], 3, 100).unwrap();
+    let second_params = build_hevc_slice_params(&two, 1, &[]).unwrap();
     assert_eq!(second_params.num_entry_point_offsets, 2);
     assert_eq!(
         second_params.entry_offset_to_subset_array, slice.num_entry_point_offsets,
@@ -781,7 +790,7 @@ fn hevc_entry_point_overflow_refuses_with_the_capacity_named() {
         "subsets builder refuses over-capacity counts"
     );
     assert!(
-        named_capacity(&build_hevc_slice_params(&info, 0, &[], 3, 100).unwrap_err()),
+        named_capacity(&build_hevc_slice_params(&info, 0, &[]).unwrap_err()),
         "slice builder refuses over-capacity counts"
     );
     // Exactly at capacity still builds (the boundary is inclusive).
@@ -792,7 +801,7 @@ fn hevc_entry_point_overflow_refuses_with_the_capacity_named() {
         HEVC_SUBSET_MAX_ENTRY_POINTS
     );
     assert_eq!(
-        build_hevc_slice_params(&info, 0, &[], 3, 100)
+        build_hevc_slice_params(&info, 0, &[])
             .unwrap()
             .num_entry_point_offsets as usize,
         HEVC_SUBSET_MAX_ENTRY_POINTS
@@ -800,12 +809,10 @@ fn hevc_entry_point_overflow_refuses_with_the_capacity_named() {
 }
 
 #[test]
-fn slice_span_finds_the_start_code_before_the_nal_header() {
+fn a_slice_outside_the_access_unit_is_refused() {
     let au = [0u8, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x41, 3];
-    assert_eq!(slice_data_span_in(&au, 4, 7), Some((0, 4)));
-    assert_eq!(slice_data_span_in(&au, 10, 12), Some((7, 3)));
-    assert_eq!(slice_data_span_in(&au, 0, 2), Some((0, 0)), "raw head NAL");
-    assert_eq!(slice_data_span_in(&au, 4, 99), None, "range past the AU");
+    assert_eq!(slice_data(&au, 10..12).unwrap(), [0x41, 3]);
+    assert!(slice_data(&au, 4..99).is_err());
 }
 
 #[test]
@@ -906,7 +913,7 @@ fn a_lost_hevc_reference_stops_only_the_pictures_that_use_it() {
         (picture.refs.len(), picture.used.as_slice()),
         (1, &[0xff, 0][..])
     );
-    let slice = build_hevc_slice_params(&info, 0, &picture.used, 3, 100).unwrap();
+    let slice = build_hevc_slice_params(&info, 0, &picture.used).unwrap();
     assert_eq!(slice.ref_pic_list[0][..2], [0, 0xff]);
 }
 
@@ -984,7 +991,7 @@ fn hevc_slice_lists_name_the_pictures_by_their_place_in_the_picture_parameters()
     for (index, au) in clip.samples.iter().enumerate() {
         let info = parser.parse_access_unit(au).expect("clip AU parses");
         let picture = pool.prepare_hevc(&surfaces, &info).unwrap();
-        let slice = build_hevc_slice_params(&info, 0, &picture.used, 3, 100).unwrap();
+        let slice = build_hevc_slice_params(&info, 0, &picture.used).unwrap();
         // x265 numbers each group of pictures from 0 and predicts from the last picture.
         assert_eq!(slice.ref_pic_list[1], [0xff; 15]);
         match picture.refs.get(usize::from(slice.ref_pic_list[0][0])) {
@@ -1013,7 +1020,7 @@ fn hevc_slices_keep_their_own_headers() {
     info.slices.push(second);
     info.edit_slice(|header| header.tc_offset_div2 = 2);
     let used = [4];
-    let slice = |index| build_hevc_slice_params(&info, index, &used, 3, 100).unwrap();
+    let slice = |index| build_hevc_slice_params(&info, index, &used).unwrap();
     let (first, second) = (slice(0), slice(1));
     assert_eq!((first.long_slice_flags >> 2) & 0b11, 2, "I");
     assert_eq!((second.long_slice_flags >> 2) & 0b11, 1, "P");
@@ -1146,7 +1153,7 @@ fn h264_dpb_prepare_applies_rplm_and_slot_based_ltr_frame_idx() {
     );
     assert_eq!(p3.list0[0].frame_idx, 0);
     assert_eq!(p3.list0[0].flags, VA_PICTURE_H264_LONG_TERM_REFERENCE);
-    let slice_params = build_h264_slice_params(&rfi, 0, &p3.list0, &p3.list1, 4, 100).unwrap();
+    let slice_params = build_h264_slice_params(&rfi, 0, &p3.list0, &p3.list1).unwrap();
     assert_eq!(slice_params.ref_pic_list0[0].picture_id, p0.curr.surface);
     assert_eq!(slice_params.ref_pic_list0[0].frame_idx, 0);
     assert_eq!(

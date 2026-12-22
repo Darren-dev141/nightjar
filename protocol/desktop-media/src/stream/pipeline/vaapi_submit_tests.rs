@@ -300,6 +300,11 @@ fn vaapi_submit_h264_matches_software_on_real_hardware() {
 fn vaapi_submit_hevc_matches_software_on_real_hardware() {
     check_pictures(media::Codec::Hevc, crate::latency_bench::HEVC_CLIP);
     check_recovery(media::Codec::Hevc, crate::latency_bench::HEVC_CLIP);
+    // Two long-term references each, the nearer one first. Mesa reads their order from the slice.
+    let clip = include_bytes!("../../../tests/fixtures/hevc-two-long-term.mp4");
+    let clip = crate::mp4::read(clip).unwrap();
+    let report = compare_stream(&clip, &clip).unwrap_or_else(|difference| panic!("{difference}"));
+    eprintln!("two long-term references: {report}");
 }
 
 #[test]
@@ -316,8 +321,21 @@ fn compare_stream(clip: &crate::mp4::Clip, expected: &crate::mp4::Clip) -> Resul
     let Some(mut pair) = Pair::new(codec, size) else {
         return Ok("skipped".into());
     };
+    // The receiver takes a PPS away that comes first in a picture. Behind filler data it stays.
+    let filler: &[u8] = match codec {
+        media::Codec::H264 => &[0, 0, 0, 1, 12, 0xff, 0x80],
+        media::Codec::Hevc => &[0, 0, 0, 1, 38 << 1, 1, 0xff, 0x80],
+        media::Codec::Av1 => &[],
+    };
     let frames = |clip: &crate::mp4::Clip| {
-        let samples: Vec<_> = clip.samples.iter().collect();
+        let samples = clip.samples.iter().enumerate();
+        let samples: Vec<_> = samples
+            .map(|(index, sample)| match index {
+                0 => sample.clone(),
+                _ => [filler, sample.as_slice()].concat(),
+            })
+            .collect();
+        let samples: Vec<_> = samples.iter().collect();
         stream_frames(format_of(codec), &samples, |index| index == 0)
     };
     for frame in &frames(expected) {
