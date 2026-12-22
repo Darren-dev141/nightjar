@@ -191,8 +191,9 @@ struct Outcome {
     waiting: usize,
     /// The most of them once the first two seconds were over.
     waiting_later: usize,
-    /// The reserve at the end.
+    /// The reserve at the end, and when a second picture was first let wait.
     reserve: Reserve,
+    second_picture_us: Option<u64>,
 }
 
 impl Outcome {
@@ -341,6 +342,9 @@ fn simulate(setup: Setup) -> Outcome {
             outcome.waiting_later = outcome.waiting_later.max(waiting);
         }
         outcome.reserve = one.depth.reserve();
+        if outcome.reserve == Reserve::Picture {
+            outcome.second_picture_us.get_or_insert(now_us);
+        }
         outcome.shown.push(Shown {
             ready_us: picture.ready_us,
             shown_us: glass_us,
@@ -690,9 +694,103 @@ fn the_phase_lock_asks_earlier_only_where_the_display_needs_it() {
     assert_eq!(slow.deadline_us(7_166, 60.0), 7_500);
     assert_eq!(
         slow.deadline_us(5_000, 120.0),
-        6_666,
-        "at most 4/5 of a refresh"
+        7_499,
+        "at most 9/10 of a refresh"
     );
+}
+
+/// Until a display's need is known, pictures give way for the guess, not for the network.
+#[test]
+fn what_a_wrong_guess_caused_is_taken_back_and_real_unevenness_counts_as_fast_as_ever() {
+    let second = |s: u64| s * 1_000_000 + 1;
+    let mut depth = Depth::default();
+    for s in [100, 101] {
+        assert!(!depth.picture(second(s), true));
+    }
+    assert!(!depth.learned(second(101) + 1), "nothing to take back yet");
+    for s in [101, 102] {
+        assert!(!depth.picture(second(s) + 2, true), "counted anew");
+    }
+    assert!(depth.picture(second(103), true));
+    assert_eq!(depth.reserve(), Reserve::Earlier);
+    assert!(depth.learned(second(104)));
+    assert_eq!(depth.reserve(), Reserve::None, "at once");
+    // The network's own unevenness from here on: the same steps as in a stream that begins here.
+    let mut fresh = Depth::default();
+    for s in 104..110 {
+        assert_eq!(
+            depth.picture(second(s) + 1, true),
+            fresh.picture(second(s) + 1, true),
+            "{s}"
+        );
+        assert_eq!(depth.reserve(), fresh.reserve(), "{s}");
+    }
+    assert_eq!(depth.reserve(), Reserve::Picture);
+}
+
+/// Some displays are learned back and forth for as long as a stream runs.
+#[test]
+fn a_display_learned_again_and_again_still_gets_its_reserve() {
+    let mut depth = Depth::default();
+    for tenth in 0..1_200_u64 {
+        let now_us = tenth * 100_000;
+        depth.picture(now_us, tenth % 5 == 0);
+        depth.learned(now_us + 50_000);
+        if tenth >= 110 {
+            assert_eq!(depth.reserve(), Reserve::Picture, "{tenth} tenths");
+        }
+    }
+}
+
+#[test]
+fn another_display_takes_back_only_what_its_own_first_seconds_caused() {
+    let second = |s: u64| s * 1_000_000 + 1;
+    let mut depth = Depth::default();
+    for s in 100..103 {
+        depth.picture(second(s), true);
+    }
+    for s in 103..120 {
+        depth.picture(second(s), false);
+    }
+    assert_eq!(depth.reserve(), Reserve::Earlier);
+    depth.new_display();
+    for s in 120..123 {
+        depth.picture(second(s), true);
+    }
+    assert_eq!(depth.reserve(), Reserve::Picture);
+    assert!(depth.learned(second(123)));
+    assert_eq!(
+        depth.reserve(),
+        Reserve::Earlier,
+        "the network's part stays"
+    );
+}
+
+/// A display unlike the guess on uneven Wi-Fi: learning it must not keep the second picture away.
+#[test]
+fn uneven_wifi_gets_its_second_picture_soon_after_the_display_is_learned() {
+    for (hz, lead_us, jitter) in [(60.0, 9_000, (4.0, 0.6)), (120.0, 6_000, WIFI)] {
+        let setup = Setup {
+            hz,
+            fps: hz,
+            woken: true,
+            presents: Presents::One,
+            lead_us,
+            late: 0,
+            tells: true,
+            jitter,
+        };
+        let outcome = simulate(setup);
+        println!(
+            "{hz} Hz, lead {lead_us} us, Wi-Fi: a second picture from {:?} us",
+            outcome.second_picture_us
+        );
+        assert!(
+            outcome.second_picture_us.is_some_and(|us| us < 10_000_000),
+            "{setup:?}: {:?}",
+            outcome.second_picture_us
+        );
+    }
 }
 
 #[test]

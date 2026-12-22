@@ -1377,7 +1377,7 @@ impl Streaming {
         {
             self.macos_display_link = None;
             self.macos_display_link_probed = false;
-            self.one_waiting.restart();
+            self.one_waiting.new_display();
             self.one_waiting_said.restart();
         }
         // A stream that moved to or from an Adaptive-Sync display begins or ends Real VRR.
