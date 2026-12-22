@@ -544,7 +544,8 @@ void nj_ios_request_orientation(void *ui_window, int32_t mode) {
 static _Atomic uint64_t g_audio_route_gen = 1;
 static _Atomic bool g_audio_interrupted = false;
 static _Atomic bool g_audio_session_wanted = false;
-// Counts every configuration and the end of the session, so an older retry stops.
+// Counts every configuration, the end of the session and its return after an interruption, so an
+// older retry stops.
 static _Atomic unsigned g_audio_session_gen = 0;
 
 // A call that goes on refuses the session when the app returns, and its end tells nothing to a
@@ -591,7 +592,10 @@ static void nj_ios_install_audio_observers(void) {
                 atomic_store(&g_audio_interrupted, false);
                 if (atomic_load(&g_audio_session_wanted)) {
                     NSError *err = nil;
-                    [[AVAudioSession sharedInstance] setActive:YES error:&err];
+                    if ([[AVAudioSession sharedInstance] setActive:YES error:&err]) {
+                        // The sound is back: a retry that still waits would open it a second time.
+                        atomic_fetch_add(&g_audio_session_gen, 1);
+                    }
                     atomic_fetch_add(&g_audio_route_gen, 1);
                 }
             }
