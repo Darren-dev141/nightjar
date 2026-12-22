@@ -244,10 +244,10 @@ pub fn transport_termination(code: i32) -> bool {
         || (cfg!(target_vendor = "apple") && apple_network_error(code))
 }
 
-/// Network down, unreachable or reset, connection aborted or refused and host unreachable on
-/// Apple's systems. The same numbers name other errors on Linux and Android.
+/// The address gone with its network, network down, unreachable or reset, connection aborted or
+/// refused and host unreachable on Apple's systems. The same numbers name other errors on Linux and Android.
 const fn apple_network_error(code: i32) -> bool {
-    matches!(code, 50..=53 | 61 | 65)
+    matches!(code, 49..=53 | 61 | 65)
 }
 
 /// The start stages whose transport failures Android retries during a recovery, by
@@ -646,7 +646,7 @@ mod network_grace_tests {
 
     #[test]
     fn apples_network_errors_are_transport_failures_only_there() {
-        for code in [50, 51, 52, 53, 61, 65] {
+        for code in [49, 50, 51, 52, 53, 61, 65] {
             assert!(apple_network_error(code), "{code}");
             assert_eq!(
                 transport_termination(code),
