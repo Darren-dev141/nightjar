@@ -177,6 +177,27 @@ pub(super) static HDR_CALIBRATIONS: Kind = Kind {
     }),
 };
 
+pub(super) static COLOR_LUTS: Kind = Kind {
+    name: "color-luts.json",
+    rule: Rule::Fields {
+        named: &[(
+            "displays",
+            Rule::Each(&Rule::Fields {
+                named: &[("sdr", LUT_SLOT), ("hdr", LUT_SLOT)],
+                together: &[],
+            }),
+        )],
+        together: &[],
+    },
+    tidy: None,
+    keep: None,
+    check: Some(|merged| {
+        nightjar_policy::color_lut::ColorLutStore::from_json(&merged.to_string())
+            .map(drop)
+            .ok_or_else(|| "a newer Nightjar wrote it; it is left as it is".to_owned())
+    }),
+};
+
 /// Every field a choice of its own.
 const FIELDS: Rule = Rule::Fields {
     named: &[],
@@ -195,6 +216,12 @@ const GAMES: Rule = Rule::Entries {
     id: game_id,
     entry: &Rule::Whole,
     comes_back: |_, _| false,
+};
+
+/// A LUT's file, name and size are one choice, and whether it is on another.
+const LUT_SLOT: Rule = Rule::Fields {
+    named: &[],
+    together: &[&["file_id", "label", "size"]],
 };
 
 /// Downgrade retention, as the stream hotkeys keep unread entries (`save_hotkeys`): keys a newer

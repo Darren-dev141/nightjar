@@ -417,3 +417,49 @@ fn displays_calibrated_in_two_windows_are_all_kept() {
     assert_eq!(kept, newer);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn color_luts_imported_in_two_windows_keep_their_files() {
+    use nightjar_policy::color_lut::{LutKind, parse_cube_bytes};
+    let (dir, launcher, stream) = windows("luts");
+    let cube = |name: &str| {
+        let mut text = format!("TITLE \"{name}\"\nLUT_3D_SIZE 2\n");
+        for n in 0..8 {
+            text += &format!("{}.0 {}.0 {}.0\n", n & 1, (n >> 1) & 1, n >> 2);
+        }
+        let path = dir.join(format!("{name}.cube"));
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let import = |store: &Store, luts: &mut _, display: &str, kind, name: &str| {
+        store
+            .import_color_lut(display, display, kind, &cube(name), luts)
+            .unwrap()
+    };
+    let (mut ours, mut theirs) = (launcher.color_luts(), stream.color_luts());
+    let tv = import(&launcher, &mut ours, "tv", LutKind::Sdr, "One");
+    // The other window has written the file of an import whose list it saves next.
+    let parsed = parse_cube_bytes(&std::fs::read(cube("Next")).unwrap()).unwrap();
+    let next = "0123456789abcdef0123456789abcdef";
+    stream.write_color_lut_asset(next, &parsed).unwrap();
+    let hdr = import(&stream, &mut theirs, "tv", LutKind::Hdr, "Two");
+    let desk = import(&launcher, &mut ours, "desk", LutKind::Sdr, "Three");
+    let named = [&tv, &hdr, &desk].map(|slot| slot.file_id.as_str());
+    for file in named.into_iter().chain([next]) {
+        assert!(stream.color_lut_asset_exists(file), "{file}");
+    }
+
+    // One turns the LUT off that the other replaces: the new file stays, turned off.
+    let (mut ours, mut theirs) = (launcher.color_luts(), stream.color_luts());
+    let new = import(&stream, &mut theirs, "tv", LutKind::Hdr, "Four");
+    assert!(ours.set_enabled("tv", LutKind::Hdr, false));
+    launcher.save_color_luts(&ours).unwrap();
+    let saved = Store::at(dir.clone()).unwrap().color_luts();
+    let entry = saved.get_exact("tv").unwrap();
+    assert_eq!(entry.sdr.as_ref(), Some(&tv));
+    let slot = entry.hdr.as_ref().unwrap();
+    assert_eq!((&slot.file_id, slot.enabled), (&new.file_id, false));
+    assert!(launcher.color_lut_asset_exists(&new.file_id));
+    assert!(!launcher.color_lut_asset_exists(&hdr.file_id));
+    std::fs::remove_dir_all(dir).ok();
+}

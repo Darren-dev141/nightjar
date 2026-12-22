@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use super::files::{Files, Kind};
 use super::kinds::{
-    CONTROLLERS, FAVOURITES, HDR_CALIBRATIONS, HIDDEN_GAMES, HOSTS, HOTKEYS, PROFILES, RECENTS,
-    SETTINGS, SHORTCUTS,
+    COLOR_LUTS, CONTROLLERS, FAVOURITES, HDR_CALIBRATIONS, HIDDEN_GAMES, HOSTS, HOTKEYS, PROFILES,
+    RECENTS, SETTINGS, SHORTCUTS,
 };
 use super::{HostRecord, Identity, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
@@ -74,6 +74,9 @@ fn keep_readable_settings(values: &mut serde_json::Value) {
 fn keep_readable_profiles(profiles: &mut serde_json::Value) {
     each_profiles_settings(profiles, keep_readable_settings);
 }
+
+/// How long a `.njlut` file no list has named yet stays: another window may be importing it.
+const UNNAMED_LUT_KEPT: std::time::Duration = std::time::Duration::from_secs(3600);
 
 pub(super) fn each_profiles_settings(
     profiles: &mut serde_json::Value,
@@ -618,8 +621,18 @@ impl Store {
     /// Loads `color-luts.json` from the config directory. Unreadable files are left untouched so
     /// defaults never overwrite user data.
     pub fn color_luts(&self) -> nightjar_policy::color_lut::ColorLutStore {
-        let path = self.dir.join("color-luts.json");
-        let text = match std::fs::read_to_string(&path) {
+        let text = std::fs::read_to_string(self.dir.join(COLOR_LUTS.name));
+        let luts = self.readable_color_luts(&text);
+        self.files.has_read(&COLOR_LUTS, &luts, text.ok());
+        luts
+    }
+
+    fn readable_color_luts(
+        &self,
+        text: &std::io::Result<String>,
+    ) -> nightjar_policy::color_lut::ColorLutStore {
+        let path = self.dir.join(COLOR_LUTS.name);
+        let text = match text {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return nightjar_policy::color_lut::ColorLutStore::default();
@@ -633,7 +646,7 @@ impl Store {
                 return nightjar_policy::color_lut::ColorLutStore::default();
             }
         };
-        match nightjar_policy::color_lut::ColorLutStore::from_json(&text) {
+        match nightjar_policy::color_lut::ColorLutStore::from_json(text) {
             Some(store) => store,
             None => {
                 eprintln!(
@@ -658,9 +671,19 @@ impl Store {
                 "config store is read-only",
             ));
         }
-        self.write(&self.dir.join("color-luts.json"), luts)?;
-        self.gc_color_lut_assets(luts);
+        let named_before = self.saved_lut_files().unwrap_or_default();
+        self.save(&COLOR_LUTS, luts)?;
+        self.gc_color_lut_assets(luts, &named_before);
         Ok(())
+    }
+
+    /// The `.njlut` files the saved list names, with another window's in it; None when it can't be
+    /// read.
+    fn saved_lut_files(&self) -> Option<std::collections::BTreeSet<String>> {
+        let text = std::fs::read_to_string(self.dir.join(COLOR_LUTS.name)).ok()?;
+        let luts = nightjar_policy::color_lut::ColorLutStore::from_json(&text)?;
+        let files = luts.referenced_file_ids().into_iter();
+        Some(files.map(str::to_owned).collect())
     }
 
     /// Atomically writes `<config_dir>/color-luts/<file_id>.njlut` (`temp + sync_all + rename`).
@@ -695,11 +718,17 @@ impl Store {
         load_color_lut_asset_from_dir(&self.color_luts_dir(), file_id)
     }
 
-    /// Removes any `.njlut` files inside `color-luts/` that are no longer referenced by `luts`.
-    pub fn gc_color_lut_assets(&self, luts: &nightjar_policy::color_lut::ColorLutStore) {
-        if self.read_only {
+    /// Removes the `.njlut` files inside `color-luts/` that neither `luts` nor the saved list names
+    /// any longer. One that was not in the list before either may be another window's import, whose
+    /// list is saved next.
+    fn gc_color_lut_assets(
+        &self,
+        luts: &nightjar_policy::color_lut::ColorLutStore,
+        named_before: &std::collections::BTreeSet<String>,
+    ) {
+        let Some(saved) = self.saved_lut_files() else {
             return;
-        }
+        };
         let dir = self.color_luts_dir();
         let Ok(entries) = std::fs::read_dir(&dir) else {
             return;
@@ -712,7 +741,17 @@ impl Store {
                 continue;
             }
             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-            if nightjar_policy::color_lut::is_valid_file_id(stem) && !referenced.contains(stem) {
+            if !nightjar_policy::color_lut::is_valid_file_id(stem)
+                || referenced.contains(stem)
+                || saved.contains(stem)
+            {
+                continue;
+            }
+            let written = entry.metadata().and_then(|meta| meta.modified()).ok();
+            let old = written
+                .and_then(|at| at.elapsed().ok())
+                .is_some_and(|age| age >= UNNAMED_LUT_KEPT);
+            if old || named_before.contains(stem) {
                 let _ = std::fs::remove_file(&path);
             }
         }
