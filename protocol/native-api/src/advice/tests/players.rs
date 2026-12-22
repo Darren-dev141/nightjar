@@ -67,7 +67,7 @@ impl Player {
     fn new(seed: u64, truth: Truth) -> Self {
         Self {
             dice: Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1),
-            streams: if seed % 2 == 0 { 2. } else { 4. },
+            streams: if seed.is_multiple_of(2) { 2. } else { 4. },
             truth,
             now: START,
             day_shift: 0.,

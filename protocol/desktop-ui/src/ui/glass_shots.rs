@@ -217,7 +217,6 @@ fn glass_fixture_screenshots() {
             }
             let ctx = fixture.ctx.clone();
             let covers: Vec<TextureHandle> = (0..12).map(|n| cover(&ctx, n)).collect();
-            let screen = rect(0.0, 0.0, 1280.0, 800.0);
             let canvas = fixture.paint(&|ctx, screen| {
                 let content = shelf(screen, &covers);
                 let capsule = rect(40.0, 20.0, 1200.0, 48.0);
