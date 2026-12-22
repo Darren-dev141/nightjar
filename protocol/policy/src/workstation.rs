@@ -824,13 +824,23 @@ impl WorkSession {
     }
 
     fn check_presented_owner(&self, stamp: FrameStamp) -> Result<(), Refusal> {
+        self.check_live_owner(stamp)?;
+        if self.presented_frame() != Some(stamp) {
+            return Err(Refusal::StaleFrame);
+        }
+        Ok(())
+    }
+
+    /// For what the owner already agreed to on a presented picture and what
+    /// belongs to no window: it goes on while a new layout has no picture yet.
+    fn check_live_owner(&self, stamp: FrameStamp) -> Result<(), Refusal> {
         if self.phase != Phase::Attached {
             return Err(Refusal::StaleFrame);
         }
         if !self.media_scope(stamp)?.owns_input() {
             return Err(Refusal::NotOwner);
         }
-        if self.presented_frame() != Some(stamp) {
+        if self.video.is_orphaned() {
             return Err(Refusal::StaleFrame);
         }
         Ok(())
