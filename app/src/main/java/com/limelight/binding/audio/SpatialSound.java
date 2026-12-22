@@ -43,8 +43,8 @@ public final class SpatialSound {
 
     private final IntSupplier device;
     private boolean pcSurround, pc714;
-    // now: the device's answer when it was last asked
-    private int plan, channels, now;
+    // now: the device's answer when it was last asked; followed: the one the PC's rendering was last fitted to
+    private int plan, channels, now, followed;
 
     public SpatialSound(Context context, String outputPreference) {
         this(() -> read(context, outputPreference));
@@ -60,6 +60,7 @@ public final class SpatialSound {
         pcSurround = caps.has(HostCapabilities.Feature.HEADPHONE_SURROUND);
         pc714 = caps.has(HostCapabilities.Feature.SURROUND_714);
         int answer = refresh();
+        followed = answer;
         plan = NightjarPolicyJni.spatialSoundPlan(true, answer, pcSurround, pc714);
         int asked = plan >> 4 & 0xF;
         channels = asked == 0 ? chosen.channelCount : asked;
@@ -106,7 +107,8 @@ public final class SpatialSound {
 
     /** The PC's headphone surround to write after the output changed and {@link #refresh}; null leaves it. */
     public synchronized Boolean follow(boolean pcOn) {
-        int wanted = NightjarPolicyJni.spatialSoundFollow(by(), now, pcOn);
+        int wanted = NightjarPolicyJni.spatialSoundFollow(by(), followed, now, pcOn);
+        followed = now;
         return wanted < 0 ? null : (Boolean) (wanted == 1);
     }
 

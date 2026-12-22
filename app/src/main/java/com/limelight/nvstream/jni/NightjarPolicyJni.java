@@ -48,7 +48,7 @@ public final class NightjarPolicyJni {
     public static native int spatialSoundPlan(boolean on, int device, boolean pcSurround, boolean pc714);
     public static native int spatialSoundState(boolean on, int channels, int device, boolean pcSurround, boolean pc714,
                                                boolean pcActive);
-    public static native int spatialSoundFollow(int by, int device, boolean pcOn);
+    public static native int spatialSoundFollow(int by, int was, int device, boolean pcOn);
 
     // ClientHintBitrateController
     public static native int[] clientHintRange(int initialKbps);

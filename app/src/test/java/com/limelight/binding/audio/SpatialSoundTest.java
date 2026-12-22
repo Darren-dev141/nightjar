@@ -62,6 +62,7 @@ public class SpatialSoundTest {
         device = SPEAKERS;
         sound.refresh();
         assertEquals(Boolean.FALSE, sound.follow(true));
+        assertNull("switched on again in the menu", sound.follow(true));
         assertEquals(STATE_NOT_HERE, sound.state(true));
         // This device's own rendering keeps the PC's off, even where the PC has it on for every stream.
         assertEquals(Boolean.FALSE, planned(HEADPHONES | RENDERS, RUBYLIGHT, 8, 0x63F).headphoneSurround());

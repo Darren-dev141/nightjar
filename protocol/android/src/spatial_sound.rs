@@ -98,12 +98,14 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_spatial
     .code()
 }
 
-/// The PC's headphone surround to write after the output changed: 1 on, 0 off, -1 leave it.
+/// The PC's headphone surround to write after the output went from `was_bits` to `device_bits`:
+/// 1 on, 0 off, -1 leave it.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_spatialSoundFollow(
     _: JNIEnv,
     _: JClass,
     by: jint,
+    was_bits: jint,
     device_bits: jint,
     pc_on: jboolean,
 ) -> jint {
@@ -111,7 +113,13 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_spatial
         .into_iter()
         .find(|b| by_code(*b) == by)
         .unwrap_or_default();
-    follow(by, output(device_bits), pc_on != JNI_FALSE).map_or(-1, i32::from)
+    follow(
+        by,
+        output(was_bits),
+        output(device_bits),
+        pc_on != JNI_FALSE,
+    )
+    .map_or(-1, i32::from)
 }
 
 #[cfg(test)]

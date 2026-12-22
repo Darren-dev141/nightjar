@@ -81,12 +81,13 @@ pub fn plan(on: bool, device: Device, pc: Pc) -> Plan {
     }
 }
 
-/// The PC's headphone surround to write while a stream runs, after the output changed: off on
-/// loudspeakers and on again on headphones. `None` when the PC doesn't render this stream or
-/// has it that way already (`pc_on`).
-pub fn follow(by: By, output: Output, pc_on: bool) -> Option<bool> {
-    let wanted = output != Output::Speakers;
-    (by == By::Pc && wanted != pc_on).then_some(wanted)
+/// The PC's headphone surround to write while a stream runs, after the output went from `was` to
+/// `now`: off on loudspeakers and on again on headphones. `None` when the PC doesn't render this
+/// stream or has it that way already (`pc_on`), and between two outputs of a kind, which leaves
+/// what the player switched in the menu alone.
+pub fn follow(by: By, was: Output, now: Output, pc_on: bool) -> Option<bool> {
+    let wanted = now != Output::Speakers;
+    (by == By::Pc && wanted != (was != Output::Speakers) && wanted != pc_on).then_some(wanted)
 }
 
 /// What the player reads about the running stream.
@@ -279,14 +280,22 @@ mod tests {
 
     #[test]
     fn a_new_output_switches_the_pcs_rendering_but_nothing_else() {
-        assert_eq!(follow(By::Pc, Output::Speakers, true), Some(false));
-        assert_eq!(follow(By::Pc, Output::Speakers, false), None);
-        assert_eq!(follow(By::Pc, Output::Headphones, false), Some(true));
-        assert_eq!(follow(By::Pc, Output::Headphones, true), None);
+        let (buds, speakers) = (Output::Headphones, Output::Speakers);
+        assert_eq!(follow(By::Pc, buds, speakers, true), Some(false));
+        assert_eq!(follow(By::Pc, buds, speakers, false), None);
+        assert_eq!(follow(By::Pc, speakers, buds, false), Some(true));
+        assert_eq!(follow(By::Pc, speakers, buds, true), None);
+        assert_eq!(
+            follow(By::Pc, buds, Output::Unknown, false),
+            None,
+            "the player switched it off in the menu"
+        );
         for by in [By::Nobody, By::Device] {
-            for output in OUTPUTS {
-                assert_eq!(follow(by, output, true), None);
-                assert_eq!(follow(by, output, false), None);
+            for was in OUTPUTS {
+                for now in OUTPUTS {
+                    assert_eq!(follow(by, was, now, true), None);
+                    assert_eq!(follow(by, was, now, false), None);
+                }
             }
         }
     }
