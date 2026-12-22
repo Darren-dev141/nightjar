@@ -21,12 +21,11 @@ pub use words::{Arg, English, Sentence, Template};
 
 /// A stream shorter than this shows too little to count.
 pub const MIN_SECONDS: u32 = 5 * 60;
-/// Streams each side of a comparison needs, and streams a problem is judged over.
-pub const MIN_STREAMS: usize = 4;
-/// Days each side of a comparison has to be spread over: one evening is one circumstance.
-pub const MIN_DAYS: usize = 2;
-/// Streams after a change before its promise is judged.
-pub const CHECK_STREAMS: usize = 3;
+/// Evenings each side of a comparison needs. The streams of one evening share its circumstances
+/// (the same game, the same neighbours' Wi-Fi), so an evening counts once, however many they are.
+pub const MIN_EVENINGS: usize = 5;
+/// Evenings after a change before its promise is judged.
+pub const CHECK_EVENINGS: usize = 4;
 /// How long a change stays settled, in both directions.
 pub const SETTLED_DAYS: u64 = 180;
 

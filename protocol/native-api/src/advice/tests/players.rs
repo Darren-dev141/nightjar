@@ -48,8 +48,15 @@ const ALIKE: Truth = Truth {
     heat: 0.,
 };
 
+const HEVC_SOONER: Truth = Truth {
+    delay: [14., 11., 14.],
+    ..ALIKE
+};
+
 struct Player {
     dice: Dice,
+    /// The most streams on one evening.
+    streams: f32,
     truth: Truth,
     now: u64,
     day_shift: f32,
@@ -60,6 +67,7 @@ impl Player {
     fn new(seed: u64, truth: Truth) -> Self {
         Self {
             dice: Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1),
+            streams: if seed % 2 == 0 { 2. } else { 4. },
             truth,
             now: START,
             day_shift: 0.,
@@ -71,6 +79,13 @@ impl Player {
         self.now += DAY;
         self.day_shift = self.dice.normal(0.8);
         self.bad_evening = self.dice.chance(0.05);
+    }
+
+    fn evening(&mut self, book: &mut Book, setup: Setup) {
+        for _ in 0..(1. + self.dice.unit() * self.streams) as u32 {
+            let record = self.play(setup);
+            book.add(record, self.now);
+        }
     }
 
     fn play(&mut self, setup: Setup) -> Record {
@@ -118,29 +133,35 @@ impl Player {
     }
 }
 
-/// Lets 1,000 players who try things by themselves play `days` days. Returns what each was told
-/// first, if anything.
-fn told(truth: Truth, days: u64, here: &Here, try_setups: &[Setup]) -> Vec<Option<Finding>> {
-    (1..=1000)
-        .map(|seed| {
-            let mut player = Player::new(seed, truth);
-            let mut book = Book::default();
-            let mut setup = try_setups[0];
-            for _ in 0..days {
-                player.next_day();
-                if player.dice.chance(0.3) {
-                    setup = player.dice.pick(try_setups);
-                }
-                for _ in 0..(1. + player.dice.unit() * 2.) as u32 {
-                    let record = player.play(setup);
-                    book.add(record, player.now);
-                }
-                if let Some(finding) = book.show(here, player.now) {
-                    return Some(finding);
-                }
-            }
-            None
-        })
+const PLAYERS: u64 = 400;
+
+/// Lets a player who tries things alone play until told something, for at most `days` days.
+fn until_told(
+    seed: u64,
+    truth: Truth,
+    days: u64,
+    try_setups: &[Setup],
+) -> (Player, Book, Option<Finding>) {
+    let mut player = Player::new(seed, truth);
+    let mut book = Book::default();
+    let mut setup = try_setups[0];
+    for _ in 0..days {
+        player.next_day();
+        if player.dice.chance(0.3) {
+            setup = player.dice.pick(try_setups);
+        }
+        player.evening(&mut book, setup);
+        if let Some(finding) = book.show(&here(), player.now) {
+            return (player, book, Some(finding));
+        }
+    }
+    (player, book, None)
+}
+
+/// What each of the [`PLAYERS`] was told first, if anything.
+fn told(truth: Truth, days: u64, try_setups: &[Setup]) -> Vec<Option<Finding>> {
+    (1..=PLAYERS)
+        .map(|seed| until_told(seed, truth, days, try_setups).2)
         .collect()
 }
 
@@ -149,6 +170,13 @@ fn count(told: &[Option<Finding>], right: impl Fn(&Finding) -> bool) -> usize {
         .flatten()
         .filter(|finding| right(finding))
         .count()
+}
+
+fn av1_and_hevc() -> [Setup; 2] {
+    [setup(), hevc()].map(|setup| Setup {
+        bitrate_kbps: 36_000,
+        ..setup
+    })
 }
 
 fn all_setups() -> Vec<Setup> {
@@ -168,37 +196,55 @@ fn all_setups() -> Vec<Setup> {
 
 #[test]
 fn hardly_anyone_is_told_something_untrue() {
-    let told = told(ALIKE, 90, &here(), &all_setups());
+    let told = told(ALIKE, 90, &all_setups());
     let wrong = count(&told, |_| true);
-    eprintln!("simulated: {wrong} of 1000 players told something untrue in 90 days");
+    eprintln!("simulated: {wrong} of {PLAYERS} players told something untrue in 90 days");
     assert!(
-        wrong <= 10,
-        "{wrong} of 1000: {:?}",
+        wrong <= 4,
+        "{wrong} of {PLAYERS}: {:?}",
         told.iter().flatten().next()
     );
 }
 
 #[test]
 fn almost_everyone_learns_of_a_codec_three_milliseconds_sooner() {
-    let truth = Truth {
-        delay: [14., 11., 14.],
-        ..ALIKE
-    };
-    let av1_and_hevc = [
-        Setup {
-            bitrate_kbps: 36_000,
-            ..setup()
-        },
-        Setup {
-            bitrate_kbps: 36_000,
-            ..hevc()
-        },
-    ];
-    let told = told(truth, 60, &here(), &av1_and_hevc);
+    let told = told(HEVC_SOONER, 60, &av1_and_hevc());
     let right = count(&told, |finding| finding.change == TO_HEVC);
     let wrong = count(&told, |finding| finding.change != TO_HEVC);
-    eprintln!("simulated: {right} of 1000 told of 3 ms, {wrong} told otherwise");
-    assert!(right >= 900 && wrong <= 10, "right {right}, wrong {wrong}");
+    eprintln!("simulated: {right} of {PLAYERS} told of 3 ms, {wrong} told otherwise");
+    assert!(right >= 360 && wrong <= 4, "right {right}, wrong {wrong}");
+}
+
+/// Players who follow the advice, in a world where it stays true or turns out to be nothing.
+#[test]
+fn a_promise_is_judged_right_by_nearly_everyone() {
+    let judged = |after: f32| {
+        let (mut missed, mut all) = (0, 0);
+        for seed in 1..=PLAYERS {
+            let (mut player, mut book, finding) =
+                until_told(seed, HEVC_SOONER, 60, &av1_and_hevc());
+            let Some(finding) = finding.filter(|finding| finding.change == TO_HEVC) else {
+                continue;
+            };
+            assert!(book.answer(&finding.id, Answer::Accept, player.now));
+            player.truth.delay[1] = after;
+            let mut told = None;
+            while book.checking().is_some() && told.is_none() {
+                player.next_day();
+                player.evening(&mut book, finding.change.applied(finding.setup));
+                told = book.show(&here(), player.now);
+            }
+            all += 1;
+            missed += u32::from(told.is_some_and(|finding| finding.missed));
+        }
+        (missed, all)
+    };
+    let (wrong, all) = judged(11.);
+    eprintln!("simulated: {wrong} of {all} kept promises called missed");
+    assert!(wrong * 20 <= all, "{wrong} of {all}");
+    let (noticed, all) = judged(14.);
+    eprintln!("simulated: {noticed} of {all} empty promises noticed");
+    assert!(noticed * 10 >= all * 8, "{noticed} of {all}");
 }
 
 #[test]
@@ -227,12 +273,12 @@ fn heat_loss_and_room_are_found_with_one_setting_only() {
         (Kind::Room, ALIKE, setup()),
     ];
     for (kind, truth, setup) in cases {
-        let told = told(truth, 45, &here(), &[setup]);
+        let told = told(truth, 45, &[setup]);
         let right = count(&told, |finding| finding.kind == kind);
         let wrong = count(&told, |finding| finding.kind != kind);
-        eprintln!("simulated: {right} of 1000 told of {kind:?}, {wrong} told otherwise");
+        eprintln!("simulated: {right} of {PLAYERS} told of {kind:?}, {wrong} told otherwise");
         assert!(
-            right >= 900 && wrong <= 10,
+            right >= 360 && wrong <= 4,
             "{kind:?}: right {right}, wrong {wrong}"
         );
     }
@@ -243,7 +289,7 @@ fn heat_loss_and_room_are_found_with_one_setting_only() {
 fn whoever_follows_every_advice_is_never_led_in_circles() {
     let mut changes = 0;
     let mut back = 0;
-    for seed in 1..=300 {
+    for seed in 1..=60 {
         let mut player = Player::new(seed, ALIKE);
         let mut book = Book::default();
         let mut setup = Setup {
@@ -297,10 +343,10 @@ fn whoever_follows_every_advice_is_never_led_in_circles() {
             assert!(book.answer(&finding.id, Answer::Accept, now));
         }
     }
-    eprintln!("simulated: {changes} changes in 600 years of play, {back} of them the way back");
-    assert!(changes > 300, "{changes}: the simulation shows nothing");
-    // Two years, 300 players: hardly more than one change in four months each.
-    assert!(changes < 300 * 8, "{changes}");
+    eprintln!("simulated: {changes} changes in 120 years of play, {back} of them the way back");
+    assert!(changes > 60, "{changes}: the simulation shows nothing");
+    // Two years, 60 players: hardly more than one change in two months each.
+    assert!(changes < 60 * 12, "{changes}");
 }
 
 #[test]

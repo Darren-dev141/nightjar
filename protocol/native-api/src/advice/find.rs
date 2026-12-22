@@ -1,18 +1,20 @@
 //! What the streams with the newest stream's settings show: problems worth a try, and other
 //! settings that did better here.
 use super::compare::{
-    self, Shift, alike, days, decode, lossy, lower_by, newest, shown, summary, uneven,
+    self, Shift, alike, bad_evenings, decode, evenings, lossy, lower_by, newest, shown, summary,
+    uneven,
 };
 use super::{
-    Change, Codec, Finding, Here, Kind, Link, MIN_DAYS, MIN_SECONDS, MIN_STREAMS, Pacing, Place,
-    Record, Setup, Side,
+    Change, Codec, Finding, Here, Kind, Link, MIN_SECONDS, Pacing, Place, Record, Setup, Side,
 };
 
 /// Streams older than this no longer speak for today's.
 const FRESH_DAYS: u64 = 60;
-/// The newest streams a problem is judged over, and how many of them must have it.
-const JUDGED: usize = 6;
-const TROUBLED: usize = 3;
+/// The newest evenings a problem is judged over, and how many of them must have it.
+const JUDGED: usize = 5;
+const TROUBLED: usize = 4;
+/// Clean evenings that show the network has room.
+const ROOM_EVENINGS: usize = 3;
 
 /// The smallest gains worth a click: milliseconds sooner, uneven seconds per thousand fewer.
 const SOONER_MS: f32 = 2.;
@@ -28,8 +30,8 @@ pub(super) const LOSSY: u16 = 20;
 pub(super) const CLEAN: u16 = 5;
 /// A stream long enough to show whether the device gets hot.
 pub(super) const HEAT_SECONDS: u32 = 15 * 60;
-/// Streams that stayed cool for longer than others took to get hot, to call a rate steady.
-const COOL_STREAMS: usize = 2;
+/// Evenings that stayed cool for longer than others took to get hot, to call a rate steady.
+const COOL_EVENINGS: usize = 2;
 /// No advice below this frame rate, and no bitrate below this.
 const LOWEST_FPS: u32 = 60;
 const LOWEST_KBPS: u32 = 5_000;
@@ -101,9 +103,6 @@ pub(super) fn all(records: &[Record], here: &Here, now: u64, bar: Bar) -> Vec<Fi
         place: &last.place,
         bar,
     };
-    if case.now.len() < MIN_STREAMS {
-        return Vec::new();
-    }
     let mut found: Vec<_> = [case.loss(), case.decoder(), case.heat(), case.room()]
         .into_iter()
         .flatten()
@@ -141,21 +140,22 @@ fn floor_kbps(setup: &Setup) -> u32 {
     u32::try_from(pixels.saturating_mul(7) / 100_000).map_or(u32::MAX, |kbps| kbps.max(LOWEST_KBPS))
 }
 
-impl Case<'_> {
-    fn judged(&self) -> &[&Record] {
-        &self.now[self.now.len().saturating_sub(JUDGED)..]
-    }
+/// The streams of the newest evenings of `side`.
+fn judged<'s, 'a>(side: &'s [&'a Record]) -> &'s [&'a Record] {
+    let lengths: Vec<usize> = evenings(side).map(<[_]>::len).collect();
+    let streams: usize = lengths.iter().rev().take(JUDGED).sum();
+    &side[side.len() - streams..]
+}
 
-    /// How many of the newest streams had a problem, when it is one of these settings and not of
-    /// single evenings: most of them, one of the last two included.
+impl Case<'_> {
+    /// How many streams had a problem, when it is one of these settings and not of single
+    /// evenings: nearly all of the newest had it, one of the last two included.
     fn troubled(&self, side: &[&Record], had: impl Fn(&Record) -> bool) -> Option<usize> {
-        let bad = side.iter().filter(|record| had(record)).count();
-        let current = side.iter().rev().take(2).any(|record| had(record));
-        (side.len() >= MIN_STREAMS
-            && bad >= self.bar.troubled()
-            && bad * 2 >= side.len()
-            && current)
-            .then_some(bad)
+        let evenings = bad_evenings(side, &had);
+        let bad = evenings.iter().filter(|bad| **bad).count();
+        let current = evenings.iter().rev().take(2).any(|bad| *bad);
+        (evenings.len() >= TROUBLED && bad >= self.bar.troubled() && current)
+            .then(|| side.iter().filter(|record| had(record)).count())
     }
 
     fn side(&self, change: Change) -> Vec<&Record> {
@@ -200,7 +200,7 @@ impl Case<'_> {
             return None;
         }
         let had = |record: &Record| record.lossy.is_some_and(|share| share >= LOSSY);
-        let judged = self.judged();
+        let judged = judged(&self.now);
         let bad = self.troubled(judged, had)?;
         let from = self.setup.bitrate_kbps;
         let to = round_down(u64::from(from) * 7 / 10).max(floor_kbps(&self.setup));
@@ -230,7 +230,7 @@ impl Case<'_> {
     /// The decoder needs longer than a picture lasts, and pictures are missing for it.
     fn decoder(&self) -> Option<Finding> {
         let frame = self.setup.frame_ms()?;
-        let judged = self.judged();
+        let judged = judged(&self.now);
         let bad = self.troubled(judged, |record| {
             record.decode_ms.is_some_and(|ms| ms >= frame)
                 && record
@@ -269,10 +269,10 @@ impl Case<'_> {
     fn heat(&self) -> Option<Finding> {
         let long = |record: &&&Record| record.seconds >= HEAT_SECONDS && record.heat.is_some();
         let hot = |record: &Record| record.heat.and_then(|heat| heat.hot_after).is_some();
-        let mut judged: Vec<_> = self.now.iter().filter(long).copied().collect();
-        judged.drain(..judged.len().saturating_sub(JUDGED));
-        let bad = self.troubled(&judged, hot)?;
-        let now = summary(&judged, bad);
+        let told: Vec<_> = self.now.iter().filter(long).copied().collect();
+        let judged = judged(&told);
+        let bad = self.troubled(judged, hot)?;
+        let now = summary(judged, bad);
         let hot_after = now.hot_after_minutes?.saturating_mul(60);
         let from = self.setup.fps;
         let mut steady: Option<(u32, Side)> = None;
@@ -300,7 +300,7 @@ impl Case<'_> {
                         && record.heat.is_some()
                 })
                 .collect();
-            if side.len() >= COOL_STREAMS && !side.iter().any(|record| hot(record)) {
+            if evenings(&side).count() >= COOL_EVENINGS && !side.iter().any(|record| hot(record)) {
                 steady = Some((to, summary(&side, 0)));
             }
         }
@@ -316,9 +316,9 @@ impl Case<'_> {
         if self.place.link == Link::Metered || !self.here.codecs.contains(&self.setup.codec) {
             return None;
         }
-        let judged = self.judged();
+        let judged = judged(&self.now);
         let clean = |record: &&Record| record.lossy.is_some_and(|share| share <= CLEAN);
-        if !judged.iter().all(clean) || days(judged) < MIN_DAYS {
+        if !judged.iter().all(clean) || evenings(judged).count() < ROOM_EVENINGS {
             return None;
         }
         let frame = self.setup.frame_ms()?;
@@ -384,9 +384,6 @@ impl Case<'_> {
 
     fn compared(&self, change: Change) -> Option<Finding> {
         let other = self.side(change);
-        if other.len() < MIN_STREAMS || days(&other) < MIN_DAYS || days(&self.now) < MIN_DAYS {
-            return None;
-        }
         let steadier = lower_by(&uneven(&self.now), &uneven(&other));
         let at = self.now.last()?.shown_at;
         let sooner = lower_by(&shown(&self.now, at), &shown(&other, at));
