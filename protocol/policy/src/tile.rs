@@ -48,12 +48,6 @@ pub fn tile_facets(hash: u32) -> [TileFacet; 4] {
     ]
 }
 
-/// Where the tile's disc sits, as fractions of its width and height.
-pub fn tile_disc_center(hash: u32) -> [f32; 2] {
-    const CENTERS: [[f32; 2]; 4] = [[0.74, 0.62], [0.26, 0.7], [0.8, 0.42], [0.5, 0.78]];
-    CENTERS[((hash >> 8) % 4) as usize]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,7 +79,7 @@ mod tests {
     }
 
     #[test]
-    fn hue_facets_and_disc_stay_on_the_tile() {
+    fn hue_and_facets_stay_on_the_tile() {
         for title in ["Frost Peak", "Wayfarer", "Tavern Duel", "日本語"] {
             let hash = title_hash(title);
             assert!(tile_pair(hash) < TILE_HUES as usize);
@@ -99,8 +93,6 @@ mod tests {
                         .all(|at| (0.0..=1.0).contains(at))
                 );
             }
-            let [x, y] = tile_disc_center(hash);
-            assert!((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y));
         }
     }
 }
