@@ -1265,6 +1265,7 @@ impl App {
         }
         let had_pending_end = self.pending_end.is_some();
         self.show_pending_end();
+        self.tip_step();
         if had_pending_end && self.pending_end.is_none() {
             state_changed = true;
         }

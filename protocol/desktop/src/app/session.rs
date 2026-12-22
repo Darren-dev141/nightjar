@@ -690,6 +690,9 @@ impl App {
         };
         // The stream doctor's report when it found something, unless the stream goes on.
         let health = streaming.health_summary().filter(|_| reconnect.is_none());
+        self.keep_tip_stream(&mut streaming);
+        // Whatever Home said was about the streams before this one.
+        self.launcher.tip = None;
         let http_port = streaming.http_port();
         let again = StreamAgain::of(&streaming).filter(|_| reconnect.is_none());
         eprintln!(
@@ -842,6 +845,9 @@ impl App {
                 }
                 Exit::RenderDeviceLost(message) | Exit::Ended(Some(message)) => Some(message),
             };
+            if self.running && reason_poll.is_none() && ended.is_none() {
+                self.refresh_tip();
+            }
             match reason_poll {
                 Some(seq) if self.running => {
                     self.pending_end = Some(PendingEnd {

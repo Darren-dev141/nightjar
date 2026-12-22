@@ -131,6 +131,8 @@ struct App {
     pending_replace: Option<Box<LaunchPlan>>,
     /// The PC and game being quit because the player chose quit on leave for it.
     quitting_on_leave: Option<(u64, String)>,
+    /// How many PCs had answered when the start's stream tip was last looked for (`tip_step`).
+    tip_pcs: usize,
     /// The message for a stream the PC failed, until the PC said why (`show_pending_end`).
     pending_end: Option<PendingEnd>,
     /// A PC just added by its address, the page it was added on, and until when its first answer
@@ -1192,6 +1194,7 @@ fn init_app_inner(
         pyrowave_note: None,
         steamos_vrr_overlay_note: None,
         dock_vrr_checked: false,
+        tip_pcs: 0,
         dock_vrr_note: None,
         full_chroma_off: None,
         running: true,

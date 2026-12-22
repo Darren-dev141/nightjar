@@ -366,6 +366,7 @@ impl App {
                     self.hosts.poll_one(host);
                 }
             }
+            Command::Tip(action) => self.tip_action(action),
             Command::HostSettings(id) => {
                 if let Some(host) = self.hosts.get(id) {
                     self.launcher.open_host_settings(id, &host.ui_view());
@@ -376,6 +377,7 @@ impl App {
                     host.record.settings = (!self.launcher.edit_overrides.is_empty())
                         .then(|| self.launcher.edit_overrides.clone());
                     self.save_hosts();
+                    self.refresh_tip();
                 }
             }
             Command::AppSettings { host: id, app } => {
@@ -957,6 +959,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     .set_wake_on_lan(self.launcher.wake_enabled_for(None));
                 self.sync_wake_relay();
                 self.sync_tray();
+                self.refresh_tip();
             }
             Command::WakeRelayReenroll => self.wake_relay_worker.reenroll(),
             Command::WakeRelayLeave => {
