@@ -817,7 +817,6 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
     struct SpyClipState {
         os_text: Option<String>,
         sets: u64,
-        clears: u64,
         owned: bool,
     }
     struct SpyClip(Arc<Mutex<SpyClipState>>);
@@ -839,9 +838,7 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
             self.0.lock().unwrap().owned
         }
         fn clear_session_state(&mut self) {
-            let mut g = self.0.lock().unwrap();
-            g.clears += 1;
-            g.owned = false;
+            self.0.lock().unwrap().owned = false;
         }
     }
 
@@ -971,7 +968,13 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
     assert_eq!(clip_state.lock().unwrap().sets, 1);
     assert!(clip_state.lock().unwrap().owned);
 
-    // ReleaseInput immediately wipes persistent video_sink, flushes audio_sink, and clears clipboard!
+    // Another app in front: sound stops, but the text can still be pasted there.
+    coord.focus_left_work();
+    assert!(coord.runtime.as_ref().unwrap().is_soft_suspended());
+    assert!(!audio_state.lock().unwrap().active);
+    assert!(clip_state.lock().unwrap().owned);
+
+    // ReleaseInput wipes the persistent video_sink and flushes audio_sink. Work goes on, so its text stays.
     let client_display = ClientDisplay {
         width: 1920,
         height: 1080,
@@ -989,7 +992,7 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
     assert_eq!(coord.video_sink.active_decoder_count(), 0);
     assert!(!audio_state.lock().unwrap().active);
     assert!(audio_state.lock().unwrap().flushes >= 1);
-    assert!(clip_state.lock().unwrap().clears >= 1);
+    assert!(clip_state.lock().unwrap().owned);
 
     // Server disconnect tears down session cleanly on next poll_runtime.
     let _ = done_tx.send(());
@@ -1000,6 +1003,8 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(!coord.has_active_session());
+    // The session ended while another app was in front: now the text from Work goes.
+    assert!(!clip_state.lock().unwrap().owned);
 }
 
 #[test]

@@ -1054,7 +1054,7 @@ impl WorkCoordinator {
             let _ = rt.handle_release_input(&mut self.video_sink);
             let _ = self.video_sink.flush_to_windows(rt.windows_mut());
         }
-        self.flush_local_media_teardown();
+        self.pause_local_media();
         self.overlay_dirty = true;
     }
 
@@ -1333,9 +1333,28 @@ impl WorkCoordinator {
         }
     }
 
-    fn flush_local_media_teardown(&mut self) {
+    /// Another app is in front, or input was released: sound, microphone and unsent copies stop. Text and
+    /// pictures from Work stay on this device's clipboard, for pasting them elsewhere, until Work is left.
+    fn pause_local_media(&mut self) {
         self.audio_sink.flush_and_stop();
         self.mic_source.flush_and_stop();
+        self.local_clipboard_dirty = false;
+        self.pen_contact = None;
+        self.pending_panic_modifiers.clear();
+    }
+
+    /// The last Work window lost the focus to something else than Work.
+    fn focus_left_work(&mut self) {
+        if let Some(rt) = self.runtime.as_mut() {
+            let _ = rt.handle_focus_loss(&mut self.video_sink);
+            let _ = self.video_sink.flush_to_windows(rt.windows_mut());
+        }
+        self.pause_local_media();
+    }
+
+    /// Work was left: closed, disconnected, handed over, signed out or refused. What came from it goes too.
+    fn flush_local_media_teardown(&mut self) {
+        self.pause_local_media();
         if let Some(rt) = self.runtime.as_mut() {
             rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
         } else {
@@ -1344,9 +1363,6 @@ impl WorkCoordinator {
                 self.clipboard_backend.clear_session_state();
             }
         }
-        self.local_clipboard_dirty = false;
-        self.pen_contact = None;
-        self.pending_panic_modifiers.clear();
     }
 
     /// Drains all queued [`HostWorkIntent`]s, toolbar/window intents, dropped file
@@ -3072,7 +3088,7 @@ impl WorkCoordinator {
                     let _ = rt.handle_release_input(&mut self.video_sink);
                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
                 }
-                self.flush_local_media_teardown();
+                self.pause_local_media();
                 launcher.toast(en("Workstation input released locally."));
             }
             WorkLocalAction::TogglePinApp { app_id, pinned } => {
@@ -5769,7 +5785,7 @@ impl WorkCoordinator {
                     self.overlay_dirty = true;
                     let _ = rt.handle_release_input(&mut self.video_sink);
                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                    self.flush_local_media_teardown();
+                    self.pause_local_media();
                     return true;
                 }
                 if is_release_input_chord(scancode, mods) {
@@ -5780,7 +5796,7 @@ impl WorkCoordinator {
                     self.overlay_dirty = true;
                     let _ = rt.handle_release_input(&mut self.video_sink);
                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                    self.flush_local_media_teardown();
+                    self.pause_local_media();
                     return true;
                 }
             }
@@ -5957,7 +5973,7 @@ impl WorkCoordinator {
             return true;
         }
 
-        let mut soft_torn_down = false;
+        let (mut input_released, mut focus_left_work) = (false, false);
         let mut close_app_id: Option<u64> = None;
         // SAFETY: SDL_Event union fields are accessed strictly under their matching `kind` discriminant.
         let consumed = unsafe {
@@ -6029,9 +6045,7 @@ impl WorkCoordinator {
                             self.pen_contact = None;
                             self.pending_panic_modifiers.clear();
                             if focus_loss_leaves_work(handle, current_focus) {
-                                let _ = rt.handle_focus_loss(&mut self.video_sink);
-                                let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                                soft_torn_down = true;
+                                focus_left_work = true;
                             }
                         }
                         _ => {}
@@ -6077,7 +6091,7 @@ impl WorkCoordinator {
                                 .is_some()
                             {
                                 let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                                soft_torn_down = true;
+                                input_released = true;
                             }
                         }
                     }
@@ -6092,7 +6106,7 @@ impl WorkCoordinator {
                         .is_some()
                     {
                         let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                        soft_torn_down = true;
+                        input_released = true;
                     }
                     true
                 }
@@ -6138,7 +6152,7 @@ impl WorkCoordinator {
                                     .is_some()
                                 {
                                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                                    soft_torn_down = true;
+                                    input_released = true;
                                 }
                             }
                         }
@@ -6176,7 +6190,7 @@ impl WorkCoordinator {
                                     .is_some()
                                 {
                                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                                    soft_torn_down = true;
+                                    input_released = true;
                                 }
                             }
                         }
@@ -6201,8 +6215,10 @@ impl WorkCoordinator {
             self.pending_toolbar_intents
                 .push((identity, WorkIntent::CloseAppWindow { app_id }));
         }
-        if soft_torn_down {
-            self.flush_local_media_teardown();
+        if focus_left_work {
+            self.focus_left_work();
+        } else if input_released {
+            self.pause_local_media();
         }
         consumed
     }

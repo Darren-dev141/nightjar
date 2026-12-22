@@ -10,7 +10,7 @@ When a paired Rubylight 8.0+ PC offers **Workstation Mode**, **Games** and **Wor
 
 - **Set up and grant access on the PC:** Pairing and gaming permissions never grant Work access. On Windows Pro or Enterprise, enable Workstation Mode in the Rubylight console under **Workstations → Set up**, then grant this device explicit Work permissions under **Workstations → Device access**.
 - **6-tab Work hub:** Manage sessions, launch and close multiple approved apps (or opt into **Full desktop** inside the child session with explicit viewer consent), resize/scale/rotate the child display, review audio/input/clipboard grants, browse and transfer files with resumable SHA-256 verification, and monitor performance.
-- **Instant safety teardown:** On Desktop, **`Ctrl+Alt+Shift+R`** always releases input locally. Detach, handoff, focus loss, or host revocation immediately wipes frames, audio, and clipboard buffers.
+- **Instant safety teardown:** On Desktop, **`Ctrl+Alt+Shift+R`** always releases input locally. Detach, handoff, focus loss, or host revocation immediately wipes frames, audio, and clipboard buffers. On Desktop, what you copied from Work stays on your clipboard through a focus change or an input release and goes when you leave Work.
 - **Ordinary Desktop stream:** For the Windows desktop already in use at the PC, choose **Desktop** under **Games**.
 
 ## Home
