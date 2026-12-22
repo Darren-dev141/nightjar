@@ -809,6 +809,11 @@ public final class WorkSessionController implements WorkHostState.Listener {
         return state.hasAttachment() || (clipboardKeptToResume && state.hasRetainedResumeState());
     }
 
+    /** Test seam to toggle post-transition authenticated status refreshes deterministically. */
+    void setRefreshStatusAfterTransitionsForTest(boolean enabled) {
+        refreshStatusAfterTransitions = enabled;
+    }
+
     /** Test seam to bound graceful safety-executor drain timeout deterministically. */
     void setAgentShutdownTimeoutsForTest(long safetyMs, long takeoverMs) {
         agentSafetyShutdownTimeoutMs = Math.max(1L, safetyMs);
