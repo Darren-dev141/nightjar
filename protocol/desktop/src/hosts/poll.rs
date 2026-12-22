@@ -1522,36 +1522,41 @@ mod poll_tests {
 
     #[test]
     fn poll_addresses_staggered_races_fallbacks_after_stagger_when_first_hangs() {
-        let start = Instant::now();
+        let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let released = Arc::clone(&release);
+        let timed_out = Arc::new(AtomicUsize::new(0));
+        let hung = Arc::clone(&timed_out);
         let res = poll_addresses_staggered(
             vec!["192.0.2.1".into(), "192.0.2.2".into(), "192.0.2.3".into()],
             Duration::from_millis(40),
             move |addr| match addr {
-                "192.0.2.1" => {
-                    std::thread::sleep(Duration::from_secs(2));
-                    Err("timed out".into())
-                }
                 "192.0.2.2" => Ok("fallback-ok"),
                 _ => {
-                    std::thread::sleep(Duration::from_secs(2));
+                    let give_up = Instant::now() + Duration::from_secs(30);
+                    while !released.load(Ordering::SeqCst) && Instant::now() < give_up {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    hung.fetch_add(1, Ordering::SeqCst);
                     Err("timed out".into())
                 }
             },
         );
-        let elapsed = start.elapsed();
         assert_eq!(res, Ok(("192.0.2.2".into(), "fallback-ok")));
-        assert!(
-            elapsed < Duration::from_millis(500),
-            "fallback should win right after stagger instead of waiting for hung addr 0 ({elapsed:?})"
+        assert_eq!(
+            timed_out.load(Ordering::SeqCst),
+            0,
+            "the fallback should win while addr 0 still hangs"
         );
+        release.store(true, Ordering::SeqCst);
     }
 
     #[test]
     fn poll_addresses_staggered_launches_fallbacks_immediately_on_fast_first_failure() {
+        let stagger = Duration::from_secs(30);
         let start = Instant::now();
         let res = poll_addresses_staggered(
             vec!["192.0.2.1".into(), "192.0.2.2".into()],
-            Duration::from_secs(2),
+            stagger,
             move |addr| match addr {
                 "192.0.2.1" => Err("connection refused".into()),
                 "192.0.2.2" => Ok("fast-fallback"),
@@ -1561,7 +1566,7 @@ mod poll_tests {
         let elapsed = start.elapsed();
         assert_eq!(res, Ok(("192.0.2.2".into(), "fast-fallback")));
         assert!(
-            elapsed < Duration::from_millis(500),
+            elapsed < stagger,
             "fast failure on addr 0 must not wait out stagger ({elapsed:?})"
         );
     }
@@ -1602,13 +1607,13 @@ mod poll_tests {
         ];
         let saw_cancel = AtomicUsize::new(0);
         let started = AtomicUsize::new(0);
-        let start = Instant::now();
         let found = probe_batch_cancellable(&batch, |ip, cancel| {
             started.fetch_add(1, Ordering::SeqCst);
             if ip == Ipv4Addr::new(192, 0, 2, 10) {
                 return Some("MatchedHost".into());
             }
-            for _ in 0..100 {
+            // 10 s: a sibling that runs them all out was never told to stop.
+            for _ in 0..2_000 {
                 if cancel.load(Ordering::Acquire) {
                     saw_cancel.fetch_add(1, Ordering::SeqCst);
                     return None;
@@ -1617,14 +1622,9 @@ mod poll_tests {
             }
             None
         });
-        let elapsed = start.elapsed();
         assert_eq!(
             found,
             Some((Ipv4Addr::new(192, 0, 2, 10), "MatchedHost".into()))
-        );
-        assert!(
-            elapsed < Duration::from_millis(250),
-            "siblings must abort promptly on cancel instead of waiting full timeout ({elapsed:?})"
         );
         // Every non-matching IP was either skipped before start or aborted upon seeing `cancel`.
         let non_matching_started = started.load(Ordering::SeqCst).saturating_sub(1);
