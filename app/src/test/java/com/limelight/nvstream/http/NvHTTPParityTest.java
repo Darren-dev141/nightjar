@@ -2,6 +2,7 @@ package com.limelight.nvstream.http;
 
 import com.limelight.nativeapi.NativeApiFixtures;
 import com.limelight.nvstream.ConnectionContext;
+import com.limelight.nvstream.ConnectionStartup;
 import com.limelight.nvstream.StreamConfiguration;
 
 import org.junit.Test;
@@ -12,8 +13,6 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.security.PrivateKey;
-import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -37,12 +36,7 @@ public class NvHTTPParityTest {
 
     private NvHTTP http(String address, int port) throws IOException {
         return new NvHTTP(new ComputerDetails.AddressTuple(address, port), 47984,
-                "1234567890abcdef", null, new LimelightCryptoProvider() {
-            public X509Certificate getClientCertificate() { return null; }
-            public PrivateKey getClientPrivateKey() { return null; }
-            public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
-            public String encodeBase64String(byte[] data) { return ""; }
-        });
+                "1234567890abcdef", null, ConnectionStartup.crypto());
     }
 
     private String fixture(String name) throws Exception {

@@ -8,7 +8,6 @@ import com.limelight.R;
 import com.limelight.nvstream.NvConnectionHapticsFlagTest.CapturingBridge;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.http.ComputerDetails;
-import com.limelight.nvstream.http.LimelightCryptoProvider;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.TestHosts;
 import com.limelight.nvstream.jni.MoonBridge;
@@ -80,7 +79,7 @@ public class NvConnectionHostNoticeTest {
                         .setVirtualDisplay(virtualDisplay, 100)
                         .setSupportedVideoFormats(formats).setSdr10Bit(sdr10).setPacked444(sessionPacked)
                         .setSharpColor(sessionSharpColor, false).build(),
-                crypto(), null);
+                ConnectionStartup.crypto(), null);
         List<String> messages = Collections.synchronizedList(new ArrayList<>());
         NvConnectionListener listener = (NvConnectionListener) Proxy.newProxyInstance(
                 NvConnectionListener.class.getClassLoader(), new Class<?>[] {NvConnectionListener.class},
@@ -128,15 +127,6 @@ public class NvConnectionHostNoticeTest {
         Thread worker = ConnectionStartup.await(connection);
         assertFalse("Connection startup did not finish", worker.isAlive());
         return messages;
-    }
-
-    private static LimelightCryptoProvider crypto() {
-        return new LimelightCryptoProvider() {
-            @Override public java.security.cert.X509Certificate getClientCertificate() { return null; }
-            @Override public java.security.PrivateKey getClientPrivateKey() { return null; }
-            @Override public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
-            @Override public String encodeBase64String(byte[] data) { return ""; }
-        };
     }
 
     @Test
