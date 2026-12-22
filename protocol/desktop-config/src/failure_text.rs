@@ -1,12 +1,14 @@
 //! What a stream that failed or ended tells the player: what happened, and what to do about it. The
 //! same sentences as Nightjar Android's (`NvConnectionLaunch.launchFailure`, `GameStatusText`), so
 //! the translations are shared. The desktop's stream engine and the webOS app both speak from here;
-//! the engine's own words go to the log.
+//! the engine's own words go to the log. Also what makes the Wi-Fi pause in a rhythm, for the stream
+//! doctor's card and its report.
 
 use nightjar_policy::connect_text::{
     LaunchFailureKind, StartupFailureKind, TerminationTextKey, classify_launch_failure,
     classify_startup_failure, classify_termination, format_error_code,
 };
+use nightjar_policy::doctor_v2::Platform;
 use nightjar_policy::hosts::DEFAULT_HTTP_PORT;
 use nightjar_policy::http::{GuestNotice, guest_notice};
 use nightjar_policy::recovery::transport_termination;
@@ -18,6 +20,31 @@ use crate::strings::{en, tr, trf};
 pub const ANOTHER_PC_ANSWERS: &str = en(
     "Another PC or program answers at this PC’s address. If this PC was set up again, remove it and add it again.",
 );
+
+/// The access point leaves its channel every `returns_ms`, for about `pause_ms` at a time
+/// (`nightjar_policy::channel_scan`).
+pub fn router_scan(returns_ms: u32, pause_ms: u32) -> String {
+    trf(
+        "About every {} s the Wi-Fi pauses several times, for about {} ms each time. That is usually the router looking at other channels. A fixed Wi-Fi channel in its settings may stop this.",
+        &[&(returns_ms.saturating_add(500) / 1_000), &pause_ms],
+    )
+}
+
+/// What makes this device look for other Wi-Fi networks less often.
+pub fn stop_scans(platform: Platform) -> &'static str {
+    match platform {
+        Platform::MacOs | Platform::Ios => tr(
+            "On this device: turn off AirDrop and Handoff while you stream. They use the same Wi-Fi radio.",
+        ),
+        // Android has its own app and texts.
+        Platform::Linux | Platform::Android => tr(
+            "On this device: set the router’s BSSID in the Wi-Fi connection’s settings. The system then stops looking for other networks.",
+        ),
+        Platform::Windows => tr(
+            "On this device: lower the Wi-Fi adapter’s Roaming Aggressiveness in Device Manager, and close the list of Wi-Fi networks while you stream.",
+        ),
+    }
+}
 
 /// The ports of the stream's own connections, as moonlight-common-c names them for a stage
 /// (`LiGetPortFlagsFromStage`, without the UDP RTSP port only an old host uses), counted from the PC's HTTP port.

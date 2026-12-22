@@ -79,4 +79,6 @@
     <string name="doctor_remedy_wifi_keepawake">Не давати Wi-Fi засинати (цей стрім)</string>
     <string name="doctor_undo_wifi_keepawake">Скасувати утримання Wi-Fi</string>
     <string name="doctor_advice_wifi_keepawake">Увімкніть «Не давати Wi-Fi засинати» в налаштуваннях, якщо енергозбереження Wi-Fi далі групує кадри.</string>
+    <string name="doctor_advice_router_scan">Приблизно кожні %1$d с Wi-Fi кілька разів переривається, щоразу приблизно на %2$d мс. Зазвичай це роутер перевіряє інші канали. Фіксований канал Wi-Fi у його налаштуваннях може це виправити.</string>
+    <string name="doctor_advice_stop_scans">На цьому пристрої: у розділі Налаштування → Локація → Служби локації вимкніть Пошук мереж Wi-Fi і Пошук пристроїв Bluetooth.</string>
 </resources>

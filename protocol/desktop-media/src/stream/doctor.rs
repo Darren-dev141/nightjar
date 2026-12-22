@@ -4,12 +4,14 @@
 //! and offers the trial, and the launcher shows the report after a stream that had findings.
 
 use nightjar_core::session::ReceiveBuffer;
+use nightjar_policy::doctor_v2::Platform;
 #[cfg(test)]
 use nightjar_policy::health::TrialOffer;
 use nightjar_policy::health::{BitrateTrial, Finding, Report, StreamHealth, TrialRefused};
 use nightjar_policy::stats::{LateFrames, RecentP95, Stats};
 
 use crate::strings::{tr, trf};
+use nightjar_desktop_config::failure_text;
 pub use nightjar_desktop_config::failure_text::with_host_reason;
 
 #[derive(Default)]
@@ -80,6 +82,7 @@ impl Doctor {
         };
         tick.display_p95_ms = self.display.tick_once();
         tick.late_frames = Some(self.late.tick(Some(now_us)));
+        tick.channel_scan = self.late.channel_scan();
     }
 
     /// One stats tick, from [`WARMUP_MS`] after the first on.
@@ -115,6 +118,11 @@ sudo sysctl -w net.core.rmem_max={}", &[&granted, &asked, &buffer.asked])
     pub fn wlan_streaming_hint(&self) -> Option<String> {
         super::wlan::refused_hint(&self.wlan_status)
     }
+}
+
+/// What to change on this device when its stalls come on a beat and it is on Wi-Fi.
+pub fn scan_hint(report: &Report, wireless: bool, platform: Platform) -> Option<String> {
+    (wireless && report.stall_period_ms > 0).then(|| failure_text::stop_scans(platform).to_owned())
 }
 
 /// Why decoding falls behind on a packed full chroma stream whose pictures are copied through
@@ -191,7 +199,14 @@ pub fn report_text(report: &Report) -> String {
             Finding::Presentation => text.push_str(tr("Presentation: frames were released faster than they were shown, with long display waits. Compare frame-pacing modes and the screen refresh rate.")),
             Finding::Heat => text.push_str(tr("Temperature: this device reported high thermal pressure. Lower frame rate/resolution or disable expensive client processing; allow the device to cool.")),
             Finding::Bursts => text.push_str(&trf("Bursts: in {} of the last {} seconds, frames arrived bunched together, several at once. When the PC sends timing reports, they show no delay on its side that explains this. A cable or a less busy 5 or 6 GHz Wi-Fi channel may help.", &[&report.late_samples, &report.samples])),
-            Finding::Periodic => text.push_str(&trf("Repeating stalls: {} network stalls in the last 35 minutes started about every {}. A steady rhythm like this usually comes from background Wi-Fi scans on this device or on the PC. To reduce them:\n• Connect this device or the PC by cable.\n• Stop tools that scan for Wi-Fi networks or nearby devices while streaming.", &[&report.stalls, &period(report.stall_period_ms)])),
+            Finding::Periodic => {
+                let router = report
+                    .channel_scan
+                    .map(|beat| failure_text::router_scan(beat.returns_ms, beat.pause_ms));
+                let stalls = (report.stall_period_ms > 0 || router.is_none()).then(|| trf("Repeating stalls: {} network stalls in the last 35 minutes started about every {}. A steady rhythm like this usually comes from background Wi-Fi scans on this device or on the PC. To reduce them:\n• Connect this device or the PC by cable.\n• Stop tools that scan for Wi-Fi networks or nearby devices while streaming.", &[&report.stalls, &period(report.stall_period_ms)]));
+                let texts: Vec<String> = router.into_iter().chain(stalls).collect();
+                text.push_str(&texts.join("\n\n"));
+            }
         }
     }
     let evidence = [
@@ -255,7 +270,7 @@ pub fn log_line(report: &Report) -> String {
         .map(|finding| finding.name())
         .collect();
     format!(
-        "{} over {} samples, worst loss {:.1} %, decode {:.1} ms, host p95 {:.1} ms{}, display p95 {:.1} ms, {} stalls{}, late frames in {} samples",
+        "{} over {} samples, worst loss {:.1} %, decode {:.1} ms, host p95 {:.1} ms{}, display p95 {:.1} ms, {} stalls{}, late frames in {} samples{}",
         if findings.is_empty() {
             "no findings".to_owned()
         } else {
@@ -278,6 +293,10 @@ pub fn log_line(report: &Report) -> String {
             String::new()
         },
         report.late_samples,
+        report.channel_scan.map_or_else(String::new, |beat| format!(
+            ", the Wi-Fi pauses for {} ms every {} ms, {} ms apart",
+            beat.pause_ms, beat.returns_ms, beat.apart_ms
+        )),
     )
 }
 
@@ -738,6 +757,42 @@ mod tests {
             Some(("The stream ended", "Connection lost.".into()))
         );
         assert_eq!(after_stream(None, summary(&both, true)), None);
+    }
+
+    #[test]
+    fn a_router_that_leaves_its_channel_is_named_with_its_numbers() {
+        let mut doctor = Doctor::default();
+        let beat = nightjar_policy::channel_scan::Beat {
+            apart_ms: 225,
+            returns_ms: 5_013,
+            pause_ms: 28,
+        };
+        for n in 0..8 {
+            let channel_scan = Some(beat);
+            doctor.add(&Stats {
+                channel_scan,
+                ..tick(n * 1000, 0.0)
+            });
+        }
+        let mut report = doctor.report(7000);
+        assert_eq!(report.findings, [Finding::Periodic]);
+        let text = summary(&report, false).unwrap();
+        assert!(
+            text.contains(
+                "About every 5 s the Wi-Fi pauses several times, for about 28 ms each time."
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("Repeating stalls"), "{text}");
+        assert!(log_line(&report).ends_with("28 ms every 5013 ms, 225 ms apart"));
+        // The router's part is not this device's: only stalls of its own rhythm name a setting here.
+        assert_eq!(scan_hint(&report, true, Platform::Windows), None);
+        report.stall_period_ms = 120_000;
+        let hint = scan_hint(&report, true, Platform::Windows).unwrap();
+        assert!(hint.contains("Roaming Aggressiveness"), "{hint}");
+        assert_eq!(scan_hint(&report, false, Platform::Windows), None);
+        let both = report_text(&report);
+        assert!(both.contains("About every 5 s") && both.contains("Repeating stalls"));
     }
 
     #[test]

@@ -75,4 +75,6 @@
     <string name="doctor_remedy_wifi_keepawake">Manter Wi-Fi ativo (esta transmissão)</string>
     <string name="doctor_undo_wifi_keepawake">Desfazer manter Wi-Fi ativo</string>
     <string name="doctor_advice_wifi_keepawake">Ative “Manter Wi-Fi ativo” em Configurações se a economia de energia do Wi-Fi continuar agrupando quadros.</string>
+    <string name="doctor_advice_router_scan">A cada %1$d s, mais ou menos, o Wi-Fi para várias vezes, por cerca de %2$d ms cada. Em geral é o roteador verificando outros canais. Um canal Wi-Fi fixo nas configurações dele pode resolver isso.</string>
+    <string name="doctor_advice_stop_scans">Neste dispositivo: em Configurações → Local → Serviços de localização, desative a Busca por Wi-Fi e a Busca por Bluetooth.</string>
 </resources>

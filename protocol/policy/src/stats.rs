@@ -44,6 +44,8 @@ pub struct Stats {
     pub thermal_level: u32,
     /// Frames of this tick that arrived late against the host's clock ([`LateFrames`]).
     pub late_frames: Option<u32>,
+    /// The access point keeps leaving its channel ([`LateFrames::channel_scan`]).
+    pub channel_scan: Option<Beat>,
 }
 
 /// Frames the host must have sent before a share of them is judged: a second at film rate.
