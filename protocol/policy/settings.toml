@@ -3883,7 +3883,7 @@ kind = "bool"
 xml_default = "true"
 scope = "global"
 desktop_key = "hide_connection_warnings"
-advice = "On by default. Hides automatic in-stream and post-stream warnings, hints, and stutter popups (manual Stream Doctor in the Control Center stays available). Turn off to restore automatic stream warnings and hints."
+advice = "On by default. Hides automatic in-stream and post-stream warnings, hints, and stutter popups (manual Stream Doctor in the Control Center stays available). Turn off to restore automatic stream warnings and hints. The daily word that a network may charge for data shows either way."
 
 [[android_setting]]
 key = "checkbox_dual_screen"
