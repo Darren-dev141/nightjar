@@ -307,8 +307,8 @@ public class ControllerHandlerTest {
         ControllerHandler handler = new ControllerHandler(activity, connection, null, new PreferenceConfiguration());
         ControllerHandler.InputDeviceContext context = ReflectionHelpers.getField(handler, "defaultContext");
         context.assignedControllerNumber = true;
-        context.leftStickXAxis = android.view.MotionEvent.AXIS_X;
-        context.leftStickYAxis = android.view.MotionEvent.AXIS_Y;
+        // The default context starts with both trigger axes; a pad with digital triggers reports none.
+        context.leftTriggerAxis = context.rightTriggerAxis = -1;
         context.leftTrigger = context.rightTrigger = (byte) 0xFF;
         android.view.MotionEvent.PointerProperties[] props = {new android.view.MotionEvent.PointerProperties()};
         android.view.MotionEvent.PointerCoords[] coords = {new android.view.MotionEvent.PointerCoords()};
