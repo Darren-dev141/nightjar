@@ -3103,7 +3103,7 @@ fn work_screenshots() {
     const DAY: (Theme, bool) = (Theme::Light, false);
     const OLED: (Theme, bool) = (Theme::Oled, false);
     const CONTRAST: (Theme, bool) = (Theme::Dark, true);
-    const WIDE: [f32; 3] = [1280.0, 800.0, 1.0];
+    const WIDE: [f32; 3] = [1280.0, 800.0, 1.5];
     const TALL: [f32; 3] = [1280.0, 1500.0, 1.0];
     const HD: [f32; 3] = [1280.0, 720.0, 1.0];
     const FULL_HD: [f32; 3] = [1920.0, 1080.0, 1.0];
@@ -3233,6 +3233,7 @@ fn work_screenshots() {
         shoot(&format!("{name}-idle"), Shot::Idle, size, NIGHT, en);
     }
     shoot("oled-overview", Shot::Active, WIDE, OLED, en);
+    shoot("day-active", Shot::Active, WIDE, DAY, en);
     shoot("day-ask-end", Shot::EndQuestion, WIDE, DAY, en);
     let (de, ja) = (Lang::De, Lang::Ja);
     shoot(
