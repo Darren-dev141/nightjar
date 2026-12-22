@@ -1073,7 +1073,6 @@ pub(crate) fn question(ctx: &Context, id: &str, add: impl FnOnce(&mut Ui)) -> bo
         .backdrop_color(widgets::dialog_scrim())
         .frame(Frame::new().inner_margin(Margin::same(DIALOG_MARGIN as i8)))
         .show(ctx, |ui| {
-            glass::page_behind(ui.ctx(), ui.opacity());
             widgets::glass_behind(
                 ui,
                 glass::Material::Panel,

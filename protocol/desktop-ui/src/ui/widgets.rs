@@ -162,8 +162,7 @@ pub(crate) fn dialog_scrim() -> Color32 {
 }
 
 /// A dialog: centred on a dimmed page, one surface with corner 24. Everything that interrupts the
-/// page comes through here. On the live tier the page under the bar and the dim is blurred too
-/// (`glass::page_behind`); elsewhere, and over a stream, the dim is all there is.
+/// page comes through here.
 pub(crate) fn modal(ctx: &egui::Context, name: &str, add: impl FnOnce(&mut Ui)) {
     let id = egui::Id::unique(name);
     let mut dialog = egui::Modal::new(id);
@@ -181,7 +180,6 @@ pub(crate) fn modal(ctx: &egui::Context, name: &str, add: impl FnOnce(&mut Ui)) 
         .frame(egui::Frame::new().inner_margin(egui::Margin::same(DIALOG_MARGIN as i8)))
         .backdrop_color(dialog_scrim())
         .show(ctx, |ui| {
-            glass::page_behind(ui.ctx(), ui.opacity());
             glass_behind(
                 ui,
                 glass::Material::Panel,

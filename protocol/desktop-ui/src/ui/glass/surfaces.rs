@@ -341,17 +341,6 @@ pub fn surface(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, material
 
 pub use surface as without_backdrop;
 
-/// Where `rect` lies inside `area`, as a uv rectangle: glass samples the screen behind it.
-pub(super) fn uv_in(area: Rect, rect: Rect) -> Rect {
-    let at = |p: Pos2| {
-        pos2(
-            (p.x - area.min.x) / area.width().max(1e-3),
-            (p.y - area.min.y) / area.height().max(1e-3),
-        )
-    };
-    Rect::from_min_max(at(rect.min), at(rect.max))
-}
-
 fn tinted_id() -> Id {
     Id::unique("nightjar-glass-tinted")
 }

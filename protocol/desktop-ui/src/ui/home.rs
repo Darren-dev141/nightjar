@@ -109,7 +109,6 @@ struct HomeRowsCache {
     home_sort: crate::config::HomeSort,
     home_order: HomeOrder,
     recents: Vec<crate::config::Recent>,
-    shown_group: HomeGroup,
     rows: Vec<CachedHomeRow>,
 }
 
@@ -163,7 +162,6 @@ fn cached_home_rows(
         home_sort: settings.home_sort,
         home_order: settings.home_order,
         recents: recents.to_vec(),
-        shown_group,
         rows,
     });
     ctx.data_mut(|d| d.insert_temp(cache_id, std::sync::Arc::clone(&fresh)));

@@ -351,7 +351,6 @@ impl Launcher {
         }
         let room = placed.actions;
         let height = Size::STAGE.height;
-        let main = self.main_action(host, game, state);
         let more = height + ACTION_GAP;
         let retry = tr("Try again");
         let retry_face =
@@ -362,6 +361,7 @@ impl Launcher {
             0.0
         };
         let left = room.width() - more - retry_w;
+        let main = self.main_action(ui, host, game, state, left);
         let width = if Form::of(ui.ctx()) == Form::Phone {
             left
         } else {
@@ -377,10 +377,7 @@ impl Launcher {
         }
         self.focus_item(&play, "hero-play", takes);
         if game_action_clicked(&play, host, game, main.label, main.working) {
-            match main.needs {
-                Some(action) => commands.push(action.command(host.id)),
-                None => self.press_play(host, game, state, commands),
-            }
+            self.press_main(ui.ctx(), host, game, state, &main, commands);
         }
         let menu = || Dialog::GameMenu {
             host: host.id,
@@ -418,21 +415,32 @@ impl Launcher {
         }
     }
 
-    /// The ruby button of a game's stage: Resume or Play, or what its PC needs before it can.
+    /// The ruby button of a game's stage, at most `room` wide: Resume or Play, or what its PC needs before it
+    /// can.
     pub(in crate::ui) fn main_action(
         &self,
+        ui: &Ui,
         host: &Host,
         game: &rubylight_native_api::library::Game,
         state: &PlayState,
+        room: f32,
     ) -> MainAction {
+        let waits = self.playing_soon(host.id, game.app_id);
         let away = host.reach == Reach::Offline || (host.reach == Reach::Online && !host.paired());
         if away {
             let action = self.pc_action(host);
             let checking = action.checking(host);
-            let label = if checking {
-                tr("Checking…")
-            } else {
-                action.words()
+            // Waking the PC goes on into a game it has. The button does what it says, so where the words for
+            // both do not fit it only wakes.
+            let both = tr("Wake up the PC and play");
+            let plays = action == PcAction::Wake
+                && host.paired()
+                && state.detail.installed
+                && MainAction::least_width(ui, both) <= room;
+            let label = match (checking, plays) {
+                (true, _) => tr("Checking…"),
+                (_, true) => both,
+                _ => action.words(),
             };
             return MainAction {
                 label,
@@ -442,8 +450,9 @@ impl Launcher {
                     other => other.icon().unwrap_or(Icon::Refresh),
                 },
                 enabled: !checking,
-                working: checking,
+                working: checking || waits,
                 needs: Some(action),
+                plays,
             };
         }
         let said = if state.resumes {
@@ -456,8 +465,26 @@ impl Launcher {
             said,
             icon: Icon::Play,
             enabled: state.could_play(host),
-            working: self.playing_soon(host.id, game.app_id),
+            working: waits,
             needs: None,
+            plays: true,
+        }
+    }
+
+    /// The press of that button.
+    pub(in crate::ui) fn press_main(
+        &mut self,
+        ctx: &egui::Context,
+        host: &Host,
+        game: &rubylight_native_api::library::Game,
+        state: &PlayState,
+        main: &MainAction,
+        commands: &mut Vec<Command>,
+    ) {
+        match main.needs {
+            None => self.press_play(host, game, state, commands),
+            Some(_) if main.plays => self.wake_and_play(ctx, host, game, commands),
+            Some(action) => commands.push(action.command(host.id)),
         }
     }
 
@@ -502,13 +529,24 @@ pub(in crate::ui) struct MainAction {
     pub icon: Icon,
     pub enabled: bool,
     pub working: bool,
-    /// What the PC needs instead.
+    /// What the PC needs first.
     pub needs: Option<PcAction>,
+    /// The press leads into the game, with what the PC needs on the way.
+    pub plays: bool,
 }
 
 impl MainAction {
     pub(in crate::ui) fn face(&self) -> Face<'static> {
         Face::new(Some(self.icon), self.label, Tone::Primary, Size::PLAY).working(self.working)
+    }
+
+    /// The narrowest the button is drawn with `words`: a phone gives it the width that is left.
+    pub(in crate::ui) fn least_width(ui: &Ui, words: &str) -> f32 {
+        let size = Size {
+            pad: 14.0,
+            ..Size::PLAY
+        };
+        size.width(ui, true, words)
     }
 }
 

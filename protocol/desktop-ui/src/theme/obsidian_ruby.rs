@@ -10,18 +10,12 @@ use crate::ui::design_tokens as t;
 // Night, and OLED black where it has no value of its own
 // ---------------------------------------------------------------------------
 pub const NIGHT_CANVAS: Color32 = t::COLOR_CANVAS;
-pub const NIGHT_SURFACE_LOWEST: Color32 = t::COLOR_SURFACE_LOWEST;
-pub const NIGHT_SURFACE_LOW: Color32 = t::COLOR_SURFACE_LOW;
-pub const NIGHT_SURFACE: Color32 = t::COLOR_SURFACE;
 pub const NIGHT_SURFACE_HIGH: Color32 = t::COLOR_SURFACE_HIGH;
 pub const NIGHT_SURFACE_HIGHEST: Color32 = t::COLOR_SURFACE_HIGHEST;
-pub const NIGHT_SURFACE_BRIGHT: Color32 = t::COLOR_SURFACE_BRIGHT;
 pub const NIGHT_ON_SURFACE: Color32 = t::COLOR_LABEL;
 pub const NIGHT_ON_SURFACE_VARIANT: Color32 = t::COLOR_LABEL_SECONDARY;
 pub const NIGHT_OUTLINE: Color32 = t::COLOR_OFFLINE;
 pub const NIGHT_SEPARATOR: Color32 = t::TINT_SEPARATOR;
-pub const NIGHT_OK: Color32 = t::COLOR_OK;
-pub const NIGHT_ERROR: Color32 = t::COLOR_ERROR;
 
 /// The one accent: what acts, and what is on.
 pub const RUBY_FILL: Color32 = t::COLOR_MOON;
@@ -33,11 +27,9 @@ pub const RUBY_SOFT: Color32 = t::COLOR_RUBY_SOFT;
 // ---------------------------------------------------------------------------
 // Day
 // ---------------------------------------------------------------------------
-pub const DAY_CANVAS: Color32 = t::DAY_COLOR_CANVAS;
 pub const DAY_SURFACE: Color32 = t::DAY_COLOR_SURFACE;
 pub const DAY_SURFACE_HIGH: Color32 = t::DAY_COLOR_SURFACE_HIGH;
 pub const DAY_SURFACE_HIGHEST: Color32 = t::DAY_COLOR_SURFACE_HIGHEST;
-pub const DAY_SURFACE_BRIGHT: Color32 = t::DAY_COLOR_SURFACE_BRIGHT;
 pub const DAY_ON_SURFACE: Color32 = t::DAY_COLOR_LABEL;
 pub const DAY_ON_SURFACE_VARIANT: Color32 = t::DAY_COLOR_LABEL_SECONDARY;
 pub const DAY_SEPARATOR: Color32 = t::DAY_TINT_SEPARATOR;

@@ -880,25 +880,6 @@ impl Launcher {
         }
     }
 
-    /// The words of `action` on a game whose PC is away, and whether its press goes on into the
-    /// game: Wake up does for a game that can start there, where the words fit in `room`.
-    pub(super) fn away_words(
-        &self,
-        ui: &Ui,
-        action: pcs::PcAction,
-        host: &Host,
-        state: &PlayState,
-        room: f32,
-    ) -> (&'static str, bool) {
-        let play = action == pcs::PcAction::Wake && host.paired() && state.detail.installed;
-        let both = tr("Wake up the PC and play");
-        if play && chrome::play_width(ui, both) <= room {
-            (both, true)
-        } else {
-            (action.words(), false)
-        }
-    }
-
     /// Wakes the game's PC, and starts the game there once the PC has answered.
     pub(super) fn wake_and_play(
         &mut self,
@@ -1152,7 +1133,11 @@ use helpers::count_chips;
 #[cfg(test)]
 pub(super) use helpers::plays_this_game;
 pub(super) use helpers::{
-    PendingPlay, PlayState, PlayWake, WakeStep, card_neighbour, clicked_for, entry_index_in, favourite_key, favourite_neighbour, game_action_clicked, head_refresh, host_clicked, is_running_entry, length_name, library_loading, loading_covers, pc_card_clicked, policy_control, resume_target, ring_clearance, running_app_id, running_entry, running_target, shown_art, shown_cover_art, small_stream_offer, summary_sources,
+    PendingPlay, PlayState, PlayWake, WakeStep, card_neighbour, clicked_for, entry_index_in,
+    favourite_key, favourite_neighbour, game_action_clicked, head_refresh, host_clicked,
+    is_running_entry, length_name, library_loading, loading_covers, pc_card_clicked,
+    policy_control, resume_target, running_app_id, running_entry, running_target, shown_art,
+    shown_cover_art, small_stream_offer, summary_sources,
 };
 pub use helpers::{
     asked_start, at_sentence_start, join_target, playing_elsewhere, policy_role, running_name,

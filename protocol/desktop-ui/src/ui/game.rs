@@ -267,7 +267,7 @@ impl Launcher {
     }
 
     /// Resume or Play, or what the PC needs first, then Favourite and Options. Where there is no room for
-    /// their words the two are icons.
+    /// their words the two are icons, and on a phone they go under a main button that needs the width.
     #[allow(clippy::too_many_arguments)]
     fn game_actions(
         &mut self,
@@ -282,7 +282,6 @@ impl Launcher {
     ) {
         let room = placed.actions;
         let height = Size::STAGE.height;
-        let main: MainAction = self.main_action(host, game, state);
         let star = console::favourite_of(source, game);
         let starred = console::is_starred(source, game, &self.favourites);
         let star_said = if starred {
@@ -306,10 +305,20 @@ impl Launcher {
             quiet(star_icon, tr("Favourite"), star_said),
             quiet(Icon::Sliders, tr("Options"), tr("Options")),
         ];
-        let words_w: f32 = worded.iter().map(|face| face.width(ui) + ACTION_GAP).sum();
+        let words_w = worded.map(|face| face.width(ui));
         let phone = Form::of(ui.ctx()) == Form::Phone;
+        let whole = room.width() - retry_w;
+        let beside_icons = whole - 2.0 * (height + ACTION_GAP);
+        let most = if phone { whole } else { beside_icons };
+        let main: MainAction = self.main_action(ui, host, game, state, most);
         let main_w = main.face().width(ui);
-        let fits = !phone && main_w + retry_w + words_w <= room.width();
+        let under = phone && MainAction::least_width(ui, main.label) > beside_icons;
+        let half = (room.width() - ACTION_GAP) / 2.0;
+        let fits = if under {
+            words_w.iter().all(|width| *width <= half)
+        } else {
+            !phone && main_w + words_w.iter().sum::<f32>() + 2.0 * ACTION_GAP <= whole
+        };
         let faces = if fits {
             worded
         } else {
@@ -318,22 +327,28 @@ impl Launcher {
                 quiet(Icon::Sliders, "", tr("Options")),
             ]
         };
-        let rest = retry_w
-            + if fits {
-                words_w
-            } else {
-                2.0 * (height + ACTION_GAP)
-            };
-        let left = (room.width() - rest).max(height);
-        let width = if phone { left } else { main_w.min(left) };
-        let mut x = room.left();
-        let mut place = |width: f32| {
-            let rect = Rect::from_min_size(pos2(x, room.top()), vec2(width, height));
-            x = rect.right() + ACTION_GAP;
+        let widths = if under {
+            [half; 2]
+        } else {
+            faces.map(|face| face.width(ui))
+        };
+        let width = if under {
+            whole
+        } else {
+            let left = (whole - widths[0] - widths[1] - 2.0 * ACTION_GAP).max(height);
+            if phone { left } else { main_w.min(left) }
+        };
+        let mut next = room.min;
+        let mut place = |width: f32, on_next_row: bool| {
+            if on_next_row {
+                next = pos2(room.left(), room.top() + height + ACTION_GAP);
+            }
+            let rect = Rect::from_min_size(next, vec2(width, height));
+            next.x = rect.right() + ACTION_GAP;
             rect
         };
 
-        let play_rect = place(width);
+        let play_rect = place(width, false);
         let play = button_in(
             ui,
             play_rect,
@@ -343,10 +358,7 @@ impl Launcher {
         );
         self.focus_item(&play, "play", main.enabled);
         if game_action_clicked(&play, host, game, main.label, main.working) {
-            match main.needs {
-                Some(action) => commands.push(action.command(host.id)),
-                None => self.press_play(host, game, state, commands),
-            }
+            self.press_main(ui.ctx(), host, game, state, &main, commands);
         }
         let options = || options_of(host.id, game.app_id);
         if main.needs.is_none()
@@ -358,14 +370,14 @@ impl Launcher {
         // start.
         let mut first = !main.enabled;
         if problem {
-            let rect = place(retry_w - ACTION_GAP);
+            let rect = place(retry_w - ACTION_GAP, false);
             let r = button_in(ui, rect, Id::unique("game-retry"), retry, true);
             self.focus_item(&r, "game-retry", std::mem::take(&mut first));
             if r.clicked() {
                 commands.push(Command::ReadAppsAgain(host.id));
             }
         }
-        let rect = place(faces[0].width(ui));
+        let rect = place(widths[0], under);
         let r = button_in(ui, rect, Id::unique("game-star"), faces[0], star.is_some())
             .on_hover_text(star_said);
         self.focus_item(
@@ -378,11 +390,14 @@ impl Launcher {
         {
             commands.push(Command::ToggleFavourite(star));
         }
-        let rect = place(faces[1].width(ui));
+        let rect = place(widths[1], false);
         let r = button_in(ui, rect, Id::unique("game-options"), faces[1], true);
         self.focus_item(&r, "options", std::mem::take(&mut first));
         if r.clicked() {
             self.open_menu(options(), Anchor::Below(rect), "options".into());
+        }
+        if under {
+            ui.advance_cursor_after_rect(Rect::from_min_max(room.min, rect.max));
         }
     }
 }
