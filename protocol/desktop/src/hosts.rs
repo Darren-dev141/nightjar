@@ -644,6 +644,29 @@ impl Hosts {
     /// Adds a host by address and checks it at once. Returns its ID. No port is the default one,
     /// as a PC is an address and a port: a PC listed there under another port is another PC.
     pub fn add_manual(&mut self, address: &str, port: Option<u16>) -> u64 {
+        self.add_at(address, port, |_| false)
+    }
+
+    /// [`Self::add_manual`] at the address of a pairing link, which names its PC's certificate and
+    /// ID. A PC listed there with others was set up again or has left, so the link's PC gets a card
+    /// of its own, unless the paired one has just answered there.
+    pub fn add_linked(&mut self, link: &PairingUri) -> u64 {
+        self.add_at(&link.host, Some(link.port), |known| {
+            if known.server_certificate.is_some() {
+                pins_another(known, &link.cert_sha256)
+            } else {
+                !link.unique_id.is_empty() && known.server_id() != link.unique_id
+            }
+        })
+    }
+
+    /// `another`: a listed PC known not to be the one that is added.
+    fn add_at(
+        &mut self,
+        address: &str,
+        port: Option<u16>,
+        another: impl Fn(&HostRecord) -> bool,
+    ) -> u64 {
         let wanted = http_port(port.unwrap_or(DEFAULT_HTTP_PORT));
         let here = |h: &Host| {
             h.record.address.eq_ignore_ascii_case(address)
@@ -663,9 +686,14 @@ impl Hosts {
         // A known PC may have left the address: the router gave it to another PC, or this is
         // another network with the same addresses. Then the answer says which PC was added.
         let there = |h: &Host| {
+            let answers =
+                h.reach == Reach::Online && h.connect_address().eq_ignore_ascii_case(address);
             h.record.unique_id.is_empty()
-                || h.reach == Reach::Unknown
-                || (h.reach == Reach::Online && h.connect_address().eq_ignore_ascii_case(address))
+                || if another(&h.record) {
+                    answers && h.record.server_certificate.is_some()
+                } else {
+                    answers || h.reach == Reach::Unknown
+                }
         };
         let listed = self
             .list

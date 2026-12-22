@@ -835,3 +835,41 @@ fn a_link_pairs_at_its_own_address_when_the_pc_is_listed_under_another() {
         .any(|e| matches!(e, Event::Paired { result: Err(why), .. } if why == PAIR_LINK_MISMATCH));
     assert!(refused);
 }
+
+/// The card says that the PC may have been set up again only once it was asked, and a link can
+/// start Nightjar.
+#[test]
+fn the_link_of_a_pc_that_was_set_up_again_gets_its_own_card() {
+    let link = |id: &str, cert_sha256: [u8; 32]| PairingUri {
+        host: OLD.into(),
+        port: FIRST,
+        otp: "4821".into(),
+        passphrase: "hunter2".into(),
+        unique_id: id.into(),
+        cert_sha256,
+        name: "PC".into(),
+    };
+    let pinned = nightjar_core::http::certificate_sha256(PEM).unwrap();
+    for paired in [false, true] {
+        let mut record = saved("pc", FIRST);
+        // An unpaired PC is told apart by its ID, a paired one by its certificate.
+        let (cert, other) = if paired {
+            (pinned, link("pc", [9; 32]))
+        } else {
+            record.server_certificate = None;
+            ([9; 32], link("new", [9; 32]))
+        };
+        let mut hosts = Hosts::without_discovery(vec![record.clone()], Arc::new(|| {}));
+        let known = hosts.list[0].id;
+        for id in ["pc", ""] {
+            assert_eq!(hosts.add_linked(&link(id, cert)), known);
+        }
+        let id = hosts.add_linked(&other);
+        assert_ne!(id, known, "paired: {paired}");
+        assert_eq!(hosts.add_linked(&other), id, "one card");
+        hosts.identity = Some(Arc::new(ClientIdentity::generate().unwrap()));
+        hosts.pair_link(id, other);
+        assert!(hosts.pending_pair.is_some(), "asked who is there");
+        assert_eq!(hosts.get(known).unwrap().record, record);
+    }
+}

@@ -464,7 +464,7 @@ impl App {
 
     /// Adds the PC a pairing link names and pairs with its one-time PIN and certificate.
     pub(crate) fn pair_link(&mut self, link: rubylight_protocol::pairing_uri::PairingUri) {
-        let id = self.hosts.add_manual(&link.host, Some(link.port));
+        let id = self.hosts.add_linked(&link);
         self.save_hosts();
         self.launcher.ask(Dialog::Pairing {
             host: id,
