@@ -375,7 +375,7 @@
         <activity
             android:name=".Game"
             android:windowSoftInputMode="stateHidden|adjustNothing"
-            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density|colorMode"
             android:supportsPictureInPicture="true"
             android:resizeableActivity="true"
             android:enableOnBackInvokedCallback="false"
@@ -404,7 +404,7 @@
             android:process=":screen2"
             android:taskAffinity="com.butterpollo.client.screen2"
             android:windowSoftInputMode="stateHidden|adjustNothing"
-            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density|colorMode"
             android:supportsPictureInPicture="false"
             android:resizeableActivity="true"
             android:enableOnBackInvokedCallback="false"
