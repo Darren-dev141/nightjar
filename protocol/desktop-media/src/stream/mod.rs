@@ -703,6 +703,10 @@ pub struct Streaming {
     first_frame: bool,
     /// Pictures in a row the presenter could not show.
     unshown: render::Unshown,
+    /// Nobody sees the window: nothing is drawn.
+    unseen: render::Unseen,
+    /// This pass's picture is read back (a screenshot, the MCP agent): it is drawn in any case.
+    pub capture_wanted: bool,
     /// Pictures shown at least once since the last overlay redraw.
     pub needs_redraw: bool,
     /// Fallback deadline for a once-a-second overlay update when no video frame arrives first.

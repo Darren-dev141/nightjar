@@ -1535,6 +1535,7 @@ impl App {
             overlay.agent_banner_visible(),
         );
         let before_present = Instant::now();
+        streaming.capture_wanted = screenshot || agent_capture;
         streaming.present(renderer, |s, renderer| {
             // The overlay draws into a display plane's own renderer while the planes show the
             // stream (`kms_scanout`): the gui's textures move to the renderer it draws with.

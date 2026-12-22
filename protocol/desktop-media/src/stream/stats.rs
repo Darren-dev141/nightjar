@@ -638,11 +638,16 @@ impl Streaming {
                 .flatten(),
             loss_percent: measured_loss,
             judged_loss_percent: judged_loss,
-            unshown_ticks: nightjar_policy::overlay::unshown_ticks(
-                self.last_measures.unshown_ticks,
-                rendered_fps,
-                received_fps,
-            ),
+            // A minimized window shows nothing on purpose.
+            unshown_ticks: if self.unseen.resting() {
+                0
+            } else {
+                nightjar_policy::overlay::unshown_ticks(
+                    self.last_measures.unshown_ticks,
+                    rendered_fps,
+                    received_fps,
+                )
+            },
             network_ms: stats
                 .rtt
                 .map(|(rtt, _)| (rtt.as_secs_f64() * 1000.0) as f32),

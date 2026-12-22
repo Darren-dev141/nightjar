@@ -540,6 +540,8 @@ impl Streaming {
             started: Instant::now(),
             first_frame: false,
             unshown: render::Unshown::default(),
+            unseen: render::Unseen::default(),
+            capture_wanted: false,
             needs_redraw: true,
             overlay_redraw_at: None,
             hdr_output: hdr_stream.then(|| HdrOutput::new(true)),

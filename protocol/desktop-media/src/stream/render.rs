@@ -6,11 +6,13 @@ use super::*;
 mod flip;
 mod pacing;
 mod pump;
+mod unseen;
 
 #[cfg(test)]
 use pump::{ModeApply, ai_in_effect, mode_to_apply, setup_size};
 pub(super) use pump::{StreamSizes, Unshown, frame_shares};
 use pump::{UNSHOWN_BEFORE_FALLBACK, exclusive_fullscreen};
+pub(super) use unseen::Unseen;
 
 /// The end of a stream whose packed 4:4:4 pictures cannot be shown.
 const PACKED_UNSHOWN: &str = en(
@@ -857,7 +859,7 @@ impl Streaming {
         mut draw_overlay: impl FnMut(&mut Self, *mut SDL_Renderer),
     ) -> bool {
         phase::clear_frame_egl_sync();
-        if self.exit.is_some() || self.check_render_device_lost() {
+        if self.exit.is_some() || self.check_render_device_lost() || self.rests_unseen(renderer) {
             return false;
         }
         // The planes gave up, or a color LUT took the pictures from them: the renderer shows them.
