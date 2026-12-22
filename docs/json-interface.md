@@ -25,7 +25,7 @@ In the Flatpak, write `flatpak run io.github.ramazankara.nightjar json hosts`.
 One JSON object on one line of standard output. Messages for people go to standard error.
 
 ```json
-{"interface":1,"nightjar":"8.0.2","ok":false,"error":{"code":"no_such_host","message":"no saved PC is named attic or has that UUID"}}
+{"interface":1,"nightjar":"8.0.3","ok":false,"error":{"code":"no_such_host","message":"no saved PC is named attic or has that UUID"}}
 ```
 
 - The exit code is 0 when `ok` is true, 1 when it is false, and 64 for a command line Nightjar doesn't know. Versions before 8.0.2 answer every `json` request with 64.

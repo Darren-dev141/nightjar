@@ -20,7 +20,7 @@ Everything on this page applies to Android and to Nightjar for Windows and Linux
 
 ### Text and images from the Control Center
 
-The Control Center's Quick page moves the clipboard by hand, when the PC allows it: text with the **Send clipboard** and **Get clipboard** cards, images with the rows under them.
+The Control Center's **PC** section moves the clipboard by hand, when the PC allows it: text with the **Send clipboard** and **Get clipboard** cards, images with the rows under them.
 
 | Entry | What it does |
 | --- | --- |

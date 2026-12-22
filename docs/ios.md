@@ -6,7 +6,7 @@ Nightjar runs as a native app on iPhone and iPad with iOS / iPadOS 16 or later. 
 
 ## What it does
 
-The iOS and iPadOS app runs the same Obsidian Ruby interface, Rust streaming engine and Apple VideoToolbox + Metal pipeline as Nightjar for macOS, combined with Nightjar's mobile touch and on-screen controls:
+The iOS and iPadOS app runs the same interface, Rust streaming engine and Apple VideoToolbox + Metal pipeline as Nightjar for macOS, combined with Nightjar's mobile touch and on-screen controls:
 
 - **PCs and library:** discovery over mDNS (`_nvstream._tcp`), manual addresses, IPv6, Wake-on-LAN, away wake relay, PIN / one-time PIN / camera QR pairing (`rubylight://` links), Home with cover art, Continue playing, store shelves, Host Hub Sync, per-PC / per-game settings and profiles, network-aware cellular/metered bitrate cap (`NWPathMonitor`), and Rubylight host power controls and one-tap updates.
 - **Video and display:** hardware H.264, HEVC and AV1 decoding through VideoToolbox into zero-copy Metal surfaces (`CVPixelBuffer` / `IOSurface`), Metal shaders for packed YUV 4:4:4, FSR 1 and SGSR 1, MetalFX spatial upscaling on supported Apple GPUs, HDR10 / EDR output with optional max-brightness boost during HDR streams, ProMotion up to 120 Hz with `CADisplayLink` phase-lock timing, safe-area fit around the Dynamic Island / notch / home indicator, manual picture position, pinch-to-zoom and pan, and per-stream orientation lock / 180° flip. PyroWave runs on the Rust CPU decoder with Metal wavelet presentation.

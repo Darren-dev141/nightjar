@@ -228,7 +228,7 @@ USB and Bluetooth mice and keyboards use Android's input support. Android 8+ pro
 
 Open the Control Center and select **Keyboard** (Y) on its Quick page for Android's on-screen keyboard. Opening it hides the desktop panel. It stays hidden when a stream starts, including on tablets. Hardware key events and text input are sent to the host; Android may reserve system keys. Check the host keyboard layout if punctuation or language-specific keys differ.
 
-Select **Keyboard & mouse** on the Control Center's Quick page for the desktop panel. Use the mode selector in the compact toolbar to choose **Keyboard**, **Trackpad**, or **Combined**. The adjacent key-bank selector opens its choices in the same toolbar; select a bank or use Back to return. Keyboard banks provide letters and numbers, F1–F12, navigation and punctuation, a number pad, and shortcuts. Bank choices scroll horizontally; tall key layouts scroll vertically. The single toolbar frees screen space while preserving key sizes and any custom panel height. Combined mode puts the trackpad beside the keyboard on wide screens and below it on narrow screens.
+Select **Keyboard & mouse** in the Control Center's **Controller** section for the desktop panel. Use the mode selector in the compact toolbar to choose **Keyboard**, **Trackpad**, or **Combined**. The adjacent key-bank selector opens its choices in the same toolbar; select a bank or use Back to return. Keyboard banks provide letters and numbers, F1–F12, navigation and punctuation, a number pad, and shortcuts. Bank choices scroll horizontally; tall key layouts scroll vertically. The single toolbar frees screen space while preserving key sizes and any custom panel height. Combined mode puts the trackpad beside the keyboard on wide screens and below it on narrow screens.
 
 Tap Ctrl, Alt, Shift or Win to combine it with the next panel key; hold a modifier to send it alone, for example Win to open Start. Selected modifiers stay local until a key is sent. **Shortcuts** includes copy/paste, Show desktop, **Task Manager** (Ctrl+Shift+Esc), **Switch window** (Alt+Tab) and **Close window** (Alt+F4). **System keyboard** opens Android's text keyboard, which uses its own modifiers.
 
@@ -262,7 +262,7 @@ A stylus sends its pressure and tilt to hosts that take native pen input. Nightj
 
 ### PC keyboard
 
-**PC keyboard** on the Control Center's Quick page, **Ctrl+Alt+Shift+K** or a finger-tap gesture set to **PC keyboard** opens a full PC keyboard over the bottom of the stream: Esc and F1-F12, the number row, letters, Tab, Caps, Enter, Backspace, Space, arrows, Home, End, PgUp, PgDn, Ins, Del and PrtSc. It is for keys a phone keyboard lacks, such as F-keys, Ctrl combinations and Win. Opening it closes the desktop panel and the system keyboard, and the other way round. Nightjar for Windows, Linux and macOS has its own version, described [below](#pc-keyboard-on-windows-linux-and-macos).
+**PC keyboard** in the Control Center's **Controller** section, **Ctrl+Alt+Shift+K** or a finger-tap gesture set to **PC keyboard** opens a full PC keyboard over the bottom of the stream: Esc and F1-F12, the number row, letters, Tab, Caps, Enter, Backspace, Space, arrows, Home, End, PgUp, PgDn, Ins, Del and PrtSc. It is for keys a phone keyboard lacks, such as F-keys, Ctrl combinations and Win. Opening it closes the desktop panel and the system keyboard, and the other way round. Nightjar for Windows, Linux and macOS has its own version, described [below](#pc-keyboard-on-windows-linux-and-macos).
 
 - **Modifiers are sticky.** Tap Ctrl, Alt, Shift or Win once to apply it to the next key (blue). Tap Ctrl, Alt or Shift a second time to lock it (amber) and a third time to release it; locked modifiers stay held on the PC until released. Tap Win a second time while armed to press and release the Windows key by itself (for example, to open the Start menu). An Alt that was locked and never combined with a key sends a neutral key first when released, so it does not steal focus to a menu bar.
 - **Keys repeat** while held, like a PC keyboard, and several fingers can press at once.
@@ -292,7 +292,7 @@ On iPhone, iPad and desktop, **View** (**Share** on PlayStation, **−** on Nint
 
 #### PC keyboard on Windows, Linux and macOS
 
-Open and close it with **Ctrl+Alt+Shift+K** (**Control+Option+Shift+K** on a Mac) or **PC keyboard** on the Control Center's Quick page. It has US legends and two sizes: **Standard** has every row from Esc and F1-F12 to the arrows, **Compact** has only the numbers, letters and most-used keys, but larger. The button in its header switches between the two, and the one beside it closes the keyboard.
+Open and close it with **Ctrl+Alt+Shift+K** (**Control+Option+Shift+K** on a Mac) or **PC keyboard** in the Control Center's **Controller** section. It has US legends and two sizes: **Standard** has every row from Esc and F1-F12 to the arrows, **Compact** has only the numbers, letters and most-used keys, but larger. The button in its header switches between the two, and the one beside it closes the keyboard.
 
 Ctrl, Alt, Shift and Win work as on Android: tap once for the next key, twice to lock and a third time to release. Click the keys, or steer with a controller: A presses the selected key, B closes, X is Backspace, Y is Space, LB is Shift, RB switches the size and Start is Enter. While it is open, your mouse and keyboard stay with Nightjar; Esc closes it. Closing it, opening the Control Center or leaving the window releases every key it holds.
 
@@ -313,7 +313,7 @@ In a stream, open **Shortcuts** (LB) on the Control Center's Quick page and choo
 
 **Settings → Touch & keyboard → Keyboard → Keyboard shortcuts** lists the same buttons outside a stream. There, **Add shortcut** takes a name and the keys typed as a chord, such as `CTRL + SHIFT + ESC`, `WIN + D` or `ALT + F4`. Unsaved editor text survives screen rotation.
 
-Your buttons are cards at the end of the Control Center's Quick page and on its **Shortcuts** page. **Keyboard & mouse → Shortcuts** on the Quick page has them too. Tapping one closes the Control Center, presses its modifiers and then its other keys, and releases them in reverse order. If input was released before the Control Center opened, the stream captures it again for the shortcut; without the host's keyboard permission a short message says the shortcut was not sent. Panel modifier selections reset when a shortcut is sent unless you enabled the keep-selected option. Shortcuts use the same input path as the built-in panel keys.
+Your buttons are cards at the end of the Control Center's Quick page and on its **Shortcuts** page. **Keyboard & mouse → Shortcuts** in the **Controller** section has them too. Tapping one closes the Control Center, presses its modifiers and then its other keys, and releases them in reverse order. If input was released before the Control Center opened, the stream captures it again for the shortcut; without the host's keyboard permission a short message says the shortcut was not sent. Panel modifier selections reset when a shortcut is sent unless you enabled the keep-selected option. Shortcuts use the same input path as the built-in panel keys.
 
 **Controller combo** in that editor gives a shortcut a combo: hold Select (Share, −), then press X, B, A or a D-pad direction, and the PC gets the shortcut without the Control Center opening. It is off until you choose one, and each combo belongs to one shortcut. The buttons count by their place on the controller, even when you remapped them.
 
@@ -434,7 +434,7 @@ Artemis saves pixel positions without the screen size, so Nightjar reads them ag
 
 ### Magnifier
 
-**Magnifier** on the Control Center's Picture tab puts a small window over the stream that shows one part of the picture larger, such as a minimap, while the rest keeps its size (Android, Windows, macOS, Linux, iPhone and iPad). Drag it to move it, pinch it or turn the mouse wheel over it to zoom from 1.25× to 6×, and drag its lower right corner to change its size. The **X** in its corner or the tile closes it. Touches and clicks beside it reach the game as before, and nothing done on it reaches the PC. A captured mouse has no pointer to put on it; on a computer, open the Control Center and use the mouse on the magnifier beside it.
+**Magnifier** in the Control Center's **Picture** section puts a small window over the stream that shows one part of the picture larger, such as a minimap, while the rest keeps its size (Android, Windows, macOS, Linux, iPhone and iPad). Drag it to move it, pinch it or turn the mouse wheel over it to zoom from 1.25× to 6×, and drag its lower right corner to change its size. The **X** in its corner or the tile closes it. Touches and clicks beside it reach the game as before, and nothing done on it reaches the PC. A captured mouse has no pointer to put on it; on a computer, open the Control Center and use the mouse on the magnifier beside it.
 
 It stays open when the stream reconnects. Place, size and zoom are kept on the device for the next stream, which starts without it. Screenshots leave it out, and picture-in-picture hides it.
 
@@ -444,7 +444,7 @@ On a computer, iPhone or iPad no setting is needed. Only where Linux shows the v
 
 ### Tablet zoom and external displays
 
-Choose **Zoom** on the Control Center's Quick page (**Enable pinch zoom and pan**). Pinch to zoom freely from 0.5× to 4× and drag two fingers anywhere within the screen, including across black borders (so edges and corners of full-screen windows, such as upper-right close buttons, can be pulled inward into clickable reach while keeping a small part of the picture on screen). Even without toggling **Zoom**, pinching past the gesture threshold zooms in or out across the same range and pinching back to 1× resets the view and restores two-finger scrolling. One finger keeps the selected touch mode, and touch, pen and absolute mouse positions map through the active zoom and pan. Trackpad movement stays relative; in Local cursor mode the drawn pointer stays over the same spot of the zoomed image. While zoom is enabled, two fingers move the view instead of scrolling on the PC; a quick two-finger tap still right-clicks in Trackpad and Local cursor modes. **Reset zoom** on the Quick page restores the full image.
+Choose **Zoom** in the Control Center's **Picture** section (**Enable pinch zoom and pan**). Pinch to zoom freely from 0.5× to 4× and drag two fingers anywhere within the screen, including across black borders (so edges and corners of full-screen windows, such as upper-right close buttons, can be pulled inward into clickable reach while keeping a small part of the picture on screen). Even without toggling **Zoom**, pinching past the gesture threshold zooms in or out across the same range and pinching back to 1× resets the view and restores two-finger scrolling. One finger keeps the selected touch mode, and touch, pen and absolute mouse positions map through the active zoom and pan. Trackpad movement stays relative; in Local cursor mode the drawn pointer stays over the same spot of the zoomed image. While zoom is enabled, two fingers move the view instead of scrolling on the PC; a quick two-finger tap still right-clicks in Trackpad and Local cursor modes. **Reset zoom** on the Quick page restores the full image.
 
 To play on a dock, a USB-C or HDMI monitor, or a wireless display that supports Android presentations, choose **Video output** on the Control Center's Picture page and select the display. The item appears while Android offers such a display. Video moves to the monitor, and the device becomes a touchpad with its keyboard toolbar, game buttons and Control Center. Switching reconnects the stream to the same running game; if that game stopped or was replaced in the meantime, the reconnect fails rather than starting or quitting anything. This works with any Moonlight-compatible host and leaves the PC's display layout unchanged. Displays that Android offers only for mirroring cannot be selected.
 
@@ -524,7 +524,7 @@ Both clients take the same stream hotkeys, as Moonlight's desktop client does. *
 | Ctrl+Alt+Shift+X | Toggle fullscreen. | Desktop |
 | Ctrl+Alt+Shift+D | Minimize the window. | Desktop |
 | Ctrl+Alt+Shift+K | Show or hide the PC keyboard. | Both |
-| Ctrl+Alt+Shift+P | Show or hide the local cursor and recapture input if needed. With a mouse attached, **Show mouse cursor** on the Control Center's Quick page does the same. | Android |
+| Ctrl+Alt+Shift+P | Show or hide the local cursor and recapture input if needed. With a mouse attached, **Show mouse cursor** in the Control Center's **Controller** section does the same. | Android |
 
 On Android, the earlier Ctrl+Alt+Shift+C (cursor) still works while that hotkey is unchanged; the first use says where it moved. Ctrl+Alt+Shift+M, which opened the Control Center on Android before, now switches the mouse mode on both clients.
 
@@ -543,7 +543,7 @@ On Android, the earlier Ctrl+Alt+Shift+C (cursor) still works while that hotkey 
 | Three-finger tap in Trackpad, Direct mouse or Local cursor mode | Toggle the system keyboard (or the PC keyboard when set so), or middle-click when **Three-finger tap** is set to Middle click. |
 | **Overlay** (RB) in the Control Center | Show or hide the overlay. **Diagnostics** on the Picture page chooses Compact, Statistics or Debug. |
 
-Nightjar can also put games on the Android home screen: **Create shortcut** in a game's menu pins that game (Android 8 and later), **Add to home screen** in a PC's settings pins its library, and the **Nightjar PC** widget has buttons to wake the PC, open its library and launch. For external game libraries and intent-based shortcuts, see [frontends](FRONTENDS.md).
+Nightjar can also put games on the Android home screen: **Create shortcut** in a game's menu pins that game (Android 8 and later), **Add to home screen** in a PC's settings pins its library, and the **Nightjar PC** widget has buttons to wake the PC, open its library and launch. On Windows and Linux, **Create shortcut** on a game's page puts the game on the desktop or in the app menu. For external game libraries and intent-based shortcuts, see [frontends](FRONTENDS.md).
 
 ## Nightjar for Windows and Linux
 
