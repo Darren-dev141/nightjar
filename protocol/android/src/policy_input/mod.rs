@@ -11,6 +11,7 @@ mod mapping;
 mod pad_shortcut;
 mod slots;
 mod state;
+mod wheel_slots;
 
 use jni::JNIEnv;
 use jni::sys::{jint, jstring};

@@ -243,6 +243,11 @@ fn a_place_follows_its_shortcut_to_a_new_name_order_or_keys() {
         .unwrap();
     let seat = wheel.seat(place, &imported.data, HostPlatform::Windows);
     assert_eq!(seat, Seat::Empty);
+    // Importing the player's own export again changes nothing; theirs empties the place for good.
+    assert!(!wheel.retain(&all.data));
+    assert!(wheel.retain(&imported.data));
+    assert!(!wheel.follow(&all.data, &imported.data));
+    assert_eq!(wheel.slot(place), &Slot::Empty);
 }
 
 #[test]
@@ -318,6 +323,10 @@ fn android_reads_the_same_wheel_through_json() {
     assert_eq!(refused, json!({"error": "last_way_out"}));
     let gone = call(json!({"op": "follow", "slots": copy, "before": all.data, "after": []}));
     assert_eq!(read(gone["ok"].as_str().unwrap())[0]["kind"], "none");
+    let kept = call(json!({"op": "retain", "slots": copy, "saved": all.data}));
+    assert_eq!(kept["ok"], copy);
+    let replaced = call(json!({"op": "retain", "slots": copy, "saved": []}));
+    assert_eq!(replaced["ok"], gone["ok"]);
     // A list that changed elsewhere leaves the text alone, unknown parts included.
     let newer = "tile:from_the_future,none";
     let kept = call(json!({"op": "follow", "slots": newer, "before": all.data, "after": []}));

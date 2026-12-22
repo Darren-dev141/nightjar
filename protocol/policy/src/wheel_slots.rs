@@ -256,9 +256,8 @@ impl Wheel {
     }
 
     /// The saved shortcuts are about to change from `before` to `after` in the app's own editor: a
-    /// place follows its shortcut to new keys and is empty once the shortcut is deleted. An
-    /// imported list is not a change of the old one: don't call it then, and only a shortcut with
-    /// the same ID and keys stays. True when a place changed.
+    /// place follows its shortcut to new keys and is empty once the shortcut is deleted. For an
+    /// imported list, [`Self::retain`] comes first. True when a place changed.
     pub fn follow(&mut self, before: &[Shortcut], after: &[Shortcut]) -> bool {
         let mut changed = false;
         for slot in &mut self.places {
@@ -278,6 +277,25 @@ impl Wheel {
             };
             *slot = next;
             changed = true;
+        }
+        changed
+    }
+}
+
+impl Wheel {
+    /// The saved shortcuts were replaced by another list: a place keeps only a shortcut that is in
+    /// it with the same ID and keys. True when a place changed.
+    pub fn retain(&mut self, saved: &[Shortcut]) -> bool {
+        let mut changed = false;
+        for slot in &mut self.places {
+            if let Slot::Shortcut { id, keys } = &*slot
+                && !saved
+                    .iter()
+                    .any(|s| s.id == *id && same_keys(&s.keys, keys))
+            {
+                *slot = Slot::Empty;
+                changed = true;
+            }
         }
         changed
     }
@@ -322,6 +340,8 @@ pub mod json {
             before: Vec<Shortcut>,
             after: Vec<Shortcut>,
         },
+        /// The setting after an import replaced the saved shortcuts.
+        Retain { slots: String, saved: Vec<Shortcut> },
         /// The setting of the Windows suggestion.
         Windows,
     }
@@ -392,6 +412,14 @@ pub mod json {
                 let mut wheel = Wheel::parse(&slots);
                 // Untouched, the text stays as it was, with what a newer version wrote in it.
                 if wheel.follow(&before, &after) {
+                    wheel.encode().into()
+                } else {
+                    slots.into()
+                }
+            }
+            Request::Retain { slots, saved } => {
+                let mut wheel = Wheel::parse(&slots);
+                if wheel.retain(&saved) {
                     wheel.encode().into()
                 } else {
                     slots.into()
