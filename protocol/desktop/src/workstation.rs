@@ -7,6 +7,7 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 mod browser;
+mod clipboard_retry;
 pub mod dispatch;
 pub mod files;
 pub mod present;

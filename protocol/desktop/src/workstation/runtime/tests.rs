@@ -5672,6 +5672,177 @@ fn h5_clipboard_pending_bind_grant_change_renegotiates_and_receive_only_local_co
     server_thread.join().unwrap();
 }
 
+/// The device's clipboard. It is refused `busy` more times, as while another app has it open.
+#[derive(Default)]
+struct BusyClipboard {
+    text: String,
+    changes: u64,
+    busy: std::cell::Cell<u32>,
+}
+
+impl BusyClipboard {
+    fn copied_elsewhere(&mut self, text: String, busy: u32) {
+        self.text = text;
+        self.changes += 1;
+        self.busy.set(busy);
+    }
+
+    fn open(&self) -> Result<(), String> {
+        let Some(left) = self.busy.get().checked_sub(1) else {
+            return Ok(());
+        };
+        self.busy.set(left);
+        Err("busy".into())
+    }
+}
+
+impl WorkClipboardBackend for BusyClipboard {
+    fn get_text(&self) -> Result<Option<String>, String> {
+        self.open()?;
+        Ok(Some(self.text.clone()))
+    }
+    fn set_text(&mut self, text: &str) -> Result<(), String> {
+        self.open()?;
+        self.text = text.to_owned();
+        Ok(())
+    }
+    fn local_change_seq(&self) -> u64 {
+        self.changes
+    }
+}
+
+#[test]
+fn a_copy_from_another_app_reaches_work_when_its_window_has_the_focus_again() {
+    use std::time::Duration;
+
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
+    let ticket = test_ticket_on(server.port());
+    let record = test_record(server_id.certificate_pem());
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+    let (arrived_tx, arrived) = std::sync::mpsc::channel::<String>();
+
+    let server_thread = std::thread::spawn(move || {
+        let mut transport = server
+            .accept_transport(&token, generation, Duration::from_secs(5))
+            .expect("accept");
+        let track = sample_video_track(10, 1280, 720);
+        let _ = server_accept_video_bind(&mut transport, &token, generation, [1; 16], &[track]);
+        let mut clipboard = None;
+        let mut id = 1u8;
+        while let Ok(raw) = transport.receive() {
+            if raw.starts_with(b"RWCB") {
+                let channel: &mut nightjar_core::work_clipboard::Channel =
+                    clipboard.as_mut().expect("bound clipboard");
+                let copy = channel.open(&raw).expect("open copy");
+                let Item::Text(text) = &copy else {
+                    panic!("expected text");
+                };
+                arrived_tx.send(text.clone()).unwrap();
+            }
+            if !raw.starts_with(b"RWBN") {
+                continue;
+            }
+            id += 1;
+            transport
+                .respond(|srv, raw, send| -> Result<(), WireError> {
+                    let kind = raw.get(5).copied();
+                    let verified = srv.receive(&token, generation, raw)?;
+                    match kind {
+                        Some(5 | 6) => {
+                            let track = sample_video_track(10, 1280, 720);
+                            let (_, reply) = verified.video([id; 16], &[track], &[], None)?;
+                            send_reply(send, &reply)
+                        }
+                        Some(3 | 9) => {
+                            let access = ClipboardAccess {
+                                read: true,
+                                write: true,
+                                ..Default::default()
+                            };
+                            let (channel, reply) = verified.clipboard([id; 16], access)?;
+                            clipboard = Some(channel);
+                            send_reply(send, &reply)
+                        }
+                        _ => {
+                            let (_, reply) = verified.input([id; 16])?;
+                            send_reply(send, &reply)
+                        }
+                    }
+                })
+                .expect("answer a request");
+        }
+    });
+
+    let mut rt = WorkSessionRuntime::connect_from_ticket(
+        1,
+        ticket,
+        &record,
+        &client_id,
+        FakeWindowBackend::default(),
+    )
+    .unwrap();
+    let mut sink = NoopVideoSink::default();
+    drain_video_bind(&mut rt, &mut sink);
+    rt.switch_presentation(PresentationMode::AppWindows);
+    rt.sync_clipboard_grant(ClipboardAccess {
+        read: true,
+        write: true,
+        ..Default::default()
+    });
+    let mut os = BusyClipboard::default();
+    os.copied_elsewhere("from before the session".into(), 0);
+    poll_while(&mut rt, &mut sink, |rt| rt.routes.clipboard.is_none());
+    for _ in 0..3 {
+        rt.sync_clipboard_with_os(&mut os, false);
+    }
+
+    let app = sample_surface(10, SurfaceKind::Application, None);
+    for round in 0..20 {
+        let _ = rt.handle_focus_loss(&mut sink);
+        let copy = format!("copy {round}");
+        os.copied_elsewhere(copy.clone(), round % 3);
+        for _ in 0..3 {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            rt.sync_clipboard_with_os(&mut os, false);
+        }
+        assert!(arrived.try_recv().is_err(), "nothing leaves without focus");
+        rt.handle_window_focus(app.key);
+        let mut got = None;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while got.is_none() && Instant::now() < deadline {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            rt.sync_clipboard_with_os(&mut os, false);
+            got = arrived.try_recv().ok();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(got.as_deref(), Some(copy.as_str()), "round {round}");
+    }
+    // Everything arrived once.
+    for _ in 0..5 {
+        rt.sync_clipboard_with_os(&mut os, false);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(arrived.try_recv().is_err());
+
+    // A copy from Work waits for a busy clipboard too.
+    let revision = rt.media_clipboard().current_revision();
+    rt.media_clipboard_mut()
+        .accept_remote_item(revision, Item::Text("from Work".into()))
+        .unwrap();
+    os.busy.set(2);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while os.text != "from Work" && Instant::now() < deadline {
+        rt.sync_clipboard_with_os(&mut os, false);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(os.text, "from Work");
+
+    let _ = rt.handle_disconnect(&mut sink);
+    server_thread.join().unwrap();
+}
+
 #[test]
 fn h6_mute_poll_unmute_resumes_microphone_capture_cleanly() {
     use nightjar_desktop_media::workstation::audio::{NoopWorkMicSource, WORK_MIC_BLOCK_SAMPLES};

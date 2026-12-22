@@ -68,6 +68,7 @@ use sdl3_sys::everything::{SDL_Event, SDL_Keymod, SDL_Scancode};
 
 use crate::config::HostRecord;
 
+use super::clipboard_retry::ClipboardRetry;
 use super::files::{
     ManagedFileTransfer, PendingFileNegotiation, StagingReservation, StreamingSha256,
     TransferOrigin, cleanup_verified_staging_handle, clipboard_download_file,
@@ -505,8 +506,12 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     has_presented_frame: bool,
     confirmed_clipboard_access: Option<ClipboardAccess>,
     pending_clipboard_bind: Option<(ClipboardAccess, bool)>,
-    last_observed_local_clipboard_seq: u64,
+    last_observed_local_clipboard_seq: Option<u64>,
+    /// A local copy the workstation doesn't have yet. It waits here while the clipboard
+    /// route is closed, as it is whenever another application has the focus.
     local_outbound_sync_pending: bool,
+    outbound_retry: ClipboardRetry,
+    inbound_retry: ClipboardRetry,
     /// Whether automatic OS clipboard text/image sync is locally enabled in each direction.
     /// Explicit clipboard-file uploads still negotiate the clipboard route while these stay
     /// false, without reading or publishing the OS clipboard.
@@ -635,8 +640,10 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             has_presented_frame: false,
             confirmed_clipboard_access: None,
             pending_clipboard_bind: None,
-            last_observed_local_clipboard_seq: 0,
+            last_observed_local_clipboard_seq: None,
             local_outbound_sync_pending: false,
+            outbound_retry: ClipboardRetry::default(),
+            inbound_retry: ClipboardRetry::default(),
             os_clipboard_sync_read: true,
             os_clipboard_sync_write: true,
             clipboard_grants: None,
@@ -2604,9 +2611,10 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         &mut self,
         backend: &C,
     ) {
-        self.last_observed_local_clipboard_seq = backend.local_change_seq();
+        self.last_observed_local_clipboard_seq = Some(backend.local_change_seq());
         self.media_clipboard.note_local_clipboard_change();
         self.local_outbound_sync_pending = true;
+        self.outbound_retry = ClipboardRetry::default();
     }
 
     /// Synchronizes local OS clipboard and inbound remote clipboard pastes (H5):
@@ -2619,31 +2627,90 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         backend: &mut C,
         local_changed: bool,
     ) {
+        self.sync_clipboard_with_os_at(backend, local_changed, Instant::now());
+    }
+
+    pub(super) fn sync_clipboard_with_os_at<C: WorkClipboardBackend + ?Sized>(
+        &mut self,
+        backend: &mut C,
+        local_changed: bool,
+        now: Instant,
+    ) {
         let backend_seq = backend.local_change_seq();
-        if local_changed || backend_seq != self.last_observed_local_clipboard_seq {
-            self.last_observed_local_clipboard_seq = backend_seq;
+        // What was copied before this session is the baseline, never a new copy.
+        let previous = self.last_observed_local_clipboard_seq.replace(backend_seq);
+        if local_changed || previous.is_some_and(|seq| seq != backend_seq) {
             self.media_clipboard.note_local_clipboard_change();
             self.local_outbound_sync_pending = true;
+            self.outbound_retry = ClipboardRetry::default();
         }
-        let pending_outbound = std::mem::take(&mut self.local_outbound_sync_pending);
-        if self.os_clipboard_sync_write
-            && pending_outbound
-            && self.media_clipboard.access().write
-            && self.routes.clipboard.is_some()
-            && let Ok(Some(payload)) = self.media_clipboard.read_outbound_from_os(backend)
-        {
-            if self.send_clipboard_copy(payload.clone()).is_ok() {
-                self.media_clipboard.note_outbound_payload_synced(&payload);
-            }
+        if self.local_outbound_sync_pending && self.sync_local_copy(backend, now) {
             self.flush_interleaved_clipboard();
             return;
         }
-        if self.os_clipboard_sync_read {
-            let _ = self.media_clipboard.publish_inbound_to_os(backend);
-        } else {
+        if !self.os_clipboard_sync_read {
             self.media_clipboard.discard_pending_inbound();
+        } else if self.media_clipboard.has_pending_os_publish() {
+            if self.inbound_retry.due(now) {
+                let published = if self.inbound_retry.last() {
+                    self.media_clipboard.publish_inbound_to_os(backend)
+                } else {
+                    self.media_clipboard.try_publish_inbound_to_os(backend)
+                };
+                if published.is_err() {
+                    self.inbound_retry.refused(now);
+                } else {
+                    self.inbound_retry = ClipboardRetry::default();
+                }
+            }
+        } else {
+            self.inbound_retry = ClipboardRetry::default();
         }
         self.flush_interleaved_clipboard();
+    }
+
+    /// Sends the waiting local copy once the workstation can take it. True when it went out.
+    fn sync_local_copy<C: WorkClipboardBackend + ?Sized>(
+        &mut self,
+        backend: &C,
+        now: Instant,
+    ) -> bool {
+        let wanted = self.os_clipboard_sync_write
+            && self
+                .desired
+                .clipboard
+                .is_some_and(|(access, _)| access.write);
+        if !wanted {
+            self.local_outbound_sync_pending = false;
+            return false;
+        }
+        // The route comes back with the focus, and an earlier copy finishes first.
+        let Some(route) = self.routes.clipboard.as_ref() else {
+            return false;
+        };
+        let busy = self
+            .channels
+            .as_mut()
+            .is_none_or(|channels| channels.clipboard_copy_pending(route));
+        if busy || !self.outbound_retry.due(now) {
+            return false;
+        }
+        let sent = match self.media_clipboard.read_outbound_from_os(backend) {
+            Ok(None) => {
+                self.local_outbound_sync_pending = false;
+                return false;
+            }
+            Ok(Some(payload)) => {
+                let sent = self.send_clipboard_copy(payload.clone()).is_ok();
+                if sent {
+                    self.media_clipboard.note_outbound_payload_synced(&payload);
+                }
+                sent
+            }
+            Err(_) => false,
+        };
+        self.local_outbound_sync_pending = !sent && self.outbound_retry.refused(now);
+        sent
     }
 
     /// Sets whether automatic local OS clipboard text/image sync is allowed in each
@@ -4353,6 +4420,13 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             self.video_keyframe_needed_on_resume = true;
         }
         self.media_audio.teardown();
+        // A copy cut off halfway goes out again when the focus is back.
+        if let (Some(channels), Some(route)) =
+            (self.channels.as_mut(), self.routes.clipboard.as_ref())
+            && channels.clipboard_copy_pending(route)
+        {
+            self.local_outbound_sync_pending = true;
+        }
         self.media_clipboard.teardown();
         let webauthn_cancel = match reason {
             TeardownReason::FocusLoss => self.webauthn.on_focus_lost(),
@@ -4442,6 +4516,8 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.pending_service_bind = None;
         self.pending_clipboard_bind = None;
         self.local_outbound_sync_pending = false;
+        self.outbound_retry = ClipboardRetry::default();
+        self.inbound_retry = ClipboardRetry::default();
         self.active_transfer_id = None;
         self.needs_transport_reset = false;
         self.desired = DesiredChannels::default();
