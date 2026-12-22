@@ -1105,7 +1105,7 @@ mod tests {
     #[test]
     fn no_line_runs_through_a_focused_rows_ring() {
         let ctx = egui::Context::default();
-        let mut lines = |focus: Option<usize>| {
+        let lines = |focus: Option<usize>| {
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
                 focused: true,

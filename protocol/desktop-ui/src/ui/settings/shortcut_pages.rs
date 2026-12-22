@@ -363,8 +363,14 @@ fn keys_row(
     out.expect("the row is drawn")
 }
 
-/// A shortcut's keys as caps, by the names that stand on a keyboard.
+/// A shortcut's keys as caps, by the names that stand on a keyboard, the ones held down first.
 fn caps(keys: &[String]) -> Vec<Piece> {
+    let held = |key: &str| {
+        let code = key_code(key);
+        matches!(code, Some(0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5))
+    };
+    let mut keys: Vec<&String> = keys.iter().collect();
+    keys.sort_by_key(|key| !held(key));
     let mut pieces = Vec::new();
     for key in keys {
         if !pieces.is_empty() {
@@ -414,7 +420,7 @@ mod tests {
         ] {
             assert_eq!(cap(key), shown, "{key}");
         }
-        let keys = ["WIN".to_owned(), "SYSRQ".to_owned()];
+        let keys = ["SYSRQ".to_owned(), "WIN".to_owned()];
         assert_eq!(glyphs::spoken(&caps(&keys)), "Win+Print Screen");
     }
 }
