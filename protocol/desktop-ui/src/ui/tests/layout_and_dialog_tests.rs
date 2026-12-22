@@ -592,7 +592,7 @@ fn the_details_page_lists_co_op_sessions_only_where_the_pc_offers_them_and_joins
     let mut commands = listed(&mut f);
     assert!(
         shows(&f, "Portal 2")
-            && shows(&f, "Free slots: 1")
+            && f.drawn.iter().any(|t| t.contains("Free slots: 1"))
             && shows(&f, "Player 1: Fold7")
             && shows(&f, "Player 2: Free"),
         "{:?}",
@@ -1423,10 +1423,18 @@ impl DvrClipSource for OneClip {
 /// The host's page with [`OneClip`] listed.
 fn clips_page() -> (Frames, u64, Arc<OneClip>) {
     use crate::hosts::tests::{native_caps, native_info, native_lands};
+    // A PC that keeps clips says so in its first answer too.
+    let mut info = native_info();
+    let evidence = info.capabilities.evidence().unwrap().clone();
+    info.capabilities =
+        nightjar_policy::http::HostCapabilities::from_evidence(nightjar_policy::http::Evidence {
+            stream_dvr_version: 1,
+            ..evidence
+        });
     let mut f = Frames::with(
         record("uid", true, false),
         Reach::Online,
-        Some(native_info()),
+        Some(info),
         Vec::new(),
     );
     f.size = vec2(1280.0, 6000.0);

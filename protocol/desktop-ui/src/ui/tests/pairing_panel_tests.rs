@@ -111,15 +111,11 @@ fn narrow_found_card_keeps_the_address_visible_and_attached_to_the_right_pc() {
     f.hosts.list[0].reach = Reach::Online;
     f.settle();
     let name = at(&f, "Studio");
-    let status = at(&f, tr("Not paired"));
     let address = f.hosts.list[0].connect_address();
-    let addr = at(&f, address);
+    // Whole beside how the PC stands where both fit.
+    let addr = at(&f, &format!("{} · {address}", tr("Not paired")));
     let pair = at(&f, tr("Pair"));
-    assert!(
-        name.bottom() <= status.top()
-            && status.bottom() <= addr.top()
-            && addr.bottom() < pair.top()
-    );
+    assert!(name.bottom() <= addr.top() + 1.0 && addr.bottom() < pair.top());
     assert!(f.access.as_ref().unwrap().nodes.iter().any(|(_, node)| {
         node.label()
             .is_some_and(|label| label.contains("Studio") && label.contains(address))
@@ -293,7 +289,9 @@ fn cancelling_returns_to_the_selected_pc_and_ignores_a_late_success() {
                 .any(|(_, node)| node.label() == Some(label))
         );
     }
-    f.press(Key::ArrowDown);
+    // Over the first card's options to the card beside it.
+    f.press(Key::ArrowRight);
+    f.press(Key::ArrowRight);
     assert_eq!(f.ctx.memory(|m| m.focused()), Some(second));
     assert!(matches!(f.press(Key::Enter).as_slice(), [Command::Pair(pc)] if *pc == id));
     f.l.ask(Dialog::Pairing {
@@ -625,13 +623,16 @@ fn focused(f: &Frames) -> Rect {
         .rect
 }
 
-/// The colour each galley of `text` asks for itself.
+/// The colour each galley of `text` is drawn in: its own, else the one it is painted with.
 fn own_inks(f: &Frames, text: &str) -> Vec<Color32> {
     fn walk(shape: &egui::Shape, text: &str, out: &mut Vec<Color32>) {
         match shape {
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, text, out)),
             egui::Shape::Text(t) if t.galley.text() == text => {
-                out.extend(t.galley.job.sections.first().map(|s| s.format.color))
+                out.extend(t.galley.job.sections.first().map(|s| match s.format.color {
+                    Color32::PLACEHOLDER => t.fallback_color,
+                    own => own,
+                }))
             }
             _ => {}
         }

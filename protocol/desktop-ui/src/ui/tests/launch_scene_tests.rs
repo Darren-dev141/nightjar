@@ -148,7 +148,8 @@ fn the_interruption_survives_the_workers_stage_changes_until_cancelled() {
 }
 
 /// Until the Control Center was opened once, a start says how to open it, to a screen reader too.
-/// A reconnect and a window with no room to spare leave the line out, and nothing else.
+/// It stands beside Cancel, so only a window too low for the words themselves leaves it out, as a
+/// reconnect does, and nothing else goes.
 #[test]
 fn a_start_says_how_to_open_the_control_center() {
     let (mut f, mut launch) = launching();
@@ -171,7 +172,7 @@ fn a_start_says_how_to_open_the_control_center() {
     f.settle();
     assert!(!shows(&f, hint), "{:?}", f.drawn);
     f.l.reconnecting = false;
-    f.size = vec2(640.0, 230.0);
+    f.size = vec2(640.0, 170.0);
     f.settle();
     assert!(!shows(&f, hint), "{:?}", f.drawn);
     for word in ["Racing Game", "Checking network profile", "Cancel"] {
