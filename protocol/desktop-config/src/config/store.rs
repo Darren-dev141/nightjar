@@ -8,7 +8,7 @@ use nightjar_policy::http::NativeLibrary;
 use serde::{Deserialize, Serialize};
 
 use super::files::{Files, Kind};
-use super::kinds::{HOSTS, HOTKEYS, PROFILES, SETTINGS, SHORTCUTS};
+use super::kinds::{CONTROLLERS, HOSTS, HOTKEYS, PROFILES, SETTINGS, SHORTCUTS};
 use super::{HostRecord, Identity, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
 pub use crate::{downloads_dir, register_internet_hook};
@@ -752,7 +752,7 @@ impl Store {
 
     pub fn controller_mappings(&self) -> BTreeMap<String, crate::gamepad_types::Mapping> {
         let mut mappings: BTreeMap<String, crate::gamepad_types::Mapping> =
-            self.read_or_keep_readable("controllers.json", keep_readable_controller_mappings);
+            self.read_shared(&CONTROLLERS, keep_readable_controller_mappings);
         mappings.retain(|_, mapping| mapping.valid());
         mappings
     }
@@ -888,7 +888,7 @@ impl Store {
         &self,
         mappings: &BTreeMap<String, crate::gamepad_types::Mapping>,
     ) -> std::io::Result<()> {
-        self.write(&self.dir.join("controllers.json"), mappings)
+        self.save(&CONTROLLERS, mappings)
     }
 
     /// The saved identity: `Ok(None)` only when there is no `identity.json`. A file that cannot be

@@ -310,3 +310,32 @@ fn stream_hotkeys_changed_in_two_windows_are_all_kept() {
     assert_eq!(read(&dir, HOTKEYS_FILE), saved);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn controllers_mapped_in_two_windows_are_all_kept() {
+    use crate::gamepad_types::Mapping;
+    let (dir, launcher, stream) = windows("controllers");
+    let mapping = |deadzone| Mapping {
+        name: "Pad".into(),
+        deadzone,
+        ..Mapping::default()
+    };
+    let mut ours = launcher.controller_mappings();
+    ours.insert("usb:1234:0001".into(), mapping(5));
+    ours.insert("usb:1234:0002".into(), mapping(5));
+    launcher.save_controller_mappings(&ours).unwrap();
+
+    let mut theirs = stream.controller_mappings();
+    ours.insert("usb:1234:0001".into(), mapping(9));
+    launcher.save_controller_mappings(&ours).unwrap();
+    theirs.remove("usb:1234:0002");
+    theirs.insert("usb:1234:0003".into(), mapping(7));
+    stream.save_controller_mappings(&theirs).unwrap();
+    let expected = BTreeMap::from([
+        ("usb:1234:0001".to_owned(), mapping(9)),
+        ("usb:1234:0003".to_owned(), mapping(7)),
+    ]);
+    let restarted = Store::at(dir.clone()).unwrap();
+    assert_eq!(restarted.controller_mappings(), expected);
+    std::fs::remove_dir_all(dir).ok();
+}

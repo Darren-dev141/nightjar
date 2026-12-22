@@ -123,6 +123,15 @@ pub(super) static HOTKEYS: Kind = Kind {
     check: Some(check_hotkeys),
 };
 
+/// Each controller's mapping is one choice: buttons of two windows' mappings would not fit together.
+pub(super) static CONTROLLERS: Kind = Kind {
+    name: "controllers.json",
+    rule: FIELDS,
+    tidy: None,
+    keep: None,
+    check: None,
+};
+
 /// Every field a choice of its own.
 const FIELDS: Rule = Rule::Fields {
     named: &[],
