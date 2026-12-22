@@ -623,6 +623,7 @@ jobs:
       # dependencies can't hide a library the strict checks above would miss.
       - name: Start the AppImage on headless Wayland (report only)
         continue-on-error: true
+        timeout-minutes: 10 # a stalled download must not use up this job's time
         run: |
           docker run --rm -e VERSION -e appimage="nightjar-desktop-$VERSION-$NJ_ARCH.AppImage" -e NIGHTJAR_CHECK_WAYLAND=1 \
             -v "$PWD/dist:/dist:ro" -v "$PWD/protocol/desktop/packaging/linux/check-start.sh:/check-start.sh:ro" "$FEDORA_IMAGE" bash -euo pipefail -c '
@@ -1507,9 +1508,13 @@ jobs:
 
   tvos:
     # The Apple TV 4K client (tvOS 17+, arm64), ad-hoc signed for sideloading like the iOS package.
-    # Optional: without it the release goes out and the audit warns.
-    needs: preflight
-    if: needs.preflight.outputs.promote_run == ''
+    # Optional: without it the release goes out and the audit warns. It starts after ios, because
+    # GitHub cancels a job that gets no xcode-27 runner in time and ios must not lose one to it.
+    # Without ios there is no release, and a build here would only delay the retry.
+    needs: [preflight, ios]
+    if: >-
+      ${{ !cancelled() && needs.preflight.result == 'success' && needs.ios.result == 'success' &&
+        needs.preflight.outputs.promote_run == '' }}
     continue-on-error: true
     outputs:
       package_id: ${{ steps.upload.outputs.artifact-id }}
@@ -2107,9 +2112,9 @@ jobs:
           set -euo pipefail
           mkdir out
           if [[ $WINDOWS_SIGNED == true ]]; then
-            DESKTOP_SIGNING="the Windows installers and nightjar.exe are signed by Ramazan Kara (Certum open-source code signing certificate), and the bundled Windows DLLs are also signed; the other packages (Linux .deb, .rpm, AppImage, Flatpak and tar.gz; macOS universal .dmg and iOS/iPadOS .ipa with an ad-hoc signature, not notarized; LG webOS .ipk) are not signed."
+            DESKTOP_SIGNING="the Windows installers and nightjar.exe are signed by Ramazan Kara (Certum open-source code signing certificate), and the bundled Windows DLLs are also signed; the other packages (Linux .deb, .rpm, AppImage, Flatpak and tar.gz; macOS universal .dmg and iOS/iPadOS and Apple TV .ipa with an ad-hoc signature, not notarized; LG webOS .ipk) are not signed."
           else
-            DESKTOP_SIGNING="the desktop, iOS/iPadOS and TV packages (Windows installer and zip; Linux .deb, .rpm, AppImage, Flatpak and tar.gz; macOS universal .dmg and iOS/iPadOS .ipa with an ad-hoc signature, not notarized; LG webOS .ipk) are not signed."
+            DESKTOP_SIGNING="the desktop, iOS/iPadOS and TV packages (Windows installer and zip; Linux .deb, .rpm, AppImage, Flatpak and tar.gz; macOS universal .dmg and iOS/iPadOS and Apple TV .ipa with an ad-hoc signature, not notarized; LG webOS .ipk) are not signed."
           fi
           SIGNING_NOTE="The APKs are signed by CI with the Nightjar release key; $DESKTOP_SIGNING SHA-256 hashes of everything are in SHA256SUMS-$VERSION.txt."
           VERSION_CODE=$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle | head -n 1 || true)
@@ -2256,7 +2261,7 @@ jobs:
               skipped+="${skipped:+ }${feed%% *}"
             fi
           done
-          # Optional, as in a release: the Flatpak feed then offers x86_64 only, with a warning.
+          # Optional, as in a release: the Flatpak feed then keeps the ARM version it has.
           flatpak="linux/nightjar-desktop-$version-aarch64.flatpak"
           if has "${flatpak##*/}"; then fetch "$flatpak"; fi
           echo "SKIPPED_FEEDS=$skipped" >> "$GITHUB_ENV"
@@ -2421,16 +2426,31 @@ jobs:
           fi
           # build-update-repo signs the index. Flatpak also verifies the application commits.
           refs=()
+          feed="${PAGES_BASE_URL}/flatpak/repo"
           for arch in x86_64 aarch64; do
+            ref="app/io.github.ramazankara.nightjar/$arch/stable"
             bundle="linux/nightjar-desktop-${VERSION}-${arch}.flatpak"
             if [ -s "$bundle" ]; then
               flatpak build-import-bundle "${gpg_args[@]}" pages-out/flatpak/repo "$bundle"
-              refs+=("app/io.github.ramazankara.nightjar/$arch/stable")
+              refs+=("$ref")
             elif [ "$arch" = x86_64 ]; then
               echo "::error::$bundle is missing"
               exit 1
             else
-              echo "::warning::$bundle is missing; Flatpak OSTree repo will omit $arch"
+              # This replaces the whole feed: carry the published version over, or its users lose the app.
+              status=$(curl -sS --retry 3 --max-time 60 -o /dev/null -w '%{http_code}' "$feed/refs/heads/$ref")
+              case $status in
+                200)
+                  verify=(--no-gpg-verify)
+                  if (( ${#gpg_args[@]} )); then verify=(--gpg-import="$RUNNER_TEMP/flatpak-pub.gpg" --set=gpg-verify=true); fi
+                  ostree --repo=pages-out/flatpak/repo remote add "${verify[@]}" published "$feed"
+                  ostree --repo=pages-out/flatpak/repo pull --mirror published "$ref"
+                  ostree --repo=pages-out/flatpak/repo remote delete published
+                  refs+=("$ref")
+                  echo "::warning::$bundle is missing; the Flatpak feed keeps the $arch version it has";;
+                404) echo "::warning::$bundle is missing and the Flatpak feed has no $arch version to keep";;
+                *) echo "::error::$bundle is missing and the published Flatpak feed answered $status"; exit 1;;
+              esac
             fi
           done
           flatpak build-update-repo --title="Nightjar" --default-branch=stable "${gpg_args[@]}" pages-out/flatpak/repo
@@ -2561,6 +2581,6 @@ jobs:
       - name: Fail when a feed was skipped
         if: ${{ env.SKIPPED_FEEDS != '' }}
         run: |
-          printf '### Error: feeds not refreshed\n\n%s kept the previous version: v%s has no package for it. The other feeds were refreshed.\n' "$SKIPPED_FEEDS" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          printf '### Error: feeds not refreshed\n\n%s kept the previous version: v%s has no package for it. The other feeds were not affected.\n' "$SKIPPED_FEEDS" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
           echo "::error::not refreshed for v$VERSION: $SKIPPED_FEEDS"
           exit 1

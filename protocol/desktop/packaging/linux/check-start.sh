@@ -58,6 +58,8 @@ if [[ ${NIGHTJAR_CHECK_WAYLAND:-0} == 1 ]]; then
 	sleep 10
 	kill -0 "$app" 2>/dev/null || { echo "error: nightjar exited within 10 s on headless Wayland (see $out.wayland; likely a missing Wayland runtime library — LINUX-RUNTIME.txt lists them)" >&2; tail -n 20 "$out.wayland" >&2 2>/dev/null || true; exit 1; }
 	if grep -qi 'could not start' "$out.wayland" "$log" 2>/dev/null; then echo "error: SDL did not start on headless Wayland (see $out.wayland)" >&2; exit 1; fi
+	# Not in $log: the X11 start above wrote its first frame there.
+	grep -q 'launch to first frame' "$out.wayland" || { echo "error: nightjar runs on headless Wayland but showed no picture within 10 s (see $out.wayland)" >&2; tail -n 20 "$out.wayland" >&2 2>/dev/null || true; exit 1; }
 	echo "started on headless Wayland"
 	kill "$app"
 	wait "$app" 2>/dev/null || true
