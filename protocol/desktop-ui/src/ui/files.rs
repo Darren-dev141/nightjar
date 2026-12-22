@@ -21,7 +21,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use egui::{Align, CornerRadius, Frame, Layout, Margin, Response, RichText, Ui};
 use nightjar_policy::http::transfers::{
-    Direction, Problem, Start, State, Transfer, Transfers, partial_path, upload_name,
+    Direction, Problem, Start, State, Transfer, Transfers, local_name, partial_path, upload_name,
 };
 use nightjar_policy::http::{
     Availability, Error, Feature, FileError, FileList, HostCapabilities, NativeCapabilities,
@@ -623,21 +623,24 @@ pub fn downloads_folder() -> Result<PathBuf, String> {
 }
 
 /// `name`, or `name (2)`, `name (3)`, ... before its extension: the first that no file in
-/// `folder` has, as itself or as its `.part` file, and no download in `taken` is going to.
+/// `folder` has, as itself or as its `.part` file, and no download in `taken` is going to. A name
+/// too long for this system is cut ([`local_name`]).
 fn free_name(folder: &Path, name: &str, taken: &[&str]) -> String {
-    let (stem, extension) = match name.rfind('.') {
-        Some(dot) if dot > 0 => name.split_at(dot),
-        _ => (name, ""),
-    };
     let free = |candidate: &str| {
         let path = folder.join(candidate);
         !taken.iter().any(|t| t.eq_ignore_ascii_case(candidate))
             && !path.exists()
             && !partial_path(&path).exists()
     };
-    if free(name) {
-        return name.to_owned();
+    let whole = local_name(name, false);
+    if free(&whole) {
+        return whole;
     }
+    let name = local_name(name, true);
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if dot > 0 => name.split_at(dot),
+        _ => (name.as_str(), ""),
+    };
     (2..)
         .map(|n| format!("{stem} ({n}){extension}"))
         .find(|candidate| free(candidate))

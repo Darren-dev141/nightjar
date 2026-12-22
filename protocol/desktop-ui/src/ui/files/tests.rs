@@ -837,6 +837,13 @@ fn names_and_sizes_read_as_file_managers_show_them() {
     // Another program's download in progress keeps its name too.
     std::fs::write(downloads.0.join("movie.mkv.part"), b"a browser's").unwrap();
     assert_eq!(free_name(&downloads.0, "movie.mkv", &[]), "movie (2).mkv");
+    // A long Cyrillic name this system can write, also as the second copy.
+    let long = format!("{}.mkv", "я".repeat(196));
+    let first = free_name(&downloads.0, &long, &[]);
+    std::fs::write(partial_path(&downloads.0.join(&first)), b"").unwrap();
+    let second = free_name(&downloads.0, &long, &[]);
+    assert!(second.ends_with(" (2).mkv"), "{second}");
+    std::fs::write(partial_path(&downloads.0.join(&second)), b"").unwrap();
     assert_eq!(size(0), "0 B");
     assert_eq!(size(999), "999 B");
     assert_eq!(size(1_500), "1.5 kB");
