@@ -15,6 +15,7 @@ import android.hardware.usb.UsbManager;
 import com.limelight.LimeLog;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -29,11 +30,16 @@ import java.util.concurrent.TimeUnit;
  * any non-matching interface. Drives 64-byte rumble output reports ({@code report[0] = 0x04}) on
  * a coalescing daemon thread with a 1000 ms keepalive while sustained rumble is active.
  *
- * <p>GameSir's other controllers ({@link #openTried}) take the same command, {@code 04 <left> <time> <right> <time>} with
- * times in 250 ms steps, followed by the same four bytes for trigger motors. Published by owners who ran it: Legion G9 2026
- * {@code 3537:1136} (h0cheung/tb322fc-linux), Legion G9 {@code 3537:1134} (sudo-diego/Consolize), Nova 2 Lite
- * {@code 3537:100f} (Magniswerfer/padsquire) and the G8+ MFi itself (s1mptom/g8-lab). They get the shortest time, renewed
- * well before it runs out, so the motors stop by themselves when Nightjar can no longer send anything.
+ * <p>GameSir's other controllers ({@link #openTried}) take the command as {@code 04 <left> <time> <right> <time>}, times in
+ * 250 ms steps. They get the shortest time, renewed every 100 ms while it rumbles, so the motors also stop when Nightjar is
+ * gone. Two forms of its end were published by people who ran it (NOTICE names them), and nobody published one for the Legion
+ * G9 Wuji {@code 3537:1161}:
+ * <ul>
+ * <li>Nine bytes, the last four for trigger motors: Legion G9 2025 {@code 3537:1134} as Lenovo's own app sends it, the G8+
+ * MFi, and the Nova 2 Lite {@code 3537:100f}, there with strengths up to 100 only. Every model without a form of its own
+ * gets this one, the Wuji too.
+ * <li>Six bytes, the last one the sum of the others: Legion G9 2026 {@code 3537:1136}. Only that model gets it.
+ * </ul>
  */
 public final class GameSirHidRumbleSink implements UsbRumbleSink {
     public static final int VENDOR_ID = 0x3537;
@@ -50,6 +56,9 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
     /** One time step of the command: the controller stops a motor 250 ms after the last one it got. */
     static final byte TIMED_STEPS = 1;
     static final int TIMED_REPORT_SIZE = 9;
+    /** The Legion G9 2026, whose published command ends in a sum instead. */
+    static final int SUMMED_PRODUCT_ID = 0x1136;
+    static final int SUMMED_REPORT_SIZE = 6;
     private static final long TIMED_KEEPALIVE_INTERVAL_NS = TimeUnit.MILLISECONDS.toNanos(100L);
 
     private final UsbDeviceConnection connection;
@@ -57,6 +66,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
     private final UsbEndpoint outEndpoint;
     /** A controller other than the G8+ MFi: commands that run out by themselves. */
     private final boolean timed;
+    private final boolean summed;
     private final long keepaliveNs;
     private final Object lock = new Object();
     private final CountDownLatch shutdownLatch = new CountDownLatch(1);
@@ -76,11 +86,13 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
             UsbDeviceConnection connection,
             UsbInterface vendorInterface,
             UsbEndpoint outEndpoint,
-            boolean timed) {
+            boolean timed,
+            boolean summed) {
         this.connection = connection;
         this.vendorInterface = vendorInterface;
         this.outEndpoint = outEndpoint;
         this.timed = timed;
+        this.summed = summed;
         this.keepaliveNs = timed ? TIMED_KEEPALIVE_INTERVAL_NS : KEEPALIVE_INTERVAL_NS;
         this.worker = new Thread(this::runOutput, "GameSir HID rumble");
         this.worker.setDaemon(true);
@@ -216,6 +228,13 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
         return report;
     }
 
+    /** The same for the Legion G9 2026: no trigger motors, and the low byte of the sum of the other five at the end. */
+    static byte[] buildSummedReport(short lowFreqMotor, short highFreqMotor) {
+        byte[] report = Arrays.copyOf(buildTimedReport(lowFreqMotor, highFreqMotor), SUMMED_REPORT_SIZE);
+        report[5] = (byte) (report[0] + report[1] + report[2] + report[3] + report[4]);
+        return report;
+    }
+
     /**
      * Builds the 64-byte GameSir vendor HID rumble output report for unsigned 16-bit motor levels.
      */
@@ -286,7 +305,8 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
                 + GameSirRumbleChoice.key(device.getVendorId(), device.getProductId())
                 + " on interface " + vendorIface.getId()
                 + (outEndpoint != null ? " (interrupt OUT)" : " (HID SET_REPORT fallback)"));
-        return new GameSirHidRumbleSink(conn, vendorIface, outEndpoint, tried);
+        return new GameSirHidRumbleSink(conn, vendorIface, outEndpoint, tried,
+                tried && device.getProductId() == SUMMED_PRODUCT_ID);
     }
 
     private static ProbedInterface findVendorInterface(UsbDevice device, UsbDeviceConnection conn, boolean tried) {
@@ -534,6 +554,7 @@ public final class GameSirHidRumbleSink implements UsbRumbleSink {
     }
 
     private byte[] buildReport(short lowFreqMotor, short highFreqMotor) {
+        if (summed) return buildSummedReport(lowFreqMotor, highFreqMotor);
         return timed ? buildTimedReport(lowFreqMotor, highFreqMotor) : buildRumbleReport(lowFreqMotor, highFreqMotor);
     }
 

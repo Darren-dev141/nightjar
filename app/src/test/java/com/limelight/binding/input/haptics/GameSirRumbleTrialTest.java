@@ -106,11 +106,28 @@ public class GameSirRumbleTrialTest {
     }
 
     @Test
-    public void theCommandIsTheOneOwnersOfItsSiblingsRan() {
+    public void aModelWithoutAPublishedCommandGetsTheNineByteForm() {
         assertArrayEquals(WEAK, GameSirHidRumbleSink.buildTimedReport((short) 0x6000, (short) 0x6000));
         assertArrayEquals(bytes(4, 0xFF, 1, 0, 0, 0, 0, 0, 0), GameSirHidRumbleSink.buildTimedReport((short) 0xFFFF, (short) 0));
         assertArrayEquals(bytes(4, 0, 0, 0x80, 1, 0, 0, 0, 0), GameSirHidRumbleSink.buildTimedReport((short) 0, (short) 0x8000));
         assertArrayEquals(STOP, GameSirHidRumbleSink.buildTimedReport((short) 0, (short) 0));
+    }
+
+    // The bytes its owner recorded and felt (NOTICE: tb322fc-linux), without hidraw's leading report number 0.
+    @Test
+    public void theLegionG92026GetsItsPublishedSixBytes() throws Exception {
+        assertArrayEquals(bytes(4, 0x60, 1, 0, 0, 0x65), GameSirHidRumbleSink.buildSummedReport((short) 0x6000, (short) 0));
+        assertArrayEquals(bytes(4, 0, 0, 0x60, 1, 0x65), GameSirHidRumbleSink.buildSummedReport((short) 0, (short) 0x6000));
+        assertArrayEquals(bytes(4, 0xFF, 1, 0xFF, 1, 4), GameSirHidRumbleSink.buildSummedReport((short) 0xFFFF, (short) 0xFFFF));
+
+        GameSirHidRumbleSink sink = GameSirHidRumbleSink.openTried(usb, plugIn(pad(0x3537, 0x1136), true));
+        assertNotNull(sink);
+        sink.rumble((short) 0x6000, (short) 0x6000);
+        await(() -> FakeUsbConnectionShadow.bulkOutputs.size() >= 2);
+        for (byte[] sent : FakeUsbConnectionShadow.bulkOutputs) assertArrayEquals(bytes(4, 0x60, 1, 0x60, 1, 0xC6), sent);
+        sink.stop();
+        assertArrayEquals(bytes(4, 0, 0, 0, 0, 4), last());
+        assertFalse("not without the button either", GameSirRumbleChoice.supports(app, 0x3537, 0x1136));
     }
 
     @Test
