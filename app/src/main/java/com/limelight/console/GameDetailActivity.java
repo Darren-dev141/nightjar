@@ -511,8 +511,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         return feed.hosts().size() > 1;
     }
 
-    /** What IGDB knows of {@code game}, kept on disk or looked up; {@code show} runs on the main thread, or never. */
-    void lookUpFacts(GameInfo.Game game, Consumer<JSONObject> show) {
+    /** What IGDB knows of {@code game}, kept on disk or looked up; {@code show} runs on the main thread, or never. The debug demo has its own. */
+    protected void lookUpFacts(GameInfo.Game game, Consumer<JSONObject> show) {
         if (!GameInfo.factsWanted(this)) return;
         GameInfo info = GameInfo.get(this);
         Thread thread = new Thread(() -> {
