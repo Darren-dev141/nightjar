@@ -131,8 +131,11 @@ public class ProfileScreensTest {
         AppStreamSettings.adoptIdOnly(app, "pc", "other", 5);
         assertEquals(Integer.valueOf(12000), AppStreamSettings.load(app, "pc", "other", 5).refreshRateX100);
 
-        AppStreamSettings.adoptIdOnly(app, "pc", "third", 5);
-        assertTrue("the id is another game's now", AppStreamSettings.load(app, "pc", "third", 5).isEmpty());
+        AppStreamSettings.save(app, "pc", "role:remote-monitor", 0, HostStreamProfile.deserialize("v2;bitrate=8000"));
+        AppStreamSettings.save(app, "pc", null, 6, HostStreamProfile.deserialize("v2;bitrate=8000"));
+        AppStreamSettings.adoptIdOnly(app, "pc", "third", 6);
+        assertEquals("Remote Monitor has the same values", Integer.valueOf(8000),
+                AppStreamSettings.load(app, "pc", "third", 6).bitrate);
 
         AppStreamSettings.save(app, "pc", "other", 5, new HostStreamProfile());
         AppStreamSettings.adoptIdOnly(app, "pc", "other", 5);

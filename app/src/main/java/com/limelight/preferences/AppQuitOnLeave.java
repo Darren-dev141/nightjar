@@ -17,7 +17,11 @@ public final class AppQuitOnLeave {
 
     static Set<String> keys(String appUuid, int appId) {
         Set<String> keys = new HashSet<>();
-        if (appUuid != null && !appUuid.isEmpty()) keys.add("uuid:" + appUuid);
+        if (appUuid != null && !appUuid.isEmpty()) {
+            keys.add("uuid:" + appUuid);
+            // Since 8.0.2: every switch writes and clears all of these.
+            keys.add("both:" + appUuid);
+        }
         if (appId > 0) keys.add("id:" + appId);
         return keys;
     }
@@ -30,24 +34,22 @@ public final class AppQuitOnLeave {
     }
 
     /**
-     * As above for a game of a native library, which has no {@code appUuid}: {@code stableId} is the UUID then. An ID
-     * counts only while it was stored alone, as up to 8.0.1.
+     * As above for a game of a native library, which has no {@code appUuid}: {@code stableId} is the UUID then. Such a
+     * host derives an ID from the game's UUID and cover, so the ID is never another game's and counts by itself. The
+     * UUID counts without it, after a new cover changed the ID, only if both were written: up to 8.0.1 the game's page
+     * switched off the ID alone and left the UUID behind.
      */
     static boolean contains(Set<String> stored, String appUuid, String stableId, int appId) {
-        if (stored == null || appUuid != null && !appUuid.isEmpty() || stableId == null || stableId.isEmpty()) {
+        if (stored == null || appUuid != null && !appUuid.isEmpty() || stableId == null || stableId.isEmpty()
+                || contains(stored, null, appId)) {
             return contains(stored, appUuid, appId);
         }
-        for (String key : stored) if (key.equalsIgnoreCase("uuid:" + stableId)) return true;
-        return contains(withIdOnly(stored, stableId, appId), stableId, appId);
-    }
-
-    /** {@code stored} with a choice kept under the ID alone, as up to 8.0.1, also under the UUID. */
-    static Set<String> withIdOnly(Set<String> stored, String appUuid, int appId) {
-        if (stored == null || appUuid == null || appUuid.isEmpty() || !contains(stored, null, appId)) return stored;
-        int ids = 0;
-        for (String key : stored) if (key.startsWith("id:")) ids++;
-        // An ID saved together with a UUID can be another game's: IDs move.
-        return ids > stored.size() - ids ? with(stored, appUuid, appId, true) : stored;
+        boolean uuid = false, both = false;
+        for (String key : stored) {
+            uuid |= key.equalsIgnoreCase("uuid:" + stableId);
+            both |= key.equalsIgnoreCase("both:" + stableId);
+        }
+        return uuid && both;
     }
 
     static Set<String> with(Set<String> stored, String appUuid, int appId, boolean enabled) {
@@ -69,12 +71,11 @@ public final class AppQuitOnLeave {
         return pcUuid != null && contains(prefs(context).getStringSet(pcUuid, null), appUuid, stableId, appId);
     }
 
-    /** Copies a choice kept under the ID alone to the UUID, once; see {@link AppStreamSettings#adoptIdOnly}. */
+    /** Writes a native library's choice kept under the ID also under the UUID; see {@link AppStreamSettings#adoptIdOnly}. */
     public static void adoptIdOnly(Context context, String pcUuid, String appUuid, int appId) {
-        if (pcUuid == null) return;
-        Set<String> stored = prefs(context).getStringSet(pcUuid, null);
-        Set<String> next = withIdOnly(stored, appUuid, appId);
-        if (next != null && !next.equals(stored)) prefs(context).edit().putStringSet(pcUuid, next).apply();
+        if (appUuid != null && !appUuid.isEmpty() && isEnabled(context, pcUuid, null, appId)) {
+            setEnabled(context, pcUuid, appUuid, appId, true);
+        }
     }
 
     public static void setEnabled(Context context, String pcUuid, String appUuid, int appId, boolean enabled) {

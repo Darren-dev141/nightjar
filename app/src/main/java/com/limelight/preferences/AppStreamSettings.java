@@ -102,21 +102,15 @@ public final class AppStreamSettings {
 
     /**
      * Up to 8.0.1 a game's page saved a native library's game under its numeric ID alone, where a start from the PC's
-     * list does not look. Copies that value to the UUID once. An ID saved together with a UUID stays: IDs move, and it
-     * can be another game's.
+     * list does not look. Copies that value to the UUID once. Such a host derives an ID from the game's UUID and cover,
+     * so it is never another game's.
      */
     public static void adoptIdOnly(Context context, String pcUuid, String appUuid, int appId) {
         if (pcUuid == null || appUuid == null || appUuid.isEmpty() || appId <= 0) return;
         SharedPreferences prefs = prefs(context);
         String own = prefs.getString(pcUuid + "/id:" + appId, null);
         if (own == null || prefs.contains(pcUuid + "/uuid:" + appUuid)) return;
-        int ids = 0, uuids = 0;
-        for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
-            if (!own.equals(entry.getValue())) continue;
-            if (entry.getKey().startsWith(pcUuid + "/id:")) ids++;
-            else if (entry.getKey().startsWith(pcUuid + "/uuid:")) uuids++;
-        }
-        if (ids > uuids) prefs.edit().putString(pcUuid + "/uuid:" + appUuid, own).apply();
+        prefs.edit().putString(pcUuid + "/uuid:" + appUuid, own).apply();
     }
 
     public static void save(Context context, String pcUuid, String appUuid, int appId, HostStreamProfile values) {
