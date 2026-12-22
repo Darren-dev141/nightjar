@@ -78,10 +78,10 @@ final class HomeFocusManager {
         return Math.max(2, Math.round((float) contentPx / Math.max(1, cardPx)));
     }
 
-    /** Wires Home's in-page search and search buttons, falling back to All games when the layout has no field. */
+    /** Wires the frame's Search to the search on this page. */
     HomeSearch setUpSearch(androidx.activity.ComponentActivity activity, ShelfAdapter.Env searchEnv,
-                           java.util.function.Supplier<HomeModel> model, HomeDestinations destinations, Runnable openAllGames) {
-        HomeSearch search = HomeSearch.of(activity, searchEnv, model, () -> {
+                           java.util.function.Supplier<HomeModel> model, HomeDestinations destinations) {
+        HomeSearch search = new HomeSearch(activity, searchEnv, model, () -> {
             View empty = activity.findViewById(R.id.console_empty);
             if (empty.getVisibility() == View.VISIBLE) empty.setVisibility(View.INVISIBLE);
             if (host.hints() != null) host.hints().onFocus(null, null);
@@ -95,12 +95,10 @@ final class HomeFocusManager {
             host.chrome().fitSetupCard();
         });
         host.chrome().setSearch(search);
-        View.OnClickListener open = v -> {
+        activity.findViewById(R.id.home_search).setOnClickListener(v -> {
             destinations.searchGames();
-            if (search != null) search.open(v);
-            else openAllGames.run();
-        };
-        activity.findViewById(R.id.home_search).setOnClickListener(open);
+            search.open(v);
+        });
         return search;
     }
 
@@ -128,6 +126,41 @@ final class HomeFocusManager {
         adapter.setWithStage(!host.isTelevision());
         host.setAdapter(adapter);
         list.setAdapter(adapter);
+    }
+
+    /** Where the stage stands behind the frame's bar. It spans the window, also in a list that keeps its sides free. */
+    void placeStage(int left, int windowTop, int right, int barFoot, int listLeft, int listRight) {
+        if (host.shelves() != null) {
+            host.shelves().placeStage(left, windowTop, right, barFoot);
+            return;
+        }
+        host.adapter().placeStage(left, windowTop, right, barFoot, listLeft, listRight);
+        ((HomeGridLayoutManager) host.grid()).setBarFoot(host.isTelevision() ? 0 : barFoot);
+    }
+
+    /** A PC is being asked or has answered: the stage's button says so, with the same games on the page. */
+    void refreshStage() {
+        if (host.shelves() != null && host.shelves().heroItem() != null) host.shelves().notifyItemChanged(0);
+        else if (host.adapter() != null && host.adapter().heroItem() != null) host.adapter().notifyItemChanged(0);
+        else if (host.ambience() != null) host.ambience().refresh();
+    }
+
+    /** A cover that was still loading has arrived: the stage's may be the one. */
+    void onArt(com.limelight.nvstream.http.NvApp app) {
+        if (host.ambience() != null) host.ambience().onArt(app);
+        if (host.shelves() != null) host.shelves().onArt(app);
+        if (host.adapter() != null) host.adapter().onArt(app);
+    }
+
+    /** Whether the list starts with the stage now. */
+    boolean hasStageRow() {
+        return host.shelves() != null ? host.shelves().heroItem() != null : host.adapter() != null && host.adapter().heroItem() != null;
+    }
+
+    /** A TV's list has this height: one shelf at a time fills it. */
+    void setShelfHeight(int pixels) {
+        RecyclerView list = host.list();
+        if (host.shelves() != null) host.shelves().setRowHeight(pixels - list.getPaddingTop() - list.getPaddingBottom());
     }
 
     /** The shelves: a vertical list of rows that snaps the focused row to the top and returns to each row's last card. */
@@ -163,7 +196,8 @@ final class HomeFocusManager {
         host.setAmbience(ambience);
         InputSource start = InputSource.last() != null ? InputSource.last() : host.isTelevision()
                 ? (StreamMenuHint.hasGamepad() ? InputSource.PAD : InputSource.REMOTE) : InputSource.NONE;
-        HomeHints hints = new HomeHints(activity, activity.findViewById(R.id.home_hints), start);
+        // A phone has no room for the line, and its page says what its keys do.
+        HomeHints hints = new HomeHints(activity, PageMetrics.of(activity).phone() ? null : activity.findViewById(R.id.home_hints), start);
         host.setHints(hints);
         ShelfAdapter.FocusListener focus = (shelf, item, card) -> {
             hints.onFocus(HomeAmbience.goWord(activity, item.host == null), activity.getString(R.string.console_hint_options));

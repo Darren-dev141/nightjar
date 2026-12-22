@@ -52,6 +52,11 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
         default void onHeroPlay(HomeModel.GameCard card) {
         }
 
+        /** Whether Play brings back a game this device left running, as the game's own page has it. */
+        default boolean resumes(HomeModel.GameCard card) {
+            return false;
+        }
+
         default boolean checking(String uuid) { return false; }
 
         /** The PC shown on a saved game's Check again button. */
@@ -570,6 +575,7 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
         Shelf shelf = shelves.get(position);
         if (holder.stage != null) {
             stage = holder.stage;
+            stage.view.place(stageLeft, stageTop, stageRight, barFoot, follow());
             holder.key = shelf.key;
             HomeModel.GameCard shown = hero.games.get(hero.indexOf(heroKey));
             HomeModel.GameCard before = stage.game();

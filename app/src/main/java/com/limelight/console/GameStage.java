@@ -26,6 +26,7 @@ import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 import com.limelight.ui.CoverCard;
 import com.limelight.ui.GlassButton;
+import com.limelight.ui.GlassForm;
 import com.limelight.ui.PageMetrics;
 import com.limelight.ui.StageArt;
 
@@ -85,10 +86,7 @@ public final class GameStage extends ViewGroup {
         cover = findViewById(R.id.hero_cover);
         coverImage = findViewById(R.id.hero_cover_image);
         coverText = findViewById(R.id.hero_cover_text);
-        int type = metrics.phone() ? R.style.TextAppearance_Nightjar_Stage_Phone
-                : metrics.form == com.limelight.ui.GlassForm.HANDHELD && !metrics.large ? R.style.TextAppearance_Nightjar_Stage_Handheld
-                : R.style.TextAppearance_Nightjar_Stage;
-        TextViewCompat.setTextAppearance(title, type);
+        TextViewCompat.setTextAppearance(title, titleStyle(metrics));
         titleSize = title.getTextSize();
         ((LinearLayout.LayoutParams) title.getLayoutParams()).topMargin = metrics.px(metrics.titleTop);
         ((LinearLayout.LayoutParams) factsLine.getLayoutParams()).topMargin = metrics.px(metrics.factsTop);
@@ -104,6 +102,13 @@ public final class GameStage extends ViewGroup {
         com.limelight.ui.AppTheme.Look look = com.limelight.ui.AppTheme.look(context);
         wordsStrength = look == com.limelight.ui.AppTheme.Look.HIGH_CONTRAST ? .94f : look == com.limelight.ui.AppTheme.Look.DAY ? .84f : .74f;
         follow = metrics.phone() ? 20 : -4;
+    }
+
+    /** The size a stage's title starts from in each form; a page without games has its PC's name in it. */
+    static int titleStyle(PageMetrics metrics) {
+        return metrics.phone() ? R.style.TextAppearance_Nightjar_Stage_Phone
+                : metrics.form == GlassForm.HANDHELD && !metrics.large ? R.style.TextAppearance_Nightjar_Stage_Handheld
+                : R.style.TextAppearance_Nightjar_Stage;
     }
 
     public StageArt art() {

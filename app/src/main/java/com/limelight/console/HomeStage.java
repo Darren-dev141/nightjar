@@ -89,6 +89,7 @@ final class HomeStage {
     void show(HomeModel.GameCard card, boolean settled, boolean animate) {
         game = card;
         host = null;
+        view.setVisibility(View.VISIBLE);
         words();
         ComputerDetails pc = hosts.apply(card.hostUuid);
         HomeHero.bindAction(view.play(), listener, card, pc, OfflineLook.allAway(card.hostUuids, hosts));
@@ -102,6 +103,7 @@ final class HomeStage {
     void show(HomeModel.HostCard card, boolean animate) {
         game = null;
         host = card;
+        view.setVisibility(View.VISIBLE);
         view.setStatus(ShelfAdapter.CardHolder.hostLine(context, card), card.online ? R.attr.glassOk : R.attr.glassOffline);
         view.setTitle(card.name);
         view.setFacts(null, 0);
@@ -121,22 +123,26 @@ final class HomeStage {
         picture.refresh();
     }
 
+    /** Nothing to show: a TV's stage leaves the page to what says why. */
     void clear() {
         game = null;
         host = null;
         picture.clear(false);
+        view.setVisibility(View.INVISIBLE);
     }
 
     private void words() {
         HomeModel.GameCard card = game;
         view.setTitle(card.title);
         boolean away = OfflineLook.allAway(card.hostUuids, hosts);
-        CharSequence state = away ? context.getString(R.string.console_host_offline) : ShelfAdapter.CardHolder.stateOf(context, card);
+        boolean running = card.badge == HomeModel.Badge.RUNNING;
+        CharSequence state = away ? join(context.getString(R.string.console_host_offline), card.hostName)
+                : card.badge == HomeModel.Badge.NONE ? null
+                : context.getString(running ? R.string.console_running_on : R.string.console_suspended_on, card.hostName);
         CharSequence missing = ShelfAdapter.CardHolder.availabilityOf(context, card);
         List<String> known = genres.getOrDefault(card.key, Collections.emptyList());
         if (state != null) {
-            int dot = away ? R.attr.glassOffline : card.badge == HomeModel.Badge.RUNNING ? R.attr.glassOk : R.attr.glassWarn;
-            view.setStatus(join(state, card.hostName), dot);
+            view.setStatus(state, away ? R.attr.glassOffline : running ? R.attr.glassOk : R.attr.glassWarn);
             view.setFacts(facts(card, known, true), 0);
         } else {
             view.setStatus(join(card.storeName(), missing != null ? missing : ShelfAdapter.CardHolder.whereOf(context, card)), 0);
@@ -149,7 +155,8 @@ final class HomeStage {
         List<CharSequence> parts = new ArrayList<>(5);
         if (store) parts.add(card.storeName());
         parts.addAll(known);
-        parts.add(playtime(context, card.playtimeMinutes()));
+        String played = playtime(context, card.playtimeMinutes());
+        if (played != null) parts.add(context.getString(R.string.console_played_time, played));
         if (card.badge == HomeModel.Badge.NONE && card.lastPlayed != null && card.lastPlayed > 0) {
             parts.add(ConsoleHomeListAdapter.listLine(context, null, card.lastPlayed, System.currentTimeMillis() / 1000));
         }

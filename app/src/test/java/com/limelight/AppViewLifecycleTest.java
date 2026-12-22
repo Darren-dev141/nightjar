@@ -78,7 +78,7 @@ public class AppViewLifecycleTest {
             for (int message : new int[] {R.string.applist_load_failed, R.string.applist_permission_required}) {
                 ReflectionHelpers.callInstanceMethod(screen, "loadAppsBlocking");
                 assertEquals(View.VISIBLE, screen.findViewById(R.id.library_loading).getVisibility());
-                assertTrue(screen.findViewById(R.id.library_back).isEnabled());
+                assertTrue(screen.findViewById(R.id.shell_back).isEnabled());
                 ReflectionHelpers.callInstanceMethod(screen, "showAppListStatus",
                         ReflectionHelpers.ClassParameter.from(int.class, message));
                 assertEquals(View.GONE, screen.findViewById(R.id.library_loading).getVisibility());
@@ -270,9 +270,9 @@ public class AppViewLifecycleTest {
             assertEquals(View.VISIBLE, screen.findViewById(R.id.library_retry_banner).getVisibility());
             assertEquals(screen.getString(R.string.library_offline),
                     ((TextView) screen.findViewById(R.id.app_list_status_banner)).getText().toString());
-            // It stands in the chrome, which the grid is placed under, not over the games.
+            // It stands in the page's head, which the grid is placed under, not over the games.
             View header = screen.findViewById(R.id.library_games_header);
-            assertSame(screen.findViewById(R.id.library_chrome), header.getParent());
+            assertSame(screen.findViewById(R.id.library_content), header.getParent());
             assertSame(header, screen.findViewById(R.id.library_status_banner).getParent());
             // Laid out, the line ends above where the grid's container starts.
             android.view.ViewGroup container = screen.findViewById(R.id.appFragmentContainer);
@@ -381,12 +381,13 @@ public class AppViewLifecycleTest {
         try {
             Library screen = controller.get();
             screen.openLibrarySearch();
-            androidx.appcompat.widget.SearchView search = screen.findViewById(R.id.library_search);
-            search.setQuery("Portal", false);
+            android.widget.EditText search = screen.findViewById(R.id.home_search_field);
+            search.setText("Portal");
+            assertEquals("Portal", screen.searchQuery);
             // The Android 13+ system back gesture uses the dispatcher, not the legacy override.
             screen.getOnBackPressedDispatcher().onBackPressed();
-            assertEquals(View.GONE, search.getVisibility());
-            assertEquals("", search.getQuery().toString());
+            assertEquals(View.GONE, screen.findViewById(R.id.home_search_bar).getVisibility());
+            assertEquals("", screen.searchQuery);
             assertFalse(screen.isFinishing());
             screen.getOnBackPressedDispatcher().onBackPressed();
             assertTrue(screen.isFinishing());

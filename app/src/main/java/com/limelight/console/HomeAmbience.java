@@ -61,6 +61,11 @@ final class HomeAmbience implements ShelfAdapter.FocusListener, Choreographer.Fr
         select(item);
     }
 
+    /** What the stage says of the same card may have changed: its PC is being asked, or has answered. */
+    void refresh() {
+        refresh(pending);
+    }
+
     /** The key of the game or PC the stage follows now; null when none. */
     String current() {
         return pending == null ? null : pending.key;

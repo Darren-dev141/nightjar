@@ -326,6 +326,12 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
                 Service.BIND_AUTO_CREATE);
 
         pcGridAdapter = new PcGridAdapter(this, PreferenceConfiguration.readPreferences(this));
+        // Whatever the list shows new, the frame's picker lists too. Until a PC is known it keeps the name it has.
+        pcGridAdapter.registerDataSetObserver(new android.database.DataSetObserver() {
+            @Override public void onChanged() {
+                if (pcGridAdapter.getCount() > 0) publishPcs();
+            }
+        });
 
         initializeViews();
 
@@ -581,6 +587,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
                 pcGridAdapter.notifyDataSetChanged();
 
                 if (pcGridAdapter.getCount() == 0) {
+                    publishPcs();
                     // Show the "Discovery in progress" view
                     viewChrome.updateEmptyState();
                 }
@@ -588,6 +595,17 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
                 break;
             }
         }
+    }
+
+    private void publishPcs() {
+        List<ComputerDetails> pcs = new ArrayList<>();
+        java.util.Map<String, String> games = new java.util.HashMap<>();
+        for (int i = 0; i < pcGridAdapter.getCount(); i++) {
+            ComputerObject computer = (ComputerObject) pcGridAdapter.getItem(i);
+            pcs.add(computer.details);
+            if (computer.runningGame != null) games.put(computer.details.uuid, computer.runningGame.getAppName());
+        }
+        com.limelight.console.PcPicker.publish(this, pcs, games);
     }
 
     private void updateComputer(ComputerDetails details) {

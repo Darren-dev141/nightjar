@@ -3,16 +3,13 @@
      Work in the same place, and Search over the list. ShellFrame brings the bar, HomeChrome places everything under it. -->
 <com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/glass_host"
-    android:layout_width="match_parent" android:layout_height="match_parent" app:shellOverStage="true" app:shellPhoneTop="true">
+    android:layout_width="match_parent" android:layout_height="match_parent" app:shellOverStage="true" app:shellPhoneTop="picker">
     <FrameLayout android:id="@+id/home_content" android:layout_width="match_parent" android:layout_height="match_parent"
         android:clipChildren="false" android:clipToPadding="false">
         <androidx.recyclerview.widget.RecyclerView android:id="@+id/console_list"
             android:layout_width="match_parent" android:layout_height="match_parent"
             android:clipToPadding="false" android:clipChildren="false" android:scrollbars="none" android:overScrollMode="never"
             android:focusable="false" android:descendantFocusability="afterDescendants" />
-        <!-- Behind the status bar once the page has scrolled under it. -->
-        <View android:id="@+id/home_top_shade" android:layout_width="match_parent" android:layout_height="0dp"
-            android:visibility="gone" android:importantForAccessibility="no" />
         <include layout="@layout/view_home_results" />
         <FrameLayout android:id="@+id/console_empty" android:layout_width="match_parent" android:layout_height="match_parent"
             android:clipChildren="false" android:clipToPadding="false" android:visibility="gone">

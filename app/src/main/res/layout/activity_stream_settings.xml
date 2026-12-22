@@ -1,21 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Settings on a phone: the flat neutral canvas, one column of grouped rows. The glass chrome is view_settings_chrome. A large title on
-     the list of sections; a section has the back arrow, its title and its chips. -->
-<com.limelight.ui.GlassHost xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+<!-- Settings on a phone, in the frame: one column of grouped rows. The title with Search on the list of sections; a section has the
+     back arrow, its title and its chips. -->
+<com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/glass_host" android:layout_width="match_parent" android:layout_height="match_parent">
     <FrameLayout android:id="@+id/settings_content" android:layout_width="match_parent" android:layout_height="match_parent"
         android:clipChildren="false" android:clipToPadding="false">
         <View android:id="@+id/settings_sky" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:background="?attr/colorSurface" android:importantForAccessibility="no" />
+            android:background="?attr/glassCanvas" android:importantForAccessibility="no" />
         <com.limelight.ui.ContentFrame android:layout_width="match_parent" android:layout_height="match_parent">
             <LinearLayout android:id="@+id/settings_frame"
                 android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
                 <include android:id="@+id/settings_toolbar" layout="@layout/view_settings_bar" />
-                <TextView android:id="@+id/settings_title" android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:paddingStart="@dimen/settings_title_inset" android:paddingEnd="@dimen/settings_title_inset" android:paddingBottom="@dimen/space_m"
-                    android:text="@string/settings" android:accessibilityHeading="true"
-                    android:textAppearance="@style/TextAppearance.Nightjar.Glass.PcsTitle" android:lineHeight="42sp"
-                    android:fontFamily="?attr/nightjarFaceBold" android:letterSpacing="-0.02" android:textColor="?attr/colorOnSurface" />
+                <LinearLayout android:id="@+id/settings_head" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="horizontal" android:gravity="center_vertical" android:clipChildren="false" android:clipToPadding="false"
+                    android:paddingStart="@dimen/settings_title_inset" android:paddingEnd="@dimen/settings_title_inset" android:paddingBottom="@dimen/space_m">
+                    <TextView android:id="@+id/settings_title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                        android:text="@string/settings" android:accessibilityHeading="true"
+                        android:textAppearance="@style/TextAppearance.Nightjar.PageTitle" android:textColor="?attr/colorOnSurface" />
+                    <com.limelight.ui.GlassSurface android:id="@+id/settings_search_button" style="@style/Widget.Nightjar.IconControl"
+                        android:layout_marginStart="@dimen/space_s" android:contentDescription="@string/settings_search_hint">
+                        <ImageView style="@style/Widget.Nightjar.IconControl.Icon" android:src="@drawable/ic_glass_search" />
+                    </com.limelight.ui.GlassSurface>
+                </LinearLayout>
                 <HorizontalScrollView android:id="@+id/settings_chips_scroll" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:scrollbars="none" android:overScrollMode="never" android:clipToPadding="false" android:visibility="gone"
                     android:paddingStart="@dimen/screen_gutter" android:paddingEnd="@dimen/screen_gutter" android:paddingBottom="@dimen/space_xs">
@@ -42,7 +48,5 @@
                     android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
             </LinearLayout>
         </com.limelight.ui.ContentFrame>
-        <View android:id="@+id/settings_foot_fade" android:layout_width="match_parent" android:layout_height="@dimen/home_foot_fade"
-            android:layout_gravity="bottom" android:importantForAccessibility="no" />
     </FrameLayout>
-</com.limelight.ui.GlassHost>
+</com.limelight.ui.ShellFrame>

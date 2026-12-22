@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Settings on a TV: the flat neutral canvas, the rail, one column, no cap. The glass chrome is view_settings_chrome, which keeps the full
-     size while the panes are compact (StreamSettings.setUpGlass). -->
-<com.limelight.ui.GlassHost xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+<!-- Settings on a TV, in the frame, whose bar keeps the full size while the panes are compact: Search over the rail, and the section's
+     rows beside it. -->
+<com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/glass_host" android:layout_width="match_parent" android:layout_height="match_parent">
     <FrameLayout android:id="@+id/settings_content" android:layout_width="match_parent" android:layout_height="match_parent"
         android:clipChildren="false" android:clipToPadding="false">
         <View android:id="@+id/settings_sky" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:background="?attr/colorSurface" android:importantForAccessibility="no" />
+            android:background="?attr/glassCanvas" android:importantForAccessibility="no" />
         <com.limelight.ui.ContentFrame android:layout_width="match_parent" android:layout_height="match_parent" android:maxWidth="4096dp">
             <LinearLayout android:id="@+id/settings_frame"
                 android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
@@ -26,8 +26,11 @@
                 <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
                     android:orientation="horizontal" android:baselineAligned="false">
                     <!-- The rail: over its sky the selected pill of the current section (SettingsRail), then its list. -->
+                    <LinearLayout android:layout_width="@dimen/settings_rail_width" android:layout_height="match_parent"
+                        android:orientation="vertical" android:clipChildren="false">
+                    <include layout="@layout/view_settings_search" />
                     <FrameLayout android:id="@+id/settings_rail"
-                        android:layout_width="@dimen/settings_rail_width" android:layout_height="match_parent">
+                        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
                         <View android:id="@+id/settings_rail_bar" android:layout_width="match_parent" android:layout_height="@dimen/settings_section_min_height"
                             android:layout_marginStart="@dimen/screen_gutter" android:layout_marginEnd="@dimen/screen_gutter"
                             android:background="@drawable/tv_rail_bar"
@@ -36,6 +39,7 @@
                             android:layout_width="match_parent" android:layout_height="match_parent"
                             android:nextFocusRight="@id/stream_settings" />
                     </FrameLayout>
+                    </LinearLayout>
                     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
                         android:orientation="vertical">
                         <TextView android:id="@+id/settings_title" android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -55,7 +59,5 @@
                 </LinearLayout>
             </LinearLayout>
         </com.limelight.ui.ContentFrame>
-        <View android:id="@+id/settings_foot_fade" android:layout_width="match_parent" android:layout_height="@dimen/home_foot_fade"
-            android:layout_gravity="bottom" android:importantForAccessibility="no" />
     </FrameLayout>
-</com.limelight.ui.GlassHost>
+</com.limelight.ui.ShellFrame>

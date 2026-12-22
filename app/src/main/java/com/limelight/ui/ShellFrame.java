@@ -3,7 +3,11 @@ package com.limelight.ui;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.res.TypedArray;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Shader;
 import android.util.AttributeSet;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -18,23 +22,26 @@ import com.limelight.R;
 
 /**
  * The frame every page shares: one bar on top of a wide window, one across the bottom of a phone, with the same controls in the same
- * places whatever the page. Over Games and Work a phone also has the PC picker and Search at its top ({@code shellPhoneTop}). The
- * page's content is the first child, and {@link SafeAreaListener} tells it how much the window's own bars and these take from each
- * side. A page with a stage draws behind the top bar ({@code shellOverStage}), which is see-through until the page has scrolled
- * ({@link #setScrolled}). {@link ShellBar} fills the bar.
+ * places whatever the page. At its top a phone's page can also have Search beside the PC picker or the way back
+ * ({@code shellPhoneTop}). The page's content is the first child, and {@link SafeAreaListener} tells it how much the window's own
+ * bars and these take from each side. A page with a stage draws behind the top bar ({@code shellOverStage}). A page that scrolls
+ * under the bars says how far ({@link #setScroll}). {@link ShellBar} fills the bar.
  */
 public final class ShellFrame extends GlassHost {
+    private static final int TOP_NONE = 0, TOP_PICKER = 1;
     private static final int PHONE_TOP_LEAST_DP = 8;
+    /** The canvas behind the bars ends in a fade this long. */
+    private static final int FADE_DP = 16;
     private final boolean overStage;
-    private final boolean withPhoneTop;
+    private final int phoneTopKind;
     private final GlassForm form;
     private final PageMetrics metrics;
     private final int canvas;
     private View bar;
     private View phoneTop;
+    private Shade shade;
     private int barHeight;
     private int windowTop;
-    private boolean scrolled;
 
     public ShellFrame(Context context) {
         this(context, null);
@@ -44,7 +51,7 @@ public final class ShellFrame extends GlassHost {
         super(context, attrs);
         TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.ShellFrame);
         overStage = a.getBoolean(R.styleable.ShellFrame_shellOverStage, false);
-        withPhoneTop = a.getBoolean(R.styleable.ShellFrame_shellPhoneTop, false);
+        phoneTopKind = a.getInt(R.styleable.ShellFrame_shellPhoneTop, TOP_NONE);
         a.recycle();
         form = GlassForm.of(context);
         metrics = PageMetrics.of(context);
@@ -58,10 +65,15 @@ public final class ShellFrame extends GlassHost {
         // The bar keeps the app's size on a page that is compact on a TV: it must not change between its destinations.
         LayoutInflater inflater = LayoutInflater.from(full(getContext()));
         boolean phone = form == GlassForm.PHONE;
-        if (phone && withPhoneTop) {
+        if (phone && phoneTopKind != TOP_NONE) {
             phoneTop = inflater.inflate(R.layout.view_shell_phone_top, this, false);
+            View other = phoneTop.findViewById(phoneTopKind == TOP_PICKER ? R.id.shell_back : R.id.home_pc);
+            ((ViewGroup) other.getParent()).removeView(other);
             addView(phoneTop);
         }
+        shade = new Shade(getContext(), canvas, metrics.px(FADE_DP));
+        shade.setAlpha(0f);
+        addView(shade, new LayoutParams(LayoutParams.MATCH_PARENT, 0, Gravity.TOP));
         bar = inflater.inflate(phone ? R.layout.view_shell_bottom : R.layout.view_shell_top, this, false);
         barHeight = bar.getLayoutParams().height;
         ((LayoutParams) bar.getLayoutParams()).gravity = phone ? Gravity.BOTTOM : Gravity.TOP;
@@ -76,14 +88,9 @@ public final class ShellFrame extends GlassHost {
         return context;
     }
 
-    /** The bar itself: on top of a wide window, at the foot of a phone. */
-    public View bar() {
-        return bar;
-    }
-
-    /** What holds the PC picker and Search: a phone's own top row, else the bar. */
+    /** What holds the PC picker or the way back, and Search: a phone's own top row (null on a page without one), else the bar. */
     public View topRow() {
-        return phoneTop != null ? phoneTop : form == GlassForm.PHONE ? null : bar;
+        return form == GlassForm.PHONE ? phoneTop : bar;
     }
 
     /** The window's own inset at the top, which the bar stands under. */
@@ -91,11 +98,16 @@ public final class ShellFrame extends GlassHost {
         return windowTop;
     }
 
-    /** A page that scrolls under the top bar tells it when it has left its start: the bar then stands on the canvas. */
-    public void setScrolled(boolean now) {
-        if (scrolled == now || form == GlassForm.PHONE || !overStage) return;
-        scrolled = now;
-        bar.setBackgroundColor(now ? canvas : Color.TRANSPARENT);
+    /**
+     * How far the page has scrolled from its start, in pixels. The canvas comes up behind the bar, on a phone behind the status bar,
+     * and a phone's top row leaves with the page.
+     */
+    public void setScroll(int pixels) {
+        float alpha = Math.max(0f, Math.min(1f, pixels / (float) metrics.px(FADE_DP)));
+        if (shade.getAlpha() != alpha) shade.setAlpha(alpha);
+        if (phoneTop == null) return;
+        float away = -Math.min(pixels, phoneTop.getBottom());
+        if (phoneTop.getTranslationY() != away) phoneTop.setTranslationY(away);
     }
 
     @Override
@@ -106,7 +118,11 @@ public final class ShellFrame extends GlassHost {
             return;
         }
         ViewGroup.LayoutParams params = bar.getLayoutParams();
-        if (form != GlassForm.PHONE) {
+        boolean phone = form == GlassForm.PHONE;
+        ViewGroup.LayoutParams behind = shade.getLayoutParams();
+        behind.height = top + (phone ? 0 : barHeight) + metrics.px(FADE_DP);
+        shade.setLayoutParams(behind);
+        if (!phone) {
             bar.setPadding(left, top, right, 0);
             params.height = barHeight + top;
             bar.setLayoutParams(params);
@@ -129,5 +145,33 @@ public final class ShellFrame extends GlassHost {
             foot = row.topMargin + getResources().getDimensionPixelSize(R.dimen.touch_target);
         }
         super.setSafeArea(left, foot, right, typing ? bottom : bottom + barHeight);
+    }
+
+    /** The canvas behind the bar while the page is scrolled under it; it fades out below. */
+    private static final class Shade extends View {
+        private final Paint paint = new Paint(Paint.DITHER_FLAG);
+        private final int canvas, fade;
+
+        Shade(Context context, int canvas, int fade) {
+            super(context);
+            this.canvas = canvas;
+            this.fade = fade;
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            paint.setShader(h <= fade ? null : new LinearGradient(0, h - fade, 0, h, canvas, canvas & 0x00FFFFFF, Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        protected void onDraw(Canvas target) {
+            target.drawRect(0, 0, getWidth(), getHeight(), paint);
+        }
+
+        @Override
+        public boolean hasOverlappingRendering() {
+            return false;
+        }
     }
 }

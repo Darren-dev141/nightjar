@@ -19,6 +19,7 @@ import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.wol.WakeOnLanSender;
 import com.limelight.ui.NightjarActivity;
+import com.limelight.ui.ShellBar;
 import com.limelight.utils.LaunchSource;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.UiHelper;
@@ -171,6 +172,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         heldNow = laidOutFor;
         setContentView(R.layout.activity_game_detail);
         UiHelper.notifyNewRootView(this);
+        ShellBar.install(this, ShellBar.Destination.HOME);
         views.bind(hostUuid, appId, titleExtra, hostNameExtra, this::onEnd, this::onFavourite);
 
         feed = new HostFeed(this, this);
@@ -201,29 +203,26 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent event) {
-        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
-            views.onInput(com.limelight.ui.InputSource.of(event), 0);
-        }
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) remember(com.limelight.ui.InputSource.of(event));
         return super.dispatchTouchEvent(event);
     }
 
     @Override
     public boolean dispatchKeyEvent(android.view.KeyEvent event) {
-        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-            views.onInput(com.limelight.ui.InputSource.of(event), com.limelight.ui.InputSource.vendorOf(event));
-        }
+        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) remember(com.limelight.ui.InputSource.of(event));
+        if (views.onKeyEvent(event)) return true;
         return super.dispatchKeyEvent(event);
     }
 
     @Override
     public boolean dispatchGenericMotionEvent(android.view.MotionEvent event) {
-        com.limelight.ui.InputSource source = com.limelight.ui.InputSource.of(event);
-        if (source != null) {
-            int vendor = source == com.limelight.ui.InputSource.PAD && event.getDevice() != null
-                    ? event.getDevice().getVendorId() : 0;
-            views.onInput(source, vendor);
-        }
+        remember(com.limelight.ui.InputSource.of(event));
         return super.dispatchGenericMotionEvent(event);
+    }
+
+    /** The page has no keys' line of its own; the next one starts with what was last in the hand. */
+    private static void remember(com.limelight.ui.InputSource source) {
+        if (source != null) com.limelight.ui.InputSource.remember(source);
     }
 
     /** Why Play cannot start the game on this page. */

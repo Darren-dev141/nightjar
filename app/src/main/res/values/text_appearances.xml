@@ -44,6 +44,13 @@
         <item name="android:letterSpacing">-0.01</item>
     </style>
 
+    <!-- The number beside a page's title. -->
+    <style name="TextAppearance.Nightjar.PageCount" parent="TextAppearance.Nightjar.PageTitle">
+        <item name="android:fontFamily">?attr/nightjarFace</item>
+        <item name="fontFamily">?attr/nightjarFace</item>
+        <item name="android:fontWeight" tools:targetApi="p">400</item>
+    </style>
+
     <style name="TextAppearance.Nightjar.ScreenTitle" parent="TextAppearance.Material3.TitleLarge">
         <item name="android:textSize">@dimen/nj_type_title_size</item>
         <item name="android:lineHeight" tools:targetApi="p">@dimen/nj_type_title_line</item>

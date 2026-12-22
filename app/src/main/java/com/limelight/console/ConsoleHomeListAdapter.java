@@ -75,6 +75,8 @@ final class ConsoleHomeListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
     private String heroLead;
     private HomeStage stage;
     private int stageLeft, stageTop, stageRight, barFoot;
+    /** The list's side padding, which the stage runs over. */
+    private int listLeft, listRight;
 
     ConsoleHomeListAdapter(Context context, CoverLoaders covers, Function<String, ComputerDetails> hosts, ConsoleHomeAdapter.Listener listener) {
         this.context = context;
@@ -100,12 +102,24 @@ final class ConsoleHomeListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
     }
 
     /** Where the stage stands under the frame's bar and inside the window's insets, in pixels. */
-    void placeStage(int left, int windowTop, int right, int barFoot) {
+    void placeStage(int left, int windowTop, int right, int barFoot, int listLeft, int listRight) {
         stageLeft = left;
         stageTop = windowTop;
         stageRight = right;
         this.barFoot = barFoot;
-        if (stage != null) stage.view.place(left, windowTop, right, barFoot, 0);
+        this.listLeft = listLeft;
+        this.listRight = listRight;
+        if (stage != null) place(stage.view);
+    }
+
+    private void place(GameStage view) {
+        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+        if (params.leftMargin != -listLeft || params.rightMargin != -listRight) {
+            params.leftMargin = -listLeft;
+            params.rightMargin = -listRight;
+            view.setLayoutParams(params);
+        }
+        view.place(stageLeft, stageTop, stageRight, barFoot, 0);
     }
 
     /** The cover loaders exist once the app's client identity is known. */
@@ -347,7 +361,7 @@ final class ConsoleHomeListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
                 GameStage view = new GameStage(parent.getContext());
                 view.setId(R.id.home_stage);
                 view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                view.place(stageLeft, stageTop, stageRight, barFoot, 0);
+                place(view);
                 return new StageHolder(view);
             case HEADER:
                 return new HeaderHolder(inflater.inflate(R.layout.console_section_header, parent, false));
@@ -369,6 +383,7 @@ final class ConsoleHomeListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
         Row row = rows.get(position);
         if (holder instanceof StageHolder) {
             stage = ((StageHolder) holder).stage;
+            place(stage.view);
             HomeModel.GameCard before = stage.game();
             stage.show(row.game, true, before != null && !before.key.equals(row.game.key));
         } else if (holder instanceof HeaderHolder) {

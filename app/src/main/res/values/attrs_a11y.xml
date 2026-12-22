@@ -43,8 +43,12 @@
     <declare-styleable name="ShellFrame">
         <!-- The page has a stage: its art goes on behind the bar of a wide window. -->
         <attr name="shellOverStage" format="boolean" />
-        <!-- A phone has the PC picker and Search at the top of this page. -->
-        <attr name="shellPhoneTop" format="boolean" />
+        <!-- What a phone has at the top of this page beside Search: the PC picker, or below the top level the way back. -->
+        <attr name="shellPhoneTop" format="enum">
+            <enum name="none" value="0" />
+            <enum name="picker" value="1" />
+            <enum name="back" value="2" />
+        </attr>
     </declare-styleable>
     <declare-styleable name="RowGroup">
         <!-- Where the hairline between two rows starts: at their text, behind an icon if they have one. -->

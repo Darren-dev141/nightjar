@@ -36,6 +36,7 @@ import com.limelight.preferences.StreamSettings;
  *     without the native API shows its games there but does not make Home the root.
  * <li>Work is shown while the PC the frame names offers it ({@link ShellPc}). Games and Work are one page: on it a press switches in
  *     place, from anywhere else it opens that page on the one pressed.
+ * <li>A page below Games (a game, All games) marks Games, and a press on it goes back up there.
  * </ul>
  */
 public final class ShellBar {
@@ -131,9 +132,17 @@ public final class ShellBar {
             search.setOnClickListener(v -> activity.startActivity(new Intent(activity, ConsoleHomeActivity.class)
                     .putExtra(ConsoleHomeActivity.EXTRA_SEARCH, true)));
         }
+        View back = activity.findViewById(R.id.shell_back);
+        if (back != null && activity instanceof ComponentActivity) {
+            back.setOnClickListener(v -> {
+                UiSoundscape.play(v.getContext(), Haptics.Event.BACK);
+                ((ComponentActivity) activity).getOnBackPressedDispatcher().onBackPressed();
+            });
+        }
         PcPicker.attach(activity);
         refresh(activity);
-        linkTopRow(activity, R.id.home_search, R.id.home_pc);
+        // A phone's bar is at the foot of the page, away from its top row.
+        if (!stacked) linkTopRow(activity, R.id.home_search, R.id.home_pc);
     }
 
     /** Marks {@code current} as the destination shown: when the page is made, and when Games and Work switch in place. */
@@ -194,7 +203,7 @@ public final class ShellBar {
         if (home != null) home.setVisibility(own || homeAvailable(activity) ? View.VISIBLE : View.GONE);
         // Home and a library read what their PC offers themselves (HomeDestinations).
         View work = activity.findViewById(R.id.shell_work);
-        if (work != null && !own) work.setVisibility(ShellPc.offersWork() ? View.VISIBLE : View.GONE);
+        if (work != null && !switchesInPlace(activity)) work.setVisibility(ShellPc.offersWork() ? View.VISIBLE : View.GONE);
         PcPicker.refresh(activity);
     }
 
@@ -260,13 +269,35 @@ public final class ShellBar {
         return destination == Destination.WORK ? Destination.HOME : destination;
     }
 
+    /** Home and a PC's library have both Games and Work; the pages below them have neither. */
+    private static boolean switchesInPlace(Activity activity) {
+        return activity.findViewById(R.id.home_work_area) != null;
+    }
+
     /** Opens {@code target} from {@code current}, replacing the current screen unless it is the root. */
     public static void open(Activity activity, Destination current, Destination target) {
-        if (page(target) == page(current)) return;
+        if (page(target) != page(current)) {
+            go(activity, current, target, asked(activity, target));
+        } else if (page(target) == Destination.HOME && !switchesInPlace(activity)) {
+            up(activity, target);
+        }
+    }
+
+    /** From a page below Games up to every PC's games. */
+    public static void up(Activity activity) {
+        up(activity, Destination.HOME);
+    }
+
+    private static void up(Activity activity, Destination target) {
+        // The page is under this one, or starts now.
+        activity.startActivity(asked(activity, target).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        activity.finish();
+    }
+
+    /** The press says Games, whichever of the two the PC had last. */
+    private static Intent asked(Activity activity, Destination target) {
         Intent intent = intentFor(activity, target);
-        // The press says Games, whichever of the two the PC had last.
-        if (target == Destination.HOME) intent.putExtra(ConsoleHomeActivity.EXTRA_OPEN_GAMES, true);
-        go(activity, current, target, intent);
+        return target == Destination.HOME ? intent.putExtra(ConsoleHomeActivity.EXTRA_OPEN_GAMES, true) : intent;
     }
 
     private static void go(Activity activity, Destination current, Destination target, Intent intent) {
