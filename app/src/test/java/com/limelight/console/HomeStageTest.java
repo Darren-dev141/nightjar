@@ -531,6 +531,29 @@ public class HomeStageTest {
         });
     }
 
+    /** From a short name to a longer one the box kept the short one's width: "Cinde…" for Cinder Road on a real TV with large covers. */
+    @Test
+    @Config(qualifiers = TV)
+    public void aLongerNameAfterAShortOneIsShownWhole() throws Exception {
+        onHome(home -> {
+            show(home, NOBODY, true);
+            GameStage stage = stage(home);
+            TextView title = stage.findViewById(R.id.hero_title);
+            for (boolean low : new boolean[] {false, true}) {
+                stage.setLow(low);
+                for (String name : new String[] {"Hue", "Cinder Road", "Salt Flats Rally"}) {
+                    stage.setStatus("Steam", 0);
+                    stage.setTitle(name);
+                    settle(home);
+                    android.text.Layout set = title.getLayout();
+                    assertEquals(name + " is cut", 0, set.getEllipsisCount(set.getLineCount() - 1));
+                    assertEquals(name + " on one line", 1, set.getLineCount());
+                    assertTrue(name + " in " + title.getWidth(), title.getWidth() >= title.getPaint().measureText(name));
+                }
+            }
+        });
+    }
+
     @Test
     @Config(qualifiers = TV)
     public void aTvsStageTakesTheWideArtOnceItIsThereAndNeverALatePicture() throws Exception {
