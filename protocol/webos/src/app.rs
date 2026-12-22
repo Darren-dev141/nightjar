@@ -120,6 +120,8 @@ pub enum Event {
     StreamFailed { session_id: u64, message: String },
     /// The game to resume is another device's now.
     StreamMoved { session_id: u64, device: String },
+    /// Another device plays on the PC: whether to ask before the start goes on.
+    PlayedElsewhere { session_id: u64, read: Box<nightjar_policy::http::StreamMove> },
     /// The stream is over, with the reason when it was not ended as asked.
     StreamEnded { session_id: u64, code: i32, reason: Option<String> },
     Rumble { session_id: u64, controller: u16, low: u16, high: u16 },
@@ -234,6 +236,9 @@ pub struct App<'a> {
     stream_keyboard: bool,
     /// Mouse mode snapshotted for the active stream (honouring PC/game overrides).
     stream_mouse_mode: MouseMode,
+    /// Mouse speed and the side buttons snapshotted for the active stream, as above.
+    stream_mouse_speed: crate::input::MouseSpeed,
+    stream_mouse_nav_buttons: bool,
     /// Send system keys snapshotted for the active stream (honouring PC/game overrides).
     stream_capture_system_keys: bool,
     /// Auto-reconnect snapshotted for the active stream (honouring PC/game overrides).
@@ -322,7 +327,7 @@ impl<'a> App<'a> {
         // The TV app's own settings before the shared catalog: cleared, not carried over.
         let _ = std::fs::remove_file(dir.join("webos_settings.json"));
         let first_start = !dir.join("settings.json").exists();
-        let store = Store::at(dir).map_err(|e| format!("The settings folder could not open: {e}"))?;
+        let store = Store::at(dir).map_err(|e| e.to_string())?;
         // Last of what can fail: it starts polling the PCs.
         let hosts = Hosts::open(tx.clone())?;
         let mut settings: Settings = store.settings();
@@ -361,6 +366,8 @@ impl<'a> App<'a> {
             keyboard: Keyboard::default(),
             stream_keyboard: false,
             stream_mouse_mode: MouseMode::Capture,
+            stream_mouse_speed: crate::input::MouseSpeed::default(),
+            stream_mouse_nav_buttons: true,
             stream_capture_system_keys: true,
             stream_auto_reconnect: true,
             applied_input_mode: StreamInputMode::default(),

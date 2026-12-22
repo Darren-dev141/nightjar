@@ -42,6 +42,8 @@ final class GameLifecycle {
     // The newest stream's screen, whose state the engine's one mute follows. A reconnect's hand-off
     // destroys the old screen only after the new one started, so the old one must leave the mute alone.
     private static GameLifecycle soundOwner;
+    // The engine's one mute as the stream screens last set it, for tests: unlike backgroundMuted it outlives a screen.
+    static boolean engineMuted;
     // The other two reasons the stream's sound is silenced, combined with focus loss in
     // followFocusForAudio: a call on this device, and an audio-focus loss. lastInFront is what
     // that method last heard, so the call/focus paths can re-apply the combined state.
@@ -532,10 +534,15 @@ final class GameLifecycle {
 
     // On the main thread (mode listener executor, or the poll above).
     private void onCallMode(int mode) {
+        // The phone rings during a call, which goes on meanwhile.
+        if (mode == AudioManager.MODE_RINGTONE && inCall) return;
+        boolean phoneCallBegins = !phoneCall && MicOnlySession.isPhoneCall(mode);
         inCall = MicOnlySession.isCall(mode);
         phoneCall = MicOnlySession.isPhoneCall(mode);
         // The choice ends with the call it was made in, and with a phone call that comes in between.
         if (!inCall || phoneCall) keepPlaying = false;
+        // The player may have turned the microphone on again during the voice chat before it.
+        if (phoneCallBegins && callMuted) muteMicForCall();
         followCall();
     }
 
@@ -567,15 +574,18 @@ final class GameLifecycle {
                 : "The call ended or the player keeps playing: stream audio and microphone restored");
         if (paused) {
             requestTransientAudioFocus();
-            if (game.conn != null && !game.conn.isMicrophoneMuted()) {
-                game.conn.setMicrophoneMuted(true);
-                mutedMicForCall = true;
-            }
+            muteMicForCall();
         } else {
             abandonTransientAudioFocus();
             restoreMicAfterCall();
         }
         applyAudioFrontState(lastInFront);
+    }
+
+    private void muteMicForCall() {
+        if (game.conn == null || game.conn.isMicrophoneMuted()) return;
+        game.conn.setMicrophoneMuted(true);
+        mutedMicForCall = true;
     }
 
     /**
@@ -604,6 +614,7 @@ final class GameLifecycle {
         if (muted != backgroundMuted) LimeLog.info("Mute in background: " + (muted ? "silenced" : "sound back"));
         backgroundMuted = muted;
         com.limelight.nvstream.jni.NightjarJni.setBackgroundAudioMuted(muted);
+        engineMuted = muted;
     }
 
     /** Whether a call on this device keeps the stream silent, which has its own words and way out. */

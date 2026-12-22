@@ -88,6 +88,6 @@ final class RunningGameRead implements Runnable {
     private void notQuit() {
         quitting.cancel();
         Toast.makeText(activity.getApplicationContext(),
-                activity.getString(R.string.applist_quit_fail_check, app.getAppName()), Toast.LENGTH_LONG).show();
+                activity.getString(R.string.applist_quit_screen_left, app.getAppName()), Toast.LENGTH_LONG).show();
     }
 }

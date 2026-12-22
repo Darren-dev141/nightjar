@@ -531,6 +531,110 @@ fn resume_goes_back_into_a_running_game_the_pc_does_not_list() {
     }
 }
 
+/// A PC that can move a stream, with one listed game (id 7) and a tile for whatever runs (id 9).
+fn pc_that_moves_streams(features: &str) -> super::UiHost {
+    use super::{Apps, ServerInfo, UiHost};
+    use nightjar_desktop_config::config::HostRecord;
+    use nightjar_policy::http::{App, AppControl, NativeCapabilities};
+
+    let native: NativeCapabilities = serde_json::from_str(&format!(
+        r#"{{"api_version":1,"host":{{"name":"PC","version":"8","unique_id":"pc"}},"features":[{features}],"permissions":{{"list":true,"view":true,"launch":true,"host_control":true}}}}"#
+    ))
+    .unwrap();
+    let mut info = ServerInfo::parse(
+        include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml"),
+        47989,
+    )
+    .unwrap();
+    info.capabilities = info.capabilities.with_native(&native);
+    let app = |id, control| App {
+        name: format!("App {id}"),
+        id,
+        hdr_supported: false,
+        uuid: String::new(),
+        host_index: None,
+        art_version: String::new(),
+        control,
+        monitor_resume: false,
+    };
+    let mut host = UiHost::new(1, HostRecord::default());
+    host.info = Some(info);
+    host.native.capabilities = Some(native);
+    host.apps = Apps::Loaded(std::sync::Arc::new(vec![
+        app(7, AppControl::None),
+        app(8, AppControl::None),
+        app(9, AppControl::Resume),
+    ]));
+    host
+}
+
+#[test]
+fn a_game_played_on_another_device_is_asked_about_before_it_starts() {
+    use super::command::{WhoPlays, after_who_plays};
+    use nightjar_desktop_ui::ui::Dialog;
+    use nightjar_policy::http::StreamMove;
+
+    let picked = |app, resume_only| LaunchSpec {
+        host: 1,
+        app,
+        intent: LaunchIntent {
+            resume_only,
+            ask_first: true,
+            ..Default::default()
+        },
+    };
+    let read = |json: &str| serde_json::from_str::<StreamMove>(json).unwrap();
+    let played = read(
+        r#"{"playing_on":{"device":"Phone","app":{"install_id":"","app_id":7,"title":"Portal"}}}"#,
+    );
+    let with_guests = pc_that_moves_streams(r#""session.continue_here","session.guests""#);
+    let without_guests = pc_that_moves_streams(r#""session.continue_here""#);
+
+    for (host, joins) in [(&with_guests, true), (&without_guests, false)] {
+        // The tile that only leads to whatever runs asks about the game itself, to resume it.
+        for (tile, resumes) in [(7, false), (9, true)] {
+            let WhoPlays::Ask(Dialog::ContinueHere {
+                host,
+                app,
+                resume,
+                name,
+                device,
+                join,
+            }) = after_who_plays(host, picked(tile, false), &played)
+            else {
+                panic!("app {tile} started without a question");
+            };
+            assert_eq!((host, app, resume, join), (1, 7, resumes, joins));
+            assert_eq!((name.as_str(), device.as_str()), ("Portal", "Phone"));
+        }
+    }
+
+    // Another game goes on to the PC's own question whether to close the running one, and an old
+    // host cannot move a stream; neither asks who plays a second time.
+    let old_host = pc_that_moves_streams("");
+    for (host, app) in [(&with_guests, 8), (&old_host, 7)] {
+        let WhoPlays::Start(spec) = after_who_plays(host, picked(app, false), &played) else {
+            panic!("app {app} was asked about");
+        };
+        assert_eq!((spec.host, spec.app), (1, app));
+        assert_eq!(spec.intent, LaunchIntent::default());
+    }
+
+    // The press for this TV failed: a resume joins the stream instead of taking it.
+    let failed = read(r#"{"press_failed":true}"#);
+    let WhoPlays::Start(spec) = after_who_plays(&with_guests, picked(7, true), &failed) else {
+        panic!("a join was asked about");
+    };
+    assert_eq!(
+        spec.intent,
+        LaunchIntent {
+            join_running: true,
+            resume_only: true,
+            ..Default::default()
+        }
+    );
+}
+
 #[test]
 fn leaving_quits_only_the_game_whose_page_says_so() {
     let mut record = nightjar_desktop_config::config::HostRecord::default();

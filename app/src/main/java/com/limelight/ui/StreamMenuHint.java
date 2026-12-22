@@ -185,7 +185,9 @@ public final class StreamMenuHint {
             InputDevice device = InputDevice.getDevice(id);
             if (device == null || device.isVirtual()) continue;
             int api = android.os.Build.VERSION.SDK_INT;
-            if (isPad(device.getSources(), api, api >= android.os.Build.VERSION_CODES.Q && device.isExternal())) return true;
+            // A TV remote outside the TV can claim the gamepad bit too, some even with a face button.
+            if (isPad(device.getSources(), api, api >= android.os.Build.VERSION_CODES.Q && device.isExternal()
+                    && !com.limelight.binding.input.ControllerHandler.looksLikeRemote(device))) return true;
         }
         return false;
     }

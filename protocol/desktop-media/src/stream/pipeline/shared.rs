@@ -51,7 +51,10 @@ pub enum Notice {
     Started,
     Terminated(i32),
     Control(ControlEvent),
+    /// The stream is decoded in software from here on: a toast, and a badge while it stays so.
     DecoderFallback(String),
+    /// Hardware still decodes the stream, but another decoder or on a longer way: a toast only.
+    DecoderChanged(String),
     /// The GPU PyroWave decoder broke, or a decoder kept failing with no picture; the stream
     /// ends with this message (nothing falls back).
     DecoderFailed(String),

@@ -819,6 +819,26 @@ fn each_wrong_prediction_stops_early_requests_for_five_minutes() {
     assert_eq!(rx.stats().frame_drops, 0);
 }
 
+/// Older Sunshine hosts leave every RTP timestamp at zero.
+#[test]
+fn the_pause_after_a_wrong_prediction_ends_without_rtp_timestamps() {
+    let (mut host, mut rx) = after_decoded_idr_with_rfi();
+    let mut events = Vec::new();
+    for (frame, seconds, asks) in [(2, 1u64, true), (3, 300, false), (4, 302, true)] {
+        let packets = stamped(host.frame(&h264_p(5000), 1), 0);
+        let at = seconds * 1_000_000;
+        for index in [0, 3, 4] {
+            rx.receive_in_batch(&packets[index], at, true, &mut events);
+        }
+        rx.expire_reorder(at + 1_000, &mut events);
+        assert_eq!(early_requests(&events, frame) == 1, asks, "at {seconds} s");
+        for index in [1, 2, 5] {
+            rx.receive_in_batch(&packets[index], at + 3_000, true, &mut events);
+        }
+    }
+    assert_eq!(frames(&events).len(), 3, "every frame completed");
+}
+
 #[test]
 fn loss_of_the_whole_tail_is_confirmed_when_the_next_block_exhausts_its_grace() {
     let (mut host, mut rx) = after_decoded_idr_with_rfi();

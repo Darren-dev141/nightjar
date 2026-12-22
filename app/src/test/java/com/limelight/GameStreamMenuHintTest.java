@@ -169,6 +169,8 @@ public class GameStreamMenuHintTest {
 
         // Every start says it, also once the Control Center is known.
         StreamMenuHint.markSeen(game);
+        game.setPhysicalControllerConnected(true);
+        assertEquals("the stream took a controller", View.GONE, line.getVisibility());
         game.setPhysicalControllerConnected(false);
         assertEquals(View.VISIBLE, line.getVisibility());
         assertFalse(line.getText().toString().contains("In the game: "));

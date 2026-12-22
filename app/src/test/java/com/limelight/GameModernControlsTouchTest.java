@@ -10,6 +10,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Rect;
+import android.media.AudioManager;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.preference.PreferenceManager;
@@ -351,6 +352,26 @@ public class GameModernControlsTouchTest {
         game.onWindowFocusChanged(true);
         idle();
         assertEveryControlAnswers(game, "after focus came back");
+    }
+
+    /** The touch layout forwards every finger beside its buttons to the PC, that on the call's message too. */
+    @Test public void aShownTouchLayoutLeavesKeepPlayingItsTap() {
+        Game game = stream(true, true);
+        game.connected = true;
+        game.foreground = true;
+        ReflectionHelpers.callInstanceMethod(game.lifecycle, "onCallMode",
+                ReflectionHelpers.ClassParameter.from(int.class, AudioManager.MODE_IN_COMMUNICATION));
+        idle();
+        assertTrue(game.callNotice.showing());
+        assertTrue(game.conn.isMicrophoneMuted());
+        float[] keep = middle(game, boundsIn(frame(game), game.findViewById(R.id.callNoticeKeep)));
+        long now = SystemClock.uptimeMillis();
+        dispatch(game, touch(now, now, MotionEvent.ACTION_DOWN, keep));
+        String taker = taker(frame(game));
+        dispatch(game, touch(now, now + 100, MotionEvent.ACTION_UP, keep));
+        idle();
+        assertFalse("the tap was taken by " + taker, game.conn.isMicrophoneMuted());
+        assertFalse(game.callNotice.showing());
     }
 
     @Test public void aSecondFingerReachesItsControlWhileTheFirstIsHeld() {

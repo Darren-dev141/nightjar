@@ -1,9 +1,10 @@
 //! Source inventories for the desktop localization table tests (`SOURCES` and `MARKED_ONLY`).
 
 /// The UI sources, up to their test modules.
-pub(super) const SOURCES: [(&str, &str); 138] = [
+pub(super) const SOURCES: [(&str, &str); 144] = [
     ("strings.rs", include_str!("../../strings.rs")),
     ("app_types.rs", include_str!("../../app_types.rs")),
+    ("clips.rs", include_str!("../../clips.rs")),
     ("failure_text.rs", include_str!("../../failure_text.rs")),
     ("gamepad_types.rs", include_str!("../../gamepad_types.rs")),
     (
@@ -521,10 +522,30 @@ pub(super) const SOURCES: [(&str, &str); 138] = [
         "ui/work/webauthn.rs",
         include_str!("../../../../desktop-ui/src/ui/work/webauthn.rs"),
     ),
+    (
+        "glyphs.rs",
+        include_str!("../../../../desktop-ui/src/glyphs.rs"),
+    ),
+    (
+        "network_test.rs",
+        include_str!("../../../../desktop-ui/src/network_test.rs"),
+    ),
+    (
+        "ui/dialogs/parts.rs",
+        include_str!("../../../../desktop-ui/src/ui/dialogs/parts.rs"),
+    ),
+    (
+        "ui/pcs/clips.rs",
+        include_str!("../../../../desktop-ui/src/ui/pcs/clips.rs"),
+    ),
+    (
+        "ui/work/head.rs",
+        include_str!("../../../../desktop-ui/src/ui/work/head.rs"),
+    ),
 ];
 
 /// Read for its marked texts and its toasts only: the stream code keeps its own overlay lines.
-pub(super) const MARKED_ONLY: [(&str, &str); 56] = [
+pub(super) const MARKED_ONLY: [(&str, &str); 64] = [
     (
         "app/launch_probe.rs",
         include_str!("../../../../desktop/src/app/launch_probe.rs"),
@@ -710,31 +731,63 @@ pub(super) const MARKED_ONLY: [(&str, &str); 56] = [
         include_str!("../../../../desktop-media/src/steam_controller_2026/hid.rs"),
     ),
     (
-        "webos/session.rs",
+        "webos/app/command.rs",
+        include_str!("../../../../webos/src/app/command.rs"),
+    ),
+    (
+        "webos/app/events.rs",
+        include_str!("../../../../webos/src/app/events.rs"),
+    ),
+    (
+        "webos/app/input.rs",
+        include_str!("../../../../webos/src/app/input.rs"),
+    ),
+    (
+        "webos/app/overlay.rs",
+        include_str!("../../../../webos/src/app/overlay.rs"),
+    ),
+    (
+        "webos/app/session.rs",
         include_str!("../../../../webos/src/app/session.rs"),
     ),
     (
-        "webos/overlay.rs",
-        include_str!("../../../../webos/src/app/overlay.rs"),
+        "webos/extras.rs",
+        include_str!("../../../../webos/src/extras.rs"),
+    ),
+    (
+        "webos/guests.rs",
+        include_str!("../../../../webos/src/guests.rs"),
     ),
     (
         "webos/hosts.rs",
         include_str!("../../../../webos/src/hosts.rs"),
     ),
     (
+        "webos/main.rs",
+        include_str!("../../../../webos/src/main.rs"),
+    ),
+    (
         "webos/media.rs",
         include_str!("../../../../webos/src/media.rs"),
     ),
     (
-        "webos/command.rs",
-        include_str!("../../../../webos/src/app/command.rs"),
+        "webos/pads.rs",
+        include_str!("../../../../webos/src/pads.rs"),
+    ),
+    (
+        "webos/power.rs",
+        include_str!("../../../../webos/src/power.rs"),
+    ),
+    (
+        "webos/quit.rs",
+        include_str!("../../../../webos/src/quit.rs"),
     ),
     (
         "webos/stream.rs",
         include_str!("../../../../webos/src/stream.rs"),
     ),
     (
-        "webos/input.rs",
-        include_str!("../../../../webos/src/app/input.rs"),
+        "webos/trouble.rs",
+        include_str!("../../../../webos/src/trouble.rs"),
     ),
 ];

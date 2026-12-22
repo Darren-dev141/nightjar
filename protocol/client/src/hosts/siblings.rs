@@ -6,8 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use nightjar_policy::hosts::{
-    CandidateSlot, EndpointSlot, HostReachState, PollErrorKind, ProbeCandidate, is_tunnel_address,
-    is_wan_candidate,
+    CandidateSlot, EndpointSlot, PollErrorKind, ProbeCandidate, is_tunnel_address, is_wan_candidate,
 };
 
 use crate::http::{InfoPath, certificate_sha256_der};
@@ -211,13 +210,9 @@ impl HostManager {
                 }
                 continue;
             }
-            let connected = (t.snapshot.state == HostReachState::Online)
-                .then(|| t.snapshot.active_endpoint.clone())
-                .flatten()
-                .map(|ep| (ep, t.snapshot.request_https_port()));
             services.push(
                 Service::from_entry(entry, entry.primary().cloned(), probe)?
-                    .connected_at(connected),
+                    .connected_at(t.snapshot.connected()),
             );
         }
         services.sort_unstable_by(|a, b| a.key.cmp(&b.key));

@@ -101,7 +101,7 @@ impl From<Refusal> for String {
     }
 }
 
-const NOT_PAIRED: &str = "This PC is not paired.";
+const NOT_PAIRED: &str = en("This PC is not paired.");
 
 /// A request to the PC that failed, for the player; the error itself goes to the log.
 pub fn request_text(error: &HttpError) -> String {
@@ -188,7 +188,7 @@ impl Hosts {
         let reach = self
             .manager
             .get_snapshot(uuid)
-            .ok_or("This PC is no longer known.")?;
+            .ok_or(tr("This PC is no longer in your list."))?;
         Ok(SelectedClient {
             client: request_client(&self.manager, &reach)?,
             server_id: reach.entry.server_id().to_owned(),
@@ -299,7 +299,7 @@ impl Hosts {
         let reach = manager.get_snapshot(&uuid);
         std::thread::spawn(move || {
             let result = (|| -> Result<(), String> {
-                let reach = reach.ok_or("This PC is no longer known.")?;
+                let reach = reach.ok_or(tr("This PC is no longer in your list."))?;
                 let client = request_client(&manager, &reach)?;
                 let der =
                     execute_pair_for_entry(&client, &PairSecret::Pin(pin), &reach.entry, false)
@@ -329,7 +329,7 @@ impl Hosts {
                 let (client, info) = client?.verify()?;
                 let mut apps = client
                     .app_list(&info.capabilities)
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| request_text(&e))?;
                 apps.retain(|a| a.id > 0 || !a.uuid.is_empty());
                 Ok((apps, Box::new(info)))
             })();

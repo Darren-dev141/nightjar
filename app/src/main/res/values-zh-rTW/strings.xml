@@ -1127,4 +1127,5 @@
     <string name="launch_confirm_played_elsewhere">%1$s 正在 %2$s 上執行。該串流將結束，未儲存的進度會遺失。</string>
     <string name="title_av1_low_latency">AV1 低延遲旗標</string>
     <string name="summary_av1_low_latency">控制 AV1 解碼器的低延遲旗標。若解碼器曾因此當住，自動會不再使用這些旗標；若 AV1 有聲音但沒有畫面，請選擇關閉。</string>
+    <string name="applist_quit_screen_left">你在電腦回應之前離開了此畫面，因此未結束 %1$s。</string>
 </resources>

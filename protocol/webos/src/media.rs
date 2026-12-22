@@ -13,7 +13,7 @@ use nightjar_core::sdp::{
 };
 use nightjar_core::session::{AudioRenderer, AudioSetup, DecodeStatus, VideoDecoder, VideoSetup};
 use nightjar_core::video::{Frame, FrameType};
-use nightjar_desktop_config::strings::{en, tr};
+use nightjar_desktop_config::strings::{en, tr, trf};
 
 use crate::logf;
 use crate::ndl::{self, HdrInfo};
@@ -169,6 +169,28 @@ impl MediaShared {
         })
     }
 
+    /// The TV cannot show the stream: what the player can do about it, with NDL's own words.
+    fn fail_video(&self, detail: impl std::fmt::Display) {
+        self.fail_with_detail(
+            tr("Video could not start on this device. Choose a lower resolution or another video codec in the settings, then try again."),
+            &detail,
+        );
+    }
+
+    /// [`Self::fail_video`] for the sound.
+    fn fail_audio(&self, detail: impl std::fmt::Display) {
+        self.fail_with_detail(
+            tr("Audio could not start on this device. Check its sound output, then try again."),
+            &detail,
+        );
+    }
+
+    fn fail_with_detail(&self, advice: &str, detail: &dyn std::fmt::Display) {
+        let detail = trf("Technical details: {}", &[detail]);
+        self.fail(format!("{advice}\n\n{detail}"));
+    }
+
+    /// Ends the stream with `message`, in the player's language.
     fn fail(&self, message: String) {
         logf!("media: {message}");
         let mut error = self.error.lock().unwrap_or_else(|p| p.into_inner());
@@ -383,7 +405,7 @@ impl MediaShared {
             }) {
                 // The TV holds no decoder now: end the stream with the reason instead of a frozen
                 // picture without sound.
-                self.fail(e);
+                self.fail_video(e);
             }
             applied.info = None;
         }
@@ -457,7 +479,7 @@ struct NdlVideo {
 impl VideoDecoder for NdlVideo {
     fn setup(&mut self, setup: &VideoSetup) -> Result<(), i32> {
         if setup.width <= 0 || setup.height <= 0 {
-            self.shared.fail(format!(
+            self.shared.fail_video(format!(
                 "the PC chose invalid video dimensions ({}x{})",
                 setup.width, setup.height
             ));
@@ -470,7 +492,7 @@ impl VideoDecoder for NdlVideo {
         } else if setup.format & VIDEO_FORMAT_MASK_H264 != 0 {
             (ndl::VIDEO_H264, "H.264")
         } else {
-            self.shared.fail(format!(
+            self.shared.fail_video(format!(
                 "the PC chose a format the TV cannot decode (0x{:x})",
                 setup.format
             ));
@@ -478,13 +500,13 @@ impl VideoDecoder for NdlVideo {
         };
         *self.shared.codec.lock().unwrap_or_else(|p| p.into_inner()) = name;
         let ndl = ndl::ndl().map_err(|e| {
-            self.shared.fail(e);
+            self.shared.fail_video(e);
             -1
         })?;
         let generation = ndl
             .load(setup.width, setup.height, codec, self.shared.channels)
             .map_err(|e| {
-                self.shared.fail(e);
+                self.shared.fail_video(e);
                 -1
             })?;
         self.shared.on_ndl_loaded(ndl, generation);
@@ -632,7 +654,7 @@ impl AudioRenderer for NdlAudio {
                 }
                 Ok(false) => {}
                 Err(e) => {
-                    self.shared.fail(e);
+                    self.shared.fail_video(e);
                     return Err(-1);
                 }
             }
@@ -674,7 +696,7 @@ impl AudioRenderer for NdlAudio {
                                     Ok(true) => self.shared.reapply_pending_hdr(ndl, generation),
                                     Ok(false) => {}
                                     Err(reload_err) => {
-                                        self.shared.fail(reload_err);
+                                        self.shared.fail_video(reload_err);
                                         return Err(-1);
                                     }
                                 }
@@ -685,7 +707,7 @@ impl AudioRenderer for NdlAudio {
                                         target_channels = active_ch;
                                     }
                                     other => {
-                                        self.shared.fail(format!(
+                                        self.shared.fail_audio(format!(
                                             "NDL stayed in {other:?} after requesting PCM fallback"
                                         ));
                                         return Err(-1);
@@ -695,7 +717,7 @@ impl AudioRenderer for NdlAudio {
                             let decoder =
                                 opus::Decoder::new(&setup.opus, setup.samples_per_frame as usize)
                                     .map_err(|err| {
-                                    self.shared.fail(err);
+                                    self.shared.fail_audio(err);
                                     -1
                                 })?;
                             AudioPath::Pcm {
@@ -714,7 +736,7 @@ impl AudioRenderer for NdlAudio {
             } => {
                 let decoder = opus::Decoder::new(&setup.opus, setup.samples_per_frame as usize)
                     .map_err(|e| {
-                        self.shared.fail(e);
+                        self.shared.fail_audio(e);
                         -1
                     })?;
                 logf!(
@@ -814,13 +836,12 @@ fn fit_area(width: i32, height: i32) -> (i32, i32, i32, i32) {
 impl VideoDecoder for LegacyVideo {
     fn setup(&mut self, setup: &VideoSetup) -> Result<(), i32> {
         if let Some(message) = legacy_video_refusal(setup) {
-            self.shared.fail(message);
+            self.shared.fail_video(message);
             return Err(-1);
         }
         *self.shared.codec.lock().unwrap_or_else(|p| p.into_inner()) = "H.264";
         let Some(legacy) = ndl::legacy() else {
-            self.shared
-                .fail("the legacy NDL v1 is not available".into());
+            self.shared.fail_video("the legacy NDL v1 is not available");
             return Err(-1);
         };
         let owner = legacy
@@ -831,7 +852,7 @@ impl VideoDecoder for LegacyVideo {
                 fit_area(setup.width, setup.height),
             )
             .map_err(|e| {
-                self.shared.fail(e);
+                self.shared.fail_video(e);
                 -1
             })?;
         self.owner = Some(owner);
@@ -856,8 +877,8 @@ impl VideoDecoder for LegacyVideo {
             self.owner = None;
             legacy.close_video_if_owner(owner);
             self.shared.fail(
-                "The TV took the video decoder away for another app or overlay. Reconnect to resume the stream."
-                    .into(),
+                tr("Another app or a menu of the TV took the video decoder. Reconnect to go on playing.")
+                    .to_owned(),
             );
             crate::sdl::wake();
             return DecodeStatus::Ok;
@@ -1073,11 +1094,11 @@ impl AudioRenderer for SdlAudio {
     fn init(&mut self, setup: &AudioSetup) -> Result<(), i32> {
         let decoder =
             opus::Decoder::new(&setup.opus, setup.samples_per_frame as usize).map_err(|e| {
-                self.shared.fail(e);
+                self.shared.fail_audio(e);
                 -1
             })?;
         let out = AudioOut::open(setup.opus.sample_rate).map_err(|e| {
-            self.shared.fail(e);
+            self.shared.fail_audio(e);
             -1
         })?;
         logf!(
