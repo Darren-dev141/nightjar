@@ -3185,3 +3185,5 @@
 ["On this device: lower the Wi-Fi adapter’s Roaming Aggressiveness in Device Manager, and close the list of Wi-Fi networks while you stream.", "이 기기에서는: 장치 관리자에서 Wi-Fi 어댑터의 로밍 공격성을 낮추고, 스트림 중에는 Wi-Fi 네트워크 목록을 닫으세요."]
 ["On this device: turn off AirDrop and Handoff while you stream. They use the same Wi-Fi radio.", "이 기기에서는: 스트림 중에 AirDrop과 Handoff를 끄세요. 같은 Wi-Fi 무선을 사용합니다."]
 ["On this device: set the router’s BSSID in the Wi-Fi connection’s settings. The system then stops looking for other networks.", "이 기기에서는: Wi-Fi 연결 설정에 공유기의 BSSID를 지정하세요. 그러면 시스템이 다른 네트워크를 찾지 않습니다."]
+["Show games outside Nightjar", "Nightjar 밖에서도 게임 표시"]
+["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "PC의 게임이 이 기기의 검색에 표시되며, 탭하면 게임 페이지가 열립니다. 게임 이름은 이 기기에만 남습니다. PIN 잠금을 켜면 꺼집니다."]

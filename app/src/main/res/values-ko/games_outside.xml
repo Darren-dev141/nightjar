@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_games_outside">Nightjar 밖에서도 게임 표시</string>
+    <string name="summary_games_outside">TV의 검색과 홈 화면, 휴대전화의 Nightjar 아이콘에 PC 게임을 이름으로 표시할 수 있게 합니다. 모든 TV나 런처가 표시하는 것은 아닙니다. Nightjar는 게임 이름을 다른 곳으로 보내지 않습니다. PIN 잠금을 켜면 꺼집니다.</string>
+    <string name="games_outside_locked">PIN 잠금이 켜져 있는 동안 꺼짐</string>
+    <string name="games_outside_search">PC의 게임</string>
+</resources>

@@ -3185,3 +3185,5 @@
 ["On this device: lower the Wi-Fi adapter’s Roaming Aggressiveness in Device Manager, and close the list of Wi-Fi networks while you stream.", "Na tym urządzeniu: obniż agresywność roamingu karty Wi-Fi w Menedżerze urządzeń i zamknij listę sieci Wi-Fi na czas strumienia."]
 ["On this device: turn off AirDrop and Handoff while you stream. They use the same Wi-Fi radio.", "Na tym urządzeniu: wyłącz AirDrop i Handoff na czas strumienia. Używają tego samego radia Wi-Fi."]
 ["On this device: set the router’s BSSID in the Wi-Fi connection’s settings. The system then stops looking for other networks.", "Na tym urządzeniu: wpisz BSSID routera w ustawieniach połączenia Wi-Fi. System przestanie wtedy szukać innych sieci."]
+["Show games outside Nightjar", "Pokazuj gry poza Nightjar"]
+["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "Gry z twoich komputerów pojawiają się w wyszukiwarce tego urządzenia, a dotknięcie otwiera stronę gry. Ich nazwy pozostają na tym urządzeniu. Blokada kodem PIN to wyłącza."]

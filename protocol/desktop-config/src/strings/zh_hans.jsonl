@@ -3185,3 +3185,5 @@
 ["On this device: lower the Wi-Fi adapter’s Roaming Aggressiveness in Device Manager, and close the list of Wi-Fi networks while you stream.", "在此设备上：在设备管理器中降低 Wi-Fi 适配器的漫游主动性，并在串流时关闭 Wi-Fi 网络列表。"]
 ["On this device: turn off AirDrop and Handoff while you stream. They use the same Wi-Fi radio.", "在此设备上：串流时关闭 AirDrop 和 Handoff。它们使用同一个 Wi-Fi 无线电。"]
 ["On this device: set the router’s BSSID in the Wi-Fi connection’s settings. The system then stops looking for other networks.", "在此设备上：在 Wi-Fi 连接的设置中填写路由器的 BSSID。这样系统就不再搜索其他网络。"]
+["Show games outside Nightjar", "在 Nightjar 之外显示游戏"]
+["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "你电脑上的游戏会出现在此设备自带的搜索中，点按即可打开游戏页面。游戏名称只留在此设备上。启用 PIN 锁后此项关闭。"]

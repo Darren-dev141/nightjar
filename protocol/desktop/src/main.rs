@@ -23,6 +23,7 @@ mod font_loader;
 mod from_moonlight;
 mod game_info;
 mod game_shortcut;
+mod games_outside;
 mod gui;
 mod hdr_calibration_render;
 mod hosts;
@@ -188,6 +189,8 @@ struct App {
     links: Arc<link_channel::Inbox>,
     /// The page a link to a game opened, while that still means something (`play_link`).
     link_page: Option<play_link::LinkPage>,
+    /// What the device's own search was told of the games (iPhone and iPad).
+    spotlight: games_outside::Spotlight,
     /// What `nightjar json` asks this window.
     control: control_channel::Desk,
     #[cfg(feature = "demo-library")]
@@ -1276,6 +1279,7 @@ fn init_app_inner(
         kept: Default::default(),
         links,
         link_page: None,
+        spotlight: games_outside::Spotlight::default(),
         control,
         #[cfg(feature = "demo-library")]
         demo: demo_driver::start(waker.clone()),

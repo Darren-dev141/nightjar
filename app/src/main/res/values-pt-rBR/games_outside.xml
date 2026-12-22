@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_games_outside">Mostrar jogos fora do Nightjar</string>
+    <string name="summary_games_outside">Permite que a busca e a tela inicial de uma TV, e o ícone do Nightjar em um celular, mostrem os jogos dos seus PCs pelo nome. Nem toda TV ou launcher os mostra. O Nightjar não envia os nomes para nenhum outro lugar. Um bloqueio por PIN desativa isso.</string>
+    <string name="games_outside_locked">Desativado enquanto o bloqueio por PIN estiver ativo</string>
+    <string name="games_outside_search">Jogos dos seus PCs</string>
+</resources>

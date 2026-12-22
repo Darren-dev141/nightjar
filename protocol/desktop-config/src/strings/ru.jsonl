@@ -3185,3 +3185,5 @@
 ["On this device: lower the Wi-Fi adapter’s Roaming Aggressiveness in Device Manager, and close the list of Wi-Fi networks while you stream.", "На этом устройстве: снизьте агрессивность роуминга адаптера Wi-Fi в Диспетчере устройств и закройте список сетей Wi-Fi на время стрима."]
 ["On this device: turn off AirDrop and Handoff while you stream. They use the same Wi-Fi radio.", "На этом устройстве: отключите AirDrop и Handoff на время стрима. Они используют тот же модуль Wi-Fi."]
 ["On this device: set the router’s BSSID in the Wi-Fi connection’s settings. The system then stops looking for other networks.", "На этом устройстве: укажите BSSID роутера в настройках подключения Wi-Fi. Тогда система перестанет искать другие сети."]
+["Show games outside Nightjar", "Показывать игры вне Nightjar"]
+["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "Игры с ваших ПК появляются в поиске этого устройства, и касание открывает страницу игры. Их названия остаются на этом устройстве. Блокировка PIN-кодом отключает это."]

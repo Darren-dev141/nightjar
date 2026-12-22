@@ -533,6 +533,7 @@ pub(in crate::ui) const ANDROID_KEYS: &[(&str, &str)] = &[
     ("check_updates", "checkbox_check_updates"),
     ("home_card_size", "checkbox_small_icon_mode"),
     ("home_artwork", "checkbox_home_artwork"),
+    ("games_outside", "checkbox_games_outside"),
     ("show_debug_settings", "checkbox_show_debug_settings"),
     ("about_app", "about_app"),
     ("reset_all", "reset_all"),

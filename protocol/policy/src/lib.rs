@@ -28,6 +28,7 @@ pub mod external_hold;
 pub mod full_chroma;
 pub mod game_info;
 pub mod gamepad_constants;
+pub mod games_outside;
 pub mod glass_probe;
 pub mod hdr_calibration;
 pub mod health;

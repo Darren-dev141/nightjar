@@ -1357,6 +1357,15 @@ pub(super) fn draw_controls_sections(
             "Show featured game artwork behind Home. Turn it off for a plain background; tile covers and game pages stay unchanged.",
             |ui, s| toggle(ui, &mut s.home_artwork),
         );
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["games_outside"],
+            "Show games outside Nightjar",
+            "Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.",
+            |ui, s| toggle(ui, &mut s.games_outside),
+        );
         // iPhone Duo only: folded, the bar fills the strip beside the camera and has no choice of side.
         if crate::ui::safe_area::duo(ui.ctx()).is_some() {
             setting_row(
