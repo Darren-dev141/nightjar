@@ -120,7 +120,7 @@ Per-PC profiles accept rates to 0.01 Hz, such as 59.94 or 119.88. Hosts that sup
 
 ### Games at 30 fps in a 60 fps stream
 
-Most displays take one picture per refresh from a short queue. With a 30 fps game in a 60 fps stream, that queue runs empty between two pictures, and one that arrives a little early or late moves by a whole refresh. With every **Frame pacing** except **Lowest latency**, Nightjar 8.1 therefore asks Rubylight 8.1 to send the game's latest picture again in between, as long as the game runs steadily at a half, a third or a quarter of the stream's rate. A new picture never waits for a repeat.
+Most displays take one picture per refresh from a short queue. With a game that runs steadily at 30 fps in a 60 fps stream, that queue runs empty between two pictures, and one that arrives a little early or late moves by a whole refresh. With every **Frame pacing** except **Lowest latency**, Nightjar 8.1 therefore asks Rubylight 8.1 to send the game's latest picture again in between, as long as the game runs steadily at a half, a third or a quarter of the stream's rate. A new picture never waits for a repeat. A game with an uneven or free-running frame rate gets no repeats and is sent as in 8.0.2.
 
 In return, such a game's pictures can show a few milliseconds later, and the stream uses its full bitrate. There are no repeats on a display that follows the pictures (**Variable refresh rate**) and none with PyroWave. A 24 fps game in a 120 fps stream gets none either, and with a 60 fps stream on a 120 Hz display they help only where the display reports when a picture was shown. In the Android app, a change of **Frame pacing** during a stream counts for this from the next stream on.
 
