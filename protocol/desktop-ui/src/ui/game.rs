@@ -294,7 +294,7 @@ impl Launcher {
         let quiet = |icon: Icon, words: &'static str, said: &'static str| {
             Face::new(Some(icon), words, Tone::Quiet, Size::STAGE)
                 .said(said)
-                .on_art()
+                .on_art(placed.over_art)
         };
         let retry = quiet(Icon::Refresh, tr("Try again"), tr("Try again"));
         let retry_w = if problem {
@@ -338,7 +338,7 @@ impl Launcher {
             ui,
             play_rect,
             Id::unique("game-play"),
-            main.face(),
+            main.face().on_art(placed.over_art),
             main.enabled,
         );
         self.focus_item(&play, "play", main.enabled);
