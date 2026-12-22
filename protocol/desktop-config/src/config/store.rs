@@ -250,6 +250,8 @@ pub const BACKED_UP_FILES: &[&str] = &[
     "controllers.json",
     "shortcuts.json",
     HOTKEYS_FILE,
+    // The game Startup screen starts: the setting itself is in settings.json.
+    "open_play.json",
 ];
 
 /// Called after a successful write, both here and by the shared host and identity stores.
