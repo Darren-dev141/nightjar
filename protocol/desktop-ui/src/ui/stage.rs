@@ -7,13 +7,13 @@ use super::glass;
 use super::*;
 
 mod art;
-use art::Fade;
 #[cfg(test)]
 pub(super) use art::words_scrim;
+use art::{Above, Fade};
 pub(super) use art::{Picture, Sharp};
 
-/// Between a stage's buttons.
-pub(super) const ACTION_GAP: f32 = 8.0;
+/// Between a stage's buttons: the ring around one stays clear of the next.
+pub(super) const ACTION_GAP: f32 = 12.0;
 /// The widest the words get beside the art, and their share of the page: a narrow window gives them more.
 const WORDS_MOST: f32 = 600.0;
 const WORDS_SHARE: f32 = 0.4;
@@ -217,7 +217,7 @@ fn plan(ctx: &egui::Context) -> Plan {
             (2.0, 4.0, 16.0),
         ),
         Form::Handheld => (
-            (height * 0.504).clamp(230.0, 420.0),
+            (height * 0.474).clamp(230.0, 420.0),
             12.0,
             low(&[DISPLAY_LOW, HERO, LARGE]),
             (2.0, 4.0, 16.0),
@@ -237,7 +237,7 @@ fn plan(ctx: &egui::Context) -> Plan {
 /// A title `width` wide. A long one gets smaller before it runs to many rows, and only then is cut; its rows
 /// come out about as long as each other.
 fn title_galley(ui: &Ui, title: &str, plan: Title, width: f32) -> std::sync::Arc<egui::Galley> {
-    let set = |(size, line, track): Type, rows: usize, width: f32, anywhere: bool| {
+    let job = |(size, line, track): Type, rows: usize, width: f32, anywhere: bool| {
         let format = egui::TextFormat {
             font_id: bold(size),
             color: *ON_SURFACE,
@@ -252,7 +252,10 @@ fn title_galley(ui: &Ui, title: &str, plan: Title, width: f32) -> std::sync::Arc
             break_anywhere: anywhere,
             overflow_character: Some('\u{2026}'),
         };
-        ui.painter().layout_job(job)
+        job
+    };
+    let set = |size: Type, rows: usize, width: f32, anywhere: bool| {
+        ui.painter().layout_job(job(size, rows, width, anywhere))
     };
     // egui lets a word that is wider than the row stand out of it.
     let overruns = |galley: &egui::Galley| galley.size().x > width + 0.5;
@@ -266,11 +269,14 @@ fn title_galley(ui: &Ui, title: &str, plan: Title, width: f32) -> std::sync::Arc
             }
             continue;
         }
-        if galley.elided && !last {
+        if galley.elided {
+            if last {
+                return cut_after_a_word(ui, job(size, rows, width, false));
+            }
             continue;
         }
         let rows = galley.rows.len();
-        if rows < 2 || galley.elided {
+        if rows < 2 {
             return galley;
         }
         // The narrowest it can be without another row.
@@ -347,8 +353,9 @@ pub(super) fn paint_line(ui: &Ui, at: Pos2, line: &Line, galley: std::sync::Arc<
 }
 
 /// The art of a stage without its words: `picture` of `game` over `rect`, faded from the last one shown under
-/// `id`, the scrim that makes words readable on it, and the sharp cover, whose place it returns. The words of
-/// an upright screen start [`UPRIGHT_AIR`] under the cover's foot.
+/// `id`, the scrim that makes words readable on it, and the sharp cover, whose place it returns. A page's art
+/// is darker under the bar; [`CoverAt::Launch`] has none and leaves its top as it is. The words of an upright
+/// screen start [`UPRIGHT_AIR`] under the cover's foot.
 pub(super) fn backdrop(
     ui: &Ui,
     id: Id,
@@ -363,13 +370,16 @@ pub(super) fn backdrop(
     let painted = !matches!((&fade.now, &fade.was), (Picture::Plain, None));
     if painted && ui.is_rect_visible(rect) {
         let safe = safe_area::safe_area(ctx).top;
+        let (above, foot) = match cover {
+            CoverAt::Launch(foot) => (Above::Nothing, foot),
+            CoverAt::Page(foot) if Form::of(ctx) == Form::Phone => (Above::Buttons, foot),
+            CoverAt::Page(foot) => (Above::Bar, foot),
+        };
         fade.paint(ui, rect, upright);
         if upright {
-            let (CoverAt::Page(foot) | CoverAt::Launch(foot)) = cover;
-            let bar = Form::of(ctx) != Form::Phone;
-            art::paint_scrim_upright(ui, rect, safe, bar, foot + UPRIGHT_AIR);
+            art::paint_scrim_upright(ui, rect, safe, above, foot + UPRIGHT_AIR);
         } else {
-            art::paint_scrim(ui, rect, safe);
+            art::paint_scrim(ui, rect, safe, above);
         }
     }
     let place = cover_place(ctx, rect, cover);

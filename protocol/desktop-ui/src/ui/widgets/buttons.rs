@@ -197,6 +197,20 @@ impl<'a> Face<'a> {
 /// An icon without words, on a control of the usual height.
 const LONE_ICON: f32 = 21.0;
 
+/// Says while the page is drawn whether something stands over it. That dims all of the page alike, so its
+/// controls take no press but keep their look.
+pub(in crate::ui) fn cover_page(ctx: &egui::Context, covered: bool) {
+    ctx.data_mut(|d| d.insert_temp(covered_id(), covered));
+}
+
+fn covered_id() -> Id {
+    Id::unique("page-covered")
+}
+
+fn page_is_covered(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp(covered_id())).unwrap_or(false)
+}
+
 /// A button at `rect`, known by `id` wherever it stands. One that is not `enabled` keeps its place and
 /// says so.
 pub(crate) fn button_in(
@@ -212,7 +226,7 @@ pub(crate) fn button_in(
         Sense::hover()
     };
     let response = ui.interact(rect, id, sense);
-    finish_button(ui, rect, response, face, enabled && ui.is_enabled())
+    finish_button(ui, rect, response, face, enabled)
 }
 
 /// A button drawn the launcher's way, with an optional icon before the words. The words are shown as
@@ -262,18 +276,13 @@ pub(crate) fn button_at_least(
         }
         None => ui.allocate_exact_size(space, Sense::click()),
     };
-    let enabled = ui.is_enabled();
-    finish_button(ui, slot, response, face, enabled)
+    finish_button(ui, slot, response, face, true)
 }
 
-/// Says, draws and reports a button whose place and press are known.
-fn finish_button(
-    ui: &Ui,
-    slot: Rect,
-    response: Response,
-    face: Face<'_>,
-    enabled: bool,
-) -> Response {
+/// Says, draws and reports a button whose place and press are known. `works` is false where what it does is
+/// off, whatever stands over the page.
+fn finish_button(ui: &Ui, slot: Rect, response: Response, face: Face<'_>, works: bool) -> Response {
+    let enabled = works && ui.is_enabled();
     let response = if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -283,7 +292,8 @@ fn finish_button(
         egui::WidgetInfo::labeled(egui::Role::Button, enabled, face.said.unwrap_or(face.words))
     });
     if ui.is_rect_visible(slot) {
-        paint_button(ui, slot, &response, face, enabled);
+        let lit = enabled || works && page_is_covered(ui.ctx());
+        paint_button(ui, slot, &response, face, lit);
     }
     if response.clicked() {
         super::super::feedback_hook::report(
@@ -447,8 +457,7 @@ pub(crate) fn pin_key(
     };
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let face = Face::new(icon, words, tone, look).said(said);
-    let enabled = ui.is_enabled();
-    finish_button(ui, rect, response, face, enabled)
+    finish_button(ui, rect, response, face, true)
 }
 
 /// An icon button in a corner of a surface (a sheet's close): `rect` is its place.

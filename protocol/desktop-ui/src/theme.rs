@@ -547,6 +547,9 @@ fn apply_style(ctx: &egui::Context, look: Look, still: bool) {
     style.spacing.button_padding = egui::vec2(space::L, 9.0);
     style.spacing.interact_size.y = 36.0;
     style.spacing.combo_width = 220.0;
+    // The scroll bar is a quiet neutral, and an area that wants soft edges draws them itself.
+    style.spacing.scroll.foreground_color = high;
+    style.spacing.scroll.fade.strength = 0.0;
     style.animation_time = if still {
         0.0
     } else {
