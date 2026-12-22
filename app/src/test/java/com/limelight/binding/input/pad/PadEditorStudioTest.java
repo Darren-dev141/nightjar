@@ -219,6 +219,19 @@ public class PadEditorStudioTest extends ModernControllerHarness {
         controller.finishEditing(false);
     }
 
+    /** Undo keeps the last steps only: taking all of those back does not bring the saved layout back. */
+    @Test public void changesOlderThanUndoRemembersAreStillUnsaved() {
+        open();
+        editor.select(PadLayout.Control.LB);
+        editor.scaleBy(PadEditor.SCALE_STEP);
+        editor.select(PadLayout.Control.RB);
+        for (int i = 0; i < PadEditor.UNDO_STEPS; i++) editor.toggleHidden();
+        while (editor.canUndo()) editor.undo();
+        assertEquals(1.1f, editor.draft().spec(PadLayout.Control.LB).scale(), 1e-3);
+        assertTrue(editor.hasUnsavedChanges());
+        controller.finishEditing(false);
+    }
+
     /** Plus after an opacity drag on a touch zone: Undo takes back the size alone, then the opacity. */
     @Test public void aZonesSizeAndOpacityAreStepsOfTheirOwn() {
         open();

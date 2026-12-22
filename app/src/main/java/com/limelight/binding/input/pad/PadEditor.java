@@ -451,7 +451,8 @@ final class PadEditor extends FrameLayout {
 
     /** Whether closing with Cancel would discard either layout edits or a staged game-preset binding change. */
     boolean hasUnsavedChanges() {
-        return canUndo() || !java.util.Objects.equals(initialGamePresetId, pendingGamePresetId());
+        // Undo forgets the oldest steps: with none left the layout can still differ from the saved one.
+        return canUndo() || !initialDraftSnapshot.equals(draft.serialize()) || !java.util.Objects.equals(initialGamePresetId, pendingGamePresetId());
     }
 
     private void applySnapshot(PadLayout snapshot) {
