@@ -8,7 +8,7 @@ Each row shows its current value; the explanation appears with the setting or be
 
 On a TV, and on screens at least 840 dp wide, Settings uses two panes: sections on the left, the selected section on the right. Moving the D-pad or controller over a section shows it on the right at once; Center or Right moves into it, Left or Back returns to the list, and Back from the list leaves Settings. Touching a section shows it without moving focus. The list starts with **Search settings**, a focusable row (also on phones with a controller attached); results fill the right pane. On a TV, focus starts on **Controls**, never on the toolbar. Links from other screens open the setting they name, selected and, with two panes, focused.
 
-**Profiles**, **Controller buttons**, **Keyboard shortcuts**, **GPU driver** and **Latency benchmark** put the first focus on their content when a remote, controller or keyboard drives them. Every focused button or row shows the same amber outline.
+**Profiles**, **Controller buttons**, **Keyboard shortcuts**, **GPU driver** and **Latency benchmark** put the first focus on their content when a remote, controller or keyboard drives them. Every focused button or row shows the same outline, white in the dark theme and black in the light one.
 
 Defaults are those of a fresh installation, before any preset or PC override. Changes to stream settings apply from the next stream; the Control Center holds the controls that can change during a session.
 
