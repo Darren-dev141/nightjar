@@ -539,6 +539,13 @@ impl Streaming {
         }
     }
 
+    /// Whether the stream shows more pictures than iOS may leave the screen refreshes for: the
+    /// stream's own display link accepts 60 a second, SDL's 80.
+    #[cfg(target_os = "ios")]
+    pub fn needs_full_rate(&self) -> bool {
+        self.facts.fps > 60
+    }
+
     /// Whether the stream's own display link runs, which asks iOS for the full refresh rate.
     #[cfg(target_os = "ios")]
     pub fn asks_for_full_rate(&self) -> bool {

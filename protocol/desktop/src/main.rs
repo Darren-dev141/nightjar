@@ -484,9 +484,7 @@ mod ios_main {
         }
         app.step();
         #[cfg(target_os = "ios")]
-        if ios_bridge::known_foldable() {
-            app.hold_full_rate();
-        }
+        app.hold_full_rate();
         let keep_running = app.running;
         drop(app);
         // Drain any background suspend deferred while `app.step()` held the `RefCell` borrow,
