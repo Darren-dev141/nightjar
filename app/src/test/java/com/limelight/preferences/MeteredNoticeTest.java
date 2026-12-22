@@ -8,6 +8,7 @@ import static org.junit.Assert.assertTrue;
 import android.app.Application;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.os.SystemClock;
 import android.text.format.DateUtils;
 
 import com.limelight.R;
@@ -30,6 +31,8 @@ public class MeteredNoticeTest {
     @Before
     public void setUp() {
         app = RuntimeEnvironment.getApplication();
+        // Robolectric's clock starts in 1970, where "never told" would be today.
+        SystemClock.setCurrentTimeMillis(java.time.Instant.now().toEpochMilli());
         Shadows.shadowOf(app.getPackageManager()).setSystemFeature(PackageManager.FEATURE_TELEPHONY, true);
         config = new PreferenceConfiguration();
         config.layers = new StreamLayers.Result();
