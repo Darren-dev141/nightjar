@@ -87,7 +87,9 @@ fn small_errors_of_the_refresh_times_do_not_add_up() {
 enum Presents {
     /// Behind up to two others, as Metal queues them. The phase lock aims at the refresh.
     Queued,
-    /// `OneWaiting`.
+    /// `OneWaiting`, the phase lock aimed at the refresh.
+    OneAtRefresh,
+    /// `OneWaiting`, the phase lock aimed at the deadline before the refresh.
     One,
 }
 
@@ -217,7 +219,8 @@ fn simulate(setup: Setup) -> Outcome {
     let hz = setup.hz as f32;
     let refresh = |index: u64| index * period_ns as u64 / 1000;
     let refresh_from = |at_us: u64| (at_us * 1000).div_ceil(period_ns as u64);
-    let skips = setup.presents == Presents::One
+    let one_waits = setup.presents != Presents::Queued;
+    let skips = one_waits
         && skips_instead_of_waiting(PacingMode::Vsync, FramePacing::Latency, frame_us, hz);
 
     let mut pc = Pc {
@@ -258,7 +261,7 @@ fn simulate(setup: Setup) -> Outcome {
         let latch = (refresh(refresh_from(now_us) - 1) as i64, period_ns);
         if !std::mem::replace(&mut picture.sampled, true) {
             let aim_us = match setup.presents {
-                Presents::Queued => 0,
+                Presents::Queued | Presents::OneAtRefresh => 0,
                 Presents::One => {
                     phase_lock_aim_us(skips && !skipped.waits(), false, None, None, hz)
                 }
@@ -269,12 +272,12 @@ fn simulate(setup: Setup) -> Outcome {
             }
         }
         let presented = on_glass.len();
-        if setup.presents == Presents::Queued && presented >= 3 {
+        if !one_waits && presented >= 3 {
             // `nextDrawable` blocks until the last picture but one replaces the one before it.
             now_us = now_us.max(refresh(on_glass[presented - 2]));
         }
         now_us += DRAW_US;
-        if setup.presents == Presents::One {
+        if one_waits {
             let hold = (skips && !skipped.must_wait()).then(|| skipped.hold());
             match one.turn(now_us, hold) {
                 Turn::Now => {}
@@ -357,4 +360,31 @@ fn after_a_stall_the_delay_is_back_under_a_refresh_within_a_second() {
         assert_eq!(after.waiting, 1, "{wifi:?}");
         assert!(after.uneven(wifi, after_us.0, END_US) < 5.0, "{wifi:?}");
     }
+}
+
+/// With a refresh to spare no queue builds up, but aimed at the refresh itself half of the pictures
+/// came just before the display's deadline and half just after it.
+#[test]
+fn sixty_on_120_hz_is_even_whatever_the_deadline_before_the_refresh() {
+    let mut worst_before = 0.0_f64;
+    for lead_us in [1_000, 2_000, 3_000, 4_000, 5_000] {
+        let setup = Setup {
+            hz: 120.0,
+            fps: 60.0,
+            presents: Presents::One,
+            lead_us,
+            jitter: CABLE,
+        };
+        let uneven = |presents| {
+            let setup = Setup { presents, ..setup };
+            simulate(setup).uneven(setup, 10_000_000, END_US)
+        };
+        let (before, after) = (uneven(Presents::OneAtRefresh), uneven(Presents::One));
+        println!(
+            "60 on 120 Hz, lead {lead_us} us: uneven {before:.1}% aimed at the refresh, {after:.1}% at the deadline"
+        );
+        worst_before = worst_before.max(before);
+        assert!(after < 5.0, "{setup:?}: {after}%");
+    }
+    assert!(worst_before > 20.0, "the fault this fixes: {worst_before}%");
 }
