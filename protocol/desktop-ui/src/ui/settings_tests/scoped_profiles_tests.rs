@@ -494,7 +494,7 @@ fn essentials_and_search_link_to_profiles_and_back() {
     for width in [1280.0, 720.0, 410.0] {
         let mut f = fresh_settings(width);
         assert!(!f.l.settings_view.rail_more);
-        click_text(&mut f, "Customize for one PC or game");
+        click_text(&mut f, "All PCs and games");
         click_text(&mut f, "Manage profiles");
         assert_eq!(f.l.screen, Screen::Profiles);
         assert!(!shows(&f, "Saved profiles"));

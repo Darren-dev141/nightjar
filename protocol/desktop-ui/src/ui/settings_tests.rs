@@ -95,9 +95,7 @@ fn the_list_is_simple_first_and_more_settings_unfolds_the_rest() {
     for width in [1280.0, 800.0] {
         let mut f = fresh_settings(width);
         assert_eq!(f.l.settings_view.section, "Essentials", "at {width}");
-        assert!(
-            shows(&f, "Essentials") && shows(&f, "Applies to every PC and game unless overridden")
-        );
+        assert!(shows(&f, "Essentials") && shows(&f, "All PCs and games"));
         assert!(!shows(&f, "Manage profiles") && !shows(&f, "Stream smoothness"));
         assert_eq!(
             setting_keys(&f),
@@ -159,22 +157,9 @@ fn essentials_keep_defaults_separate_from_pc_and_game_edits() {
         f.press(Key::Enter);
         assert!(f.l.settings.bitrate_kbps > 0 && shows(&f, "Bitrate"));
         let defaults = f.l.settings.clone();
-        click_text(&mut f, "Customize for one PC or game");
-        assert!(shows(&f, "Overrides & profiles"));
-        click_text(
-            &mut f,
-            if game_scope {
-                "Game settings"
-            } else {
-                "PC settings"
-            },
-        );
+        click_text(&mut f, "All PCs and games");
         f.settle();
-        let name = if game_scope {
-            "Den PC · Game"
-        } else {
-            "Den PC"
-        };
+        let name = if game_scope { "Game" } else { "Den PC" };
         let item = f
             .placed
             .iter()
@@ -1812,9 +1797,7 @@ fn settings_scope_screenshots() {
         }
         f.settle();
         if name == "customize" {
-            // Below the rows at this height; a PC's menu and a game's page lead there too.
-            f.scroll_to_end();
-            click_text(&mut f, "Customize for one PC or game");
+            click_text(&mut f, "All PCs and games");
         } else if name == "manual" {
             f.l.settings.bitrate_kbps = 40_000;
         }

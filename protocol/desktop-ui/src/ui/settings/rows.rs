@@ -850,7 +850,22 @@ impl Rows<'_> {
         if !visible {
             return false;
         }
-        if let Some((section, title)) = self.heading.take() {
+        let heading = self.heading.take();
+        if let Some(group) = (self.open == ESSENTIALS && !self.searching())
+            .then(|| essentials::group(id))
+            .flatten()
+        {
+            // The groups of the sections these rows come from say nothing here.
+            let before = self.drawn.last().and_then(|(id, _)| essentials::group(id));
+            if before != Some(group) {
+                let above = if before.is_some() { space::XL } else { 0.0 };
+                if group.is_empty() {
+                    ui.add_space(above);
+                } else {
+                    group_heading(ui, group, above);
+                }
+            }
+        } else if let Some((section, title)) = heading {
             if section {
                 search_heading(ui, title);
                 // The group this row is in, right under the section, as close as a row would be.
@@ -887,24 +902,27 @@ impl Rows<'_> {
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let painter = ui.painter().clone();
-        if response.is_pointer_button_down_on() {
-            painter.rect_filled(spot, CornerRadius::same(radius::CONTROL), *SURFACE_HIGHEST);
-        } else if super::safe_area::shows_hover(ui.ctx(), response.hovered()) {
-            painter.rect_filled(spot, CornerRadius::same(radius::CONTROL), *SURFACE_HIGH);
-        }
+        let feel = glass::feel(ui.ctx(), &response, 1.0, 1.0);
+        let mut lift = Vec::new();
+        paint_lift(
+            &mut lift,
+            ui.ctx(),
+            spot,
+            f32::from(radius::CONTROL),
+            feel.lift,
+        );
+        painter.extend(lift);
         let words = painter.add(egui::Shape::Noop);
         // A chevron that points where the rows go: down to open, up to close.
-        let c = Pos2::new(rect.right() - 30.0, rect.center().y);
-        let (tip, wing) = if open { (-3.5, 3.5) } else { (3.5, -3.5) };
-        let stroke = Stroke::new(2.0, *ON_SURFACE_VARIANT);
-        painter.add(egui::Shape::line(
-            vec![
-                c + vec2(-6.0, wing),
-                c + vec2(0.0, tip),
-                c + vec2(6.0, wing),
-            ],
-            stroke,
-        ));
+        icons::paint(
+            &painter,
+            if open { Icon::Up } else { Icon::Down },
+            Rect::from_center_size(
+                Pos2::new(rect.right() - 28.0, rect.center().y),
+                Vec2::splat(20.0),
+            ),
+            *ON_SURFACE_VARIANT,
+        );
         focus_ring(ui, spot, &response, radius::CONTROL);
         if response.clicked() {
             self.toggled = Some(at);
@@ -950,7 +968,7 @@ impl Rows<'_> {
 
 /// A section's heading among search results.
 pub(super) fn search_heading(ui: &mut Ui, title: &str) {
-    ui.add_space(space::L);
+    ui.add_space(space::XL);
     ui.label(
         RichText::new(tr(title))
             .font(bold(text::SECTION))

@@ -7,8 +7,12 @@ use super::*;
 pub(in crate::ui) struct SettingsView {
     /// Consecutive frames can request focus again after a dialog or a controller action.
     pub(super) last_main_frame: Option<u64>,
-    /// The optional PC, game and profile choices below Essentials.
-    pub(super) customize: bool,
+    /// The menu of who the settings are for is open, and what was chosen in it on which page:
+    /// that page saves first (`enter_scope`).
+    pub(super) scope_open: bool,
+    /// Escape closed the menu: its control takes the focus back.
+    pub(super) scope_refocus: bool,
+    pub(super) scope_next: Option<(Screen, scope::Scope)>,
     /// The edited profile and the main settings search that led to Profiles.
     pub(super) profile_editor: Option<(u64, String)>,
     /// The section shown while not searching; empty for the first.

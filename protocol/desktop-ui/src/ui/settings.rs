@@ -302,19 +302,23 @@ pub(super) const MOBILE_BITRATES_KBPS: [u32; 8] =
     [0, 3_000, 5_000, 10_000, 15_000, 20_000, 30_000, 50_000];
 
 /// The page lays the section list beside the rows from this width on; below it, chips.
-const SIDE_LIST_FROM: f32 = 940.0;
+const SIDE_LIST_FROM: f32 = 860.0;
 /// The section list's width; narrower on an Apple TV, whose 960 dp canvas keeps it beside the rows.
 const SIDE_LIST_W: f32 = if cfg!(target_os = "tvos") {
     208.0
 } else {
-    236.0
+    240.0
+};
+/// Between the section list and the rows.
+const SIDE_LIST_GAP: f32 = if cfg!(target_os = "tvos") {
+    space::XL
+} else {
+    56.0
 };
 /// The section list's inner margin: on an Apple TV room for the focus ring (6 out from an item)
 /// inside the list's edge.
-const SIDE_INSET: f32 = if cfg!(target_os = "tvos") { 12.0 } else { 6.0 };
+const SIDE_INSET: f32 = if cfg!(target_os = "tvos") { 12.0 } else { 0.0 };
 const SIDE_ITEM_H: f32 = if cfg!(target_os = "tvos") { 72.0 } else { 48.0 };
-/// The width a row's control column takes, as on the other settings pages.
-const CONTROL_W: f32 = 240.0;
 /// The PC list in a test's row.
 const TEST_PC_W: f32 = 150.0;
 
@@ -324,7 +328,9 @@ pub(super) mod controller_section;
 mod controls_sections;
 pub(in crate::ui) mod ios;
 mod profiles;
+mod row;
 mod rows;
+mod scope;
 mod tv;
 mod video_sections;
 mod view;
@@ -379,6 +385,7 @@ use choices::{
     scrolling_name, sharp_color_name, short_edge_name, system_keys_name, unused_with,
     video_position_name, vrr_choice_name, window_name,
 };
+use row::{LayerState, PreviewSlot, settings_row};
 use rows::{
     audio_name, drawable_language_name, guide_hold_name, menu_combo_name, mobile_bitrate_name,
     network_grace_name, offline, reduce_motion_name, start_screen_name, stream_menu_button,
@@ -390,7 +397,7 @@ use view::{found, search_id, search_words, section_index, simple_picture_name};
 pub(in crate::ui) use view::{simple_hdr_name, simple_smoothness_name};
 #[cfg(test)]
 use widgets::banner;
-use widgets::{Badge, KEYS_IN_HAND, notice, section_chip, section_chip_with};
+use widgets::{Badge, notice, section_chip, section_chip_with};
 
 /// Borrowed state passed into the section-drawing submodules of [`Launcher::settings_rows`].
 pub(super) struct SectionsCtx<'a, 'h> {
@@ -487,6 +494,10 @@ impl Launcher {
             return false;
         }
         let view = &mut self.settings_view;
+        if std::mem::take(&mut view.scope_open) {
+            view.scope_refocus = true;
+            return true;
+        }
         if std::mem::take(&mut view.confirm_reset) {
             view.focus_reset = true;
             return true;
@@ -512,6 +523,7 @@ impl Launcher {
         view: &View<'_>,
         commands: &mut Vec<Command>,
     ) {
+        self.enter_scope(view);
         let layered = self.screen != Screen::Settings;
         // A profile editor has its own search. Back steps through Profiles and then restores
         // the search and focus in the main settings, even if a different setting was edited.
@@ -557,7 +569,6 @@ impl Launcher {
         {
             // A fresh tab visit starts at the defaults. Explicit links and Back keep their destination.
             self.settings_view.open(ESSENTIALS);
-            self.settings_view.customize = false;
         }
         if !sections.contains(&self.settings_view.section) {
             // A page opened anew starts on its first section: Essentials on the main settings, the
@@ -573,6 +584,7 @@ impl Launcher {
             let view = &mut self.settings_view;
             view.query.clear();
             view.open_previews.clear();
+            view.scope_open = false;
             (view.confirm_reset, view.to_top) = (false, true);
             view.hdr_probed = false;
         }
@@ -614,28 +626,6 @@ impl Launcher {
         commands: &mut Vec<Command>,
     ) {
         self.header(ui, view, commands);
-        if layered {
-            self.layer_header(ui);
-        } else if self.settings_view.section != ESSENTIALS
-            && !self.settings_view.searching()
-            && let Some(profile) = self.active_profile().map(|p| p.name.clone())
-        {
-            let manage = notice(
-                ui,
-                &trf(
-                    "Streams on this network use the profile {}. The settings it changes win over the ones here.",
-                    &[&profile],
-                ),
-                en("Manage profiles"),
-            );
-            self.focus_item(&manage, "profiles-notice", false);
-            if manage.clicked() {
-                self.focused_key = Some("profiles-notice".into());
-                commands.push(Command::SaveSettings);
-                self.open(Screen::Profiles);
-                return;
-            }
-        }
         // iPhone Duo open and held sideways has little height to give away to a search field and chips
         // over the rows, and width enough for the list beside them.
         let duo = safe_area::duo(ui.ctx()).is_some();
@@ -649,7 +639,7 @@ impl Launcher {
         let (list_right, rows_left) = fold.map_or(
             (
                 page.left() + SIDE_LIST_W,
-                page.left() + SIDE_LIST_W + space::XL,
+                page.left() + SIDE_LIST_W + SIDE_LIST_GAP,
             ),
             |fold| (fold.min, fold.max),
         );
@@ -684,7 +674,17 @@ impl Launcher {
             let drawn = side.min_rect().height();
             ui.data_mut(|d| d.insert_temp(height_id, drawn));
             side_bottom = page.top() + drawn;
-            Rect::from_min_max(Pos2::new(rows_left, page.top()), page.max)
+            // A row wider than this parts a name from its control.
+            let right = if cfg!(target_os = "tvos") {
+                page.right()
+            } else {
+                page.right()
+                    .min(rows_left + design_tokens::LAYOUT_SETTINGS_MAX_WIDTH)
+            };
+            Rect::from_min_max(
+                Pos2::new(rows_left, page.top()),
+                Pos2::new(right, page.bottom()),
+            )
         } else {
             self.search_field(ui);
             ui.add_space(space::S);
@@ -846,12 +846,21 @@ impl Launcher {
                 .max_rect(rows_rect)
                 .layout(Layout::top_down(Align::Min)),
         );
-        // A row grows for its help only where no pointer aims at the rows (`settings_row`).
         let keys = !matches!(self.input_source, crate::input_source::InputSource::None);
-        column.data_mut(|d| d.insert_temp(Id::unique(KEYS_IN_HAND), keys));
         let screen = self.screen;
         let profile_result = !layered && self.profiles_match_search();
-        if self.section_title(&mut column, profile_result) {
+        let mut manage = self.section_title(&mut column, view, profile_result, commands);
+        if self.screen != screen {
+            // The menu of who the settings are for led to Profiles.
+            return;
+        }
+        if layered {
+            self.layer_header(&mut column);
+        } else if !self.settings_view.searching() {
+            manage |= self.active_profile_notice(&mut column);
+        }
+        if manage {
+            self.focused_key = Some("profiles-notice".into());
             commands.push(Command::SaveSettings);
             self.open(Screen::Profiles);
             return;
@@ -866,10 +875,6 @@ impl Launcher {
         }
         let before = (layered && keys).then(|| self.edit_overrides.keys().count());
         self.settings_rows(&mut column, view, commands, profile_result);
-        if !layered && self.settings_view.section == ESSENTIALS && !self.settings_view.searching() {
-            self.customization(&mut column, view, commands);
-            column.add_space(space::XL);
-        }
         // The first override adds Clear all above the rows and the row's scope can wrap.
         // Follow the same control once the new layout has placed it, even if its id didn't change.
         if let Some(id) = self.settings_view.reveal_after_edit.take()
@@ -1157,75 +1162,87 @@ impl Launcher {
         }
     }
 
-    /// The open section's name over its presets and rows, or what a search found.
-    fn section_title(&mut self, ui: &mut Ui, profile_result: bool) -> bool {
-        let mut manage = None;
-        if self.settings_view.searching() {
-            let total: usize = self.settings_view.found.iter().sum();
-            let width = ui.available_width().min(SETTINGS_W);
-            let mut clear = false;
-            ui.allocate_ui(vec2(width, 0.0), |ui| {
-                ui.set_width(width);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(trf("Results for “{}”", &[&self.settings_view.query.trim()]))
-                            .font(semibold(text::SECTION))
-                            .color(PAPER),
-                    );
-                    if total > 0 || profile_result {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            clear = text_button(ui, "Clear search").clicked();
-                        });
-                    }
-                });
-            });
-            if clear {
-                self.settings_view.query.clear();
-                self.settings_view.to_top = true;
-                ui.memory_mut(|m| m.request_focus(search_id()));
-            } else if profile_result {
-                let link = button(
-                    ui,
-                    Some(Icon::Sliders),
-                    tr("Manage profiles"),
-                    Tone::Quiet,
-                    Size::CONTROL,
-                );
-                if std::mem::take(&mut self.settings_view.focus_rows) {
-                    link.request_focus();
-                }
-                manage = Some(link);
-            }
+    /// While a profile is in use, the page says so: some of its settings win over these. True when
+    /// Manage profiles was chosen.
+    fn active_profile_notice(&mut self, ui: &mut Ui) -> bool {
+        let Some(name) = self.active_profile().map(|p| p.name.clone()) else {
+            return false;
+        };
+        let words = trf(
+            "Streams on this network use the profile {}. The settings it changes win over the ones here.",
+            &[&name],
+        );
+        let manage = notice(ui, &words, en("Manage profiles"));
+        self.focus_item(&manage, "profiles-notice", false);
+        manage.clicked()
+    }
+
+    /// The open section's name with the control that says who the settings are for, or what a search
+    /// found. True when the search's link to Profiles was chosen.
+    fn section_title(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        profile_result: bool,
+        commands: &mut Vec<Command>,
+    ) -> bool {
+        let searching = self.settings_view.searching();
+        let words = if searching {
+            trf("Results for “{}”", &[&self.settings_view.query.trim()])
         } else {
-            let section = self.settings_view.section;
-            let size = if section == ESSENTIALS {
-                30.
-            } else if self.screen == Screen::Settings {
-                text::TITLE
-            } else {
-                text::SECTION
-            };
-            ui.label(
-                RichText::new(tr(section))
-                    .font(semibold(size))
-                    .color(ON_SURFACE),
+            tr(self.settings_view.section).to_owned()
+        };
+        let title = RichText::new(&words)
+            .font(bold(text::LARGE_TITLE))
+            .color(ON_SURFACE);
+        let width = ui.available_width().min(SETTINGS_W);
+        if searching {
+            ui.add(egui::Label::new(title).wrap());
+            ui.add_space(space::S);
+            let total: usize = self.settings_view.found.iter().sum();
+            let mut manage = false;
+            ui.horizontal_wrapped(|ui| {
+                if (total > 0 || profile_result) && quiet_button(ui, "Clear search").clicked() {
+                    self.settings_view.query.clear();
+                    self.settings_view.to_top = true;
+                    ui.memory_mut(|m| m.request_focus(search_id()));
+                }
+                if profile_result {
+                    let link = quiet_button(ui, "Manage profiles");
+                    if std::mem::take(&mut self.settings_view.focus_rows) {
+                        link.request_focus();
+                    }
+                    self.focus_item(&link, "profiles-notice", false);
+                    manage = link.clicked();
+                }
+            });
+            return manage;
+        }
+        // The title keeps its width; the control goes under it where both don't fit.
+        let title_w = ui
+            .painter()
+            .layout_no_wrap(words.clone(), bold(text::LARGE_TITLE), *ON_SURFACE)
+            .size()
+            .x;
+        let room = width - title_w - space::L;
+        if room >= 160.0 {
+            ui.allocate_ui_with_layout(
+                vec2(width, CONTROL_HEIGHT),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.set_min_size(vec2(width, CONTROL_HEIGHT));
+                    ui.add(egui::Label::new(title).extend());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        self.scope_control(ui, view, room.min(360.0), commands);
+                    });
+                },
             );
-            if self.screen == Screen::Settings {
-                ui.label(
-                    RichText::new(tr("Applies to every PC and game unless overridden"))
-                        .font(regular(text::BODY))
-                        .color(ON_SURFACE_VARIANT),
-                );
-            }
+        } else {
+            ui.add(egui::Label::new(title).wrap());
+            ui.add_space(space::XS);
+            self.scope_control(ui, view, width, commands);
         }
         ui.add_space(space::S);
-        if let Some(link) = manage {
-            self.focus_item(&link, "profiles-notice", false);
-            if link.clicked() {
-                self.focused_key = Some("profiles-notice".into());
-                return true;
-            }
-        }
         false
     }
 
@@ -1459,9 +1476,7 @@ impl Launcher {
             if searching && !profile_result && rows.found.iter().sum::<usize>() == 0 {
                 clear_search = no_results(ui, self.settings_view.query.trim());
             }
-            if open != ESSENTIALS || searching {
-                ui.add_space(space::XL);
-            }
+            ui.add_space(space::XL);
         }
         if clear_search {
             self.settings_view.query.clear();

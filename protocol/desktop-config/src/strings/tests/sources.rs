@@ -1,7 +1,7 @@
 //! Source inventories for the desktop localization table tests (`SOURCES` and `MARKED_ONLY`).
 
 /// The UI sources, up to their test modules.
-pub(super) const SOURCES: [(&str, &str); 125] = [
+pub(super) const SOURCES: [(&str, &str); 127] = [
     ("strings.rs", include_str!("../../strings.rs")),
     ("app_types.rs", include_str!("../../app_types.rs")),
     ("failure_text.rs", include_str!("../../failure_text.rs")),
@@ -128,8 +128,16 @@ pub(super) const SOURCES: [(&str, &str); 125] = [
         include_str!("../../../../desktop-ui/src/ui/settings/profiles.rs"),
     ),
     (
+        "ui/settings/row.rs",
+        include_str!("../../../../desktop-ui/src/ui/settings/row.rs"),
+    ),
+    (
         "ui/settings/rows.rs",
         include_str!("../../../../desktop-ui/src/ui/settings/rows.rs"),
+    ),
+    (
+        "ui/settings/scope.rs",
+        include_str!("../../../../desktop-ui/src/ui/settings/scope.rs"),
     ),
     (
         "ui/settings/ios.rs",
