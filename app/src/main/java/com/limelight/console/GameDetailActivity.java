@@ -85,7 +85,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     private int heldNow;
     long countdownEnd;
     String stableId;
-    /** The UUID the PC's app list gives {@link #model}'s game, or "": a native library entry does not carry it. */
+    /** The UUID a start from the PC's app list knows {@link #model}'s game by, or "": a native library entry has none. */
     String listedUuid = "";
     /** {@link #model} comes from a finished read of the PC, not from what was saved or a poll's redraw of it. */
     boolean modelLive;
@@ -452,7 +452,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
                       boolean control, boolean done, boolean live, int starVersion, Boolean starred) {
         GameDetailModel next = modelOf(snapshot, computer, online, nativeHost, control);
         String listed = next.source == null ? ""
-                : new com.limelight.nativeapi.CachedAppListSource(getCacheDir()).uuidOf(computer, next.source.installId);
+                : new com.limelight.nativeapi.CachedAppListSource(getCacheDir()).uuidOf(computer, next.source.installId, next.appId);
         runOnUiThread(() -> {
             if (mine != generation || !shown || isFinishing() || isDestroyed()
                     || !HostFeed.samePc(computer, currentHost())) {
@@ -460,6 +460,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
             }
             model = next;
             listedUuid = listed;
+            com.limelight.preferences.AppStreamSettings.adoptIdOnly(this, hostUuid, listed, next.appId);
+            com.limelight.preferences.AppQuitOnLeave.adoptIdOnly(this, hostUuid, listed, next.appId);
             modelLive = live;
             if (starred != null && starVersion == favouriteVersion) {
                 favouriteCache = starred;

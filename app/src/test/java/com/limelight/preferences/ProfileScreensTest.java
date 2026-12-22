@@ -103,30 +103,45 @@ public class ProfileScreensTest {
     public void aLibraryGamesValuesReplaceTheOnesSavedFromThePcsList() {
         HostCapabilityCache.save(app, "pc", TestHosts.rubylight());
         AppStreamSettings.save(app, "pc", "game", 4, HostStreamProfile.deserialize("v2;hdr=true"));
-        // As 8.0.1 left a game saved on its page: under the numeric ID alone.
-        AppStreamSettings.save(app, "pc", null, 5, HostStreamProfile.deserialize("v2;refresh=12000"));
-        for (int id : new int[] {4, 5}) {
-            Intent intent = HostStreamSettings.intentForGame(app, "pc", "Den PC", null, id, "Racer")
-                    .putExtra(HostStreamSettings.EXTRA_APP_STABLE_ID, id == 4 ? "game" : "other");
-            ActivityController<HostStreamSettings> controller =
-                    Robolectric.buildActivity(HostStreamSettings.class, intent).setup();
-            try {
-                HostStreamSettings screen = controller.get();
-                if (id == 4) {
-                    assertEquals(Boolean.TRUE, screen.overrides.hdr);
-                    screen.overrides.hdr = false;
-                } else {
-                    assertEquals(Integer.valueOf(12000), screen.overrides.refreshRateX100);
-                }
-                screen.findViewById(R.id.host_profile_save).performClick();
-            } finally {
-                controller.pause().stop().destroy();
-            }
+        Intent intent = HostStreamSettings.intentForGame(app, "pc", "Den PC", null, 4, "Racer")
+                .putExtra(HostStreamSettings.EXTRA_APP_STABLE_ID, "game");
+        ActivityController<HostStreamSettings> controller =
+                Robolectric.buildActivity(HostStreamSettings.class, intent).setup();
+        try {
+            HostStreamSettings screen = controller.get();
+            assertEquals(Boolean.TRUE, screen.overrides.hdr);
+            screen.overrides.hdr = false;
+            screen.updateSaveState();
+            android.view.View save = screen.findViewById(R.id.host_profile_save);
+            assertEquals(android.view.View.VISIBLE, save.getVisibility());
+            assertTrue(save.isEnabled());
+            save.performClick();
+        } finally {
+            controller.pause().stop().destroy();
         }
         assertEquals(Boolean.FALSE, AppStreamSettings.load(app, "pc", "game", 4).hdr);
         assertEquals(Boolean.FALSE, HostStreamProfile.deserialize(
                 AppStreamSettings.raw(app, "pc", "", "game", 4)).hdr);
+    }
+
+    /** What 8.0.1 saved on a game's page is under the numeric ID alone, where a start from the PC's list does not look. */
+    @Test
+    public void valuesKeptUnderTheIdAloneMoveToTheUuidOnce() {
+        AppStreamSettings.save(app, "pc", null, 5, HostStreamProfile.deserialize("v2;refresh=12000"));
+        AppStreamSettings.adoptIdOnly(app, "pc", "other", 5);
         assertEquals(Integer.valueOf(12000), AppStreamSettings.load(app, "pc", "other", 5).refreshRateX100);
+
+        AppStreamSettings.adoptIdOnly(app, "pc", "third", 5);
+        assertTrue("the id is another game's now", AppStreamSettings.load(app, "pc", "third", 5).isEmpty());
+
+        AppStreamSettings.save(app, "pc", "other", 5, new HostStreamProfile());
+        AppStreamSettings.adoptIdOnly(app, "pc", "other", 5);
+        assertTrue("a reset stays", AppStreamSettings.load(app, "pc", "other", 5).isEmpty());
+
+        AppStreamSettings.save(app, "pc", "game", 4, HostStreamProfile.deserialize("v2;hdr=true"));
+        AppStreamSettings.save(app, "pc", null, 4, HostStreamProfile.deserialize("v2;hdr=false"));
+        AppStreamSettings.adoptIdOnly(app, "pc", "game", 4);
+        assertEquals("a value under the UUID wins", Boolean.TRUE, AppStreamSettings.load(app, "pc", "game", 4).hdr);
     }
 
     @Test

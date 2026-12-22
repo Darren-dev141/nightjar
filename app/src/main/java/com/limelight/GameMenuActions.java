@@ -768,7 +768,7 @@ final class GameMenuActions {
 
     private boolean quitsOnLeave() {
         boolean chosen = AppQuitOnLeave.isEnabled(game, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID),
-                game.app.getAppUuid(), game.app.getAppId());
+                game.app.getAppUuid(), game.app.getStableId(), game.app.getAppId());
         return com.limelight.nvstream.jni.NightjarPolicyJni.exitQuitsOnLeave(chosen, game.app.getRole().ordinal(),
                 game.connected, DualScreen.isSecond(game.getIntent()));
     }

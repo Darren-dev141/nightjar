@@ -476,8 +476,9 @@ public class GameDetailShellTest {
         }
         com.limelight.nativeapi.CachedAppListSource list =
                 new com.limelight.nativeapi.CachedAppListSource(context.getCacheDir());
-        assertEquals("T-PORTAL", list.uuidOf(tower(), model.source.installId));
-        assertEquals("an id the host made up is not a UUID of its list", "", list.uuidOf(tower(), "made-up"));
+        assertEquals("T-PORTAL", list.uuidOf(tower(), model.source.installId, 11));
+        assertEquals("an id the host made up is not a UUID of its list", "", list.uuidOf(tower(), "made-up", 12));
+        assertEquals("a list from before the game was added", "t-new", list.uuidOf(tower(), "t-new", 13));
 
         ComputerDetails launches = tower();
         launches.permission = ComputerDetails.PERMISSION_LIST | ComputerDetails.PERMISSION_LAUNCH;
@@ -485,7 +486,13 @@ public class GameDetailShellTest {
         try {
             Detail page = loaded(controller);
             page.listedUuid = "T-PORTAL";
+            com.limelight.preferences.AppQuitOnLeave.setEnabled(page, "tower", "T-PORTAL", 99, true);
             page.render(model, launches);
+            com.google.android.material.materialswitch.MaterialSwitch toggle =
+                    page.findViewById(R.id.detail_quit_on_leave_switch);
+            assertTrue("set in the PC's list, before the game's id moved", toggle.isChecked());
+            page.findViewById(R.id.detail_quit_on_leave).performClick();
+            assertFalse(com.limelight.preferences.AppQuitOnLeave.isEnabled(page, "tower", "T-PORTAL", 11));
             page.findViewById(R.id.detail_quit_on_leave).performClick();
             assertTrue(com.limelight.preferences.AppQuitOnLeave.isEnabled(page, "tower", "T-PORTAL", 11));
             assertTrue(page.findViewById(R.id.detail_profile).performClick());

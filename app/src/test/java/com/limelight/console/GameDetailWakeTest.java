@@ -29,6 +29,8 @@ import com.limelight.nativeapi.ConsoleRepository;
 import com.limelight.nativeapi.NativeApiFixtures;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
+import com.limelight.preferences.AppQuitOnLeave;
+import com.limelight.preferences.AppStreamSettings;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 
@@ -261,6 +263,42 @@ public class GameDetailWakeTest {
                     org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
         } finally {
             page.close();
+        }
+    }
+
+    /** As 8.0.1 left them, under the numeric ID alone: opening the page is enough for a start from the PC's list. */
+    @Test
+    public void openingThePageMovesItsOwnValuesToTheUuidWithAndWithoutThePcsList() throws Exception {
+        for (String listed : new String[] {null, "T-PORTAL"}) {
+            String uuid = listed == null ? "t-portal" : listed;
+            for (String store : new String[] {"AppStreamSettings", "AppQuitOnLeave"}) {
+                context.getSharedPreferences(store, Context.MODE_PRIVATE).edit().clear().commit();
+            }
+            context.getSharedPreferences("AppStreamSettings", Context.MODE_PRIVATE).edit()
+                    .putString("tower/id:11", "v2;refresh=12000").commit();
+            AppQuitOnLeave.setEnabled(context, "tower", null, 11, true);
+            if (listed != null) {
+                try (java.io.OutputStream out = com.limelight.utils.CacheHelper.openCacheFileForOutput(
+                        context.getCacheDir(), "applist", "tower")) {
+                    out.write(("<root status_code=\"200\"><App><AppTitle>Portal</AppTitle><ID>11</ID><UUID>" + listed
+                            + "</UUID></App></root>").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
+            Page page = new Page("aa:bb:cc:dd:ee:ff");
+            try {
+                await(() -> page.screen.listedUuid.equals(uuid));
+                assertEquals(Integer.valueOf(12000),
+                        AppStreamSettings.load(context, "tower", uuid, 11).refreshRateX100);
+                assertTrue(AppQuitOnLeave.isEnabled(context, "tower", uuid, 11));
+                assertTrue(page.screen.findViewById(R.id.detail_profile).performClick());
+                assertEquals(uuid, shadowOf(page.screen).getNextStartedActivity().getStringExtra("app_stable_id"));
+            } finally {
+                page.close();
+                com.limelight.utils.CacheHelper.deleteCacheFile(context.getCacheDir(), "applist", "tower");
+                for (String store : new String[] {"AppStreamSettings", "AppQuitOnLeave"}) {
+                    context.getSharedPreferences(store, Context.MODE_PRIVATE).edit().clear().commit();
+                }
+            }
         }
     }
 

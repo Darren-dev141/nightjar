@@ -32,6 +32,27 @@ public class AppQuitOnLeaveTest {
         assertFalse(AppQuitOnLeave.contains(null, "abc", 7));
     }
 
+    @Test public void aNativeLibrarysGameIsFoundByItsStableIdWhateverItsIdIsNow() {
+        Set<String> stored = AppQuitOnLeave.with(null, "abc", 7, true);
+        assertTrue("its id moved", AppQuitOnLeave.contains(stored, "", "ABC", 9));
+        assertFalse("another game has its old id now", AppQuitOnLeave.contains(stored, null, "other", 7));
+        assertFalse("a UUID the start knows decides alone", AppQuitOnLeave.contains(stored, "other", "abc", 7));
+        assertTrue(AppQuitOnLeave.contains(Collections.singleton("id:7"), null, "other", 7));
+        assertFalse(AppQuitOnLeave.contains(null, null, "abc", 7));
+    }
+
+    @Test public void aChoiceKeptUnderTheIdAloneMovesToTheUuidOnce() {
+        Application app = RuntimeEnvironment.getApplication();
+        AppQuitOnLeave.setEnabled(app, "pc1", null, 7, true);
+        AppQuitOnLeave.adoptIdOnly(app, "pc1", "abc", 7);
+        assertTrue(AppQuitOnLeave.isEnabled(app, "pc1", "abc", 7));
+        AppQuitOnLeave.adoptIdOnly(app, "pc1", "other", 7);
+        assertFalse("the id belongs to abc now", AppQuitOnLeave.isEnabled(app, "pc1", "other", 7));
+        AppQuitOnLeave.setEnabled(app, "pc1", "abc", 7, false);
+        AppQuitOnLeave.adoptIdOnly(app, "pc1", "abc", 7);
+        assertFalse("switched off stays off", AppQuitOnLeave.isEnabled(app, "pc1", "abc", 7));
+    }
+
     @Test public void hostsWithoutUuidsMatchByIdAndUnknownIdsMatchNothing() {
         Set<String> stored = AppQuitOnLeave.with(null, "", 12, true);
         assertEquals(Collections.singleton("id:12"), stored);

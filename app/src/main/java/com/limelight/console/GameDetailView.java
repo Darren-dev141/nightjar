@@ -567,7 +567,8 @@ final class GameDetailView {
         quitOnLeaveGame = offered ? m : null;
         quitOnLeaveComputer = offered ? computer : null;
         if (!offered) return;
-        boolean enabled = com.limelight.preferences.AppQuitOnLeave.isEnabled(activity, activity.hostUuid, m.source.appUuid, m.appId);
+        boolean enabled = com.limelight.preferences.AppQuitOnLeave.isEnabled(activity, activity.hostUuid,
+                m.source.appUuid, activity.listedUuid, m.appId);
         quitOnLeaveSwitch.setChecked(enabled);
         quitOnLeaveNote.setText(enabled ? R.string.library_quit_on_leave_on : R.string.library_quit_on_leave_off);
         quitOnLeave.setContentDescription(activity.getString(R.string.settings_joined,
