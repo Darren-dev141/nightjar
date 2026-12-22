@@ -545,3 +545,27 @@ fn a_screen_reader_hears_which_shortcut_and_hotkey_a_button_is_for() {
         assert!(said(&f, button, row), "{button}");
     }
 }
+
+#[test]
+fn a_controller_reads_a_long_list_of_shortcuts_before_importing_it() {
+    let mut f = Frames::new(record("Studio", true, false), Reach::Online);
+    let mut entries = crate::shortcuts::Shortcuts::default();
+    entries.data = (1..=40)
+        .map(|n| crate::shortcuts::Shortcut {
+            id: n.to_string(),
+            name: format!("Shortcut {n}"),
+            keys: vec!["F1".into()],
+        })
+        .collect();
+    f.l.ask(Dialog::ImportShortcuts(entries));
+    f.settle();
+    assert!(shows(&f, "Shortcut 1 · F1") && !shows(&f, "Shortcut 40 · F1"));
+    for _ in 0..20 {
+        pad_press(&mut f, Key::ArrowDown);
+    }
+    assert!(shows(&f, "Shortcut 40 · F1"), "{:?}", f.drawn);
+    for _ in 0..20 {
+        pad_press(&mut f, Key::ArrowUp);
+    }
+    assert!(shows(&f, "Shortcut 1 · F1"), "{:?}", f.drawn);
+}

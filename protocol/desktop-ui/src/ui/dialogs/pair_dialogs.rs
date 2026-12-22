@@ -624,6 +624,14 @@ impl Launcher {
                             for entry in &entries.data {
                                 ui.label(format!("{} · {}", entry.name, entry.keys.join(" + ")));
                             }
+                            // Nothing in the list takes the focus: Up and Down read on in it.
+                            let direction = ui.input(|i| {
+                                f32::from(u8::from(i.key_pressed(Key::ArrowUp)))
+                                    - f32::from(u8::from(i.key_pressed(Key::ArrowDown)))
+                            });
+                            if direction != 0.0 {
+                                ui.scroll_with_delta(vec2(0.0, direction * 120.0));
+                            }
                         });
                     dialog_buttons(ui, |ui| {
                         if primary_button(ui, "Import").clicked() {
