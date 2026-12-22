@@ -184,8 +184,9 @@ impl Launcher {
         let bar = Rect::from_min_size(Pos2::new(slot.left(), top), vec2(width, chips_h));
         if top > slot.top() {
             // Held: the page goes by under the canvas's own colour, not through the chips.
+            let backing = bar.expand2(vec2(space::S, space::XS));
             ui.painter()
-                .rect_filled(bar.expand2(vec2(space::S, space::XS)), 0.0, *NIGHT);
+                .rect_filled(backing, 0.0, frame::canvas(ui.ctx()));
         }
         // iPhone Duo: wrapped rows start at the bar's top. Centred in a bar as tall as the rows of the
         // frame before, they add to its height every frame and push the page out of reach.
