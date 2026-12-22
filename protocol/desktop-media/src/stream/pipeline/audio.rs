@@ -498,8 +498,10 @@ struct DirectOutput {
     placed: bool,
     /// The app is in the background, or a call or Siri has the sound.
     held: bool,
-    /// The route or the devices changed; for placed surround on a Mac, the kind of output.
-    changed: bool,
+    /// The system told of another route or device.
+    news: bool,
+    /// Placed surround was made for another kind of output than the one in use.
+    outdated: bool,
     /// SDL opened a microphone in this stream.
     microphone: bool,
     /// For how long it has not asked for sound though it could.
@@ -520,14 +522,15 @@ enum Direct {
 /// to SDL, which else gives iOS' audio session a category for recording alone, and ends the
 /// session with the microphone. On iOS and tvOS a new route, the end of a call and the way back
 /// from the background need a new output; macOS moves it to a new default output itself, but
-/// placed surround is made for headphones or for speakers, so it opens again there too.
+/// placed surround is made for headphones or for speakers, so it opens again there too, once: SDL
+/// and the output watch both tell of the same headphones.
 #[cfg(any(target_vendor = "apple", test))]
 fn direct_output(output: DirectOutput) -> Direct {
     if output.held {
         Direct::Keep
     } else if output.mobile && output.microphone {
         Direct::GiveUp
-    } else if (output.mobile || output.placed) && output.changed {
+    } else if output.news && (output.mobile || output.placed && output.outdated) {
         Direct::Reopen
     } else if output.silent_us >= DIRECT_STALLED_US {
         Direct::GiveUp
@@ -1092,8 +1095,6 @@ impl Audio {
         let news = generation != self.last_device_gen;
         let held = crate::ios_bridge::audio_is_interrupted()
             || (mobile && self.shared.background_muted.load(Ordering::Relaxed));
-        // SDL and the output watch both tell of the same headphones: one new output does.
-        let changed = news && (mobile || output.placed().is_none_or(|placed| placed.outdated()));
         let now = now_us();
         if held || news {
             self.core_audio_excused_us = now;
@@ -1102,7 +1103,8 @@ impl Audio {
             mobile,
             placed: output.placed().is_some(),
             held,
-            changed,
+            news,
+            outdated: news && output.placed().is_some_and(|placed| placed.outdated()),
             microphone: self.shared.sdl_microphone.load(Ordering::Acquire),
             silent_us: now.saturating_sub(output.asked_us().max(self.core_audio_excused_us)),
         });
@@ -1576,18 +1578,19 @@ mod direct_output_tests {
         mobile: true,
         placed: false,
         held: false,
-        changed: false,
+        news: false,
+        outdated: false,
         microphone: false,
         silent_us: 0,
     };
 
     #[test]
     fn a_call_or_the_background_is_no_reason_to_leave_the_direct_output() {
-        for changed in [false, true] {
+        for news in [false, true] {
             for microphone in [false, true] {
                 let held = DirectOutput {
                     held: true,
-                    changed,
+                    news,
                     microphone,
                     silent_us: 60_000_000,
                     ..PHONE
@@ -1597,7 +1600,7 @@ mod direct_output_tests {
         }
         // The sound is ours again: a new output, however long the old one was silent.
         let back = DirectOutput {
-            changed: true,
+            news: true,
             silent_us: 60_000_000,
             ..PHONE
         };
@@ -1606,10 +1609,10 @@ mod direct_output_tests {
 
     #[test]
     fn a_microphone_hands_the_sound_to_sdl_on_phones_only() {
-        for changed in [false, true] {
+        for news in [false, true] {
             let speaking = DirectOutput {
                 microphone: true,
-                changed,
+                news,
                 ..PHONE
             };
             assert_eq!(direct_output(speaking), Direct::GiveUp);
@@ -1623,17 +1626,21 @@ mod direct_output_tests {
 
     #[test]
     fn placed_surround_is_made_again_for_a_new_output_on_a_mac_too() {
-        let mac = |placed, changed| {
+        let told = |mobile, placed, outdated| {
             direct_output(DirectOutput {
-                mobile: false,
+                mobile,
                 placed,
-                changed,
+                news: true,
+                outdated,
                 ..PHONE
             })
         };
-        assert_eq!(mac(true, true), Direct::Reopen);
-        assert_eq!(mac(true, false), Direct::Keep);
-        assert_eq!(mac(false, true), Direct::Keep);
+        assert_eq!(told(false, true, true), Direct::Reopen);
+        assert_eq!(told(false, true, false), Direct::Keep, "told twice of one");
+        assert_eq!(told(false, false, false), Direct::Keep);
+        for placed in [false, true] {
+            assert_eq!(told(true, placed, false), Direct::Reopen, "iOS' route");
+        }
     }
 
     #[test]

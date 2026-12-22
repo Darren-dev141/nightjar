@@ -4,9 +4,7 @@
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::{JNI_FALSE, jboolean, jint};
-use nightjar_policy::spatial_sound::{
-    By, Device, Output, Pc, Plan, Surround, follow, plan, put_back, state,
-};
+use nightjar_policy::spatial_sound::{By, Device, Output, Pc, Plan, Surround, follow, plan, state};
 
 const OUTPUT_MASK: i32 = 3;
 const SPEAKERS: i32 = 1;
@@ -107,7 +105,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_spatial
 }
 
 /// The PC's headphone surround to write after the output went from `was_bits` to `device_bits`:
-/// 1 on, 0 off, -1 leave it.
+/// 1 on, 0 off, -1 leave it. `ends_with_stream`: the PC forgets the change with the stream.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_spatialSoundFollow(
     _: JNIEnv,
@@ -116,6 +114,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_spatial
     was_bits: jint,
     device_bits: jint,
     pc_on: jboolean,
+    ends_with_stream: jboolean,
 ) -> jint {
     let by = [By::Nobody, By::Device, By::Pc]
         .into_iter()
@@ -126,21 +125,9 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_spatial
         device(was_bits),
         device(device_bits),
         pc_on != JNI_FALSE,
+        ends_with_stream != JNI_FALSE,
     )
     .map_or(-1, i32::from)
-}
-
-/// The PC's headphone surround to write as the stream ends: 1 on, 0 off, -1 leave it. `chosen`:
-/// the player's own switch in this stream, in the same numbers.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_spatialSoundPutBack(
-    _: JNIEnv,
-    _: JClass,
-    followed: jboolean,
-    chosen: jint,
-) -> jint {
-    let chosen = (chosen >= 0).then_some(chosen == 1);
-    put_back(followed != JNI_FALSE, chosen).map_or(-1, i32::from)
 }
 
 #[cfg(test)]

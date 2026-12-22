@@ -4,12 +4,13 @@
 
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nightjar_policy::spatial_sound::{Device, Output};
 use serde::Deserialize;
 
-/// A sound server that hangs doesn't hold up the start of a stream for longer.
+/// A sound server that hangs doesn't hold up the start of a stream for longer, however many
+/// questions there are.
 const PATIENCE: Duration = Duration::from_millis(500);
 
 #[derive(Default, Deserialize)]
@@ -93,15 +94,20 @@ fn kind(sinks: &[u8], default: &str, wanted: &str) -> Output {
 
 fn pactl(args: &[&str]) -> Command {
     let mut command = Command::new("pactl");
-    // Numbers with a comma make its JSON invalid.
+    // Numbers with a comma make its JSON invalid, and its words for events are translated. Names
+    // of outputs come as they are.
     crate::amd_decode::for_child(&mut command)
-        .env("LC_NUMERIC", "C")
+        .env("LC_ALL", "C")
         .args(args);
     command
 }
 
-fn ask(args: &[&str]) -> Vec<u8> {
-    crate::clipboard_files::run_with_timeout(pactl(args), PATIENCE)
+fn ask(question: Command, until: Instant) -> Vec<u8> {
+    let left = until.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Vec::new();
+    }
+    crate::clipboard_files::run_with_timeout(question, left)
         .filter(|answer| answer.status.success())
         .map(|answer| answer.stdout)
         .unwrap_or_default()
@@ -109,12 +115,17 @@ fn ask(args: &[&str]) -> Vec<u8> {
 
 /// What the sound server says about the output named `wanted` (empty is the default one).
 pub(super) fn probe(wanted: &str) -> Device {
+    probe_with(wanted, PATIENCE, pactl)
+}
+
+fn probe_with(wanted: &str, patience: Duration, pactl: impl Fn(&[&str]) -> Command) -> Device {
+    let until = Instant::now() + patience;
     let default = if wanted.trim().is_empty() {
-        ask(&["get-default-sink"])
+        ask(pactl(&["get-default-sink"]), until)
     } else {
         Vec::new()
     };
-    let sinks = ask(&["-f", "json", "list", "sinks"]);
+    let sinks = ask(pactl(&["-f", "json", "list", "sinks"]), until);
     Device {
         output: kind(&sinks, &String::from_utf8_lossy(&default), wanted),
         ..Device::default()
@@ -123,9 +134,7 @@ pub(super) fn probe(wanted: &str) -> Device {
 
 /// `pactl` telling of every change until it is killed. None without it.
 pub(super) fn events() -> Option<Child> {
-    // Its words for the events are translated.
     pactl(&["subscribe"])
-        .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -262,6 +271,45 @@ mod tests {
             kind(&list, "alsa_output.pci.analog-stereo", "Gone"),
             Output::Unknown
         );
+    }
+
+    /// A `pactl` that answers every question with a script of `sh`.
+    fn answering(script: impl Fn(&str) -> String) -> impl Fn(&[&str]) -> Command {
+        move |args| {
+            let mut command = Command::new("sh");
+            command.arg("-c").arg(script(args[0]));
+            command
+        }
+    }
+
+    #[test]
+    fn a_sound_server_that_hangs_is_given_up_once_for_all_questions() {
+        let list = String::from_utf8(sinks("hdmi-output-1", "HDMI", "", "pci")).unwrap();
+        let answers = |question: &str| match question {
+            "get-default-sink" => "echo alsa_output.pci.analog-stereo".to_owned(),
+            _ => format!("echo '{list}'"),
+        };
+        let quick = probe_with("", Duration::from_secs(20), answering(answers));
+        assert_eq!(quick.output, Output::Speakers);
+        // The first question takes nearly all of the time, so the second has only the rest.
+        let started = Instant::now();
+        let slow = answering(|question| match question {
+            "get-default-sink" => "sleep 1.8; echo a".into(),
+            _ => "sleep 20".into(),
+        });
+        assert_eq!(
+            probe_with("", Duration::from_secs(2), slow).output,
+            Output::Unknown
+        );
+        let took = started.elapsed();
+        assert!(took < Duration::from_millis(3500), "{took:?}");
+    }
+
+    #[test]
+    fn the_players_locale_changes_nothing_in_its_answers() {
+        let command = pactl(&["subscribe"]);
+        let all = command.get_envs().find(|(name, _)| *name == "LC_ALL");
+        assert_eq!(all.and_then(|(_, value)| value), Some("C".as_ref()));
     }
 
     #[test]

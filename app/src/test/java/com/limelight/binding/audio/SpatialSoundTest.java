@@ -50,7 +50,7 @@ public class SpatialSoundTest {
         device = SPEAKERS;
         sound.refresh();
         assertEquals(STATE_NOT_HERE, sound.state(false, null));
-        assertNull(sound.follow(false));
+        assertNull(sound.follow(false, true));
     }
 
     @Test public void otherHeadphonesGetThePcsRendering() {
@@ -64,18 +64,18 @@ public class SpatialSoundTest {
         assertEquals(STATE_NOT_HERE, sound.state(true, "stereo_endpoint"));
         device = SPEAKERS;
         sound.refresh();
-        assertEquals(Boolean.FALSE, sound.follow(true));
-        sound.followed(true);
-        assertNull("switched on again in the menu", sound.follow(true));
+        assertEquals(Boolean.FALSE, sound.follow(true, true));
+        sound.followed();
+        assertNull("switched on again in the menu", sound.follow(true, true));
         assertEquals(STATE_NOT_HERE, sound.state(true, null));
         // Headphones Android renders for don't get the PC's rendering on top, now or later.
         device = HEADPHONES;
         sound.refresh();
-        assertEquals(Boolean.TRUE, sound.follow(false));
-        sound.followed(true);
+        assertEquals(Boolean.TRUE, sound.follow(false, true));
+        sound.followed();
         device = HEADPHONES | RENDERS;
         sound.refresh();
-        assertEquals(Boolean.FALSE, sound.follow(true));
+        assertEquals(Boolean.FALSE, sound.follow(true, true));
         assertEquals(STATE_NEXT_STREAM, sound.state(true, null));
         // This device's own rendering keeps the PC's off, even where the PC has it on for every stream.
         assertEquals(Boolean.FALSE, planned(HEADPHONES | RENDERS, RUBYLIGHT, 8, 0x63F).headphoneSurround());

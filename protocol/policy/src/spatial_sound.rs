@@ -92,18 +92,19 @@ fn takes_the_pcs(device: Device) -> bool {
 /// The PC's headphone surround to write while a stream runs, after the output went from `was` to
 /// `now`: off where it doesn't belong and on again where it does. `None` when the PC doesn't
 /// render this stream or has it that way already (`pc_on`), and between two outputs of a kind,
-/// which leaves what the player switched in the menu alone.
-pub fn follow(by: By, was: Device, now: Device, pc_on: bool) -> Option<bool> {
+/// which leaves what the player switched in the menu alone. `ends_with_stream`: the PC forgets
+/// the change with the stream (`Audio::changes_end_with_stream`). One that would start the
+/// game's next stream with it, whatever it is set to itself, is never written to.
+pub fn follow(
+    by: By,
+    was: Device,
+    now: Device,
+    pc_on: bool,
+    ends_with_stream: bool,
+) -> Option<bool> {
     let wanted = takes_the_pcs(now);
-    (by == By::Pc && wanted != takes_the_pcs(was) && wanted != pc_on).then_some(wanted)
-}
-
-/// The PC's headphone surround to write as a stream ends. Rubylight up to 8.0.2 starts the same
-/// game's next stream with the last value written, whoever wrote it. `followed`: that was
-/// [`follow`], not the player. `chosen`: what the player switched it to in this stream, if at all;
-/// without that it goes back to off, as a PC comes.
-pub fn put_back(followed: bool, chosen: Option<bool>) -> Option<bool> {
-    followed.then_some(chosen.unwrap_or(false))
+    (by == By::Pc && ends_with_stream && wanted != takes_the_pcs(was) && wanted != pc_on)
+        .then_some(wanted)
 }
 
 /// What the PC's headphone surround comes to in a stream.
@@ -155,18 +156,6 @@ impl State {
     /// Its place in [`Self::ALL`], as Android reads it.
     pub fn code(self) -> i32 {
         self as i32
-    }
-
-    /// The English text; empty with the setting off.
-    pub fn text(self) -> &'static str {
-        match self {
-            Self::Off => "",
-            Self::Device => "Spatial sound: this device does it",
-            Self::DeviceHeadTracking => "Spatial sound: this device does it, with head tracking",
-            Self::Pc => "Spatial sound: your PC does it",
-            Self::NotHere => "Spatial sound: not on this output",
-            Self::NextStream => "Spatial sound: from the next stream",
-        }
     }
 }
 
@@ -321,20 +310,32 @@ mod tests {
     fn a_new_output_switches_the_pcs_rendering_but_nothing_else() {
         let of = |output| device(output, false);
         let (buds, speakers) = (of(Output::Headphones), of(Output::Speakers));
-        assert_eq!(follow(By::Pc, buds, speakers, true), Some(false));
-        assert_eq!(follow(By::Pc, buds, speakers, false), None);
-        assert_eq!(follow(By::Pc, speakers, buds, false), Some(true));
-        assert_eq!(follow(By::Pc, speakers, buds, true), None);
+        assert_eq!(follow(By::Pc, buds, speakers, true, true), Some(false));
+        assert_eq!(follow(By::Pc, buds, speakers, false, true), None);
+        assert_eq!(follow(By::Pc, speakers, buds, false, true), Some(true));
+        assert_eq!(follow(By::Pc, speakers, buds, true, true), None);
         assert_eq!(
-            follow(By::Pc, buds, of(Output::Unknown), false),
+            follow(By::Pc, buds, of(Output::Unknown), false, true),
             None,
             "the player switched it off in the menu"
         );
         for by in [By::Nobody, By::Device] {
             for was in OUTPUTS {
                 for now in OUTPUTS {
-                    assert_eq!(follow(by, of(was), of(now), true), None);
-                    assert_eq!(follow(by, of(was), of(now), false), None);
+                    assert_eq!(follow(by, of(was), of(now), true, true), None);
+                    assert_eq!(follow(by, of(was), of(now), false, true), None);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_pc_that_keeps_the_change_for_the_next_stream_is_left_alone() {
+        for was in OUTPUTS {
+            for now in OUTPUTS {
+                for (renders, pc_on) in [(false, false), (false, true), (true, true)] {
+                    let (was, now) = (device(was, false), device(now, renders));
+                    assert_eq!(follow(By::Pc, was, now, pc_on, false), None);
                 }
             }
         }
@@ -347,13 +348,13 @@ mod tests {
             device(Output::Headphones, true),
         );
         assert_eq!(
-            follow(By::Pc, plain, can, true),
+            follow(By::Pc, plain, can, true, true),
             Some(false),
             "placed twice"
         );
-        assert_eq!(follow(By::Pc, can, plain, false), Some(true));
+        assert_eq!(follow(By::Pc, can, plain, false, true), Some(true));
         let speakers = device(Output::Speakers, false);
-        assert_eq!(follow(By::Pc, speakers, can, false), None);
+        assert_eq!(follow(By::Pc, speakers, can, false, true), None);
         // The device does it from the next stream, and until then nobody is said to.
         for surround in [Surround::Active, Surround::Later, Surround::Never] {
             assert_eq!(state(true, 2, can, RUBYLIGHT, surround), State::NextStream);
@@ -379,14 +380,6 @@ mod tests {
                 assert_eq!(of(on, Some(never)), State::NotHere, "{never}");
             }
         }
-    }
-
-    #[test]
-    fn a_followed_value_is_put_back_and_the_players_own_stays() {
-        assert_eq!(put_back(false, None), None, "nothing was written");
-        assert_eq!(put_back(true, None), Some(false));
-        assert_eq!(put_back(true, Some(true)), Some(true));
-        assert_eq!(put_back(false, Some(true)), None, "the player wrote last");
     }
 
     #[test]
@@ -420,10 +413,9 @@ mod tests {
     }
 
     #[test]
-    fn a_state_keeps_its_number_and_says_something() {
+    fn a_state_keeps_its_number() {
         for (code, state) in State::ALL.into_iter().enumerate() {
             assert_eq!(state.code(), code as i32);
-            assert_eq!(state.text().is_empty(), state == State::Off);
         }
     }
 }

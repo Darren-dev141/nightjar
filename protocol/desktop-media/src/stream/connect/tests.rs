@@ -242,3 +242,40 @@ fn the_7_1_4_choice_round_trips_through_the_settings_file() {
         AudioChannels::Surround714
     );
 }
+
+#[test]
+fn a_stream_with_spatial_sound_reads_the_pcs_list_once_before_it_asks() {
+    use nightjar_core::http::Error;
+    use std::cell::Cell;
+    let list = || {
+        let text = r#"{"api_version":1,"host":{"name":"PC","version":"8.1.0","unique_id":"uid"},"features":["audio.headphone_surround"],"permissions":{"list":true,"view":true,"launch":true,"host_control":false}}"#;
+        serde_json::from_str::<NativeCapabilities>(text).unwrap()
+    };
+    let mut plan = replace_tests::launch_plan();
+    plan.record.unique_id = "uid".into();
+    plan.info = ServerInfo::parse(
+        include_str!("../../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml"),
+        47989,
+    )
+    .unwrap();
+    let reads = Cell::new(0);
+    let read = || {
+        reads.set(reads.get() + 1);
+        Ok(list())
+    };
+    run::read_the_list(&mut plan, AppRole::Stream, read).unwrap();
+    assert_eq!(reads.get(), 0, "switched off");
+    plan.settings.spatial_sound = true;
+    let silent = || Err(Error::Io(std::io::ErrorKind::TimedOut.into()));
+    run::read_the_list(&mut plan, AppRole::Stream, silent).unwrap();
+    assert!(plan.native.is_none(), "the stream starts without it");
+    assert!(!plan.info.capabilities.has(Feature::HeadphoneSurround));
+    for _ in 0..2 {
+        run::read_the_list(&mut plan, AppRole::Stream, read).unwrap();
+        assert!(plan.info.capabilities.has(Feature::HeadphoneSurround));
+    }
+    assert_eq!(reads.get(), 1);
+    plan.native = None;
+    plan.record.unique_id = "another".into();
+    assert!(run::read_the_list(&mut plan, AppRole::Stream, read).is_err());
+}
