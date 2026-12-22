@@ -24,7 +24,7 @@ import com.limelight.ui.ShellFrame;
 final class AllGamesFrame {
     /** Under the frame's bar, and between the head and the covers, whose own inset comes on top. */
     private static final int OVER_HEAD_DP = 8, UNDER_HEAD_DP = 8;
-    private static final int HINTS_BOTTOM_DP = 18, HINTS_ROOM_DP = 48, UNDER_LAST_DP = 16;
+    private static final int UNDER_LAST_DP = 16, BETWEEN_ROWS_DP = 16;
 
     private final Activity activity;
     private final PageMetrics metrics;
@@ -52,6 +52,7 @@ final class AllGamesFrame {
         head = activity.findViewById(R.id.all_games_header);
         empty = activity.findViewById(R.id.all_games_empty);
         hints = activity.findViewById(R.id.all_games_hints);
+        HomeHints.fade(hints);
         list.setVerticalFadingEdgeEnabled(television);
         list.setFadingEdgeLength(metrics.px(16));
         list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -59,6 +60,12 @@ final class AllGamesFrame {
             list.setClipBounds(television || searching() ? new Rect(0, 0, r - l, b - t) : null);
             if (r - l != or - ol) list.post(this::fitColumns);
             follow();
+        });
+        int between = metrics.px(BETWEEN_ROWS_DP);
+        list.addItemDecoration(new RecyclerView.ItemDecoration() {
+            @Override public void getItemOffsets(Rect out, View view, RecyclerView parent, RecyclerView.State state) {
+                out.bottom = between;
+            }
         });
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView view, int dx, int dy) {
@@ -82,7 +89,7 @@ final class AllGamesFrame {
             search.place(left, top, right);
             head.place(left, right);
             ((ViewGroup.MarginLayoutParams) activity.findViewById(R.id.all_games_loading).getLayoutParams()).topMargin = frame.windowTop();
-            hints.setPadding(left + metrics.marginPx(), 0, right + metrics.marginPx(), bottom + metrics.px(HINTS_BOTTOM_DP));
+            HomeHints.place(hints, metrics, left, right, bottom);
             place();
         });
     }
@@ -104,13 +111,15 @@ final class AllGamesFrame {
         int from = (searching ? search.foot() : over + head.getHeight()) + metrics.px(UNDER_HEAD_DP);
         boolean fixed = television || searching;
         FrameLayout.LayoutParams rows = (FrameLayout.LayoutParams) list.getLayoutParams();
-        int listTop = fixed ? from : 0;
+        // The first row's ring has its room inside the list, which ends at its own top.
+        int ring = metrics.px(UNDER_HEAD_DP), listTop = fixed ? from - ring : 0;
         if (rows.topMargin != listTop) {
             rows.topMargin = listTop;
             list.setLayoutParams(rows);
         }
         int side = metrics.marginPx() - activity.getResources().getDimensionPixelSize(R.dimen.cover_inset);
-        list.setPadding(left + side, fixed ? 0 : from, right + side, bottom + metrics.px(television ? HINTS_ROOM_DP : UNDER_LAST_DP));
+        int foot = bottom + (metrics.phone() ? metrics.px(UNDER_LAST_DP) : HomeHints.room(metrics)) - metrics.px(BETWEEN_ROWS_DP);
+        list.setPadding(left + side, fixed ? ring : from, right + side, foot);
         empty.setPadding(left + metrics.marginPx(), from + metrics.px(UNDER_HEAD_DP), right + metrics.marginPx(), 0);
         fitColumns();
         follow();

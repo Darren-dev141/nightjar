@@ -120,7 +120,9 @@ public final class TvAudit {
             if (sp < MIN_TEXT_SP - 0.05f && !chip) {
                 out.add(describe(view) + " text " + Math.round(sp * 10) / 10f + "sp");
             }
-            if (onScreen && !safe.contains(bounds)) out.add(describe(view) + " text in the overscan band at " + bounds.toShortString());
+            // The words themselves: a line at the page's foot may reach under them with its fade.
+            Rect words = new Rect(bounds.left, bounds.top, bounds.right, bounds.bottom - view.getPaddingBottom());
+            if (onScreen && !safe.contains(words)) out.add(describe(view) + " text in the overscan band at " + words.toShortString());
         } else if (view.isFocusable() && onScreen && !fullScreen(bounds, screen) && !safe.contains(bounds)) {
             out.add(describe(view) + " focus stop in the overscan band at " + bounds.toShortString());
         }

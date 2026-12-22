@@ -187,7 +187,9 @@ public class HomeShelvesTest {
         below.getLocationInWindow(where);
         assertEquals(best, Math.abs(where[0] + below.getWidth() / 2 - centre));
 
-        View back = press(below, View.FOCUS_UP);
+        View heading = press(below, View.FOCUS_UP);
+        assertEquals("Up stops on the heading, which opens all of the shelf's games", R.id.shelf_head, heading.getId());
+        View back = press(heading, View.FOCUS_UP);
         assertEquals("back on the card it left", new ConsoleHomeAdapter.Cursor(0, 5), adapter.focusedCard(list));
         assertSame(fifth, back);
     }
@@ -241,7 +243,7 @@ public class HomeShelvesTest {
     @Test
     public void aShelfRecycledAndBroughtBackStaysWhereTheUserScrolledItOnARefresh() throws Exception {
         card(1, 8);
-        int saved = firstVisible(1);
+        int saved = firstVisible(1), savedOffset = offsetOf(1);
         assertTrue(saved > 0);
         // The library leaves the list, which recycles its holder (and keeps where it was), then comes back at that place.
         adapter.submit(hostsOnly());
@@ -249,6 +251,7 @@ public class HomeShelvesTest {
         adapter.submit(model);
         layout();
         assertEquals("the library is back where it was left", saved, firstVisible(1));
+        assertEquals("to the pixel", savedOffset, offsetOf(1));
 
         // The user scrolls it on to another card; that, not the place saved at the recycle, is where a refresh must keep it.
         View eleventh = card(1, 11);
@@ -308,7 +311,10 @@ public class HomeShelvesTest {
     }
 
     @Test
-    public void backOnAMarkedHostCardOnlyUnmarksTheDotsAndACancelledOneDoesNot() {
+    public void backOnAMarkedHostCardOnlyUnmarksTheDotsAndACancelledOneDoesNot() throws Exception {
+        // The PCs stand here only while there is no game.
+        adapter.submit(hostsOnly());
+        layout();
         ConsoleHomeAdapter.Cursor hostAt = new ConsoleHomeAdapter.Cursor(adapter.rowCount() - 1, 0);
         View host = card(hostAt.row, hostAt.card);
         assertTrue(host.requestFocus());
@@ -347,8 +353,8 @@ public class HomeShelvesTest {
         ConsoleHomeAdapter.Cursor onLibrary = adapter.focusedCard(list);
         assertEquals(1, onLibrary.row);
         assertEquals(2, onLibrary.card);
-        // Up to the favourites, then down again: the library shelf has its third card.
-        press(right2, View.FOCUS_UP);
+        // Up past the heading to the favourites, then down again: the library shelf has its third card.
+        press(press(right2, View.FOCUS_UP), View.FOCUS_UP);
         assertEquals(0, adapter.focusedCard(list).row);
         View again = press(adapter.cardView(list, adapter.focusedCard(list)), View.FOCUS_DOWN);
         assertEquals(onLibrary, adapter.focusedCard(list));

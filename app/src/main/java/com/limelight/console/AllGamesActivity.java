@@ -677,7 +677,7 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
     /** A TV's covers have no names: the head has the one of the game the keys are on. */
     private void showFocused(HomeModel.GameCard card) {
         if (!isTelevision()) return;
-        head.nameView().setText(card == null ? null : card.title);
+        head.setName(card == null ? null : card.title);
         head.setNamed(card != null);
     }
 

@@ -382,13 +382,14 @@ public class LibraryCardsTest {
         FrameLayout parent = new FrameLayout(context);
         ShelfAdapter.CardHolder holder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(0));
         adapter.onBindViewHolder(holder, 0);
-        assertEquals(250, holder.itemView.getLayoutParams().width);
+        // The width is the column's: the card itself leaves its margins to the neighbours.
         int inset = context.getResources().getDimensionPixelSize(R.dimen.cover_inset);
+        assertEquals(250 - 2 * inset, holder.itemView.getLayoutParams().width);
         assertEquals((250 - 2 * inset) * 3 / 2, holder.itemView.findViewById(R.id.console_cover_frame).getLayoutParams().height);
         // A narrower screen: the holder already made takes the new width when bound again.
         env.cardWidthPx = 200;
         adapter.onBindViewHolder(holder, 0);
-        assertEquals(200, holder.itemView.getLayoutParams().width);
+        assertEquals(200 - 2 * inset, holder.itemView.getLayoutParams().width);
     }
 
     /** Emulator run: All games on a phone had its cards touching, as each card's margin spilled past its column. */

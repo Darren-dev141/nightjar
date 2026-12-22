@@ -579,27 +579,27 @@ public class AppViewLifecycleTest {
         }
     }
 
+    /** Down from the bar goes straight to the first saved game; Up from it stops on Retry before the bar. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
-    public void tvOfflineBannerWiresShellBarTabNextFocusDown() {
+    public void onATvDownGoesToTheSavedGamesAndUpStopsOnRetry() throws Exception {
         Intent intent = new Intent(RuntimeEnvironment.getApplication(), Library.class)
                 .putExtra(AppView.UUID_EXTRA, "tv-banner-host").putExtra(AppView.NAME_EXTRA, "PC");
-        ActivityController<Library> controller = Robolectric.buildActivity(Library.class, intent).setup();
+        ActivityController<Library> controller = Robolectric.buildActivity(Library.class, intent).setup().visible();
         try {
             Library screen = controller.get();
             savedLibraryOffline(screen, 4);
-            android.view.ViewGroup items = screen.findViewById(R.id.shell_bar_items);
-            assertNotNull(items);
-            assertTrue(items.getChildCount() > 0);
-            for (int i = 0; i < items.getChildCount(); i++) {
-                assertEquals(R.id.library_retry_banner, items.getChildAt(i).getNextFocusDownId());
-            }
-            ReflectionHelpers.callInstanceMethod(screen, "showAppListStatus",
-                    ReflectionHelpers.ClassParameter.from(int.class, 0));
-            idle();
-            for (int i = 0; i < items.getChildCount(); i++) {
-                assertEquals(R.id.fragmentView, items.getChildAt(i).getNextFocusDownId());
-            }
+            com.limelight.ui.TvScreensPreviewTest.settle(screen);
+            com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(screen);
+            View retry = screen.findViewById(R.id.library_retry_banner), grid = screen.findViewById(R.id.fragmentView);
+            assertEquals(View.VISIBLE, retry.getVisibility());
+            assertTrue(screen.findViewById(R.id.shell_pcs).requestFocus());
+            com.limelight.ui.TvScreensPreviewTest.key(screen, android.view.KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue(grid.hasFocus());
+            com.limelight.ui.TvScreensPreviewTest.key(screen, android.view.KeyEvent.KEYCODE_DPAD_UP);
+            assertTrue(retry.isFocused());
+            com.limelight.ui.TvScreensPreviewTest.key(screen, android.view.KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue(grid.hasFocus());
         } finally {
             controller.pause().stop().destroy();
         }

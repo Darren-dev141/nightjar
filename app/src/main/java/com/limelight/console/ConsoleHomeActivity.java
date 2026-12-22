@@ -536,7 +536,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         }
         View top = chrome == null ? null : chrome.topRow();
         if (destinations != null && destinations.downFromHeader(event, top)) return true;
-        if (upToSetupCard(event)) return true;
+        if (passSetupCard(event)) return true;
         // Up from the top of the page goes to the current destination, whatever the focus search would pick. A phone has its
         // destinations at the foot: there it stays in the page's top row.
         if (chrome != null && chrome.form() != GlassForm.PHONE) {
@@ -553,45 +553,56 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     }
 
     /**
-     * Up from the list's first row stops on the set-up card's close button: the card stands between that row and the top
-     * row, and the button is at its far end, where a focus search from the left columns never looks. Up from the button
-     * goes on to the current tab, as it does from the list without the card, and Down from it back to where Up came from.
+     * The set-up card's close button takes its turn on the way up and down: under the stage where that is the list's first row, over
+     * it on a TV, and over the first row without a stage. The button is at the card's far end, where a focus search from the left
+     * columns never looks. Down from it goes back to where Up came from.
      */
-    private boolean upToSetupCard(KeyEvent event) {
-        if (event.getAction() != KeyEvent.ACTION_DOWN || !event.hasNoModifiers()
+    private boolean passSetupCard(KeyEvent event) {
+        boolean up = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP;
+        if (event.getAction() != KeyEvent.ACTION_DOWN || !event.hasNoModifiers() || !up && event.getKeyCode() != KeyEvent.KEYCODE_DPAD_DOWN
                 || setupCard == null || setupCard.getVisibility() != View.VISIBLE) {
             return false;
         }
         View close = setupCard.findViewById(R.id.home_setup_dismiss);
-        if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
-            if (!close.isFocused()) return false;
-            if (empty.isShown()) return recovery.firstAction().requestFocus();
-            View back = setupCardCameFrom == null ? null : setupCardCameFrom.get();
-            setupCardCameFrom = null;
-            // The card it left may be gone since (a reload, a scroll): then the list finds its own.
-            return (back != null && back.isAttachedToWindow() && inList(back) && back.requestFocus()) || list.requestFocus();
-        }
-        if (event.getKeyCode() != KeyEvent.KEYCODE_DPAD_UP) return false;
-        if (empty.hasFocus() && recovery.firstAction().isFocused() && !recovery.canScrollVertically(-1)) {
+        boolean underStage = focus.hasStageRow();
+        if (close.isFocused()) return up ? upFromSetupCard(event, underStage) : downFromSetupCard(underStage);
+        if (up && empty.hasFocus() && recovery.firstAction().isFocused() && !recovery.canScrollVertically(-1)) {
             return close.requestFocus();
         }
-        if (close.isFocused()) {
-            // On a phone the tabs are at the foot: Up from the button stays where the focus search leaves it.
-            return chrome != null && chrome.form() != GlassForm.PHONE
-                    && ShellFocus.upToCurrentTab(this, event, setupCard, chrome.topRow());
-        }
-        View focused = list.findFocus();
-        if (focused == null || !close.isFocusable()) return false;
-        // Still inside the list: this press moves among the rows.
-        if (inList(focused.focusSearch(View.FOCUS_UP))) return false;
-        if (!close.requestFocus()) return false;
-        setupCardCameFrom = new WeakReference<>(focused);
+        View stage = findViewById(R.id.home_stage);
+        View focused = getWindow().getDecorView().findFocus();
+        boolean onStage = isIn(stage, focused);
+        if (!close.isFocusable() || !onStage && !isIn(list, focused)) return false;
+        View next = focused.focusSearch(up ? View.FOCUS_UP : View.FOCUS_DOWN);
+        boolean toStage = isIn(stage, next);
+        boolean passes;
+        if (underStage) passes = up ? !onStage && toStage : onStage && !toStage && isIn(list, next);
+        else passes = up && !toStage && !isIn(list, next);
+        if (!passes || !close.requestFocus()) return false;
+        setupCardCameFrom = new WeakReference<>(up ? focused : next);
         return true;
     }
 
-    private boolean inList(View view) {
+    /** On a phone the tabs are at the foot: with no stage over the card, Up stays where the focus search leaves it. */
+    private boolean upFromSetupCard(KeyEvent event, boolean underStage) {
+        if (underStage) return focus.focusPlay();
+        return chrome != null && chrome.form() != GlassForm.PHONE && ShellFocus.upToCurrentTab(this, event, setupCard, chrome.topRow());
+    }
+
+    private boolean downFromSetupCard(boolean underStage) {
+        if (empty.isShown()) return recovery.firstAction().requestFocus();
+        View back = setupCardCameFrom == null ? null : setupCardCameFrom.get();
+        setupCardCameFrom = null;
+        // The card it left may be gone since (a reload, a scroll): then the page finds its own.
+        if (back != null && back.isAttachedToWindow() && (isIn(list, back) || isIn(findViewById(R.id.home_stage), back)) && back.requestFocus()) {
+            return true;
+        }
+        return !underStage && focus.focusPlay() || list.requestFocus();
+    }
+
+    private static boolean isIn(View parent, View view) {
         for (View at = view; at != null; at = at.getParent() instanceof View ? (View) at.getParent() : null) {
-            if (at == list) return true;
+            if (at == parent) return true;
         }
         return false;
     }

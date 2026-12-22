@@ -112,17 +112,12 @@ public class ShelfFirstCardOverlapTest {
 
             View frame0 = card0.findViewById(R.id.console_cover_frame);
             View frame1 = card1.findViewById(R.id.console_cover_frame);
-            float scale = card0.getScaleX();
             assertTrue("the first card holds focus", card0.isFocused());
-            assertEquals("the ring marks focus without resizing artwork", 1f, scale, 0f);
-            float pivotX = card0.getPivotX();
-            assertEquals("pivot stays centered on card 0", card0.getWidth() / 2f, pivotX, 0.5f);
+            assertEquals("the ring marks focus without resizing artwork", 1f, card0.getScaleX(), 0f);
 
             float outset = res.getDimension(R.dimen.glass_ring_gap) + res.getDimension(R.dimen.glass_ring_width);
-            float ringLeftInCard0 = pivotX + (frame0.getLeft() - outset - pivotX) * scale;
-            float ringRightInCard0 = pivotX + (frame0.getRight() + outset - pivotX) * scale;
-            float ringLeftInShelf = card0.getLeft() + ringLeftInCard0;
-            float ringRightInShelf = card0.getLeft() + ringRightInCard0;
+            float ringLeftInShelf = card0.getLeft() + frame0.getLeft() - outset;
+            float ringRightInShelf = card0.getLeft() + frame0.getRight() + outset;
 
             float card1FrameLeft = card1.getLeft() + frame1.getLeft();
             float card1FrameRight = card1.getLeft() + frame1.getRight();

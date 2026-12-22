@@ -354,56 +354,71 @@ public class HomeSetupCardTest {
         }
     }
 
+    /** As the window does it: the page has the key first, and what it leaves goes to the focus search. */
+    private static View press(HomeShellTest.Home home, int key) {
+        View root = home.getWindow().getDecorView();
+        if (!home.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key))) {
+            int direction = key == android.view.KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : View.FOCUS_DOWN;
+            View next = root.findFocus().focusSearch(direction);
+            if (next != null) next.requestFocus(direction);
+        }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600));
+        return root.findFocus();
+    }
+
+    /** Where the focus stands, by what is on the page from top to bottom. */
+    private static String place(HomeShellTest.Home home, View at) {
+        if (inside(home.findViewById(R.id.shell_bar), at)) return at.isSelected() ? "tab" : "another tab";
+        if (at.getId() == R.id.home_setup_dismiss) return "close";
+        if (at.getId() == R.id.home_search || at.getId() == R.id.home_pc) return "top row";
+        if (inside(home.findViewById(R.id.home_stage), at)) return "stage";
+        return inside(home.findViewById(R.id.console_list), at) ? "games" : at.toString();
+    }
+
     /**
-     * Up from the list's first row, here its third column, stops on the card's close button; Down returns to the game it
-     * left, and Up from the button goes to the current tab.
+     * From the first game up to the top and down again, the keys stop at each part of the page once and in the order they stand in,
+     * the card's close button too. Without the card's own rule Up went from Play to the button under it and back, and never to the tabs.
      */
-    private void upFromTheFirstRowReachesTheCloseButton() {
+    private void theKeysPassEachPartInItsOrder(String... fromTheTop) {
         SetupCard.offer(context, "tower", 0);
         ActivityController<HomeShellTest.Home> controller = home();
         try {
             HomeShellTest.Home home = controller.get();
             View card = cardAfter(home, nativeHost("tower", "Tower", true));
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
             assertEquals(View.VISIBLE, card.getVisibility());
             android.view.ViewGroup list = home.findViewById(R.id.console_list);
-            java.util.ArrayList<View> stops = list.getFocusables(View.FOCUS_DOWN);
-            assertFalse("the list has something to stand on", stops.isEmpty());
-            // The first row's stops from the left: straight above the left ones are the tabs, not the button at the card's end.
-            int top = Integer.MAX_VALUE;
-            for (View stop : stops) top = Math.min(top, onScreen(stop)[1]);
-            java.util.ArrayList<View> row = new java.util.ArrayList<>();
-            for (View stop : stops) {
-                if (onScreen(stop)[1] == top) row.add(stop);
+            View game = null;
+            for (View stop : list.getFocusables(View.FOCUS_DOWN)) {
+                if (game == null && stop.findViewById(R.id.console_cover_frame) != null) game = stop;
             }
-            row.sort((a, b) -> Integer.compare(onScreen(a)[0], onScreen(b)[0]));
-            View close = card.findViewById(R.id.home_setup_dismiss);
-            android.view.KeyEvent up = new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_UP);
-            android.view.KeyEvent down = new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_DOWN);
-            for (View from : new View[] {row.get(0), row.get(Math.min(2, row.size() - 1))}) {
-                assertTrue(from.requestFocus());
-                assertTrue("Up from " + from + " is used", home.dispatchKeyEvent(up));
-                assertTrue("and stands on the close button", close.isFocused());
-                assertTrue("Down from the button is used", home.dispatchKeyEvent(down));
-                assertTrue("and is back on the game it left, of " + row.size() + " in the row", from.isFocused());
+            assertTrue("a game to start from", game != null && game.requestFocus());
+            java.util.ArrayList<String> up = new java.util.ArrayList<>(), down = new java.util.ArrayList<>();
+            up.add("games");
+            for (int i = 0; i < 8; i++) {
+                String place = place(home, press(home, android.view.KeyEvent.KEYCODE_DPAD_UP));
+                if (!place.equals(up.get(up.size() - 1))) up.add(place);
             }
-            assertTrue(home.dispatchKeyEvent(up));
-            assertTrue(close.isFocused());
-            HomeChrome chrome = ReflectionHelpers.getField(home, "chrome");
-            if (chrome.form() == com.limelight.ui.GlassForm.PHONE) {
-                // A phone's tabs are at the foot: nothing here takes the press.
-                assertFalse(home.dispatchKeyEvent(up));
-            } else {
-                assertTrue("Up from the button is used", home.dispatchKeyEvent(up));
-                View tab = home.getWindow().getDecorView().findFocus();
-                assertTrue("and stands on the current tab: " + tab,
-                        tab != null && tab.isSelected() && inside(home.findViewById(R.id.shell_bar), tab));
+            java.util.Collections.reverse(up);
+            assertEquals("on the way up, from the top", java.util.Arrays.asList(fromTheTop), up);
+            down.add(place(home, home.getWindow().getDecorView().findFocus()));
+            for (int i = 0; i < 8; i++) {
+                View at = press(home, android.view.KeyEvent.KEYCODE_DPAD_DOWN);
+                String place = place(home, at);
+                if (!place.equals(down.get(down.size() - 1))) down.add(place);
+                if (place.equals("close")) {
+                    int[] where = onScreen(at);
+                    assertTrue("the button is on screen, at " + where[1],
+                            where[1] >= 0 && where[1] + at.getHeight() <= home.getWindow().getDecorView().getHeight());
+                }
             }
-            // The game Up left is gone: Down from the button finds the list all the same.
-            close.requestFocus();
+            assertEquals("on the way down", java.util.Arrays.asList(fromTheTop), down);
+
+            // The game Up left is gone: Down from the button finds a game or Play all the same.
+            card.findViewById(R.id.home_setup_dismiss).requestFocus();
             ReflectionHelpers.setField(home, "setupCardCameFrom", new java.lang.ref.WeakReference<>(new View(context)));
-            assertTrue(home.dispatchKeyEvent(down));
-            assertTrue(inside(list, home.getWindow().getDecorView().findFocus()));
+            String next = place(home, press(home, android.view.KeyEvent.KEYCODE_DPAD_DOWN));
+            assertTrue(next, next.equals("games") || next.equals("stage"));
         } finally {
             controller.pause().stop().destroy();
         }
@@ -423,20 +438,20 @@ public class HomeSetupCardTest {
     }
 
     @Test
-    public void onAPhoneUpFromTheFirstRowReachesTheCloseButton() {
-        upFromTheFirstRowReachesTheCloseButton();
+    public void onAPhoneTheKeysPassPlayThenTheCloseButton() {
+        theKeysPassEachPartInItsOrder("top row", "stage", "close", "games");
     }
 
     @Test
     @Config(qualifiers = "w800dp-h400dp-land-xhdpi")
-    public void onAHandheldUpFromTheFirstRowReachesTheCloseButton() {
-        upFromTheFirstRowReachesTheCloseButton();
+    public void onAHandheldTheKeysPassPlayThenTheCloseButton() {
+        theKeysPassEachPartInItsOrder("tab", "stage", "close", "games");
     }
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
-    public void onATvUpFromTheFirstRowReachesTheCloseButton() {
-        upFromTheFirstRowReachesTheCloseButton();
+    public void onATvTheKeysPassTheCloseButtonThenPlay() {
+        theKeysPassEachPartInItsOrder("tab", "close", "stage", "games");
     }
 
     /** AAU-29: NightjarApplication startup checks paired PCs asynchronously off the UI thread while offer waits cleanly. */

@@ -121,6 +121,9 @@ final class HomeFocusManager {
         list.setLayoutManager(grid);
         list.setItemAnimator(null);
         list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitColumns(r - l));
+        // A TV's rows go under the stage, which stands still: they fade there as under All games' head.
+        list.setVerticalFadingEdgeEnabled(host.isTelevision());
+        list.setFadingEdgeLength(PageMetrics.of(activity).px(16));
         ConsoleHomeListAdapter adapter = new ConsoleHomeListAdapter(activity, null, host.feed()::host, listener);
         adapter.setListLayout(host.view().layout == HomeView.Layout.LIST);
         adapter.setWithStage(!host.isTelevision());
@@ -253,6 +256,12 @@ final class HomeFocusManager {
         return stage != null && stage.isShown() && stage.play().isShown() ? stage.play() : null;
     }
 
+    /** Focuses Play on the stage; false while no stage shows it. */
+    boolean focusPlay() {
+        View play = stagePlay();
+        return play != null && play.requestFocus();
+    }
+
     /**
      * With a D-pad or controller something has focus from the start, so a press opens something: Play on the stage of the game to
      * continue, or on a TV without a game to resume the first cover.
@@ -312,7 +321,8 @@ final class HomeFocusManager {
                 && pairingBanner.isFocusable() && pairingBanner.requestFocus()) {
             return true;
         }
-        if (setupCard != null && setupCard.getVisibility() == View.VISIBLE) {
+        // Under the stage the card comes after Play.
+        if (setupCard != null && setupCard.getVisibility() == View.VISIBLE && !hasStageRow()) {
             View close = setupCard.findViewById(R.id.home_setup_dismiss);
             if (close != null && close.isFocusable() && close.requestFocus()) return true;
         }

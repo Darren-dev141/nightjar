@@ -39,7 +39,7 @@ import com.limelight.ui.ShellFrame;
 final class AppViewChrome {
     /** Under the frame's bar, and what the grid keeps free over its first row: a focused cover's ring. */
     private static final int OVER_HEAD_DP = 8, OVER_GRID_DP = 12;
-    private static final int HINTS_BOTTOM_DP = 18, HINTS_ROOM_DP = 48, UNDER_LAST_DP = 16;
+    private static final int UNDER_LAST_DP = 16;
     private final AppView view;
 
     private PageMetrics metrics;
@@ -218,7 +218,7 @@ final class AppViewChrome {
         boolean searching = search.isOpen();
         gridStart = left + margin;
         gridEnd = right + margin;
-        gridFoot = bottom + metrics.px(metrics.phone() ? UNDER_LAST_DP : HINTS_ROOM_DP);
+        gridFoot = bottom + (metrics.phone() ? metrics.px(UNDER_LAST_DP) : HomeHints.room(metrics));
         search.place(left, top, right);
         head.place(left, right);
         head.setVisibility(searching ? View.GONE : View.VISIBLE);
@@ -236,7 +236,7 @@ final class AppViewChrome {
         moveTo(view.findViewById(R.id.appFragmentContainer), foot);
         recovery.place(left, foot, right, bottom);
         ((ViewGroup.MarginLayoutParams) view.findViewById(R.id.library_loading).getLayoutParams()).topMargin = frame.windowTop();
-        view.findViewById(R.id.library_focus_status).setPadding(gridStart, 0, gridEnd, bottom + metrics.px(HINTS_BOTTOM_DP));
+        HomeHints.place(view.findViewById(R.id.library_focus_status), metrics, left, right, bottom);
         destinations.place(gridStart, top, gridEnd, bottom);
         applyGridPadding();
     }
@@ -347,6 +347,7 @@ final class AppViewChrome {
 
     /** Follow the selection for the head's name and the hints only: the page keeps one opaque canvas. */
     void setUpAmbience() {
+        HomeHints.fade(view.findViewById(R.id.library_focus_status));
         ambience = new LibraryAmbience(null, metrics.phone() ? null : head.nameView(),
                 metrics.phone() ? null : view.findViewById(R.id.library_focus_status));
         ambience.setLine(this::focusLine);

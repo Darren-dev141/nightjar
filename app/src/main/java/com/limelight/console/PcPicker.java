@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity;
 import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.ui.ShellBar;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -81,7 +82,7 @@ public final class PcPicker {
     static void show(View picker, HomeModel.HostCard card, View.OnClickListener open) {
         if (picker == null) return;
         if (card == null) {
-            picker.setVisibility(View.GONE);
+            place(picker, View.GONE);
             return;
         }
         ((TextView) picker.findViewById(R.id.home_pc_name)).setText(card.name);
@@ -91,7 +92,13 @@ public final class PcPicker {
         picker.findViewById(R.id.home_pc_dot).setBackground(dot);
         picker.setContentDescription(card.name + ", " + picker.getContext().getString(card.online ? R.string.pc_status_online : R.string.pc_offline));
         picker.setOnClickListener(open);
-        picker.setVisibility(View.VISIBLE);
+        place(picker, View.VISIBLE);
+    }
+
+    private static void place(View picker, int visibility) {
+        if (picker.getVisibility() == visibility) return;
+        picker.setVisibility(visibility);
+        ShellBar.onPicker(picker);
     }
 
     private static State stateOf(Activity activity) {

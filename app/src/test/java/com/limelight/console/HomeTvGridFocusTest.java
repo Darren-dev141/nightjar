@@ -275,6 +275,10 @@ public class HomeTvGridFocusTest {
             // first card); this harness's window search does not reach the list from the foot bar, so the landing is
             // made as the window makes it.
             int entry = first + 3 * columns;
+            // The stage has the first screen: the row the search lands on is scrolled in, as it is for a person coming from the tabs.
+            list.scrollToPosition(entry);
+            layOut(home);
+            ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS);
             View in = laidOut(list, entry);
             assertNotNull("the fourth row is on screen", in);
             assertTrue(in.requestFocus(View.FOCUS_UP));

@@ -56,7 +56,7 @@ final class PcViewChrome {
     private static final long STILL_LOOKING_MS = 8000;
 
     /** From the frame's bar to the head, from the head to the list, and the keys' line at the foot. */
-    private static final int OVER_HEAD_DP = 8, UNDER_HEAD_DP = 12, HINTS_BOTTOM_DP = 18, HINTS_ROOM_DP = 48;
+    private static final int OVER_HEAD_DP = 8, UNDER_HEAD_DP = 12;
     /** A phone too low for the scan over its words has them alone. */
     private static final int LOW_PHONE_DP = 560;
 
@@ -110,6 +110,7 @@ final class PcViewChrome {
         discoveryMessage = view.findViewById(R.id.discovery_message);
         discoveryHint = view.findViewById(R.id.discovery_hint);
         discoveryAdd = view.findViewById(R.id.discovery_add);
+        if (form != GlassForm.TELEVISION) HomeHints.fade(view.findViewById(R.id.pc_options_hint));
         // A sentence of its own size in each form; the scan beside it needs the room on a wide window.
         TextViewCompat.setTextAppearance(discoveryMessage, form == GlassForm.PHONE ? R.style.TextAppearance_Nightjar_Stage_Phone
                 : metrics.large ? R.style.TextAppearance_Nightjar_Stage_Handheld : R.style.TextAppearance_Nightjar_PageTitle);
@@ -229,7 +230,7 @@ final class PcViewChrome {
         if (form != GlassForm.TELEVISION || page == Page.FOUND) return false;
         Configuration config = view.getResources().getConfiguration();
         int above = top + metrics.px(OVER_HEAD_DP + UNDER_HEAD_DP) + view.getResources().getDimensionPixelSize(R.dimen.touch_target);
-        return metrics.px(config.screenHeightDp) - above - bottom - metrics.px(HINTS_ROOM_DP + UNDER_HEAD_DP) >= card(config);
+        return metrics.px(config.screenHeightDp) - above - bottom - HomeHints.foot(metrics) - metrics.px(UNDER_HEAD_DP) >= card(config);
     }
 
     private int card(Configuration config) {
@@ -286,13 +287,13 @@ final class PcViewChrome {
         ViewGroup.MarginLayoutParams list = (ViewGroup.MarginLayoutParams) listFrame.getLayoutParams();
         // A fixed head's rows keep the room for the first one's ring inside their own frame.
         int ring = metrics.px(UNDER_HEAD_DP), listTop = fixed ? foot - ring : 0;
-        int listBottom = bottom + (television ? metrics.px(HINTS_ROOM_DP) : 0);
+        int listBottom = bottom + (television ? HomeHints.foot(metrics) : 0);
         if (list.topMargin != listTop || list.bottomMargin != listBottom) {
             list.topMargin = listTop;
             list.bottomMargin = listBottom;
             listFrame.setLayoutParams(list);
         }
-        listFoot = metrics.px(television ? UNDER_HEAD_DP : HINTS_ROOM_DP);
+        listFoot = television ? metrics.px(UNDER_HEAD_DP) : HomeHints.room(metrics);
         if (pcList != null) {
             int above = fixed ? ring : foot;
             if (pcList.getPaddingLeft() != start || pcList.getPaddingTop() != above || pcList.getPaddingRight() != end
@@ -303,9 +304,10 @@ final class PcViewChrome {
                 if (atStart) pcList.setSelection(Math.max(0, pcList.getSelectedItemPosition()));
             }
         }
-        View footer = view.findViewById(R.id.pc_list_footer), hint = view.findViewById(R.id.pc_options_hint);
+        View footer = view.findViewById(R.id.pc_list_footer);
+        TextView hint = view.findViewById(R.id.pc_options_hint);
         footer.setPadding(start, 0, end, 0);
-        hint.setPadding(start, 0, end, bottom + metrics.px(HINTS_BOTTOM_DP));
+        HomeHints.place(hint, metrics, left, right, bottom);
         follow();
     }
 
@@ -356,7 +358,7 @@ final class PcViewChrome {
         Configuration config = view.getResources().getConfiguration();
         int width = noPcFoundLayout.getWidth() > 0 ? noPcFoundLayout.getWidth() : metrics.px(config.screenWidthDp);
         int height = frame.getHeight() > 0 ? frame.getHeight() : metrics.px(config.screenHeightDp);
-        int room = height - bottom - (form == GlassForm.TELEVISION ? metrics.px(HINTS_ROOM_DP) : 0);
+        int room = height - bottom - (form == GlassForm.TELEVISION ? HomeHints.foot(metrics) : 0);
         return room - noPcFoundLayout.headHeight(width) >= card(config) ? Page.FOUND : Page.LIST;
     }
 

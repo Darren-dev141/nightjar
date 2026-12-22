@@ -624,7 +624,10 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
         if (holder.key == null || holder.stage != null) return;
         int first = holder.layout.findFirstVisibleItemPosition();
         View view = first < 0 ? null : holder.layout.findViewByPosition(first);
-        if (view != null) scrolled.put(holder.key, new int[]{first, view.getLeft() - holder.cards.getPaddingLeft()});
+        if (view == null) return;
+        // The layout manager counts a card's margin as part of it: without it the shelf would come back a little further on each time.
+        int margin = ((ViewGroup.MarginLayoutParams) view.getLayoutParams()).leftMargin;
+        scrolled.put(holder.key, new int[]{first, view.getLeft() - margin - holder.cards.getPaddingLeft()});
     }
 
     final class ShelfHolder extends RecyclerView.ViewHolder {

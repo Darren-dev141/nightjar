@@ -214,12 +214,21 @@ public final class ShellBar {
      * so call it again when that one comes or goes.
      */
     public static void linkTopRow(Activity activity, int... ids) {
-        ViewGroup tabs = activity.findViewById(R.id.shell_bar_items);
+        linkTopRow(activity.getWindow().getDecorView(), ids);
+    }
+
+    /** The PC picker came or went: the top row's end is another one. */
+    public static void onPicker(View picker) {
+        if (picker.getParent() instanceof ShellTopBar) linkTopRow((View) picker.getParent(), R.id.home_search, R.id.home_pc);
+    }
+
+    private static void linkTopRow(View top, int... ids) {
+        ViewGroup tabs = top.findViewById(R.id.shell_bar_items);
         if (tabs == null || tabs.getChildCount() == 0) return;
         View previous = tabs.getChildAt(tabs.getChildCount() - 1);
         View wall = previous;
         for (int id : ids) {
-            View next = activity.findViewById(id);
+            View next = top.findViewById(id);
             if (next == null) continue;
             previous.setNextFocusRightId(id);
             next.setNextFocusLeftId(previous.getId());
@@ -233,7 +242,8 @@ public final class ShellBar {
     public static View nearestInTopRow(Activity activity, View from, int... ids) {
         ViewGroup tabs = activity.findViewById(R.id.shell_bar_items);
         View best = null;
-        if (tabs != null) {
+        // A phone has its destinations at the foot, not over the page.
+        if (tabs != null && GlassForm.of(activity) != GlassForm.PHONE) {
             for (int i = 0; i < tabs.getChildCount(); i++) {
                 if (tabs.getChildAt(i).isSelected()) best = tabs.getChildAt(i);
             }

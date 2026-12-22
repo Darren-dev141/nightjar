@@ -1,7 +1,6 @@
 package com.limelight.console;
 
 import android.content.res.Configuration;
-import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.View;
@@ -9,7 +8,6 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.preferences.HostStreamSettings;
@@ -37,7 +35,6 @@ import java.util.List;
  */
 final class GameDetailView {
     /** The keys' line: the fade over it, its foot, and what the page keeps free for both. */
-    private static final int HINTS_FADE_DP = 16, HINTS_BOTTOM_DP = 18, HINTS_ROOM_DP = 60;
     private static final int UNDER_LAST_DP = 24;
 
     private final GameDetailActivity activity;
@@ -124,24 +121,22 @@ final class GameDetailView {
     private void place(int left, int top, int right, int bottom) {
         ((GamePage) activity.findViewById(R.id.detail_page)).place(left, frame.windowTop(), right, top);
         boolean phone = metrics.phone();
-        scroll.setPadding(0, 0, 0, bottom + metrics.px(phone ? UNDER_LAST_DP : HINTS_ROOM_DP));
+        scroll.setPadding(0, 0, 0, bottom + (phone ? metrics.px(UNDER_LAST_DP) : HomeHints.room(metrics)));
         // A phone's top row leaves with the page.
-        scroll.setCovered(phone ? frame.windowTop() : top, bottom + metrics.px(phone ? 0 : HINTS_ROOM_DP));
+        scroll.setCovered(phone ? frame.windowTop() : top, bottom + (phone ? 0 : HomeHints.room(metrics)));
         ViewGroup.MarginLayoutParams line = (ViewGroup.MarginLayoutParams) loading.getLayoutParams();
         if (line.topMargin != frame.windowTop()) {
             line.topMargin = frame.windowTop();
             loading.setLayoutParams(line);
         }
-        activity.findViewById(R.id.detail_hints).setPadding(left + metrics.marginPx(), metrics.px(HINTS_FADE_DP),
-                right + metrics.marginPx(), bottom + metrics.px(HINTS_BOTTOM_DP));
+        HomeHints.place(activity.findViewById(R.id.detail_hints), metrics, left, right, bottom);
     }
 
     // ---- The keys' line ----
 
     /** A phone has no room for the line. The rows pass under its fade, so it never stands on their words. */
     private void bindHints(TextView line) {
-        int canvas = MaterialColors.getColor(line, R.attr.glassCanvas);
-        line.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {canvas & 0x00FFFFFF, canvas, canvas, canvas}));
+        HomeHints.fade(line);
         InputSource start = InputSource.last() != null ? InputSource.last() : metrics.form == GlassForm.TELEVISION
                 ? StreamMenuHint.hasGamepad() ? InputSource.PAD : InputSource.REMOTE : InputSource.NONE;
         hints = new HomeHints(activity, metrics.phone() ? null : line, start);
