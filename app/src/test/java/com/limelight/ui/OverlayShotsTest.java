@@ -1,6 +1,7 @@
 package com.limelight.ui;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
 import android.app.Application;
@@ -334,9 +335,7 @@ public class OverlayShotsTest {
             ((FrameLayout.LayoutParams) notice.getLayoutParams()).topMargin = Math.round(180 * size.density);
             OverlayFit.show(first, second, panel, text, style.ordinal() == 0 ? 10 : line ? 13 : 12, !line, false);
         }
-        window.measure(View.MeasureSpec.makeMeasureSpec(size.widthPixels, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(size.heightPixels, View.MeasureSpec.EXACTLY));
-        window.layout(0, 0, size.widthPixels, size.heightPixels);
+        layOut(window, size);
         save(window, name);
     }
 
@@ -349,20 +348,26 @@ public class OverlayShotsTest {
         DisplayMetrics size = activity.getResources().getDisplayMetrics();
         FrameLayout window = new FrameLayout(activity);
         activity.setContentView(window, new FrameLayout.LayoutParams(size.widthPixels, size.heightPixels));
+        // The controls take their places from the frame's size, so it comes first.
+        layOut(window, size);
         ModernController controller = new ModernController(activity, window, new HeldInputState.Sink() {
             @Override public void key(int key, boolean down) { }
             @Override public void mouse(int button, boolean down) { }
             @Override public void gamepad(int buttons, short lx, short ly, short rx, short ry, byte lt, byte rt) { }
         }, prefs, "pc/app");
         controller.refreshLayout();
-        controller.show();
-        for (int i = 0; i < 2; i++) {
-            window.measure(View.MeasureSpec.makeMeasureSpec(size.widthPixels, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(size.heightPixels, View.MeasureSpec.EXACTLY));
-            window.layout(0, 0, size.widthPixels, size.heightPixels);
-            settle();
-        }
+        layOut(window, size);
+        settle();
+        int drawn = 0;
+        for (int i = 0; i < window.getChildCount(); i++) if (window.getChildAt(i).isShown() && window.getChildAt(i).getWidth() > 0) drawn++;
+        assertTrue("no control has a size", drawn > 0);
         save(window, name);
+    }
+
+    private static void layOut(View window, DisplayMetrics size) {
+        window.measure(View.MeasureSpec.makeMeasureSpec(size.widthPixels, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(size.heightPixels, View.MeasureSpec.EXACTLY));
+        window.layout(0, 0, size.widthPixels, size.heightPixels);
     }
 
     /** {@code window} over the picture behind. */
