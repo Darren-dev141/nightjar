@@ -56,7 +56,7 @@
     <string name="title_seekbar_mouse_emulation_sensitivity">Kumanda faresi hassasiyeti</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Kumanda faresi modunda imleç hızı. Düşük değerler hassas nişan almayı kolaylaştırır.</string>
     <string name="controller_test_rumble_try">Titreşimi dene</string>
-    <string name="controller_test_rumble_try_note">Nightjar bu kumandanın titreşimini henüz tanımıyor. Denersen kumanda yarım saniye hafifçe titrer. Ardından Nightjar bunu hissedip hissetmediğini sorar.</string>
+    <string name="controller_test_rumble_try_note">Nightjar bu kumandanın titreşimini henüz tanımıyor. Denersen kumanda yarım saniye titrer. Ardından Nightjar bunu hissedip hissetmediğini sorar.</string>
     <string name="controller_test_rumble_try_question">Kumanda titredi mi?</string>
     <string name="controller_test_rumble_try_message">“Evet”i seçersen bu modeldeki kumandalar yayınlarda da titrer. Bunu bu sayfadan yeniden kapatabilirsin.</string>
     <string name="controller_test_rumble_try_no">Hayır</string>

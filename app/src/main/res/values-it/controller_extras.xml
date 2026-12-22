@@ -56,7 +56,7 @@
     <string name="title_seekbar_mouse_emulation_sensitivity">Sensibilità mouse del controller</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Velocità del cursore in modalità mouse del controller. Valori bassi facilitano la mira precisa.</string>
     <string name="controller_test_rumble_try">Prova la vibrazione</string>
-    <string name="controller_test_rumble_try_note">Nightjar non conosce ancora la vibrazione di questo controller. Se la provi, il controller vibra debolmente per mezzo secondo. Poi Nightjar chiede se l’hai sentito.</string>
+    <string name="controller_test_rumble_try_note">Nightjar non conosce ancora la vibrazione di questo controller. Se la provi, il controller vibra per mezzo secondo. Poi Nightjar chiede se l’hai sentito.</string>
     <string name="controller_test_rumble_try_question">Il controller ha vibrato?</string>
     <string name="controller_test_rumble_try_message">Se scegli “Sì”, i controller di questo modello vibrano anche durante gli stream. Puoi disattivarlo di nuovo in questa pagina.</string>
     <string name="controller_test_rumble_try_no">No</string>

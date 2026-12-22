@@ -56,7 +56,7 @@
     <string name="title_seekbar_mouse_emulation_sensitivity">手柄鼠标灵敏度</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">手柄鼠标模式下的光标速度。调低更利于精细瞄准。</string>
     <string name="controller_test_rumble_try">试试振动</string>
-    <string name="controller_test_rumble_try_note">Nightjar 还不了解此手柄的振动方式。尝试时，手柄会轻微振动半秒，然后 Nightjar 会询问你是否感觉到了。</string>
+    <string name="controller_test_rumble_try_note">Nightjar 还不了解此手柄的振动方式。尝试时，手柄会振动半秒，然后 Nightjar 会询问你是否感觉到了。</string>
     <string name="controller_test_rumble_try_question">手柄振动了吗？</string>
     <string name="controller_test_rumble_try_message">选择“是”后，此型号的手柄在串流时也会振动。你可以在此页面重新关闭。</string>
     <string name="controller_test_rumble_try_no">否</string>

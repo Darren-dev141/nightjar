@@ -56,7 +56,7 @@
     <string name="title_seekbar_mouse_emulation_sensitivity">Độ nhạy chuột bằng tay cầm</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Tốc độ con trỏ trong chế độ chuột bằng tay cầm. Giá trị thấp giúp trỏ chính xác hơn.</string>
     <string name="controller_test_rumble_try">Thử rung</string>
-    <string name="controller_test_rumble_try_note">Nightjar chưa biết cách rung của tay cầm này. Khi thử, tay cầm rung nhẹ trong nửa giây. Sau đó Nightjar hỏi bạn có cảm nhận được không.</string>
+    <string name="controller_test_rumble_try_note">Nightjar chưa biết cách rung của tay cầm này. Khi thử, tay cầm rung trong nửa giây. Sau đó Nightjar hỏi bạn có cảm nhận được không.</string>
     <string name="controller_test_rumble_try_question">Tay cầm có rung không?</string>
     <string name="controller_test_rumble_try_message">Nếu chọn “Có”, tay cầm thuộc mẫu này cũng sẽ rung khi stream. Bạn có thể tắt lại trên trang này.</string>
     <string name="controller_test_rumble_try_no">Không</string>

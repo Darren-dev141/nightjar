@@ -56,7 +56,7 @@
     <string name="title_seekbar_mouse_emulation_sensitivity">Controller mouse sensitivity</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Cursor speed in controller mouse mode. Lower values make fine aiming easier.</string>
     <string name="controller_test_rumble_try">Try rumble</string>
-    <string name="controller_test_rumble_try_note">Nightjar doesn’t know this controller’s rumble yet. If you try it, the controller vibrates weakly for half a second. Then Nightjar asks if you felt it.</string>
+    <string name="controller_test_rumble_try_note">Nightjar doesn’t know this controller’s rumble yet. If you try it, the controller vibrates for half a second. Then Nightjar asks if you felt it.</string>
     <string name="controller_test_rumble_try_question">Did the controller vibrate?</string>
     <string name="controller_test_rumble_try_message">If you choose Yes, controllers of this model vibrate in streams too. You can turn that off again on this page.</string>
     <string name="controller_test_rumble_try_no">No</string>

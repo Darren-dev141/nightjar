@@ -56,7 +56,7 @@
     <string name="title_seekbar_mouse_emulation_sensitivity">Sensibilité de la souris à la manette</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Vitesse du curseur en mode souris à la manette. Des valeurs basses facilitent la précision.</string>
     <string name="controller_test_rumble_try">Essayer les vibrations</string>
-    <string name="controller_test_rumble_try_note">Nightjar ne connaît pas encore les vibrations de cette manette. Si vous les essayez, elle vibre faiblement pendant une demi-seconde. Nightjar demande ensuite si vous l’avez senti.</string>
+    <string name="controller_test_rumble_try_note">Nightjar ne connaît pas encore les vibrations de cette manette. Si vous les essayez, elle vibre pendant une demi-seconde. Nightjar demande ensuite si vous l’avez senti.</string>
     <string name="controller_test_rumble_try_question">La manette a-t-elle vibré ?</string>
     <string name="controller_test_rumble_try_message">Avec « Oui », les manettes de ce modèle vibrent aussi pendant les streams. Vous pouvez désactiver cela à nouveau sur cette page.</string>
     <string name="controller_test_rumble_try_no">Non</string>
