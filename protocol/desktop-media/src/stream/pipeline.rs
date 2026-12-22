@@ -527,88 +527,80 @@ impl Decoder {
     /// chain (FFmpeg VideoToolbox or software).
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", test))]
     pub(super) fn fallback_from_vt_direct(&mut self, reason: &str) {
-        eprintln!("nightjar: direct VideoToolbox unavailable ({reason}); falling back to FFmpeg");
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
         {
             self.vt_direct = None;
             self.vt_direct_refused = true;
         }
+        self.leave_native("direct VideoToolbox", reason);
+    }
+
+    /// FFmpeg takes the stream over from the native decoder `label`, which the caller has
+    /// dropped and refused for the rest of the stream.
+    fn leave_native(&mut self, label: &str, reason: &str) {
+        eprintln!("nightjar: {label} unavailable ({reason}); falling back to FFmpeg");
         self.failing = Failing::default();
         self.skip_after_frame = true;
         bump_decoder_generation();
-        if let Some(setup) = self.setup
-            && (self.setup_with_notice(&setup, true).is_err() || self.decoder.is_none())
-        {
+        let Some(setup) = self.setup else { return };
+        let opened = self.setup_with_notice(&setup, true);
+        let Some(decoder) = self.decoder.as_ref().filter(|_| opened.is_ok()) else {
             self.failing.given_up = true;
+            return;
+        };
+        // Setup says itself when it ends in software, and before the first picture there is
+        // nothing to notice.
+        let shown = self.shared.counters.decoded.load(Ordering::Relaxed) > 0;
+        if shown && decoder.hardware != Hardware::None {
+            self.shared.notify(Notice::DecoderFallback(trf(
+                "{} cannot decode this stream. Now decoding with {}.",
+                &[&label, &decoder.hardware.label()],
+            )));
         }
     }
 
-    /// Drops the native Vulkan Video decoder for this stream and falls back to FFmpeg's
-    /// decoder chain, stickily (`vk_refused`), mirroring `fallback_from_vt_direct`.
+    /// Makes a native decoder, which the caller puts in place, the one of this stream. Its
+    /// session opens on the first access unit.
+    fn install_native(&mut self, name: &str) {
+        eprintln!("nightjar: video decoder {name}");
+        *lock(&self.shared.decoder_name) = name.to_owned();
+        *lock(&self.shared.packed_from_memory) = None;
+        self.decoder = None;
+        self.in_flight.clear();
+        self.pictured = false;
+        self.installed_us = session::now_us();
+    }
+
+    /// Drops the native Vulkan video decoder for this stream.
     #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
     pub(super) fn fallback_from_vk_direct(&mut self, reason: &str) {
-        eprintln!("nightjar: native Vulkan video unavailable ({reason}); falling back to FFmpeg");
         self.vk_direct = None;
         self.vk_refused = true;
-        self.failing = Failing::default();
-        self.skip_after_frame = true;
-        bump_decoder_generation();
-        if let Some(setup) = self.setup
-            && (self.setup_with_notice(&setup, true).is_err() || self.decoder.is_none())
-        {
-            self.failing.given_up = true;
-        }
+        self.leave_native("native Vulkan video", reason);
     }
 
-    /// Drops the native V4L2 decoder for this stream and falls back to FFmpeg's
-    /// decoder chain, stickily (`v4l2_refused`), mirroring `fallback_from_vk_direct`.
+    /// Drops the native V4L2 decoder for this stream.
     #[cfg(target_os = "linux")]
     pub(super) fn fallback_from_v4l2_direct(&mut self, reason: &str) {
-        eprintln!("nightjar: native V4L2 unavailable ({reason}); falling back to FFmpeg");
         self.v4l2_direct = None;
         self.v4l2_refused = true;
-        self.failing = Failing::default();
-        self.skip_after_frame = true;
-        bump_decoder_generation();
-        if let Some(setup) = self.setup
-            && (self.setup_with_notice(&setup, true).is_err() || self.decoder.is_none())
-        {
-            self.failing.given_up = true;
-        }
+        self.leave_native("native V4L2", reason);
     }
 
-    /// Drops the native VA-API decoder for this stream and falls back to FFmpeg's
-    /// decoder chain, stickily (`vaapi_refused`), mirroring `fallback_from_v4l2_direct`.
+    /// Drops the native VA-API decoder for this stream.
     #[cfg(target_os = "linux")]
     pub(super) fn fallback_from_vaapi_direct(&mut self, reason: &str) {
-        eprintln!("nightjar: native VA-API unavailable ({reason}); falling back to FFmpeg");
         self.vaapi_direct = None;
         self.vaapi_refused = true;
-        self.failing = Failing::default();
-        self.skip_after_frame = true;
-        bump_decoder_generation();
-        if let Some(setup) = self.setup
-            && (self.setup_with_notice(&setup, true).is_err() || self.decoder.is_none())
-        {
-            self.failing.given_up = true;
-        }
+        self.leave_native("native VA-API", reason);
     }
 
-    /// Drops the native D3D12VA decoder for this stream and falls back to FFmpeg's
-    /// decoder chain, stickily (`d3d12_refused`), mirroring `fallback_from_vk_direct`.
+    /// Drops the native D3D12VA decoder for this stream.
     #[cfg(windows)]
     pub(super) fn fallback_from_d3d12_direct(&mut self, reason: &str) {
-        eprintln!("nightjar: native D3D12VA unavailable ({reason}); falling back to FFmpeg");
         self.d3d12_direct = None;
         self.d3d12_refused = true;
-        self.failing = Failing::default();
-        self.skip_after_frame = true;
-        bump_decoder_generation();
-        if let Some(setup) = self.setup
-            && (self.setup_with_notice(&setup, true).is_err() || self.decoder.is_none())
-        {
-            self.failing.given_up = true;
-        }
+        self.leave_native("native D3D12VA", reason);
     }
 
     #[cfg(test)]
@@ -1150,18 +1142,12 @@ impl Decoder {
             )
         {
             let name = format!("{} videotoolbox (direct)", vt_codec.label());
-            eprintln!("nightjar: video decoder {name}");
-            *lock(&self.shared.decoder_name) = name;
-            *lock(&self.shared.packed_from_memory) = None;
-            self.decoder = None;
+            self.install_native(&name);
             self.vt_direct = Some(macos_vt_direct::VtDirect::new(
                 vt_codec,
                 *setup,
                 Arc::clone(&self.shared),
             ));
-            self.in_flight.clear();
-            self.pictured = false;
-            self.installed_us = session::now_us();
             return Ok(());
         }
         // Several native backends can be eligible on Linux. A rejected one must
@@ -1216,22 +1202,16 @@ impl Decoder {
                 // The session opens on the first access unit in `d3d12_direct`; the name
                 // is already the native decoder's.
                 let name = match native_codec {
-                    NativeCodec::Hevc => "hevc d3d12va (direct)".to_owned(),
-                    NativeCodec::Av1 => "av1 d3d12va (direct)".to_owned(),
-                    _ => "h264 d3d12va (direct)".to_owned(),
+                    NativeCodec::Hevc => "hevc d3d12va (direct)",
+                    NativeCodec::Av1 => "av1 d3d12va (direct)",
+                    _ => "h264 d3d12va (direct)",
                 };
-                eprintln!("nightjar: video decoder {name}");
-                *lock(&self.shared.decoder_name) = name;
-                *lock(&self.shared.packed_from_memory) = None;
-                self.decoder = None;
+                self.install_native(name);
                 self.d3d12_direct = Some(d3d12_direct::D3d12Direct::new(
                     *setup,
                     Arc::clone(&self.shared),
                     d3d11,
                 ));
-                self.in_flight.clear();
-                self.pictured = false;
-                self.installed_us = session::now_us();
                 return Ok(());
             }
             if native_on
@@ -1266,20 +1246,13 @@ impl Decoder {
             let codec = native_common::native_codec_of(setup);
             let node = media::vaapi_node(self.hardware).minor();
             if vaapi_direct::device_decodes(node, codec) {
-                let name = vaapi_direct::decoder_name(codec).to_owned();
-                eprintln!("nightjar: video decoder {name}");
-                *lock(&self.shared.decoder_name) = name;
-                *lock(&self.shared.packed_from_memory) = None;
-                self.decoder = None;
+                self.install_native(vaapi_direct::decoder_name(codec));
                 self.vaapi_direct = Some(vaapi_direct::VaapiDirect::new(
                     *setup,
                     Arc::clone(&self.shared),
                     node,
                     self.pool_waiting,
                 ));
-                self.in_flight.clear();
-                self.pictured = false;
-                self.installed_us = session::now_us();
                 return Ok(());
             }
             eprintln!(
@@ -1331,18 +1304,11 @@ impl Decoder {
             ) {
                 // The session opens on the first access unit in `v4l2_direct`; the
                 // name is already the native decoder's.
-                let name = v4l2_direct::decoder_name(native_codec).to_owned();
-                eprintln!("nightjar: video decoder {name}");
-                *lock(&self.shared.decoder_name) = name;
-                *lock(&self.shared.packed_from_memory) = None;
-                self.decoder = None;
+                self.install_native(v4l2_direct::decoder_name(native_codec));
                 self.v4l2_direct = Some(v4l2_direct::V4l2Direct::new(
                     *setup,
                     Arc::clone(&self.shared),
                 ));
-                self.in_flight.clear();
-                self.pictured = false;
-                self.installed_us = session::now_us();
                 return Ok(());
             }
             let vk_gpu_present = matches!(self.hardware, Hardware::Auto(gpu, _) | Hardware::Vulkan(gpu) if !gpu.is_null());
@@ -1433,23 +1399,17 @@ impl Decoder {
                 // The session (and its mode) opens on the first access unit in
                 // `vk_direct`; the name is already the native decoder's.
                 let name = match native_codec {
-                    NativeCodec::Hevc => "hevc native vulkan (direct)".to_owned(),
-                    NativeCodec::Av1 => "av1 native vulkan (direct)".to_owned(),
-                    _ => "h264 native vulkan (direct)".to_owned(),
+                    NativeCodec::Hevc => "hevc native vulkan (direct)",
+                    NativeCodec::Av1 => "av1 native vulkan (direct)",
+                    _ => "h264 native vulkan (direct)",
                 };
-                eprintln!("nightjar: video decoder {name}");
-                *lock(&self.shared.decoder_name) = name;
-                *lock(&self.shared.packed_from_memory) = None;
-                self.decoder = None;
+                self.install_native(name);
                 self.vk_direct = Some(vk_direct::VkDirect::new(
                     *setup,
                     Arc::clone(&self.shared),
                     gpu,
                     self.pool_waiting,
                 ));
-                self.in_flight.clear();
-                self.pictured = false;
-                self.installed_us = session::now_us();
                 return Ok(());
             }
             if native_on && supported && !chroma444 && setup.chroma_packing == 0 && !self.vk_refused
