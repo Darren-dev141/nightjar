@@ -10,12 +10,11 @@ import com.limelight.AppView;
 import com.limelight.grid.AppGridAdapter;
 
 /**
- * What a PC's games show about the one that has the selection: its title and what the keys do on it over the grid, and its
- * cover as the screen's ambient. In touch mode nothing has the selection, and the first game (a running one is pinned there) stands in. The selection moves in {@code onKeyDown}; this follows it a moment later, and
- * only once per frame for the text and once per settle for the backdrop, so a held key costs neither.
+ * What a PC's games show about the one that has the selection: its title and what the keys do on it over the grid. In
+ * touch mode nothing has the selection, and the first game (a running one is pinned there) stands in. The selection
+ * moves in {@code onKeyDown}; this follows it a moment later, and only once per frame, so a held key costs nothing.
  */
 public final class LibraryAmbience implements Choreographer.FrameCallback {
-    private final BackdropView backdrop;
     private final TextView title;
     private final TextView status;
     private AppGridAdapter adapter;
@@ -26,9 +25,8 @@ public final class LibraryAmbience implements Choreographer.FrameCallback {
     private boolean cleared;
     private java.util.function.Function<AppView.AppObject, CharSequence> line;
 
-    /** Either part may be missing (a layout without the backdrop, as on a phone). */
-    public LibraryAmbience(BackdropView backdrop, TextView title, TextView status) {
-        this.backdrop = backdrop;
+    /** Either part may be missing, as on a phone. */
+    public LibraryAmbience(TextView title, TextView status) {
         this.title = title;
         this.status = status;
     }
@@ -38,7 +36,7 @@ public final class LibraryAmbience implements Choreographer.FrameCallback {
         this.line = line;
     }
 
-    /** Follows the grid's selection. The adapter also says when a cover that was still loading has arrived. */
+    /** Follows the grid's selection. */
     public void bind(AbsListView grid, AppGridAdapter adapter) {
         this.grid = grid;
         this.adapter = adapter;
@@ -50,12 +48,8 @@ public final class LibraryAmbience implements Choreographer.FrameCallback {
 
             @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
-        adapter.setArtListener(app -> {
-            AppView.AppObject shown = shown();
-            if (shown != null && shown.app.getAppId() == app.getAppId()) askBackdrop(shown, isFast());
-        });
-        // The grid's first selection is made when the adapter is set and is never reported, so the line and the
-        // backdrop would stay empty until the first key: show the game that already has the selection.
+        // The grid's first selection is made when the adapter is set and is never reported, so the line would stay
+        // empty until the first key: show the game that already has the selection.
         refresh();
     }
 
@@ -75,11 +69,7 @@ public final class LibraryAmbience implements Choreographer.FrameCallback {
     /** The selected game's chips can change under it (it starts or stops running, is hidden); say so on the line. */
     public void refresh() {
         AppView.AppObject app = shown();
-        if (app == null) return;
-        pending = app;
-        cleared = false;
-        queueLine();
-        askBackdrop(app, isFast());
+        if (app != null) select(app);
     }
 
     private void queueLine() {
@@ -93,15 +83,6 @@ public final class LibraryAmbience implements Choreographer.FrameCallback {
         pending = app;
         cleared = false;
         queueLine();
-        askBackdrop(app, isFast());
-    }
-
-    private boolean isFast() {
-        return grid instanceof AdaptiveGridView && ((AdaptiveGridView) grid).isFastTravel();
-    }
-
-    private void askBackdrop(AppView.AppObject app, boolean fast) {
-        if (backdrop != null && adapter != null) backdrop.focus(String.valueOf(app.app.getAppId()), adapter.coverOf(app), adapter.lacksArt(app), app.app.getAppName(), fast);
     }
 
     /** The grid has no games to select (a search with no match, a host with none). */

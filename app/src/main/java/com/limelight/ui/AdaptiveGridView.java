@@ -153,11 +153,6 @@ public class AdaptiveGridView extends GridView {
         return handled;
     }
 
-    /** True while a key is held or presses follow each other quickly: screens skip their tweens then. */
-    public boolean isFastTravel() {
-        return travel.isActive(SystemClock.uptimeMillis());
-    }
-
     /** Where the first row's top is in the whole list, so two readings differ by exactly what the list scrolled. */
     private int contentY() {
         if (getChildCount() == 0 || getNumColumns() <= 0) return NO_OFFSET;

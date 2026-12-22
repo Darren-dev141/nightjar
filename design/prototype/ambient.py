@@ -1,4 +1,4 @@
-# The ambient bake, as a reference implementation for BackdropBlur.make and the desktop's CPU blur.
+# The ambient bake, as a reference implementation for the desktop's CPU blur.
 # Squash the whole cover into a thumbnail, blur, lift saturation, then clamp each pixel's luminance. Night: pull yellows
 # toward amber so they never dim to olive, then clamp from above, so a white cover comes out as a safe grey and a dark
 # cover keeps its colour. Day: mix toward white up to a floor, so a dark cover comes out as a pale wash and a light one

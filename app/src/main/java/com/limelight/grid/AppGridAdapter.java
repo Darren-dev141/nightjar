@@ -64,7 +64,6 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
     private double scalingDivisor = 1.0;
 
     private CachedAppAssetLoader loader;
-    private java.util.function.Consumer<NvApp> artListener;
     private Set<Integer> hiddenAppIds = new HashSet<>();
     private ArrayList<AppView.AppObject> allApps = new ArrayList<>();
     private boolean hostSorted = true;
@@ -201,24 +200,6 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
                 new DiskAssetLoader(context),
                 // Without artwork the tile shows its title on the cover's own surface.
                 Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888));
-
-        loader.setArtListener(artListener);
-    }
-
-    /** Told on the main thread when a game's cover has just been loaded, or found to be missing, so a backdrop built without it can be built again. */
-    public void setArtListener(java.util.function.Consumer<NvApp> listener) {
-        artListener = listener;
-        if (loader != null) loader.setArtListener(listener);
-    }
-
-    /** True when the game has no art to wait for: it was looked for on disk and on the host and is not there. */
-    public boolean lacksArt(AppView.AppObject app) {
-        return loader != null && loader.hasNoArt(app.app);
-    }
-
-    /** The game's decoded cover if it is in memory, else null. */
-    public Bitmap coverOf(AppView.AppObject app) {
-        return loader == null ? null : loader.peekCover(app.app);
     }
 
     public void cancelQueuedOperations() {
@@ -229,7 +210,6 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
 
     /** Tears down worker pools owned by this adapter when its Activity is destroyed. */
     public void destroy() {
-        artListener = null;
         if (loader != null) {
             loader.shutdown();
         }

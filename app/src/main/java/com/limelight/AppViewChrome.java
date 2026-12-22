@@ -348,7 +348,7 @@ final class AppViewChrome {
     /** Follow the selection for the head's name and the hints only: the page keeps one opaque canvas. */
     void setUpAmbience() {
         HomeHints.fade(view.findViewById(R.id.library_focus_status));
-        ambience = new LibraryAmbience(null, metrics.phone() ? null : head.nameView(),
+        ambience = new LibraryAmbience(metrics.phone() ? null : head.nameView(),
                 metrics.phone() ? null : view.findViewById(R.id.library_focus_status));
         ambience.setLine(this::focusLine);
     }
