@@ -105,18 +105,18 @@ fn a_computer_without_moonlight_gets_no_card() {
 }
 
 #[test]
-fn a_sandboxed_nightjar_names_the_folder_and_opens_the_file_dialog() {
+fn a_sandboxed_nightjar_gets_no_card_and_names_the_folder_under_add_pc() {
     let mut f = first_run(sandboxed(), false);
-    assert!(shows(&f, "Do you use Moonlight on this computer?"));
-    assert!(said(&f, FOLDER) && said(&f, "Moonlight.conf") && !shows(&f, TAKE));
+    assert!(!said(&f, "Moonlight") && !shows(&f, "Not now"));
+    f.l.ask(Dialog::FromMoonlight);
+    f.settle();
+    assert!(focus_shows(&f, CHOOSE) && !shows(&f, TAKE));
+    assert!(said(&f, FOLDER) && said(&f, "Moonlight.conf"));
     let commands = click_text(&mut f, CHOOSE);
     assert!(matches!(
         commands.as_slice(),
         [Command::ChooseMoonlightFile]
     ));
-    f.l.ask(Dialog::FromMoonlight);
-    f.settle();
-    assert!(focus_shows(&f, CHOOSE) && said(&f, FOLDER));
 }
 
 /// With a PC paired here the words no longer promise a pairing.
@@ -144,6 +144,7 @@ fn the_card_and_the_dialog_fit_every_language() {
             ] {
                 let mut f = first_run_frames(Vec::new());
                 f.size = size;
+                let card = offer.as_ref().is_some_and(|offer| offer.found);
                 f.l.from_moonlight = offer;
                 f.l.go(Screen::Hosts);
                 rest(&mut f);
@@ -156,7 +157,7 @@ fn the_card_and_the_dialog_fit_every_language() {
                         );
                     }
                 }
-                assert!(shows(&f, words), "{lang:?} {size:?}");
+                assert_eq!(shows(&f, words), card, "{lang:?} {size:?}");
                 f.l.ask(Dialog::FromMoonlight);
                 rest(&mut f);
                 let area = Id::unique("from-moonlight");
