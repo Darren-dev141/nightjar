@@ -337,7 +337,7 @@
     <string name="addpc_button">Dodaj</string>
     <string name="title_about">Informacje</string>
     <string name="role_view_only">Podgląd</string>
-    <string name="role_input_only">Tylko sterowanie</string>
+    <string name="role_input_only">Sterowanie</string>
     <string name="stream_monitor_title">Zdalny monitor</string>
     <string name="stream_input_title">Tylko sterowanie</string>
     <string name="stream_input_only_help">Tylko sterowanie\nUżywaj dotyku, klawiszy lub kontrolera.\nWstecz otwiera Centrum sterowania.</string>

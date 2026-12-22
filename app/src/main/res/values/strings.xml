@@ -460,6 +460,7 @@
     <string name="toast_reset_settings">Settings reset to defaults</string>
     <string name="addpc_button">Add</string>
     <string name="title_about">About</string>
+    <!-- A chip on a cover 80dp wide on a TV: its words have 55dp at 10sp, about 11 letters. Longer names stay in the other texts. -->
     <string name="role_view_only">View only</string>
     <string name="role_input_only">Input only</string>
     <string name="stream_monitor_title">Remote Monitor</string>

@@ -336,8 +336,8 @@
     <string name="toast_reset_settings">Настройки сброшены</string>
     <string name="addpc_button">Добавить</string>
     <string name="title_about">О приложении</string>
-    <string name="role_view_only">Только просмотр</string>
-    <string name="role_input_only">Только ввод</string>
+    <string name="role_view_only">Просмотр</string>
+    <string name="role_input_only">Ввод</string>
     <string name="stream_monitor_title">Remote Monitor</string>
     <string name="stream_input_title">Только ввод</string>
     <string name="stream_input_only_help">Только ввод\nИспользуйте сенсор, клавиши или контроллер.\n«Назад» открывает Центр управления.</string>
