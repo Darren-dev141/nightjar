@@ -1659,6 +1659,7 @@ static NSMutableArray<NSString *> *g_bonjour_pending = nil;
 static nw_browser_t g_bonjour_browser = nil;
 static NSMutableDictionary<NSString *, nw_connection_t> *g_bonjour_resolving = nil;
 static uint64_t g_bonjour_generation = 0;
+static bool g_bonjour_ready = false;
 
 static dispatch_queue_t nj_ios_bonjour_queue(void) {
     static dispatch_queue_t q = nil;
@@ -1813,9 +1814,26 @@ static void nj_ios_bonjour_resolve_on_queue(nw_endpoint_t endpoint, uint64_t gen
 
 bool nj_ios_bonjour_start(void) {
     dispatch_queue_t q = nj_ios_bonjour_queue();
+    // Without Local Network the browse waits. Whoever allows it, in the question or in Settings,
+    // comes back to the app, and a new browse finds the PCs then.
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                          object:nil
+                                                           queue:nil
+                                                      usingBlock:^(NSNotification *note) {
+            (void)note;
+            dispatch_async(q, ^{
+                if (g_bonjour_browser && !g_bonjour_ready) {
+                    nj_ios_bonjour_start();
+                }
+            });
+        }];
+    });
     dispatch_async(q, ^{
         @autoreleasepool {
             g_bonjour_generation += 1;
+            g_bonjour_ready = false;
             uint64_t gen = g_bonjour_generation;
             if (g_bonjour_browser) {
                 nw_browser_cancel(g_bonjour_browser);
@@ -1853,6 +1871,9 @@ bool nj_ios_bonjour_start(void) {
             );
             nw_browser_set_state_changed_handler(browser, ^(nw_browser_state_t state, nw_error_t error) {
                 (void)error;
+                if (gen == g_bonjour_generation) {
+                    g_bonjour_ready = state == nw_browser_state_ready;
+                }
                 // A failed browse never finds a PC again. iOS ends one so when it takes back its
                 // connection while the app is suspended, so another starts in its place.
                 if (state != nw_browser_state_failed) {
