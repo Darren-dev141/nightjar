@@ -1,2 +1,2 @@
 ## en
-- The screen stays on while Workstation shows a picture.
+- On Android, the screen stays on while Workstation shows a picture.

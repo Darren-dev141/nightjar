@@ -102,15 +102,21 @@ jobs:
         run: |
           python3 - <<'PY'
           import os
+          import re
           import sys
           from pathlib import Path
 
           sys.path.insert(0, "scripts")
           from extract_release_notes import extract_section
 
+          def has_text(section):
+              # Comments, headings and empty bullets alone are a skeleton, not notes.
+              lines = re.sub(r"(?s)<!--.*?-->", "", section or "").splitlines()
+              return any(not re.fullmatch(r"\s*(#{1,6}(\s.*)?|[-*+]?\s*)", line) for line in lines)
+
           version = os.environ["VERSION"]
           notes = Path("RELEASE_NOTES.md")
-          if not (notes.is_file() and extract_section(notes.read_text(encoding="utf-8"), version)):
+          if not (notes.is_file() and has_text(extract_section(notes.read_text(encoding="utf-8"), version))):
               message = (f"RELEASE_NOTES.md has no text for {version}; "
                          f"add a '## New in {version}' section before tagging v{version}")
               if os.environ["PUBLISH"] == "true":
