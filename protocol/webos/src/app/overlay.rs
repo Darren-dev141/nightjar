@@ -16,8 +16,6 @@ use nightjar_desktop_ui::ui::stream_hud;
 use nightjar_policy::control_center::{Gates, Module, Surface};
 use nightjar_policy::stream_menu::Cell;
 
-use crate::logf;
-
 use super::App;
 
 /// The Control Center's page during a stream.
@@ -688,9 +686,7 @@ impl<'a> App<'a> {
             Some(stream_menu::Edited::Changed) => {
                 if let Some(saved) = edited_shortcuts {
                     self.launcher.shortcuts = saved;
-                    if let Err(e) = self.store.save_shortcuts(&self.launcher.shortcuts) {
-                        logf!("saving shortcuts failed: {e}");
-                    }
+                    self.save_shortcuts();
                 }
                 next = Some(MenuPage::Shortcuts);
             }

@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use nightjar_core::session::Interrupt;
+use nightjar_desktop_config::strings::{tr, trf};
 use nightjar_desktop_ui::hosts_model::{
     Apps, Host as UiHost, LaunchApp, launch_target, running_app_unlisted,
 };
@@ -50,6 +51,34 @@ impl<'a> App<'a> {
             self.launcher.toast(text);
         }
         self.dirty = true;
+    }
+
+    pub(super) fn save_settings(&mut self) {
+        if let Err(e) = self.store.save_settings(&self.launcher.settings) {
+            self.save_failed("settings", &e);
+        }
+    }
+
+    pub(super) fn save_shortcuts(&mut self) {
+        if let Err(e) = self.store.save_shortcuts(&self.launcher.shortcuts) {
+            self.save_failed("shortcuts", &e);
+        }
+    }
+
+    /// Says once a run that a save failed, as the desktop does: a full or read-only storage would
+    /// otherwise drop every change at the next start without a word. The log keeps every failure.
+    pub(super) fn save_failed(&mut self, what: &str, error: &std::io::Error) {
+        logf!("saving {what} failed: {error}");
+        let Some((title, text)) = save_failed_words(&mut self.save_failed_told, self.store.dir())
+        else {
+            return;
+        };
+        if self.streaming() {
+            self.toast(format!("{title}. {text}"));
+        } else {
+            self.launcher.notify(title, text);
+            self.dirty = true;
+        }
     }
 
     pub(super) fn unavailable(&mut self) {
@@ -252,9 +281,7 @@ impl<'a> App<'a> {
                 }
             }
             Command::SaveSettings => {
-                if let Err(e) = self.store.save_settings(&self.launcher.settings) {
-                    logf!("saving settings failed: {e}");
-                }
+                self.save_settings();
                 self.pads.configure(&self.launcher.settings);
                 self.pads_view = self.pads.view();
             }
@@ -345,7 +372,7 @@ impl<'a> App<'a> {
             Command::ToggleFavourite(entry) => {
                 nightjar_policy::console::toggle_favourite(&mut self.launcher.favourites, entry);
                 if let Err(e) = self.store.save_favourites(&self.launcher.favourites) {
-                    logf!("saving favourites failed: {e}");
+                    self.save_failed("favourites", &e);
                 }
             }
             Command::SetHidden { games, hidden } => {
@@ -355,14 +382,12 @@ impl<'a> App<'a> {
                     hidden,
                 ) && let Err(e) = self.store.save_hidden_games(&self.launcher.hidden_games)
                 {
-                    logf!("saving hidden games failed: {e}");
+                    self.save_failed("hidden games", &e);
                 }
             }
             Command::Shortcuts => self.launcher.open(Screen::Shortcuts),
             Command::SaveShortcuts => {
-                if let Err(e) = self.store.save_shortcuts(&self.launcher.shortcuts) {
-                    logf!("saving shortcuts failed: {e}");
-                }
+                self.save_shortcuts();
             }
             Command::SearchAgain => {
                 self.launcher
@@ -497,7 +522,7 @@ impl<'a> App<'a> {
         let records: Vec<_> = self.model.list.iter().map(|h| h.record.clone()).collect();
         match self.store.save_hosts(&records) {
             Ok(()) => self.hosts.reload(),
-            Err(e) => logf!("saving the PCs failed: {e}"),
+            Err(e) => self.save_failed("the PCs", &e),
         }
     }
 
@@ -636,6 +661,22 @@ impl<'a> App<'a> {
         }
         self.dirty = true;
     }
+}
+
+/// What the run's first failed save tells the player (title, text); `told` keeps later ones quiet.
+pub(super) fn save_failed_words(
+    told: &mut bool,
+    dir: &std::path::Path,
+) -> Option<(&'static str, String)> {
+    (!std::mem::replace(told, true)).then(|| {
+        (
+            tr("Changes could not be saved"),
+            trf(
+                "Nightjar could not write to {}. Changes apply until Nightjar closes, then go back to how they were; check that the folder is writable.",
+                &[&dir.display()],
+            ),
+        )
+    })
 }
 
 /// Joins pre-stream warning notices into a toast only when warnings are explicitly enabled.

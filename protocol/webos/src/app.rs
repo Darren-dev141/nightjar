@@ -111,6 +111,8 @@ pub enum Event {
     Curtain { session_id: u64, state: rubylight_protocol::launch_curtain::CurtainState },
     /// A line to show from a worker.
     Toast(String),
+    /// A change to the PC list that a worker or the host manager could not save.
+    SaveFailed { what: &'static str, error: std::io::Error },
     /// The PC asks for a controller's motion sensor at `rate_hz` (0 stops it).
     Motion { session_id: u64, controller: u16, kind: u8, rate_hz: u16 },
     /// The PC's guests on this game, read or changed.
@@ -239,6 +241,8 @@ pub struct App<'a> {
     /// Another app covers Nightjar. SDL still reads the controllers then, for the app in front.
     background: bool,
     pub quit: bool,
+    /// The player was told that a change could not be saved (`save_failed`).
+    save_failed_told: bool,
     dirty: bool,
     /// Next egui repaint deadline (`None` when egui reported `Duration::MAX`).
     repaint_at: Option<Instant>,
@@ -285,9 +289,10 @@ impl<'a> App<'a> {
         let first_start = !dir.join("settings.json").exists();
         let store = Store::at(dir).map_err(|e| format!("The settings folder could not open: {e}"))?;
         let mut settings: Settings = store.settings();
+        let mut first_save = Ok(());
         if first_start {
             settings.ui_zoom = crate::settings::tv_zoom_percent();
-            let _ = store.save_settings(&settings);
+            first_save = store.save_settings(&settings);
         }
         let mut launcher = Launcher::new(settings, store.profiles(), store.shortcuts(), display);
         // Settings leaves out what only the desktop app does with a stream.
@@ -339,6 +344,7 @@ impl<'a> App<'a> {
             input_source: InputSource::Keyboard,
             background: false,
             quit: false,
+            save_failed_told: false,
             dirty: true,
             repaint_at: None,
             guide_check_until: None,
@@ -356,6 +362,9 @@ impl<'a> App<'a> {
         app.model.has_identity = true;
         app.seed_initial_hosts();
         app.sync_model();
+        if let Err(e) = first_save {
+            app.save_failed("the first settings", &e);
+        }
         Ok(app)
     }
 
@@ -549,7 +558,9 @@ impl<'a> App<'a> {
         }
         self.pads.stop_rumble(self.sdl);
         self.pads.close_all(self.sdl);
-        let _ = self.store.save_settings(&self.launcher.settings);
+        if let Err(e) = self.store.save_settings(&self.launcher.settings) {
+            logf!("saving settings failed: {e}");
+        }
         self.hosts.shutdown();
     }
 }

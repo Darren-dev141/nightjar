@@ -489,6 +489,7 @@ impl<'a> App<'a> {
                 }
             }
             Event::Toast(text) => self.toast(text),
+            Event::SaveFailed { what, error } => self.save_failed(what, &error),
             Event::Guests { session_id, answer } => {
                 if !self.is_running_session(session_id) {
                     return;

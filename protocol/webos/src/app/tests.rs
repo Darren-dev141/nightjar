@@ -485,6 +485,17 @@ fn disconnect_asks_before_it_quits_the_game() {
 }
 
 #[test]
+fn a_save_that_fails_is_said_once_with_the_folder() {
+    let mut told = false;
+    let dir = std::path::Path::new("/media/developer/temp/nightjar");
+    let (title, text) = super::command::save_failed_words(&mut told, dir).expect("told");
+    assert_eq!(title, "Changes could not be saved");
+    assert!(text.contains("/media/developer/temp/nightjar"), "{text}");
+    // A full storage fails every save; the log keeps those.
+    assert!(super::command::save_failed_words(&mut told, dir).is_none());
+}
+
+#[test]
 fn a_mouse_wheel_scrolls_sideways_too() {
     use nightjar_core::control::HostCapabilities;
     use nightjar_core::input::InputQueue;

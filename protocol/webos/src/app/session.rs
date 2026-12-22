@@ -319,10 +319,6 @@ impl<'a> App<'a> {
     }
 
     pub(super) fn went_to_background(&mut self) {
-        if self.launcher.settings_dirty {
-            let _ = self.store.save_settings(&self.launcher.settings);
-            self.launcher.settings_dirty = false;
-        }
         if self.running.is_some() {
             logf!("went to the background: stopping the stream, the game keeps running");
             self.end_stream(
@@ -334,6 +330,10 @@ impl<'a> App<'a> {
             connecting.interrupt.interrupt();
             self.restore_pads();
         }
+        // Last, so a save that fails is said beside the card of the stream that ended.
+        if std::mem::take(&mut self.launcher.settings_dirty) {
+            self.save_settings();
+        }
     }
 
     pub(super) fn menu_chosen(&mut self, chosen: Chosen) {
@@ -341,7 +341,7 @@ impl<'a> App<'a> {
             Chosen::Tile("keyboard") => self.open_stream_keyboard(),
             Chosen::Tile("overlay") => {
                 self.launcher.settings.overlay = !self.launcher.settings.overlay;
-                let _ = self.store.save_settings(&self.launcher.settings);
+                self.save_settings();
             }
             Chosen::Tile("reconnect") => self.reconnect(),
             Chosen::Tile(id) if crate::extras::QuickSuspend::is_tile(id) => {

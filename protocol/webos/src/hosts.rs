@@ -248,7 +248,7 @@ impl Hosts {
 
     pub fn remove(&self, uuid: &str) {
         if let Err(e) = self.manager.remove_computer(uuid) {
-            logf!("remove {uuid}: {e}");
+            save_failed(&self.events, "the removed PC", e);
         }
         send_event(&self.events, Event::HostsChanged);
     }
@@ -372,7 +372,7 @@ impl Hosts {
             .manager
             .rename_computer(uuid, (!alias.is_empty()).then_some(alias))
         {
-            logf!("rename {uuid}: {e}");
+            save_failed(&self.events, "the PC's name", e);
         }
         send_event(&self.events, Event::HostsChanged);
     }
@@ -390,7 +390,7 @@ impl Hosts {
                 logf!("unpair {uuid}: {e:?}");
             }
             if let Err(e) = manager.forget_certificate(&uuid) {
-                logf!("forget certificate {uuid}: {e}");
+                save_failed(&events, "the unpaired PC", e);
             }
             manager.poll_host(&uuid, true);
             send_event(&events, Event::HostsChanged);
@@ -437,6 +437,10 @@ impl Hosts {
     pub fn shutdown(&self) {
         self.manager.shutdown();
     }
+}
+
+fn save_failed(events: &Sender<Event>, what: &'static str, error: std::io::Error) {
+    send_event(events, Event::SaveFailed { what, error });
 }
 
 // A retained alternate can now belong to another service. Let the manager probe it.
