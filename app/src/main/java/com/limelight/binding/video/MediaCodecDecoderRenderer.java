@@ -202,6 +202,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             this.keys = keys;
             this.earlierStream = earlierStream;
         }
+
+        /** Whether Android's own low-latency flag went with them; records up to 8.0.1 kept it. */
+        boolean withAndroidFlag() { return keys.contains(VendorKeyHangs.ANDROID_FLAG); }
+        /** What the log calls them. */
+        String kind() { return kind(keys); }
+        static String kind(List<String> keys) {
+            return keys.size() == 1 && keys.contains(VendorKeyHangs.ANDROID_FLAG) ? "low-latency keys" : "vendor low-latency keys";
+        }
     }
 
     public String getVulkanFailure() { return vulkanHelper.getVulkanFailure(); }
@@ -435,7 +443,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             LimeLog.info("Decoder configuration try: " + tryNumber);
             MediaFormat mediaFormat = createBaseMediaFormat(mimeType);
             boolean hdr10PlusProfileApplied = MediaCodecSession.isHdr10PlusProfile(mediaFormat);
-            boolean newFormat = lowLatencyOptions(mediaFormat, selectedDecoderInfo, tryNumber, prefs, vendorLowLatency);
+            boolean newFormat = MediaCodecSession.lowLatencyOptions(mediaFormat, selectedDecoderInfo, tryNumber, prefs,
+                    session.wantsAndroidLowLatency, vendorLowLatency);
             firstTryKeys = session.recordTryKeys(mediaFormat, selectedDecoderInfo, mimeType, tryNumber, vendorLowLatency, firstTryKeys);
             if (tryConfigureDecoder(selectedDecoderInfo, mediaFormat,
                     !newFormat && upscaler == null && throwOnCodecError && !dolbyVision && !coveringApplied &&

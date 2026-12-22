@@ -161,6 +161,7 @@ final class PreferenceReader {
         PreferenceMigrations.retireOscStyle(context, prefs);
         PreferenceMigrations.migratePacked444ToYuv444(prefs);
         PreferenceMigrations.migrateLowLatencyReleaseMode(prefs);
+        PreferenceMigrations.migrateAv1LowLatencyOff(prefs);
         if (prefs.contains(LEGACY_ENABLE_51_SURROUND_PREF_STRING)) {
             if (prefs.getBoolean(LEGACY_ENABLE_51_SURROUND_PREF_STRING, false)) {
                 prefs.edit()
@@ -478,6 +479,7 @@ final class PreferenceReader {
         config.reportDeviceBattery = prefs.getBoolean(REPORT_DEVICE_BATTERY_PREF_STRING, DEFAULT_REPORT_DEVICE_BATTERY);
         config.hevcLowLatencyMode = PreferenceConfiguration.readHevcLowLatencyMode(prefs);
         config.disableHevcLowLatency = config.hevcLowLatencyMode == HEVC_LOW_LATENCY_OFF;
+        config.av1LowLatencyMode = PreferenceConfiguration.readAv1LowLatencyMode(prefs);
         config.mtkLowLatencyMode = PreferenceConfiguration.readMtkLowLatencyMode(prefs);
         config.lowLatencyReleaseMode = PreferenceConfiguration.readLowLatencyReleaseMode(prefs);
         config.phonePerformanceHints = prefs.getBoolean(PHONE_PERFORMANCE_HINTS_PREF_STRING, false);

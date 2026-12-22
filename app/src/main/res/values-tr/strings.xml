@@ -1127,4 +1127,6 @@
     <string name="continue_here_explains_too">“Burada devam et” oyunu bu cihaza taşır ve %1$s üzerindeki yayını bitirir. “Burada da yayınla” oyunu iki cihazda da gösterir.</string>
     <string name="continue_here_explains_join">“Burada devam et” oyunu bu cihaza taşır ve %1$s üzerindeki yayını bitirir. “Katıl” ile birlikte oynarsınız; önce %1$s üzerinden içeri alınman gerekebilir.</string>
     <string name="launch_confirm_played_elsewhere">%1$s, %2$s üzerinde oynanıyor. O yayın sona erer ve kaydedilmemiş ilerleme kaybolur.</string>
+    <string name="title_av1_low_latency">AV1 düşük gecikme bayrakları</string>
+    <string name="summary_av1_low_latency">AV1 kod çözücüler için düşük gecikme bayraklarını denetler. Otomatik, bir kod çözücü bunlarla takıldıysa bunları kullanmaz; AV1\'de ses var ama görüntü yoksa Kapalı seçin.</string>
 </resources>

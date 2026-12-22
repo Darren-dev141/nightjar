@@ -2,6 +2,7 @@ package com.limelight.binding.video;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -194,7 +195,7 @@ final class MediaCodecRecovery {
 
                     // The codec is configured again, with the current metadata.
                     r.uncheckedHdrStaticInfo = null;
-                    // A decoder that hung with its vendor keys is set up anew without them (resetHungDecoder).
+                    // A decoder that hung with its low-latency keys is set up anew without them (resetHungDecoder).
                     boolean withoutKeys = r.restartWithoutVendorKeys;
                     boolean toVulkan = r.rebuildForVulkan;
                     String decoderBefore = r.session.lowLatencyKeysDecoder;
@@ -215,7 +216,7 @@ final class MediaCodecRecovery {
                                         || r.codecRecoveryType.get() == MediaCodecDecoderRenderer.CR_RECOVERY_TYPE_RESET
                                         || r.recoveryBackoff.recoveriesWithoutFrame() >= 2);
                         boolean recovered = withoutKeys ?
-                                CodecRecoverySteps.rebuild("it took no input with its vendor low-latency keys", r.recoveryCodec) :
+                                CodecRecoverySteps.rebuild("it hung with its low-latency keys", r.recoveryCodec) :
                                 r.dolbyVisionActive && r.dolbyVisionFailed ?
                                         CodecRecoverySteps.rebuild(r.recoveryAfterFailure ?
                                                 "the Dolby Vision decoder hung; falling back to " + r.codecSelector.dolbyVisionBaseCodec() :
@@ -754,7 +755,7 @@ final class MediaCodecRecovery {
             if (!resetHungDecoder(stallMs, true)) {
                 r.telemetry.failDecoder(r.telemetry.decoderName() + " produced no output for " + stallMs + " ms" +
                         (r.framesOutAtHangReset != r.numFramesOut ? "" : hangResetWithoutKeys ?
-                                ", also after its setup without vendor low-latency keys" : ", also after a reset"),
+                                ", also after its setup without " + droppedKind() : ", also after a reset"),
                         new MediaCodecDecoderRenderer.DecoderHungException(stallMs));
             }
         }
@@ -764,15 +765,34 @@ final class MediaCodecRecovery {
         return resetHungDecoder(deltaMs, false);
     }
 
+    /**
+     * The low-latency keys the configured decoder was asked for: the vendor's, and Android's own flag. A hang
+     * may come from either (nightjar#243: AV1 on an Amlogic box), so the setup after it does without both.
+     */
+    private List<String> askedLowLatencyKeys() {
+        List<String> keys = new ArrayList<>(r.lowLatencyKeysVendor);
+        if (r.session.lowLatencyKeysApplied.contains(VendorKeyHangs.ANDROID_FLAG)) keys.add(0, VendorKeyHangs.ANDROID_FLAG);
+        return keys;
+    }
+
+    /** What the log calls the keys the configured decoder goes without after a hang. */
+    String droppedKind() {
+        MediaCodecDecoderRenderer.HungKeys hung = r.session.hungKeysOfConfigured();
+        return hung == null ? "vendor low-latency keys" : hung.kind();
+    }
+
     boolean resetHungDecoder(int deltaMs, boolean outputStall) {
         // Hung without its keys before it ran well: the keys were not all of it, nothing is recorded.
         // Cleared before the reset's frames and uptime change, which recordVendorKeyHang reads first.
         r.session.vendorKeyHangUnrecorded.set(false);
-        List<String> vendorKeys = r.lowLatencyKeysVendor;
+        List<String> askedKeys = askedLowLatencyKeys();
         String decoder = r.session.lowLatencyKeysDecoder;
+        MediaCodecDecoderRenderer.HungKeys earlier = decoder == null ? null : r.hungKeys.get(decoder);
+        // A record up to 8.0.1 left Android's flag on: hanging with that too, the decoder loses it now.
+        boolean nothingLeft = earlier != null && (earlier.withAndroidFlag() || askedKeys.isEmpty());
         final int framesOut = r.numFramesOut;
-        int decision = NightjarPolicyJni.decoderRecoveryOp(2, !vendorKeys.isEmpty(), decoder != null,
-                decoder != null && r.hungKeys.containsKey(decoder), r.codecRecoveryAttempts, framesOut, framesOutAtLastRecovery,
+        int decision = NightjarPolicyJni.decoderRecoveryOp(2, !askedKeys.isEmpty(), decoder != null,
+                nothingLeft, r.codecRecoveryAttempts, framesOut, framesOutAtLastRecovery,
                 r.framesOutAtHangReset, SystemClock.uptimeMillis(), uptimeAtLastRecoveryMs, uptimeAtHangResetMs);
         if ((decision & 4) != 0) {
             LimeLog.info("Codec recovery attempts refilled after " + (framesOut - framesOutAtLastRecovery) + " frames since the last");
@@ -803,7 +823,10 @@ final class MediaCodecRecovery {
                 uptimeAtHangResetMs = SystemClock.uptimeMillis();
                 hangResetWithoutKeys = withoutKeys;
                 if (withoutKeys) {
-                    r.hungKeys.put(decoder, new MediaCodecDecoderRenderer.HungKeys(vendorKeys, false));
+                    if (earlier != null) {
+                        for (String key : earlier.keys) if (!askedKeys.contains(key)) askedKeys.add(key);
+                    }
+                    r.hungKeys.put(decoder, new MediaCodecDecoderRenderer.HungKeys(askedKeys, false));
                     r.restartWithoutVendorKeys = true;
                 }
             }
@@ -819,15 +842,16 @@ final class MediaCodecRecovery {
             LimeLog.warning(r.telemetry.decoderName() + " " + hangVerb + " for " + deltaMs +
                     " ms; falling back to " + r.codecSelector.dolbyVisionBaseCodec() + " base layer");
         } else if (withoutKeys) {
-            LimeLog.warning(r.telemetry.decoderName() + " " + hangVerb + " for " + deltaMs + " ms with its vendor low-latency keys" +
+            LimeLog.warning(r.telemetry.decoderName() + " " + hangVerb + " for " + deltaMs + " ms with its " +
+                    MediaCodecDecoderRenderer.HungKeys.kind(askedKeys) +
                     (afterReset ? ", again after a reset" : "") + "; setting it up again without them: " +
-                    MediaCodecTelemetry.describeKeys(vendorKeys));
+                    MediaCodecTelemetry.describeKeys(askedKeys));
         } else {
             LimeLog.warning(r.telemetry.decoderName() + " " + hangVerb + " for " + deltaMs + " ms; resetting it");
         }
         long timeoutMs = r.hangResetTimeoutMs;
         String recovery = dvFallback ? "its fallback to " + r.codecSelector.dolbyVisionBaseCodec() :
-                withoutKeys ? "its setup without vendor low-latency keys" : "its reset";
+                withoutKeys ? "its setup without " + MediaCodecDecoderRenderer.HungKeys.kind(askedKeys) : "its reset";
         Thread watchdog = new Thread(() -> {
             long deadlineNs = System.nanoTime() + timeoutMs * 1_000_000L;
             try {
@@ -868,8 +892,8 @@ final class MediaCodecRecovery {
             return;
         }
         VendorKeyHangs.record(r.context, decoder, hung.keys);
-        LimeLog.warning(r.telemetry.decoderName() + " ran well without the vendor low-latency keys it took no input with (" +
-                MediaCodecTelemetry.describeKeys(hung.keys) + "); the next streams start it without them until an app or system update");
+        LimeLog.warning(r.telemetry.decoderName() + " ran well without the " + hung.kind() + " it hung with (" +
+                MediaCodecTelemetry.describeKeys(hung.keys) + "); the next streams start it without them until a system update");
     }
 
     // The recovery attempts are refilled once the decoder put out CR_REFILL_FRAMES frames over at

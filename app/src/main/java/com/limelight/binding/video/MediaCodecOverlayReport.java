@@ -520,6 +520,8 @@ final class MediaCodecOverlayReport {
             appendLine(out, "Vendor low-latency keys: off by debug.nightjar.mtk_preset override");
         } else if ("hevc_off".equals(offReason)) {
             appendLine(out, "Vendor low-latency keys: off (HEVC low-latency flags disabled)");
+        } else if ("av1_off".equals(offReason)) {
+            appendLine(out, "Low-latency keys: off (AV1 low-latency flags disabled)");
         } else if ("fallback".equals(offReason)) {
             appendLine(out, "Vendor low-latency keys: off on " + decoder +
                     " (not applied after configure fallback)");

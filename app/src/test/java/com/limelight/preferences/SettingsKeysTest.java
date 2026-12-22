@@ -422,6 +422,7 @@ public class SettingsKeysTest {
         reads.put("checkbox_quick_resume", new Read(false, true, c -> c.quickResume));
         reads.put("checkbox_ui_sounds", new Read(true, false, c -> c.uiSounds));
         reads.put("list_hevc_low_latency_mode", new Read("auto", "on", c -> c.hevcLowLatencyMode));
+        reads.put("list_av1_low_latency_mode", new Read("auto", "off", c -> c.av1LowLatencyMode));
         reads.put("list_mtk_low_latency_mode", new Read("auto", "boost", c -> c.mtkLowLatencyMode));
         reads.put("list_low_latency_release_mode", new Read("standard", "host_timing", c -> c.lowLatencyReleaseMode));
         reads.put("checkbox_phone_performance_hints", new Read(false, true, c -> c.phonePerformanceHints));

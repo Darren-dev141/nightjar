@@ -95,6 +95,11 @@ public class MediaCodecHelper {
         return MediaCodecCapabilities.hasMediaTekDecoder();
     }
 
+    /** Whether this device has an AV1 hardware decoder a stream can use. Needs no {@link #initialize}. */
+    public static boolean hasAv1Decoder() {
+        return MediaCodecCapabilities.hasAv1Decoder();
+    }
+
     static boolean isMediaTekDecoder(String decoderName) {
         return MediaCodecCapabilities.isMediaTekDecoder(decoderName);
     }
