@@ -66,8 +66,8 @@ public class FocusVisibilityTest {
     }
 
     private static Bitmap draw(View view) {
-        // A glass button's ring lies outside its bounds; a link has no fill inside them to show it instead.
-        int reach = view instanceof GlassButton ? Math.round(8 * view.getResources().getDisplayMetrics().density) : 0;
+        // A glass button's ring and a PC card's lie outside their bounds; a link has no fill inside them to show it instead.
+        int reach = view instanceof GlassButton || view instanceof PcRow ? Math.round(8 * view.getResources().getDisplayMetrics().density) : 0;
         int width = Math.max(view.getWidth(), 1) + 2 * reach;
         int height = Math.max(view.getHeight(), 1) + 2 * reach;
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
@@ -267,29 +267,6 @@ public class FocusVisibilityTest {
         }
     }
 
-    @Test @Config(qualifiers = "television")
-    public void gridCardsShowFocusOnTelevision() {
-        for (int layout : new int[] {R.layout.pc_grid_item}) {
-            try (var screen = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
-                View card = LayoutInflater.from(screen.get()).inflate(layout, null);
-                ((ViewGroup) screen.get().findViewById(android.R.id.content)).addView(card);
-                card.setFocusable(true);
-                // The adapter takes the overflow button out of focus; AdaptiveGridView marks it by hover instead.
-                View more = card.findViewById(R.id.grid_more);
-                if (more != null) {
-                    more.setFocusable(false);
-                    size(more);
-                    more.jumpDrawablesToCurrentState();
-                    Bitmap plain = draw(more);
-                    more.setHovered(true);
-                    more.jumpDrawablesToCurrentState();
-                    assertFalse("the marked overflow button shows a ring", plain.sameAs(draw(more)));
-                }
-                assertEveryStopShowsFocus(context.getResources().getResourceEntryName(layout), card);
-            }
-        }
-    }
-
     /** A cover rings the space around itself, past its own bounds: the drawing that shows it is its parent's. */
     @Test @Config(qualifiers = "television")
     public void aGridCoverDrawsItsRingAroundItself() {
@@ -342,24 +319,53 @@ public class FocusVisibilityTest {
         }
     }
 
-    /** A phone's PC row draws the ring around its own shape, so the gap under the group stays out of it. */
+    /** A PC's card draws the ring itself, for the grid that holds the focus: around the card, or around More when the keys are there. */
     @Test
-    public void aPhoneRowDrawsItsOwnRingOnlyWhileTheKeysActOnIt() {
+    public void aPcCardDrawsItsRingOnlyWhileTheKeysActOnIt() {
+        aPcCardDrawsItsRing();
+    }
+
+    @Test @Config(qualifiers = "w960dp-h540dp-land-television")
+    public void aPcCardDrawsItsRingOnTelevisionToo() {
+        aPcCardDrawsItsRing();
+    }
+
+    private void aPcCardDrawsItsRing() {
         try (var screen = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
             ViewGroup content = screen.get().findViewById(android.R.id.content);
-            PcRow row = (PcRow) LayoutInflater.from(screen.get()).inflate(R.layout.pc_grid_item, content, false);
-            content.addView(row);
-            row.setPlace(true, true, true, 0f);
-            size(row);
-            int gap = context.getResources().getDimensionPixelSize(R.dimen.pc_group_gap);
-            assertEquals("the gap is not part of the shape", row.getHeight() - gap, row.shapeHeight());
-            Bitmap plain = draw(row);
-            row.setSelected(true);
-            assertFalse("a selection outside a focused list shows nothing", row.ringShown());
-            row.setSelected(false);
-            row.setHovered(true);
-            assertTrue(row.ringShown());
-            assertTrue(ringPixels(plain, draw(row), surfaceOf(row)) >= row.getWidth());
+            PcRow alone = (PcRow) LayoutInflater.from(screen.get()).inflate(R.layout.pc_grid_item, content, false);
+            content.addView(alone);
+            alone.setSelected(true);
+            assertFalse("a selection outside a focused list shows nothing", alone.ringShown());
+            alone.setSelected(false);
+            alone.setHovered(true);
+            assertFalse("a pointer lifts the card and leaves the ring to the keys", alone.ringShown());
+            content.removeView(alone);
+
+            AdaptiveGridView grid = (AdaptiveGridView) LayoutInflater.from(screen.get()).inflate(R.layout.pc_grid_view, content, false);
+            var adapter = new com.limelight.grid.PcGridAdapter(screen.get(), new com.limelight.preferences.PreferenceConfiguration());
+            var details = new com.limelight.nvstream.http.ComputerDetails();
+            details.uuid = details.name = "Desk";
+            details.state = com.limelight.nvstream.http.ComputerDetails.State.OFFLINE;
+            adapter.addComputer(new com.limelight.PcView.ComputerObject(details));
+            content.addView(grid);
+            grid.setColumnPolicy(true, false);
+            grid.setAdapter(adapter);
+            TvScreensPreviewTest.leaveTouchMode(screen.get());
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            grid.clearFocus();
+            Bitmap plain = draw(grid.getChildAt(0));
+            grid.requestFocus();
+            grid.setSelection(0);
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            PcRow card = (PcRow) grid.getSelectedView();
+            assertTrue(card.ringShown());
+            Bitmap ringed = draw(card);
+            assertTrue(ringPixels(plain, ringed, surfaceOf(card)) >= card.getWidth());
+            grid.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT));
+            assertTrue(grid.isActionMarked());
+            int moved = ringPixels(plain, draw(card), surfaceOf(card));
+            assertTrue("around More now: " + moved, moved > 0 && moved < ringPixels(plain, ringed, surfaceOf(card)));
         }
     }
 

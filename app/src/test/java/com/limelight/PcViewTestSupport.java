@@ -268,14 +268,10 @@ final class PcViewTestSupport {
         return left;
     }
 
-    /** The grid marks the tile it selects; its ring takes that state from it. */
+    /** The grid marks the card it selects, and the card draws the ring while the grid has the focus. */
     static boolean wearsRing(GridView grid, int position) {
-        android.view.View tile = grid.getChildAt(position - grid.getFirstVisiblePosition());
-        if (tile == null || !tile.isSelected()) return false;
-        for (int state : tile.findViewById(R.id.grid_ring).getDrawableState()) {
-            if (state == android.R.attr.state_selected) return true;
-        }
-        return false;
+        android.view.View card = grid.getChildAt(position - grid.getFirstVisiblePosition());
+        return card instanceof com.limelight.ui.PcRow && ((com.limelight.ui.PcRow) card).ringShown();
     }
 
     static void saveName(Library screen, ComputerDetails computer, String typed) {

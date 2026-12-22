@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Handheld cards have a fixed width. On TV, AdaptiveGridView shares the row among the available PCs.
-     Each card reserves space for its glow and draws its own ring, so the grid's selector is empty. -->
-<com.limelight.ui.AdaptiveGridView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The PCs on a wide window and a TV: the phone's cards in as many columns as fit (PcGrid), from the start edge. The page's own
+     margin stands around the grid, so a ring at its edge has room. -->
+<com.limelight.ui.PcGrid xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/fragmentView" android:layout_width="match_parent" android:layout_height="match_parent"
     android:accessibilityTraversalAfter="@id/manuallyAddPc"
-    android:numColumns="auto_fit" android:columnWidth="@dimen/tile_cell" android:stretchMode="none"
-    android:horizontalSpacing="0dp" android:verticalSpacing="0dp"
+    android:numColumns="2" android:stretchMode="columnWidth"
+    android:horizontalSpacing="@dimen/pc_card_gap" android:verticalSpacing="@dimen/pc_card_gap"
     android:paddingTop="@dimen/space_s" android:paddingBottom="@dimen/space_xl"
     android:focusable="true" android:focusableInTouchMode="true" android:clipToPadding="false" android:clipChildren="false"
     android:scrollbars="none"

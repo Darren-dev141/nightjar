@@ -14,7 +14,6 @@ import com.limelight.R;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.grid.assets.PlaceholderArt;
 import com.limelight.nvstream.http.NvApp;
-import com.limelight.ui.PcScreen;
 
 import java.io.File;
 import java.util.HashMap;
@@ -27,28 +26,11 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The running game's cover, decoded on a worker. A handheld crops to the monitor face.
- * TV and phone use the whole image. A refresh of the grid costs a cache lookup.
+ * The running game's cover, decoded on a worker; the card's square shows its middle. A refresh of the grid costs a cache lookup.
  */
 final class TileBackdrops {
-    /** What the cover is cut to. */
-    enum Cut {
-        /** The monitor's face: the design's crop, centred vertically on the cover. */
-        SCREEN(480, 480 * .62f),
-        /** The whole cover. */
-        COVER(320, 480);
-
-        final int width;
-        final float height;
-
-        Cut(int width, float height) {
-            this.width = width;
-            this.height = height;
-        }
-    }
-
-    /** How far down the cover the face's crop stands: 0 the top, 0.5 the middle, 1 the foot. */
-    static final float FACE_CROP_Y = .50f;
+    /** Large enough for the card's square on any screen, and small enough to keep a few. */
+    private static final int WIDTH = 320, HEIGHT = 480;
     private static final Executor WORKER = worker();
     /** A few PCs, under a megabyte each. */
     private static final LruCache<String, Bitmap> CACHE = new LruCache<>(8);
@@ -83,13 +65,13 @@ final class TileBackdrops {
         CACHE.evictAll();
     }
 
-    static String key(String hostUuid, NvApp running, Cut cut) {
-        return running == null ? null : hostUuid + ":" + running.getAssetCacheKey() + ":" + cut;
+    static String key(String hostUuid, NvApp running) {
+        return running == null ? null : hostUuid + ":" + running.getAssetCacheKey();
     }
 
     /** Puts the running game's cover on {@code view}, or nothing while there is none, so what lies under it shows. */
-    void show(ImageView view, String hostUuid, NvApp running, PcGridAdapter.RowState state, Cut cut) {
-        String key = state == PcGridAdapter.RowState.RUNNING ? key(hostUuid, running, cut) : null;
+    void show(ImageView view, String hostUuid, NvApp running, PcGridAdapter.RowState state) {
+        String key = state == PcGridAdapter.RowState.RUNNING ? key(hostUuid, running) : null;
         Object shown = view.getTag(R.id.grid_backdrop);
         if (key == null) {
             cover(view, null, null);
@@ -119,7 +101,7 @@ final class TileBackdrops {
         File file = new DiskAssetLoader(context).getFile(hostUuid, running.getAssetCacheKey());
         executor.execute(() -> {
             boolean isPlaceholder = file.isFile() && PlaceholderArt.matches(file);
-            Bitmap tile = isPlaceholder ? null : decode(file, cut);
+            Bitmap tile = isPlaceholder ? null : decode(file);
             main.post(() -> {
                 if (tile == null) {
                     if (isPlaceholder || wasRetry) {
@@ -141,8 +123,7 @@ final class TileBackdrops {
     /** True when a running game's missing cover is due for its delayed disk check. */
     boolean missed(String hostUuid, NvApp running) {
         long now = SystemClock.uptimeMillis();
-        return retryDue(key(hostUuid, running, Cut.SCREEN), now)
-                || retryDue(key(hostUuid, running, Cut.COVER), now);
+        return retryDue(key(hostUuid, running), now);
     }
 
     private boolean retryDue(String key, long now) {
@@ -152,40 +133,20 @@ final class TileBackdrops {
 
     private static void cover(ImageView view, String key, Bitmap tile) {
         view.setTag(R.id.grid_backdrop, key);
-        boolean hadArt = view.getDrawable() != null;
         if (tile == null) view.setImageDrawable(null);
         else view.setImageBitmap(tile);
-        // The TV's monitor is drawn by the parent. Its hardware display list must change with the image.
-        if (hadArt != (tile != null) && view.getParent() instanceof PcScreen) {
-            ((PcScreen) view.getParent()).invalidate();
-        }
     }
 
-    private static Bitmap decode(File file, Cut cut) {
-        // The host's grey stand-in is no cover: the PC keeps its gradient.
+    private static Bitmap decode(File file) {
+        // The host's grey stand-in is no cover: the PC keeps its glyph.
         if (!PlaceholderArt.isCover(file)) return null;
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(file.getPath(), bounds);
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
         BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = DiskAssetLoader.calculateInSampleSize(bounds, cut.width, Math.round(cut.height));
-        Bitmap cover = BitmapFactory.decodeFile(file.getPath(), options);
-        if (cover == null) return null;
-        return cut == Cut.SCREEN ? cropToFace(cover) : cover;
-    }
-
-    /** The largest part of the cover with the face's shape, centred across and vertically down. */
-    static Bitmap cropToFace(Bitmap cover) {
-        float aspect = Cut.SCREEN.width / Cut.SCREEN.height;
-        int w = cover.getWidth();
-        int h = cover.getHeight();
-        int cropW = Math.min(w, Math.round(h * aspect));
-        int cropH = Math.min(h, Math.round(cropW / aspect));
-        if (cropW == w && cropH == h) return cover;
-        Bitmap face = Bitmap.createBitmap(cover, (w - cropW) / 2, Math.round((h - cropH) * FACE_CROP_Y), cropW, cropH);
-        if (face != cover) cover.recycle();
-        return face;
+        options.inSampleSize = DiskAssetLoader.calculateInSampleSize(bounds, WIDTH, HEIGHT);
+        return BitmapFactory.decodeFile(file.getPath(), options);
     }
 
     private static Executor worker() {

@@ -119,8 +119,7 @@ public class RoundFrameTest {
             View cover = row.findViewById(R.id.grid_cover_frame);
             assertTrue(cover instanceof RoundFrame);
             assertTrue("the screen clips the cover to its outline", cover.getClipToOutline());
-            float density = activity.getResources().getDisplayMetrics().density;
-            assertEquals("a picture clips it to the same radius", 14 * density, ((RoundFrame) cover).shape(new RectF()), 0f);
+            assertEquals("a picture clips it to the same radius", activity.getResources().getDimension(R.dimen.nj_radius_control), ((RoundFrame) cover).shape(new RectF()), 0f);
         }
     }
 }

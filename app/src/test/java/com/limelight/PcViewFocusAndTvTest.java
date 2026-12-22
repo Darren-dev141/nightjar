@@ -112,7 +112,7 @@ public class PcViewFocusAndTvTest {
         rightStepsOntoTheOverflowButtonThenOntoAddPc();
     }
 
-    /** A TV's PC tile (layout-television/pc_grid_item) and its amber Add PC pill keep the same way out. */
+    /** A TV's PC card and its Add PC button keep the same way out. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void rightFromATelevisionPcTileStepsOntoItsOverflowButtonThenOntoAddPc() {
@@ -286,7 +286,7 @@ public class PcViewFocusAndTvTest {
     public void aLongUpdateLineWrapsInsideItsCard() {
         android.view.LayoutInflater inflater = android.view.LayoutInflater.from(new android.view.ContextThemeWrapper(
                 RuntimeEnvironment.getApplication(), R.style.AppTheme));
-        android.view.View card = inflater.inflate(R.layout.pc_grid_card, null);
+        android.view.View card = inflater.inflate(R.layout.pc_grid_item, null);
         android.widget.TextView update = card.findViewById(R.id.grid_update);
         assertEquals(2, update.getMaxLines());
     }
@@ -542,7 +542,7 @@ public class PcViewFocusAndTvTest {
             AlertDialog dialog = ReflectionHelpers.getField(screen.hostActions(), "pairingDialog");
             assertTrue(dialog.isShowing());
             assertEquals(java.util.Collections.emptyList(), com.limelight.ui.TvAudit.findings(dialog));
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            dialog.findViewById(R.id.pairing_cinema_cancel).performClick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             support.report(pc("b", "Beta", ComputerDetails.State.ONLINE, PairingManager.PairState.PAIRED));
             support.report(pc("c", "Gamma", ComputerDetails.State.OFFLINE, PairingManager.PairState.PAIRED));
