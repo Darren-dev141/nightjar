@@ -3982,7 +3982,7 @@ kind = "bool"
 xml_default = "true"
 scope = "global"
 desktop_key = "stream_tips"
-advice = "On by default. After a few streams with the same PC, network and screen, Home may show one card: a codec, bitrate, frame rate, frame pacing or HDR choice that did better on this device, or a way around lost pictures, a slow decoder or heat, with the numbers behind it. It uses the measurement the Stream Doctor makes once a second anyway, keeps one small summary per stream in a private file outside every backup, and sends nothing. A tip changes this PC's own settings only when chosen, can be undone, and is checked after three more streams. Turn it off to stop measuring and delete the measurements at once."
+advice = "On by default. After a few evenings with the same PC, network and screen, Home may show one card: a codec, bitrate, frame rate, frame pacing or HDR choice that did better on this device, or a way around lost pictures, a slow decoder or heat, with the numbers behind it. It uses the measurement the Stream Doctor makes once a second anyway, keeps one small summary per stream in a private file outside every backup, and sends nothing. A tip changes this PC's own settings only when chosen, can be undone, and is checked after four more evenings. Turn it off to stop measuring and delete the measurements at once."
 
 [[android_setting]]
 key = "checkbox_show_debug_settings"

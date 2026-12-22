@@ -30,25 +30,20 @@ listed, and never sends, logs or includes Wi-Fi names in reports. Without the
 access, every Wi-Fi counts as other Wi-Fi. Turn it off in Android's app
 settings at any time, and remove listed names under **Settings → Profiles**.
 
-**Stream tips** keep one short record for each longer stream: its length, codec,
-resolution, frame rate, bitrate, and how quickly and evenly pictures came. The
-PC, network and screen are stored as short marks instead of names. The records
-stay on this device for at most 90 days and are never sent or put into reports.
-Turning **Stream tips** off deletes them.
+**Stream tips** (on by default) keep one short record for each longer stream:
+its length, codec, resolution, frame rate and bitrate, how quickly and evenly
+pictures came, and whether pictures were lost or the device got hot. The
+network, screen and decoder are stored as short marks instead of names or
+addresses. The PC is stored as a mark on a computer and by its identifier on
+Android, beside the setting a tip changed so that it can be undone. The records
+stay on this device for at most 90 days and are never sent, backed up, synced or
+put into reports. Turning **Stream tips** off deletes them.
 
 A short, redacted event log is kept in memory. A redacted record of the latest
 crash or abnormal exit is saved locally. Frame-timing measurements are saved in
 a local CSV file that you can export. Preparing a problem report creates a temporary
 local file. These records can include the app version, Android version, device
 model, decoder settings, timing measurements and crash details.
-
-**Stream tips** (on by default) keeps a short record of each of your last
-streams in one private file on this device: the settings it ran with, how long
-it took, measured times, loss and heat, the PC's identifier, and marks computed
-from the network, the screen and the decoder. The marks only tell whether two
-streams ran in the same place; the file holds no address, Wi-Fi name or display
-name. It is sent nowhere and is not part of any backup or sync. Turning
-**Stream tips** off under **Settings → App** deletes it at once.
 
 During a stream, Nightjar reads this device's Wi-Fi band, channel, signal
 strength, link speed and Wi-Fi standard for the Debug overlay and the stream
