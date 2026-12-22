@@ -56,6 +56,16 @@ static STARTED_BESIDE: LazyLock<Mutex<HashMap<String, (Instant, ClientTunnel)>>>
 
 const HEAD_START: Duration = Duration::from_millis(PATH_HEAD_START_MS);
 
+/// Whether a path asks the servers it needs. This crate's own tests start paths from whole polls,
+/// and ask nobody on the internet.
+static ASKS_SERVERS: AtomicBool = AtomicBool::new(!cfg!(test));
+
+/// The same for the tests of the crates that build on this one.
+#[doc(hidden)]
+pub fn ask_no_servers() {
+    ASKS_SERVERS.store(false, Ordering::Release);
+}
+
 /// This device's "Play over the internet" setting; off until the app says otherwise.
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
@@ -236,10 +246,10 @@ fn reserve_tunnel(
 }
 
 fn config(host_id: &str, info: &InternetPlay, secret: [u8; 32]) -> ClientConfig {
-    // This crate's own tests start paths from whole polls, and ask nobody on the internet.
+    let ask = ASKS_SERVERS.load(Ordering::Acquire);
     let servers = |names: &[&str]| -> Vec<String> {
-        let asked = if cfg!(test) { 0 } else { names.len() };
-        names[..asked].iter().map(|&name| name.to_owned()).collect()
+        let asked = names.iter().filter(|_| ask);
+        asked.map(|&name| name.to_owned()).collect()
     };
     ClientConfig {
         host_id: host_id.to_owned(),
@@ -270,6 +280,15 @@ pub fn active(host_id: &str) -> bool {
 /// [`active`], but for one that only runs beside the rounds ([`start_beside`]).
 pub fn waited_for(host_id: &str) -> bool {
     active_as(host_id, |entry| !entry.beside)
+}
+
+/// Whether the path that runs beside the rounds came through, and no round has used it yet. Only
+/// such a new one is asked before the host's own addresses: one in use reads as connected for a
+/// while after this device has moved to another network, and home again the addresses are faster.
+pub fn came_through_beside(host_id: &str) -> bool {
+    active_as(host_id, |entry| {
+        entry.beside && matches!(entry.tunnel.status(), Status::Connected { .. })
+    })
 }
 
 fn active_as(host_id: &str, counts: impl FnOnce(&Entry) -> bool) -> bool {

@@ -499,6 +499,28 @@ pub fn parallel_poll_direct_cancellable(
     likely_online: bool,
     cancel: Option<&PollCancel>,
 ) -> DirectPollOutcome {
+    parallel_poll_direct_noting(
+        pool,
+        candidates,
+        expected_uuid,
+        cert_der,
+        likely_online,
+        cancel,
+        &|| (),
+    )
+}
+
+/// [`parallel_poll_direct_cancellable`] that calls `answered` as soon as the host answers at any of
+/// `candidates`: an address before that one can stay silent for seconds until the outcome is known.
+pub(super) fn parallel_poll_direct_noting(
+    pool: &Arc<HostClientPool>,
+    candidates: &[ProbeCandidate],
+    expected_uuid: Option<&str>,
+    cert_der: Option<&[u8]>,
+    likely_online: bool,
+    cancel: Option<&PollCancel>,
+    answered: &dyn Fn(),
+) -> DirectPollOutcome {
     let mut outcome = DirectPollOutcome::default();
     if candidates.is_empty() {
         return outcome;
@@ -516,7 +538,10 @@ pub fn parallel_poll_direct_cancellable(
             likely_online,
             cancel,
         )) {
-            Ok(win) => outcome.winner = Some(win),
+            Ok(win) => {
+                answered();
+                outcome.winner = Some(win);
+            }
             Err(err) => {
                 outcome.another_certificate =
                     matches!(err.kind, PollErrorKind::CertificateMismatch);
@@ -666,7 +691,12 @@ pub fn parallel_poll_direct_cancellable(
             return outcome;
         }
         match rx.recv() {
-            Ok(Some((idx, res))) => results[idx] = Some(res),
+            Ok(Some((idx, res))) => {
+                if res.is_ok() {
+                    answered();
+                }
+                results[idx] = Some(res);
+            }
             Ok(None) => {
                 for (j, slot_cancel) in slot_cancels.iter().enumerate() {
                     if results[j].is_none()
@@ -688,6 +718,31 @@ pub fn parallel_poll_direct_cancellable(
 pub struct InternetPollFailure {
     pub reason: String,
     pub another_certificate: bool,
+}
+
+/// The addresses `reply` names for the internet that are not in `asked` already: IPv6 before the
+/// forwarded IPv4 port.
+pub(super) fn reply_candidates(
+    reply: &InternetPlay,
+    asked: &[ProbeCandidate],
+) -> Vec<ProbeCandidate> {
+    let mapped = reply.external_ipv4.filter(|_| reply.mapped_ports);
+    let named = (reply.ipv6.iter())
+        .map(|ip| (CandidateSlot::Ipv6, ip.to_string()))
+        .chain(mapped.map(|ip| (CandidateSlot::Remote, ip.to_string())));
+    let mut fresh: Vec<ProbeCandidate> = Vec::new();
+    for (slot, address) in named {
+        let known = |c: &ProbeCandidate| c.address == address && c.port == reply.ports.http;
+        if !asked.iter().chain(&fresh).any(known) {
+            fresh.push(ProbeCandidate {
+                slot,
+                address,
+                port: reply.ports.http,
+                https_port: reply.ports.https,
+            });
+        }
+    }
+    fresh
 }
 
 /// Probes WAN candidates from `internet_play_json` (IPv6 first, then UPnP/mapped IPv4) before
@@ -756,42 +811,9 @@ pub fn poll_over_the_internet_cancellable(
 
     // Probe deduplicated WAN candidates (IPv6 before mapped external IPv4) in parallel while
     // strictly preserving IPv6 > IPv4 preference via `parallel_poll_direct_cancellable`.
-    let mut wan_candidates = Vec::new();
-    for ip in &reply.ipv6 {
-        tried.ipv6 = true;
-        let addr_str = ip.to_string();
-        if direct_candidates
-            .iter()
-            .chain(wan_candidates.iter())
-            .any(|d| d.address == addr_str && d.port == reply.ports.http)
-        {
-            continue;
-        }
-        wan_candidates.push(ProbeCandidate {
-            slot: CandidateSlot::Ipv6,
-            address: addr_str,
-            port: reply.ports.http,
-            https_port: reply.ports.https,
-        });
-    }
-    if reply.mapped_ports
-        && let Some(ip) = reply.external_ipv4
-    {
-        tried.mapped = true;
-        let addr_str = ip.to_string();
-        if !direct_candidates
-            .iter()
-            .chain(wan_candidates.iter())
-            .any(|d| d.address == addr_str && d.port == reply.ports.http)
-        {
-            wan_candidates.push(ProbeCandidate {
-                slot: CandidateSlot::Remote,
-                address: addr_str,
-                port: reply.ports.http,
-                https_port: reply.ports.https,
-            });
-        }
-    }
+    tried.ipv6 |= !reply.ipv6.is_empty();
+    tried.mapped |= reply.mapped_ports && reply.external_ipv4.is_some();
+    let wan_candidates = reply_candidates(&reply, direct_candidates);
 
     if !wan_candidates.is_empty() {
         let wan = parallel_poll_direct_cancellable(

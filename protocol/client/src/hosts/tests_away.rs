@@ -10,7 +10,7 @@ use crate::internet;
 use nightjar_policy::away::PathFailure;
 use nightjar_policy::hosts::{HostReachState, Whereabouts, is_tunnel_address};
 use std::net::{TcpListener, UdpSocket};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -93,6 +93,87 @@ fn a_network_named_again_right_after_the_start_costs_no_more_than_a_round() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The home address often stays silent away from home, and holds the round for seconds. The first
+/// answer elsewhere ends the path at once, within the head start in which it asks nobody: at another
+/// saved address, or at a forwarded port that only the PC's reply names.
+#[test]
+fn the_first_direct_answer_ends_the_path_while_the_home_address_stays_silent() {
+    let _enabled = internet::test_lock_enabled(true);
+    let endpoint = UdpSocket::bind("127.0.0.1:0").unwrap();
+    for (id, saved) in [("away-saved", true), ("away-forwarded", false)] {
+        // Takes the connection and never answers.
+        let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+        let http = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = http.local_addr().unwrap().port();
+        let beside = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&beside);
+        std::thread::spawn(move || {
+            for mut socket in http.incoming().map_while(Result::ok) {
+                seen.fetch_or(internet::active(id), Ordering::AcqRel);
+                reply_http_xml(
+                    &mut socket,
+                    &format!(
+                        r#"<root status_code="200"><hostname>PC</hostname><uniqueid>{id}</uniqueid><state>MJ_SERVER_FREE</state><PairStatus>0</PairStatus></root>"#
+                    ),
+                );
+            }
+        });
+        let mut details = reply(endpoint.local_addr().unwrap(), [1; 16], port);
+        if !saved {
+            details =
+                details.replacen('{', r#"{"externalIpv4":"127.0.0.1","mappedPorts":true,"#, 1);
+        }
+        let (dir, mgr) = away(id, details);
+        {
+            let tuple = mgr.get_tuple(id).unwrap();
+            let entry = &mut tuple.lock().unwrap().snapshot.entry;
+            let home = silent.local_addr().unwrap().port();
+            entry.local_endpoint = EndpointSlot::new("127.0.0.1", home);
+            entry.manual_endpoint = saved
+                .then(|| EndpointSlot::new("127.0.0.1", port))
+                .flatten();
+            entry.sync_shared_from_slots();
+        }
+        std::thread::scope(|scope| {
+            let round = scope.spawn(|| mgr.poll_host(id, true));
+            // Less than the silent address holds the round for.
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !beside.load(Ordering::Acquire) || internet::active(id) {
+                assert!(
+                    Instant::now() < deadline,
+                    "{id}: {:?}",
+                    internet::so_far(id)
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(!round.is_finished(), "{id}");
+            drop(silent);
+        });
+        let snap = mgr.get_snapshot(id).unwrap();
+        assert_eq!(snap.state, HostReachState::Online, "{id}");
+        assert_eq!(snap.active_endpoint.unwrap().port, port, "{id}");
+        assert!(!internet::active(id), "{id}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A chosen address is the only one asked from then on.
+#[test]
+fn choosing_an_address_ends_the_path_beside_the_rounds() {
+    let _enabled = internet::test_lock_enabled(true);
+    let id = "away-pinned";
+    let pc = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let (dir, mgr) = away(id, reply(pc.local_addr().unwrap(), [1; 16], closed_port()));
+    mgr.poll_host(id, true);
+    assert!(internet::active(id));
+    let chosen = EndpointSlot::new("127.0.0.1", closed_port());
+    assert!(mgr.pin_address(id, chosen).unwrap());
+    assert!(!internet::active(id));
+    mgr.poll_host(id, true);
+    assert!(!internet::active(id));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A single check has no rounds after it, so nothing runs beside it.
 #[test]
 fn a_check_without_polling_starts_no_path_beside_it() {
@@ -162,6 +243,20 @@ fn a_path_that_came_through_beside_the_rounds_brings_the_pc_online() {
     // The PC is reached through it now: it is no longer one that runs beside.
     internet::end_beside(id);
     assert!(internet::waited_for(id));
+
+    // Home again, where the path in use still reads as connected: the PC's own address goes first.
+    {
+        let tuple = mgr.get_tuple(id).unwrap();
+        let mut tuple = tuple.lock().unwrap();
+        tuple.snapshot.state = HostReachState::Unknown;
+        tuple.snapshot.active_endpoint = None;
+        tuple.snapshot.entry.local_endpoint = EndpointSlot::new("127.0.0.1", port);
+        tuple.snapshot.entry.sync_shared_from_slots();
+    }
+    assert!(internet::connected(id).is_some());
+    mgr.poll_host(id, true);
+    let snap = mgr.get_snapshot(id).unwrap();
+    assert_eq!(snap.active_endpoint.unwrap().address, "127.0.0.1");
     internet::stop(id);
     host.stop();
     let _ = std::fs::remove_dir_all(&dir);

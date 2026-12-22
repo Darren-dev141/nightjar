@@ -3,8 +3,9 @@
 
 use super::*;
 
-/// As long as a path looks before it gives up (`rubylight_traverse::client::CONNECT_WAIT`), and
-/// how long it is then left alone (`nightjar_core::internet::RETRY_AFTER`).
+/// As long as a path looks for a PC whose details are saved before it gives up (without them it is
+/// up to `rubylight_traverse::client::CONNECT_WAIT`), and how long it is then left alone
+/// (`nightjar_core::internet::RETRY_AFTER`).
 const PATH_LOOKS: u64 = 74_000;
 const PATH_RESTS: u64 = 60_000;
 
@@ -20,8 +21,11 @@ struct Pc {
     at: Whereabouts,
     /// How long all its addresses together take to fail.
     ask: u64,
-    /// When its own addresses begin to answer.
+    /// When one of its own addresses begins to answer.
     answers_from: Option<u64>,
+    /// How long that answer takes, and how long the round takes to go with it: Android and TVs
+    /// first wait for the silent addresses before it.
+    answer: (u64, u64),
     /// How long after its start the path comes through.
     path: Option<u64>,
 }
@@ -31,6 +35,7 @@ const OFF: Pc = Pc {
     at: Whereabouts::Away,
     ask: 3_000,
     answers_from: None,
+    answer: (0, 0),
     path: None,
 };
 
@@ -55,7 +60,7 @@ fn watch(poller: Poller, pc: Pc, early: bool, until: u64) -> Seen {
     while now < until && seen.online.is_none() {
         let round = now;
         let failed = match poller {
-            Poller::Rounds => state.consecutive_poll_failures,
+            Poller::Rounds => state.failed_rounds,
             Poller::Desktop => 0,
         };
         let plan = path_plan(state.state, failed, false, || pc.at);
@@ -67,10 +72,14 @@ fn watch(poller: Poller, pc: Pc, early: bool, until: u64) -> Seen {
         if early && plan.beside && rested(&seen, now) {
             seen.paths.push(now + PATH_HEAD_START_MS);
         }
-        let answers = pc.answers_from.is_some_and(|from| from <= now);
-        if answers || through(&seen).is_some_and(|at| at <= now) {
-            seen.paths.retain(|start| *start <= now);
+        if through(&seen).is_some_and(|at| at <= now) {
             seen.online = Some(now);
+            break;
+        }
+        if pc.answers_from.is_some_and(|from| from <= now) {
+            // The first answer ends the path, before the round is over.
+            seen.paths.retain(|start| *start <= now + pc.answer.0);
+            seen.online = Some(now + pc.answer.1);
             break;
         }
         now += pc.ask;
@@ -223,7 +232,66 @@ fn at_home_the_path_waits_for_the_first_failed_round() {
     );
 }
 
-/// What a PC that stays off costs a phone: as many looks an hour as before, one more at most.
+/// Away from home, with a home address that stays silent: a PC reached at its IPv6 address or a
+/// forwarded port is there as soon as before, and only a slow answer has the servers asked.
+#[test]
+fn a_direct_answer_ends_the_path_while_the_home_address_stays_silent() {
+    use Poller::{Desktop, Rounds};
+    let direct = |answer| Pc {
+        answers_from: Some(0),
+        answer,
+        ..OFF
+    };
+    let unasked = |online| (None, None, Some(online));
+    table(&[
+        (
+            "a forwarded port",
+            Rounds,
+            direct((200, 3_000)),
+            unasked(3_000),
+            unasked(3_000),
+        ),
+        (
+            "a forwarded port, desktop",
+            Desktop,
+            direct((450, 450)),
+            unasked(450),
+            unasked(450),
+        ),
+        (
+            "a slow one",
+            Rounds,
+            direct((1_500, 3_000)),
+            unasked(3_000),
+            (Some(1_000), None, Some(3_000)),
+        ),
+    ]);
+}
+
+/// What failed before this start, or on another network, is no failed round of this one: where the
+/// device may be at home, the first one still goes by without a path.
+#[test]
+fn an_earlier_outage_does_not_count_for_a_new_start() {
+    let plan = |state: &PollTupleState| {
+        path_plan(state.state, state.failed_rounds, false, || {
+            Whereabouts::MaybeHome
+        })
+    };
+    let mut state = PollTupleState::default();
+    for _ in 0..5 {
+        state.record_poll_failure(true);
+    }
+    assert!(plan(&state).waits);
+    state.enforce_ttl(POLL_DATA_TTL_MS + 1);
+    assert_eq!(state.state, HostReachState::Unknown);
+    assert_eq!(plan(&state), PathPlan::default());
+    // The VPN's own rule still goes by all of them, and one more is enough to read as offline.
+    assert_eq!(state.consecutive_poll_failures, 5);
+    assert!(state.record_poll_failure(true) && plan(&state).waits);
+}
+
+/// What a PC that stays off costs a phone: as many looks an hour as before, one more at most. That
+/// a path rests after each is tested where it starts (`nightjar_core::internet`).
 #[test]
 fn a_pc_that_stays_off_is_looked_for_no_more_often() {
     for poller in [Poller::Rounds, Poller::Desktop] {
@@ -232,8 +300,6 @@ fn a_pc_that_stays_off_is_looked_for_no_more_often() {
             let (before, after) = (looks(false), looks(true));
             assert!(after.len() <= before.len() + 1, "{before:?} {after:?}");
             assert!((26..=27).contains(&after.len()), "{after:?}");
-            let gap = PATH_LOOKS + PATH_RESTS;
-            assert!(after.windows(2).all(|two| two[1] - two[0] >= gap));
         }
     }
 }

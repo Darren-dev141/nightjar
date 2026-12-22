@@ -16,8 +16,9 @@ use super::manager::{HostManager, Inner, ManagedTuple, PollSignal};
 use super::manager_ops::PollCommitOutcome;
 use super::poll::{
     DirectPollOutcome, PollCancel, compute_internet_path, gives_details_at, is_site_local_host,
-    parallel_poll_direct_cancellable, parse_internet_reply, poll_over_the_internet_cancellable,
-    poll_through_the_path, refresh_internet_play_cancellable, try_poll_ip_cancellable, whereabouts,
+    parallel_poll_direct_noting, parse_internet_reply, poll_over_the_internet_cancellable,
+    poll_through_the_path, refresh_internet_play_cancellable, reply_candidates,
+    try_poll_ip_cancellable, whereabouts,
 };
 use super::siblings::same_address;
 use super::store::HostEntry;
@@ -145,6 +146,7 @@ impl HostManager {
             last_internet_read_ms,
             displaced_cancel,
             consecutive_poll_failures,
+            failed_rounds,
         ) = {
             let mut t = arc.lock().unwrap_or_else(|e| e.into_inner());
             let bg_stopped = bg_stop.is_some_and(|sig| {
@@ -168,6 +170,7 @@ impl HostManager {
                 t.last_internet_read_ms,
                 displaced,
                 t.poll_state.consecutive_poll_failures,
+                t.poll_state.failed_rounds,
             )
         };
         if let Some(prev) = displaced_cancel {
@@ -246,17 +249,19 @@ impl HostManager {
             // No more rounds follow a check that is asked for while nobody polls.
             let more_rounds = self.inner.polling_active.load(Ordering::Acquire)
                 && !self.inner.polling_paused.load(Ordering::Acquire);
-            plan = path_plan(
-                initial_state,
-                consecutive_poll_failures,
-                active_is_tunnel,
-                || self.whereabouts(&snap_before.entry),
-            );
+            plan = path_plan(initial_state, failed_rounds, active_is_tunnel, || {
+                self.whereabouts(&snap_before.entry)
+            });
             if plan.beside && more_rounds {
                 crate::internet::start_beside(uuid, &reply, &pass_cancel);
+                // Asked with the others, not after them: a PC that answers there answers before the
+                // path has asked anybody.
+                let mut named = reply_candidates(&reply, &candidates);
+                named.retain(|p| self.owns_endpoint(&snap_before.entry, p));
+                candidates.extend(named);
             }
             // It came through since the last round, whose addresses were all silent.
-            if !likely_online && crate::internet::connected(uuid).is_some() {
+            if !likely_online && crate::internet::came_through_beside(uuid) {
                 through = Some(poll_through_the_path(
                     &self.inner.pool,
                     uuid,
@@ -277,13 +282,15 @@ impl HostManager {
         let direct = if winner.is_some() {
             DirectPollOutcome::default()
         } else {
-            parallel_poll_direct_cancellable(
+            parallel_poll_direct_noting(
                 &self.inner.pool,
                 &candidates,
                 Some(snap_before.entry.server_id()),
                 cert_der.as_deref(),
                 likely_online,
                 Some(&pass_cancel),
+                // Reached without it: whatever still looks for the PC over the internet can end.
+                &|| crate::internet::end_beside(uuid),
             )
         };
         if is_cancelled() {
@@ -429,7 +436,7 @@ impl HostManager {
         let Some(ref win) = winner else {
             return changed_any;
         };
-        // Reached without it: whatever still looks for the PC over the internet can end.
+        // Reached at an address that was asked after the others.
         crate::internet::end_beside(uuid);
         // Legacy STUN for the remote address only while Play over the internet is on; with it
         // off there is no STUN send and no backoff bookkeeping for one.

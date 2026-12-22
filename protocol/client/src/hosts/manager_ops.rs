@@ -472,6 +472,10 @@ impl HostManager {
         if let Some(poll) = superseded {
             poll.cancel();
         }
+        if snapshot.pinned_endpoint.is_some() {
+            // Nothing but that address is asked from here on.
+            internet::end_beside(uuid);
+        }
         self.emit(&snapshot);
         Ok(true)
     }
@@ -682,6 +686,7 @@ impl HostManager {
                 } else {
                     self.inner.network_epoch.fetch_add(1, Ordering::AcqRel);
                     t.poll_state.has_polled_successfully = false;
+                    t.poll_state.failed_rounds = 0;
                     t.snapshot.state = if available {
                         HostReachState::Unknown
                     } else {

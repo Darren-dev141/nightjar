@@ -1211,7 +1211,7 @@ impl Hosts {
                     internet::start_beside(&record.unique_id, reply, &internet_polls);
                 }
                 // It came through since the last poll, whose addresses were all silent.
-                if !likely_online && internet::connected(&record.unique_id).is_some() {
+                if !likely_online && internet::came_through_beside(&record.unique_id) {
                     match through_the_path(reply, internet::Tried::default()) {
                         Ok(answer) => return answered(answer),
                         Err(fail) => {
@@ -1220,6 +1220,10 @@ impl Hosts {
                         }
                     }
                 }
+            }
+            if !lan_only && reply.is_none() {
+                // Switched off for this PC, or one address chosen, since the path started.
+                internet::end_beside(&record.unique_id);
             }
             let mut addresses = if lan_only {
                 lan_check_addresses(&record, &announced)
