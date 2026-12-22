@@ -132,7 +132,24 @@ public class DiskAssetLoader {
         if (PlaceholderArt.matches(file)) {
             return null;
         }
+        return decode(file, sampleSize, tuple);
+    }
 
+    /** Any cover file at the size of a PC's own cover, or null when nothing decodes it. */
+    public ScaledBitmap decodeCover(File file) {
+        ScaledBitmap art = decode(file, 1, "looked-up cover");
+        if (art != null) return art;
+        // What ImageDecoder refuses the older decoder may still read.
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = calculateInSampleSize(bounds, STANDARD_ASSET_WIDTH, STANDARD_ASSET_HEIGHT);
+        Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+        return bitmap == null ? null : new ScaledBitmap(bounds.outWidth, bounds.outHeight, bitmap);
+    }
+
+    private ScaledBitmap decode(File file, int sampleSize, Object tuple) {
         Bitmap bmp;
 
         // For OSes prior to P, we have to use the ugly BitmapFactory API

@@ -15,6 +15,7 @@ use crate::input::{self, Nav};
 use crate::logf;
 use crate::pads::Action as PadAction;
 use crate::sdl::{self, Event as SdlEvent};
+use crate::text_follow::Step;
 
 use super::overlay::MenuPage;
 use super::{App, LAUNCHER_AWAKE};

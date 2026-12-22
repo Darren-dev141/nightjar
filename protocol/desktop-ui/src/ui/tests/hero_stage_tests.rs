@@ -159,7 +159,7 @@ fn a_pcs_own_app_picture_stays_whole() {
     let texture = f
         .ctx
         .load_texture("desktop", image.clone(), egui::TextureOptions::LINEAR);
-    crate::ambient::register_cover(&f.ctx, Some(texture.id()), None, &image);
+    crate::ambient::register_cover(&f.ctx, texture.id(), &image);
     let pc = &mut f.hosts.list[0];
     let lib = Arc::make_mut(pc.native.library.as_mut().unwrap());
     lib.revision = "desktop".into();
@@ -378,6 +378,47 @@ fn a_recent_cover_opens_the_game_on_its_own_pc() {
         app: 1000,
     };
     assert_eq!(f.l.screen, page);
+}
+
+/// A game opened while its PC is away starts only when the player asks for it: not when the PC comes
+/// back, and not for the press that was meant for what the button said before.
+#[test]
+fn a_recent_game_opened_offline_never_starts_when_its_pc_comes_back() {
+    let starts = |commands: &[Command]| {
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Launch { .. } | Command::Wake(_)))
+    };
+    let mut f = recent_games();
+    let pc = f.hosts.list[0].id;
+    f.hosts.list[0].reach = Reach::Offline;
+    f.l.restore_key = Some(format!("recent:{pc}:1001"));
+    f.settle();
+    assert!(!starts(&f.press(Key::Enter)));
+    let page = Screen::Game {
+        host: pc,
+        app: 1001,
+    };
+    assert_eq!(f.l.screen, page, "a cover opens its game's page");
+    f.settle();
+    let play = Id::unique("game-play");
+    f.ctx.memory_mut(|m| m.request_focus(play));
+    f.settle();
+    assert_eq!(focused(&f), Some(play));
+
+    f.hosts.list[0].reach = Reach::Online;
+    let commands = f.press(Key::Enter);
+    assert!(!starts(&commands), "meant for the PC that was away");
+    for _ in 0..30 {
+        assert!(!starts(&f.settle()), "nothing starts by itself");
+    }
+    let commands = f.press(Key::Enter);
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Launch { host, app: 1001, .. } if *host == pc)),
+        "the player's own press does"
+    );
 }
 
 /// The menu of a cover opens for the right button and for the pad's key, and starts nothing.

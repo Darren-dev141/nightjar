@@ -219,7 +219,7 @@ pub fn fill(hosts: &mut Hosts, launcher: &mut Launcher, ctx: &egui::Context) {
     launcher.go(Screen::Home);
 }
 
-/// The demo covers and their ambients on the library PC: at the start, and again on a new renderer
+/// The demo covers on the library PC: at the start, and again on a new renderer
 /// (Linux's switch to the GPU renderer), as the art cache does for a real PC.
 pub fn covers(hosts: &mut Hosts, ctx: &egui::Context) {
     let pc = &mut hosts.list[0];
@@ -232,13 +232,6 @@ pub fn covers(hosts: &mut Hosts, ctx: &egui::Context) {
         let image = egui::ColorImage::from_rgba_unmultiplied(
             [image.width() as usize, image.height() as usize],
             &image,
-        );
-        let ambient = crate::ambient::bake(&image);
-        Arc::make_mut(&mut pc.ambient_glow).insert(app, crate::ambient::glow_of(&ambient));
-        let ambient_tex = ctx.load_texture(
-            format!("demo-ambient-{n}"),
-            ambient,
-            egui::TextureOptions::LINEAR,
         );
         let art_tex = ctx.load_texture(
             format!("demo-cover-{n}"),
@@ -254,9 +247,8 @@ pub fn covers(hosts: &mut Hosts, ctx: &egui::Context) {
             hero_img,
             egui::TextureOptions::LINEAR,
         );
-        crate::ambient::register_cover(ctx, Some(art_tex.id()), Some(ambient_tex.id()), &image);
-        crate::ambient::register_prepared(ctx, Some(hero_tex.id()), None, hero_soft);
-        Arc::make_mut(&mut pc.ambient).insert(app, ambient_tex);
+        crate::ambient::register_cover(ctx, art_tex.id(), &image);
+        crate::ambient::register_prepared(ctx, hero_tex.id(), hero_soft);
         Arc::make_mut(&mut pc.art).insert(app, Art::Ready(art_tex));
         Arc::make_mut(&mut pc.hero_art).insert(app, Art::Ready(hero_tex));
     }

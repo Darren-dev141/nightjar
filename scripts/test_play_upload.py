@@ -57,6 +57,131 @@ class FakeEdits:
         return Bundles()
 
 
+class FakePublisher:
+    """Play with review states per track and the tracks an edit shows."""
+
+    def __init__(self, states, tracks):
+        self.states = states
+        self.track_bodies = tracks
+        self.updates = []
+        self.edit = FakeEdits()
+        self.edit.insert = lambda **kwargs: FakeRequest(result={'id': 'edit'})
+        self.edit.tracks = lambda: SimpleNamespace(
+            get=lambda **kwargs: FakeRequest(result=self.track_bodies[kwargs['track']]),
+            update=lambda **kwargs: self.updates.append(kwargs) or FakeRequest(result={}))
+
+    def edits(self):
+        return self.edit
+
+    def applications(self):
+        def releases(parent):
+            return FakeRequest(result={'releases': [
+                {'releaseName': name, 'activeArtifacts': [{'versionCode': code}],
+                 'releaseLifecycleState': play_upload.STATE_PREFIX + state}
+                for name, code, state in self.states[parent.rsplit('/', 1)[1]]
+            ]})
+        return SimpleNamespace(tracks=lambda: SimpleNamespace(
+            releases=lambda: SimpleNamespace(list=releases)))
+
+
+class PromotionTest(unittest.TestCase):
+    NOTES = [{'language': 'en-US', 'text': 'x'}]
+
+    def publisher(self, beta_state='PUBLISHED', beta_status='completed', live=447):
+        return FakePublisher(
+            {'beta': [('8.0.2', 457, beta_state)],
+             'production': [('7.9.0', live, 'PUBLISHED'), ('8.0.0', 455, 'IN_REVIEW')]},
+            {'beta': {'releases': [{'name': '8.0.2', 'versionCodes': ['457'], 'status': beta_status,
+                                    'releaseNotes': self.NOTES}]},
+             'production': {'releases': [{'name': '8.0.0', 'versionCodes': ['455'], 'status': 'completed'}]}})
+
+    def run_quietly(self, action, *args, **kwargs):
+        with redirect_stdout(io.StringIO()):
+            action(*args, **kwargs)
+
+    def test_promotes_the_approved_beta_bundle_and_nothing_else(self):
+        publisher = self.publisher()
+        self.run_quietly(play_upload.promote, publisher, '8.0.2')
+        (update,) = publisher.updates
+        self.assertEqual(update['track'], 'production')
+        self.assertEqual(update['body']['releases'], [
+            {'name': '8.0.2', 'versionCodes': ['457'], 'status': 'completed', 'releaseNotes': self.NOTES}])
+        self.assertEqual(publisher.edit.commit_calls[0]['changesInReviewBehavior'], 'ERROR_IF_IN_REVIEW')
+
+    def test_refuses_a_beta_google_has_not_published(self):
+        for state in ('IN_REVIEW', 'NOT_APPROVED', 'APPROVED_NOT_PUBLISHED', 'DRAFT', 'UNSPECIFIED'):
+            with self.subTest(state=state):
+                publisher = self.publisher(beta_state=state)
+                with self.assertRaisesRegex(SystemExit, state):
+                    play_upload.promote(publisher, '8.0.2')
+                self.assertEqual((publisher.updates, publisher.edit.commit_calls), ([], []))
+
+    def test_refuses_a_halted_beta(self):
+        publisher = self.publisher(beta_status='halted')
+        with self.assertRaisesRegex(SystemExit, 'halted'):
+            play_upload.promote(publisher, '8.0.2')
+        self.assertEqual((publisher.updates, publisher.edit.commit_calls), ([], []))
+        self.assertEqual(len(publisher.edit.delete_calls), 1)
+
+    def test_refuses_another_version_or_one_production_already_passed(self):
+        with self.assertRaisesRegex(SystemExit, 'not on the beta track'):
+            play_upload.promote(self.publisher(), '8.0.0')
+        with self.assertRaisesRegex(SystemExit, 'not newer'):
+            play_upload.promote(self.publisher(live=457), '8.0.2')
+
+    def withdraw(self, publisher):
+        with tempfile.TemporaryDirectory() as metadata:
+            changelog = Path(metadata, 'en-US', 'changelogs', '447.txt')
+            changelog.parent.mkdir(parents=True)
+            changelog.write_text('x', encoding='utf-8')
+            self.run_quietly(play_upload.withdraw_production, publisher, metadata)
+
+    def test_withdraw_never_restarts_a_halted_release(self):
+        two_public = self.publisher()
+        two_public.states['production'][1] = ('8.0.0', 455, 'PUBLISHED')
+        halted = self.publisher()
+        halted.track_bodies['production']['releases'].append({'versionCodes': ['447'], 'status': 'halted'})
+        for publisher in (two_public, halted):
+            with self.assertRaisesRegex(SystemExit, 'Play Console'):
+                self.withdraw(publisher)
+            self.assertEqual((publisher.updates, publisher.edit.commit_calls), ([], []))
+
+    def test_cancelling_a_review_must_not_resubmit_production(self):
+        publisher = self.publisher()
+        with self.assertRaisesRegex(SystemExit, '8.0.0'):
+            play_upload.refuse_resubmitting_production(publisher)
+        publisher.states['production'].pop()
+        play_upload.refuse_resubmitting_production(publisher)
+
+    def test_withdraw_puts_production_back_to_the_public_release(self):
+        publisher = self.publisher()
+        self.withdraw(publisher)
+        (update,) = publisher.updates
+        self.assertEqual(update['body'], {'track': 'production', 'releases': [
+            {'name': '7.9.0', 'versionCodes': ['447'], 'status': 'completed', 'releaseNotes': self.NOTES}]})
+        self.assertEqual(publisher.edit.commit_calls[0]['changesInReviewBehavior'], 'CANCEL_IN_REVIEW_AND_SUBMIT')
+
+    def test_withdraw_changes_nothing_when_the_newest_release_is_public(self):
+        publisher = self.publisher(live=455)
+        publisher.states['production'].pop()
+        self.withdraw(publisher)
+        self.assertEqual((publisher.updates, publisher.edit.commit_calls), ([], []))
+
+    def test_withdraw_needs_a_public_release(self):
+        publisher = self.publisher()
+        publisher.states['production'] = [('8.0.0', 455, 'IN_REVIEW')]
+        with self.assertRaises(SystemExit):
+            self.withdraw(publisher)
+        self.assertEqual(publisher.updates, [])
+
+    def test_production_takes_no_upload_and_actions_exclude_each_other(self):
+        upload = ['--bundle', 'a.aab', '--metadata', 'm', '--name', '8.0.2']
+        self.assertEqual(play_upload.parse_args(upload).track, 'beta')
+        for argv in ([*upload, '--track', 'production'], ['--promote', '8.0.2', '--withdraw-production']):
+            with self.subTest(argv=argv), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                play_upload.parse_args(argv)
+
+
 class ReleaseNotesTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

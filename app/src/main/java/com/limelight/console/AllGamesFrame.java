@@ -19,7 +19,8 @@ import com.limelight.ui.ShellFrame;
 
 /**
  * Places All games in the frame. A TV's head stands still and its rows end under it; elsewhere the head is the first thing on the page
- * and scrolls away under the bar. While searching, the field has the head's place. As many covers stand in a row as on Home's grid.
+ * and scrolls away under the bar. While searching, the field has the head's place; a TV's head goes on under it, without its filters,
+ * because it names the game the keys are on. As many covers stand in a row as on Home's grid.
  */
 final class AllGamesFrame {
     /** Under the frame's bar, and between the head and the covers, whose own inset comes on top. */
@@ -101,14 +102,15 @@ final class AllGamesFrame {
     /** The head, or the field that has its place, then the covers. */
     void place() {
         boolean searching = searching();
-        head.setVisibility(searching ? View.INVISIBLE : View.VISIBLE);
+        head.setVisibility(searching && !television ? View.INVISIBLE : View.VISIBLE);
+        head.setToolsShown(!searching);
         FrameLayout.LayoutParams at = (FrameLayout.LayoutParams) head.getLayoutParams();
-        int over = top + metrics.px(OVER_HEAD_DP);
+        int over = searching && television ? search.foot() + metrics.px(UNDER_HEAD_DP) : top + metrics.px(OVER_HEAD_DP);
         if (at.topMargin != over) {
             at.topMargin = over;
             head.setLayoutParams(at);
         }
-        int from = (searching ? search.foot() : over + head.getHeight()) + metrics.px(UNDER_HEAD_DP);
+        int from = (searching && !television ? search.foot() : over + head.getHeight()) + metrics.px(UNDER_HEAD_DP);
         boolean fixed = television || searching;
         FrameLayout.LayoutParams rows = (FrameLayout.LayoutParams) list.getLayoutParams();
         // The first row's ring has its room inside the list, which ends at its own top.
@@ -154,6 +156,7 @@ final class AllGamesFrame {
         env.cardWidthPx = width / columns;
         env.coverHeightPx = ShelfAdapter.coverHeight(activity, television, env.cardWidthPx);
         grid.setSpanCount(columns);
+        ShelfAdapter.keepRows(list, ShelfAdapter.COVER_GAME, columns);
         adapter.notifyDataSetChanged();
     }
 }

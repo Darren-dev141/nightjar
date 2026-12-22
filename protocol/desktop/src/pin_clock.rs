@@ -36,8 +36,9 @@ fn boot_id_number(id: &str) -> i64 {
     hash as i64
 }
 
+/// Milliseconds since the computer started, the time it slept included.
 #[cfg(windows)]
-fn uptime_ms() -> i64 {
+pub(crate) fn uptime_ms() -> i64 {
     // SAFETY: no arguments; counts since boot, sleep included.
     unsafe { windows::Win32::System::SystemInformation::GetTickCount64() as i64 }
 }
@@ -47,7 +48,7 @@ fn uptime_ms() -> i64 {
     clippy::unnecessary_cast,
     reason = "time_t and c_long are 32-bit on 32-bit Linux"
 )]
-fn uptime_ms() -> i64 {
+pub(crate) fn uptime_ms() -> i64 {
     let mut t = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,

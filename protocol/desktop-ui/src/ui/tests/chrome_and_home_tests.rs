@@ -45,12 +45,12 @@ fn a_games_page_says_its_update_waits_and_asks_the_store_for_it() {
         app: 1000,
     });
     f.settle();
-    assert!(shows(&f, "Desk  \u{b7}  Updating, 40 %"), "{:?}", f.drawn);
+    assert!(shows(&f, "Updating, 40 % \u{b7} Desk"), "{:?}", f.drawn);
     assert!(!shows(&f, "Update now"), "it runs already: {:?}", f.drawn);
 
     set(&mut f, UpdateState::Waiting, None, None);
     f.settle();
-    assert!(shows(&f, "Desk  \u{b7}  Update waiting"), "{:?}", f.drawn);
+    assert!(shows(&f, "Update waiting \u{b7} Desk"), "{:?}", f.drawn);
     assert!(
         !shows(&f, "Update now"),
         "a PC that does not take the request: {:?}",

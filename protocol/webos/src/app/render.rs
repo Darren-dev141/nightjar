@@ -126,8 +126,7 @@ impl<'a> App<'a> {
     }
 
     /// Drops distant `Art::Ready` textures back to `Art::Dropped` when the TV holds more than
-    /// [`MAX_COVER_TEXTURES`] covers or [`MAX_WIDE_TEXTURES`] wide pictures, and prunes unreferenced
-    /// entries from `ambient`.
+    /// [`MAX_COVER_TEXTURES`] covers or [`MAX_WIDE_TEXTURES`] wide pictures.
     fn evict_covers(&mut self) {
         let mut covers = Vec::new();
         for (at, host) in self.model.list.iter().enumerate() {
@@ -171,17 +170,12 @@ impl<'a> App<'a> {
                 }
                 let host = &mut self.model.list[at];
                 Arc::make_mut(&mut host.art).insert(app, Art::Dropped);
-                Arc::make_mut(&mut host.ambient).remove(&app);
-                Arc::make_mut(&mut host.ambient_glow).remove(&app);
                 self.art_used.remove(&texture);
                 count -= 1;
             }
         }
         let mut live = std::collections::HashSet::new();
         for host in &self.model.list {
-            for handle in host.ambient.values() {
-                live.insert(handle.id());
-            }
             for art in host.art.values().chain(host.hero_art.values()) {
                 if let Art::Ready(texture) = art {
                     live.insert(texture.id());

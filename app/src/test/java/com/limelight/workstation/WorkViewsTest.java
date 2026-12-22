@@ -515,7 +515,7 @@ public class WorkViewsTest {
                         STATUS_JSON.replace("\"terminal\":true", "\"terminal\":false")));
                 assertNull(findButton(views.terminalSection(), "Open Terminal"));
                 assertTrue(texts(views.terminalSection()).stream()
-                        .anyMatch(text -> text.contains("terminal grant is required")));
+                        .anyMatch(text -> text.contains("“Integrated terminal” must be on for this device")));
                 state.applyStatusJson(Json.parseObject(STATUS_JSON));
                 assertNotNull(findButton(views.terminalSection(), "Open Terminal"));
                 int before = transport.calls.size();
@@ -1150,7 +1150,7 @@ public class WorkViewsTest {
                 assertFalse("Missing Clipboard write grant must disable clipboard upload",
                         button(views.filesPage(), "Send file via clipboard").isEnabled());
                 assertTrue(texts(views.filesPage()).stream()
-                        .anyMatch(t -> t.contains("Clipboard write")));
+                        .anyMatch(t -> t.contains("“Write clipboard”")));
 
                 state.applyStatusJson(Json.parseObject(both
                         .replace("\"files_write\":true", "\"files_write\":false")));
@@ -1158,7 +1158,7 @@ public class WorkViewsTest {
                 assertFalse("Missing Files write grant must disable clipboard upload",
                         button(views.filesPage(), "Send file via clipboard").isEnabled());
                 assertTrue(texts(views.filesPage()).stream()
-                        .anyMatch(t -> t.contains("Files write")));
+                        .anyMatch(t -> t.contains("“Write files”")));
             } finally {
                 views.dispose();
             }
@@ -1935,7 +1935,7 @@ public class WorkViewsTest {
                 views.selectTab(WorkSubViews.TAB_FILES);
                 List<String> filesTexts = texts(views.filesPage());
                 // The tab names the page; its parts have headings of their own.
-                for (String heading : new String[] {"Freigegebene Ordner", "Dateiangebote", "Freigaben & Laufwerke", "Übertragungen"}) {
+                for (String heading : new String[] {"Freigegebene Ordner", "Dateiangebote", "Eingebundene Laufwerke", "Übertragungen"}) {
                     assertTrue(heading + " must be localized in German: " + filesTexts, filesTexts.contains(heading));
                 }
                 assertTrue("Finishing transfer state must render German label",
@@ -2163,4 +2163,43 @@ public class WorkViewsTest {
         }
     }
 
+    /** Ending a program takes its row away: the second press of an impatient OK must not end the next one. */
+    @Test
+    public void afterEndProcessTheFocusIsNeverOnAnotherProgramsEndProcess() throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = connectedState();
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                activity.setContentView(views);
+                views.selectTab(WorkSubViews.TAB_APPLICATIONS);
+                state.applyManageJson(Json.parseObject(MANAGE_JSON));
+                com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(activity);
+                idle();
+                MaterialButton first = button(views.taskManagerList(), "End process");
+                assertTrue(first.requestFocus());
+
+                // The list comes again with the same programs in another order: the focus goes with its program.
+                String one = "{\"pid\":4298,\"created_unix_ms\":1792303200100,\"kind\":\"app\"}";
+                String two = "{\"pid\":1884,\"created_unix_ms\":1792303190000,\"kind\":\"worker\"}";
+                assertTrue(MANAGE_JSON.contains(one + "," + two));
+                state.applyManageJson(Json.parseObject(MANAGE_JSON.replace(one + "," + two, two + "," + one).replace("\"revision\":6", "\"revision\":7")));
+                idle();
+                View focused = views.taskManagerList().findFocus();
+                assertNotNull(focused);
+                assertTrue(focused.getContentDescription().toString(), focused.getContentDescription().toString().contains("4298"));
+
+                // Its program is gone.
+                state.applyManageJson(Json.parseObject(MANAGE_JSON.replace(one + ",", "").replace("\"revision\":6", "\"revision\":8")));
+                idle();
+                assertNotNull(findButton(views.taskManagerList(), "End process"));
+                assertNull("not on the next program", views.taskManagerList().findFocus());
+                assertEquals("on Refresh, above the list", activity.getString(R.string.ws_task_manager_refresh),
+                        ((TextView) views.findFocus()).getText().toString());
+            } finally {
+                views.dispose();
+            }
+        }
+    }
 }

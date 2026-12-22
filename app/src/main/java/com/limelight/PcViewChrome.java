@@ -20,6 +20,7 @@ import com.google.android.material.color.MaterialColors;
 import com.limelight.computers.HostMenu;
 import com.limelight.console.HomeHints;
 import com.limelight.grid.PcGridAdapter;
+import com.limelight.tips.TipCard;
 import com.limelight.ui.AdaptiveGridView;
 import com.limelight.ui.FirstRunView;
 import com.limelight.ui.GlassButton;
@@ -86,6 +87,8 @@ final class PcViewChrome {
     private PageMetrics metrics;
     private ShellFrame frame;
     private View head, listFrame;
+    /** A stream tip under the title, for a player who comes back here instead of Home. */
+    private TipCard tip;
     /** What the frame's bars and the window take from each side. */
     private int left, top, right, bottom;
     /** What the list keeps free under its last row. */
@@ -182,6 +185,34 @@ final class PcViewChrome {
         resumedFocusPending = true;
     }
 
+    private void setUpTip() {
+        if (tip != null) tip.pause();
+        tip = view.findViewById(R.id.stream_tip_card);
+        tip.setOnButtonFocus(this::bringHeadBack);
+        tip.attach(new TipCard.Page() {
+            @Override public boolean hasRoom() { return page == Page.LIST; }
+            @Override public boolean blank() { return page == null || page == Page.SEARCHING; }
+            @Override public void changed() {
+                orderForReader();
+                place();
+            }
+            @Override public void takeFocus() { if (pcList != null) pcList.requestFocus(); }
+        });
+    }
+
+    /** The page is in front; not until its views are there. */
+    void resumeTip() {
+        if (tip != null) tip.resume();
+    }
+
+    void pauseTip() {
+        if (tip != null) tip.pause();
+    }
+
+    void stopTip() {
+        if (tip != null) tip.stop();
+    }
+
     void onDestroy() {
         handler.removeCallbacks(stillLooking);
     }
@@ -191,7 +222,7 @@ final class PcViewChrome {
         form = GlassForm.of(view);
         metrics = PageMetrics.of(view);
         frame = view.findViewById(R.id.glass_host);
-        head = view.findViewById(R.id.pc_top_row);
+        head = view.findViewById(R.id.pc_head);
         listFrame = view.findViewById(R.id.pc_list_frame);
         noPcFoundLayout = view.findViewById(R.id.no_pc_found_layout);
         pulse = view.findViewById(R.id.first_run_pulse);
@@ -207,6 +238,7 @@ final class PcViewChrome {
         add.setOnFocusChangeListener(back);
         view.findViewById(R.id.discovery_add).setOnFocusChangeListener(back);
         view.findViewById(R.id.discovery_help).setOnFocusChangeListener(back);
+        setUpTip();
         hintSource = InputSource.last() != null ? InputSource.last() : com.limelight.ui.StreamMenuHint.hasGamepad() ? InputSource.PAD : InputSource.REMOTE;
         keysAreLastInput = form == GlassForm.TELEVISION;
         listFrame.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -237,6 +269,7 @@ final class PcViewChrome {
         if (form != GlassForm.TELEVISION || page == Page.FOUND) return false;
         Configuration config = view.getResources().getConfiguration();
         int above = top + metrics.px(OVER_HEAD_DP + UNDER_HEAD_DP) + view.getResources().getDimensionPixelSize(R.dimen.touch_target);
+        if (tip != null && tip.getVisibility() == View.VISIBLE) above += tip.getHeight() + ((ViewGroup.MarginLayoutParams) tip.getLayoutParams()).topMargin;
         return metrics.px(config.screenHeightDp) - above - bottom - keysFoot() - metrics.px(UNDER_HEAD_DP) >= card(config);
     }
 
@@ -418,6 +451,7 @@ final class PcViewChrome {
             writeWords();
             showScan();
         }
+        tip.roomChanged();
         place();
         // Add PC is another button on the other page: it keeps the focus.
         if (onAdd && before != null && before != Page.SEARCHING) (words ? discoveryAdd : add).requestFocus();
@@ -425,7 +459,8 @@ final class PcViewChrome {
 
     /** A screen reader reads the page's head before its PCs. */
     private void orderForReader() {
-        if (pcList != null) pcList.setAccessibilityTraversalAfter(page == Page.FOUND ? R.id.discovery_help : R.id.manuallyAddPc);
+        if (pcList != null) pcList.setAccessibilityTraversalAfter(page == Page.FOUND ? R.id.discovery_help
+                : tip.getVisibility() == View.VISIBLE ? tip.last().getId() : R.id.manuallyAddPc);
     }
 
     /** What the keys do on the selected PC. */
@@ -435,11 +470,12 @@ final class PcViewChrome {
         PcView.ComputerObject computer = item instanceof PcView.ComputerObject ? (PcView.ComputerObject) item : null;
         TextView hint = view.findViewById(R.id.pc_options_hint);
         if (hintSource == null) return;
-        boolean options = form == GlassForm.TELEVISION && pcList instanceof AdaptiveGridView
-                && ((AdaptiveGridView) pcList).isActionMarked();
         String more = view.getString(R.string.console_hint_options);
-        CharSequence line = computer == null ? null : HomeHints.line(view, hintSource, hintVendor,
-                options ? more : goWord(computer), options ? null : more);
+        boolean marked = form == GlassForm.TELEVISION && pcList instanceof AdaptiveGridView
+                && ((AdaptiveGridView) pcList).isActionMarked();
+        CharSequence go = computer == null ? null : marked ? more : goWord(computer);
+        // Where OK opens the options, the key for them has nothing to add.
+        CharSequence line = computer == null ? null : HomeHints.line(view, hintSource, hintVendor, go, more.contentEquals(go == null ? "" : go) ? null : more);
         setSelectionText(hint, line != null ? line : "");
     }
 
@@ -462,7 +498,9 @@ final class PcViewChrome {
         if (LaunchPolicy.resumesOnPcTap(quickResume, state == PcGridAdapter.RowState.RUNNING)) {
             return view.getString(R.string.applist_menu_resume);
         }
-        if (state == PcGridAdapter.RowState.RUNNING) return view.getString(R.string.console_hint_open);
+        if (state == PcGridAdapter.RowState.RUNNING) {
+            return view.getString(PcGridAdapter.opensMenu(view, state) ? R.string.console_hint_options : R.string.console_hint_open);
+        }
         int word = PcGridAdapter.actionWord(view, computer);
         return word == 0 ? null : view.getString(word);
     }
@@ -478,7 +516,7 @@ final class PcViewChrome {
             setKeysAreLastInput(true);
         }
         if (form == null) return false;
-        if (betweenWordsAndList(event)) return true;
+        if (betweenWordsAndList(event) || passTip(event)) return true;
         // Up from the page goes to the current item of the bar, as on Home; on a phone that one is at the foot.
         if (form == GlassForm.PHONE) return false;
         View bar = frame.topRow(), list = pcList != null ? pcList : view.findViewById(R.id.fragmentView);
@@ -506,6 +544,25 @@ final class PcViewChrome {
             return discoveryAdd.requestFocus();
         }
         return false;
+    }
+
+    /** Up and Down through a stream tip, between Add PC and the list: the focus search can't tell here either. */
+    private boolean passTip(KeyEvent event) {
+        boolean up = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP;
+        View entry = tip.entry();
+        if (entry == null || page != Page.LIST || pcList == null || event.getAction() != KeyEvent.ACTION_DOWN || !event.hasNoModifiers()
+                || !up && event.getKeyCode() != KeyEvent.KEYCODE_DPAD_DOWN) return false;
+        View add = view.findViewById(R.id.manuallyAddPc);
+        if (tip.hasFocus()) {
+            View line = tip.nextLine(up);
+            return (line != null ? line : up ? add : pcList).requestFocus();
+        }
+        if (!up) return (add.isFocused() || form != GlassForm.PHONE && scrolledAway() == 0 && frame.topRow().hasFocus()) && entry.requestFocus();
+        if (!pcList.hasFocus() || pcList.getSelectedItemPosition() >= (pcList instanceof GridView ? Math.max(1, ((GridView) pcList).getNumColumns()) : 1)) {
+            return false;
+        }
+        if (pcList instanceof AdaptiveGridView) ((AdaptiveGridView) pcList).clearMarkedAction();
+        return entry.requestFocus();
     }
 
     void onTouchEvent(MotionEvent event) {

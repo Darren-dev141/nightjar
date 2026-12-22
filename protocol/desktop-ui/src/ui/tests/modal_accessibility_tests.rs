@@ -128,6 +128,7 @@ fn a_reader_hears_the_name_of_the_number_pad_the_profile_conflict_and_the_lut_di
         (
             Dialog::BackupReview {
                 pcs: 2,
+                assistants: false,
                 has_pairings: true,
                 pairings: false,
             },
@@ -172,11 +173,13 @@ fn a_backup_wants_a_long_password_and_a_restore_starts_on_cancel() {
 
     f.l.ask(Dialog::BackupReview {
         pcs: 2,
+        assistants: true,
         has_pairings: false,
         pairings: false,
     });
     f.settle();
     assert!(shows(&f, "PCs in the backup: 2"));
+    assert!(shows(&f, "Access for AI assistants comes back off."));
     assert!(!shows(&f, "Include the pairings"));
     let shown = exposed(&f);
     assert_eq!(

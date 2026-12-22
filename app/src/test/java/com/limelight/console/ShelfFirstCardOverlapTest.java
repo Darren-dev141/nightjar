@@ -165,4 +165,18 @@ public class ShelfFirstCardOverlapTest {
     public void rtlTabletFirstCardFocusRingClearsCard1AndScreenEdge() {
         assertFirstAndLastCardClearOfNeighbors(2560, 1600, true);
     }
+
+    /** A TV's grid has seven columns: with room for five spare cards, two were made anew in every row that scrolled in. */
+    @Test
+    public void aGridKeepsEnoughSpareCardsForItsRows() {
+        androidx.recyclerview.widget.RecyclerView grid =
+                new androidx.recyclerview.widget.RecyclerView(org.robolectric.RuntimeEnvironment.getApplication());
+        ShelfAdapter.keepRows(grid, androidx.recyclerview.widget.RecyclerView.INVALID_TYPE, 7);
+        for (int i = 0; i < 21; i++) {
+            grid.getRecycledViewPool().putRecycledView(new androidx.recyclerview.widget.RecyclerView.ViewHolder(
+                    new android.view.View(grid.getContext())) { });
+        }
+        org.junit.Assert.assertEquals(21, grid.getRecycledViewPool()
+                .getRecycledViewCount(androidx.recyclerview.widget.RecyclerView.INVALID_TYPE));
+    }
 }

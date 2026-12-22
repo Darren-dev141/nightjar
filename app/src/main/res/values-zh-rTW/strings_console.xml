@@ -26,7 +26,6 @@
     <string name="console_detail_profile">串流設定</string>
     <string name="console_detail_replaces">%1$s 正在執行。啟動此遊戲會將其結束。</string>
     <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
-    <string name="console_profile_main">主要設定</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">最近玩過</string>
     <string name="console_row_other">其他應用程式</string>

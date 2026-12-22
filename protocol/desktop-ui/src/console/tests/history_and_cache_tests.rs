@@ -641,7 +641,8 @@ const CHANGES: &[(&str, bool, Change)] = &[
     ("a pc tells another unique id", true, |pcs, _| {
         pcs[1].unique_id = "zwei".into()
     }),
-    ("a pc is unpaired", false, |pcs, _| pcs[0].paired = false),
+    // Its games offer no update any more.
+    ("a pc is unpaired", true, |pcs, _| pcs[0].paired = false),
     ("a pc gives host control", false, |pcs, _| {
         pcs[0].host_control = true
     }),

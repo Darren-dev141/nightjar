@@ -11,7 +11,6 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.ListView;
 import android.widget.Toast;
 
 import com.limelight.R;
@@ -19,7 +18,6 @@ import com.limelight.computers.ComputerDatabaseManager;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.ui.NightjarActivity;
-import com.limelight.ui.TopAppBar;
 import com.limelight.utils.UiHelper;
 
 import java.util.ArrayList;
@@ -55,8 +53,7 @@ public class PinLockSettingsActivity extends NightjarActivity {
         // Only a rotation or a similar restart of this very screen keeps the verification.
         verified = state != null && state.getBoolean(STATE_VERIFIED);
         awaiting = state != null && state.getBoolean(STATE_AWAITING);
-        content = TopAppBar.setUpPage(this, R.string.pin_lock_title, this::finish);
-        com.limelight.ui.StageView.behind(this);
+        content = com.limelight.preferences.SubPage.inFrame(this, R.string.pin_lock_title, this::finish);
         if (state == null) {
             getFragmentManager().beginTransaction().replace(content.getId(), new LockFragment()).commit();
         }
@@ -355,11 +352,7 @@ public class PinLockSettingsActivity extends NightjarActivity {
         @Override
         public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle state) {
             View view = super.onCreateView(inflater, container, state);
-            ListView listView = com.limelight.preferences.GroupedListView.adopt(view);
-            com.limelight.ui.UiNavigation.bindPreferences(listView);
-            listView.setDivider(null);
-            listView.setSelector(R.drawable.settings_row_focus);
-            listView.setPadding(0, 0, 0, getResources().getDimensionPixelSize(R.dimen.space_s));
+            com.limelight.preferences.GroupedListView.adoptPage(view);
             com.limelight.ui.SubPageFocus.apply(getActivity(), view);
             return view;
         }

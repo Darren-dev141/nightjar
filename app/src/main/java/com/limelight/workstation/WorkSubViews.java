@@ -99,6 +99,7 @@ public final class WorkSubViews extends LinearLayout {
     private final LinearLayout appsList;
     private final TextView appsSummary;
     private final LinearLayout taskManagerList;
+    private final MaterialButton refreshManage;
     private final LinearLayout terminalSection;
 
     private final LinearLayout displaysList;
@@ -322,7 +323,7 @@ public final class WorkSubViews extends LinearLayout {
         appsList = WorkStyle.column(context);
         WorkStyle.add(appsPage, appsList, R.dimen.work_heading_gap);
 
-        MaterialButton refreshManage = WorkStyle.link(context,
+        refreshManage = WorkStyle.link(context,
                 context.getString(R.string.ws_task_manager_refresh));
         refreshManage.setOnClickListener(v -> state.refreshManage());
         WorkStyle.addSection(appsPage, WorkRow.heading(context, WorkStyle.sectionTitle(context,
@@ -1041,7 +1042,7 @@ public final class WorkSubViews extends LinearLayout {
     }
 
     private void renderTaskManager() {
-        WorkStyle.keepFocus(taskManagerList, this::buildTaskManager);
+        WorkStyle.keepFocus(taskManagerList, refreshManage, this::buildTaskManager);
     }
 
     private void buildTaskManager() {
@@ -1056,8 +1057,8 @@ public final class WorkSubViews extends LinearLayout {
         for (WorkHostState.Process process : state.processes()) {
             String said = context.getString(R.string.ws_task_manager_process_row,
                     process.pid, process.createdUnixMs, process.kind);
-            MaterialButton terminate = WorkStyle.danger(context,
-                    context.getString(R.string.ws_task_manager_end_process));
+            MaterialButton terminate = WorkStyle.actsOn(WorkStyle.danger(context,
+                    context.getString(R.string.ws_task_manager_end_process)), "end:" + process.pid + ":" + process.createdUnixMs);
             terminate.setContentDescription(context.getString(R.string.library_item_description,
                     terminate.getText(), said));
             terminate.setOnClickListener(v ->
@@ -1641,8 +1642,8 @@ public final class WorkSubViews extends LinearLayout {
                     row.addNote(context.getString(R.string.ws_files_consent_entry_only));
                 }
                 boolean canAcceptOffer = canAcceptOffer(offer);
-                MaterialButton accept = WorkStyle.button(context,
-                        context.getString(R.string.ws_files_accept), false);
+                MaterialButton accept = WorkStyle.actsOn(WorkStyle.button(context,
+                        context.getString(R.string.ws_files_accept), false), "accept:" + offer.id);
                 accept.setEnabled(canAcceptOffer);
                 accept.setOnClickListener(v -> {
                     if (!canAcceptOffer(offer)) {
@@ -1685,8 +1686,8 @@ public final class WorkSubViews extends LinearLayout {
                                 }
                             });
                 });
-                MaterialButton decline = WorkStyle.button(context,
-                        context.getString(R.string.ws_files_decline), false);
+                MaterialButton decline = WorkStyle.actsOn(WorkStyle.button(context,
+                        context.getString(R.string.ws_files_decline), false), "decline:" + offer.id);
                 decline.setOnClickListener(v -> state.declineFileOffer(offer));
                 row.add(accept).add(decline);
                 if (!canAcceptOffer) row.addNote(offerDeniedMessage(offer));
@@ -1726,8 +1727,8 @@ public final class WorkSubViews extends LinearLayout {
                                 transfer.bytesDone, transfer.totalBytes));
                 if (transfer.isResumable() && !transfer.isCancelled()) {
                     boolean canResume = state.canResumeTransfer(transfer);
-                    MaterialButton resume = WorkStyle.button(context,
-                            context.getString(R.string.ws_files_resume), false);
+                    MaterialButton resume = WorkStyle.actsOn(WorkStyle.button(context,
+                            context.getString(R.string.ws_files_resume), false), "resume:" + transfer.id);
                     resume.setEnabled(canResume);
                     resume.setOnClickListener(v -> {
                         if (!state.canResumeTransfer(transfer)) {
@@ -1755,8 +1756,8 @@ public final class WorkSubViews extends LinearLayout {
                     if (!canResume) row.addNote(transferDeniedMessage(transfer));
                 }
                 if (transfer.canCancel()) {
-                    MaterialButton cancel = WorkStyle.button(context,
-                            context.getString(R.string.ws_dialog_cancel), false);
+                    MaterialButton cancel = WorkStyle.actsOn(WorkStyle.button(context,
+                            context.getString(R.string.ws_dialog_cancel), false), "cancel:" + transfer.id);
                     cancel.setOnClickListener(v -> {
                         if (state.transfers().contains(transfer)) state.cancelTransfer(transfer.id);
                     });

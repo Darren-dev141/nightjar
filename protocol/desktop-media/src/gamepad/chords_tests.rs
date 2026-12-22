@@ -260,7 +260,7 @@ fn stick_clicks_held_together_reach_the_host_and_are_no_action() {
 /// the chosen one does; the menu chord and the stream menu's mouse switch keep working.
 #[test]
 fn the_chosen_quit_combo_leaves_the_stream() {
-    use crate::config::GamepadQuitCombo;
+    use crate::config::{GamepadMenuCombo, GamepadQuitCombo};
     let _sdl = crate::sdl::TEST_LOCK.lock().unwrap();
     use nightjar_core::control::HostCapabilities;
     // SAFETY: SDL calls on this test's thread; the descriptor outlives the attach.
@@ -421,8 +421,10 @@ fn the_chosen_quit_combo_leaves_the_stream() {
                 None
             );
         }
-        // A combo without Select: Back opens the controls on press even over its buttons.
+        // Combos without Select: Back opens the controls on press even over their buttons. By
+        // default it waits over a shoulder, as Start+Select+LB+RB opens them too.
         pads.quit_combo = GamepadQuitCombo::StartLbRbA;
+        let by_default = std::mem::replace(&mut pads.menu_combo, GamepadMenuCombo::Unset);
         assert_eq!(
             press(
                 &mut pads,
@@ -434,6 +436,12 @@ fn the_chosen_quit_combo_leaves_the_stream() {
         );
         assert_eq!(press(&mut pads, &mut queue, back, true), Some(Action::Menu));
         assert_eq!(press(&mut pads, &mut queue, back, false), None);
+        pads.menu_combo = by_default;
+        assert_eq!(press(&mut pads, &mut queue, back, true), None);
+        assert_eq!(
+            press(&mut pads, &mut queue, back, false),
+            Some(Action::Menu)
+        );
         press(
             &mut pads,
             &mut queue,

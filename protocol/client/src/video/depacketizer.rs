@@ -324,6 +324,11 @@ impl Depacketizer {
             data,
             buffers,
         };
+        let took_us = frame.enqueue_time_us.saturating_sub(frame.receive_time_us);
+        if took_us > 0 && frame.data().len() >= super::LARGE_FRAME_BYTES {
+            io.stats.large_frame_bytes += frame.data().len() as u64;
+            io.stats.large_frame_us += took_us;
+        }
         if let Err(frame) = io.sink.frame(frame) {
             // The decode queue overflowed: recover with a key frame. This frame, the flushed
             // ones and every whole frame dropped until the key frame are decoder drops.

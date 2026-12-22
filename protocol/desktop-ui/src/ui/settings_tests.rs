@@ -507,6 +507,18 @@ fn a_pcs_settings_list_every_section_without_a_fold() {
 }
 
 /// Opens every section's fold, as its "More … settings" row does.
+/// The pointer goes over a row, which says its hint then.
+fn point_at(f: &mut Frames, row: &str) {
+    let at = f
+        .placed
+        .iter()
+        .find(|(text, ..)| text == row)
+        .unwrap_or_else(|| panic!("no row {row}: {:?}", f.drawn))
+        .1;
+    f.frame(vec![egui::Event::PointerMoved(at.center())]);
+    f.settle();
+}
+
 fn open_folds(f: &mut Frames) {
     f.l.settings_view.more = [true; crate::ui::settings::SECTION_COUNT];
     f.settle();
@@ -1021,8 +1033,12 @@ fn a_search_draws_each_row_once_best_first() {
         f.settle();
         let ids: Vec<&str> = f.l.settings_view.drawn.iter().map(|(id, _)| *id).collect();
         let once: std::collections::BTreeSet<&str> = ids.iter().copied().collect();
+        // The Control Center's four buttons have a row each and one name.
+        let buttons = ids.iter().filter(|id| **id == "stream_menu_buttons");
+        let buttons = buttons.count().saturating_sub(1);
+        assert!(buttons <= 3, "{query}: {ids:?}");
         // Custom resolution and Bitrate share their setting with the row above them.
-        let twice = ids.len() - once.len();
+        let twice = ids.len() - once.len() - buttons;
         assert!(twice <= 2, "{query}: {ids:?}");
         let cards = f.drawn.iter().filter(|t| *t == "Copy MCP config").count();
         assert!(cards <= 1, "{query}: {cards} cards");
@@ -1035,6 +1051,26 @@ fn a_search_draws_each_row_once_best_first() {
     f.l.settings_view.query = "frame rate".into();
     f.settle();
     assert_eq!(f.l.settings_view.drawn[0].0, "fps");
+}
+
+/// Nightjar does not ship `rubylight-mcp`, so its card has no command for it to copy.
+#[test]
+fn the_troubleshooting_card_says_which_program_it_needs() {
+    let mut f = settings_with(Settings {
+        mcp_troubleshooting_enabled: true,
+        ..Settings::default()
+    });
+    f.l.settings_view.query = "find stream problems".into();
+    f.settle();
+    assert!(
+        shows(
+            &f,
+            "The assistant needs the program rubylight-mcp. It comes with Rubylight’s installer, not with Nightjar."
+        ),
+        "{:?}",
+        f.drawn
+    );
+    assert!(!f.drawn.iter().any(|text| text == "Copy MCP config"));
 }
 
 #[test]
@@ -1867,19 +1903,38 @@ fn a_tv_names_the_one_overlay_it_draws() {
         overlay_mode: crate::config::OverlayMode::Micro,
         ..Settings::default()
     });
-    let says = |f: &mut Frames, section: &'static str, words: &str| {
-        in_section(f, section);
-        open_folds(f);
-        f.drawn.iter().any(|text| text.contains(words))
-    };
-    for tv in [false, true] {
-        f.l.tv = tv;
-        for (section, words) in [
-            ("Mouse & keyboard", "Automatic captures the mouse"),
-            ("Streaming", "Compact shows one line"),
-            ("App", "3-second countdown"),
-        ] {
-            assert_eq!(says(&mut f, section, words), !tv, "{words} on a TV: {tv}");
+    for (section, row, words, on_tv) in [
+        (
+            "Mouse & keyboard",
+            "Mouse mode",
+            "Automatic captures the mouse",
+            "Captured passes on how far",
+        ),
+        (
+            "Streaming",
+            "Performance overlay",
+            "Compact shows one line",
+            "Shows live stream stats",
+        ),
+        (
+            "App",
+            "Startup screen",
+            "3-second countdown",
+            "or the list of your PCs",
+        ),
+    ] {
+        for tv in [false, true] {
+            f.l.tv = tv;
+            in_section(&mut f, section);
+            open_folds(&mut f);
+            point_at(&mut f, row);
+            let says = |part: &str| f.drawn.iter().any(|text| text.contains(part));
+            assert_eq!(
+                (says(words), says(on_tv)),
+                (!tv, tv),
+                "{row} on a TV: {tv}: {:?}",
+                f.drawn
+            );
         }
     }
     let at = SECTION_KEYS
@@ -2218,6 +2273,129 @@ fn mcp_computer_use_subsection_warns_when_enabled_and_disables_subcontrols_when_
     assert!(!shows(&f, "Not used without Enable MCP computer use"));
 }
 
+/// An assistant's access is the player's to give: the card appears with the switch, shows who asks
+/// in the assistant's own words, and every click carries the ID it was drawn for.
+#[test]
+fn an_assistant_gets_access_and_changes_a_setting_only_by_a_click() {
+    use rubylight_native_api::mcp_ipc::assist::proposals::{Change, Proposal, State};
+    use rubylight_native_api::mcp_ipc::assist::{
+        AssistActivity, AssistGrant, AssistPending, AssistRight, AssistRights, AssistSnapshot,
+    };
+
+    let mut f = settings_with(Settings::default());
+    open_folds(&mut f);
+    in_section(&mut f, "Advanced");
+    assert!(shows(&f, "Let an AI assistant find stream problems"));
+    assert!(!shows(&f, "No assistant has access now."));
+
+    f.l.settings.mcp_troubleshooting_enabled = true;
+    let mut access = AssistSnapshot {
+        enabled: true,
+        pending: None,
+        grant: None,
+        activity: Vec::new(),
+    };
+    f.l.assist.access = Some(access.clone());
+    f.settle();
+    assert!(shows(&f, "No assistant has access now."), "{:?}", f.drawn);
+
+    access.pending = Some(AssistPending {
+        id: "ask-7".into(),
+        client: "Helper".into(),
+        reason: "It stutters".into(),
+        remaining_seconds: 200,
+    });
+    let before = f.l.assist.clone();
+    f.l.assist.access = Some(access);
+    assert!(f.l.assist.new_since(&before).is_some());
+    assert_eq!(f.l.assist.new_since(&f.l.assist.clone()), None);
+    f.settle();
+    assert!(
+        f.drawn
+            .iter()
+            .any(|text| text.contains("It usually sends what it reads to its provider."))
+    );
+    let commands = click_text(&mut f, "Allow for one hour");
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Assist(AssistClick::Allow(id)) if id == "ask-7"))
+    );
+
+    let call = |call, ok, times| AssistActivity {
+        seconds_ago: 3,
+        call,
+        ok,
+        times,
+    };
+    f.l.assist.access = Some(AssistSnapshot {
+        enabled: true,
+        pending: None,
+        grant: Some(AssistGrant {
+            id: "ask-7".into(),
+            rights: AssistRights {
+                log: true,
+                suggest: false,
+            },
+            client: "Helper".into(),
+            reason: "It stutters".into(),
+            remaining_seconds: 3000,
+        }),
+        activity: vec![
+            call("live", true, 20),
+            call("settings", false, 1),
+            call("logs", true, 1),
+            call("doctor", true, 1),
+            call("request", true, 1),
+        ],
+    });
+    f.settle();
+    assert!(shows(&f, "“Helper” has access for 50 more min."));
+    assert!(
+        shows(&f, "Read so far: stream measurements (21×), the log"),
+        "{:?}",
+        f.drawn
+    );
+
+    for (button, right, on) in [
+        ("Stop it reading the log", AssistRight::Log, false),
+        ("Let it suggest settings", AssistRight::Suggest, true),
+    ] {
+        let click = AssistClick::Right("ask-7".into(), right, on);
+        assert!(
+            click_text(&mut f, button)
+                .iter()
+                .any(|c| matches!(c, Command::Assist(sent) if *sent == click)),
+            "{button}"
+        );
+    }
+
+    f.l.assist.proposals = vec![Proposal {
+        id: "change-3".into(),
+        state: State::Waiting,
+        device: None,
+        changes: vec![Change {
+            setting: "fps",
+            label: "Frame rate".into(),
+            from: Some("0".into()),
+            to: Some("60".into()),
+            from_words: "Automatic".into(),
+            to_words: "60".into(),
+        }],
+        reason: "Less to decode".into(),
+        asked_ms: 0,
+    }];
+    f.settle();
+    assert!(shows(&f, "Suggested: Frame rate: Automatic → 60"));
+    let commands = click_text(&mut f, "Decline");
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Assist(AssistClick::Decline(id)) if id == "change-3"))
+    );
+    assert_eq!(f.l.settings.fps, 0, "drawing or declining changes nothing");
+}
+
 /// The renderer changes with the launcher open (`apply_renderer_choice`), the display output only at
 /// the start: each row says which.
 #[cfg(target_os = "linux")]
@@ -2226,20 +2404,27 @@ fn the_renderer_and_display_rows_say_when_they_apply() {
     let mut f = settings_with(Settings::default());
     open_folds(&mut f);
     in_section(&mut f, "Advanced");
-    let says = |f: &Frames, from: &str, when: &str| {
-        f.drawn
-            .iter()
-            .any(|text| text.starts_with(from) && text.ends_with(when))
-    };
-    assert!(
-        says(
-            &f,
+    for (row, from, when) in [
+        (
+            "Renderer",
             "OpenGL cannot play",
-            "Applies once nothing is streaming."
-        ) && says(&f, "Choose desktop window", "Applies on next launch."),
-        "{:?}",
-        f.drawn
-    );
+            "Applies once nothing is streaming.",
+        ),
+        (
+            "Display output",
+            "Choose desktop window",
+            "Applies on next launch.",
+        ),
+    ] {
+        point_at(&mut f, row);
+        assert!(
+            f.drawn
+                .iter()
+                .any(|text| text.starts_with(from) && text.ends_with(when)),
+            "{row}: {:?}",
+            f.drawn
+        );
+    }
 }
 
 #[test]

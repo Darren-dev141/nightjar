@@ -241,6 +241,10 @@ pub const ASLEEP_AFTER_MS: u64 = 500;
 /// How often a monitor that sleeps is offered a picture.
 pub const WAKE_EVERY_MS: u64 = 2_000;
 
+/// The most layers with pictures the system keeps, the one in use among them. A picture of a 4K HDR
+/// monitor takes 66 MB, so a monitor that sleeps for an hour must not collect them.
+pub const MOST_LAYERS: u32 = 3;
+
 /// A try that failed after this long waited for the monitor, and the next one would again.
 const BLOCKED_MS: u64 = 100;
 
@@ -299,6 +303,13 @@ impl Sleep {
             tries: true,
         };
         Look::Renew
+    }
+
+    /// The layer could not be made anew ([`MOST_LAYERS`]): the picture goes to the one there is, if
+    /// that has room.
+    pub fn kept(&mut self, waiting: u32) {
+        self.waiting = waiting;
+        self.tries = waiting < WAITING_PICTURES;
     }
 
     pub fn asleep(&self) -> bool {
@@ -560,27 +571,42 @@ mod tests {
     /// a fourth for a second. It shows one each 16 ms while it is on, and answers then.
     struct Taken {
         pictures: u32,
+        /// Even a new layer has none to give.
         blocks: bool,
+        /// The replaced layers whose pictures the system keeps while the monitor is off.
+        old: u32,
     }
 
     /// Streams 60 pictures a second to it for `until_ms`; `on` says when it is on. How long the main
-    /// thread stood still in all, the longest time between two passes, and the pictures shown.
-    fn stream(until_ms: u64, blocks: bool, on: impl Fn(u64) -> bool) -> (u64, u64, Vec<u64>) {
+    /// thread stood still in all, the longest time between two passes, the pictures shown, and the most
+    /// layers there were at once.
+    fn stream(until_ms: u64, blocks: bool, on: impl Fn(u64) -> bool) -> (u64, u64, Vec<u64>, u32) {
         let mut sleep = Sleep::default();
         let mut layer = Taken {
             pictures: 0,
             blocks,
+            old: 0,
         };
         let (mut now, mut stood, mut longest, mut shown) = (0, 0, 0, Vec::new());
+        let mut layers = 1;
         while now < until_ms {
             let begun = now;
             if on(now) && layer.pictures > 0 {
                 layer.pictures -= 1;
                 shown.push(now);
             }
-            if sleep.look(now, layer.pictures) == Look::Renew {
-                layer.pictures = 0;
+            if on(now) {
+                layer.old = 0;
             }
+            if sleep.look(now, layer.pictures) == Look::Renew {
+                if layer.old + 1 < MOST_LAYERS {
+                    layer.old += u32::from(layer.pictures > 0);
+                    layer.pictures = 0;
+                } else {
+                    sleep.kept(layer.pictures);
+                }
+            }
+            layers = layers.max(layer.old + 1);
             if sleep.pass(true, false, layer.pictures, Some(0)).monitor {
                 let taken = layer.pictures < 3 && (on(now) || !layer.blocks);
                 let took = if taken { 0 } else { 1_000 };
@@ -592,19 +618,20 @@ mod tests {
             now += 16;
             longest = longest.max(now - begun);
         }
-        (stood, longest, shown)
+        (stood, longest, shown, layers)
     }
 
     #[test]
     fn a_monitor_that_sleeps_does_not_hold_up_the_device() {
         // On, off from 5 to 65 s, on again.
         let on = |ms: u64| !(5_000..65_000).contains(&ms);
-        let (stood, longest, shown) = stream(70_000, false, on);
+        let (stood, longest, shown, layers) = stream(70_000, false, on);
         assert_eq!((stood, longest), (0, 16));
+        assert_eq!(layers, MOST_LAYERS, "pictures of a minute asleep pile up");
         let back = shown.iter().filter(|ms| **ms >= 65_000).count();
         assert!(back > 250, "{back} pictures once it is on again");
         // Even a new layer has nothing to give: one try in a while, not one a pass.
-        let (stood, _, shown) = stream(70_000, true, on);
+        let (stood, _, shown, _) = stream(70_000, true, on);
         assert!(stood <= 22_000, "stood still for {stood} ms of a minute");
         assert!(shown.iter().any(|ms| *ms > 65_000));
     }

@@ -26,7 +26,9 @@ pub enum Material {
     Chip,
 }
 
-/// One layer of what baked glass samples: a texture covering `area` of the screen.
+/// A picture behind the page, for the tests that no glass samples one: a texture covering `area` of
+/// the screen.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layer {
     pub texture: TextureId,
@@ -34,93 +36,15 @@ pub struct Layer {
     pub area: Rect,
 }
 
-/// What lies behind chrome on the baked tier: the ambient, cross-fading from `base` to `top`.
+/// The pictures behind the page a test sets up, `top` over `base`.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Backdrop {
     pub base: Option<Layer>,
     pub top: Option<Layer>,
 }
 
-/// The ambient cross-fade baked glass samples and the backdrop paints: show a texture (`Host.ambient`)
-/// and take this frame's [`Backdrop`]. Frames are asked for only while it runs.
-#[derive(Default)]
-pub struct CrossFade {
-    current: Option<(u64, TextureHandle)>,
-    previous: Option<(u64, TextureHandle)>,
-    started: f64,
-}
-
-impl CrossFade {
-    /// Fades to `texture`, unless `key` already shows.
-    pub fn show(&mut self, ctx: &Context, key: u64, texture: TextureHandle) {
-        if self.current.as_ref().is_some_and(|(k, _)| *k == key) {
-            return;
-        }
-        let now = ctx.input(|i| i.time);
-        // Back to what it fades from, while it runs: it turns where it stands, not from the full.
-        if self.previous.as_ref().is_some_and(|(k, _)| *k == key) && self.running(ctx) {
-            let back = 1.0 - self.along(ctx);
-            std::mem::swap(&mut self.previous, &mut self.current);
-            self.started = now - f64::from(back) * f64::from(ambient_ms(ctx)) / 1000.0;
-            return;
-        }
-        // A second change in the frame the fade started changes its mind: the fade still runs from
-        // what showed, not from what never did.
-        if self.current.is_none() || self.started != now {
-            self.previous = self.current.take();
-        }
-        self.current = Some((key, texture));
-        self.started = now;
-    }
-
-    /// Puts `texture` in the place of what fades in, the fade going on as it was.
-    pub fn swap(&mut self, key: u64, texture: TextureHandle) {
-        self.current = Some((key, texture));
-    }
-
-    /// Whether a fade still runs.
-    pub fn running(&self, ctx: &Context) -> bool {
-        self.along(ctx) < 1.0
-    }
-
-    fn along(&self, ctx: &Context) -> f32 {
-        let ms = ambient_ms(ctx);
-        if ms == 0 {
-            1.0
-        } else {
-            let elapsed = (ctx.input(|i| i.time) - self.started) as f32 * 1000.0;
-            (elapsed / ms as f32).clamp(0.0, 1.0)
-        }
-    }
-
-    /// The layers [`Self::backdrop`] handed out this frame.
-    pub fn layers(&self, ctx: &Context) -> Backdrop {
-        backdrop(ctx)
-    }
-
-    /// This frame's layers, covering `area` of the screen; also hands them to glass.
-    pub fn backdrop(&mut self, ctx: &Context, area: Rect) -> Backdrop {
-        let along = self.along(ctx);
-        if along < 1.0 {
-            ctx.request_repaint();
-        } else {
-            self.previous = None;
-        }
-        let layer = |texture: &TextureHandle, alpha| Layer {
-            texture: texture.id(),
-            alpha,
-            area,
-        };
-        let backdrop = Backdrop {
-            base: self.previous.as_ref().map(|(_, p)| layer(p, 1.0)),
-            top: self.current.as_ref().map(|(_, c)| layer(c, along)),
-        };
-        set_backdrop(ctx, backdrop);
-        backdrop
-    }
-}
-
-/// How long the ambient takes to fade, none with reduced motion.
+/// How long a stage's picture takes to fade into the next, none with reduced motion.
 pub fn ambient_ms(ctx: &Context) -> u32 {
     if spring::motion(ctx) {
         t::MOTION_AMBIENT_MS
@@ -129,10 +53,12 @@ pub fn ambient_ms(ctx: &Context) -> u32 {
     }
 }
 
+#[cfg(test)]
 fn backdrop_id() -> Id {
     Id::unique("nightjar-glass-backdrop")
 }
 
+#[cfg(test)]
 pub fn set_backdrop(ctx: &Context, backdrop: Backdrop) {
     ctx.data_mut(|d| d.insert_temp(backdrop_id(), backdrop));
 }
@@ -140,10 +66,6 @@ pub fn set_backdrop(ctx: &Context, backdrop: Backdrop) {
 /// The layers handed out this frame, for a test to look at.
 #[cfg(test)]
 pub fn backdrop_of(ctx: &Context) -> Backdrop {
-    backdrop(ctx)
-}
-
-fn backdrop(ctx: &Context) -> Backdrop {
     ctx.data(|d| d.get_temp(backdrop_id())).unwrap_or_default()
 }
 
@@ -517,15 +439,15 @@ pub fn rim(
 
 mod surfaces;
 
-#[cfg(test)]
-pub use surfaces::take_deferred;
 pub use surfaces::{
     Feel, SoftTextures, control, cover_finish, defer, defer_focused, deferred, deferred_sig, feel,
     flush_deferred, focus, focus_reach, forget_soft, group, on_play, play, soft, soft_around,
-    soft_textures, surface, tinted, without_backdrop,
+    soft_textures, surface, without_backdrop,
 };
 #[cfg(test)]
 use surfaces::{bake_soft, deferred_id};
+#[cfg(test)]
+pub use surfaces::{take_deferred, tinted};
 
 #[cfg(test)]
 mod tests;

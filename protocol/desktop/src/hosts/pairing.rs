@@ -372,8 +372,6 @@ impl Hosts {
             host.record.internet_play = None;
             host.apps = Apps::NotLoaded;
             Arc::make_mut(&mut host.art).clear();
-            Arc::make_mut(&mut host.ambient).clear();
-            Arc::make_mut(&mut host.ambient_glow).clear();
             Arc::make_mut(&mut host.art_versions).clear();
             Arc::make_mut(&mut host.art_sized).clear();
             Arc::make_mut(&mut host.art_retry).clear();

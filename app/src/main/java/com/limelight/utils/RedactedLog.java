@@ -88,7 +88,7 @@ public final class RedactedLog {
                     + PATH_NAME + "(?: +" + PATH_NAME + ")*([\\\\/])|" + PATH_NAME + ")");
     // Informational lines worth keeping; the rest is too frequent and would push out a session.
     private static final String[] INFO_PREFIXES = {
-            "Stream request", "Connection terminated", "Selected ", "Decoder", "Reconfigure", "Stream now",
+            "Start: ", "Stream request", "Connection terminated", "Selected ", "Decoder", "Reconfigure", "Stream now",
             "Display luminance", "Display modes changed", "Display refresh policy:", "Refresh drop recovery:",
             "Compositor keepalive", "CompositorWatch:", "Dolby Vision decoder ", "Microphone", "PC stream profiles", "Present mode",
             "PyroWave", "Phase lock", "Low latency", "Automatic codec", "Streaming engine", "Device controls bitrate",

@@ -29,6 +29,7 @@ pub use nightjar_policy::http::{
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use std::sync::Arc;
 use std::time::Duration;
 
 #[path = "native_dvr.rs"]
@@ -41,8 +42,18 @@ struct MicrophoneBusy {
     microphone_busy: bool,
 }
 
-/// A library of a few hundred games is well under this.
-const MAX_LIBRARY_BYTES: usize = 4 * 1024 * 1024;
+/// A game takes about 450 bytes: this is a library of tens of thousands.
+const MAX_LIBRARY_BYTES: usize = 16 * 1024 * 1024;
+/// The longest `ETag` that is kept and sent back.
+const MAX_ETAG_BYTES: usize = 256;
+
+/// A library as a PC sent it, with the path it was asked at and the `ETag` that names it.
+#[derive(Clone)]
+pub(super) struct KeptLibrary {
+    path: &'static str,
+    etag: String,
+    library: Arc<NativeLibrary>,
+}
 pub(super) const MAX_JSON_BYTES: usize = 1024 * 1024;
 /// Ending a session or a driver write waits for the host to finish; the host's own
 /// `session_busy` and `temporarily_unavailable` answer sooner.
@@ -80,6 +91,19 @@ impl HostClient {
         limit: usize,
         read: Duration,
     ) -> Result<T, Error> {
+        let (response, path) = self.native_response(path, &[], body, limit, read)?;
+        decode(response, &path)
+    }
+
+    /// The answer as it came, with the path it was asked at.
+    fn native_response(
+        &self,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+        limit: usize,
+        read: Duration,
+    ) -> Result<(transport::Response, String), Error> {
         // A query of the call's own goes before the identity's: one `?` in all.
         let (path, query) = split_query(path);
         let path = format!("{}/{path}", PREFIX.trim_start_matches('/'));
@@ -95,8 +119,10 @@ impl HostClient {
             },
             body_limit: limit,
         };
-        let response = transport::send(&request, &self.cancel, body.map(Body::json))?;
-        decode(response, &path)
+        let method = if body.is_some() { "POST" } else { "GET" };
+        let body = body.map(Body::json);
+        let response = transport::send_request(method, &request, &self.cancel, headers, body)?;
+        Ok((response, path))
     }
 
     /// What the host's native API offers this device. 404 means the host has none.
@@ -117,14 +143,38 @@ impl HostClient {
     }
 
     /// The host's library, optionally including unadded store games when `include_unadded` is true
-    /// (`GET /api/native/v1/library?include=unadded`).
+    /// (`GET /api/native/v1/library?include=unadded`). A PC that names its answers (`ETag`) sends
+    /// one this client holds only once.
     pub fn library_with_unadded(&self, include_unadded: bool) -> Result<NativeLibrary, Error> {
         let path = if include_unadded {
             "library?include=unadded"
         } else {
             "library"
         };
-        self.native(path, None, MAX_LIBRARY_BYTES, READ_TIMEOUT)
+        let kept = self.state.lock().unwrap().library.clone();
+        let kept = kept.filter(|kept| kept.path == path);
+        let known = kept.as_ref().map(|kept| ("If-None-Match", &*kept.etag));
+        let (response, url) = self.native_response(
+            path,
+            known.as_slice(),
+            None,
+            MAX_LIBRARY_BYTES,
+            READ_TIMEOUT,
+        )?;
+        if let (304, Some(kept)) = (response.status, &kept) {
+            return Ok(NativeLibrary::clone(&kept.library));
+        }
+        let etag = response
+            .header("ETag")
+            .filter(|etag| !etag.is_empty() && etag.len() <= MAX_ETAG_BYTES)
+            .map(str::to_owned);
+        let library: NativeLibrary = decode(response, &url)?;
+        self.state.lock().unwrap().library = etag.map(|etag| KeptLibrary {
+            path,
+            etag,
+            library: Arc::new(library.clone()),
+        });
+        Ok(library)
     }
 
     /// Adds an unadded store game (`game_id`, e.g. `"gog:c"`) to the host's library

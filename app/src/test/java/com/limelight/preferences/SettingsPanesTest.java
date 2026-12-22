@@ -2,6 +2,7 @@ package com.limelight.preferences;
 
 import android.app.Application;
 import android.preference.Preference;
+import android.preference.PreferenceManager;
 import android.view.KeyEvent;
 import android.view.View;
 import android.widget.ListView;
@@ -345,10 +346,25 @@ public class SettingsPanesTest {
             android.preference.PreferenceScreen results0 = ((StreamSettings.SettingsFragment) results).getPreferenceScreen();
             Preference result = firstLeaf(results0);
             assertNotNull(result);
+            // The slider has no row while the bitrate is automatic (SettingRules.bitrateShown): the switch leads to it.
+            assertEquals("the switch that is on", "search_result_" + StreamSettings.AUTOMATIC_BITRATE_KEY, result.getKey());
+            assertNull(results0.findPreference("search_result_seekbar_bitrate_kbps"));
             result.getOnPreferenceClickListener().onPreferenceClick(result);
             settle(screen);
-            assertEquals("simple", shownSection(screen));
+            assertEquals("video", shownSection(screen));
             assertEquals("", view.getQuery().toString());
+
+            PreferenceManager.getDefaultSharedPreferences(screen).edit()
+                    .putBoolean(PreferenceConfiguration.BITRATE_USER_SET_PREF_STRING, true).commit();
+            screen.showSection("audio");
+            settle(screen);
+            view.setQuery("bitrate", false);
+            settle(screen);
+            result = firstLeaf(((StreamSettings.SettingsFragment) screen.getFragmentManager()
+                    .findFragmentById(R.id.stream_settings)).getPreferenceScreen());
+            assertNotNull(result);
+            assertEquals("with a bitrate of one's own the setting of that name comes first",
+                    "search_result_seekbar_bitrate_kbps", result.getKey());
         } finally { controller.pause().stop().destroy(); }
     }
 
@@ -551,7 +567,7 @@ public class SettingsPanesTest {
             result.getOnPreferenceClickListener().onPreferenceClick(result);
             settle(screen);
             assertEquals("", view.getQuery().toString());
-            assertEquals("simple", shownSection(screen));
+            assertEquals("video", shownSection(screen));
             screen.getOnBackPressedDispatcher().onBackPressed();
             settle(screen);
             assertEquals("the query is back", "bitrate", view.getQuery().toString());
@@ -630,5 +646,40 @@ public class SettingsPanesTest {
             }
         }
         return null;
+    }
+
+    /** Left is the way back from every row: on a slider's it changed the bitrate instead, and stored it. OK opens the slider. */
+    @Test @Config(qualifiers = TV)
+    public void leftOnASlidersRowGoesBackToTheSectionsAndChangesNothing() {
+        ActivityController<StreamSettings> controller = open();
+        try {
+            StreamSettings screen = controller.get();
+            android.content.SharedPreferences stored = android.preference.PreferenceManager.getDefaultSharedPreferences(screen);
+            ListView list = sections(screen);
+            list.setSelection(row(list, "video"));
+            settle(screen);
+            key(screen, KeyEvent.KEYCODE_DPAD_RIGHT);
+            settle(screen);
+            ListView pane = content(screen);
+            pane.setSelection(row(pane, "seekbar_bitrate_kbps"));
+            settle(screen);
+            assertTrue("on the slider", pane.getSelectedItem() instanceof SeekBarPreference);
+            Object before = stored.getAll().get("seekbar_bitrate_kbps");
+            org.robolectric.shadows.ShadowDialog.reset();
+            key(screen, KeyEvent.KEYCODE_DPAD_LEFT);
+            settle(screen);
+            assertTrue("Left returns to the sections", sections(screen).hasFocus());
+            assertEquals("and moves nothing", before, stored.getAll().get("seekbar_bitrate_kbps"));
+
+            key(screen, KeyEvent.KEYCODE_DPAD_RIGHT);
+            settle(screen);
+            assertTrue(content(screen).getSelectedItem() instanceof SeekBarPreference);
+            key(screen, KeyEvent.KEYCODE_DPAD_CENTER);
+            settle(screen);
+            android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertNotNull("OK opens the slider", dialog);
+            assertTrue(dialog.isShowing());
+            dialog.dismiss();
+        } finally { controller.pause().stop().destroy(); }
     }
 }

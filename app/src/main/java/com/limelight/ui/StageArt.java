@@ -174,6 +174,10 @@ public final class StageArt extends View {
                 baked = BackdropBlur.ambient(source, canvasColor, size[0], size[1], sigma, strength);
             } catch (RuntimeException | OutOfMemoryError e) {
                 com.limelight.LimeLog.warning("No ambient for the stage: " + e);
+                // The last game's picture must not stand behind this one's name.
+                main.post(() -> {
+                    if (key.equals(wanted)) swap(null, animate);
+                });
                 return;
             }
             main.post(() -> {

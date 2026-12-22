@@ -123,10 +123,38 @@ final class DemoConsole {
     static String titleOf(int appId) {
         if (longTitle && appId == LONG_TITLE_ID) return "The Long Road Home: Chronicles of the Drowned Country";
         if (appId >= 1 && appId <= LIBRARY.length) return LIBRARY[appId - 1][0];
+        if (appId >= MORE_ID && appId < MORE_ID + more) return moreTitle(appId - MORE_ID);
         for (java.util.Map.Entry<Integer, Integer> entry : added.entrySet()) {
             if (entry.getValue() == appId) return NOT_ADDED[entry.getKey()][0];
         }
         return "";
+    }
+
+    /** "--ei games 2000": this many games after the library's own, to see and measure a big one. */
+    static int more;
+    /** The first app id of {@link #more}. */
+    static final int MORE_ID = 1000;
+    private static final String[] MORE_FIRST = {"Amber", "Broken", "Crystal", "Distant", "Eternal", "Forgotten", "Golden", "Hidden", "Iron",
+            "Jagged", "König", "Lost", "Midnight", "Northern", "Obsidian", "Café", "Quantum", "Rising", "Silent", "The Last"};
+    private static final String[] MORE_LAST = {"Harbor", "Kingdom", "Orchard", "Frontier", "Signal", "Lantern", "Voyage", "Circuit", "Garden", "Tides"};
+    private static final String[] MORE_STORES = {"steam", "steam", "steam", "epic", "gog", "microsoft"};
+
+    static String moreTitle(int index) {
+        // 7 has no factor in common with 200, so neighbours in the list are not neighbours by name.
+        int name = index * 7 % 200;
+        return MORE_FIRST[name / 10] + " " + MORE_LAST[name % 10] + (index < 200 ? "" : " " + (index / 200 + 1));
+    }
+
+    private static void appendMore(StringBuilder games) {
+        for (int i = 0; i < more; i++) {
+            int id = MORE_ID + i;
+            String store = MORE_STORES[i % MORE_STORES.length];
+            games.append(",{\"install_id\":\"demo-").append(id).append("\",\"app_id\":").append(id)
+                    .append(",\"title\":\"").append(moreTitle(i)).append("\",\"game_id\":\"").append(store).append(':').append(id).append("\",");
+            appendStore(games, store, id);
+            games.append("\"installed\":").append(i % 9 != 0).append(",\"running\":false,\"added\":true,\"last_played\":null,")
+                    .append("\"artwork\":{\"cover\":\"/api/native/v1/cover/demo-").append(id).append("\",\"version\":\"\"}}");
+        }
     }
 
     private static String storeName(String source) {
@@ -164,6 +192,7 @@ final class DemoConsole {
                     .append(",\"artwork\":{\"cover\":\"/api/native/v1/cover/demo-").append(i + 1)
                     .append("\",\"version\":\"\"}}");
         }
+        appendMore(games);
         boolean unadded = argument != null && argument.contains("include=unadded");
         for (int i = 0; i < NOT_ADDED.length; i++) {
             String[] game = NOT_ADDED[i];

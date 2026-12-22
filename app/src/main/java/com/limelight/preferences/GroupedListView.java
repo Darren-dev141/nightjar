@@ -8,7 +8,6 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.preference.Preference;
 import android.preference.PreferenceCategory;
-import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ListView;
@@ -104,7 +103,7 @@ public final class GroupedListView extends ListView {
     }
 
     /** The list of a page under Settings (a PC, Profiles): {@link #adopt} with the page's selector, whose inset is the side margin, and room for the first and last ring. */
-    static ListView adoptPage(View root) {
+    public static ListView adoptPage(View root) {
         ListView list = adopt(root);
         com.limelight.ui.UiNavigation.bindPreferencesWhenReady(list);
         list.setDivider(null);
@@ -212,18 +211,5 @@ public final class GroupedListView extends ListView {
             invalidate();
         }
         return super.onInterceptHoverEvent(event);
-    }
-
-    /**
-     * Left and Right move the slider of the row the D-pad is on, before the page reads them as the way to the other pane or to the
-     * row's help. At the slider's start the key goes on, so Left still leaves the page.
-     */
-    @Override
-    public boolean dispatchKeyEvent(KeyEvent event) {
-        Object item = getSelectedItem();
-        View row = getSelectedView();
-        if (hasFocus() && row != null && row.isEnabled() && item instanceof SeekBarPreference
-                && ((SeekBarPreference) item).onRowKey(row, event)) return true;
-        return super.dispatchKeyEvent(event);
     }
 }

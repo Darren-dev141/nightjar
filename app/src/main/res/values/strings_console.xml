@@ -33,7 +33,6 @@
     <string name="console_detail_profile">Stream settings</string>
     <string name="console_detail_replaces">%1$s is running. Playing this game quits it.</string>
     <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
-    <string name="console_profile_main">Main settings</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Recently played</string>
     <string name="console_row_other">Other apps</string>

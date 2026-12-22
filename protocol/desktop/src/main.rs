@@ -10,6 +10,7 @@
 
 mod a11y;
 mod app;
+mod assist;
 mod autostart;
 mod autostream;
 mod cli;
@@ -138,6 +139,8 @@ struct App {
     pending_replace: Option<Box<LaunchPlan>>,
     /// The PC and game being quit because the player chose quit on leave for it.
     quitting_on_leave: Option<(u64, String)>,
+    /// How many PCs had answered when the start's stream tip was last looked for (`tip_step`).
+    tip_pcs: usize,
     /// The message for a stream the PC failed, until the PC said why (`show_pending_end`).
     pending_end: Option<PendingEnd>,
     /// A PC just added by its address, the page it was added on, and until when its first answer
@@ -311,7 +314,9 @@ struct App {
     /// CLI flags controlling MCP bridge auto-start and opt-in override without mutating settings.
     mcp_bridge_cli: cli::McpBridgeCli,
     /// Last synced MCP settings tuple for zero-allocation hot-path change detection.
-    mcp_settings_sig: (bool, bool, u32, u32, bool),
+    mcp_settings_sig: (bool, bool, u32, u32, bool, bool),
+    /// When `launcher.assist` was last read from the bridge.
+    assist_viewed: Option<Instant>,
     /// Events queued by iOS's `SDL_AppEvent` callback for the next `SDL_AppIterate` pass.
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
     pending_ios_events: Vec<SDL_Event>,
@@ -1279,41 +1284,22 @@ fn init_app_inner(
     );
     let store_dir = store.dir().to_path_buf();
     let store_read_only = store.is_read_only();
-    let mut initial_mcp_cfg = settings.mcp_guard_config();
-    if mcp_bridge_cli.allow_control {
-        initial_mcp_cfg.enabled = true;
-    }
     let mcp_settings_sig = (
         settings.mcp_computer_use_enabled,
         settings.mcp_require_session_approval,
         settings.mcp_human_takeover_cooldown_ms,
         settings.mcp_max_actions_per_sec,
         settings.mcp_spectator_virtual_display,
+        settings.mcp_troubleshooting_enabled,
     );
-    let cli_mcp_requested =
-        mcp_bridge_cli.enabled || mcp_bridge_cli.allow_control || mcp_bridge_cli.allow_dev;
-    let mcp_bridge = if settings.mcp_computer_use_enabled || cli_mcp_requested {
-        match mcp_bridge::McpBridge::start_with_options(
-            initial_mcp_cfg,
-            mcp_bridge_cli.allow_dev,
-            mcp_bridge_cli.socket.as_deref(),
-            waker.clone(),
-        ) {
-            Ok(bridge) => {
-                launcher.mcp_bridge_status = ui::McpBridgeStatus::Ready;
-                Some(bridge)
-            }
-            Err(e) if cli_mcp_requested => return Err(e),
-            Err(e) => {
-                eprintln!("nightjar: MCP bridge failed to start: {e}");
-                launcher.mcp_bridge_status = ui::McpBridgeStatus::Failed(e);
-                None
-            }
-        }
-    } else {
-        launcher.mcp_bridge_status = ui::McpBridgeStatus::Stopped;
-        None
-    };
+    let mut mcp_bridge = None;
+    (_, launcher.mcp_bridge_status) =
+        mcp_bridge::follow(&mut mcp_bridge, &settings, &mcp_bridge_cli, &waker);
+    if let ui::McpBridgeStatus::Failed(error) = &launcher.mcp_bridge_status
+        && mcp_bridge_cli.asks_for_bridge()
+    {
+        return Err(error.clone());
+    }
     let mut app = App {
         window,
         renderer,
@@ -1403,6 +1389,7 @@ fn init_app_inner(
         pyrowave_note: None,
         steamos_vrr_overlay_note: None,
         dock_vrr_checked: false,
+        tip_pcs: 0,
         dock_vrr_note: None,
         full_chroma_off: None,
         running: true,
@@ -1455,6 +1442,7 @@ fn init_app_inner(
         mcp_bridge,
         mcp_bridge_cli,
         mcp_settings_sig,
+        assist_viewed: None,
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         pending_ios_events: Vec::new(),
     };
@@ -1485,6 +1473,7 @@ impl App {
         self.sync_wake_relay();
         self.sync_tray();
         self.sync_mcp_bridge();
+        self.sync_assist();
         self.handle_tray_events();
         if self.store.failed_late() {
             self.save_failed();

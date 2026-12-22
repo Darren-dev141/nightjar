@@ -81,11 +81,13 @@ pub use about::SOURCE as ABOUT_SOURCE;
 pub use cards::focus_has_options;
 use cards::*;
 pub(crate) use chrome::BACK_SIZE;
-pub(crate) use frame::foot as page_foot;
 use covers::*;
 use dialogs::*;
+pub(crate) use frame::foot as page_foot;
 pub use from_moonlight::FromMoonlight;
 pub use hdr_calibration::{HdrCalibrationNotice, calibration_notice};
+pub use home::tip::{TipAction, TipSays, TipView};
+pub use home::tip_flow::{TipPc, TipStream};
 pub use launch_scene::{Failure, settings_line};
 use library::*;
 pub use library::{
@@ -109,8 +111,9 @@ pub mod tv_stream {
 pub(crate) use icons::Icon;
 use navigation::page_area;
 pub use types::{
-    Command, ConnectingView, Dialog, GUIDES, HubConflictChoice, McpBridgeStatus, Screen,
-    UpdateCheckStatus, View, WakeAvailability, WakeRelayView, WakingView,
+    AssistClick, AssistView, Command, ConnectingView, Dialog, GUIDES, HubConflictChoice,
+    McpBridgeStatus, Screen, UpdateCheckStatus, View, WakeAvailability, WakeRelayView, WakingView,
+    assist_refusal,
 };
 
 pub struct Launcher {
@@ -286,6 +289,11 @@ pub struct Launcher {
     /// Where focus was when Up or Down was last pressed with the setup card on Home: a move from
     /// there across the card stops on its close button.
     setup_card_from: Option<Rect>,
+    /// The focus is on a card between Home's stage and its shelves, with nothing of the card below it:
+    /// Down goes to the first game.
+    leaves_card: bool,
+    /// The stream tip on Home, put here by the app.
+    pub tip: Option<TipView>,
     /// The renderer's Direct3D 11 device, which the PyroWave GPU decoder's settings probe runs on.
     pub gpu_device: Option<usize>,
     pub display: Display,
@@ -361,6 +369,8 @@ pub struct Launcher {
     pub wake_relay: WakeRelayView,
     /// Live status of the local MCP IPC bridge, fed by `App`.
     pub mcp_bridge_status: McpBridgeStatus,
+    /// AI troubleshooting's access and proposals, fed by `App`.
+    pub assist: AssistView,
     /// Per-pad hardware rumble capability (`pad.key -> supported`), fed by `App` for Controller Studio.
     pub pad_rumble_support: std::collections::BTreeMap<String, bool>,
     /// Live status of manual/automatic update checks, fed by `App`.
@@ -506,6 +516,8 @@ impl Launcher {
             hdr_display_probe: None,
             setup_card_probed: false,
             setup_card_from: None,
+            leaves_card: false,
+            tip: None,
             gpu_device: None,
             display,
             fullscreen_modes: Vec::new(),
@@ -542,6 +554,7 @@ impl Launcher {
             pin: None,
             wake_relay: WakeRelayView::default(),
             mcp_bridge_status: McpBridgeStatus::Stopped,
+            assist: AssistView::default(),
             pad_rumble_support: std::collections::BTreeMap::new(),
             update_status: UpdateCheckStatus::Idle,
         }
@@ -769,6 +782,11 @@ impl Launcher {
         // Every page scrolls whole beneath the bar, so whatever is revealed rests below it.
         self.scroll_inset = frame::bar_end(&ctx) + space::S;
         let drawn_screen = self.screen;
+        if drawn_screen != Screen::Home
+            && let Some(tip) = &mut self.tip
+        {
+            tip.late = false;
+        }
         let wanted = self.restore_key.clone();
         let faded = std::mem::replace(&mut ui.visuals_mut().disabled_alpha, 1.0);
         ui.add_enabled_ui(!blocked, |ui| {

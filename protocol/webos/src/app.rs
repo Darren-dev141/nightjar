@@ -10,6 +10,7 @@
 //! - [`session`]: active stream controls, Control Center actions, host audio/guests, and shortcuts.
 //! - [`events`]: worker event pump, screensaver policy, launch curtain tracking, and stream stats.
 //! - [`overlay`]: stream HUD, launch curtain, and Control Center overlay UI.
+//! - [`tips`]: what a stream leaves for the stream tips, and Home's card.
 //! - [`render`]: main-loop sleep scheduling, egui frame dispatch, and cover texture LRU eviction.
 
 use std::collections::{BTreeSet, HashMap};
@@ -46,6 +47,7 @@ mod render;
 mod session;
 #[cfg(test)]
 mod tests;
+mod tips;
 
 use input::StreamInputMode;
 pub(crate) use input::background_after;
@@ -103,7 +105,6 @@ pub enum Event {
         app_id: i32,
         version: String,
         image: egui::ColorImage,
-        ambient: egui::ColorImage,
         prepared: nightjar_desktop_ui::ambient::PreparedCover,
     },
     CoverMissing {
@@ -426,6 +427,8 @@ pub struct App<'a> {
     next_session_id: u64,
     connecting: Option<Connecting>,
     failed: Option<LaunchSpec>,
+    /// When Home looks for its stream tip again (`tip_step`).
+    tip_due: tips::Due,
     /// The PC being woken: packets go out again until it answers, as on the desktop.
     waking: Wakes,
     /// When the PC being woken was last asked whether it is there.
@@ -559,6 +562,7 @@ impl<'a> App<'a> {
             next_session_id: 0,
             connecting: None,
             failed: None,
+            tip_due: tips::Due::default(),
             waking: Wakes::default(),
             wake_checked: None,
             pending_replace: None,

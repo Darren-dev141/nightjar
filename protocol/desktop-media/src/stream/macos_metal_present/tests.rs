@@ -400,12 +400,21 @@ fn after_a_stall_the_delay_is_back_under_a_refresh_within_a_second() {
             jitter: WIFI,
         };
         let after = simulate(wifi);
-        println!(
-            "{hz} on {hz} Hz, Wi-Fi: {:.1} ms, uneven {:.2}%",
+        let before_us = (STALL_END_US - 6_000_000, STALL_END_US - 1_000_000);
+        let (was_ms, now_ms) = (
+            after.delay_ms(before_us.0, before_us.1),
             after.delay_ms(after_us.0, after_us.1),
-            after.uneven(wifi, 10_000_000, END_US),
         );
-        assert_eq!(after.waiting, 1, "{wifi:?}");
+        println!(
+            "{hz} on {hz} Hz, Wi-Fi: {was_ms:.1} ms before the stall, {now_ms:.1} ms after it, uneven {:.2}%, {} waiting, reserve {:?}",
+            after.uneven(wifi, 10_000_000, END_US),
+            after.waiting,
+            after.reserve,
+        );
+        // Wi-Fi's own unevenness fills a second picture's place (`Reserve::Picture`), with or without
+        // a stall. The stall may add nothing to it.
+        assert!(after.waiting <= 2, "{wifi:?}: {}", after.waiting);
+        assert!(now_ms < was_ms + 1.0, "{wifi:?}: {now_ms} ms, {was_ms} ms");
         assert!(after.uneven(wifi, after_us.0, END_US) < 5.0, "{wifi:?}");
     }
 }
@@ -586,7 +595,7 @@ fn a_way_near_a_whole_refresh_is_taken_for_one_once() {
         told
     };
     assert_eq!(
-        miss(&mut lead, 0, 12_000),
+        miss(&mut lead, 0, 14_000),
         Told::Learned(PERIOD_US + PRESENT_LEAD_US)
     );
     assert_eq!(
@@ -594,18 +603,31 @@ fn a_way_near_a_whole_refresh_is_taken_for_one_once() {
         (1, PRESENT_LEAD_US),
         "a refresh more, with the usual time before it"
     );
-    // It was the time after all: pictures 13 ms early are shown at the next refresh.
+    // It was the time after all: pictures 15 ms early are shown at the next refresh.
     for n in 10..16_i64 {
         let refresh = n * PERIOD_US;
-        lead.sent(n as u64, refresh - 13_000, refresh, PERIOD_US);
+        lead.sent(n as u64, refresh - 15_000, refresh, PERIOD_US);
         lead.shown(n as u64, Some(refresh));
     }
-    assert_eq!((lead.refreshes(), lead.lead_us()), (0, 13_000));
+    assert_eq!((lead.refreshes(), lead.lead_us()), (0, 15_000));
     assert_eq!(
-        miss(&mut lead, 20, 13_500),
-        Told::Learned(13_750),
+        miss(&mut lead, 20, 15_500),
+        Told::Learned(15_750),
         "not supposed again"
     );
+}
+
+/// 6 ms at 120 Hz with the room for it: 75 % of a refresh, which phase lock can still ask for.
+#[test]
+fn a_way_the_phase_lock_can_ask_for_is_learned_as_it_is() {
+    const PERIOD_US: i64 = 8_333;
+    let mut lead = Lead::new(None);
+    for n in 0..3_i64 {
+        let taken = n * 2 * PERIOD_US;
+        lead.sent(n as u64, taken - 6_000, taken, PERIOD_US);
+        lead.shown(n as u64, Some(taken + PERIOD_US));
+    }
+    assert_eq!((lead.refreshes(), lead.lead_us()), (0, 6_250));
 }
 
 #[test]
@@ -732,12 +754,14 @@ fn refresh_times_that_starve_the_display_are_noticed_and_a_fast_stream_is_not_mi
 /// A made-up Mac display and the stream it shows by Real VRR (us).
 #[derive(Clone, Copy)]
 struct Shows {
-    /// The shortest time between two refreshes.
+    /// The shortest and longest time between two refreshes.
     shortest: i64,
+    longest: i64,
     /// It refreshes on its own, once each `shortest`; else at any moment from then on.
     alone: bool,
-    /// Between two pictures of the stream.
+    /// Between two pictures of the stream, and how much later than that one may come.
     frame: f64,
+    uneven: i64,
     /// From a present to the screen, and how much longer it may take.
     way: i64,
     noise: i64,
@@ -746,11 +770,10 @@ struct Shows {
 }
 
 impl Shows {
-    /// What the stream made of it after `pictures`, and how long the later half of them waited beyond
-    /// their way to the screen, on average.
-    fn after(self, pictures: i64) -> (Follows, i64) {
+    /// What came of `pictures`.
+    fn after(self, pictures: i64) -> Followed {
         let mut follows = Follows::default();
-        follows.asked(Some((self.shortest, 25_000)), false);
+        follows.asked(Some((self.shortest, self.longest)), false);
         let mut state = 1_u32;
         let mut random = |most: i64| {
             state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345) & 0x7fff_ffff;
@@ -759,13 +782,13 @@ impl Shows {
         let comes = |picture: i64| 1_000_000 + (picture as f64 * self.frame) as i64;
         let mut told: VecDeque<(u64, i64)> = VecDeque::new();
         let (mut picture, mut serial, mut issued, mut shown) = (1, 0_u64, 0, 0);
-        let (mut waited, mut counted) = (0_i64, 0_i64);
+        let (mut waited, mut counted, mut held, mut skipped) = (0_i64, 0_i64, 0, 0);
         while picture <= pictures {
             // The newest picture due goes, as the pacer takes it.
             while picture < pictures && comes(picture + 1) <= issued {
                 picture += 1;
             }
-            let ready = (comes(picture) + random(800)).max(issued);
+            let ready = (comes(picture) + random(self.uneven)).max(issued);
             while told.front().is_some_and(|(_, at)| *at + 1_000 < ready) {
                 let (serial, at) = told.pop_front().unwrap();
                 follows.shown(serial, Some(at));
@@ -776,25 +799,53 @@ impl Shows {
             follows.presented(issued as u64, Some(serial));
             let busy = if serial / 240 % 2 == 1 { self.busy } else { 0 };
             let way = self.way + random(self.noise + 1) + busy;
+            let before = shown;
             shown = (issued + way).max(shown + self.shortest);
+            if !self.alone && serial > 1 {
+                // It repeats a picture by itself, and the next one waits until that is drawn.
+                let mut refreshed = before;
+                while shown > refreshed + self.longest {
+                    refreshed += self.longest;
+                    shown = shown.max(refreshed + self.shortest);
+                }
+            }
             if self.alone {
                 shown = (shown + self.shortest - 1).div_euclid(self.shortest) * self.shortest;
             }
             told.push_back((serial, shown));
+            held += i64::from(issued > ready);
+            skipped += i64::from(serial > 1 && shown - before > self.shortest * 3 / 2);
             if picture > pictures / 2 {
                 waited += shown - ready - way;
                 counted += 1;
             }
             picture += 1;
         }
-        (follows, waited / counted)
+        Followed {
+            fixed: follows.fixed(),
+            waited_us: waited / counted,
+            held,
+            skipped,
+        }
     }
+}
+
+struct Followed {
+    fixed: Option<Fixed>,
+    /// How long the later half of the pictures waited beyond their way to the screen, on average.
+    waited_us: i64,
+    /// Pictures that went later than they were ready.
+    held: i64,
+    /// Pictures that came more than half a refresh late after the one before.
+    skipped: i64,
 }
 
 const FOLLOWS_120: Shows = Shows {
     shortest: 8_333,
+    longest: 25_000,
     alone: false,
     frame: 16_667.0,
+    uneven: 800,
     way: 2_500,
     noise: 1_200,
     busy: 0,
@@ -814,27 +865,27 @@ fn real_vrr_stays_on_a_mac_display_that_follows() {
                 if frame < shortest as f64 {
                     continue;
                 }
-                let (follows, _) = Shows {
+                let outcome = Shows {
                     shortest,
                     frame,
                     way,
                     ..FOLLOWS_120
                 }
                 .after(3_000);
-                assert_eq!(follows.fixed(), None, "{shortest} {frame} {way}");
+                assert_eq!(outcome.fixed, None, "{shortest} {frame} {way}");
             }
         }
     }
     // A GPU that is busy at times makes the way longer, on a display that follows all the same.
     for frame in [16_667.0, 11_111.0, 8_621.0] {
         let busy = 4_000;
-        let (follows, _) = Shows {
+        let outcome = Shows {
             frame,
             busy,
             ..FOLLOWS_120
         }
         .after(3_000);
-        assert_eq!(follows.fixed(), None, "busy, {frame}");
+        assert_eq!(outcome.fixed, None, "busy, {frame}");
     }
 }
 
@@ -847,14 +898,14 @@ fn real_vrr_ends_on_a_mac_display_that_refreshes_on_its_own() {
         (8_333, 16_683.0, 1_200),
         (4_167, 16_667.0 * 1.001, 1_200),
     ] {
-        let (follows, _) = Shows {
+        let outcome = Shows {
             shortest,
             frame,
             ..ALONE_120
         }
         .after(within);
         assert!(
-            matches!(follows.fixed(), Some(Fixed::Rounds(_))),
+            matches!(outcome.fixed, Some(Fixed::Rounds(_))),
             "{shortest} {frame}"
         );
     }
@@ -867,7 +918,7 @@ fn real_vrr_ends_there_at_the_displays_top_rate_too() {
         for (refreshes, seconds) in [(1.0, 10), (1.000_03, 10), (1.03, 10), (2.0, 20)] {
             for way in [1_000, 2_500, 5_000] {
                 let frame = shortest as f64 * refreshes;
-                let (follows, _) = Shows {
+                let outcome = Shows {
                     shortest,
                     frame,
                     way,
@@ -875,7 +926,7 @@ fn real_vrr_ends_there_at_the_displays_top_rate_too() {
                 }
                 .after((seconds as f64 * 1e6 / frame) as i64);
                 assert!(
-                    matches!(follows.fixed(), Some(Fixed::Rounds(_))),
+                    matches!(outcome.fixed, Some(Fixed::Rounds(_))),
                     "{shortest} {refreshes} {way}"
                 );
             }
@@ -887,14 +938,94 @@ fn real_vrr_ends_there_at_the_displays_top_rate_too() {
 fn a_long_way_to_the_screen_is_learned_near_the_top_rate_too() {
     // 116 fps on 120 Hz.
     for way in [2_500, 5_000] {
-        let (_, waited_us) = Shows {
+        let waited_us = Shows {
             frame: 8_621.0,
             way,
             noise: 300,
             ..FOLLOWS_120
         }
-        .after(3_000);
+        .after(3_000)
+        .waited_us;
         assert!(waited_us < 500, "{way}: {waited_us} us");
+    }
+}
+
+#[test]
+fn below_the_displays_lowest_rate_no_picture_goes_later_on_purpose() {
+    // 24 and 30 fps, a minute on 48 to 120 and 48 to 144 Hz: the display repeats each picture.
+    for shortest in [8_333, 6_944] {
+        for frame in [41_667.0, 33_333.0] {
+            for noise in [0, 200, 1_200] {
+                let outcome = Shows {
+                    shortest,
+                    longest: 20_833,
+                    frame,
+                    noise,
+                    ..FOLLOWS_120
+                }
+                .after((60e6 / frame) as i64);
+                assert_eq!(outcome.fixed, None, "{shortest} {frame} {noise}");
+                assert_eq!(outcome.held, 0, "{shortest} {frame} {noise}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_game_at_the_displays_lowest_rate_keeps_real_vrr() {
+    for (shortest, longest) in [
+        (8_333, 25_000),
+        (6_944, 20_833),
+        (4_167, 20_833),
+        (16_667, 20_833),
+    ] {
+        for of_the_lowest in [0.97, 0.999, 1.0, 1.001, 1.03] {
+            // The second one: a clean connection, where every picture lies near the longest refresh.
+            for (uneven, way, noise) in [
+                (800, 1_000, 0),
+                (100, 2_500, 200),
+                (800, 2_500, 200),
+                (800, 5_000, 1_200),
+            ] {
+                let outcome = Shows {
+                    shortest,
+                    longest,
+                    frame: longest as f64 / of_the_lowest,
+                    uneven,
+                    way,
+                    noise,
+                    ..FOLLOWS_120
+                }
+                .after(3_000);
+                assert_eq!(
+                    outcome.fixed, None,
+                    "{shortest} {longest} {of_the_lowest} {uneven} {way}"
+                );
+                // On 48 to 60 Hz a picture also waits while the display draws the last one again.
+                assert!(
+                    outcome.held <= 6 || shortest * 2 > longest,
+                    "{} held on purpose",
+                    outcome.held
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_display_that_shows_nothing_either_way_is_left_alone_after_six_pictures() {
+    // 60 fps on 60 Hz, three minutes. Found or not, at most six pictures on purpose, and the few that
+    // the stream loses by itself.
+    for way in [1_000, 2_500, 5_000, 7_500] {
+        let outcome = Shows {
+            shortest: 16_667,
+            longest: 20_833,
+            frame: 16_667.0,
+            way,
+            ..ALONE_120
+        }
+        .after(10_800);
+        assert!(outcome.skipped <= 8, "{way}: {} skipped", outcome.skipped);
     }
 }
 

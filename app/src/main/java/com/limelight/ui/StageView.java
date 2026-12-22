@@ -1,6 +1,5 @@
 package com.limelight.ui;
 
-import android.app.Activity;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -13,8 +12,6 @@ import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.util.AttributeSet;
 import android.view.View;
-import android.view.ViewGroup;
-import android.view.ViewParent;
 
 import androidx.core.content.res.ResourcesCompat;
 
@@ -53,7 +50,6 @@ public class StageView extends View {
     private final boolean television;
     private int shadedW;
     private int shadedH;
-    private boolean bleed;
 
     public StageView(Context context) {
         this(context, null);
@@ -87,61 +83,6 @@ public class StageView extends View {
     /** The lines between a group's rows on this look. */
     public static int separator(Context context) {
         return AppTheme.look(context) == AppTheme.Look.DAY ? color(context, R.color.nj_day_tint_separator) : color(context, R.color.nj_tint_separator);
-    }
-
-    /**
-     * Puts the stage behind an art-less page that is built on a plain content view, such as Settings' sub-pages. Call after
-     * setContentView.
-     */
-    public static StageView behind(Activity page) {
-        return placeBehind(page, new StageView(page));
-    }
-
-    static <T extends StageView> T placeBehind(Activity page, T stage) {
-        ViewGroup content = page.findViewById(android.R.id.content);
-        stage.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        content.addView(stage, 0, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        // The content view carries the TV margin and the safe area as padding: the stage goes edge to edge past it, or the
-        // page stands as a lighter frame inset from the screen's edge.
-        stage.bleedPastPadding();
-        return stage;
-    }
-
-    /**
-     * Lays the stage over the whole window content, past the padding the content view carries for the TV margin and the safe
-     * area, whether the stage is its child or stands in the page's own root inside it.
-     */
-    public void bleedPastPadding() {
-        bleed = true;
-        for (ViewParent at = getParent(); at instanceof ViewGroup; at = at.getParent()) {
-            ViewGroup group = (ViewGroup) at;
-            group.setClipChildren(false);
-            group.setClipToPadding(false);
-            if (group.getId() == android.R.id.content) break;
-        }
-        requestLayout();
-    }
-
-    @Override
-    public void layout(int l, int t, int r, int b) {
-        if (!bleed) {
-            super.layout(l, t, r, b);
-            return;
-        }
-        // The parent's place inside the content view; the stage spans the content view's whole frame from there.
-        int x = 0, y = 0;
-        View content = null;
-        for (ViewParent at = getParent(); at instanceof View; at = at.getParent()) {
-            View view = (View) at;
-            if (view.getId() == android.R.id.content) {
-                content = view;
-                break;
-            }
-            x += view.getLeft();
-            y += view.getTop();
-        }
-        if (content == null) super.layout(l, t, r, b);
-        else super.layout(-x, -y, content.getWidth() - x, content.getHeight() - y);
     }
 
     /**

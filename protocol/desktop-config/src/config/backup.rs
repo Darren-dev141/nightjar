@@ -34,9 +34,6 @@ const FILES: [&str; 9] = [
 ];
 const HOSTS: &str = "hosts.json";
 const SETTINGS: &str = "settings.json";
-/// Whether other programs may use the PCs from this device, and whether they are asked about first.
-/// A restore leaves both as they are here: its question speaks of neither.
-const STAYS: [&str; 2] = ["mcp_computer_use_enabled", "mcp_require_session_approval"];
 const IDENTITY: &str = "identity.json";
 /// The restore waiting for the next start. It may hold the pairing key, as private as that file.
 const PENDING: &str = "restore-pending.json";
@@ -64,11 +61,44 @@ struct Sections {
     desktop_identity: Option<Value>,
 }
 
+/// What lets an AI assistant in, and lets it act without asking. Each is this device's to say, so a
+/// backup never says it: a restore leaves all three as they are here, on a new device off and asking.
+const ASSISTANT_KEYS: [&str; 3] = [
+    "mcp_troubleshooting_enabled",
+    "mcp_computer_use_enabled",
+    "mcp_require_session_approval",
+];
+
+/// Takes [`ASSISTANT_KEYS`] out of `value`, wherever a file keeps settings: for all PCs, for one or
+/// in a profile. True when one of them had let an assistant in.
+fn without_assistants(value: &mut Value) -> bool {
+    match value {
+        Value::Object(fields) => {
+            let mut open = false;
+            for key in ASSISTANT_KEYS {
+                let safe = key == "mcp_require_session_approval";
+                open |= fields
+                    .remove(key)
+                    .is_some_and(|value| value != Value::Bool(safe) && !value.is_null());
+            }
+            for value in fields.values_mut() {
+                open |= without_assistants(value);
+            }
+            open
+        }
+        Value::Array(list) => list
+            .iter_mut()
+            .fold(false, |open, value| without_assistants(value) || open),
+        _ => false,
+    }
+}
+
 /// A backup that was opened, until the player says yes or no.
 pub struct Contents {
     files: Map<String, Value>,
     certificate: Option<String>,
     identity: Option<IdentityFile>,
+    assistants: bool,
 }
 
 /// Why an opened backup cannot be used here.
@@ -201,6 +231,10 @@ impl Contents {
         if files.is_empty() || !files.iter().all(|(name, value)| usable(name, value)) {
             return Err(ContentsError::Damaged);
         }
+        let mut assistants = false;
+        for (_, value) in &mut files {
+            assistants |= without_assistants(value);
+        }
         let identity = match payload.sections.desktop_identity {
             Some(value) => Some(
                 serde_json::from_value(value)
@@ -214,7 +248,14 @@ impl Contents {
             files,
             certificate: payload.sections.desktop_certificate,
             identity,
+            assistants,
         })
+    }
+
+    /// The backup's device let AI assistants in, and this one with the settings `here` does not and
+    /// will not: the player is told.
+    pub fn assistants(&self, here: &Settings) -> bool {
+        self.assistants && !here.mcp_troubleshooting_enabled && !here.mcp_computer_use_enabled
     }
 
     /// The PCs a restore brings, without entries that can't be read.
@@ -327,7 +368,7 @@ fn replace(
     put: impl Fn(&Path, &Path) -> std::io::Result<()>,
 ) -> Result<(), RestoreError> {
     files.retain(|name, _| name == IDENTITY || FILES.contains(&name.as_str()));
-    keep_computer_use(dir, &mut files);
+    keep_assistants(dir, &mut files);
     let cut_off = files.iter().any(|(name, value)| {
         let bytes = serde_json::to_vec_pretty(value);
         bytes.is_ok_and(|bytes| std::fs::read(dir.join(name)).is_ok_and(|had| had == bytes))
@@ -355,13 +396,13 @@ fn replace(
     Ok(())
 }
 
-/// Puts this device's own answers on computer use into the restored settings.
-fn keep_computer_use(dir: &Path, files: &mut Map<String, Value>) {
+/// Puts this device's own answers on AI assistants into the restored settings.
+fn keep_assistants(dir: &Path, files: &mut Map<String, Value>) {
     let Some(settings) = files.get_mut(SETTINGS).and_then(Value::as_object_mut) else {
         return;
     };
     let here = read(dir, SETTINGS).ok().flatten().unwrap_or_default();
-    for key in STAYS {
+    for key in ASSISTANT_KEYS {
         match here.get(key) {
             Some(value) => settings.insert(key.to_owned(), value.clone()),
             None => settings.remove(key),
@@ -635,7 +676,7 @@ mod tests {
     /// The question before a restore speaks of settings, not of other programs using the PCs.
     #[test]
     fn a_restore_leaves_computer_use_as_it_is_on_this_device() {
-        let [enabled, asks] = STAYS;
+        let [reads, enabled, asks] = ASSISTANT_KEYS;
         let old = Folder::new("computer-use-from");
         for (here, theirs) in [
             (r#"{"fps":60}"#.to_owned(), (true, false)),
@@ -644,14 +685,14 @@ mod tests {
                 (true, false),
             ),
             (
-                format!(r#"{{"{enabled}":true,"{asks}":false}}"#),
+                format!(r#"{{"{reads}":true,"{enabled}":true,"{asks}":false}}"#),
                 (false, true),
             ),
         ] {
             let (use_it, ask) = theirs;
             old.put(
                 SETTINGS,
-                &format!(r#"{{"fps":90,"{enabled}":{use_it},"{asks}":{ask}}}"#),
+                &format!(r#"{{"fps":90,"{reads}":{use_it},"{enabled}":{use_it},"{asks}":{ask}}}"#),
             );
             let new = Folder::new("computer-use-to");
             new.put(SETTINGS, &here);
@@ -662,7 +703,7 @@ mod tests {
                 serde_json::from_str::<Value>(&here).unwrap(),
             );
             assert_eq!(now["fps"], 90);
-            for key in STAYS {
+            for key in ASSISTANT_KEYS {
                 assert_eq!(now.get(key), here.get(key), "{key}");
             }
         }
@@ -702,6 +743,48 @@ mod tests {
         for empty in [HOSTS, "favourites.json", "hidden-games.json"] {
             assert_eq!(of(empty, "[]"), Ok(0), "{empty}");
         }
+    }
+
+    #[test]
+    fn a_backup_lets_no_assistant_in() {
+        let old = Folder::new("assistants-old");
+        old.put(
+            "settings.json",
+            r#"{"fps":90,"mcp_troubleshooting_enabled":true,"mcp_computer_use_enabled":true,"mcp_require_session_approval":false,"mcp_max_actions_per_sec":5}"#,
+        );
+        old.put(
+            HOSTS,
+            r#"[{"name":"Den","settings":{"fps":120,"mcp_computer_use_enabled":true}}]"#,
+        );
+        let new = Folder::new("assistants-new");
+        let contents = backup(&old, false);
+        let mut here = Settings::default();
+        assert!(contents.assistants(&here), "the player is told");
+        // What this device allowed itself stays, so nothing comes back off.
+        here.mcp_computer_use_enabled = true;
+        assert!(!contents.assistants(&here));
+        contents.stage(&new.0, false).unwrap();
+        apply_pending(&new.0).unwrap();
+        assert_eq!(
+            new.json("settings.json"),
+            serde_json::json!({"fps": 90, "mcp_max_actions_per_sec": 5})
+        );
+        assert_eq!(
+            new.json(HOSTS)[0]["settings"],
+            serde_json::json!({"fps": 120})
+        );
+        let settings: crate::config::Settings =
+            serde_json::from_value(new.json("settings.json")).unwrap();
+        assert!(!settings.mcp_troubleshooting_enabled && !settings.mcp_computer_use_enabled);
+        assert!(settings.mcp_require_session_approval);
+
+        // Switches that were off already are no news.
+        old.put(HOSTS, "[]");
+        old.put(
+            "settings.json",
+            r#"{"mcp_troubleshooting_enabled":false,"mcp_require_session_approval":true}"#,
+        );
+        assert!(!backup(&old, false).assistants(&Settings::default()));
     }
 
     #[test]

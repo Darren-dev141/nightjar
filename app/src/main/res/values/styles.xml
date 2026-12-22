@@ -393,6 +393,7 @@
         <item name="glassGroupRim">@color/nj_hc_color_rim</item>
         <item name="glassGroupRimWidth">2dp</item>
         <item name="glassSwitchOff">@color/nj_hc_color_night</item>
+        <item name="glassTrack">@color/nj_hc_color_rim</item>
         <item name="glassSeparator">@color/nj_hc_color_rim</item>
         <item name="glassSegmentOn">@color/nj_hc_color_night</item>
         <item name="glassRing">@color/nj_hc_focus_ring_color</item>

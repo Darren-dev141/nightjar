@@ -13,6 +13,10 @@ so an edit never silently cancels a Google Play review that is already in progre
 to discard the edit and exit 0 with a warning). When Play accepts only a draft
 release, the script retries as a draft and says so, and the release is rolled out
 from Play Console.
+
+New bundles go to the beta track. --promote moves a beta release to production once
+Google has approved it, and --withdraw-production takes back a production release
+that is not public yet.
 """
 
 import argparse
@@ -35,6 +39,8 @@ IN_REVIEW_REASON = 'CHANGES_ALREADY_IN_REVIEW'
 IN_REVIEW_MESSAGE = 'already have changes in review'
 BEHAVIOR_ERROR_IF_IN_REVIEW = 'ERROR_IF_IN_REVIEW'
 BEHAVIOR_CANCEL_IN_REVIEW = 'CANCEL_IN_REVIEW_AND_SUBMIT'
+STATE_PREFIX = 'RELEASE_LIFECYCLE_STATE_'
+STATE_PUBLISHED = STATE_PREFIX + 'PUBLISHED'
 
 SINGLE_IMAGES = (
     ('icon', 'icon.png'),
@@ -226,17 +232,120 @@ def commit_edit(
         ) from error
 
 
+def release_states(publisher, track):
+    """(name, versionCodes, review state) of every current release on a track."""
+    response = publisher.applications().tracks().releases().list(
+        parent=f'applications/{PACKAGE}/tracks/{track}').execute()
+    return [
+        (
+            release.get('releaseName', ''),
+            sorted(int(artifact['versionCode']) for artifact in release.get('activeArtifacts', [])),
+            release.get('releaseLifecycleState', STATE_PREFIX + 'UNSPECIFIED'),
+        )
+        for release in response.get('releases', [])
+    ]
+
+
+def newest_published_code(states):
+    """The highest versionCode users can get from a track, or None."""
+    return max((code for _, codes, state in states if state == STATE_PUBLISHED for code in codes), default=None)
+
+
+def promotable_code(beta_states, production_states, version):
+    """The versionCode of a beta release that may go to production; exits with the reason if none may."""
+    found = [(codes, state) for name, codes, state in beta_states if name == version]
+    if len(found) != 1 or len(found[0][0]) != 1:
+        raise SystemExit(f'{version} is not on the beta track as one release with one bundle; nothing was changed')
+    (code,), state = found[0]
+    if state != STATE_PUBLISHED:
+        raise SystemExit(f'{version} ({code}) is not approved for beta yet '
+                         f'(state: {state.removeprefix(STATE_PREFIX)}); nothing was changed')
+    live = newest_published_code(production_states)
+    if live is not None and live >= code:
+        raise SystemExit(f'production already serves versionCode {live}; {version} ({code}) is not newer')
+    return code
+
+
+def promote(publisher, version, *, cancel_in_review=False, error_types=(Exception,)):
+    """Give production the exact bundle beta testers have, replacing whatever waits there."""
+    code = promotable_code(release_states(publisher, 'beta'), release_states(publisher, 'production'), version)
+    edits = publisher.edits()
+    edit_id = edits.insert(packageName=PACKAGE, body={}).execute()['id']
+    beta = edits.tracks().get(packageName=PACKAGE, editId=edit_id, track='beta').execute()
+    release = next((r for r in beta.get('releases', []) if r.get('versionCodes') == [str(code)]), None)
+    if release is None or release.get('status') != 'completed':
+        edits.delete(packageName=PACKAGE, editId=edit_id).execute()
+        raise SystemExit(f'{version} ({code}) is halted or not fully rolled out on beta; nothing was changed')
+    edits.tracks().update(
+        packageName=PACKAGE, editId=edit_id, track='production',
+        body={'track': 'production',
+              'releases': [track_release(code, version, 'completed', release.get('releaseNotes', []))]},
+    ).execute()
+    commit_edit(edits, edit_id, cancel_in_review=cancel_in_review,
+                label=f'{version} ({code}) on the production track', error_types=error_types)
+    print(f'{version} ({code}) was sent from beta to production')
+
+
+def withdraw_production(publisher, metadata_dir, *, error_types=(Exception,)):
+    """Put production back to its public release, so that a newer one in review never goes out.
+
+    Google cancels the open review and reviews the remaining changes again, a beta included.
+    """
+    states = release_states(publisher, 'production')
+    # PUBLISHED includes halted and partly rolled-out releases, so with several of them
+    # the newest may be the broken one.
+    public = [(name, codes) for name, codes, state in states if state == STATE_PUBLISHED]
+    if len(public) != 1 or len(public[0][1]) != 1:
+        raise SystemExit(f'production has {len(public)} public releases, so the one to go back to is not clear; '
+                         'nothing was changed, use Play Console')
+    name, (live,) = public[0]
+    edits = publisher.edits()
+    edit_id = edits.insert(packageName=PACKAGE, body={}).execute()['id']
+    track = edits.tracks().get(packageName=PACKAGE, editId=edit_id, track='production').execute()
+    shown = {int(c): r.get('status') for r in track.get('releases', []) for c in r.get('versionCodes', [])}
+    if shown.get(live, 'completed') != 'completed':
+        edits.delete(packageName=PACKAGE, editId=edit_id).execute()
+        raise SystemExit(f'the public release {name} ({live}) is {shown[live]}, and going back to it would '
+                         'send it to everyone; nothing was changed, use Play Console')
+    codes = set(shown).union(*(release_codes for _, release_codes, _ in states))
+    waiting = sorted(code for code in codes if code > live)
+    if not waiting:
+        edits.delete(packageName=PACKAGE, editId=edit_id).execute()
+        print(f'production has nothing newer than the public versionCode {live}; nothing was changed')
+        return
+    edits.tracks().update(
+        packageName=PACKAGE, editId=edit_id, track='production',
+        body={'track': 'production', 'releases': [track_release(live, name, 'completed',
+                                                                 release_notes(metadata_dir, live))]},
+    ).execute()
+    commit_edit(edits, edit_id, cancel_in_review=True, label='the withdrawal', error_types=error_types)
+    print(f'took back {", ".join(map(str, waiting))}; production stays on {name} ({live})')
+
+
+def refuse_resubmitting_production(publisher):
+    """Cancelling a review submits its changes again, so a waiting production release would go along."""
+    for name, codes, state in release_states(publisher, 'production'):
+        if state == STATE_PREFIX + 'IN_REVIEW':
+            raise SystemExit(f'{name} ({", ".join(map(str, codes))}) is in review for production, and cancelling the '
+                             'review would submit it again. Take it back with --withdraw-production first, or wait.')
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--check', action='store_true',
                         help='only check access: open an edit, list the tracks and discard it')
     parser.add_argument('--sync-listing', action='store_true',
                         help='sync store listing text and images from --metadata without uploading a bundle')
+    parser.add_argument('--promote', metavar='VERSION',
+                        help='send a beta release that Google approved to production, such as 8.0.2')
+    parser.add_argument('--withdraw-production', action='store_true',
+                        help='take back a production release that is not public yet; restarts the open review')
     parser.add_argument('--bundle', type=Path)
     parser.add_argument('--mapping', type=Path)
     parser.add_argument('--native-symbols', type=Path)
     parser.add_argument('--metadata', type=Path, help='fastlane/metadata/android')
-    parser.add_argument('--track', default='alpha', help='internal, alpha (closed testing), beta (open testing) or production')
+    parser.add_argument('--track', default='beta', choices=['internal', 'alpha', 'beta'],
+                        help='internal, alpha (closed testing) or beta (open testing); production only takes --promote')
     parser.add_argument('--status', default='completed', choices=['completed', 'draft'])
     parser.add_argument('--name', help='release name shown in Play Console, such as 4.12.9')
     parser.add_argument('--cancel-in-review', action='store_true',
@@ -246,6 +355,12 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if args.cancel_in_review and args.skip_if_in_review:
         parser.error('--cancel-in-review and --skip-if-in-review cannot be used together')
+    if sum(map(bool, (args.check, args.sync_listing, args.promote, args.withdraw_production))) > 1:
+        parser.error('--check, --sync-listing, --promote and --withdraw-production cannot be used together')
+    if args.withdraw_production and not args.metadata:
+        parser.error('--metadata is required with --withdraw-production')
+    if args.promote or args.withdraw_production:
+        return args
     if args.sync_listing:
         if not args.metadata:
             parser.error('--metadata is required with --sync-listing')
@@ -274,7 +389,16 @@ def main(argv=None):
 
     credentials = service_account.Credentials.from_service_account_info(
         json.loads(key), scopes=['https://www.googleapis.com/auth/androidpublisher'])
-    edits = build('androidpublisher', 'v3', credentials=credentials, cache_discovery=False).edits()
+    publisher = build('androidpublisher', 'v3', credentials=credentials, cache_discovery=False)
+    if args.promote:
+        promote(publisher, args.promote, cancel_in_review=args.cancel_in_review, error_types=(HttpError,))
+        return
+    if args.withdraw_production:
+        withdraw_production(publisher, args.metadata, error_types=(HttpError,))
+        return
+    if args.cancel_in_review and not args.check:
+        refuse_resubmitting_production(publisher)
+    edits = publisher.edits()
 
     edit_id = edits.insert(packageName=PACKAGE, body={}).execute()['id']
     if args.check:
@@ -283,6 +407,9 @@ def main(argv=None):
         for track in tracks:
             codes = sorted({code for release in track.get('releases', []) for code in release.get('versionCodes', [])})
             print(f"{track['track']}: {', '.join(codes) or 'no releases'}")
+        for track in ('beta', 'production'):
+            for name, codes, state in release_states(publisher, track):
+                print(f"{track} {name} ({', '.join(map(str, codes))}): {state.removeprefix(STATE_PREFIX)}")
         print(f'access to {PACKAGE} works; nothing was changed')
         return
 

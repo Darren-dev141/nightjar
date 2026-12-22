@@ -241,6 +241,13 @@ pub fn choose_json_file(window: *mut SDL_Window, save: bool) -> FileChoice {
 
 /// Where a backup goes (`save`), or which one to restore. Android names its file the same.
 pub fn choose_backup_file(window: *mut SDL_Window, save: bool) -> FileChoice {
+    if cfg!(target_os = "ios") {
+        return if save {
+            save_on_ios(Some("nightjar-backup.njbackup"))
+        } else {
+            choose_on_ios(Some(c"njbackup"))
+        };
+    }
     struct Request {
         sender: std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>,
         filters: [SDL_DialogFileFilter; 2],
@@ -381,6 +388,9 @@ pub fn choose_cube_file(window: *mut SDL_Window) -> FileChoice {
 /// Moonlight's settings file, `Moonlight.conf` or a portable copy's `Moonlight.ini`. The dialog
 /// starts in `folder` where the system supports that, even one this process can't see.
 pub fn choose_moonlight_file(window: *mut SDL_Window, folder: Option<&str>) -> FileChoice {
+    if cfg!(target_os = "ios") {
+        return choose_on_ios(None);
+    }
     struct Request {
         sender: std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>,
         filter: SDL_DialogFileFilter,

@@ -956,6 +956,15 @@ pub(super) fn draw_controls_sections(
         "Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.",
         |ui, s| toggle(ui, &mut s.hide_connection_warnings),
     );
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["stream_tips"],
+        "Stream tips",
+        "After a few streams, Nightjar suggests a setting that does better on this device, with its numbers. It measures on this device only and changes nothing by itself. Turning this off deletes the measurements.",
+        |ui, s| toggle(ui, &mut s.stream_tips),
+    );
     rows.group("");
     // Never left out: a PC's, game's or profile's settings can show the overlay for theirs.
     rows.unused(s.overlay, || {

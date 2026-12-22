@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_tip_sooner">이 기기에서는 %1$s 화면이 %3$s보다 %2$sms 빨리 표시됩니다.</string>
+    <string name="stream_tip_sooner_pacing">이 기기에서는 ‘%1$s’이(가) ‘%3$s’보다 화면을 %2$sms 빨리, 똑같이 고르게 표시합니다.</string>
+    <string name="stream_tip_steadier">이 기기에서는 %2$s보다 %1$s에서 화면이 더 안정적입니다.</string>
+    <string name="stream_tip_loss">%3$s로 한 최근 스트림 %2$s회 중 %1$s회에서 화면이 손실되었습니다.</string>
+    <string name="stream_tip_decoder">이 기기는 %2$s 화면 하나에 %1$sms가 필요하지만, 새 화면은 %3$sms마다 옵니다.</string>
+    <string name="stream_tip_heat">이 기기는 %2$s에서 %1$s분 후 뜨거워집니다.</string>
+    <string name="stream_tip_heat_steady">이 기기는 %2$s에서 %1$s분 후 뜨거워집니다. %3$s에서는 안정적이었습니다.</string>
+    <string name="stream_tip_room_wifi">Wi-Fi가 손실 없이 %1$s까지 전송합니다. 현재 %2$s를 사용 중입니다.</string>
+    <string name="stream_tip_room">네트워크가 손실 없이 %1$s까지 전송합니다. 현재 %2$s를 사용 중입니다.</string>
+    <string name="stream_tip_missed">%1$s에서 기대한 효과가 없었습니다. %2$s(으)로 돌아갈까요?</string>
+    <string name="stream_tip_heading">스트림 팁</string>
+    <string name="stream_tip_switch">%1$s(으)로 전환</string>
+    <string name="stream_tip_try">%1$s 사용해 보기</string>
+    <string name="stream_tip_back">%1$s(으)로 돌아가기</string>
+    <string name="stream_tip_keep">%1$s 유지</string>
+    <string name="stream_tip_no">아니요</string>
+    <string name="stream_tip_why">이유</string>
+    <string name="stream_tip_why_title">이 팁이 표시된 이유</string>
+    <string name="stream_tip_side">%1$s · 스트림: %2$s회 · %3$s분</string>
+    <string name="stream_tip_shown">%1$sms 후 표시</string>
+    <string name="stream_tip_decoded">%1$sms 만에 디코딩</string>
+    <string name="stream_tip_uneven">%1$s%%의 시간(초)에서 화면 누락</string>
+    <string name="stream_tip_lossy">%1$s%%의 시간(초)에서 화면 손실</string>
+    <string name="stream_tip_hot">%1$s분 후 뜨거워짐</string>
+    <string name="stream_tip_large">큰 화면이 %1$s로 도착함</string>
+    <string name="stream_tip_source">이 기기가 %1$s에서 받은 내 스트림에서 측정했습니다. 어디에도 전송되지 않았습니다.</string>
+    <string name="stream_tip_promise">변경 사항은 다음 스트림부터 %1$s에 적용됩니다. 이후 Nightjar가 도움이 되었는지 확인합니다.</string>
+    <string name="stream_tip_done">%2$s에 %1$s을(를) 설정했습니다.</string>
+    <string name="stream_tip_undo">실행 취소</string>
+    <string name="stream_tip_mbps">%1$sMbps</string>
+    <string name="title_stream_tips">스트림 팁</string>
+    <string name="summary_stream_tips">몇 번 스트림한 뒤 이 기기에서 더 나은 설정을 수치와 함께 제안합니다. 측정은 이 기기에서만 이루어지며 저절로 바뀌는 것은 없습니다. 끄면 측정값이 삭제됩니다.</string>
+    <string name="stream_tip_router">Wi-Fi 공유기가 %1$s초마다 다른 채널을 살피려고 자기 채널을 떠나며, 그때마다 화면이 잠깐 멈춥니다.</string>
+    <string name="stream_tip_router_hint">공유기 설정에서 Wi-Fi 채널을 고정하면 해결될 수 있습니다.</string>
+    <string name="stream_tip_seen">확인된 스트림: %2$s회 중 %1$s회</string>
+</resources>

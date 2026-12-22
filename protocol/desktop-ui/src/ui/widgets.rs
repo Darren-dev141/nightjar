@@ -1172,7 +1172,7 @@ mod tests {
                     Pos2::new(d.right(), e.bottom()),
                 );
             });
-            // column() flushed the final run before the pass ended, so ambient/tinted sees both cards.
+            // column() flushed the final run before the pass ended, so tinted sees both cards.
             tinted_in_pass = glass::tinted(ui.ctx());
         });
         output.textures_delta.clear();

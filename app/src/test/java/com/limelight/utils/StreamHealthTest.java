@@ -102,7 +102,7 @@ public class StreamHealthTest {
         StreamHealth health = new StreamHealth();
         for (int n = 1; n <= 5; n++) {
             health.add(new StreamHealth.Sample(n * 1000L, true, 60, 0, 1, 4, 3, 2, 60, 60, 60, 0, false, 0, -1,
-                    n < 5 ? beat : null));
+                    StreamHealth.Pictures.NONE, n < 5 ? beat : null));
             StreamHealth.Report report = health.report(n * 1000L);
             assertSame(n < 5 ? beat : null, report.channelScan);
             assertEquals(n < 5, report.findings.contains(StreamHealth.Finding.PERIODIC));

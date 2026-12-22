@@ -56,7 +56,7 @@ final class StreamMenuModulePage {
     private boolean problemsReconnectShown;
     // The lines about the picture's colours and the button under each, null for a line without one.
     private final List<TextView> colourTexts = new ArrayList<>();
-    private final List<MaterialButton> colourButtons = new ArrayList<>();
+    private final List<TileGrid.Tile> colourButtons = new ArrayList<>();
     // What a call paused, on Quick: a line, or the button that turns it on again.
     private TextView callNote;
     private MaterialButton keepPlayingTile;
@@ -141,7 +141,7 @@ final class StreamMenuModulePage {
         return colourTexts;
     }
 
-    List<MaterialButton> colourButtons() {
+    List<TileGrid.Tile> colourButtons() {
         return colourButtons;
     }
 
@@ -200,10 +200,10 @@ final class StreamMenuModulePage {
             com.limelight.nativeapi.StreamProblems.Colour colour = o.colours.get(i);
             String text = colour.text(activity.getResources());
             if (!text.contentEquals(colourTexts.get(i).getText())) colourTexts.get(i).setText(text);
-            MaterialButton button = colourButtons.get(i);
+            TileGrid.Tile button = colourButtons.get(i);
             if (button == null) continue;
             String label = colour.button(activity.getResources());
-            if (label != null && !label.contentEquals(button.getText())) button.setText(label);
+            if (label != null && !label.contentEquals(button.getText())) ControlCenterCards.write(button, label, null);
             button.setOnClickListener(pressed -> {
                 if (o.colourPress != null) o.colourPress.accept(colour);
             });

@@ -3,6 +3,7 @@
 //! stream and what the host asks of controllers reach the UI thread as [`Event`]s.
 
 use std::cell::Cell;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -1315,7 +1316,7 @@ pub fn stop(running: Running, quit: Option<(HostClient, Sender<Event>, String)>)
 mod tests {
     use super::*;
     use nightjar_policy::http::MovedTo;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::AtomicBool;
 
     #[test]
     fn a_failure_never_shows_the_engines_own_words() {

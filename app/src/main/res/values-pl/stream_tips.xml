@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_tip_sooner">Na tym urządzeniu obraz %1$s pojawia się %2$s ms wcześniej niż z %3$s.</string>
+    <string name="stream_tip_sooner_pacing">Na tym urządzeniu „%1$s” pokazuje obraz %2$s ms wcześniej niż „%3$s” i równie płynnie.</string>
+    <string name="stream_tip_steadier">Na tym urządzeniu obraz jest płynniejszy z %1$s niż z %2$s.</string>
+    <string name="stream_tip_loss">W %1$s z ostatnich %2$s strumieni przy %3$s gubiły się klatki.</string>
+    <string name="stream_tip_decoder">To urządzenie potrzebuje %1$s ms na jedną klatkę %2$s, a nowa przychodzi co %3$s ms.</string>
+    <string name="stream_tip_heat">To urządzenie nagrzewa się po %1$s min przy %2$s.</string>
+    <string name="stream_tip_heat_steady">To urządzenie nagrzewa się po %1$s min przy %2$s. %3$s działało stabilnie.</string>
+    <string name="stream_tip_room_wifi">Twoje Wi-Fi przenosi %1$s bez strat. Używasz %2$s.</string>
+    <string name="stream_tip_room">Twoja sieć przenosi %1$s bez strat. Używasz %2$s.</string>
+    <string name="stream_tip_missed">%1$s nie dało tu oczekiwanego efektu. Wrócić do %2$s?</string>
+    <string name="stream_tip_heading">Wskazówka dotycząca strumienia</string>
+    <string name="stream_tip_switch">Przełącz na %1$s</string>
+    <string name="stream_tip_try">Wypróbuj %1$s</string>
+    <string name="stream_tip_back">Wróć do %1$s</string>
+    <string name="stream_tip_keep">Zostaw %1$s</string>
+    <string name="stream_tip_no">Nie, dziękuję</string>
+    <string name="stream_tip_why">Dlaczego?</string>
+    <string name="stream_tip_why_title">Skąd ta wskazówka?</string>
+    <string name="stream_tip_side">%1$s · Strumienie: %2$s · %3$s min</string>
+    <string name="stream_tip_shown">Wyświetlenie po %1$s ms</string>
+    <string name="stream_tip_decoded">Dekodowanie w %1$s ms</string>
+    <string name="stream_tip_uneven">Brakujące klatki w %1$s %% sekund</string>
+    <string name="stream_tip_lossy">Zgubione klatki w %1$s %% sekund</string>
+    <string name="stream_tip_hot">Gorące po %1$s min</string>
+    <string name="stream_tip_large">Duże klatki docierały z %1$s</string>
+    <string name="stream_tip_source">Zmierzone przez to urządzenie w twoich strumieniach z %1$s. Nic nigdzie nie wysłano.</string>
+    <string name="stream_tip_promise">Zmiana obowiązuje dla %1$s od następnego strumienia. Potem Nightjar sprawdzi, czy pomogła.</string>
+    <string name="stream_tip_done">%1$s jest teraz ustawione dla %2$s.</string>
+    <string name="stream_tip_undo">Cofnij</string>
+    <string name="stream_tip_mbps">%1$s Mb/s</string>
+    <string name="title_stream_tips">Wskazówki dotyczące strumienia</string>
+    <string name="summary_stream_tips">Po kilku strumieniach Nightjar proponuje ustawienie, które lepiej działa na tym urządzeniu, i podaje liczby. Mierzy tylko na tym urządzeniu i niczego sam nie zmienia. Wyłączenie usuwa pomiary.</string>
+    <string name="stream_tip_router">Twój router Wi-Fi co %1$s s opuszcza swój kanał, aby sprawdzić inne, i obraz za każdym razem się zacina.</string>
+    <string name="stream_tip_router_hint">Stały kanał Wi-Fi w ustawieniach routera może to usunąć.</string>
+    <string name="stream_tip_seen">Widziane w strumieniach: %1$s z %2$s</string>
+</resources>

@@ -5,6 +5,7 @@
 pub const VERSION: &str = env!("NIGHTJAR_VERSION");
 
 pub mod app_types;
+pub mod assist;
 pub mod clips;
 pub mod config;
 pub mod failure_text;
@@ -19,6 +20,7 @@ pub mod power_types;
 pub mod shortcuts;
 pub mod stream_types;
 pub mod strings;
+pub mod tips;
 pub mod version_name;
 pub mod window_place_types;
 pub mod wol_types;

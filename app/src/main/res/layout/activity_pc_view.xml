@@ -74,16 +74,22 @@
         </com.limelight.ui.FirstRunView>
         <!-- PcView still configures the hidden toolbar; the window title names the page for screen readers. -->
         <include android:id="@+id/home_toolbar" layout="@layout/view_top_app_bar" android:visibility="gone" />
-        <LinearLayout android:id="@+id/pc_top_row" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="horizontal" android:gravity="center_vertical" android:clipChildren="false" android:clipToPadding="false">
-            <TextView android:id="@+id/pc_title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                android:text="@string/library_computers" android:maxLines="1" android:ellipsize="end"
-                android:textAppearance="@style/TextAppearance.Nightjar.PageTitle" android:textColor="?attr/colorOnSurface"
-                android:accessibilityHeading="true" />
-            <com.limelight.ui.GlassButton android:id="@+id/manuallyAddPc" style="@style/Widget.Nightjar.Glass.Control"
-                android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="@dimen/nj_space_l"
-                android:maxLines="1" android:text="@string/title_add_pc" android:contentDescription="@string/title_add_pc"
-                android:nextFocusDown="@id/fragmentView" app:icon="@drawable/ic_glass_plus" />
+        <!-- The page's head: the title with Add PC, and a stream tip under it. -->
+        <LinearLayout android:id="@+id/pc_head" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false">
+            <LinearLayout android:id="@+id/pc_top_row" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical" android:clipChildren="false" android:clipToPadding="false">
+                <TextView android:id="@+id/pc_title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:text="@string/library_computers" android:maxLines="1" android:ellipsize="end"
+                    android:textAppearance="@style/TextAppearance.Nightjar.PageTitle" android:textColor="?attr/colorOnSurface"
+                    android:accessibilityHeading="true" />
+                <com.limelight.ui.GlassButton android:id="@+id/manuallyAddPc" style="@style/Widget.Nightjar.Glass.Control"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="@dimen/nj_space_l"
+                    android:maxLines="1" android:text="@string/title_add_pc" android:contentDescription="@string/title_add_pc"
+                    android:nextFocusDown="@id/fragmentView" app:icon="@drawable/ic_glass_plus" />
+            </LinearLayout>
+            <include layout="@layout/view_stream_tip" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_m" />
         </LinearLayout>
         <!-- What the keys do on the selected PC, in the page's bottom margin. -->
         <TextView android:id="@+id/pc_options_hint" style="@style/Widget.Nightjar.Hints" />

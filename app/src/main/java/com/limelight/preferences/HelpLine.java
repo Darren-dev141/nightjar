@@ -27,8 +27,16 @@ final class HelpLine {
                 break;
             }
         }
-        String line = text.substring(0, end).trim();
-        // A line under a name is no sentence in a text: it ends without a full stop.
+        return unstopped(text.substring(0, end).trim());
+    }
+
+    /** Whether the explanation has more to say than the line a row shows. */
+    static boolean leavesOut(CharSequence line, CharSequence explanation) {
+        return !unstopped(explanation.toString().trim()).equals(unstopped(line.toString().trim()));
+    }
+
+    /** A line under a name is no sentence in a text: it ends without a full stop. */
+    private static String unstopped(String line) {
         return line.endsWith(".") && !line.endsWith("..") || line.endsWith("。") ? line.substring(0, line.length() - 1) : line;
     }
 

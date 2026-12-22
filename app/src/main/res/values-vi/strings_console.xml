@@ -26,7 +26,6 @@
     <string name="console_detail_profile">Cài đặt stream</string>
     <string name="console_detail_replaces">%1$s đang chạy. Nếu bạn chơi trò chơi này, trò chơi kia sẽ bị đóng.</string>
     <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
-    <string name="console_profile_main">Cài đặt chính</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Đã chơi gần đây</string>
     <string name="console_row_other">Ứng dụng khác</string>

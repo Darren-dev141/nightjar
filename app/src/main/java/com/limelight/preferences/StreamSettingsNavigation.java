@@ -617,7 +617,7 @@ final class StreamSettingsNavigation {
     }
 
     boolean handlePaneKeyAfterSuper(KeyEvent event) {
-        // Left (Right in RTL) from the content pane returns to the list; rows that use the key, such as a slider, ran first.
+        // Left (Right in RTL) from the content pane returns to the list. A slider moves in the dialog that OK opens.
         int towardList = activity.getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ?
                 KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
         if (activity.twoPane && event.getKeyCode() == towardList) {

@@ -6,6 +6,7 @@
 //! contributors): positional keys, the Ctrl+Alt+Shift combos, raising every key when focus
 //! is lost, relative capture with absolute fallback.
 
+mod assist;
 mod automatic_mouse;
 mod bitrate;
 pub mod color_probe;
@@ -30,6 +31,7 @@ mod quality;
 mod rate_change;
 pub(crate) mod recovery;
 mod system_keys;
+pub mod tips;
 mod tone_map;
 #[cfg(windows)]
 mod voice_capture;
@@ -615,6 +617,8 @@ pub struct Streaming {
     /// The stream doctor: its report in the stream menu and after the stream, and the bitrate trial.
     doctor: doctor::Doctor,
     doctor_v2: doctor_v2::DoctorV2,
+    /// What this stream leaves for the stream tips.
+    tips: tips::Tips,
     /// Rate changes over 0x553C, on a stream that takes them.
     pub rate_change: Option<rate_change::RateChange>,
     /// Instant replay over 0x554A, on a stream that offers it.

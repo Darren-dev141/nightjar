@@ -1225,6 +1225,12 @@
             android:title="@string/title_home_artwork"
             android:dialogMessage="@string/summary_home_artwork"
             android:defaultValue="true" />
+        <!-- Off deletes what was measured (TipBook). -->
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="stream_tips"
+            android:title="@string/title_stream_tips"
+            android:dialogMessage="@string/summary_stream_tips"
+            android:defaultValue="true" />
         <!-- Lists the Debug section (StreamSettings.debugListed); a changed Debug setting lists it anyway. -->
         <com.limelight.preferences.MaterialSwitchPreference
             android:key="checkbox_show_debug_settings"

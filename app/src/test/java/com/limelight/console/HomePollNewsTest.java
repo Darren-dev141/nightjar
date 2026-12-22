@@ -204,4 +204,35 @@ public class HomePollNewsTest {
         assertEquals("running badge cleared after disconnect", HomeModel.Badge.NONE, updated.library.get(0).badge);
         assertTrue("running game removed from Continue Playing when idle", updated.continuePlaying.isEmpty());
     }
+
+    /** Every PC is known (Home came back, or Android made it again): there is nothing to wait for before the games are read. */
+    @Test
+    public void withEveryPcKnownTheFirstLoadStartsAtOnce() {
+        long asked = android.os.SystemClock.uptimeMillis();
+        HomeEmptyStateTest.Home home = open(nativeHost("tower", "Tower", true));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue("no wait", android.os.SystemClock.uptimeMillis() - asked < 250);
+        assertTrue(loads(home) > 0);
+    }
+
+    /** Several saved PCs answer one after the other: each answer used to start the wait for the first games over. */
+    @Test
+    public void lateReportsDoNotPutOffTheFirstLoad() {
+        HomeEmptyStateTest.Home home = open(saved("tower", 0), saved("den", 0));
+        for (int i = 1; i <= 3; i++) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
+            feed.update(saved("den", i));
+        }
+        assertTrue("still waiting for the PCs' first answers", feed.waiting());
+        assertTrue(loads(home) > 0);
+    }
+
+    /** As the manager reads a PC back from its list: paired once, not asked yet. */
+    private static ComputerDetails saved(String uuid, int bitrate) {
+        ComputerDetails saved = nativeHost(uuid, uuid, false);
+        saved.state = null;
+        saved.pairState = null;
+        saved.encoderBitrateKbps = bitrate;
+        return saved;
+    }
 }

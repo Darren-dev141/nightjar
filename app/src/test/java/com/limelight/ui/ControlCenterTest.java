@@ -551,6 +551,7 @@ public class ControlCenterTest {
             MaterialButton button = menu.colourButtons().get(0);
             assertEquals(activity.getString(R.string.pc_colour_looks_like_hdr10), text.getText().toString());
             assertEquals(activity.getString(R.string.pc_colour_button_read_as_hdr10), button.getText().toString());
+            assertEquals(activity.getString(R.string.pc_colour_button_read_as_hdr10), button.getContentDescription().toString());
             assertTrue(inWindow(text)[1] <= inWindow(button)[1] && inWindow(button)[1] <= inWindow(menu.grid())[1]);
             button.performClick();
 
@@ -561,6 +562,7 @@ public class ControlCenterTest {
             assertSame(button, menu.colourButtons().get(0));
             assertEquals(activity.getString(R.string.pc_colour_read_as_hdr10), text.getText().toString());
             assertEquals(activity.getString(R.string.library_undo), button.getText().toString());
+            assertEquals("a screen reader hears what it does now", activity.getString(R.string.library_undo), button.getContentDescription().toString());
             button.performClick();
             assertEquals(List.of("hdr10_picture apply null", "hdr10_picture undo t-9"), pressed);
 
