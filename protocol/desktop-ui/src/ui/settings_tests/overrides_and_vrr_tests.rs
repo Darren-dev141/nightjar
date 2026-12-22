@@ -830,7 +830,7 @@ fn the_controller_editor_keeps_every_key_and_default() {
     );
     assert_eq!(
         d.gamepad_quit_combo,
-        crate::config::GamepadQuitCombo::StartSelectLbRb
+        crate::config::GamepadQuitCombo::Off
     );
     assert_eq!(
         d.gamepad_menu_combo,
@@ -1105,7 +1105,7 @@ fn lower_bitrate_open_screenshot() {
     f.shoot(&dir, "settings-lower-bitrate-open-1920x1080");
 }
 
-/// The exit shortcut reset (or loaded) onto the Control Center's combo: one combination never does
+/// The exit shortcut set (or loaded) onto the Control Center's combo: one combination never does
 /// both, so the Control Center goes back to its default, Start+Select, which no exit shortcut is.
 #[test]
 fn the_control_center_combo_gives_way_to_the_exit_shortcut() {
@@ -1122,7 +1122,7 @@ fn the_control_center_combo_gives_way_to_the_exit_shortcut() {
         GamepadMenuCombo::StartSelectLbRb,
         "no clash, kept"
     );
-    f.l.settings.gamepad_quit_combo = GamepadQuitCombo::default();
+    f.l.settings.gamepad_quit_combo = GamepadQuitCombo::StartSelectLbRb;
     f.settle();
     assert_eq!(
         f.l.settings.gamepad_menu_combo,
@@ -1131,7 +1131,7 @@ fn the_control_center_combo_gives_way_to_the_exit_shortcut() {
     assert_eq!(
         f.l.settings.gamepad_quit_combo,
         GamepadQuitCombo::StartSelectLbRb,
-        "the exit shortcut keeps its reset"
+        "the exit shortcut keeps its choice"
     );
 }
 
