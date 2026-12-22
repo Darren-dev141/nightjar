@@ -60,6 +60,7 @@ pub mod roaming;
 pub mod rumble;
 pub mod safe_area;
 pub mod sc26_hid;
+pub mod screen_change;
 pub mod settings_catalog_gen;
 pub mod shortcuts;
 pub mod simple_profile;
