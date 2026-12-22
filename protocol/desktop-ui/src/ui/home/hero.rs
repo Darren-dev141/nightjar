@@ -78,7 +78,10 @@ pub(in crate::ui) fn game_lines(
         Some(Line::new(trf("Running on {}", &[&pc]), ink).dot(*OK))
     } else {
         match super::super::pcs::pc_line_of(host) {
-            line @ (pcs::PcLine::Offline | pcs::PcLine::NotPaired | pcs::PcLine::Checking) => {
+            line @ (pcs::PcLine::Offline
+            | pcs::PcLine::Looking
+            | pcs::PcLine::NotPaired
+            | pcs::PcLine::Checking) => {
                 let words = format!("{pc} \u{b7} {}", line.words());
                 Some(Line::new(words, ink).dot(shade::COLOR_OFFLINE.get()))
             }

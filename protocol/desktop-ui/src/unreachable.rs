@@ -70,6 +70,8 @@ fn outcome_text(outcome: &str) -> &str {
         "the PC did not answer: it may be off or asleep, or its network blocks the path" => tr(
             "No answer. The PC may be off or asleep, or its network doesn’t let the connection in.",
         ),
+        "still looking for the PC" => tr("Looking for the PC…"),
+        "not tried yet" => tr("Not tried yet"),
         // The system's own words, or a sentence of the poll that has a translation.
         other => tr(other),
     }
@@ -93,6 +95,20 @@ mod tests {
             assert!(german.starts_with("Lokales Netzwerk: "), "{german}");
             assert!(!german.contains("No answer") && !german.contains("Tried"));
         });
+    }
+
+    #[test]
+    fn a_path_that_is_still_to_come_is_no_failure() {
+        for (engine, said) in [
+            ("still looking for the PC", "Looking for the PC…"),
+            ("not tried yet", "Not tried yet"),
+        ] {
+            let words = format!(
+                "The PC could not be reached. Tried the local network: no answer; IPv6: no address known; a forwarded port: the PC reported none; a direct internet path: {engine}."
+            );
+            let line = format!("Internet (direct path): {said}");
+            assert_eq!(unreachable_text(&words).lines().last(), Some(&*line));
+        }
     }
 
     #[test]

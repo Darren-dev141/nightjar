@@ -655,6 +655,8 @@ public class SettingsPanesTest {
         try {
             StreamSettings screen = controller.get();
             android.content.SharedPreferences stored = android.preference.PreferenceManager.getDefaultSharedPreferences(screen);
+            // The slider has a row only with a bitrate of one's own.
+            stored.edit().putBoolean(PreferenceConfiguration.BITRATE_USER_SET_PREF_STRING, true).commit();
             ListView list = sections(screen);
             list.setSelection(row(list, "video"));
             settle(screen);

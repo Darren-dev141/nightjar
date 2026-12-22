@@ -17,7 +17,7 @@ pub(super) use monitor::MonitorOutput;
 pub use monitor::display_of_monitor;
 #[cfg(test)]
 use pump::{ModeApply, ai_in_effect, mode_to_apply, setup_size};
-pub(super) use pump::{StreamSizes, Unshown, frame_shares};
+pub(super) use pump::{StreamSizes, Unshown, display_wait_us, frame_shares};
 use pump::{UNSHOWN_BEFORE_FALLBACK, exclusive_fullscreen};
 pub(super) use unseen::Unseen;
 
@@ -1494,6 +1494,15 @@ impl Streaming {
                 frame_shares(begin, flipped.issued_us, flipped.returned_us);
             w.render_us += drawing;
             w.present_us += present_call;
+            if let Some(wait) = display_wait_us(
+                p.decoded.ready_us,
+                begin,
+                flipped.issued_us,
+                flipped.returned_us,
+            ) {
+                w.display_wait_us += wait;
+                w.display_wait_n += 1;
+            }
             w.hold_us += p.hold_us;
             w.late += u32::from(p.late);
             w.network_us += p.decoded.enqueue_us.saturating_sub(p.decoded.receive_us);

@@ -2,7 +2,7 @@
     <string name="touch_gyro">Прицілювання гіроскопом</string>
     <string name="touch_gyro_off">Вимкнено</string>
     <string name="touch_gyro_always">Завжди під час гри</string>
-    <string name="touch_gyro_hold">Поки натиснуто будь-яку вибрану кнопку</string>
+    <string name="touch_gyro_hold">Поки будь-яку вибрану кнопку утримують або ввімкнено</string>
     <string name="touch_gyro_move">Перенести прицілювання гіроскопом у цю зону?</string>
     <string name="touch_gyro_add">Спочатку додайте власну кнопку.</string>
     <string name="touch_gyro_sensitivity">Чутливість гіроскопа</string>

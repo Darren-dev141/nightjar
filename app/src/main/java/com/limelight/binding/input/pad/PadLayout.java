@@ -299,7 +299,7 @@ public final class PadLayout {
 
     public void clearCustomButtons() {
         for (PadTouchZone zone : touchZones) {
-            if (zone.gyro != null && !zone.gyro.buttons.isEmpty()) zone.gyro = null;
+            if (zone.gyro != null) zone.gyro = zone.gyro.withoutCustomButtons();
         }
         customButtons.clear();
     }

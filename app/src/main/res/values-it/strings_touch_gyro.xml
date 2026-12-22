@@ -2,7 +2,7 @@
     <string name="touch_gyro">Mira con giroscopio</string>
     <string name="touch_gyro_off">Disattivata</string>
     <string name="touch_gyro_always">Sempre durante il gioco</string>
-    <string name="touch_gyro_hold">Tenendo premuto uno dei pulsanti selezionati</string>
+    <string name="touch_gyro_hold">Finché uno dei pulsanti selezionati è premuto o attivato</string>
     <string name="touch_gyro_move">Spostare la mira con giroscopio in questa zona?</string>
     <string name="touch_gyro_add">Aggiungi prima un pulsante personalizzato.</string>
     <string name="touch_gyro_sensitivity">Sensibilità del giroscopio</string>

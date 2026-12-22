@@ -44,7 +44,9 @@ mod waits;
 use super::input::{KeyInput, key_input, mouse_button_code, send_wheel};
 use super::mouse_mode::PointerMap;
 use crate::gamepad::{Action, Gamepads};
-pub(super) use waits::{delay_ns, reads_input};
+pub(super) use waits::delay_ns;
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
+pub(super) use waits::reads_input;
 
 /// Marks a click or wheel event that motion waits behind until the main loop has sent it.
 const ORDERED: u32 = 0x4E4A_4D4F;

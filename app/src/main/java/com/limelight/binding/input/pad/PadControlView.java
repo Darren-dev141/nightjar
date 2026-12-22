@@ -11,6 +11,7 @@ import android.view.View;
 import android.view.animation.AnimationUtils;
 
 import com.limelight.binding.input.LayoutGamepad;
+import com.limelight.binding.input.TouchGyroSensor;
 import com.limelight.binding.input.TouchLayout;
 import com.limelight.ui.Haptics;
 
@@ -67,6 +68,8 @@ final class PadControlView extends View {
     PadPointerMotion pointerMotion;
     /** The split cluster this control is a member of; null for every other control. */
     private Group group;
+    /** The gyro aim this button holds while it is pressed; null when it is not chosen for it. */
+    TouchGyroSensor gyro;
 
     PadControlView(Context context, PadLayout.Control control, PadPainter painter, LayoutGamepad gamepad,
                    Runnable changed, WasdKeys.Keys keys) {
@@ -782,6 +785,8 @@ final class PadControlView extends View {
     }
 
     void changed() {
+        // Every press and release passes here, also a grip's, which stays pressed from one tap to the next.
+        if (gyro != null) gyro.contact(this, state.pressed);
         applyAlpha();
         redraw();
         changed.run();

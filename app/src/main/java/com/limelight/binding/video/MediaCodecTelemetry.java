@@ -106,6 +106,8 @@ final class MediaCodecTelemetry {
     };
     volatile String latencyOverlay = "";
     volatile double[][] latencySummary = new double[10][5];
+    /** The same stages over the last two seconds, for the Statistics lines and the custom HUD. */
+    volatile double[][] recentLatencySummary = new double[10][4];
     volatile String decoderDiagnostics = "";
     volatile String phaseLockOff;
 
@@ -212,6 +214,7 @@ final class MediaCodecTelemetry {
         r.frameLatencyStats.setPresentJitterEnabled(r.prefs.enablePerfOverlay);
         if (r.prefs.enablePerfOverlay) {
             latencySummary = r.frameLatencyStats.summarizeWithMedian();
+            recentLatencySummary = r.frameLatencyStats.summarizeForStatistics(System.nanoTime());
             StringBuilder text = new StringBuilder(formatLatencyOverlay(r.context, latencySummary, shownDecodeTimeMs,
                     (r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0));
             if (r.latencyCsv == null) {

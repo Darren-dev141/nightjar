@@ -434,6 +434,7 @@ pub struct Streaming {
     /// DXGI swap chain, a Linux display without sync control, or macOS 13, without a display link.
     no_wait_present: bool,
     /// Presents that wait here, reading this thread's input (`present::ReadingWait`).
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
     reading_wait: present::ReadingWait,
     /// The picture skipped last, drawn after all if no newer one comes, and how long a refused
     /// present tries again (from `NIGHTJAR_PRESENT_HOLD_US` for measurement runs).
@@ -1381,7 +1382,7 @@ impl Streaming {
         {
             self.macos_display_link = None;
             self.macos_display_link_probed = false;
-            self.one_waiting.restart();
+            self.one_waiting.new_display();
             self.one_waiting_said.restart();
         }
         // A stream that moved to or from an Adaptive-Sync display begins or ends Real VRR.

@@ -73,7 +73,7 @@ public final class HostSheet extends FrameLayout {
                 status = context.getString(R.string.pc_status_not_paired);
                 break;
             case OFFLINE:
-                status = context.getString(R.string.pc_offline);
+                status = context.getString(com.limelight.computers.Away.offlineText(details));
                 break;
             default:
                 status = context.getString(R.string.pc_checking);

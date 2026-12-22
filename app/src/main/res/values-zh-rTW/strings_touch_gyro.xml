@@ -2,7 +2,7 @@
     <string name="touch_gyro">陀螺儀瞄準</string>
     <string name="touch_gyro_off">關閉</string>
     <string name="touch_gyro_always">遊玩時一律開啟</string>
-    <string name="touch_gyro_hold">按住任一所選按鈕時</string>
+    <string name="touch_gyro_hold">任一所選按鈕按住或切換為開啟時</string>
     <string name="touch_gyro_move">要將陀螺儀瞄準移至此區域嗎？</string>
     <string name="touch_gyro_add">請先新增自訂按鈕。</string>
     <string name="touch_gyro_sensitivity">陀螺儀靈敏度</string>

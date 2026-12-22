@@ -30,6 +30,9 @@ public interface NvConnectionListener {
     /** The PC waits for the person playing to let this device in. On a thread of its own, before the next stage. */
     default void joinWaiting() {}
 
+    /** Steam on the PC starts again with the account chosen for this device. As {@link #joinWaiting}. */
+    default void steamAccountWaiting() {}
+
     /** The stream's network went away. On ConnectivityManager's thread. */
     default void streamNetworkLost() {}
 
