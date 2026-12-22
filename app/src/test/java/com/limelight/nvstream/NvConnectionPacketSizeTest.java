@@ -409,7 +409,7 @@ public class NvConnectionPacketSizeTest {
     public void xmlSpecialCharactersInCurrentGameUuidDoNotAbortJniLaunchOrServerInfoCheck() {
         NightjarSessionJni.HostCallback noop = new NightjarSessionJni.HostCallback() {
             @Override public String serverInfo(boolean fast) { return "{\"error\":{\"kind\":\"cancelled\",\"message\":\"\"}}"; }
-            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
+            @Override public boolean hasEndedSession() { return false; }
             @Override public String launch(String verb, int appId, boolean hdr, boolean confirmReplace) {
                 return "{\"ok\":{\"started\":false}}";
             }
