@@ -123,6 +123,11 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
     public static final int HAPTIC_RUMBLE_REPORT_SIZE = 10;
     /** The controller stops a rumble by itself after about 50 ms, over every connection. */
     static final long RUMBLE_REFRESH_MS = 40L;
+    /**
+     * How long an ordinary rumble lasts at most, as {@code ControllerRumbleRouter} has it for other
+     * controllers. A PC that falls silent never sends the zero that stops it.
+     */
+    static final long RUMBLE_LIMIT_MS = 60_000L;
     static final long WATCHDOG_REFRESH_MS = 1000L;
 
     public static final byte CMD_CLEAR_DIGITAL_MAPPINGS = (byte) 0x81;
@@ -256,7 +261,9 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
     private short rumbleLow;
     private short rumbleHigh;
     private boolean rumblePending;
+    private long rumbleSinceNs;
     long rumbleRefreshMs = RUMBLE_REFRESH_MS;
+    long rumbleLimitMs = RUMBLE_LIMIT_MS;
     long watchdogRefreshMs = WATCHDOG_REFRESH_MS;
     long stopJoinTimeoutMs = STOP_JOIN_TIMEOUT_MS;
 
@@ -1012,6 +1019,12 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
                     if (keepRumbling) {
                         long refreshNs = Math.max(1L, rumbleRefreshMs) * 1_000_000L;
                         long nowNs = System.nanoTime();
+                        if (nowNs - rumbleSinceNs >= rumbleLimitMs * 1_000_000L) {
+                            rumbleLow = 0;
+                            rumbleHigh = 0;
+                            rumbleReport = buildRumbleReport((short) 0, (short) 0);
+                            break;
+                        }
                         long elapsedNs = lastRumbleNs == 0L ? refreshNs : (nowNs - lastRumbleNs);
                         if (elapsedNs >= refreshNs) {
                             rumbleReport = buildRumbleReport(rumbleLow, rumbleHigh);
@@ -1251,6 +1264,7 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
             }
             rumbleLow = lowFreqMotor;
             rumbleHigh = highFreqMotor;
+            rumbleSinceNs = System.nanoTime();
             rumblePending = true;
             outputLock.notify();
         }

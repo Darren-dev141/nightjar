@@ -1327,9 +1327,10 @@ fn triggers_do_not_switch_main_menu_tabs_while_shoulders_do() {
 fn a_question_about_another_devices_game_says_what_happens_there() {
     let mut f = every_state()
         .into_iter()
-        .find(|s| s.name == "running a game")
+        .find(|s| s.name == "paired")
         .unwrap()
         .frames();
+    let host = f.hosts.list[0].id;
     let drawn = |f: &mut Frames, dialog: Dialog| {
         f.l.dialog = dialog;
         f.settle();
@@ -1339,7 +1340,7 @@ fn a_question_about_another_devices_game_says_what_happens_there() {
         let text = drawn(
             &mut f,
             Dialog::ContinueHere {
-                host: 1,
+                host,
                 app: 7,
                 resume: true,
                 name: "Hades".into(),

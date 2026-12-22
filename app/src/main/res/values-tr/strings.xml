@@ -26,7 +26,7 @@
     <string name="pcview_menu_delete_pc">Bilgisayarı kaldır</string>
     <string name="pcview_menu_details">Ayrıntıları göster</string>
     <string name="pcview_menu_eol">GameStream’in desteği sona erdi</string>
-    <string name="nettest_text_blocked">İnternet üzerinden yayın engellenmiş olabilir.\nYerel yayın için bilgisayarın güvenlik duvarını kontrol edin.</string>
+    <string name="nettest_text_blocked">Bu ağ yayını engelliyor gibi görünüyor. Ev dışındaysanız başka bir ağı veya bir telefonun erişim noktasını deneyin ya da Tailscale gibi bir VPN kullanın. Evdeyseniz bilgisayardaki güvenlik duvarını kontrol edin.</string>
     <string name="pairing">Eşleştiriliyor…</string>
     <string name="pair_pc_offline">Bilgisayarı uyandırın ve üzerindeki yayın uygulamasını başlatın.\nAynı ağı kullanıp tekrar deneyin.</string>
     <string name="pair_pc_ingame">Bilgisayardaki yayını durdurun, ardından yeniden eşleştirin.</string>
@@ -38,7 +38,7 @@
     <string name="wol_pc_online">Bilgisayar çevrimiçi</string>
     <string name="wol_no_mac">Nightjar bu bilgisayarı henüz uyandıramıyor. Bilgisayarı kendiniz açın ve Nightjar’ın bir kez bağlanmasını sağlayın. Sonrasında Nightjar bilgisayarı uyandırmayı deneyebilir.</string>
     <string name="wol_waking_pc">Bilgisayar uyandırılıyor…</string>
-    <string name="wol_fail">Wake-on-LAN paketleri gönderilemedi</string>
+    <string name="wol_fail">Nightjar uyandırma sinyalini gönderemedi. Bu cihazın ev ağınıza bağlı olduğunu kontrol edip yeniden deneyin.</string>
     <string name="unpair_success">Eşleştirme başarıyla kaldırıldı</string>
     <string name="unpair_fail">Eşleştirme kaldırılamadı</string>
     <string name="unpair_error">Cihaz eşleştirilmemişti</string>
@@ -438,7 +438,7 @@
     <string name="tag_unused_refresh_switched">Kullanılmıyor: yayınların bu ekranı geçirdiği %1$d Hz kare hızının 2 ila 4 katı değil</string>
     <string name="tag_unused_with">%1$s ile kullanılmıyor</string>
     <string name="scut_outdated_title">Kısayol güncel değil</string>
-    <string name="scut_pc_gone">Bu kısayolun bilgisayarı artık bilgisayarlarınız arasında değil. Bilgisayarlar’dan yeniden ekleyin.</string>
+    <string name="scut_pc_gone">Bu kısayolun bilgisayarı artık listenizde yok. Bilgisayarlar’dan yeniden ekleyin.</string>
     <string name="scut_pc_unpaired">Bu cihaz artık bu kısayolun bilgisayarıyla eşleştirilmiş değil. Bilgisayarlar’dan yeniden eşleştirin.</string>
     <string name="scut_game_gone">Nightjar bu oyunu bilgisayarın oyunları arasında bulamıyor. Yeniden seçmek için kitaplığı açın.</string>
     <string name="scut_unreadable">Bu kısayol okunamıyor. Oyunu bunun yerine Bilgisayarlar’dan başlatın.</string>
@@ -551,7 +551,7 @@
     <string name="wake_relay_unreachable">Nightjar uyandırma rölenize (%1$s) ulaşamadı. Açık ve çevrimiçi olduğundan emin olup yeniden deneyin.</string>
     <string name="wake_relay_elsewhere">Uyandırma röleniz (%1$s), %2$s ile aynı ağda olmadığı için onu uyandıramadı.</string>
     <string name="wake_relay_network">Nightjar bu ağda bağlantı açamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.</string>
-    <string name="wake_relay_none">%1$s henüz ev ağınızın dışından uyandırılamıyor. Uzaktan uyandırmak için evde sürekli açık bir bilgisayardaki masaüstü Nightjar\'ı uyandırma rölesi olarak ayarlayın.</string>
+    <string name="wake_relay_none">%1$s henüz ev ağınızın dışından uyandırılamıyor. Uzaktan uyandırmak için evde sürekli açık bir bilgisayarda Nightjar’ı açın ve Ayarlar › Yayın bölümünde “Uzaktan uyandırma aktarıcısı” seçeneğini etkinleştirin.</string>
     <string name="settings_section_controller">Kumanda</string>
     <string name="controller_editor_summary">Çubuklar, tetikler, titreşim, hareket ve düğmeler</string>
     <string name="controller_settings_menu">Kumanda ayarları</string>
@@ -719,9 +719,6 @@
     <string name="backup_restore_failed_generic">Yedek geri yüklenemedi. Yedek dosyasını ve parolayı kontrol edin, sonra tekrar deneyin.</string>
     <string name="backup_sync_failed_generic">Yedek klasöre kaydedilemedi. Klasörün hâlâ kullanılabilir olduğunu kontrol edin, sonra tekrar deneyin.</string>
     <string name="mic_only_notifications_hint">Yalnızca mikrofon çalışıyor ancak bildirimleri kapalı, bu nedenle durumu ve Durdur düğmesi gösterilmeyecek.</string>
-    <string name="stream_battery_hint">Android, pil tasarrufu için Nightjar’ı durdurabilir ve bu, arka planda uzun bir yayını sona erdirebilir. Nightjar’ı pil optimizasyonundan hariç tutmak çoğu cihazda işe yarar. Bazı üreticiler ayrıca uygulamanın bu cihazın pil ayarlarında otomatik olarak başlatılmasına izin verilmesini de ister; Android bunu sizin için ayarlayamaz.</string>
-    <string name="stream_battery_hint_open">Pil ayarlarını aç</string>
-    <string name="stream_battery_hint_title">Pil optimizasyonu açık</string>
     <string name="webui_load_failed_body">Bilgisayarın açık olduğunu, yayın uygulamasının çalıştığını ve bu cihazın aynı ağda olduğunu kontrol edin. Sonra tekrar deneyin.</string>
     <string name="webui_load_failed_title">Bilgisayarın web arayüzü yüklenemedi</string>
     <string name="title_decoder_cpu_warmup">Kod çözme için CPU ön ısıtması</string>
@@ -1130,4 +1127,10 @@
     <string name="title_av1_low_latency">AV1 düşük gecikme bayrakları</string>
     <string name="summary_av1_low_latency">AV1 kod çözücüler için düşük gecikme bayraklarını denetler. Otomatik, bir kod çözücü bunlarla takıldıysa bunları kullanmaz; AV1\'de ses var ama görüntü yoksa Kapalı seçin.</string>
     <string name="applist_quit_screen_left">Bilgisayar yanıt vermeden ekrandan ayrıldın, bu yüzden %1$s oyunundan çıkılmadı.</string>
+    <string name="away_ready_address_chosen">Henüz hazır değil: Nightjar yalnızca bu bilgisayar için seçtiğiniz adresi dener ve o adres yalnızca evde çalışır. “Bağlantı adresi” ayarını “Otomatik” yapın.</string>
+    <string name="conn_metered_cap">Ayarlar’daki “%1$s” kullanımı sınırlar.</string>
+    <string name="widget_wake_away">Evdeki birinden %1$s bilgisayarını açmasını isteyin: buradan sinyal nadiren ulaşır.</string>
+    <string name="widget_wake_no_mac">Bilgisayarı açıp Nightjar’ı bir kez açın. Sonrasında bu düğme onu uyandırabilir.</string>
+    <string name="widget_wake_failed">Uyandırma sinyali gönderilemedi. Bu cihazın ev ağınızda olduğunu kontrol edin.</string>
+    <string name="pc_problem_app_sound_missing">Bilgisayar yalnızca bir uygulamanın sesini gönderecek şekilde ayarlı ve şu anda bu sesi alamıyor, bu yüzden yayın sessiz. Denemeye devam ediyor. Ses gelmezse bilgisayarda yayın uygulamasının konsolunu açın, “Audio source” ayarını “System audio” yapın ve yeniden bağlanın.</string>
 </resources>

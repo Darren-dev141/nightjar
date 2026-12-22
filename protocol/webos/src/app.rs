@@ -132,6 +132,8 @@ pub enum Event {
     ConnectionPoor { session_id: u64, poor: bool },
     /// The PC's answer to a bitrate change: the rate it now streams at.
     Bitrate { session_id: u64, result: Result<u32, String> },
+    /// The same over the control stream (0x553C), or the answer to the question at its start.
+    RateChange { session_id: u64, result: rubylight_protocol::rate_change::RateChangeResult },
     /// The host's launch curtain state (control message 0x5548).
     Curtain { session_id: u64, state: rubylight_protocol::launch_curtain::CurtainState },
     /// A PC page's worker has an answer (`pages`), which the page takes in when it is drawn.
@@ -172,6 +174,7 @@ impl Event {
             | Event::Motion { session_id, .. }
             | Event::ConnectionPoor { session_id, .. }
             | Event::Bitrate { session_id, .. }
+            | Event::RateChange { session_id, .. }
             | Event::Curtain { session_id, .. }
             | Event::Guests { session_id, .. }
             | Event::Doctor { session_id, .. }

@@ -25,6 +25,7 @@ import com.limelight.Game;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.ShortcutTrampoline;
+import com.limelight.computers.Away;
 import com.limelight.computers.ComputerDatabaseManager;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.wol.WakeOnLanSender;
@@ -312,15 +313,16 @@ public class PcWidgetProvider extends AppWidgetProvider {
                     return;
                 }
                 if (!WakeTargets.hasMac(appContext, computer)) {
-                    showToast(appContext, appContext.getString(R.string.wol_fail));
+                    showToast(appContext, appContext.getString(R.string.widget_wake_no_mac));
                     return;
                 }
                 WakeOnLanSender.sendWolPacket(appContext, computer);
                 String label = (name != null && !name.isEmpty()) ? name : computer.displayName();
-                showToast(appContext, appContext.getString(R.string.widget_wake_sent, label));
+                showToast(appContext, appContext.getString(Away.wakeRarelyArrives(appContext, computer)
+                        ? R.string.widget_wake_away : R.string.widget_wake_sent, label));
             } catch (IOException | RuntimeException e) {
                 LimeLog.warning("Widget Wake-on-LAN failed: " + e.getMessage());
-                showToast(appContext, appContext.getString(R.string.wol_fail));
+                showToast(appContext, appContext.getString(R.string.widget_wake_failed));
             } finally {
                 if (pendingResult != null) {
                     pendingResult.finish();
@@ -329,6 +331,7 @@ public class PcWidgetProvider extends AppWidgetProvider {
         }, "WidgetWakeOnLan").start();
     }
 
+    // Android 12 and later cut a toast after two lines: the widget's are short in every language (TranslationResourcesTest).
     // The last toast the widget showed, so repeated taps do not stack the same words.
     private static String lastToastMessage;
     private static long lastToastAtMs;
@@ -341,6 +344,6 @@ public class PcWidgetProvider extends AppWidgetProvider {
             lastToastAtMs = now;
         }
         new Handler(Looper.getMainLooper()).post(
-                () -> Toast.makeText(context, message, Toast.LENGTH_SHORT).show());
+                () -> Toast.makeText(context, message, Toast.LENGTH_LONG).show());
     }
 }

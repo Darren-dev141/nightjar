@@ -65,6 +65,14 @@ fn reconnecting_stage_text(attempt: usize) -> String {
     )
 }
 
+/// Android's `party_audio_waiting` and `open_play_waiting_network`.
+fn waiting_text(what: recovery::WaitingFor) -> &'static str {
+    match what {
+        recovery::WaitingFor::Pc => en("Waiting for the PC…"),
+        recovery::WaitingFor::Network => en("Waiting for the network…"),
+    }
+}
+
 /// Android's `guest_waiting`.
 const JOIN_WAITS: &str = en("Waiting for the person playing to let you in…");
 
@@ -196,6 +204,11 @@ fn connect_with_recovery(
     shared: Arc<Shared>,
     interrupt: &Interrupt,
 ) -> Result<(Session, Facts), ConnectError> {
+    let port = if plan.record.http_port == 0 {
+        nightjar_core::http::DEFAULT_HTTP_PORT
+    } else {
+        plan.record.http_port
+    };
     loop {
         if let Some(recovery) = &mut plan.recovery {
             let delay = recovery.next_delay(recovery::now_ms()).ok_or_else(|| {
@@ -211,15 +224,12 @@ fn connect_with_recovery(
                     Duration::from_millis(20).min(until.saturating_duration_since(Instant::now())),
                 );
             }
-            let port = if plan.record.http_port == 0 {
-                nightjar_core::http::DEFAULT_HTTP_PORT
-            } else {
-                plan.record.http_port
-            };
             wait_for_route(
                 &plan.record.address,
                 port,
                 recovery.remaining(recovery::now_ms()),
+                recovery.attempts() as usize,
+                &shared,
                 interrupt,
             )?;
         }
@@ -232,7 +242,17 @@ fn connect_with_recovery(
                 lock(&shared.frames).clear();
                 shared.next_attempt();
             }
-            result => return result,
+            result => {
+                if result.is_ok() {
+                    recovery::stream_started(
+                        &plan.record.address,
+                        port,
+                        plan.info.https_port,
+                        plan.recovery.is_none(),
+                    );
+                }
+                return result;
+            }
         }
     }
 }
@@ -241,12 +261,22 @@ fn wait_for_route(
     address: &str,
     port: u16,
     remaining_ms: u64,
+    attempt: usize,
+    shared: &Shared,
     interrupt: &Interrupt,
 ) -> Result<(), ConnectError> {
+    let checks = recovery::RouteChecks::new(address, port);
+    let words = recovery::WaitWords::default();
     let outcome = recovery::wait_for_route(
         recovery::now_ms() + remaining_ms,
         &recovery::now_ms,
-        &|| recovery::route_problem(address, port),
+        &|| {
+            let problem = checks.problem();
+            if let Some(what) = words.after(problem.as_deref()) {
+                shared.notify(Notice::WaitingFor(what));
+            }
+            problem
+        },
         &|| interrupt.is_interrupted(),
         &|ms| {
             let until = Instant::now() + Duration::from_millis(ms);
@@ -263,6 +293,9 @@ fn wait_for_route(
         &|msg| eprintln!("nightjar: {msg}"),
         &|msg| eprintln!("nightjar: {msg}"),
     );
+    if words.shown() {
+        shared.notify(Notice::Reconnecting(attempt));
+    }
     match outcome {
         recovery::RouteWaitOutcome::Cancelled => Err("Cancelled.".into()),
         recovery::RouteWaitOutcome::Reachable | recovery::RouteWaitOutcome::Exhausted => Ok(()),

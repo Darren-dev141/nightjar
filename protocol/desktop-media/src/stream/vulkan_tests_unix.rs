@@ -97,7 +97,7 @@ fn cases() -> [Case; 4] {
             Codec::Hevc,
             &include_bytes!("../../../../app/src/main/assets/packed444/hevc-8.bin")[..],
             VIDEO_FORMAT_H265,
-            128,
+            256,
             false,
             false,
         ),
@@ -106,7 +106,7 @@ fn cases() -> [Case; 4] {
             Codec::Hevc,
             &include_bytes!("../../../../app/src/main/assets/packed444/hevc-10.bin")[..],
             VIDEO_FORMAT_H265_MAIN10,
-            128,
+            256,
             true,
             false,
         ),
@@ -511,7 +511,7 @@ fn the_vulkan_picture_matches_the_software_picture_on_the_fixtures() {
     );
 }
 
-/// The packed 8-bit HEVC fixture (128x128, 128x64 shown) decoded by VAAPI, mapped into the
+/// The packed 8-bit HEVC fixture (256x256, 256x128 shown) decoded by VAAPI, mapped into the
 /// renderer's Vulkan device when `map`, else in memory; the decoder lives as long as the picture.
 fn packed_picture(rig: &Rig, map: bool) -> Result<(VideoDecoder, media::Frame), String> {
     let vaapi_node = if map {
@@ -525,8 +525,8 @@ fn packed_picture(rig: &Rig, map: bool) -> Result<(VideoDecoder, media::Frame), 
         packed: true,
         waiting: 0,
         vaapi_node,
-        width: 128,
-        height: 128,
+        width: 256,
+        height: 256,
         probe_only: false,
     };
     let mut decoder = VideoDecoder::open_for(Codec::Hevc, pictures, Hardware::Vaapi, 1, true)?;
@@ -551,8 +551,8 @@ fn packed_decoded(frame: media::Frame) -> Decoded {
     decoded.setup = VideoSetup {
         format: VIDEO_FORMAT_H265,
         chroma_packing: 2,
-        logical_width: 128,
-        logical_height: 64,
+        logical_width: 256,
+        logical_height: 128,
         ..decoded.setup
     };
     decoded

@@ -87,6 +87,7 @@ public final class UpdateFlow {
                         : UpdatePolicy.shouldOffer(release, BuildConfig.VERSION_NAME, prefs.skippedVersion())) {
                     activity.runOnUiThread(() -> {
                         if (canShow.getAsBoolean() && !activity.isFinishing() && !activity.isDestroyed()) {
+                            prefs.clearAwaitedPermission();
                             showOffer(activity, release);
                         }
                     });
@@ -94,12 +95,14 @@ public final class UpdateFlow {
                 if (release.isUpdateFor(BuildConfig.VERSION_NAME)) {
                     offer = release;
                 } else {
+                    prefs.clearAwaitedPermission();
                     manualMessage = R.string.update_up_to_date;
                 }
             } catch (UpdateException.RateLimited e) {
                 // Asking again soon would only repeat it.
                 LimeLog.info("Update check failed: " + e);
                 prefs.markChecked(now);
+                prefs.clearAwaitedPermission();
                 manualMessage = R.string.update_check_failed;
             } catch (Exception e) {
                 // Offline or GitHub is unreachable: stay silent and try again on the next start.
@@ -119,10 +122,18 @@ public final class UpdateFlow {
 
     /**
      * Whether the user left for Android's install permission and gave it, but the offer that waited behind the settings
-     * is gone: Android 11 and later can end the app for that permission. Answers yes once.
+     * is gone: Android 11 and later can end the app for that permission. Stays so until a check could show the offer
+     * again: this one may find no network.
      */
     static boolean resumesUpdate(Context app, UpdatePrefs prefs) {
-        return prefs.takeAwaitedPermission() && !offerWaits && !UpdateInstaller.needsInstallPermission(app);
+        if (!prefs.awaitsInstallPermission()) {
+            return false;
+        }
+        if (offerWaits || UpdateInstaller.needsInstallPermission(app)) {
+            prefs.clearAwaitedPermission();
+            return false;
+        }
+        return true;
     }
 
     /** The Settings action: always asks, shows every newer release (even a skipped one) and says what happened. */

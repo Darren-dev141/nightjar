@@ -53,6 +53,9 @@ fn settle_repaint_delay(
         .then(|| SEARCH_SETTLED_AFTER - elapsed)
 }
 
+/// The button to the page [`help::LOCAL_NETWORK_IOS`] describes.
+pub(super) const OPEN_APP_SETTINGS: &str = en("Open system settings");
+
 /// Where the page's parts go in this window, before anything is scrolled.
 struct Plan {
     scan: Place,
@@ -173,6 +176,53 @@ fn rows(ui: &Ui, actions: &[Action], room: f32) -> Vec<Rect> {
             at.x = rect.right() + ACTIONS_GAP;
             rect
         })
+        .collect()
+}
+
+/// Add by address, search again once the search has ended, open the system's settings page of this
+/// app where a permission is missing, or open instructions in Nightjar. Add PC steps down once there is a
+/// PC to pair with.
+fn first_run_actions(found: bool, retry: bool, permission: bool) -> Vec<Action> {
+    let (id, tone, size) = if found {
+        ("first-run-add-small", Tone::Quiet, Size::STAGE)
+    } else {
+        ("first-run-add", Tone::Primary, Size::PLAY)
+    };
+    let add = Action {
+        icon: Some(Icon::Plus),
+        words: tr("Add PC"),
+        tone,
+        size,
+        id: Id::unique(id),
+        key: "first-run-add",
+    };
+    let again = retry.then(|| Action {
+        icon: Some(Icon::Refresh),
+        words: tr("Search again"),
+        tone: Tone::Quiet,
+        size: Size::STAGE,
+        id: Id::unique("first-run-search-again"),
+        key: "first-run-search-again",
+    });
+    let settings = permission.then(|| Action {
+        icon: Some(Icon::Gear),
+        words: tr(OPEN_APP_SETTINGS),
+        tone: Tone::Quiet,
+        size: Size::STAGE,
+        id: Id::unique("first-run-app-settings"),
+        key: "first-run-app-settings",
+    });
+    let help = Action {
+        icon: None,
+        words: tr("How to connect"),
+        tone: Tone::Bare,
+        size: Size::STAGE,
+        id: Id::unique("first-run-help"),
+        key: "how-to-connect",
+    };
+    [Some(add), again, settings, Some(help)]
+        .into_iter()
+        .flatten()
         .collect()
 }
 
@@ -339,16 +389,17 @@ impl Launcher {
         if self.found_shown {
             return Some(tr(PAIRING_STEPS[1].1));
         }
-        // On iOS the heading of an empty search says it all.
-        let says_it_all = !searching && cfg!(target_os = "ios");
-        if !self.identity_ready || self.identity_error.is_some() || says_it_all {
+        if !self.identity_ready || self.identity_error.is_some() {
             return None;
         }
-        Some(if searching {
-            tr("Start the streaming app on your PC and connect both devices to the same network.")
-        } else if view.hosts.discovering && !cfg!(target_os = "macos") {
+        // On a Mac, iPhone or iPad the heading of an empty search asks for the permission. What the PC
+        // needs stays under it: the permission may be there and the PC's streaming app not.
+        let asks_permission = cfg!(any(target_os = "macos", target_os = "ios"));
+        Some(if searching || (view.hosts.discovering && asks_permission) {
+            tr(PAIRING_STEPS[0].1)
+        } else if view.hosts.discovering {
             tr(
-                "Still looking for PCs. Check that the PC is on, on the same network, and its streaming app is running.",
+                "No PC found yet. The PC needs a free streaming app, such as Apollo, Rubylight, Sunshine or Vibepollo. Check that it is running and that both devices are on the same network.",
             )
         } else {
             tr(
@@ -388,7 +439,11 @@ impl Launcher {
         // over: after allowing Nightjar on the network, as the words above ask on Apple's systems, or
         // after starting the PC's streaming app.
         let retry = !searching && self.identity_ready && self.identity_error.is_none();
-        let actions = self.first_run_actions(retry);
+        // Where the words ask for a permission, the system's page for it is one press away.
+        let permission = crate::device::HAS_APP_SETTINGS
+            && !self.found_shown
+            && words == tr(help::LOCAL_NETWORK_IOS);
+        let actions = first_run_actions(self.found_shown, retry, permission);
         let places = rows(ui, &actions, plan.across);
         let actions_h = places.iter().map(|r| r.bottom()).fold(0.0, f32::max);
         let hint_h = hint
@@ -427,49 +482,12 @@ impl Launcher {
                         self.focus_screen = true;
                         commands.push(Command::SearchAgain);
                     }
+                    "first-run-app-settings" => commands.push(Command::OpenAppSettings),
                     _ => self.ask(Dialog::PairingHelp),
                 }
             }
         }
         y + actions_h
-    }
-
-    /// Add by address, search again once the search has ended, or open instructions in Nightjar. Add PC
-    /// steps down once there is a PC to pair with.
-    fn first_run_actions(&self, retry: bool) -> Vec<Action> {
-        let (id, tone, size) = if self.found_shown {
-            ("first-run-add-small", Tone::Quiet, Size::STAGE)
-        } else {
-            ("first-run-add", Tone::Primary, Size::PLAY)
-        };
-        let add = Action {
-            icon: Some(Icon::Plus),
-            words: tr("Add PC"),
-            tone,
-            size,
-            id: Id::unique(id),
-            key: "first-run-add",
-        };
-        let again = retry.then(|| Action {
-            icon: Some(Icon::Refresh),
-            words: tr("Search again"),
-            tone: Tone::Quiet,
-            size: Size::STAGE,
-            id: Id::unique("first-run-search-again"),
-            key: "first-run-search-again",
-        });
-        let help = Action {
-            icon: None,
-            words: tr("How to connect"),
-            tone: Tone::Bare,
-            size: Size::STAGE,
-            id: Id::unique("first-run-help"),
-            key: "how-to-connect",
-        };
-        [Some(add), again, Some(help)]
-            .into_iter()
-            .flatten()
-            .collect()
     }
 
     /// The PCs found so far, under a heading that says whether the search goes on.
@@ -685,5 +703,39 @@ mod tests {
             settle_repaint_delay(true, true, false, Duration::from_secs(3)),
             None
         );
+    }
+
+    /// The button to the system's settings joins the others without covering them, in a phone's width as in
+    /// a window's.
+    #[test]
+    fn the_settings_button_stands_clear_of_the_other_actions() {
+        for (width, height) in [(320.0, 700.0), (390.0, 844.0), (1024.0, 700.0)] {
+            let ctx = egui::Context::default();
+            crate::theme::apply(&ctx);
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, height))),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let settings = |permission| {
+                    let actions = first_run_actions(false, true, permission);
+                    actions
+                        .iter()
+                        .position(|a| a.key == "first-run-app-settings")
+                };
+                assert_eq!(settings(false), None);
+                assert!(settings(true).is_some(), "the permission's button");
+                let room = ui.max_rect().width();
+                let places = rows(ui, &first_run_actions(false, true, true), room);
+                for (n, place) in places.iter().enumerate() {
+                    assert!(place.left() >= 0.0 && place.right() <= room + 0.5, "{places:?}");
+                    let clear = places[..n]
+                        .iter()
+                        .all(|other| !other.expand(ACTIONS_GAP - 0.5).intersects(*place));
+                    assert!(clear, "{width}: {places:?}");
+                }
+            });
+            output.textures_delta.clear();
+        }
     }
 }

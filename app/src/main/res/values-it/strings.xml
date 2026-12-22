@@ -26,7 +26,7 @@
     <string name="pcview_menu_delete_pc">Rimuovi PC</string>
     <string name="pcview_menu_details">Visualizza dettagli</string>
     <string name="pcview_menu_eol">GameStream non più supportato</string>
-    <string name="nettest_text_blocked">Lo streaming via Internet potrebbe essere bloccato.\nPer lo streaming locale, controlla il firewall del PC.</string>
+    <string name="nettest_text_blocked">Questa rete sembra bloccare lo streaming. Fuori casa, prova un’altra rete o l’hotspot di un telefono, oppure usa una VPN come Tailscale. A casa, controlla il firewall del PC.</string>
     <string name="pairing">Accoppiamento…</string>
     <string name="pair_pc_offline">Riattiva il PC e avvia la sua app di streaming.\nUsa la stessa rete, poi riprova.</string>
     <string name="pair_pc_ingame">Interrompi lo stream del PC, poi accoppia di nuovo.</string>
@@ -38,7 +38,7 @@
     <string name="wol_pc_online">Il PC è online</string>
     <string name="wol_no_mac">Nightjar non può ancora riattivare questo PC. Accendilo tu e lascia che Nightjar si connetta una volta. Dopo, Nightjar potrà provare a riattivarlo.</string>
     <string name="wol_waking_pc">Riattivazione del PC…</string>
-    <string name="wol_fail">Invio dei pacchetti Wake-on-LAN non riuscito</string>
+    <string name="wol_fail">Nightjar non è riuscito a inviare il segnale di riattivazione. Controlla che questo dispositivo sia connesso alla rete di casa, poi riprova.</string>
     <string name="unpair_success">Disaccoppiato</string>
     <string name="unpair_fail">Disaccoppiamento non riuscito</string>
     <string name="unpair_error">Il dispositivo non era accoppiato</string>
@@ -551,7 +551,7 @@
     <string name="wake_relay_unreachable">Nightjar non è riuscito a raggiungere il tuo relay di riattivazione (%1$s). Controlla che sia acceso e online, poi riprova.</string>
     <string name="wake_relay_elsewhere">Il tuo relay di riattivazione (%1$s) non è sulla stessa rete di %2$s, quindi non ha potuto riattivarlo.</string>
     <string name="wake_relay_network">Nightjar non è riuscito ad aprire una connessione su questa rete. Controlla la connessione a Internet e riprova.</string>
-    <string name="wake_relay_none">%1$s non può ancora essere riattivato da fuori della rete di casa. Per riattivarlo a distanza, configura Nightjar per desktop su un computer di casa sempre acceso come relay di riattivazione.</string>
+    <string name="wake_relay_none">%1$s non può ancora essere riattivato da fuori della rete di casa. Per riattivarlo a distanza, apri Nightjar su un computer di casa sempre acceso e attiva «Relay di riattivazione remota» in Impostazioni › Streaming.</string>
     <string name="settings_section_controller">Controller</string>
     <string name="controller_editor_summary">Stick, grilletti, vibrazione, movimento e pulsanti</string>
     <string name="controller_settings_menu">Impostazioni del controller</string>
@@ -719,9 +719,6 @@
     <string name="backup_restore_failed_generic">Il backup non è stato ripristinato. Controlla il file di backup e la password, poi riprova.</string>
     <string name="backup_sync_failed_generic">Il backup non è stato salvato nella cartella. Controlla che la cartella sia ancora disponibile, poi riprova.</string>
     <string name="mic_only_notifications_hint">Solo microfono è in esecuzione, ma le sue notifiche sono disattivate, quindi non verranno mostrati il suo stato e il pulsante Interrompi.</string>
-    <string name="stream_battery_hint">Android può arrestare Nightjar per risparmiare batteria, interrompendo così uno streaming lungo in background. Escludere Nightjar dall’ottimizzazione della batteria aiuta sulla maggior parte dei dispositivi. Alcuni produttori richiedono anche che l’app possa avviarsi automaticamente nelle impostazioni della batteria di questo dispositivo; Android non può impostarlo per te.</string>
-    <string name="stream_battery_hint_open">Apri le impostazioni della batteria</string>
-    <string name="stream_battery_hint_title">L’ottimizzazione della batteria è attiva</string>
     <string name="webui_load_failed_body">Controlla che il PC sia acceso, che la sua app di streaming sia in esecuzione e che questo dispositivo sia sulla stessa rete. Poi riprova.</string>
     <string name="webui_load_failed_title">Impossibile caricare l’interfaccia web del PC</string>
     <string name="title_decoder_cpu_warmup">Preriscaldamento della CPU per la decodifica</string>
@@ -1130,4 +1127,10 @@
     <string name="title_av1_low_latency">Opzioni AV1 a bassa latenza</string>
     <string name="summary_av1_low_latency">Controlla i flag a bassa latenza dei decoder AV1. Automatico li omette quando un decoder si è bloccato con essi; scegli Disattivato se AV1 ha l’audio ma non l’immagine.</string>
     <string name="applist_quit_screen_left">Hai lasciato la schermata prima della risposta del PC, quindi %1$s non è stato chiuso.</string>
+    <string name="away_ready_address_chosen">Non ancora pronto: Nightjar prova solo l’indirizzo che hai scelto per questo PC, e quello funziona solo a casa. Imposta “Indirizzo di connessione” su “Automatico”.</string>
+    <string name="conn_metered_cap">«%1$s» nelle impostazioni ne limita il consumo.</string>
+    <string name="widget_wake_away">Chiedi a qualcuno a casa di accendere %1$s: da qui il segnale arriva di rado.</string>
+    <string name="widget_wake_no_mac">Accendi il PC e apri Nightjar una volta. Dopo, questo pulsante potrà riattivarlo.</string>
+    <string name="widget_wake_failed">Nessun segnale inviato. Controlla che questo dispositivo sia sulla rete di casa.</string>
+    <string name="pc_problem_app_sound_missing">Il PC è impostato per inviare solo l’audio di un’app e al momento non riesce a catturarlo, quindi lo stream è muto. Continua a provare. Se l’audio non torna, apri sul PC la console dell’app di streaming, imposta «Audio source» su «System audio» e riconnetti.</string>
 </resources>

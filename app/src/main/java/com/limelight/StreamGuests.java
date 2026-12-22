@@ -14,6 +14,7 @@ import androidx.appcompat.app.AlertDialog;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeGuests;
+import com.limelight.nativeapi.SessionErrorText;
 import com.limelight.ui.NavigationDialogBuilder;
 
 import java.util.ArrayList;
@@ -124,13 +125,6 @@ final class StreamGuests {
 
     private boolean canShowUi() {
         return game.foreground && !game.isFinishing() && !game.isDestroyed();
-    }
-
-    /** A failure through the stream's messages; with warnings off it stays on the status line. */
-    private void warn(int resId, int duration) {
-        String text = game.getString(resId);
-        if (game.prefConfig != null && game.prefConfig.disableWarnings) game.messages.note(text);
-        else game.messages.alert(text, duration);
     }
 
     private void show(NativeGuests read) {
@@ -298,7 +292,14 @@ final class StreamGuests {
         }
     }
 
-    /** Sends one action off the UI thread; a refusal is shown in the host's words. */
+    /** That the change failed, and why. */
+    @VisibleForTesting
+    static String failureText(Context context, NativeApiException error) {
+        return context.getString(R.string.guests_failed) + ": " + ("not_found".equals(error.getCode())
+                ? context.getString(R.string.guests_failed_gone) : SessionErrorText.of(context, error));
+    }
+
+    /** Sends one action off the UI thread; a refusal says why. */
     private void act(String action, int id, String permission) {
         new Thread(() -> {
             try {
@@ -312,7 +313,10 @@ final class StreamGuests {
                     // An answer that did not reach the host asks again while the host still waits.
                     if (answers(action)) asked.remove(id);
                     if (!canShowUi()) return;
-                    warn(R.string.guests_failed, Toast.LENGTH_LONG);
+                    // The answer to the player's own press: no warning that a setting turns off.
+                    game.menuActions.showStreamDialog(new NavigationDialogBuilder(game)
+                            .setMessage(failureText(game, e))
+                            .setPositiveButton(android.R.string.ok, null).create());
                 });
             }
         }, "Guest action").start();
@@ -332,7 +336,9 @@ final class StreamGuests {
                 LimeLog.warning("Invite failed: " + e.getMessage());
                 game.runOnUiThread(() -> {
                     if (!canShowUi()) return;
-                    warn(R.string.invite_make_failed_generic, Toast.LENGTH_LONG);
+                    game.menuActions.showStreamDialog(new NavigationDialogBuilder(game)
+                            .setMessage(R.string.invite_make_failed_generic)
+                            .setPositiveButton(android.R.string.ok, null).create());
                 });
             }
         }, "Guest invite").start();

@@ -18,7 +18,7 @@ use crate::gamepad_types::{
 use super::controller::{Sc26Drained, Sc26PointerEvent, Sc26QueuedEvent};
 use super::manager::{Sc26Driver, Sc26Manager};
 use super::scan::SyncDrainOutcome;
-use super::worker::{WorkerCmd, WorkerEvent, WorkerReport};
+use super::worker::{RUMBLE_LIMIT, WorkerCmd, WorkerEvent, WorkerReport};
 use super::{sc26_arrival_spec, sc26_joystick_id, synth_removed_event};
 
 impl Sc26Manager {
@@ -397,7 +397,8 @@ impl Sc26Manager {
     }
 
     /// Standard rumble for the controllers sent as `index`, or for every one when `None`. The
-    /// worker keeps it going until zero and leaves it out while the host sends `0x5504` haptics.
+    /// worker keeps it going until zero, for [`RUMBLE_LIMIT`] at most, and leaves it out while the
+    /// host sends `0x5504` haptics.
     pub fn rumble(&self, index: Option<u16>, low: u16, high: u16) {
         let Sc26Driver::Async {
             worker: Some(w), ..
@@ -411,7 +412,7 @@ impl Sc26Manager {
                     path: c.info.path.clone(),
                     low,
                     high,
-                    lasts: None,
+                    lasts: RUMBLE_LIMIT,
                 });
             }
         }
@@ -435,7 +436,7 @@ impl Sc26Manager {
             path: c.info.path.clone(),
             low,
             high,
-            lasts: Some(lasts),
+            lasts,
         });
         true
     }

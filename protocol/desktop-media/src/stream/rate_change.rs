@@ -102,6 +102,9 @@ pub struct RateChange {
     query_retried: bool,
     /// The PC said it lowered the bitrate before the answer came ([`Self::pc_lowered`]).
     cut_before_answer: bool,
+    /// The PC answered the query with the bitrate the stream started with
+    /// ([`RateChangeResult::counts_as_start`]).
+    counts_as_start: bool,
     /// The client-hint controller's cap, optional codec detail floor, and the cut a reconnect
     /// returns it to, for its start from the PC's answer.
     limit_kbps: u32,
@@ -138,6 +141,7 @@ impl RateChange {
             query_again_at: None,
             query_retried: false,
             cut_before_answer: false,
+            counts_as_start: false,
             limit_kbps,
             floor_kbps: 0,
             resume_kbps: None,
@@ -215,6 +219,12 @@ impl RateChange {
         if let Some(hint) = &mut self.hint {
             hint.sync_host_link(current_kbps, ceiling_kbps);
         }
+    }
+
+    /// A bitrate set in this stream gives the next start the same picture, so the player may keep
+    /// it. Not on Rubylight 6.0.1 and older, nor before the PC answered the query.
+    pub fn counts_as_start(&self) -> bool {
+        self.counts_as_start
     }
 
     /// While the query waits, the menu's bitrate cannot change the stream's: a number picked now
@@ -560,6 +570,7 @@ impl RateChange {
             Origin::Query => {
                 self.asking = false;
                 self.query_again_at = None;
+                self.counts_as_start = result.counts_as_start(self.configured_kbps);
                 if result.bitrate_kbps > 0 {
                     eprintln!(
                         "nightjar: rate change: the PC counts this stream's bitrate as {} kbps; keep my bitrate and the client-hint controller start from it",

@@ -363,7 +363,7 @@ PyroWave GPU decoding (`pyrowave_decoder = Gpu`, the default; see [PyroWave deco
 
 ### Native decoders
 
-On Linux `nightjar --check-decoders <file>` (no window, about a minute) decodes the bundled 1080p60 clips with the native VA-API decoder and with FFmpeg's in turn, at the pace of a stream. It writes the driver and, for each codec, whether the native decoder got it right and the p50, p95 and p99 decode time of both, and exits with 0, 1 (a codec came out wrong or failed) or 2 (no VA-API device).
+On Linux `nightjar --check-decoders <file>` (no window, about a minute) decodes the bundled 1080p60 clips with the native VA-API decoder and with FFmpeg's in turn, at the pace of a stream. It writes the driver and, for each codec, whether the native decoder got it right and the p50, p95 and p99 decode time of both, and exits with 0, 1 (a codec came out wrong or failed) or 2 (nothing to check: no VA-API device, or one that decodes none of the three codecs itself).
 
 ### Tests
 

@@ -669,6 +669,10 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                     // Fall through to a fresh open when the retained session cannot reconnect.
                 }
             }
+            // Closed while it reconnected: the user left, so open nothing in its place.
+            synchronized (lock) {
+                if (handle != retained) return false;
+            }
         }
         String reply;
         try {

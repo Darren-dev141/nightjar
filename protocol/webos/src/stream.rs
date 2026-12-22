@@ -2,6 +2,7 @@
 //! thread, then [`Session::start`] with the TV's decoder and audio output. Stages, the end of the
 //! stream and what the host asks of controllers reach the UI thread as [`Event`]s.
 
+use std::cell::Cell;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -15,7 +16,9 @@ use nightjar_core::connect::launch::{
 };
 use nightjar_core::control::{ConnectionStatus, ControlEvent};
 use nightjar_core::http::{Error as HttpError, HostClient, LaunchRequest, StreamMove};
-use nightjar_core::route::{RouteWaitOutcome, route_problem, wait_for_route};
+use nightjar_core::route::{
+    RouteChecks, RouteWaitOutcome, WaitWords, WaitingFor, stream_started, wait_for_route,
+};
 use nightjar_core::sdp::*;
 use nightjar_core::session::{
     HostInfo, Interrupt, Listener, Location, Session, SessionConfig, Stage,
@@ -518,6 +521,15 @@ impl Listener for EventListener {
                     },
                 );
             }
+            ControlEvent::RateChange(result) => {
+                send_event(
+                    &self.events,
+                    Event::RateChange {
+                        session_id: self.session_id,
+                        result,
+                    },
+                );
+            }
             ControlEvent::ConnectionStatus(status) => {
                 send_event(
                     &self.events,
@@ -797,30 +809,41 @@ fn connect_or_recover(
     interrupt: &Interrupt,
 ) -> Result<Running, ConnectError> {
     let Some(backoff) = &request.recovery else {
-        return connect(client, request, events, interrupt);
+        let running = connect(client, request, events, interrupt)?;
+        learn_route(request, &running, true);
+        return Ok(running);
+    };
+    let session_id = request.session_id;
+    let show = |stage: String| send_event(events, Event::Stage { session_id, stage });
+    let now_at = Cell::new(0);
+    let show_attempt = || {
+        show(trf(
+            "Reconnecting · attempt {} of {}",
+            &[&now_at.get(), &recovery::MAX_ATTEMPTS],
+        ));
     };
     let (mut running, backoff) = recover(
         backoff.clone(),
         &now_ms,
         &|attempt, delay| {
-            send_event(
-                events,
-                Event::Stage {
-                    session_id: request.session_id,
-                    stage: trf(
-                        "Reconnecting · attempt {} of {}",
-                        &[&attempt, &recovery::MAX_ATTEMPTS],
-                    ),
-                },
-            );
+            now_at.set(attempt);
+            show_attempt();
             pause(delay, interrupt)
         },
         &mut |remaining_ms| {
             // The TV's network is often back before it has an address toward the PC.
+            let checks = RouteChecks::new(&request.address, request.http_port);
+            let words = WaitWords::default();
             let route = wait_for_route(
                 now_ms() + remaining_ms,
                 &now_ms,
-                &|| route_problem(&request.address, request.http_port),
+                &|| {
+                    let problem = checks.problem();
+                    if let Some(what) = words.after(problem.as_deref()) {
+                        show(waiting_text(what).to_owned());
+                    }
+                    problem
+                },
                 &|| interrupt.is_interrupted(),
                 &|ms| pause(ms, interrupt),
                 &|line| logf!("{line}"),
@@ -829,11 +852,27 @@ fn connect_or_recover(
             if route == RouteWaitOutcome::Cancelled {
                 return Err("Cancelled.".to_owned().into());
             }
+            if words.shown() {
+                show_attempt();
+            }
             connect(client, request, events, interrupt)
         },
     )?;
+    learn_route(request, &running, false);
     running.recovery = Some(backoff);
     Ok(running)
+}
+
+fn waiting_text(what: WaitingFor) -> &'static str {
+    match what {
+        WaitingFor::Pc => tr("Waiting for the PC…"),
+        WaitingFor::Network => tr("Waiting for the network…"),
+    }
+}
+
+fn learn_route(request: &Request, running: &Running, by_player: bool) {
+    let https_port = running.client.https_port_cached();
+    stream_started(&request.address, request.http_port, https_port, by_player);
 }
 
 fn connect(
@@ -947,6 +986,8 @@ fn connect(
         gamepad: emulated_controller.map(str::to_owned),
         // A host that follows a game's start keeps its desktop behind the curtain until then.
         launch_curtain: true,
+        // So the PC takes a changed bitrate as it takes the start's, and a reconnect keeps it.
+        rate_change: true,
         ..Default::default()
     };
     let target = LaunchTarget {

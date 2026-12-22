@@ -456,6 +456,52 @@ public class AwayWakeTest {
     }
 
     @Test
+    public void aWakeKnownToComeFromAwaySaysAtOnceThatItRarelyArrivesAndStillTries() {
+        // As at the first poll of a PC with Play over the internet: away, and no advice yet.
+        pc.fromAway = true;
+        for (WakeRelayKeys.Kept kept : new WakeRelayKeys.Kept[] {WakeRelayKeys.Kept.parse(""), null}) {
+            sent.clear();
+            if (kept != null) new WakeRelayKeys(controller.get()).store("pc", null);
+            else new WakeRelayKeys(controller.get()).forget("pc");
+            wake(kept, false);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("a routed home network looks the same: the packets still go out",
+                    Collections.singletonList("pc"), sent);
+            AlertDialog said = latestDialog();
+            assertEquals(string(kept != null ? R.string.wake_relay_none : R.string.away_wake_unlikely, "Office"),
+                    message(said));
+            said.dismiss();
+            pass(TIMEOUT_MS + 1_000);
+            assertFalse(actions.isWaking());
+            assertTrue("said once", ShadowDialog.getLatestDialog() == said);
+            actions.destroy();
+        }
+        // No signal went out at all: that is said, with Try again.
+        sendError = new IOException("no route");
+        wake(null, false);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(string(R.string.wol_fail), message(latestDialog()));
+        latestDialog().dismiss();
+        sendError = null;
+        actions.destroy();
+        // The same words are kept back at home, and once the PC answers.
+        wake(null, true);
+        assertFalse(actions.isShowingError());
+        assertNotNull(Away.wakeHint(controller.get(), pc));
+        pc.state = ComputerDetails.State.ONLINE;
+        assertNull(Away.wakeHint(controller.get(), pc));
+    }
+
+    @Test
+    public void aKeptRelayIsTheWayFromAwaySoNothingSpeaksAgainstTheWake() {
+        new WakeRelayKeys(controller.get()).store("pc", BUNDLE);
+        assertFalse("at home, or not known", Away.wakesThroughRelay(controller.get(), pc));
+        pc.fromAway = true;
+        assertTrue(Away.wakesThroughRelay(controller.get(), pc));
+        assertNull(Away.wakeHint(controller.get(), pc));
+    }
+
+    @Test
     public void onThePcsNetworkWithoutARelayOrWithoutTheFeatureTodaysWakeRunsAsBefore() {
         for (WakeRelayKeys.Kept kept : new WakeRelayKeys.Kept[] {WakeRelayKeys.Kept.parse(""), null}) {
             sent.clear();

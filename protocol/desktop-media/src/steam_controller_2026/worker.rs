@@ -26,6 +26,10 @@ use super::{MAX_QUEUED_HAPTIC_CMDS, MAX_QUEUED_INPUT_EVENTS, MAX_REPORTS_PER_TIC
 /// How often a lasting standard rumble is written again, as on Android. The controller stops it by
 /// itself after about 50 ms, over every connection.
 pub(super) const RUMBLE_REFRESH: Duration = Duration::from_millis(40);
+/// How long a rumble of the PC lasts at most, as for a controller SDL drives: a PC that falls silent
+/// while the stream waits for the network never sends the zero that stops it.
+pub(super) const RUMBLE_LIMIT: Duration =
+    Duration::from_millis(crate::gamepad::HOST_RUMBLE_MS as u64);
 
 pub(super) enum WorkerCmd {
     EnsureScanning {
@@ -51,8 +55,8 @@ pub(super) enum WorkerCmd {
         path: String,
         low: u16,
         high: u16,
-        /// Ends by itself after this long, or lasts until zero when `None`.
-        lasts: Option<Duration>,
+        /// Ends by itself after this long, if no zero comes before.
+        lasts: Duration,
     },
     SendSettings {
         path: String,
@@ -222,7 +226,7 @@ struct Rumble {
     low: u16,
     high: u16,
     written_at: Instant,
-    ends_at: Option<Instant>,
+    ends_at: Instant,
 }
 
 struct WorkerDevice {
@@ -239,8 +243,9 @@ struct WorkerDevice {
 }
 
 impl WorkerDevice {
-    /// The host sends standard rumble only when it changes: keep it until zero arrives.
-    fn set_rumble(&mut self, low: u16, high: u16, lasts: Option<Duration>) {
+    /// The host sends standard rumble only when it changes: keep it until zero arrives, for `lasts`
+    /// at most.
+    fn set_rumble(&mut self, low: u16, high: u16, lasts: Duration) {
         if !self.linked || self.steam_haptic_active {
             return;
         }
@@ -250,7 +255,7 @@ impl WorkerDevice {
                 low,
                 high,
                 written_at: now,
-                ends_at: lasts.map(|lasts| now + lasts),
+                ends_at: now + lasts,
             });
         } else if self.rumble.take().is_none() {
             return;
@@ -263,8 +268,8 @@ impl WorkerDevice {
         let Some(rumble) = &mut self.rumble else {
             return;
         };
-        if rumble.ends_at.is_some_and(|end| now >= end) {
-            self.set_rumble(0, 0, None);
+        if now >= rumble.ends_at {
+            self.set_rumble(0, 0, Duration::ZERO);
         } else if now.saturating_duration_since(rumble.written_at) >= RUMBLE_REFRESH {
             rumble.written_at = now;
             let (low, high) = (rumble.low, rumble.high);
@@ -515,7 +520,7 @@ enum ActorCmd {
     Rumble {
         low: u16,
         high: u16,
-        lasts: Option<Duration>,
+        lasts: Duration,
     },
     SendSettings {
         report: [u8; FEATURE_REPORT_SIZE],
@@ -700,7 +705,7 @@ fn run_device_actor(
                 ActorCmd::Reset { reset_epoch } => {
                     if reset_epoch == epoch && dev.linked {
                         dev.steam_haptic_active = false;
-                        dev.set_rumble(0, 0, None);
+                        dev.set_rumble(0, 0, Duration::ZERO);
                         dev.sync_imu(false);
                         let attributes = init_and_probe(dev.device.as_mut(), dev.info.pid);
                         push_worker_event(
@@ -1281,5 +1286,61 @@ mod outbox_tests {
             .collect();
         assert_eq!(paths, ["first", "next"]);
         assert!(!worker.has_events());
+    }
+
+    /// A PC that falls silent during a rumble never sends the zero that stops it.
+    #[test]
+    fn a_rumble_the_pc_never_stops_ends_by_itself() {
+        struct Outputs(Arc<Mutex<Vec<Vec<u8>>>>);
+        impl HidDevice for Outputs {
+            fn read_timeout(&mut self, _: &mut [u8], _: i32) -> Result<usize, String> {
+                Ok(0)
+            }
+            fn write_output(&mut self, report: &[u8]) -> Result<usize, String> {
+                self.0.lock().unwrap().push(report.to_vec());
+                Ok(report.len())
+            }
+            fn send_feature_report(&mut self, report: &[u8]) -> Result<usize, String> {
+                Ok(report.len())
+            }
+            fn get_feature_report(&mut self, _: &mut [u8]) -> Result<usize, String> {
+                Ok(0)
+            }
+        }
+        let outputs = Arc::new(Mutex::new(Vec::new()));
+        let written = || std::mem::take(&mut *outputs.lock().unwrap());
+        let start = Instant::now();
+        let mut dev = WorkerDevice {
+            info: HidDeviceInfo {
+                path: "pad".into(),
+                vid: sc26_hid::VALVE_VENDOR_ID,
+                pid: sc26_hid::SC26_USB_PRODUCT_ID,
+                usage_page: sc26_hid::HID_VENDOR_USAGE_PAGE,
+                interface_number: 2,
+                busid: None,
+            },
+            device: Box::new(Outputs(Arc::clone(&outputs))),
+            seen_generation: 0,
+            linked: true,
+            last_keepalive_at: start,
+            imu_enabled: false,
+            rumble: None,
+            steam_haptic_active: false,
+        };
+        let on = sc26_hid::build_rumble_report(0x1234, 0xABCD).to_vec();
+        let off = sc26_hid::build_rumble_report(0, 0).to_vec();
+
+        assert_eq!(RUMBLE_LIMIT, Duration::from_secs(30), "as SDL's pads");
+        dev.set_rumble(0x1234, 0xABCD, RUMBLE_LIMIT);
+        dev.refresh_rumble(start + RUMBLE_LIMIT - Duration::from_secs(1));
+        assert_eq!(written(), [on.clone(), on.clone()]);
+        let end = dev.rumble.as_ref().unwrap().ends_at;
+        dev.refresh_rumble(end);
+        dev.refresh_rumble(end + RUMBLE_LIMIT);
+        assert_eq!(written(), [off], "stopped once, then silent");
+
+        // The next one the PC sends plays as before.
+        dev.set_rumble(0x1234, 0xABCD, RUMBLE_LIMIT);
+        assert_eq!(written(), [on]);
     }
 }

@@ -14,6 +14,7 @@ use super::Error;
 use super::wire::{Reader, read_response_with_headers};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
+use socket2::{SockRef, TcpKeepalive};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv6Addr, Shutdown, SocketAddr, SocketAddrV6, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -1121,6 +1122,17 @@ fn connect_each_with<S>(
     ))
 }
 
+/// For a request that waits as long as the host needs, for a PIN to be typed or a game to close:
+/// has the system ask a silent host whether it is still there. Its network stack answers however
+/// long the host itself takes. One that slept, crashed or lost its network never closes the
+/// connection, and the read would wait for ever: it now fails after about two minutes.
+fn notice_a_vanished_host(tcp: &TcpStream) {
+    let keepalive = TcpKeepalive::new()
+        .with_time(Duration::from_secs(30))
+        .with_interval(Duration::from_secs(10));
+    let _ = SockRef::from(tcp).set_tcp_keepalive(&keepalive);
+}
+
 /// Sets the timeouts, completes any TLS handshake, writes `head` and arms `continue_by`.
 fn open(
     request: &Request<'_>,
@@ -1135,6 +1147,9 @@ fn open(
     tcp.set_read_timeout(request.timeouts.read)?;
     tcp.set_write_timeout(write_timeout)?;
     tcp.set_nodelay(true)?;
+    if request.timeouts.read.is_none() {
+        notice_a_vanished_host(&tcp);
+    }
     let (deadline, idle) = match deadline {
         Deadline::None => (None, None),
         Deadline::At(at) => (Some(at), None),

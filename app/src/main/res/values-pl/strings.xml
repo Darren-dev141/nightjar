@@ -26,7 +26,7 @@
     <string name="pcview_menu_delete_pc">Usuń komputer</string>
     <string name="pcview_menu_details">Pokaż szczegóły</string>
     <string name="pcview_menu_eol">GameStream wycofany</string>
-    <string name="nettest_text_blocked">Strumieniowanie przez internet może być zablokowane.\nW przypadku strumieniowania lokalnego sprawdź zaporę komputera.</string>
+    <string name="nettest_text_blocked">Ta sieć najwyraźniej blokuje strumieniowanie. Poza domem spróbuj innej sieci lub hotspotu w telefonie albo użyj VPN, na przykład Tailscale. W domu sprawdź zaporę na komputerze.</string>
     <string name="pairing">Parowanie…</string>
     <string name="pair_pc_offline">Wybudź komputer i uruchom na nim aplikację do strumieniowania.\nUżyj tej samej sieci, a potem spróbuj ponownie.</string>
     <string name="pair_pc_ingame">Zatrzymaj strumień na komputerze, a potem sparuj ponownie.</string>
@@ -38,7 +38,7 @@
     <string name="wol_pc_online">Komputer jest online</string>
     <string name="wol_no_mac">Nightjar nie może jeszcze wybudzić tego komputera. Włącz go samodzielnie i pozwól Nightjar raz się z nim połączyć. Potem Nightjar może spróbować go wybudzić.</string>
     <string name="wol_waking_pc">Wybudzanie komputera…</string>
-    <string name="wol_fail">Nie udało się wysłać pakietów Wake-on-LAN</string>
+    <string name="wol_fail">Nightjar nie mógł wysłać sygnału wybudzenia. Sprawdź, czy to urządzenie jest połączone z siecią domową, i spróbuj ponownie.</string>
     <string name="unpair_success">Parowanie usunięte</string>
     <string name="unpair_fail">Nie udało się usunąć parowania</string>
     <string name="unpair_error">Urządzenie nie było sparowane</string>
@@ -438,7 +438,7 @@
     <string name="tag_unused_refresh_switched">Nie używane przy %1$d Hz, na które strumienie przełączają ten ekran: to nie jest 2–4 razy liczba klatek na sekundę</string>
     <string name="tag_unused_with">Nie używane z %1$s</string>
     <string name="scut_outdated_title">Nieaktualny skrót</string>
-    <string name="scut_pc_gone">Komputera z tego skrótu nie ma już wśród twoich komputerów. Dodaj go ponownie w sekcji Komputery.</string>
+    <string name="scut_pc_gone">Komputera z tego skrótu nie ma już na liście. Dodaj go ponownie w sekcji Komputery.</string>
     <string name="scut_pc_unpaired">To urządzenie nie jest już sparowane z komputerem z tego skrótu. Sparuj je ponownie w sekcji Komputery.</string>
     <string name="scut_game_gone">Nightjar nie może znaleźć tej gry wśród gier komputera. Otwórz bibliotekę, aby wybrać ją ponownie.</string>
     <string name="scut_unreadable">Nie można odczytać tego skrótu. Uruchom grę z sekcji Komputery.</string>
@@ -551,7 +551,7 @@
     <string name="wake_relay_unreachable">Nightjar nie może połączyć się z przekaźnikiem wybudzania (%1$s). Sprawdź, czy jest włączony i online, a potem spróbuj ponownie.</string>
     <string name="wake_relay_elsewhere">Przekaźnik wybudzania (%1$s) nie jest w tej samej sieci co %2$s, więc nie mógł go wybudzić.</string>
     <string name="wake_relay_network">Nightjar nie może otworzyć połączenia w tej sieci. Sprawdź połączenie z internetem i spróbuj ponownie.</string>
-    <string name="wake_relay_none">Nie można jeszcze wybudzić %1$s spoza sieci domowej. Aby wybudzać go zdalnie, skonfiguruj Nightjar na komputery na stale włączonym komputerze w domu jako przekaźnik wybudzania.</string>
+    <string name="wake_relay_none">Nie można jeszcze wybudzić %1$s spoza sieci domowej. Aby wybudzać go zdalnie, otwórz Nightjar na stale włączonym komputerze w domu i włącz „Przekaźnik zdalnego wybudzania” w Ustawienia › Strumieniowanie.</string>
     <string name="settings_section_controller">Kontroler</string>
     <string name="controller_editor_summary">Drążki, spusty, wibracje, ruch i przyciski</string>
     <string name="controller_settings_menu">Ustawienia kontrolera</string>
@@ -719,9 +719,6 @@
     <string name="backup_restore_failed_generic">Nie udało się przywrócić kopii zapasowej. Sprawdź plik kopii zapasowej i hasło, a następnie spróbuj ponownie.</string>
     <string name="backup_sync_failed_generic">Nie udało się zapisać kopii zapasowej w folderze. Sprawdź, czy folder jest nadal dostępny, a następnie spróbuj ponownie.</string>
     <string name="mic_only_notifications_hint">Tryb „Tylko mikrofon” działa, ale jego powiadomienia są wyłączone, więc jego stan i przycisk Zatrzymaj nie będą widoczne.</string>
-    <string name="stream_battery_hint">Android może zatrzymać Nightjar, aby oszczędzać baterię, co może zakończyć długie strumieniowanie w tle. Wyłączenie Nightjara z optymalizacji baterii pomaga na większości urządzeń. Niektórzy producenci wymagają też, aby aplikacji zezwalać na automatyczne uruchamianie w ustawieniach baterii tego urządzenia; Android nie może tego ustawić za Ciebie.</string>
-    <string name="stream_battery_hint_open">Otwórz ustawienia baterii</string>
-    <string name="stream_battery_hint_title">Optymalizacja baterii jest włączona</string>
     <string name="webui_load_failed_body">Sprawdź, czy komputer jest włączony, sprawnie działa jego aplikacja do strumieniowania i czy to urządzenie jest w tej samej sieci. Następnie spróbuj ponownie.</string>
     <string name="webui_load_failed_title">Nie udało się załadować interfejsu WWW komputera</string>
     <string name="title_decoder_cpu_warmup">Rozgrzewanie procesora do dekodowania</string>
@@ -1134,4 +1131,10 @@
     <string name="title_av1_low_latency">Flagi niskich opóźnień AV1</string>
     <string name="summary_av1_low_latency">Steruje flagami niskiego opóźnienia dla dekoderów AV1. Automatycznie pomija je, gdy dekoder się z nimi zawiesił; wybierz Wył., jeśli AV1 ma dźwięk, ale nie ma obrazu.</string>
     <string name="applist_quit_screen_left">Ekran został opuszczony, zanim komputer odpowiedział, więc gra %1$s nie została zamknięta.</string>
+    <string name="away_ready_address_chosen">Jeszcze niegotowe: Nightjar próbuje tylko adresu wybranego dla tego komputera, a ten działa wyłącznie w domu. Ustaw „Adres połączenia” na „Automatycznie”.</string>
+    <string name="conn_metered_cap">„%1$s” w Ustawieniach ogranicza zużycie.</string>
+    <string name="widget_wake_away">Poproś kogoś w domu o włączenie %1$s: sygnał wysłany stąd rzadko dociera.</string>
+    <string name="widget_wake_no_mac">Włącz komputer i otwórz raz Nightjar. Potem ten przycisk będzie mógł go wybudzić.</string>
+    <string name="widget_wake_failed">Nie wysłano sygnału. Sprawdź, czy to urządzenie jest w sieci domowej.</string>
+    <string name="pc_problem_app_sound_missing">Komputer jest ustawiony tak, że wysyła dźwięk tylko jednej aplikacji, i nie może go teraz przechwycić, dlatego w transmisji panuje cisza. Próbuje dalej. Jeśli dźwięk nie wróci, otwórz na komputerze konsolę aplikacji do strumieniowania, ustaw „Audio source” na „System audio” i połącz ponownie.</string>
 </resources>

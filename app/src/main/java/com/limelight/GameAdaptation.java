@@ -15,7 +15,6 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.AppStreamSettings;
 import com.limelight.preferences.AutoBitrateChoice;
-import com.limelight.preferences.HostStreamProfile;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.preferences.StartBitrate;
 import com.limelight.preferences.StreamLayers;
@@ -373,11 +372,13 @@ final class GameAdaptation {
 
     /**
      * What stands under the slider once the player set the bitrate, as desktop's {@code Streaming::start_bitrate}: the offer
-     * to keep it for the next streams, or that they start with it. Null without a set one, or where a start would not take it.
+     * to keep it for the next streams, or that they start with it. Null without a set one, or where a start would not take it
+     * or would take it for something else.
      */
     CharSequence startBitrateText() {
         int kbps = game.sessionManualBitrate;
-        if (kbps <= 0 || kbps != game.currentBitrate || DualScreen.isSecond(game.getIntent())) return null;
+        if (kbps <= 0 || kbps != game.currentBitrate || !rateChange.countsAsStart()
+                || DualScreen.isSecond(game.getIntent())) return null;
         PreferenceConfiguration next = nextStart();
         if (!StartBitrate.keepable(next, pyroWave())) return null;
         return next.bitrate == kbps ? game.getString(R.string.stream_bitrate_kept, BitrateSlider.text(game, kbps))
@@ -390,7 +391,7 @@ final class GameAdaptation {
         if (startBitrateText() == null || next.bitrate == kbps) return;
         StartBitrate.keep(game, next, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), game.app, kbps);
         LimeLog.info("The next streams start with " + kbps + " kbps, kept in "
-                + next.layers.source(HostStreamProfile.Field.BITRATE));
+                + next.layers.bitrateLayer);
     }
 
     private boolean pyroWave() {

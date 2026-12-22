@@ -826,6 +826,10 @@ fn a_pcs_page_says_before_leaving_home_whether_it_is_ready_for_playing_away() {
         (Readiness::TurnOnPc, "All settings › Network"),
         (Readiness::ConnectAtHome, "once on your home network"),
         (Readiness::NotOffered, "such as Tailscale"),
+        (
+            Readiness::AddressChosen,
+            "Set Connection address to Automatic",
+        ),
     ] {
         f.hosts.list[0].away_readiness = Some(readiness);
         f.settle();
@@ -1422,19 +1426,11 @@ impl DvrClipSource for OneClip {
 
 /// The host's page with [`OneClip`] listed.
 fn clips_page() -> (Frames, u64, Arc<OneClip>) {
-    use crate::hosts::tests::{native_caps, native_info, native_lands};
-    // A PC that keeps clips says so in its first answer too.
-    let mut info = native_info();
-    let evidence = info.capabilities.evidence().unwrap().clone();
-    info.capabilities =
-        nightjar_policy::http::HostCapabilities::from_evidence(nightjar_policy::http::Evidence {
-            stream_dvr_version: 1,
-            ..evidence
-        });
+    use crate::hosts::tests::{native_caps, native_info_with, native_lands};
     let mut f = Frames::with(
         record("uid", true, false),
         Reach::Online,
-        Some(info),
+        Some(native_info_with("<StreamDvrVersion>1</StreamDvrVersion>")),
         Vec::new(),
     );
     f.size = vec2(1280.0, 6000.0);
@@ -1549,4 +1545,37 @@ fn a_second_press_on_delete_does_not_lose_the_clip() {
     f.press(Key::Enter);
     assert!(!shows(&f, "Confirm delete") && focus_shows(&f, "Delete"));
     assert!(clips.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_double_click_on_delete_only_asks() {
+    let (mut f, _, clips) = clips_page();
+    f.settle();
+    let at = |f: &Frames, label: &str| {
+        let placed = f.placed.iter().find(|(text, ..)| text == label);
+        placed.expect(label).1.center()
+    };
+    let pos = at(&f, "Delete");
+    f.frame(vec![egui::Event::PointerMoved(pos)]);
+    for pressed in [true, false, true, false] {
+        f.frame(vec![egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+    f.settle();
+    assert!(shows(&f, "Confirm delete"), "{:?}", f.drawn);
+    // A click of its own deletes.
+    let yes = at(&f, "Confirm delete");
+    f.settle();
+    f.click_at(yes, egui::PointerButton::Primary);
+    for _ in 0..200 {
+        if !clips.0.lock().unwrap().is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(*clips.0.lock().unwrap(), ["clip-1"], "deleted once");
 }

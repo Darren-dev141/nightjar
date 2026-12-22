@@ -26,7 +26,7 @@
     <string name="pcview_menu_delete_pc">PC を削除</string>
     <string name="pcview_menu_details">詳細を表示</string>
     <string name="pcview_menu_eol">GameStream はサービス終了</string>
-    <string name="nettest_text_blocked">インターネット経由のストリーミングがブロックされている可能性があります。\nローカルでストリーミングする場合は、PC のファイアウォールを確認してください。</string>
+    <string name="nettest_text_blocked">このネットワークではストリーミングがブロックされているようです。外出先では、別のネットワークかスマートフォンのテザリングを試すか、Tailscale などの VPN を使ってください。自宅では、PC のファイアウォールを確認してください。</string>
     <string name="pairing">ペアリングしています…</string>
     <string name="pair_pc_offline">PC をウェイクしてストリーミングアプリを起動してください。\n同じネットワークに接続してから再試行してください。</string>
     <string name="pair_pc_ingame">PC のストリームを停止してから、もう一度ペアリングしてください。</string>
@@ -38,7 +38,7 @@
     <string name="wol_pc_online">PC はオンラインです</string>
     <string name="wol_no_mac">Nightjar はまだこの PC をウェイクできません。一度ご自身で PC の電源を入れ、Nightjar を接続してください。その後は Nightjar からウェイクを試せるようになります。</string>
     <string name="wol_waking_pc">PC をウェイクしています…</string>
-    <string name="wol_fail">Wake-on-LAN パケットを送信できませんでした</string>
+    <string name="wol_fail">Nightjar はウェイク信号を送信できませんでした。このデバイスがホームネットワークに接続されていることを確認して、もう一度お試しください。</string>
     <string name="unpair_success">ペアリングを解除しました</string>
     <string name="unpair_fail">ペアリングを解除できませんでした</string>
     <string name="unpair_error">このデバイスはペアリングされていませんでした</string>
@@ -551,7 +551,7 @@
     <string name="wake_relay_unreachable">Nightjar はウェイクリレー (%1$s) に接続できませんでした。電源が入っていてオンラインか確認してから、もう一度お試しください。</string>
     <string name="wake_relay_elsewhere">ウェイクリレー (%1$s) は %2$s と同じネットワークにないため、ウェイクできませんでした。</string>
     <string name="wake_relay_network">Nightjar はこのネットワークで接続を開けませんでした。インターネット接続を確認して、もう一度お試しください。</string>
-    <string name="wake_relay_none">%1$s はまだホームネットワークの外からウェイクできません。外出先からウェイクするには、自宅の常時オンのコンピューターでデスクトップ版 Nightjar をウェイクリレーとして設定してください。</string>
+    <string name="wake_relay_none">%1$s はまだホームネットワークの外からウェイクできません。外出先からウェイクするには、自宅の常時オンのコンピューターで Nightjar を開き、設定 › ストリーミングの「リモートウェイク中継」をオンにしてください。</string>
     <string name="settings_section_controller">コントローラー</string>
     <string name="controller_editor_summary">スティック、トリガー、振動、モーション、ボタン</string>
     <string name="controller_settings_menu">コントローラー設定</string>
@@ -719,9 +719,6 @@
     <string name="backup_restore_failed_generic">バックアップを復元できませんでした。バックアップファイルとパスワードを確認して、もう一度お試しください。</string>
     <string name="backup_sync_failed_generic">バックアップをフォルダに保存できませんでした。フォルダがまだ利用できるか確認して、もう一度お試しください。</string>
     <string name="mic_only_notifications_hint">マイクのみが実行中ですが、その通知がオフになっているため、状態と「停止」ボタンが表示されません。</string>
-    <string name="stream_battery_hint">Android はバッテリーを節約するために Nightjar を停止することがあります。そのため、バックグラウンドで長いストリーミングが終了する場合があります。Nightjar をバッテリー最適化の対象から外すと、ほとんどのデバイスで改善します。一部のメーカーでは、このデバイスのバッテリー設定でアプリが自動起動できるようにしておくことも必要です。この設定は Android からは行えません。</string>
-    <string name="stream_battery_hint_open">バッテリー設定を開く</string>
-    <string name="stream_battery_hint_title">バッテリー最適化がオンです</string>
     <string name="webui_load_failed_body">PC の電源が入っていてストリーミングアプリが起動しており、このデバイスが同じネットワーク上にあるか確認してください。その後、もう一度お試しください。</string>
     <string name="webui_load_failed_title">ホストのウェブ UI を読み込めませんでした</string>
     <string name="title_decoder_cpu_warmup">デコード用の CPU ウォームアップ</string>
@@ -1128,4 +1125,10 @@
     <string name="title_av1_low_latency">AV1 の低遅延フラグ</string>
     <string name="summary_av1_low_latency">AV1 デコーダーの低遅延フラグを制御します。自動は、フラグで停止したデコーダーには以後使用しません。AV1 で音は出るのに映像が出ない場合はオフにしてください。</string>
     <string name="applist_quit_screen_left">PC が応答する前に画面を離れたため、%1$s は終了されませんでした。</string>
+    <string name="away_ready_address_chosen">まだ準備ができていません。Nightjar はこの PC 用に選んだアドレスだけを試しますが、それは自宅でしか使えません。「接続先アドレス」を「自動」にしてください。</string>
+    <string name="conn_metered_cap">設定の「%1$s」で使用量を抑えられます。</string>
+    <string name="widget_wake_away">家にいる人に %1$s の電源を入れてもらってください。ここからの信号は通常届きません。</string>
+    <string name="widget_wake_no_mac">PC の電源を入れて Nightjar を一度開くと、このボタンでウェイクできるようになります。</string>
+    <string name="widget_wake_failed">ウェイク信号を送信できませんでした。ホームネットワークへの接続を確認してください。</string>
+    <string name="pc_problem_app_sound_missing">PCは1つのアプリの音声だけを送る設定になっていますが、現在その音声を取り込めないため、ストリームは無音です。PCは再試行を続けています。音が戻らない場合は、PCでストリーミングアプリのコンソールを開き、「Audio source」を「System audio」に設定して再接続してください。</string>
 </resources>

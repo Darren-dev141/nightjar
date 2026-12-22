@@ -40,7 +40,7 @@
     <string name="pcview_menu_eol">GameStream discontinued</string>
 
     <!-- Network test strings -->
-    <string name="nettest_text_blocked">Internet streaming may be blocked.\nFor local streaming, check the PC firewall.</string>
+    <string name="nettest_text_blocked">This network seems to block streaming. Away from home, try another network or a phone’s hotspot, or use a VPN such as Tailscale. At home, check the firewall on the PC.</string>
 
     <!-- Pair messages -->
     <string name="pairing">Pairing…</string>
@@ -57,7 +57,7 @@
     <string name="wol_pc_online">Computer is online</string>
     <string name="wol_no_mac">Nightjar can’t wake this PC yet. Turn it on yourself and let Nightjar connect to it once. After that, Nightjar can try to wake it.</string>
     <string name="wol_waking_pc">Waking PC…</string>
-    <string name="wol_fail">Failed to send Wake-On-LAN packets</string>
+    <string name="wol_fail">Nightjar couldn’t send the wake signal. Check that this device is connected to your home network, then try again.</string>
     <string name="wol_disabled">Wake-on-LAN is turned off in Settings</string>
     <string name="title_wake_on_lan">Wake-on-LAN</string>
     <string name="summary_wake_on_lan">Allows Nightjar to send Wake-on-LAN packets to wake sleeping PCs. Turn off to prevent all Wake-on-LAN packets.</string>
@@ -618,7 +618,7 @@
     <string name="wake_relay_unreachable">Nightjar could not reach your wake relay (%1$s). Check that it is on and online, then try again.</string>
     <string name="wake_relay_elsewhere">Your wake relay (%1$s) is not on the same network as %2$s, so it could not wake it.</string>
     <string name="wake_relay_network">Nightjar could not open a connection on this network. Check your internet connection and try again.</string>
-    <string name="wake_relay_none">%1$s can\'t be woken from outside your home network yet. To wake it from away, set up desktop Nightjar on an always-on computer at home as a wake relay.</string>
+    <string name="wake_relay_none">%1$s can’t be woken from outside your home network yet. To wake it from away, open Nightjar on an always-on computer at home and turn on “Remote wake relay” in Settings › Streaming.</string>
     <string name="settings_section_controller">Controller</string>
     <string name="controller_editor_summary">Sticks, triggers, vibration, motion, and buttons</string>
     <string name="controller_settings_menu">Controller settings</string>
@@ -775,9 +775,6 @@
     <string name="hevc_low_latency_auto">Auto</string>
     <string name="hevc_low_latency_on">On</string>
     <string name="hevc_low_latency_off">Off</string>
-    <string name="stream_battery_hint_title">Battery optimisation is on</string>
-    <string name="stream_battery_hint">Android may stop Nightjar to save battery, which can end a long stream in the background. Exempting Nightjar from battery optimisation helps on most devices. Some makers also require the app to be allowed to start automatically in this device\'s battery settings; Android cannot set that for you.</string>
-    <string name="stream_battery_hint_open">Open battery settings</string>
     <string name="mic_only_notifications_hint">Microphone only is running, but its notifications are off, so its status and Stop button will not show.</string>
     <string name="title_decoder_cpu_warmup">Decoder CPU warm-up</string>
     <string name="summary_decoder_cpu_warmup">Try Light if decoding slows down when the CPU idles. Higher levels use more battery and generate more heat, so warm-up pauses when the device gets hot or Battery Saver is on.</string>
@@ -1185,4 +1182,10 @@
     <string name="title_av1_low_latency">AV1 low-latency flags</string>
     <string name="summary_av1_low_latency">Controls low-latency flags for AV1 decoders. Auto leaves them out once a decoder hung with them; choose Off if AV1 has sound but no picture.</string>
     <string name="applist_quit_screen_left">You left the screen before the PC answered, so %1$s was not quit.</string>
+    <string name="away_ready_address_chosen">Not ready yet: Nightjar only tries the address you chose for this PC, and that one works only at home. Set Connection address to Automatic.</string>
+    <string name="conn_metered_cap">“%1$s” in Settings limits how much.</string>
+    <string name="widget_wake_away">Ask someone at home to turn on %1$s: a wake signal from here rarely arrives.</string>
+    <string name="widget_wake_no_mac">Turn the PC on and open Nightjar once. After that, this button can wake it.</string>
+    <string name="widget_wake_failed">No wake signal was sent. Check that this device is on your home network.</string>
+    <string name="pc_problem_app_sound_missing">The PC is set to send only one app’s sound and can’t pick it up right now, so the stream is silent. It keeps trying. If the sound stays away, open the streaming app’s console on the PC, set “Audio source” to “System audio” and reconnect.</string>
 </resources>

@@ -32,6 +32,10 @@ impl Launcher {
         } else {
             &self.controller_mapping.name
         };
+        let players = nightjar_policy::controllers::Controllers::from_saved(
+            self.settings.controllers,
+            self.settings.multi_controller,
+        );
         // The controller, and what can be done with all of its mapping at the end of its name.
         let (chooser, more) = ui
             .horizontal(|ui| {
@@ -45,8 +49,10 @@ impl Launcher {
                         .selected_text(selected)
                         .show_ui(ui, |ui| {
                             for pad in &pads.pads {
+                                let player = players.sent_index(pad.index);
+                                let line = crate::pads_view::player_line(player, &pad.name);
                                 if ui
-                                    .selectable_label(pad.key == self.controller_key, &pad.name)
+                                    .selectable_label(pad.key == self.controller_key, line)
                                     .clicked()
                                 {
                                     commands.push(Command::EditController {
@@ -404,7 +410,8 @@ impl Launcher {
                 && !host.checking
                 && let Some(reason) = host.error.as_deref().filter(|s| !s.trim().is_empty())
             {
-                value_row(ui, tr("PC unreachable"), reason);
+                let why = crate::unreachable::unreachable_text(reason);
+                value_row(ui, tr("PC unreachable"), &why);
             }
             if let Some(gpu) = host
                 .info
@@ -1037,7 +1044,8 @@ impl Launcher {
                     }
                     if can_delete {
                         // The question's first frame: its button stands where Delete was and has
-                        // Delete's focus, so Cancel takes it. A second press must not lose the clip.
+                        // Delete's focus, so Cancel takes it. Neither a second press nor a
+                        // double-click must lose the clip.
                         let asked = Id::unique("clip-delete-asked");
                         if confirming {
                             let fresh =
@@ -1054,7 +1062,7 @@ impl Launcher {
                                 if yes.has_focus() {
                                     no.request_focus();
                                 }
-                            } else if yes.clicked() {
+                            } else if yes.clicked() && !yes.double_clicked() {
                                 confirm_delete = Some(clip.id.clone());
                             } else if no.clicked() {
                                 if no.has_focus() {

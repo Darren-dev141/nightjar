@@ -104,6 +104,10 @@ impl Launcher {
         apps: &Arc<Vec<App>>,
         commands: &mut Vec<Command>,
     ) {
+        // The first pairing opens this page: here is where its player reads that they can start.
+        if self.settings.setup_card_host == Some(host.id) && self.setup_card(ui, view) {
+            commands.push(Command::SaveSettings);
+        }
         let list = self.pc_list(view, host, apps);
         let shown: Vec<&App> = list.indices.iter().map(|&idx| &apps[idx]).collect();
         let running = running_app_id(host);

@@ -102,6 +102,33 @@ public class NetworkReturnRecoveryTest {
         assertEquals(1, warns.size());
     }
 
+    // Any other text is logged as a missing route, so this also ties ROUTE_SILENT to the core's.
+    @Test public void routeWaitWaitsForASilentPcUntilItAnswers() {
+        NightjarJni.ensureLibraryLoaded();
+        long[] now = {0L};
+        List<String> infos = new ArrayList<>();
+        List<String> warns = new ArrayList<>();
+        int outcome = NightjarJni.routeWait("192.168.1.50", 47989, 60000L, new NightjarJni.RouteWaitCallback() {
+            @Override public long nowMs() { return now[0]; }
+            @Override public String probe(String host, int port) {
+                if (now[0] >= 17_000L) return null;
+                now[0] += 400L;
+                return NightjarJni.ROUTE_SILENT;
+            }
+            @Override public boolean isCancelled() { return false; }
+            @Override public boolean sleep(long ms) {
+                now[0] += ms;
+                return true;
+            }
+            @Override public void logInfo(String line) { infos.add(line); }
+            @Override public void logWarn(String line) { warns.add(line); }
+        });
+        assertEquals(0, outcome);
+        assertEquals(17_000L, now[0]);
+        assertTrue(infos.get(0), infos.get(0).contains("answered before"));
+        assertTrue(warns.isEmpty());
+    }
+
     @Test public void routeWaitReturnsCancelledOnCancelOrInterruptedSleep() {
         NightjarJni.ensureLibraryLoaded();
         int cancelledBeforeProbe = NightjarJni.routeWait("192.168.1.50", 47989, 60000L, new NightjarJni.RouteWaitCallback() {

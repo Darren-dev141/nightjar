@@ -550,11 +550,23 @@ impl<'a> App<'a> {
         }
     }
 
-    /// Asks the PC for another bitrate mid-stream; its answer comes back as `Event::Bitrate`.
+    /// Asks the PC for another bitrate mid-stream; its answer comes back as `Event::RateChange`,
+    /// or as `Event::Bitrate` from a PC that takes it over HTTP only.
     pub(super) fn set_bitrate(&mut self, kbps: u32) {
         let Some(running) = &self.running else {
             return;
         };
+        if self.overlay.rates.offered {
+            let request = self.overlay.rates.change(kbps, Instant::now());
+            match running.session.send(ClientMessage::RateChange(request)) {
+                Ok(()) => self.overlay.bitrate_busy = true,
+                Err(e) => {
+                    self.overlay.rates.unsent();
+                    self.bitrate_answered(Err(e.to_string()), false);
+                }
+            }
+            return;
+        }
         let session_id = running.session_id;
         self.overlay.bitrate_busy = true;
         let client = running.client.detached();

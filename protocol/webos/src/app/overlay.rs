@@ -69,6 +69,7 @@ pub(super) struct Overlay {
     /// The bitrate the Picture card's slider shows, and a change on its way to the PC.
     pub(super) bitrate_kbps: u32,
     pub(super) bitrate_busy: bool,
+    pub(super) rates: crate::extras::Rates,
     /// The player moved the slider: the bitrate on its way is the player's, not the Doctor's.
     pub(super) bitrate_by_hand: bool,
     /// Under a bitrate the player set: what the next stream starts with, in kbps.
@@ -121,6 +122,7 @@ impl Default for Overlay {
             stalled: false,
             bitrate_kbps: 0,
             bitrate_busy: false,
+            rates: crate::extras::Rates::default(),
             bitrate_by_hand: false,
             next_start_kbps: None,
             shortcut_held: None,

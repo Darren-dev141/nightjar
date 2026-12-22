@@ -30,11 +30,7 @@ pub(super) fn refresh_pc(hosts: &mut Hosts, launcher: &mut Launcher, id: u64) ->
 }
 
 pub(super) fn library_running_for_quit(pc: Option<&hosts::Host>) -> bool {
-    // Another device's game is in the library alone: serverinfo names it to its owner.
-    // Only trust the live library with no native error (matching `hero_stage`).
-    pc.filter(|h| h.native.library_live && h.native.error.is_none())
-        .and_then(hosts::Host::library)
-        .is_some_and(|library| library.games.iter().any(|g| g.running))
+    pc.is_some_and(|pc| pc.native.library_running())
 }
 
 impl App {
@@ -295,6 +291,15 @@ impl App {
                                 tr("Could not wake the PC"),
                                 hosts::wake_relay::no_relay_message(&name),
                             );
+                        }
+                        hosts::WakeStart::Away { body } => {
+                            self.waking.end();
+                            self.away_wake.clear();
+                            self.launcher.ask(Dialog::WakeFailed {
+                                host,
+                                title: tr("Could not wake the PC").to_owned(),
+                                body,
+                            });
                         }
                         hosts::WakeStart::Disabled => {
                             self.waking.end();
@@ -866,6 +871,13 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
             Command::OpenWebUi(url) => {
                 if let Some((title, body)) = host_page::open_web_ui(&url, sdl::open_url) {
                     self.launcher.message(title, body);
+                }
+            }
+            // The value of `UIApplicationOpenSettingsURLString`: Nightjar's own page in Settings.
+            Command::OpenAppSettings => {
+                if let Err(e) = sdl::open_url("app-settings:") {
+                    eprintln!("nightjar: could not open the system's settings: {e}");
+                    self.launcher.toast(e);
                 }
             }
             // No browser to open a guide in (an Apple TV): Nightjar's own Help says the same.

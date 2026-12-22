@@ -184,6 +184,23 @@ fn back_up(path: &Path, suffix: &str) -> std::io::Result<()> {
     unreachable!("a free name")
 }
 
+/// Puts `from` in the place of `to`. Windows refuses that while a program has either open, as virus
+/// scanners and backup programs do for a moment, so there it is tried again for up to 70 ms.
+fn put_in_place(from: &Path, to: &Path) -> std::io::Result<()> {
+    // Only Windows refuses it; elsewhere an open file can be replaced.
+    #[cfg(windows)]
+    for wait in [10, 20, 40] {
+        match std::fs::rename(from, to) {
+            // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION.
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+            }
+            done => return done,
+        }
+    }
+    std::fs::rename(from, to)
+}
+
 /// Writes `bytes` to `path` whole or not at all: a temporary file of its own name, synced to disk,
 /// then renamed over `path`, so neither a crash nor a second writer leaves half a file. On Unix only
 /// the user can read it (0600): the identity holds the client's private key, the PIN lock its hash.
@@ -213,7 +230,7 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&temporary, path)
+        put_in_place(&temporary, path)
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&temporary);
@@ -1266,6 +1283,34 @@ fn new_color_lut_file_id(parsed: &nightjar_policy::color_lut::ParsedLut) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A virus scanner that looks at the file for a moment must not cost a pairing or a setting.
+    // Windows: only there an open file cannot be replaced.
+    #[cfg(windows)]
+    #[test]
+    fn a_save_waits_for_a_program_that_has_the_file_open_for_a_moment() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let dir = std::env::temp_dir().join(format!("nightjar-held-config-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hosts.json");
+        write_private(&path, b"old").unwrap();
+        let held = std::fs::File::options()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&path)
+            .unwrap();
+        let scanner = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            drop(held);
+        });
+        write_private(&path, b"new").unwrap();
+        scanner.join().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn controller_mappings_keeps_valid_entries_when_one_entry_is_corrupted() {

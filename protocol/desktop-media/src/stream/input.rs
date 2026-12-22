@@ -448,7 +448,7 @@ impl Streaming {
                         if self.drop_warp_echo(m.x, m.y) {
                             return;
                         }
-                        self.direct_motion.note_human_input();
+                        self.direct_motion.note_human_motion();
                         // The PC hid, locked or keeps re-centring its cursor: relative input
                         // starts before this motion goes, and it goes as relative motion, with
                         // what SDL had queued (relative mode flushes that).
@@ -463,7 +463,7 @@ impl Streaming {
                         }
                         self.send_absolute_position(map.reference(m.x, m.y));
                     } else {
-                        self.direct_motion.note_human_input();
+                        self.direct_motion.note_human_motion();
                         self.direct_motion
                             .send(m.xrel, m.yrel, self.settings.mouse_speed);
                     }
@@ -1206,10 +1206,10 @@ impl Streaming {
                     let release = crate::shortcuts::chord_for(Scope::Stream, Action::Capture)
                         .map(crate::shortcuts::Chord::text);
                     self.show_toast(match (on, release) {
-                        (true, Some(keys)) => trf("Input captured. {} releases it.", &[&keys]),
-                        (true, None) => tr("Input captured.").to_owned(),
+                        (true, Some(keys)) => trf("Your mouse and keyboard control the PC. {} frees them.", &[&keys]),
+                        (true, None) => tr("Your mouse and keyboard control the PC.").to_owned(),
                         (false, _) => {
-                            tr("Input released. Click the stream to capture it.").to_owned()
+                            tr("Your mouse and keyboard are free. Click the stream to control the PC again.").to_owned()
                         }
                     });
                     return;

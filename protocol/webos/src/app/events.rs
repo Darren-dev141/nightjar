@@ -58,6 +58,10 @@ impl<'a> App<'a> {
             self.pads.keep_rumbling(self.sdl, Instant::now());
             self.update_stats();
         }
+        if self.overlay.rates.unanswered(Instant::now()) {
+            self.overlay.bitrate_busy = false;
+            self.bitrate_answered(Err(tr("the PC did not answer").to_owned()), false);
+        }
         self.follow_curtain();
         self.hold_ok_tick(Instant::now());
         self.wake_step(Instant::now());
@@ -483,6 +487,13 @@ impl<'a> App<'a> {
                         .request(rubylight_protocol::stream_dvr::Op::QueryState);
                     let _ = running.session.send(ClientMessage::StreamDvr(request));
                 }
+                self.overlay.rates.offered = running
+                    .media
+                    .offers(rubylight_protocol::rate_change::RATE_CHANGE_MESSAGE_TYPE);
+                if self.overlay.rates.offered {
+                    let query = self.overlay.rates.query();
+                    let _ = running.session.send(ClientMessage::RateChange(query));
+                }
                 let mut curtain = nightjar_policy::launch_curtain::Curtain::new(Instant::now());
                 if curtain.offered(curtain_offered).is_none() {
                     self.overlay.curtain = Some(curtain);
@@ -772,14 +783,24 @@ impl<'a> App<'a> {
                     return;
                 }
                 self.overlay.bitrate_busy = false;
-                self.bitrate_answered(result);
+                self.bitrate_answered(result, false);
+            }
+            Event::RateChange { session_id, result } => {
+                if !self.is_running_session(session_id) {
+                    return;
+                }
+                let started = self.running.as_ref().map_or(0, |r| r.bitrate_kbps);
+                if let Some(result) = self.overlay.rates.answered(&result, started) {
+                    self.overlay.bitrate_busy = false;
+                    self.bitrate_answered(result, false);
+                }
             }
             Event::Doctor { session_id, answer } => {
                 if !self.is_running_session(session_id) {
                     return;
                 }
                 if let Some(result) = self.overlay.doctor.answered(answer, Instant::now()) {
-                    self.bitrate_answered(result);
+                    self.bitrate_answered(result, true);
                 }
                 if self.overlay.open {
                     self.dirty = true;
@@ -788,12 +809,13 @@ impl<'a> App<'a> {
         }
     }
 
-    /// The bitrate the PC changed the stream to, or why it did not.
-    fn bitrate_answered(&mut self, result: Result<u32, String>) {
+    /// The bitrate the PC changed the stream to, or why it did not. The PC's own `trial` ends with
+    /// the stream and names the encoder's bitrate, so a reconnect keeps the one from before it.
+    pub(super) fn bitrate_answered(&mut self, result: Result<u32, String>, trial: bool) {
         match result {
             Ok(kbps) => {
                 self.overlay.bitrate_kbps = kbps;
-                if let Some(running) = self.running.as_mut() {
+                if let Some(running) = self.running.as_mut().filter(|_| !trial) {
                     running.bitrate_kbps = kbps;
                 }
                 self.overlay.next_start_kbps = self

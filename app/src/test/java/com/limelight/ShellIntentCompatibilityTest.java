@@ -141,6 +141,19 @@ public class ShellIntentCompatibilityTest {
         }
     }
 
+    @Test
+    public void theFirstStartAfterAnAndroidUpdateOpensHomeToo() throws Exception {
+        cacheALibrary();
+        GlPreferences gl = GlPreferences.readPreferences(context);
+        gl.savedFingerprint = "before the update";
+        gl.writePreferences();
+        try (var controller = Robolectric.buildActivity(PcViewLifecycleTest.Library.class, new Intent(Intent.ACTION_MAIN)).create()) {
+            Intent forwarded = shadowOf(controller.get()).getNextStartedActivity();
+            assertEquals(ConsoleHomeActivity.class.getName(), forwarded.getComponent().getClassName());
+            assertTrue(controller.get().isFinishing());
+        }
+    }
+
     /** Home that counts its update checks instead of asking GitHub. */
     public static class CountingHome extends com.limelight.console.HomeShellTest.Home {
         int checks;
@@ -206,6 +219,22 @@ public class ShellIntentCompatibilityTest {
             assertFalse(staying.get().isFinishing());
         } finally {
             staying.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void thePcListOpensTheGamesItIsAskedForOnce() {
+        Intent asked = new Intent().putExtra(PcView.EXTRA_GAMES_UUID, "desk-id").putExtra(PcView.EXTRA_GAMES_NAME, "Desk");
+        android.os.Bundle state = new android.os.Bundle();
+        try (var list = Robolectric.buildActivity(PcViewLifecycleTest.Library.class, asked).setup()) {
+            Intent games = shadowOf(list.get()).getNextStartedActivity();
+            assertEquals(AppView.class.getName(), games.getComponent().getClassName());
+            assertEquals("desk-id", games.getStringExtra(AppView.UUID_EXTRA));
+            assertEquals("Desk", games.getStringExtra(AppView.NAME_EXTRA));
+            list.pause().stop().saveInstanceState(state);
+        }
+        try (var back = Robolectric.buildActivity(PcViewLifecycleTest.Library.class, asked).setup(state)) {
+            assertNull("not again on the way back", shadowOf(back.get()).getNextStartedActivity());
         }
     }
 

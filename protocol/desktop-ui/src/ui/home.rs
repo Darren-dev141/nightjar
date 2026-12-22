@@ -666,5 +666,3 @@ pub(super) fn badge_of(entry: &console::Entry) -> Badge {
 }
 
 mod actions;
-#[cfg(test)]
-pub(super) use actions::setup_line;

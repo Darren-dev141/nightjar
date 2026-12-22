@@ -1,5 +1,6 @@
 //! Tests for direct mouse motion, event-ordering marks and adaptive controller polling.
 
+use super::sc26_warp_echo_tests::test_shared;
 use super::*;
 
 #[test]

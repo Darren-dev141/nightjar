@@ -291,6 +291,7 @@ impl Streaming {
                 Notice::Stage(_)
                 | Notice::JoinWaits
                 | Notice::Reconnecting(_)
+                | Notice::WaitingFor(_)
                 | Notice::Started => {}
             }
         }

@@ -362,6 +362,13 @@ impl Host<'_> {
             cards::notice_row(ui, &text);
             ui.add_space(cards::GAP);
         }
+        if self.s.controllers_off_here(self.pads).is_some() {
+            let words = tr("Turn on controllers for this stream");
+            if menu_style::action(ui, Icon::Controller, words, None).clicked() {
+                self.s.turn_on_controllers(self.pads);
+            }
+            ui.add_space(cards::GAP);
+        }
         let problems = self.s.pc_problems(self.pads);
         // A still picture draws no frames of its own: the page asks for the next look.
         ui.ctx()
@@ -473,6 +480,12 @@ impl Host<'_> {
                     .is_some_and(|status| status.emergency_dismissed),
                 self.privacy_curtain.error.as_deref(),
             ),
+            // Which controller is which player. A guest's number is the PC's to give.
+            Module::Controller if !self.s.plan.join && self.s.sends_controllers() => {
+                for line in &self.pads.player_lines() {
+                    menu_style::note(ui, line);
+                }
+            }
             _ => {}
         }
         let rows: Vec<&'static str> = dock.page(module).map_or(Vec::new(), |p| {

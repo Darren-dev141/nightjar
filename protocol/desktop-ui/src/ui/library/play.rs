@@ -73,6 +73,8 @@ pub(in crate::ui) enum PlayWake {
     /// Asked for at this time. Not every app shows the wake it runs ([`View::waking`]).
     Asked(f64),
     Waking,
+    /// The wake failed and a dialog says so: only its Retry goes on to the game.
+    Failed,
     /// The PC answered at this time; its app list may still be on its way.
     Awake(f64),
 }
@@ -97,6 +99,7 @@ impl PlayWake {
     /// or could not be.
     pub fn step(self, waking: bool, online: bool, listed: bool, now: f64) -> WakeStep {
         match self {
+            Self::Failed => WakeStep::LetGo,
             _ if waking => WakeStep::Wait(Self::Waking),
             // From the next frame on: what is known of the list now can be from before the wake.
             Self::Asked(_) | Self::Waking if online => WakeStep::Wait(Self::Awake(now)),
@@ -438,6 +441,18 @@ impl Launcher {
             return;
         }
         if !matches!(self.dialog, Dialog::None) {
+            let over = match &self.dialog {
+                Dialog::WakeFailed { host, .. } => *host == pending.host,
+                // A wake that never began, away from home without a relay for one, says so in a
+                // plain message.
+                Dialog::Message { .. } => {
+                    view.waking.is_none() && matches!(pending.wake, Some(PlayWake::Asked(_)))
+                }
+                _ => false,
+            };
+            if over && let Some(wake) = self.pending_play.as_mut().and_then(|p| p.wake.as_mut()) {
+                *wake = PlayWake::Failed;
+            }
             return;
         }
         if pending.wake.is_some() {

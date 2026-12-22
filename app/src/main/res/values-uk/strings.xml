@@ -26,7 +26,7 @@
     <string name="pcview_menu_delete_pc">Прибрати ПК</string>
     <string name="pcview_menu_details">Переглянути деталі</string>
     <string name="pcview_menu_eol">GameStream припинено</string>
-    <string name="nettest_text_blocked">Трансляцію через інтернет може бути заблоковано.\nДля локальної трансляції перевірте брандмауер ПК.</string>
+    <string name="nettest_text_blocked">Схоже, ця мережа блокує трансляцію. Поза домом спробуйте іншу мережу чи точку доступу телефона або скористайтеся VPN, наприклад Tailscale. Удома перевірте брандмауер на ПК.</string>
     <string name="pairing">Сполучення…</string>
     <string name="pair_pc_offline">Розбудіть ПК і запустіть на ньому застосунок для трансляції.\nПідключіться до тієї самої мережі й спробуйте ще раз.</string>
     <string name="pair_pc_ingame">Зупиніть трансляцію на ПК, потім сполучіть знову.</string>
@@ -38,7 +38,7 @@
     <string name="wol_pc_online">Комп’ютер у мережі</string>
     <string name="wol_no_mac">Nightjar поки не може розбудити цей ПК. Увімкніть його самостійно й дайте Nightjar один раз підключитися. Після цього Nightjar зможе спробувати його розбудити.</string>
     <string name="wol_waking_pc">ПК прокидається…</string>
-    <string name="wol_fail">Не вдалося надіслати пакети Wake-on-LAN</string>
+    <string name="wol_fail">Nightjar не вдалося надіслати сигнал пробудження. Перевірте, чи цей пристрій під’єднано до домашньої мережі, і спробуйте ще раз.</string>
     <string name="unpair_success">Сполучення скасовано</string>
     <string name="unpair_fail">Не вдалося скасувати сполучення</string>
     <string name="unpair_error">Пристрій не було сполучено</string>
@@ -551,7 +551,7 @@
     <string name="wake_relay_unreachable">Nightjar не вдалося зв’язатися з ретранслятором пробудження (%1$s). Переконайтеся, що він увімкнений і в мережі, і спробуйте ще раз.</string>
     <string name="wake_relay_elsewhere">Ретранслятор пробудження (%1$s) не в тій самій мережі, що %2$s, тому не зміг його розбудити.</string>
     <string name="wake_relay_network">Nightjar не вдалося відкрити з’єднання в цій мережі. Перевірте підключення до інтернету й спробуйте ще раз.</string>
-    <string name="wake_relay_none">%1$s поки не можна розбудити з-поза домашньої мережі. Щоб будити його віддалено, налаштуйте Nightjar для комп’ютера на постійно увімкненому комп’ютері вдома як ретранслятор пробудження.</string>
+    <string name="wake_relay_none">%1$s поки не можна розбудити з-поза домашньої мережі. Щоб будити його віддалено, відкрийте Nightjar на постійно ввімкненому комп’ютері вдома й увімкніть «Ретранслятор віддаленого пробудження» в розділі «Налаштування › Трансляція».</string>
     <string name="settings_section_controller">Контролер</string>
     <string name="controller_editor_summary">Стіки, курки, вібрація, рух і кнопки</string>
     <string name="controller_settings_menu">Налаштування контролера</string>
@@ -719,9 +719,6 @@
     <string name="backup_restore_failed_generic">Резервну копію не вдалося відновити. Перевірте файл резервної копії та пароль, а потім спробуйте ще раз.</string>
     <string name="backup_sync_failed_generic">Резервну копію не вдалося зберегти в теку. Перевірте, чи тека досі доступна, а потім спробуйте ще раз.</string>
     <string name="mic_only_notifications_hint">Запущено «Лише мікрофон», але його сповіщення вимкнено, тому його статус і кнопка «Зупинити» не відображатимуться.</string>
-    <string name="stream_battery_hint">Android може зупиняти Nightjar для економії заряду, що може перервати довгу трансляцію у фоновому режимі. Виняток Nightjar з оптимізації батареї допомагає на більшості пристроїв. Деякі виробники також вимагають, щоб застосунку було дозволено автоматично запускатися в налаштуваннях батареї цього пристрою; Android не може налаштувати це за вас.</string>
-    <string name="stream_battery_hint_open">Відкрити налаштування батареї</string>
-    <string name="stream_battery_hint_title">Оптимізацію батареї увімкнено</string>
     <string name="webui_load_failed_body">Перевірте, що ПК увімкнено, його застосунок для трансляції запущено і цей пристрій перебуває в тій самій мережі. Потім спробуйте ще раз.</string>
     <string name="webui_load_failed_title">Не вдалося завантажити вебінтерфейс ПК</string>
     <string name="title_decoder_cpu_warmup">Прогрів процесора для декодування</string>
@@ -1134,4 +1131,10 @@
     <string name="title_av1_low_latency">Прапорці низької затримки AV1</string>
     <string name="summary_av1_low_latency">Керує прапорцями низької затримки для декодерів AV1. Авто не використовує їх, якщо декодер із ними завис; виберіть Вимк., якщо в AV1 є звук, але немає зображення.</string>
     <string name="applist_quit_screen_left">Ви залишили екран до відповіді ПК, тому гру %1$s не закрито.</string>
+    <string name="away_ready_address_chosen">Ще не готово: Nightjar пробує лише адресу, вибрану для цього ПК, а вона працює тільки вдома. Установіть для параметра «Адреса підключення» значення «Автоматично».</string>
+    <string name="conn_metered_cap">Витрату обмежує «%1$s» у налаштуваннях.</string>
+    <string name="widget_wake_away">Попросіть когось удома ввімкнути %1$s: сигнал звідси зазвичай не доходить.</string>
+    <string name="widget_wake_no_mac">Увімкніть ПК і один раз відкрийте Nightjar. Після цього кнопка зможе його розбудити.</string>
+    <string name="widget_wake_failed">Сигнал не надіслано. Перевірте, чи цей пристрій у домашній мережі.</string>
+    <string name="pc_problem_app_sound_missing">ПК налаштовано передавати звук лише одного застосунку, і зараз він не може його захопити, тому трансляція без звуку. Він продовжує спроби. Якщо звук не з’явиться, відкрийте на ПК консоль застосунку для трансляції, встановіть для «Audio source» значення «System audio» і перепід’єднайтеся.</string>
 </resources>

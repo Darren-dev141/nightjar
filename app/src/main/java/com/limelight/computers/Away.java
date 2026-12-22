@@ -7,6 +7,7 @@ import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.jni.NightjarPolicyJni;
+import com.limelight.nvstream.wol.WakeRelayKeys;
 import com.limelight.preferences.PreferenceConfiguration;
 
 /**
@@ -28,15 +29,45 @@ public final class Away {
                 .getBoolean(PreferenceConfiguration.INTERNET_PLAY_PREF_STRING, true);
     }
 
-    /** The advice ({@link ComputerDetails#awayAdvice}) for a PC as last polled. Reads the network interfaces. */
-    static int advice(Context context, ComputerDetails computer) {
-        // A pinned address is the only one tried, wherever this device is.
-        if (computer.state != ComputerDetails.State.OFFLINE || computer.serverCert == null
-                || computer.pinnedAddress != null || computer.anotherCertificate) {
-            return NONE;
+    /** What a poll of a PC says about being away: {@link ComputerDetails#fromAway} and {@link ComputerDetails#awayAdvice}. */
+    static final class Polled {
+        static final Polled NOTHING = new Polled(false, NONE);
+        private final boolean fromAway;
+        private final int advice;
+
+        private Polled(boolean fromAway, int advice) {
+            this.fromAway = fromAway;
+            this.advice = advice;
         }
-        return NightjarPolicyJni.awayAdvice(AwayWake.isAway(context, computer), computer.ownWay, onHere(context),
+
+        void noteOn(ComputerDetails computer) {
+            computer.fromAway = fromAway;
+            computer.awayAdvice = advice;
+        }
+    }
+
+    /** For a PC just polled. Reads the network interfaces. */
+    static Polled polled(Context context, ComputerDetails computer) {
+        if (computer.state != ComputerDetails.State.OFFLINE) return Polled.NOTHING;
+        boolean away = AwayWake.isAway(context, computer);
+        return new Polled(away, advice(context, computer, away));
+    }
+
+    private static int advice(Context context, ComputerDetails computer, boolean away) {
+        // A pinned address is the only one tried, wherever this device is.
+        if (computer.serverCert == null || computer.pinnedAddress != null || computer.anotherCertificate) return NONE;
+        return NightjarPolicyJni.awayAdvice(away, computer.ownWay, onHere(context),
                 computer.caps.internetPlayVersion(), computer.internetKey, computer.unreachable);
+    }
+
+    /**
+     * The address a check of playing {@code reached} from elsewhere goes to: the one it answered at, but at home the VPN
+     * or public address the player gave it, which its address at home says nothing of. Reads the network interfaces.
+     */
+    public static ComputerDetails.AddressTuple checkedAddress(Context context, ComputerDetails reached) {
+        ComputerDetails.AddressTuple given = reached.manualAddress;
+        boolean leadsIn = reached.ownWay && given != null && !AwayWake.isPrivate(given.address);
+        return leadsIn && !AwayWake.isAway(context, reached) ? given : reached.activeAddress;
     }
 
     /** What to do about the unreachable {@code computer}, or {@code otherwise} without advice. */
@@ -53,6 +84,43 @@ public final class Away {
     }
 
     /**
+     * Whether {@code computer} was last seen from another network than its own. There may be no advice there yet: why the
+     * way over the internet failed is known only some polls later, and a chosen address gets none at all.
+     */
+    private static boolean seenFromAway(ComputerDetails computer) {
+        return computer != null && computer.state == ComputerDetails.State.OFFLINE && computer.fromAway;
+    }
+
+    /** Whether waking {@code computer} from here takes one of its wake relays, which {@link HostActions#wake} asks. */
+    public static boolean wakesThroughRelay(Context context, ComputerDetails computer) {
+        if (!seenFromAway(computer)) return false;
+        WakeRelayKeys.Kept kept = new WakeRelayKeys(context).load(computer.uuid);
+        return kept != null && kept.hasRelay();
+    }
+
+    /**
+     * What to say when {@code computer} is woken from another network: a wake signal from here usually doesn't reach
+     * it, and what works. Null at home, while that is not known, and for a PC with a wake relay.
+     */
+    public static String wakeHint(Context context, ComputerDetails computer) {
+        return seenFromAway(computer) ? wakeAdvice(context, computer) : null;
+    }
+
+    /**
+     * Whether a wake signal from here usually doesn't reach a saved PC nothing has polled, as the widget has it, which
+     * asks no relay. Reads the network interfaces.
+     */
+    public static boolean wakeRarelyArrives(Context context, ComputerDetails computer) {
+        return AwayWake.isAway(context, computer);
+    }
+
+    private static String wakeAdvice(Context context, ComputerDetails computer) {
+        WakeRelayKeys.Kept kept = new WakeRelayKeys(context).load(computer.uuid);
+        if (kept == null) return context.getString(R.string.away_wake_unlikely, computer.displayName());
+        return kept.hasRelay() ? null : AwayWake.noRelay(computer.displayName()).in(context);
+    }
+
+    /**
      * Whether {@code computer} is set up for playing away from home and the step that is left if not, as a string
      * resource; 0 while nothing is known of it.
      */
@@ -63,6 +131,7 @@ public final class Away {
             case 2: return R.string.away_ready_turn_on_pc;
             case 3: return R.string.away_ready_connect_at_home;
             case 4: return R.string.away_ready_not_offered;
+            case 5: return R.string.away_ready_address_chosen;
             default: return 0;
         }
     }
@@ -78,6 +147,6 @@ public final class Away {
             return NONE;
         }
         return NightjarPolicyJni.awayReadiness(computer.ownWay, onHere(context),
-                computer.caps.internetPlayVersion(), computer.internetKey);
+                computer.caps.internetPlayVersion(), computer.internetKey, computer.pinnedAddress != null);
     }
 }

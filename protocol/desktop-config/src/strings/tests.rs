@@ -1175,6 +1175,16 @@ fn a_translated_text_is_not_used_bare() {
             if before.ends_with("==") || before.ends_with("!=") {
                 continue;
             }
+            // Neither does a pattern of a match, nor the name of a folder in a path.
+            let after = literal(&lexed.code[*start..]).map_or("", |(_, end)| {
+                lexed.code[*start + end..].trim_start()
+            });
+            if after.starts_with("=>")
+                || (after.starts_with('|') && !after.starts_with("||"))
+                || before.ends_with("folder.join(")
+            {
+                continue;
+            }
             if table.contains_key(text.as_str()) && !at.contains(&(file, *start)) {
                 found.push(format!("{file}:{}: {text:?}", line_of(&lexed.code, *start)));
             }
