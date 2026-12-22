@@ -176,7 +176,9 @@ public class SourceBeatWiringTest {
                     shownAt(stamps[last], readyNs[last], intervalNs) - shownAt(0, readyNs[last], intervalNs));
             int lost = 0;
             for (int i = last + 1; i < all; i++) {
-                assertTrue(hz + " Hz, picture " + i, stamps[i] > stamps[i - 1]);
+                // Equal: Smoothest lets a surplus picture share the refresh of the one before, which counts as lost.
+                assertTrue(hz + " Hz, picture " + i + " goes back by " + (stamps[i - 1] - stamps[i]),
+                        stamps[i] >= stamps[i - 1]);
                 long shown = shownAt(stamps[i], readyNs[i], intervalNs);
                 if (shown == shownAt(stamps[i - 1], readyNs[i - 1], intervalNs)) lost++;
                 assertTrue(hz + " Hz, picture " + i, shown - shownAt(0, readyNs[i], intervalNs) <= intervalNs);
