@@ -62,8 +62,8 @@ pub struct OwnRhythm {
     left_to_pc: bool,
     /// How long the rule has followed on end.
     followed_ns: i64,
-    /// How long a slower game has run on end without the rule or, once left to the PC, how long ago
-    /// that was.
+    /// How long a slower game has run without the rule, less the time the rule followed since. Once left
+    /// to the PC, how long ago that was.
     since_ns: i64,
     /// How long the PC keeps the game before the next try.
     wait_ns: i64,
@@ -120,7 +120,6 @@ impl OwnRhythm {
             return;
         }
         if !(1..=PAUSE_NS).contains(&step) {
-            (self.apart_ns, self.since_ns) = (0, 0);
             return;
         }
         self.apart_ns = match self.apart_ns {
@@ -128,7 +127,9 @@ impl OwnRhythm {
             apart => apart + (step - apart) / 16,
         };
         if follows {
-            self.since_ns = 0;
+            // Not back to 0: a game that hitches every few seconds is followed for a moment each time,
+            // and most of it would be evened out by nobody.
+            self.since_ns = (self.since_ns - step).max(0);
             self.followed_ns += step;
             if self.followed_ns >= FIRST_WAIT_NS {
                 self.wait_ns = FIRST_WAIT_NS;
@@ -335,6 +336,29 @@ mod tests {
             let mut stream = Stream::default();
             stream.play(120, &steps, true);
             assert!(stream.answers.is_empty(), "{what}: {:?}", stream.answers);
+        }
+    }
+
+    #[test]
+    fn a_game_with_a_hitch_every_few_seconds_goes_to_the_pc() {
+        for (what, steps) in [
+            // The rule finds the rhythm again only shortly before the next one.
+            (
+                "even, a picture late every 4 s",
+                [HALF.repeat(119), vec![50.0]].concat(),
+            ),
+            (
+                "uneven, a longer hitch every 9 s",
+                [EMULATOR.repeat(90), vec![300.0]].concat(),
+            ),
+        ] {
+            let mut stream = Stream::default();
+            stream.play(40, &steps, true);
+            assert!(
+                matches!(stream.answers[..], [(at, false)] if at < 20_000_000_000),
+                "{what}: {:?}",
+                stream.answers
+            );
         }
     }
 

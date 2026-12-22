@@ -5,6 +5,7 @@ import android.app.Application;
 import android.media.MediaCodec;
 import android.media.MediaFormat;
 
+import com.limelight.binding.audio.AvSyncOffset;
 import com.limelight.preferences.PreferenceConfiguration;
 
 import org.junit.Before;
@@ -18,6 +19,7 @@ import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowMediaCodec;
 import org.robolectric.util.ReflectionHelpers;
 
+import static com.limelight.binding.video.MediaCodecPhaseReportTest.unconstructed;
 import static com.limelight.binding.video.MediaCodecVsyncPacer.BEAT_HANDOFF_NS;
 import static com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_BALANCED;
 import static com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_CAP_FPS;
@@ -228,6 +230,27 @@ public class SourceBeatWiringTest {
             if (renderers[i].vsyncIntervalNs == 0) continue;
             for (long refresh : refreshes(renderers[i], periodNs)) assertEquals("renderer " + i, 0, refresh);
         }
+    }
+
+    /** These can also begin in the middle of a stream. */
+    @Test public void anUpscalerVulkanOrABluetoothDelayLeavesSlowerGamesToThePcAtOnce() throws Exception {
+        MediaCodecDecoderRenderer renderer = renderer(FRAME_PACING_BALANCED, REFRESH);
+        assertTrue(renderer.keepsSlowerGamesRhythm());
+        renderer.upscaler = unconstructed(GlesUpscaler.class);
+        assertFalse("upscaler", renderer.keepsSlowerGamesRhythm());
+        renderer.upscaler = null;
+        renderer.vulkanRenderer = new VulkanRendererBridge(0);
+        assertFalse("Vulkan", renderer.keepsSlowerGamesRhythm());
+        renderer.vulkanRenderer = null;
+        assertTrue(renderer.keepsSlowerGamesRhythm());
+        try {
+            AvSyncOffset.updateAvOffset(true, 150);
+            assertFalse("Bluetooth delay", renderer.keepsSlowerGamesRhythm());
+            for (long refresh : refreshes(renderer, 2 * REFRESH)) assertEquals(0, refresh);
+        } finally {
+            AvSyncOffset.clearAvOffset();
+        }
+        assertTrue(renderer.keepsSlowerGamesRhythm());
     }
 
     /** An uneven emulator: 25, 42 and 33 ms in turn, no rhythm to keep. */

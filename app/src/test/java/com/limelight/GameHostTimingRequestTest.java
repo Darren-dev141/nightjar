@@ -9,6 +9,7 @@ import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
+import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.TestHosts;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -81,6 +82,7 @@ public class GameHostTimingRequestTest {
         ReflectionHelpers.setField(renderer, "streamFrameRateMilliHz", 60_000);
         ReflectionHelpers.setField(renderer, "vsyncIntervalNs", AT_60_HZ);
         ReflectionHelpers.setField(game, "decoderRenderer", renderer);
+        ReflectionHelpers.setField(game, "app", new NvApp("Game", 73, false));
     }
 
     private static void assertSent(String... sent) {

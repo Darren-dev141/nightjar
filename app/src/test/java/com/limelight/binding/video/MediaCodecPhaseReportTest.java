@@ -1084,7 +1084,7 @@ public class MediaCodecPhaseReportTest {
     }
 
     /** An instance whose constructor never ran (no GL thread): only its presence is read. */
-    private static <T> T unconstructed(Class<T> type) throws Exception {
+    static <T> T unconstructed(Class<T> type) throws Exception {
         Field theUnsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
         theUnsafe.setAccessible(true);
         Object unsafe = theUnsafe.get(null);
