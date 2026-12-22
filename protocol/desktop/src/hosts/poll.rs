@@ -1,8 +1,8 @@
 //! Host worker events (`Event`), per-PC background worker lanes, mDNS discovery, STUN lookup and polling.
 
 use std::net::{IpAddr, Ipv4Addr};
-use std::sync::Arc;
 use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use nightjar_core::http::native_api::session::{ActionId, Session};
@@ -30,6 +30,16 @@ pub struct Selection {
     pub(super) link: Option<[u8; 32]>,
     pub(super) key: Option<String>,
     pub(super) migrate: bool,
+    /// Who answered a check of an announced address in this PC's place.
+    pub(super) strangers: Vec<Stranger>,
+}
+
+/// Another PC at an address where this one was thought to have announced itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stranger {
+    pub(super) address: String,
+    pub(super) server: String,
+    pub(super) name: String,
 }
 
 impl Hosts {
@@ -51,6 +61,7 @@ impl Hosts {
             link: source.and_then(|h| self.link_claims.get(&h.id).copied()),
             key: None,
             migrate: false,
+            strangers: Vec::new(),
         }
     }
 }
@@ -981,10 +992,13 @@ impl Hosts {
         let announced = host.announced.clone();
         let likely_online = host.reach == Reach::Online;
         let away = host.reach == Reach::Offline;
-        let selected = self.selection(self.get(id), record.server_id());
+        let mut selected = self.selection(self.get(id), record.server_id());
         let blocked: Vec<_> = selected.peers.iter().filter_map(Target::primary).collect();
         let manual = record.manual;
         let probe_identity = identity.clone();
+        let strangers = Arc::new(Mutex::new(Vec::new()));
+        let met = Arc::clone(&strangers);
+        let sighted = announced.clone();
         let poll = move || {
             let internet_enabled = !lan_only && internet_enabled_for(&record);
             let mut failure = PollFailure::default();
@@ -1008,13 +1022,25 @@ impl Hosts {
             }
             let probe_identity = Arc::clone(&identity);
             let probe_record = record.clone();
+            let probe_announced = announced.clone();
 
             let tried =
                 match poll_addresses_staggered(addresses, POLL_STAGGER_DELAY, move |address| {
                     let result =
                         client_for(&probe_identity, &probe_record, address).and_then(|c| {
-                            c.server_info_polled(likely_online)
-                                .map_err(|e| poll_error(&e))
+                            let checked = c.server_info_polled(likely_online);
+                            if probe_announced.iter().any(|a| a == address)
+                                && let Some(info) = stranger_at(&c, &checked, &probe_record)
+                            {
+                                met.lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .push(Stranger {
+                                        address: address.to_owned(),
+                                        server: info.unique_id,
+                                        name: info.hostname,
+                                    });
+                            }
+                            checked.map_err(|e| poll_error(&e))
                         });
                     match result {
                         Ok((info, _))
@@ -1104,6 +1130,12 @@ impl Hosts {
         };
         let accepted = self.run_on(id, lane, move || {
             poll().map(|event| {
+                let met = strangers.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                // As announced, not in the order they answered: IPv4 comes first.
+                selected.strangers = sighted
+                    .iter()
+                    .filter_map(|a| met.iter().find(|s: &&Stranger| s.address == *a).cloned())
+                    .collect();
                 selected.finish(event, manual, |server, probe, cert| {
                     try_poll_ip(
                         &super::shared_pool_for(&probe_identity),
@@ -1185,6 +1217,24 @@ pub(super) fn punches_now(away: bool, tunnel_up: impl FnOnce() -> bool) -> bool 
 /// the host has transitioned to `Reach::Offline`.
 pub(super) fn should_punch_for_tunnel(address: &str, tunnel_active: impl FnOnce() -> bool) -> bool {
     nightjar_policy::hosts::is_tunnel_address(address) || tunnel_active()
+}
+
+/// Who answered instead of the saved PC. Its certificate is all a paired PC's check learns, so
+/// the other one is asked once more, over HTTP: the answer is only a hint where to look next.
+pub(super) fn stranger_at(
+    client: &nightjar_core::http::HostClient,
+    checked: &Result<(ServerInfo, InfoPath), nightjar_core::http::Error>,
+    record: &HostRecord,
+) -> Option<ServerInfo> {
+    let info = match checked {
+        Ok((info, _)) => info.clone(),
+        Err(nightjar_core::http::Error::CertificateMismatch) => {
+            client.server_info_http(true).ok()?
+        }
+        Err(_) => return None,
+    };
+    let known = record.server_id();
+    (!known.is_empty() && !info.unique_id.is_empty() && info.unique_id != known).then_some(info)
 }
 
 /// Whether Play over the internet is allowed for `record`, combining the global setting

@@ -41,6 +41,15 @@ fn a_pc_added_by_address_is_paired_once_it_answers() {
         step(Some((Unknown, false)), true, true, true),
         AddedStep::NoAnswer
     );
+    // Added again because it is away: the player learns that it did not answer.
+    assert_eq!(
+        step(Some((Offline, true)), true, true, false),
+        AddedStep::Wait
+    );
+    assert_eq!(
+        step(Some((Offline, true)), false, true, true),
+        AddedStep::NoAnswer
+    );
     // Paired already, removed again, or the player opened something else meanwhile.
     assert_eq!(
         step(Some((Online, true)), false, true, false),

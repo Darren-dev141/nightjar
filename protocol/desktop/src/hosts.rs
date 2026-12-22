@@ -56,7 +56,7 @@ pub(crate) use poll::poll_addresses_for;
 #[cfg(test)]
 use poll::punches_now;
 pub use poll::{Event, WorkstationEvent};
-use poll::{away_address, internet_reply, public_ipv4};
+use poll::{Stranger, away_address, internet_reply, public_ipv4};
 pub use power::*;
 
 pub use nightjar_desktop_config::hosts_types::{Waker, device_name, merge_native};
@@ -421,6 +421,7 @@ impl Hosts {
             asked_poll: None,
             asked_again: false,
             announced: Vec::new(),
+            instead_of: None,
             recheck_until: None,
             pinned_check: false,
             via_remote: None,
@@ -493,6 +494,7 @@ impl Hosts {
         self.list
             .iter()
             .filter(|h| h.record.manual || h.record.server_certificate.is_some())
+            .filter(|h| h.instead_of.is_none())
             .map(|h| h.record.clone())
             .collect()
     }
@@ -658,13 +660,23 @@ impl Hosts {
                     .as_deref()
                     .is_some_and(|a| a.eq_ignore_ascii_case(address))
         };
+        // A known PC may have left the address: the router gave it to another PC, or this is
+        // another network with the same addresses. Then the answer says which PC was added.
+        let there = |h: &Host| {
+            h.record.unique_id.is_empty()
+                || h.reach == Reach::Unknown
+                || (h.reach == Reach::Online && h.connect_address().eq_ignore_ascii_case(address))
+        };
         let listed = self
             .list
             .iter()
-            .position(|h| here(h) && http_port(h.record.http_port) == wanted);
-        if let Some(host) = listed.map(|at| &mut self.list[at]) {
-            host.record.manual = true;
-            let id = host.id;
+            .filter(|h| here(h) && http_port(h.record.http_port) == wanted)
+            .min_by_key(|h| !there(h))
+            .map(|h| (h.id, there(h)));
+        if let Some((id, true)) = listed {
+            if let Some(host) = self.get_mut(id) {
+                host.record.manual = true;
+            }
             self.poll_one(id);
             return id;
         }
@@ -674,6 +686,9 @@ impl Hosts {
             manual: true,
             ..Default::default()
         });
+        if let Some(host) = self.get_mut(id) {
+            host.instead_of = listed.map(|(known, _)| known);
+        }
         // A PC added by its LAN address gets this network's WAN address too (Moonlight V+ PC).
         if address.parse::<Ipv4Addr>().is_ok_and(|a| a.is_private()) {
             self.find_remote_address(id);
@@ -783,6 +798,25 @@ impl Hosts {
             id = next;
         }
         id
+    }
+
+    /// The poll of a PC added by a listed one's address is over. One that answered is a PC of its
+    /// own by now, or was merged into its record. With no answer it can only mean the listed PC.
+    /// True when the saved hosts changed.
+    pub(super) fn settle_added(&mut self, id: u64, answered: bool) -> bool {
+        let Some(known) = self.get_mut(id).and_then(|h| h.instead_of.take()) else {
+            return false;
+        };
+        if answered || self.get(known).is_none() {
+            return true;
+        }
+        self.remove(id);
+        self.record_merge(id, known);
+        if let Some(host) = self.get_mut(known) {
+            host.record.manual = true;
+        }
+        self.poll_one(known);
+        true
     }
 
     /// Records that `gone` was merged into `keep`, updating any transitive chain.

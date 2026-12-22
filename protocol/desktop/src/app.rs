@@ -590,7 +590,8 @@ pub(crate) fn added_step(
     match pc {
         // A PC that forgot this device still reads as paired until it answers.
         Some((_, true)) if busy && !late => AddedStep::Wait,
-        None | Some((_, true)) => AddedStep::Done,
+        // A paired PC that is away gets the same words: its owner added it again to find it.
+        None | Some((hosts::Reach::Online, true)) => AddedStep::Done,
         Some(_) if !free => AddedStep::Done,
         Some((hosts::Reach::Online, _)) if !busy => AddedStep::Pair,
         // Apple's systems refuse the first try while they still ask about the local network.
