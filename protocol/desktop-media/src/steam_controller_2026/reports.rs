@@ -396,6 +396,26 @@ impl Sc26Manager {
         delivered
     }
 
+    /// Standard rumble for the controllers sent as `index`, or for every one when `None`. The
+    /// worker keeps it going until zero and leaves it out while the host sends `0x5504` haptics.
+    pub fn rumble(&self, index: Option<u16>, low: u16, high: u16) {
+        let Sc26Driver::Async {
+            worker: Some(w), ..
+        } = &self.driver
+        else {
+            return;
+        };
+        for c in &self.controllers {
+            if c.linked && !c.refused && index.is_none_or(|index| u16::from(c.sent_as) == index) {
+                w.send(WorkerCmd::Rumble {
+                    path: c.info.path.clone(),
+                    low,
+                    high,
+                });
+            }
+        }
+    }
+
     /// Routes host `0x5505` (`SteamSettings`) directly to matching SC26 hardware via HID feature
     /// report, filtering link-owned registers on Bluetooth LE and restoring link settings after
     /// `LOAD_DEFAULT_SETTINGS` (`0x8E`).

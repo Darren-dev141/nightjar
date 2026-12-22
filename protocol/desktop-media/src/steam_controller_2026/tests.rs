@@ -833,6 +833,58 @@ fn enumerate_filters_non_sc26_valve_and_lizard_before_busid_lookup() {
 }
 
 #[test]
+fn worker_repeats_standard_rumble_until_zero_and_drops_it_for_steam_haptics() {
+    // nightjar#298: a host that emulates another controller sends standard rumble, and only when
+    // it changes. The firmware stops by itself, so the worker has to repeat the report.
+    let state = Arc::new(Mutex::new(MockState {
+        devices: vec![sc26_info(SC26_USB_PRODUCT_ID, "1-8")],
+        ..Default::default()
+    }));
+    let registry = Registry::new();
+    let mut mgr = Sc26Manager::with_worker_backend_intervals(
+        Arc::new(MockBackend(Arc::clone(&state))),
+        Duration::from_millis(20),
+        Duration::from_millis(1000),
+    );
+    let wait_for = |what: &str, done: &mut dyn FnMut() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done() {
+            assert!(Instant::now() < deadline, "timed out: {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait_for("open", &mut || {
+        let _ = mgr.scan(&registry, &[], false, 16, false);
+        mgr.count() == 1
+    });
+    let written = |report: &[u8]| {
+        let st = state.lock().unwrap();
+        st.written_outputs.iter().filter(|w| *w == report).count()
+    };
+    let on = [0x80, 0, 0xFF, 0xFF, 0x34, 0x12, 0, 0xCD, 0xAB, 0];
+    let off = [0x80, 0, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0];
+
+    mgr.rumble(Some(1), 0x1234, 0xABCD);
+    mgr.rumble(Some(0), 0x1234, 0xABCD);
+    wait_for("repeated rumble", &mut || written(&on) >= 3);
+
+    mgr.rumble(None, 0, 0);
+    wait_for("stop", &mut || written(&off) == 1);
+    let after_stop = written(&on);
+    std::thread::sleep(Duration::from_millis(250));
+    assert_eq!((written(&on), written(&off)), (after_stop, 1));
+
+    // Steam haptics replace standard rumble, which would otherwise play a second time.
+    let haptic = [0x82, 0, 2, 0xFA];
+    assert!(mgr.handle_haptic(&SteamHaptic::new(0, &haptic).unwrap()));
+    mgr.rumble(Some(0), 0x1234, 0xABCD);
+    wait_for("haptic", &mut || written(&haptic) == 1);
+    std::thread::sleep(Duration::from_millis(250));
+    assert_eq!(written(&on), after_stop);
+    mgr.shutdown();
+}
+
+#[test]
 fn worker_runs_hid_io_keepalive_arbitration_and_ble_drop_off_main_thread() {
     use nightjar_policy::sc26_hid::{
         CMD_CLEAR_DIGITAL_MAPPINGS, CMD_SET_DEFAULT_DIGITAL_MAPPINGS, INPUT_REPORT_WIRELESS_ID,

@@ -646,6 +646,11 @@ impl Gamepads {
         if self.disable_rumble {
             return;
         }
+        self.sc26.rumble(
+            Some(index),
+            shape(low, self.rumble_feel),
+            shape(high, self.rumble_feel),
+        );
         for pad in self.sent_as(index) {
             if pad.audio.as_ref().is_some_and(|audio| audio.active())
                 || pad.bt_audio.as_ref().is_some_and(|bt| bt.active())
@@ -684,6 +689,7 @@ impl Gamepads {
 
     /// Stops local rumble and trigger rumble across every open pad (e.g. when Quick Suspend pauses).
     pub fn stop_rumble(&self) {
+        self.sc26.rumble(None, 0, 0);
         for pad in &self.pads {
             // SAFETY: open gamepads.
             unsafe {
