@@ -87,6 +87,9 @@ pub enum Command {
         app: i32,
     },
     Pair(u64),
+    /// Pair with the PC that answers in this one's place now, and put it there if it is the same
+    /// PC, set up again.
+    PairAgain(u64),
     PairOtp {
         host: u64,
         pin: String,

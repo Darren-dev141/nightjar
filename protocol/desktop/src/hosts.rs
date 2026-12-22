@@ -850,6 +850,34 @@ impl Hosts {
         true
     }
 
+    /// Gives PC `new` what the user chose for `old`, when both have one name and something else
+    /// answers where `old` was: it is that PC, set up again. Their keys in the saved lists, or None
+    /// when it may be another PC.
+    pub fn take_over(&mut self, old: u64, new: u64) -> Option<(String, String)> {
+        let gone = self.get(old).filter(|h| {
+            h.id != new
+                && h.reach == Reach::Offline
+                && h.error.as_deref() == Some(ANOTHER_PC_ANSWERS)
+        })?;
+        let before = gone.record.clone();
+        let host = self
+            .get_mut(new)
+            .filter(|h| !before.name.is_empty() && h.record.name == before.name)?;
+        let now = &mut host.record;
+        now.alias = now.alias.take().or(before.alias);
+        now.pace = now.pace.take().or(before.pace);
+        now.settings = now.settings.take().or(before.settings);
+        for (key, settings) in before.app_settings {
+            now.app_settings.entry(key).or_insert(settings);
+        }
+        now.quit_on_leave.extend(before.quit_on_leave);
+        if now.own_wake_macs.is_empty() {
+            now.own_wake_macs = before.own_wake_macs;
+        }
+        crate::logfile::add_secrets(now);
+        Some((before.unique_id, now.unique_id.clone()))
+    }
+
     pub fn load_wake_relay_keys(&mut self, dir: &std::path::Path) {
         self.wake_relay_keys = wake_relay::KeysStore::open(dir);
     }

@@ -1356,6 +1356,9 @@ impl App {
                 }
                 HostEvent::Paired { id, result, .. } => {
                     let id = self.hosts.canonical_id(id);
+                    if result.is_ok() {
+                        self.paired_again(id);
+                    }
                     if let Dialog::Pairing { host, .. } = &mut self.launcher.dialog
                         && self.hosts.canonical_id(*host) == id
                     {

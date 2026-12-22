@@ -1104,6 +1104,40 @@ impl Store {
         self.forget_classic_apps(host);
     }
 
+    /// The games of PC `from` in the recent and favourite lists, and the one to open, become `to`'s.
+    pub fn move_games(
+        &self,
+        from: &str,
+        to: &str,
+        recents: &mut [Recent],
+        favourites: &mut [Favourite],
+    ) -> std::io::Result<()> {
+        let moved = |host: &mut String| {
+            let own = !from.is_empty() && host == from;
+            if own {
+                *host = to.to_owned();
+            }
+            usize::from(own)
+        };
+        if recents
+            .iter_mut()
+            .map(|r| moved(&mut r.host))
+            .sum::<usize>()
+            > 0
+        {
+            self.save_recents(recents)?;
+        }
+        let stars = favourites.iter_mut().map(|f| moved(&mut f.host));
+        if stars.sum::<usize>() > 0 {
+            self.save_favourites(favourites)?;
+        }
+        let mut open_play = self.open_play();
+        if open_play.game.as_mut().map_or(0, |g| moved(&mut g.host)) > 0 {
+            self.save_open_play(&open_play)?;
+        }
+        Ok(())
+    }
+
     /// Everything kept for a PC that is removed: its library, its covers, and its games in the
     /// recent and favourite lists. Returns both lists as they are now.
     pub fn forget_host(

@@ -234,6 +234,27 @@ impl App {
                 });
                 self.hosts.pair(host, pin, None);
             }
+            Command::PairAgain(host) => {
+                let Some(pc) = self.hosts.get(host) else {
+                    return;
+                };
+                // A card of its own, so the pairing with the old PC stays until the new one is
+                // made: this can be another PC after all.
+                let (address, port) = (pc.record.address.clone(), pc.record.http_port);
+                let new = self.hosts.add_typed(&address, Some(port));
+                let known = self
+                    .hosts
+                    .get(new)
+                    .filter(|pc| pc.paired() && pc.reach == hosts::Reach::Online);
+                if let Some(known) = known {
+                    let words = trf("{} is online.", &[&known.display_name()]);
+                    self.launcher.toast(words);
+                    return;
+                }
+                self.pair_again = Some((host, new));
+                self.pair_when_answered(new);
+                self.save_hosts();
+            }
             Command::PairOtp {
                 host,
                 pin,

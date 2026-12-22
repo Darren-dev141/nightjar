@@ -532,6 +532,26 @@ impl App {
         self.added = Some((id, self.launcher.screen, Instant::now() + ADDED_WAIT));
     }
 
+    /// PC `id` has paired. If that began with "Pair again" on another card, it takes its place.
+    pub(crate) fn paired_again(&mut self, id: u64) {
+        let asked = self.pair_again;
+        let Some((old, _)) = asked.filter(|(_, new)| self.hosts.canonical_id(*new) == id) else {
+            return;
+        };
+        self.pair_again = None;
+        let replaced = replace_host(
+            &mut self.hosts,
+            &self.store,
+            &mut self.launcher.recents,
+            &mut self.launcher.favourites,
+            &mut self.launcher.open_game,
+            (old, id),
+        );
+        if replaced.is_err() {
+            self.save_failed();
+        }
+    }
+
     /// Starts pairing with a PC added by its address once it answers, as Android and webOS do, or
     /// says that nothing answered. Whether anything changed on screen.
     pub(crate) fn pair_added_step(&mut self) -> bool {
@@ -699,6 +719,24 @@ pub(crate) fn remove_host(
     }
     hosts.remove(id);
     save_hosts(store, hosts)
+}
+
+/// Puts PC `new` in the place of `old`, which was set up again: the name given here, the settings,
+/// the recent games and the favourites go on there, and the old card goes. With another name of
+/// its own, `new` may be another PC, and both stay.
+pub(crate) fn replace_host(
+    hosts: &mut Hosts,
+    store: &config::Store,
+    recents: &mut Vec<config::Recent>,
+    favourites: &mut Vec<config::Favourite>,
+    open_game: &mut Option<config::OpenGame>,
+    (old, new): (u64, u64),
+) -> std::io::Result<()> {
+    let Some((from, to)) = hosts.take_over(old, new) else {
+        return Ok(());
+    };
+    let moved = store.move_games(&from, &to, recents, favourites);
+    remove_host(hosts, store, recents, favourites, open_game, old).and(moved)
 }
 
 /// Minimum analog stick magnitude on `LEFTX`/`LEFTY` that breaks an idle launcher out of

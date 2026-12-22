@@ -137,6 +137,8 @@ struct App {
     /// A PC just added by its address, the page it was added on, and until when its first answer
     /// starts the pairing (`pair_added_step`).
     added: Option<(u64, Screen, Instant)>,
+    /// The card that asked for "Pair again" last, and the one its PC was met on (`paired_again`).
+    pair_again: Option<(u64, u64)>,
     identity: Option<Receiver<Result<ClientIdentity, String>>>,
     shortcut_file: Option<(bool, sdl::FileChoice)>,
     /// Where Export latency CSV saves the last stream's measurements, being chosen.
@@ -1196,6 +1198,7 @@ fn init_app_inner(
         quitting_on_leave: None,
         pending_end: None,
         added: None,
+        pair_again: None,
         identity: None,
         shortcut_file: None,
         latency_csv_file: None,
