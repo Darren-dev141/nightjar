@@ -486,7 +486,6 @@ fn button_size(tv: bool) -> Size {
     Size {
         height: design_tokens::SIZE_TOUCH_MIN * if tv { 1.5 } else { 1.0 },
         font: if tv { text::SECTION } else { text::LABEL },
-        radius: radius::CONTROL,
         ..Size::CONTROL
     }
 }

@@ -400,8 +400,9 @@ impl Launcher {
                         } else {
                             Badge::None
                         };
-                        let response = bare_poster(ui, cover, &app.name, art, badge, slots.width);
-                        let dots = cover_dots(ui, &response, response.rect, badge);
+                        let response =
+                            poster(ui, cover, &app.name, art, badge, Caption::NAME, slots.width);
+                        let dots = cover_dots(ui, &response, response.rect);
                         (response, dots)
                     };
                     request_cover(ui, view, id, app.id as u32, &response, commands);
@@ -809,7 +810,7 @@ impl Launcher {
         } else {
             trf("{} devices want to pair", &[&(more + 1)])
         };
-        let banner = button(ui, Some(Icon::Key), &words, Tone::Raised, Size::CONTROL);
+        let banner = button(ui, Some(Icon::Key), &words, Tone::Quiet, Size::CONTROL);
         self.focus_item(&banner, "pairing-banner", false);
         if banner.clicked() {
             self.dialog = if more == 0 {
@@ -1041,7 +1042,11 @@ impl Launcher {
                     let name = chip_label(chip);
                     let selected = chip.filter == self.library_filter;
                     let key = chip.filter.key();
-                    let tone = if selected { Tone::Selected } else { Tone::Chip };
+                    let tone = if selected {
+                        Tone::Selected
+                    } else {
+                        Tone::Quiet
+                    };
                     let icon = if chip.filter == console::LibraryFilter::All {
                         None
                     } else if selected {
@@ -1056,7 +1061,7 @@ impl Launcher {
                         &name,
                         Some(chip.count),
                         tone,
-                        Size::CHIP,
+                        Size::COMPACT,
                     );
                     r.widget_info(|| {
                         egui::WidgetInfo::selected(
@@ -1332,7 +1337,7 @@ impl Launcher {
         let (columns, width) = grid_up_to(ui.available_width(), self.cover_widest());
         // A focused cover rises from its foot with its ring around it: the first line keeps that
         // clear of the chips, with a gap.
-        ui.add_space(ring_clearance(width).max(LIFT));
+        ui.add_space(LIFT);
         ui.spacing_mut().item_spacing.y = GRID_ROW_GAP;
         let total_rows = shown.len().div_ceil(columns);
         let mut pinned = Vec::with_capacity(3);
@@ -1350,7 +1355,7 @@ impl Launcher {
         draw_culled_rows(
             ui,
             total_rows,
-            cover_height(width),
+            cover_height(width) + caption_height(2),
             &pinned,
             |ui, row_idx| {
                 let start = row_idx * columns;
@@ -1359,14 +1364,16 @@ impl Launcher {
                     ui.spacing_mut().item_spacing.x = POSTER_GAP;
                     for (col_idx, &entry_idx) in line.iter().enumerate() {
                         let is_first = row_idx == 0 && col_idx == 0 && std::mem::take(&mut first);
+                        let entry = &pool[entry_idx];
+                        // Its launcher under its name: this grid holds the games of all of them.
+                        let store = entry.best().store.as_deref();
+                        let store = store.map(|key| console::store_name(key, ""));
+                        let caption = Caption {
+                            lines: 2,
+                            about: store.as_deref(),
+                        };
                         self.library_cover(
-                            ui,
-                            view,
-                            None,
-                            &pool[entry_idx],
-                            width,
-                            is_first,
-                            commands,
+                            ui, view, None, entry, caption, width, is_first, commands,
                         );
                     }
                 });
@@ -1438,6 +1445,7 @@ impl Launcher {
         view: &View<'_>,
         row: Option<&str>,
         entry: &console::Entry,
+        caption: Caption<'_>,
         width: f32,
         first: bool,
         commands: &mut Vec<Command>,
@@ -1451,18 +1459,11 @@ impl Launcher {
         } else {
             Badge::None
         };
-        // Named under the cover, on Home's shelves and in the grid of all games alike.
         let cover_id = cover.map_or_else(
             || Id::unique(("cover-in", &entry.key)),
             |c| Id::unique(("cover-in", c.host, c.app_id)),
         );
-        // The store is already identified by its shelf header.
-        let store = entry
-            .best()
-            .store
-            .as_deref()
-            .filter(|_| !row.is_some_and(|name| name.starts_with("row:store:")));
-        let response = poster_with_store(ui, cover_id, &entry.title, art, badge, store, width);
+        let response = poster(ui, cover_id, &entry.title, art, badge, caption, width);
         if let Some(c) = cover {
             request_cover(ui, view, c.host, c.app_id, &response, commands);
         }
@@ -1472,7 +1473,7 @@ impl Launcher {
         };
         self.focus_card(&response, &key, &entry.key, first);
         let image = Rect::from_min_size(response.rect.min, vec2(width, cover_height(width)));
-        let dots = cover_dots(ui, &response, image, badge);
+        let dots = cover_dots(ui, &response, image);
         let best = entry.best();
         if response.clicked() {
             self.open(Screen::Game {
@@ -1842,8 +1843,8 @@ pub(super) use helpers::{
     PendingPlay, PlayState, card_neighbour, clicked_for, entry_index_in, favourite_key,
     favourite_neighbour, game_action_clicked, head_refresh, host_clicked, is_running_entry,
     length_name, library_loading, loading_covers, pc_card_clicked, policy_control, resume_target,
-    ring_clearance, running_app_id, running_entry, running_target, shown_art, shown_cover_art,
-    small_stream_offer, summary_sources,
+    running_app_id, running_entry, running_target, shown_art, shown_cover_art, small_stream_offer,
+    summary_sources,
 };
 pub use helpers::{
     asked_start, at_sentence_start, join_target, playing_elsewhere, policy_role, running_name,

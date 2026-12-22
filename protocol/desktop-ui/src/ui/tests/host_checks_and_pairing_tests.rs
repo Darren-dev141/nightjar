@@ -313,7 +313,7 @@ fn covers_name_the_game_inside_without_art_and_under_art_always() {
     let rect = f.ctx.read_response(focused_id).expect("cover rect").rect;
     assert_eq!(
         rect.height(),
-        super::cards::cover_height(rect.width()),
+        super::covers::cover_height(rect.width()),
         "exact 2:3 cover slot"
     );
     assert_eq!(count(&f, "Game 01"), 0, "unfocused Game 01 stays clean");

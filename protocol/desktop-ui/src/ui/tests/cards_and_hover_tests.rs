@@ -650,8 +650,8 @@ fn every_tile_pair_clears_the_night_canvas() {
         let l = cards::tile_luminance(c);
         (l.max(canvas) + 0.05) / (l.min(canvas) + 0.05)
     };
-    for pair in 0..12 {
-        let (top, bottom) = super::cards::tile_colors(pair);
+    for pair in 0..nightjar_policy::tile::TILE_HUES as usize {
+        let (top, bottom) = super::covers::tile_colors(pair);
         assert!(
             contrast(top) >= 1.49,
             "pair {pair} top {top:?}: {}",
@@ -665,41 +665,6 @@ fn every_tile_pair_clears_the_night_canvas() {
         assert!(
             cards::tile_luminance(bottom) <= cards::tile_luminance(top),
             "pair {pair}: a flat tile or descending gradient"
-        );
-    }
-}
-
-/// On a landscape thumb the disc is a whole circle: its radius scales by the shorter side and
-/// its centre keeps the whole disc between the top and bottom. On a portrait tile it is unchanged.
-#[test]
-fn the_tile_disc_stays_a_circle_on_a_landscape_thumb() {
-    use nightjar_policy::tile::title_hash;
-    let landscape = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 200.0));
-    let portrait = Rect::from_min_size(Pos2::ZERO, vec2(200.0, 300.0));
-    for title in [
-        "Brightwater",
-        "Racing Game",
-        "Celeste",
-        "A Very Long Game Title Indeed",
-    ] {
-        let hash = title_hash(title);
-        let (center, radius) = super::cards::tile_disc(landscape, hash);
-        assert!(
-            (radius - 200.0 * super::design_tokens::TILE_DISC_SCALE / 2.0).abs() < 1e-3,
-            "{title}: radius {radius}"
-        );
-        assert!(
-            center.y - radius >= landscape.top() && center.y + radius <= landscape.bottom(),
-            "{title}: disc escapes top/bottom: {center:?} r={radius}"
-        );
-        let (p_center, p_radius) = super::cards::tile_disc(portrait, hash);
-        assert!(
-            (p_radius - 200.0 * super::design_tokens::TILE_DISC_SCALE / 2.0).abs() < 1e-3,
-            "{title}: portrait radius {p_radius}"
-        );
-        assert!(
-            p_center.y - p_radius >= portrait.top() && p_center.y + p_radius <= portrait.bottom(),
-            "{title}: portrait disc escapes: {p_center:?} r={p_radius}"
         );
     }
 }

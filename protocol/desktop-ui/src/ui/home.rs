@@ -335,15 +335,13 @@ impl Launcher {
                     for (index, item) in starred.iter().enumerate() {
                         let covered = has_cover(item.host, item.app_id);
                         let art = shown_cover_art(view, item.host, item.app_id, covered);
-                        let store_key = entry_for(item.host, item.app_id)
-                            .and_then(|e| e.best().store.as_deref());
-                        let response = poster_with_store(
+                        let response = poster(
                             ui,
                             Id::unique(("cover-in", item.host, item.app_id)),
                             &item.title,
                             art,
                             Badge::None,
-                            store_key,
+                            Caption::NAME,
                             cover_w,
                         );
                         if covered {
@@ -367,7 +365,7 @@ impl Launcher {
                                 None => this.focus_screen = true,
                             }
                         }
-                        let dots = cover_dots(ui, &response, shelf_image(&response), Badge::None);
+                        let dots = cover_dots(ui, &response, shelf_image(&response));
                         if let Some(anchor) = menu_request(ui, &response, dots.as_ref()) {
                             this.open_menu(
                                 Dialog::GameMenu {
@@ -528,7 +526,7 @@ impl Launcher {
                     draw_culled_rows(
                         ui,
                         lines.len(),
-                        cover_height(cover_w) + GRID_ROW_GAP,
+                        cover_height(cover_w) + caption_height(1) + GRID_ROW_GAP,
                         &pinned,
                         |ui, line_idx| {
                             let line = lines[line_idx];
@@ -540,6 +538,7 @@ impl Launcher {
                                         view,
                                         Some(row_key),
                                         entry,
+                                        Caption::NAME,
                                         cover_w,
                                         want_first && line_idx == 0 && col_idx == 0,
                                         commands,

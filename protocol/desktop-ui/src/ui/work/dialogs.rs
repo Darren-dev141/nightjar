@@ -572,7 +572,6 @@ fn confirm_button_row(
 fn dialog_button_size() -> Size {
     Size {
         height: t::SIZE_TOUCH_MIN,
-        radius: theme::radius::CONTROL,
         ..Size::CONTROL
     }
 }

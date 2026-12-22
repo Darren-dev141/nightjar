@@ -138,7 +138,7 @@ pub(super) fn draw_video_sections(
             "Screen",
             "Uses this display's native resolution and refresh rate. Lower them in Video if the stream stutters.",
             |ui, _| {
-                let button = button(ui, None, tr("Details"), Tone::Quiet, Size::CHIP);
+                let button = button(ui, None, tr("Details"), Tone::Quiet, Size::COMPACT);
                 jump_video = button.clicked();
                 ui.label(
                     RichText::new(trf(
@@ -243,7 +243,7 @@ pub(super) fn draw_video_sections(
                     Some(Icon::Refresh),
                     tr("Reset"),
                     Tone::Quiet,
-                    Size::CHIP,
+                    Size::COMPACT,
                 );
                 ctx.reset_stream = response.clicked();
                 ctx.links.push((STREAM_RESET_LINK, response.clone()));

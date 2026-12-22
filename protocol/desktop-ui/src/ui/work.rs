@@ -371,7 +371,7 @@ impl WorkUiState {
                 } else if selected {
                     *MOON
                 } else if day {
-                    theme::obsidian_ruby::DAY_TINT_RIM
+                    *OUTLINE_VARIANT
                 } else {
                     *OUTLINE_VARIANT
                 };
@@ -411,7 +411,7 @@ pub(crate) fn work_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let (fill, rim, stroke_w) = if high_contrast() {
         (*SURFACE_LOWEST, *OUTLINE, 2.0)
     } else if theme::look() == theme::Look::Day {
-        (*SURFACE_LOWEST, theme::obsidian_ruby::DAY_TINT_RIM, 1.0)
+        (*SURFACE_LOWEST, *OUTLINE_VARIANT, 1.0)
     } else {
         (*SURFACE, *OUTLINE_VARIANT, 1.0)
     };
@@ -525,7 +525,6 @@ pub(crate) fn work_button(
     let size = Size {
         height: t::SIZE_TOUCH_MIN * if tv { 1.35 } else { 1.0 },
         font: if tv { text::SECTION } else { text::LABEL },
-        radius: theme::radius::CONTROL,
         ..Size::CONTROL
     };
     ui.add_enabled(enabled, |ui: &mut Ui| {

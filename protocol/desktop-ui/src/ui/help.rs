@@ -128,7 +128,7 @@ impl Launcher {
         let chips_id = Id::unique("help-chips-height");
         let chips_h = ctx
             .data(|d| d.get_temp::<f32>(chips_id))
-            .unwrap_or(Size::CHIP.height);
+            .unwrap_or(Size::COMPACT.height);
         let (slot, _) = ui.allocate_exact_size(vec2(width, chips_h), Sense::hover());
         ui.add_space(space::S);
         // iPhone Duo: the chips scroll away with the page. Its narrow screens wrap them onto two rows,
@@ -182,7 +182,7 @@ impl Launcher {
             ui.painter().rect_filled(
                 bar.expand2(vec2(space::S, space::XS)),
                 CornerRadius::same(radius::CONTROL),
-                rows_fill(),
+                group_fill(),
             );
         }
         // iPhone Duo: wrapped rows start at the bar's top. Centred in a bar as tall as the rows of the
@@ -203,9 +203,9 @@ impl Launcher {
             let tone = if *section == current {
                 Tone::Selected
             } else {
-                Tone::Chip
+                Tone::Plain
             };
-            let chip = button(&mut chips, None, tr(name), tone, Size::CHIP);
+            let chip = button(&mut chips, None, tr(name), tone, Size::COMPACT);
             self.focus_item(&chip, &format!("help-jump-{n}"), n == 0);
             if chip.clicked() {
                 jump = Some(section);
@@ -891,7 +891,7 @@ fn card(ui: &mut Ui, width: f32, min_height: f32, add: impl FnOnce(&mut Ui)) -> 
         ui.ctx(),
         shown.response.rect,
         f32::from(radius::PANEL),
-        rows_fill(),
+        group_fill(),
     );
     ui.painter().set(place, egui::Shape::Vec(shapes));
     natural

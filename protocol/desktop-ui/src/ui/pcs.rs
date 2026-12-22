@@ -435,7 +435,7 @@ fn monitor(
         glass::rim(out, ctx, face, r, 1.5, &|_| t::HC_COLOR_RIM);
     } else {
         let rim = if offline {
-            shade::TINT_CONTROL_RIM_BOTTOM.get()
+            shade::TINT_SEPARATOR.get()
         } else {
             Color32::WHITE.gamma_multiply(0.2)
         };

@@ -26,13 +26,7 @@ fn stage(f: &Frames) -> hero_stage::Placed {
 
 /// The meshes filled with Play's Rubylight Ruby: each is one primary Play CTA.
 fn primary_controls(f: &Frames) -> usize {
-    let mut found = meshes_holding(&f.shapes, shade::PLAY_FILL_TOP.get());
-    for rect in meshes_holding(&f.shapes, shade::PLAY_FILL_BOTTOM.get()) {
-        if !found.contains(&rect) {
-            found.push(rect);
-        }
-    }
-    found.len()
+    meshes_holding(&f.shapes, *MOON).len()
 }
 
 #[test]

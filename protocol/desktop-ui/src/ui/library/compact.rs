@@ -121,7 +121,7 @@ impl Launcher {
             return AppSlots {
                 columns,
                 width,
-                height: cover_height(width),
+                height: cover_height(width) + caption_height(1),
                 compact: false,
                 tv: self.tv,
                 featured: false,

@@ -427,16 +427,8 @@ pub(in crate::ui) fn danger_capsule(
     let shown = glass::scaled_rect(rect, feel.scale);
     let r = t::RADIUS_CONTROL;
     let mut out = Vec::new();
-    if !enabled {
-        glass::control(&mut out, &ctx, shown, r);
-    } else if high_contrast() {
-        glass::solid(&mut out, &ctx, shown, r, *SURFACE_LOWEST);
-        glass::rim(&mut out, &ctx, shown, r, 2.0, &|_| *ERROR);
-    } else {
-        glass::solid(&mut out, &ctx, shown, r, shade::COLOR_DANGER_FILL.get());
-        let line = shade::COLOR_DANGER_LINE.get();
-        glass::rim(&mut out, &ctx, shown, r, 1.0, &|_| line);
-    }
+    let tone = if enabled { Tone::Danger } else { Tone::Quiet };
+    tone.paint(&mut out, &ctx, shown, r);
     extend(ui, out);
     if enabled {
         hover_lift(ui, shown, r, feel);

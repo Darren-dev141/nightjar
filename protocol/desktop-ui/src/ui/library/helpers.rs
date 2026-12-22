@@ -82,12 +82,6 @@ pub(super) fn count_chips(
     nightjar_policy::console::filters::recount_filters(chips, matching, hidden_count);
 }
 
-/// Above a cover of `width`, what its rise under the focus and its ring take, and a gap.
-pub(in crate::ui) fn ring_clearance(width: f32) -> f32 {
-    const RING: f32 = t::HC_FOCUS_RING_WIDTH + 3.0;
-    cover_height(width) * (t::FOCUS_SCALE_COVER - 1.0) + RING + space::S
-}
-
 /// The places of `rows` lines of covers while the games are on their way, `captioned` as the covers
 /// that will land there are, `widest` at most as theirs are, under one chip of `words` with a
 /// spinner. A screen reader hears the words.
@@ -100,7 +94,7 @@ pub(in crate::ui) fn loading_covers(
 ) {
     let (columns, width) = grid_up_to(ui.available_width(), widest);
     let top = ui.cursor().min;
-    let row_h = cover_height(width) + if captioned { POSTER_CAPTION } else { 0.0 };
+    let row_h = cover_height(width) + caption_height(u8::from(captioned));
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = GRID_ROW_GAP;
         for _ in 0..rows {

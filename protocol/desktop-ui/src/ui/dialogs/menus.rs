@@ -737,8 +737,7 @@ fn menu_list(ui: &mut Ui, id: Id, room: f32, add: impl FnOnce(&mut Ui)) {
                 .flatten();
             crate::gui::follow_focus(ui, &mut last);
             ui.ctx().data_mut(|d| d.insert_temp(follow, last));
-            let ctx = ui.ctx().clone();
-            glass::with_halo_reach(&ctx, MENU_RING, || add(ui));
+            add(ui);
         });
     scroll_fades(ui, &list, MENU_FADE);
 }

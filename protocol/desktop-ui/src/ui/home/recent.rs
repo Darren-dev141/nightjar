@@ -140,7 +140,7 @@ impl Launcher {
                     ui.ctx(),
                     rect,
                     f32::from(radius::PANEL),
-                    rows_fill(),
+                    group_fill(),
                 );
                 lift_shapes(
                     &mut bg,
@@ -158,7 +158,7 @@ impl Launcher {
                 // This card already has a title. Use the same quiet tile as
                 // the library without typesetting a second copy in miniature.
                 let mut shapes = Vec::new();
-                cards::cover_shapes_with_title(
+                cover_art(
                     ui,
                     &mut shapes,
                     image,
@@ -167,7 +167,6 @@ impl Launcher {
                     id,
                     item.title,
                     art,
-                    1.0,
                     false,
                 );
                 let glyph = Rect::from_center_size(
@@ -176,7 +175,7 @@ impl Launcher {
                 );
                 shapes.extend(icons::shapes(Icon::Gamepad, glyph, Color32::WHITE));
                 if playing {
-                    cards::running_dot(&mut shapes, image);
+                    running_dot(&mut shapes, image);
                 }
                 painter.extend(shapes);
             } else if let Some(Art::Ready(texture)) = art.filter(|_| !playing) {
@@ -199,7 +198,7 @@ impl Launcher {
                     uv,
                     Color32::WHITE,
                 );
-                glass::cover_finish(&mut shapes, ui.ctx(), image, t::RADIUS_COVER, 1.0);
+                glass::cover_finish(&mut shapes, ui.ctx(), image, t::RADIUS_COVER);
                 painter.extend(shapes);
             } else {
                 paint_cover(

@@ -61,8 +61,8 @@ pub fn card_colors(on: bool) -> (Color32, Color32, f32) {
     match (crate::theme::high_contrast(), on) {
         (true, true) => (Color32::BLACK, ob::HC_RUBY_TEXT, 2.0),
         (true, false) => (Color32::BLACK, ob::GLASS_SOLID_RIM, 2.0),
-        (false, true) => (ob::DRAWER_CARD_ACTIVE_FILL, ob::DRAWER_CARD_ACTIVE_RIM, 1.0),
-        (false, false) => (ob::DRAWER_CARD_FILL, ob::DRAWER_CARD_RIM, 1.0),
+        (false, true) => (ob::DRAWER_CARD_ACTIVE_FILL, Color32::TRANSPARENT, 0.0),
+        (false, false) => (ob::DRAWER_CARD_FILL, Color32::TRANSPARENT, 0.0),
     }
 }
 
@@ -102,31 +102,8 @@ pub fn surface(ui: &Ui, rect: Rect, on: bool, response: &Response) {
         response.is_pointer_button_down_on(),
     );
     ui.painter().extend(lift);
-    if crate::theme::high_contrast() {
-        ui.painter()
-            .rect_stroke(rect, RADIUS, Stroke::new(width, rim), StrokeKind::Inside);
-    } else {
-        let top_y = rect.top();
-        let h = rect.height().max(1.0);
-        let top_rim = if on {
-            ob::RUBY_TEXT.gamma_multiply(0.45)
-        } else {
-            ob::DRAWER_PANEL_RIM_TOP
-        };
-        let mut rim_shapes = Vec::new();
-        super::glass::rim(
-            &mut rim_shapes,
-            ui.ctx(),
-            rect,
-            f32::from(RADIUS),
-            width,
-            &|p| {
-                let t = ((p.y - top_y) / h).clamp(0.0, 1.0);
-                top_rim.lerp_to_gamma(rim, t)
-            },
-        );
-        ui.painter().extend(rim_shapes);
-    }
+    ui.painter()
+        .rect_stroke(rect, RADIUS, Stroke::new(width, rim), StrokeKind::Inside);
     super::focus_ring(ui, rect, response, RADIUS);
 }
 
@@ -170,7 +147,7 @@ pub fn card(ui: &mut Ui, id: Id, width: f32, card: &Card<'_>) -> Response {
         ui.painter().rect_stroke(
             pill,
             6,
-            Stroke::new(1.0, ob::NIGHT_OUTLINE_VARIANT),
+            Stroke::new(1.0, ob::NIGHT_SEPARATOR),
             StrokeKind::Inside,
         );
         ui.painter().galley(

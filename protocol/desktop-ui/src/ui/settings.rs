@@ -689,12 +689,12 @@ impl Launcher {
             self.search_field(ui);
             ui.add_space(space::S);
             let size = if duo {
-                Size::DUO_CHIP
+                Size::COMPACT
             } else {
                 Size {
                     height: 48.0,
                     pad: 11.0,
-                    ..Size::CHIP
+                    ..Size::COMPACT
                 }
             };
             let section_chips = |ui: &mut Ui| {
@@ -1034,8 +1034,12 @@ impl Launcher {
                     measured[at] = 0.0;
                     return;
                 }
-                let chip =
-                    section_chip(ui, preset_label(preset), chosen == Some(preset), Size::CHIP);
+                let chip = section_chip(
+                    ui,
+                    preset_label(preset),
+                    chosen == Some(preset),
+                    Size::COMPACT,
+                );
                 name_for_readers(
                     ui,
                     &chip,

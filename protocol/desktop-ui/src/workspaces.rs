@@ -11,7 +11,7 @@ use rubylight_native_api::workspace::{Template, Workspace};
 
 use crate::strings::{en, tr};
 use crate::theme::*;
-use crate::ui::{design_tokens as t, glass, glass_behind, lift_shapes};
+use crate::ui::{Face, Size, Tone, button_in, design_tokens as t, glass, glass_behind};
 
 const MAX_PANEL_WIDTH: f32 = t::LAYOUT_SETTINGS_MAX_WIDTH;
 const NARROW_WIDTH: f32 = 480.0;
@@ -904,105 +904,34 @@ fn action_button_inner(
     full_width: bool,
     min_width: f32,
 ) -> egui::Response {
-    let enabled = ui.is_enabled();
-    let ink = match kind {
-        ButtonKind::Primary if enabled => glass::on_play(),
-        ButtonKind::Danger if enabled => {
-            if high_contrast() {
-                *ERROR
-            } else {
-                shade::COLOR_ON_DANGER_FILL.get()
-            }
-        }
-        ButtonKind::Primary | ButtonKind::Quiet | ButtonKind::Danger => *ON_SURFACE,
+    let tone = match kind {
+        ButtonKind::Primary => Tone::Primary,
+        ButtonKind::Quiet => Tone::Quiet,
+        ButtonKind::Danger => Tone::Danger,
     };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), semibold(text::LABEL), ink);
-    let natural = galley.size().x + 2.0 * space::L;
-    let available = if ui.layout().main_wrap {
+    let face = Face::new(None, label, tone, Size::CONTROL);
+    let room = line_room(ui);
+    let width = if full_width {
+        room
+    } else {
+        face.width(ui).max(min_width).min(room)
+    };
+    placed_button(ui, id, face, width)
+}
+
+/// How wide something may be where the layout puts it next.
+fn line_room(ui: &Ui) -> f32 {
+    let room = if ui.layout().main_wrap {
         ui.max_rect().width()
     } else {
         ui.available_width()
-    }
-    .max(0.0);
-    let width = if full_width {
-        available
-    } else {
-        natural.max(min_width).min(available)
     };
-    let height = CONTROL_HEIGHT.max(t::SIZE_TOUCH_MIN);
-    let (_, rect) = ui.allocate_space(egui::vec2(width, height));
-    let response = ui.interact(rect, id, Sense::click());
-    let response = if enabled {
-        response.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        response
-    };
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
-    if !ui.is_rect_visible(rect) {
-        return response;
-    }
-    let hovered = response.hovered() || response.has_focus();
-    let pressed = response.is_pointer_button_down_on();
-    let radius = height / 2.0;
-    let mut shapes = Vec::new();
-    let ctx = ui.ctx();
-    match kind {
-        ButtonKind::Primary if enabled => {
-            glass::play(&mut shapes, ctx, rect, radius);
-            lift_shapes(&mut shapes, ctx, rect, radius, hovered, pressed);
-        }
-        ButtonKind::Danger if enabled => {
-            if high_contrast() {
-                glass::solid(&mut shapes, ctx, rect, radius, *SURFACE_LOWEST);
-                glass::rim(&mut shapes, ctx, rect, radius, 2.0, &|_| *ERROR);
-            } else {
-                glass::solid(
-                    &mut shapes,
-                    ctx,
-                    rect,
-                    radius,
-                    shade::COLOR_DANGER_FILL.get(),
-                );
-                let line = shade::COLOR_DANGER_LINE.get();
-                glass::rim(&mut shapes, ctx, rect, radius, 1.0, &|_| line);
-            }
-            lift_shapes(&mut shapes, ctx, rect, radius, hovered, pressed);
-        }
-        _ => {
-            glass::control(&mut shapes, ctx, rect, radius);
-            lift_shapes(
-                &mut shapes,
-                ctx,
-                rect,
-                radius,
-                hovered && enabled,
-                pressed && enabled,
-            );
-        }
-    }
-    ui.painter().extend(shapes);
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, ink);
-    if response.has_focus() {
-        let mut focus_shapes = Vec::new();
-        glass::focus(
-            &mut focus_shapes,
-            ctx,
-            rect,
-            radius,
-            kind == ButtonKind::Primary && enabled,
-        );
-        ui.painter().extend(focus_shapes);
-    }
-    if response.clicked() {
-        crate::ui::feedback_hook::report(
-            ui.ctx(),
-            nightjar_policy::ui_feedback_contract::Event::Confirm,
-        );
-    }
-    response
+    room.max(0.0)
+}
+
+fn placed_button(ui: &mut Ui, id: Id, face: Face<'_>, width: f32) -> egui::Response {
+    let (_, rect) = ui.allocate_space(egui::vec2(width, Size::CONTROL.height));
+    button_in(ui, rect, id, face, true)
 }
 
 fn chip_button(ui: &mut Ui, id: Id, label: &str, selected: bool, enabled: bool) -> egui::Response {
@@ -1012,126 +941,26 @@ fn chip_button(ui: &mut Ui, id: Id, label: &str, selected: bool, enabled: bool) 
 }
 
 fn chip_button_inner(ui: &mut Ui, id: Id, label: &str, selected: bool) -> egui::Response {
-    let enabled = ui.is_enabled();
-    let ink = if selected {
-        if high_contrast() {
-            *SURFACE_LOWEST
-        } else {
-            *ON_MOON_CONTAINER
-        }
+    let tone = if selected {
+        Tone::Selected
     } else {
-        *ON_SURFACE
+        Tone::Quiet
     };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), semibold(text::LABEL), ink);
-    let available = if ui.layout().main_wrap {
-        ui.max_rect().width()
-    } else {
-        ui.available_width()
-    }
-    .max(0.0);
-    let width = (galley.size().x + 2.0 * space::L).min(available);
-    let height = t::SIZE_TOUCH_MIN;
-    let (_, rect) = ui.allocate_space(egui::vec2(width, height));
-    let response = ui.interact(rect, id, Sense::click());
-    let response = if enabled {
-        response.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        response
-    };
+    let face = Face::new(None, label, tone, Size::CONTROL);
+    let width = face.width(ui).min(line_room(ui));
+    let response = placed_button(ui, id, face, width);
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, selected, label)
+        egui::WidgetInfo::selected(egui::Role::RadioButton, ui.is_enabled(), selected, label)
     });
-    if !ui.is_rect_visible(rect) {
-        return response;
-    }
-    let hovered = response.hovered() || response.has_focus();
-    let pressed = response.is_pointer_button_down_on();
-    let radius = height / 2.0;
-    let mut shapes = Vec::new();
-    let ctx = ui.ctx();
-    if selected {
-        if high_contrast() {
-            glass::solid(&mut shapes, ctx, rect, radius, *ON_SURFACE);
-        } else {
-            let fill = if hovered || pressed {
-                tint(*MOON_CONTAINER, *MOON, 0.14)
-            } else {
-                shade::TINT_SELECTED_FILL.get()
-            };
-            glass::solid(&mut shapes, ctx, rect, radius, fill);
-            let hairline = shade::TINT_SELECTED_RIM_TOP.get();
-            glass::rim(&mut shapes, ctx, rect, radius, 1.0, &|_| hairline);
-        }
-        lift_shapes(
-            &mut shapes,
-            ctx,
-            rect,
-            radius,
-            hovered && enabled,
-            pressed && enabled,
-        );
-    } else {
-        glass::control(&mut shapes, ctx, rect, radius);
-        lift_shapes(
-            &mut shapes,
-            ctx,
-            rect,
-            radius,
-            hovered && enabled,
-            pressed && enabled,
-        );
-    }
-    ui.painter().extend(shapes);
-    if selected {
-        // Keep selection distinct from the focus ring without relying on hue.
-        ui.painter().hline(
-            rect.center().x - space::S..=rect.center().x + space::S,
-            rect.bottom() - space::S,
-            egui::Stroke::new(2.0, ink),
-        );
-    }
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, ink);
-    if response.has_focus() {
-        let mut focus_shapes = Vec::new();
-        glass::focus(&mut focus_shapes, ctx, rect, radius, false);
-        ui.painter().extend(focus_shapes);
-    }
     response
 }
 
 fn template_badge(ui: &mut Ui, template: Template) {
-    let text = tr(template_label(template));
-    let ink = *ON_MOON_CONTAINER;
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), semibold(text::CAPTION), ink);
-    let height = 26.0;
-    let width = galley.size().x + 2.0 * space::S;
-    let (id, rect) = ui.allocate_space(egui::vec2(width, height));
-    ui.interact(rect, id, Sense::hover())
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
-    if !ui.is_rect_visible(rect) {
-        return;
-    }
-    let radius = height / 2.0;
-    let mut shapes = Vec::new();
-    let ctx = ui.ctx();
-    if high_contrast() {
-        glass::solid(&mut shapes, ctx, rect, radius, *SURFACE_LOWEST);
-        glass::rim(&mut shapes, ctx, rect, radius, 1.5, &|_| {
-            crate::theme::obsidian_ruby::HC_RIM
-        });
-    } else {
-        glass::solid(&mut shapes, ctx, rect, radius, *MOON_CONTAINER);
-        let hairline = shade::TINT_SELECTED_RIM_TOP.get();
-        glass::rim(&mut shapes, ctx, rect, radius, 1.0, &|_| hairline);
-    }
-    ui.painter().extend(shapes);
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, ink);
+    ui.label(
+        RichText::new(tr(template_label(template)))
+            .font(regular(text::LABEL))
+            .color(ON_SURFACE_VARIANT),
+    );
 }
 
 fn count_stat(ui: &mut Ui, label: &str, value: u32) {

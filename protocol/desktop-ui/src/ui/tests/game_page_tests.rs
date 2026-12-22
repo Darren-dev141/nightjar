@@ -435,7 +435,7 @@ fn an_app_grid_has_seven_fixed_columns_and_no_labels_on_art() {
     }
     Arc::make_mut(&mut f.hosts.get_mut(id).unwrap().art).insert(1, Art::Missing);
     f.settle();
-    let (_, width) = crate::ui::cards::grid(1184.0);
+    let (_, width) = crate::ui::covers::grid(1184.0);
     assert_eq!(width, 155.0, "seven columns at the design's width");
     // Art says its own title; no line is drawn under it, but a tile still holds the name.
     assert!(!shows(&f, "App 2"), "{:?}", f.drawn);
@@ -920,30 +920,32 @@ fn a_desktop_entry_the_pc_lists_is_a_normal_tile() {
     );
 }
 
-/// A cover's ⋮ takes the bottom right, clear of a logotype at the top or the bottom left, and the bottom
-/// left on a running cover, whose dot has the other corner.
+/// A cover's ⋮ takes the bottom right, clear of a logotype at the top or the bottom left and of the dot of
+/// a running game at the bottom left.
 #[test]
 fn a_covers_dots_sit_clear_of_its_logotype_and_its_running_dot() {
     let cover = Rect::from_min_size(pos2(100.0, 100.0), vec2(160.0, 240.0));
-    for badge in [Badge::None, Badge::NotInstalled] {
-        let dots = crate::ui::cards::dots_rect(cover, badge);
-        assert!(cover.contains_rect(dots), "{dots:?}");
-        assert!(
-            dots.top() > cover.center().y && dots.left() > cover.center().x,
-            "{dots:?}"
-        );
-        assert!(
-            cover.right() - dots.right() < 12.0,
-            "in the corner: {dots:?}"
-        );
-    }
-    let running = crate::ui::cards::dots_rect(cover, Badge::Running);
-    let status = cover.right_bottom() - Vec2::splat(18.0);
+    let dots = crate::ui::covers::dots_rect(cover);
+    assert!(cover.contains_rect(dots), "{dots:?}");
     assert!(
-        cover.contains_rect(running) && running.right() < status.x - 10.0,
-        "away from the running dot: {running:?}"
+        dots.top() > cover.center().y && dots.left() > cover.center().x,
+        "{dots:?}"
     );
-    assert!(running.left() - cover.left() < 12.0, "{running:?}");
+    assert!(
+        cover.right() - dots.right() < 12.0,
+        "in the corner: {dots:?}"
+    );
+    let mut shapes = Vec::new();
+    crate::ui::covers::running_dot(&mut shapes, cover);
+    let status = shapes
+        .iter()
+        .map(egui::Shape::visual_bounding_rect)
+        .reduce(Rect::union)
+        .expect("the dot");
+    assert!(
+        cover.contains_rect(status) && status.right() < dots.left() - 10.0,
+        "away from the running dot: {status:?}"
+    );
 }
 
 /// Pointing at a cover shows its ⋮ in that corner, and pressing it opens the menu, on Home's shelves too.
@@ -1073,7 +1075,7 @@ fn all_games_names_its_covers_and_keeps_the_ring_off_the_chips() {
     let slot = f.ctx.read_response(focused).expect("the cover").rect;
     assert_eq!(
         slot.height(),
-        super::cards::cover_height(slot.width()),
+        super::covers::cover_height(slot.width()),
         "edge-to-edge 2:3 cover without unfocused caption slab"
     );
     let shown: Rect = f
@@ -1097,7 +1099,7 @@ fn all_games_names_its_covers_and_keeps_the_ring_off_the_chips() {
 /// The light on a placeholder comes in from above it and leaves below it whole.
 #[test]
 fn the_placeholders_light_runs_from_above_to_below() {
-    assert!(super::cards::shimmer_middle(0.0) < -0.3);
-    assert!(super::cards::shimmer_middle(1.0) > 1.3);
-    assert!(super::cards::shimmer_middle(0.5) > 0.4 && super::cards::shimmer_middle(0.5) < 0.6);
+    assert!(super::covers::shimmer_middle(0.0) < -0.3);
+    assert!(super::covers::shimmer_middle(1.0) > 1.3);
+    assert!(super::covers::shimmer_middle(0.5) > 0.4 && super::covers::shimmer_middle(0.5) < 0.6);
 }

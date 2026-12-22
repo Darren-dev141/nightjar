@@ -408,7 +408,7 @@ impl Launcher {
                 ));
             }
             if !full_bleed {
-                glass::cover_finish(&mut shapes, ui.ctx(), shot, radius, 1.0);
+                glass::cover_finish(&mut shapes, ui.ctx(), shot, radius);
             }
             if running {
                 running_bookmark(&mut shapes, shot, full_bleed);

@@ -48,8 +48,7 @@ const CAPSULE_H: f32 = 48.0;
 const BUTTON_GAP: f32 = 12.0;
 const ROW_PAD: f32 = 18.0;
 const ROW_V_PAD: f32 = 11.0;
-const SWITCH: Vec2 = vec2(46.0, 28.0);
-const THUMB_R: f32 = 11.0;
+const SWITCH: Vec2 = vec2(t::SIZE_SWITCH_W, t::SIZE_SWITCH_H);
 const SWITCH_TUNE: spring::Tune = spring::Tune {
     stiffness: t::MOTION_SWITCH_STIFFNESS,
     ratio: t::MOTION_SWITCH_RATIO,

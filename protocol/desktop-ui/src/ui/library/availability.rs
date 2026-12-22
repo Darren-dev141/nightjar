@@ -502,7 +502,8 @@ impl Launcher {
                                 let status = game.details.then_some(compact::Status::Details);
                                 slots.card(ui, cover, game.title, art, status, false).0
                             } else {
-                                bare_poster(ui, cover, game.title, art, Badge::None, slots.width)
+                                let (badge, caption) = (Badge::None, Caption::NAME);
+                                poster(ui, cover, game.title, art, badge, caption, slots.width)
                             }
                         });
                         request_cover(ui, view, host, app, &response, commands);

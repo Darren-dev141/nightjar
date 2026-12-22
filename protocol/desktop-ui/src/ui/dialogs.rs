@@ -438,7 +438,7 @@ impl Launcher {
                 ctx.layer_painter(layer).rect_filled(
                     ctx.content_rect(),
                     0.0,
-                    widgets::DIALOG_SCRIM.gamma_multiply(dim),
+                    dialog_scrim().gamma_multiply(dim),
                 );
             }
             if self.next_queued() {

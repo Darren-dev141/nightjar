@@ -2,35 +2,16 @@
 
 use super::*;
 
-/// A switch on a tint: moon when on, a paper thumb.
+/// The settings' switch in a row on the art, faded where the row does nothing now.
 fn paint_switch(ui: &Ui, out: &mut Vec<Shape>, rect: Rect, id: Id, on: bool, enabled: bool) {
-    let ctx = ui.ctx();
-    let along = spring::animate(ctx, id, if on { 1.0 } else { 0.0 }, SWITCH_TUNE);
-    let r = rect.height() / 2.0;
-    let off: Color32 = if high_contrast() {
-        *SURFACE
-    } else {
-        shade::TINT_TRACK_FILL.get()
-    };
-    let lit: Color32 = *MOON;
-    let track = off.lerp_to_gamma(lit, along.clamp(0.0, 1.0));
-    let dim = if enabled { 1.0 } else { 0.4 };
-    glass::solid(out, ctx, rect, r, track.gamma_multiply(dim));
-    if high_contrast() {
-        glass::rim(out, ctx, rect, r, 1.5, &|_| t::HC_COLOR_RIM);
+    let along = spring::animate(ui.ctx(), id, if on { 1.0 } else { 0.0 }, SWITCH_TUNE);
+    let from = out.len();
+    crate::ui::widgets::switch_shapes(out, ui.ctx(), rect, along);
+    if !enabled {
+        for shape in &mut out[from..] {
+            egui::epaint::shape_transform::adjust_colors(shape, |c| *c = c.gamma_multiply(0.4));
+        }
     }
-    let reach = rect.width() / 2.0 - r;
-    let center = rect.center() + vec2(egui::lerp(-reach..=reach, along), 0.0);
-    out.push(Shape::circle_filled(
-        center + vec2(0.0, 1.0),
-        THUMB_R,
-        Color32::from_black_alpha(50),
-    ));
-    out.push(Shape::circle_filled(
-        center,
-        THUMB_R,
-        knob().gamma_multiply(dim),
-    ));
 }
 
 impl Launcher {
@@ -381,7 +362,7 @@ impl Launcher {
             &ctx,
             group,
             t::RADIUS_GROUP,
-            shade::TINT_GROUP_ON_ART_FILL.get(),
+            shade::TINT_GROUP_FILL.get(),
         );
         ui.painter().extend(out);
         let mut y = group.top();

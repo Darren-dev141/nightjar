@@ -179,7 +179,7 @@ fn a_cover_given_up_for_room_is_asked_for_again_whether_its_pc_is_up_or_away() {
         let mut commands = Vec::new();
         let mut output = f.ctx.run_ui(egui::RawInput::default(), |ui| {
             for app in 1..=3 {
-                super::cards::request_cover_unseen(ui, &view, id, app, &mut commands);
+                super::covers::request_cover_unseen(ui, &view, id, app, &mut commands);
             }
         });
         output.textures_delta.clear();
@@ -270,12 +270,13 @@ fn a_dropped_cover_waits_for_reload() {
     let draw = |art: Option<&Art>| {
         let mut drawn = Vec::new();
         let mut output = f.ctx.run_ui(egui::RawInput::default(), |ui| {
-            let _ = super::cards::poster(
+            let _ = super::covers::poster(
                 ui,
                 Id::unique("dropped-poster"),
                 "App 1",
                 art,
-                super::cards::Badge::None,
+                super::covers::Badge::None,
+                super::covers::Caption::NAME,
                 150.0,
             );
         });
@@ -318,7 +319,7 @@ fn no_page_draws_a_cover_larger_than_covers_are_kept_for() {
         "the launch scene's cover"
     );
     // The largest card, at the largest size the settings have and grown under the focus.
-    let card = super::cards::POSTER_MAX_W
+    let card = super::covers::POSTER_MAX_W
         * crate::config::CardSize::Large.scale()
         * design_tokens::FOCUS_SCALE_COVER_TV.max(design_tokens::FOCUS_SCALE_COVER);
     assert!(card <= w, "{card}");

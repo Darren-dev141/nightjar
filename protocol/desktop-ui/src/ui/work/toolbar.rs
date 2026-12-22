@@ -584,7 +584,6 @@ impl WorkToolbar {
                         ui.add_space(space::M);
                         let size = Size {
                             height: t::SIZE_TOUCH_MIN,
-                            radius: theme::radius::CONTROL,
                             ..Size::CONTROL
                         };
                         ui.allocate_ui_with_layout(
@@ -1165,7 +1164,7 @@ fn opaque_bar_surface(ui: &mut Ui, margin: Margin, radius: f32, add: impl FnOnce
     let (fill, rim, stroke_w) = if high_contrast() {
         (*SURFACE_LOWEST, *OUTLINE, 2.0)
     } else if theme::look() == theme::Look::Day {
-        (*SURFACE_LOWEST, theme::obsidian_ruby::DAY_TINT_RIM, 1.0)
+        (*SURFACE_LOWEST, *OUTLINE_VARIANT, 1.0)
     } else {
         (*SURFACE_LOW, *OUTLINE_VARIANT, 1.0)
     };
@@ -1210,7 +1209,6 @@ fn compact_button_enabled(
     let size = Size {
         height: t::SIZE_TOUCH_MIN,
         pad: 10.0,
-        radius: theme::radius::CONTROL,
         font: text::LABEL,
     };
     ui.add_enabled(enabled, |ui: &mut Ui| {

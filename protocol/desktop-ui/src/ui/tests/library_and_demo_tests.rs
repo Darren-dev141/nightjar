@@ -239,7 +239,7 @@ fn a_dialog_blurs_the_page_under_the_bar_and_its_dim_on_the_live_tier_only() {
                 .position(|p| matches!(p, Painted::Blur(rect) if rect.contains_rect(screen)))
         };
         let dim = |p: &[Painted]| {
-            p.iter().position(|p| matches!(p, Painted::Fill(fill, rect) if *fill == super::widgets::DIALOG_SCRIM && rect.contains_rect(screen)))
+            p.iter().position(|p| matches!(p, Painted::Fill(fill, rect) if *fill == super::widgets::dialog_scrim() && rect.contains_rect(screen)))
         };
         assert_eq!(page(&painted(&f)), None, "{tier:?}: no dialog, no blur");
         f.l.add_host_dialog();

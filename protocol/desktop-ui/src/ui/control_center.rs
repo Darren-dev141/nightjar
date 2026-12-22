@@ -334,16 +334,9 @@ fn paint_panel(ui: &Ui, g: &Geometry, _surface: Surface) {
             ob::GLASS_SOLID_RIM
         });
     } else {
-        let rim_grad = glass::gradient(
-            outer,
-            180.0,
-            &[
-                (0.0, ob::DRAWER_PANEL_RIM_TOP),
-                (0.35, ob::DRAWER_PANEL_RIM),
-                (1.0, ob::DRAWER_PANEL_RIM),
-            ],
-        );
-        glass::rim(&mut shapes, ctx, outer, RADIUS, 1.0, &rim_grad);
+        glass::rim(&mut shapes, ctx, outer, RADIUS, 1.0, &|_| {
+            ob::DRAWER_PANEL_RIM
+        });
     }
     ui.painter().extend(shapes);
 }
@@ -389,7 +382,7 @@ fn header(ui: &mut Ui, rect: Rect, frame: &Frame<'_>) -> f32 {
                         if high {
                             ob::HC_RIM
                         } else {
-                            ob::NIGHT_OUTLINE_VARIANT
+                            ob::NIGHT_SEPARATOR
                         },
                     ),
                     StrokeKind::Inside,
@@ -526,7 +519,7 @@ fn tab_bar(
     let (track_fill, track_rim, track_w) = if high {
         (Color32::BLACK, ob::GLASS_SOLID_RIM, 1.5)
     } else {
-        (ob::DRAWER_TAB_BAR_FILL, ob::DRAWER_PANEL_RIM, 1.0)
+        (ob::DRAWER_RAIL_FILL, ob::DRAWER_PANEL_RIM, 1.0)
     };
     ui.painter().rect_filled(bar, TAB_BAR_RADIUS, track_fill);
     ui.painter().rect_stroke(

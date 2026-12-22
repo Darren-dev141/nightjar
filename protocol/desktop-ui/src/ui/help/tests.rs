@@ -590,7 +590,7 @@ fn the_jump_chips_keep_their_height_on_a_duo() {
         let height = |page: &Page| {
             page.ctx
                 .data(|d| d.get_temp::<f32>(Id::unique("help-chips-height")))
-                .unwrap_or(Size::CHIP.height)
+                .unwrap_or(Size::COMPACT.height)
         };
         page.settle();
         let settled = height(&page);
