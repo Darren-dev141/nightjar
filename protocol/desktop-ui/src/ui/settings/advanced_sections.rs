@@ -64,7 +64,7 @@ pub(super) fn draw_advanced_sections(
             rows,
             &["renderer"],
             "Renderer",
-            "OpenGL cannot play HDR, upscaling, PyroWave, or 4:4:4 streams. Leave on Automatic to switch to Vulkan automatically when needed. Applies on next launch.",
+            "OpenGL cannot play HDR, upscaling, PyroWave, or 4:4:4 streams. Leave on Automatic to switch to Vulkan automatically when needed. Applies once nothing is streaming.",
             |ui, s| {
                 Combo::from_id_salt("renderer")
                     .selected_text(tr(s.renderer.label()))

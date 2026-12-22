@@ -1959,6 +1959,30 @@ fn mcp_computer_use_subsection_warns_when_enabled_and_disables_subcontrols_when_
     assert!(!shows(&f, "Not used without Enable MCP computer use"));
 }
 
+/// The renderer changes with the launcher open (`apply_renderer_choice`), the display output only at
+/// the start: each row says which.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_renderer_and_display_rows_say_when_they_apply() {
+    let mut f = settings_with(Settings::default());
+    open_folds(&mut f);
+    in_section(&mut f, "Advanced");
+    let says = |f: &Frames, from: &str, when: &str| {
+        f.drawn
+            .iter()
+            .any(|text| text.starts_with(from) && text.ends_with(when))
+    };
+    assert!(
+        says(
+            &f,
+            "OpenGL cannot play",
+            "Applies once nothing is streaming."
+        ) && says(&f, "Choose desktop window", "Applies on next launch."),
+        "{:?}",
+        f.drawn
+    );
+}
+
 #[test]
 fn work_shortcut_routing_row_appears_under_mouse_and_keyboard() {
     let mut f = settings_with(Settings::default());
