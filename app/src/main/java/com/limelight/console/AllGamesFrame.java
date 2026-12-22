@@ -154,6 +154,7 @@ final class AllGamesFrame {
         env.cardWidthPx = width / columns;
         env.coverHeightPx = ShelfAdapter.coverHeight(activity, television, env.cardWidthPx);
         grid.setSpanCount(columns);
+        ShelfAdapter.keepRows(list, ShelfAdapter.COVER_GAME, columns);
         adapter.notifyDataSetChanged();
     }
 }

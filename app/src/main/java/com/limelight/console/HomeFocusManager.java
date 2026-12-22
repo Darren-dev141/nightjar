@@ -243,6 +243,7 @@ final class HomeFocusManager {
             if (count != columns) {
                 columns = count;
                 host.grid().setSpanCount(count);
+                ShelfAdapter.keepRows(list, ConsoleHomeListAdapter.COVER_GAME, count);
             }
             host.adapter().setCardWidth(columnWidth);
         });
