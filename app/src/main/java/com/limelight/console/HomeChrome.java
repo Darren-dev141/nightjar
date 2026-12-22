@@ -52,6 +52,8 @@ final class HomeChrome {
     /** Where the card stands in the page while it scrolls with the rows. */
     private int cardTop;
     private int left, top, right, bottom;
+    /** What a TV's grid keeps free under its last row for the ring, in pixels; one shelf at a time has that room itself. */
+    private final int underRing;
     private boolean placed;
     private HomeSearch search;
 
@@ -68,6 +70,7 @@ final class HomeChrome {
         setupCard = activity.findViewById(R.id.home_setup_card);
         tipCard = activity.findViewById(R.id.stream_tip_card);
         fixedStage = form() == GlassForm.TELEVISION ? activity.findViewById(R.id.home_stage) : null;
+        underRing = fixedStage == null || shelves ? 0 : PageMetrics.ringReach(activity);
         if (fixedStage == null) HomeHints.fade(hints);
         else {
             // A TV's rows go under the stage, which stands still: they fade there, a shelf only over what its heading keeps free at rest.
@@ -75,7 +78,7 @@ final class HomeChrome {
             list.setFadingEdgeLength(metrics.px(shelves ? 8 : 16));
             // Nothing on Home clips its children, for the focus rings: the list does, at its own top, so its rows never draw over the stage.
             list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                list.setClipBounds(new Rect(0, 0, r - l, b - t - list.getPaddingBottom()));
+                list.setClipBounds(new Rect(0, 0, r - l, b - t - list.getPaddingBottom() + underRing));
                 if (b - t != ob - ot) list.post(() -> page.setShelfHeight(b - t));
             });
             fixedStage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -173,7 +176,7 @@ final class HomeChrome {
         boolean television = fixedStage != null;
         page.placeStage(left, frame.windowTop(), right, top, left + side, right + side);
         // A TV's row ends over the hints with its ring, and what comes after it does not show under them.
-        int foot = bottom + (television ? HomeHints.foot(metrics) : metrics.phone() ? metrics.px(UNDER_LAST_DP) : HomeHints.room(metrics));
+        int foot = bottom + (television ? HomeHints.foot(metrics) + underRing : metrics.phone() ? metrics.px(UNDER_LAST_DP) : HomeHints.room(metrics));
         list.setPadding(left + side, television || page.hasStageRow() ? 0 : top + metrics.px(GAP_DP), right + side, foot);
         if (television) placeUnderStage();
     }

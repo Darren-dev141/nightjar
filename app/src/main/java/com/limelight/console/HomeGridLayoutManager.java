@@ -124,7 +124,7 @@ final class HomeGridLayoutManager extends GridLayoutManager {
      * foot padding leaves a padded view only a sliver high, so the platform's scroll put every card's top exactly on that
      * edge: the card's lift and focus ring, drawn past its bounds, were cut by the list's clip and dimmed by its fade, and
      * the section's title went above the edge (nightjar#7). A card in its section's first row brings its title in above
-     * it; any other card stands its ring's reach below the fade.
+     * it; any other card stands its ring's reach below the fade. Either stands higher where its foot would leave the list.
      */
     @Override
     public boolean requestChildRectangleOnScreen(RecyclerView parent, View child, android.graphics.Rect rect, boolean immediate,
@@ -171,15 +171,21 @@ final class HomeGridLayoutManager extends GridLayoutManager {
 
     /** Where the top of the focused card {@code child} rests on a TV. */
     private int keyline(RecyclerView parent, View child) {
-        int top = parent.getPaddingTop();
+        int top = parent.getPaddingTop(), reach = focusReach(child.getHeight(), focusScale, ring);
+        int foot = parent.getHeight() - parent.getPaddingBottom() - child.getHeight();
+        return Math.max(top + reach, Math.min(top + over(parent, child, reach), foot));
+    }
+
+    /** What stands between the list's top and that card where there is room: its section's title, or the fade and its ring. */
+    private int over(RecyclerView parent, View child, int reach) {
         int start = rowStart(getPosition(child));
         if (start > 0 && heading.test(start - 1)) {
             View head = findViewByPosition(start - 1);
             int title = head != null ? child.getTop() - head.getTop() : headingHeight();
-            if (title > 0) return top + title;
+            if (title > 0) return title;
         }
         int fade = parent.isVerticalFadingEdgeEnabled() ? parent.getVerticalFadingEdgeLength() : 0;
-        return top + fade + focusReach(child.getHeight(), focusScale, ring);
+        return fade + reach;
     }
 
     /** The height a laid-out section heading takes, or 0 when none is laid out. */

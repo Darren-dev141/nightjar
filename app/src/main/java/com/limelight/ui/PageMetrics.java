@@ -52,6 +52,11 @@ public final class PageMetrics {
         return Math.round(new FocusRing(context).outset() + 4 * context.getResources().getDisplayMetrics().density);
     }
 
+    /** How far a focus ring reaches past what it stands around, in pixels. */
+    public static int ringReach(Context context) {
+        return (int) Math.ceil(new FocusRing(context).outset());
+    }
+
     public boolean phone() {
         return form == GlassForm.PHONE;
     }
