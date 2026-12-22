@@ -74,7 +74,9 @@ static SESSIONS: MutexSlab<WorkSessionState> = MutexSlab::new();
 // Group adjacent video fragments within a single JNI call. Release the session lock
 // to let input and teardown run after a bounded burst, even on a busy connection.
 const MAX_VIDEO_RECORDS_PER_POLL: usize = 16;
-const MAX_VIDEO_QUEUE_FRAMES: usize = 6;
+// Java reads up to 33 events before it drains the first picture, and opening a codec holds it
+// back for longer. A full queue costs a new negotiation, so it has room for both.
+const MAX_VIDEO_QUEUE_FRAMES: usize = 64;
 const MAX_VIDEO_QUEUE_BYTES: usize = 24 * 1024 * 1024;
 const MAX_SINGLE_VIDEO_FRAME_BYTES: usize = 8 * 1024 * 1024;
 const MAX_AUDIO_QUEUE_BLOCKS: usize = 8;
@@ -2172,6 +2174,8 @@ fn finish_pending_video_reply(
             state.video_workspace = pending.workspace;
             state.clear_video_queue();
             state.clear_video_presentation();
+            // It starts with a keyframe: what the old one still asked for would only restart it.
+            state.keyframe_requested = false;
             if let Some(channels) = state.channels.as_mut() {
                 let mut controller = lock(&state.controller);
                 let _ = channels.sync(&mut controller);
@@ -6719,26 +6723,34 @@ mod tests {
 
         // A queued keyframe makes room for a delta that follows it, and keeps the other surface.
         let (mut frames, mut bytes) = (VecDeque::new(), 0);
-        for (window, number, idr) in [
-            (1, 1, true),
-            (2, 1, true),
-            (1, 2, false),
-            (1, 3, true),
-            (1, 4, false),
-            (2, 2, false),
-        ] {
+        let restart = MAX_VIDEO_QUEUE_FRAMES as u32 - 3;
+        for (window, number, idr) in [(1, 1, true), (2, 1, true)]
+            .into_iter()
+            .chain((2..restart).map(|number| (1, number, false)))
+            .chain([(1, restart, true), (1, restart + 1, false), (2, 2, false)])
+        {
             assert!(push_video_frame(
                 &mut frames,
                 &mut bytes,
                 picture(window, number, idr)
             ));
         }
+        assert_eq!(frames.len(), MAX_VIDEO_QUEUE_FRAMES);
         assert!(push_video_frame(
             &mut frames,
             &mut bytes,
-            picture(1, 5, false)
+            picture(1, restart + 2, false)
         ));
-        assert_eq!(numbers(&frames), [(2, 1), (1, 3), (1, 4), (2, 2), (1, 5)]);
+        assert_eq!(
+            numbers(&frames),
+            [
+                (2, 1),
+                (1, restart),
+                (1, restart + 1),
+                (2, 2),
+                (1, restart + 2)
+            ]
+        );
         assert_eq!(bytes, 5 * 8);
     }
 
@@ -7956,13 +7968,33 @@ mod tests {
         frame_num: u32,
         seq_start: u16,
     ) -> Vec<u8> {
-        const PACKET_SIZE: usize = 1392;
-        const SLICE: usize = PACKET_SIZE - 16;
-        let payload: [u8; 25] = [
+        let payload = [
             0, 0, 0, 1, 0x67, 0x42, 0x00, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80, 0, 0, 0, 1,
             0x65, 0x88, 0x84, 0x21, 0xa0,
         ];
-        let mut data = vec![1, 0, 0, 2]; // FrameType::Idr = 2
+        build_encrypted_rwvd(
+            generation,
+            window,
+            incarnation,
+            key,
+            frame_num,
+            seq_start,
+            (2, &payload), // an IDR in the frame header
+        )
+    }
+
+    fn build_encrypted_rwvd(
+        generation: u64,
+        window: u64,
+        incarnation: u64,
+        key: &[u8; 16],
+        frame_num: u32,
+        seq_start: u16,
+        (frame_type, payload): (u8, &[u8]),
+    ) -> Vec<u8> {
+        const PACKET_SIZE: usize = 1392;
+        const SLICE: usize = PACKET_SIZE - 16;
+        let mut data = vec![1, 0, 0, frame_type];
         let total = payload.len() + 8;
         let last = if total.is_multiple_of(SLICE) {
             SLICE
@@ -7971,7 +8003,7 @@ mod tests {
         };
         data.extend_from_slice(&(last as u16).to_le_bytes());
         data.extend_from_slice(&[0, 0]);
-        data.extend_from_slice(&payload);
+        data.extend_from_slice(payload);
 
         let mut pkt = vec![0u8; PACKET_SIZE + 16];
         pkt[0] = 0x90;
@@ -8650,6 +8682,113 @@ mod tests {
 
         close_session(opened2.handle, CloseReason::Disconnect).unwrap();
         fixture2.stop();
+    }
+
+    /// Java drains nothing while it reads a round of events or opens a codec. The pictures of
+    /// that time wait; a queue that overflows all the same restarts the video once, not twice.
+    #[test]
+    fn a_burst_of_pictures_waits_and_an_overflow_restarts_the_video_once() {
+        let token = "android_work_video_burst";
+        let generation = 53u64;
+        let window_id = (1u64 << 63) + 13;
+        let incarnation = (1u64 << 63) + 4;
+        let tok = token.to_owned();
+        let track = default_test_track(window_id, incarnation);
+        let round = 33u32;
+        let overflow = MAX_VIDEO_QUEUE_FRAMES as u32 + 8;
+        let delta = move |key: &[u8; 16], number: u32| {
+            build_encrypted_rwvd(
+                generation,
+                window_id,
+                incarnation,
+                key,
+                number,
+                number as u16,
+                (1, &[0, 0, 0, 1, 0x41, 0x9a, 0x24, 0x6c, 0x41]),
+            )
+        };
+
+        let (drained_tx, drained_rx) = mpsc::channel::<()>();
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
+            let bind = |transport: &mut ServerTransport, nonce: u8, track| {
+                let raw = transport.receive().expect("rwbn video");
+                assert_eq!((&raw[..4], raw[5]), (&b"RWBN"[..], 5));
+                let streams = transport
+                    .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                        let verified = srv.receive(&tok, generation, raw)?;
+                        let (streams, reply) = verified.video([nonce; 16], &[track], &[], None)?;
+                        if !send(&reply) {
+                            return Err(WorkChannelError::Unavailable);
+                        }
+                        Ok(streams)
+                    })
+                    .expect("video bind");
+                *streams[0].key
+            };
+            let idr = |incarnation, key: &[u8; 16]| {
+                build_encrypted_rwvd_idr(generation, window_id, incarnation, key, 1, 1)
+            };
+            let key = bind(&mut transport, 0x61, track);
+            transport.send(&idr(incarnation, &key)).unwrap();
+            for number in 2..=round {
+                transport.send(&delta(&key, number)).unwrap();
+            }
+            drained_rx.recv().unwrap();
+            // The pictures after the refused one are on their way before the client can ask.
+            for number in round + 1..=round + overflow {
+                transport.send(&delta(&key, number)).unwrap();
+            }
+            let mut next = track;
+            next.incarnation += 1;
+            let key = bind(&mut transport, 0x62, next);
+            transport.send(&idr(next.incarnation, &key)).unwrap();
+            while let Ok(raw) = transport.receive() {
+                assert_ne!((&raw[..4], raw[5]), (&b"RWBN"[..], 5), "a second restart");
+            }
+        });
+
+        let opened =
+            open_session(fixture.open_params(token, generation, Role::Control, false)).unwrap();
+        begin_video(opened.handle, false).expect("begin video");
+        poll_until(opened.handle, "video_bound");
+
+        let queued = || {
+            SESSIONS
+                .with(opened.handle, |state| state.video_frames.len())
+                .unwrap()
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while queued() < round as usize {
+            assert!(Instant::now() < deadline, "only {} queued", queued());
+            let poll = poll_session(opened.handle).unwrap();
+            assert!(!poll.request_keyframe && !poll.negotiation_pending);
+        }
+        for number in 1..=round {
+            let meta = peek_video_frame(opened.handle).unwrap().expect("queued");
+            assert_eq!((meta.frame_number, meta.idr), (number, number == 1));
+            drain_video_frame(opened.handle, &mut vec![0; meta.length]).unwrap();
+        }
+        drained_tx.send(()).unwrap();
+
+        // As WorkSessionController does: every request a poll reports goes back as an operation.
+        let bound = loop {
+            assert!(Instant::now() < deadline, "the video never restarted");
+            let poll = poll_session(opened.handle).unwrap();
+            if poll.event == "video_bound" {
+                break poll;
+            }
+            if poll.request_keyframe {
+                control_channel(opened.handle, r#"{"op":"request_keyframe"}"#).unwrap();
+            }
+        };
+        assert!(!bound.request_keyframe, "the new video starts with one");
+        poll_until(opened.handle, "video");
+        let meta = peek_video_frame(opened.handle).unwrap().expect("fresh idr");
+        assert_eq!((meta.incarnation, meta.idr), (incarnation + 1, true));
+        assert!(!poll_session(opened.handle).unwrap().negotiation_pending);
+
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        fixture.stop();
     }
 
     #[test]

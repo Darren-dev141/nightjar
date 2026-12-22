@@ -241,6 +241,13 @@ public class WorkSessionControllerMediaTest {
         String pollEvent;
         String pollService;
         WorkVideoDecoder.Frame nextTransportFrame;
+        /** Whether each polled event, the round's first included, asks for a keyframe. */
+        final Deque<Boolean> keyframeRequests = new ArrayDeque<>();
+
+        @Override
+        public boolean lastRequestKeyframe() {
+            return !keyframeRequests.isEmpty() && keyframeRequests.removeFirst();
+        }
 
         @Override
         public String pollTransportEvent() {
@@ -496,6 +503,25 @@ public class WorkSessionControllerMediaTest {
         assertFalse(fixture.decoder.isBlanked());
         assertEquals(Collections.singletonList("fresh"), videoFactory.sinks.get(1).queued);
         assertEquals(0, videoFactory.sinks.get(1).releaseCalls);
+    }
+
+    /** The old video asked for a keyframe in the round that brings the new one, which starts with one. */
+    @Test
+    public void aRequestForTheVideoBeforeDoesNotRestartTheNewOne() {
+        Fixture fixture = createController();
+        attach(fixture);
+        fixture.decoder.setSurface(7, surface());
+        bridge.controlOps.clear();
+        bridge.transportEvents.add(new String[]{"video", null});
+        bridge.transportEvents.add(new String[]{"video_bound", "video"});
+        bridge.keyframeRequests.addAll(Arrays.asList(false, true, false));
+        fixture.controller.pollTickOffMainForTest();
+        assertEquals(0, countContaining(bridge.controlOps, "request_keyframe"));
+
+        bridge.transportEvents.add(new String[]{"video", null});
+        bridge.keyframeRequests.addAll(Arrays.asList(false, true));
+        fixture.controller.pollTickOffMainForTest();
+        assertEquals(1, countContaining(bridge.controlOps, "request_keyframe"));
     }
 
     @Test

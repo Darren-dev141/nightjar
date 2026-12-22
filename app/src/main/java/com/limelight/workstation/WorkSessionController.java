@@ -3625,6 +3625,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
             }
             if (nextEvent == null || "none".equals(nextEvent)) break;
             observePollEvent(nextEvent, events);
+            // A new video starts with a keyframe: a request for the one before it would restart it.
+            if ("video_bound".equals(nextEvent)) needKeyframe = false;
             if (bridge.lastRequestKeyframe()) needKeyframe = true;
             if ("connection_lost".equals(nextEvent) || !bridge.isConnected()) break;
         }
