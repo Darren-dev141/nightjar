@@ -1579,17 +1579,6 @@ void nj_ios_pick_files(const char *extension, bool many, NJIosFilesPicked done, 
 // Games in the device's own search (Spotlight)
 // ---------------------------------------------------------------------------
 
-#if TARGET_OS_TV
-void nj_ios_search_show(const char *games) {
-    (void)games;
-}
-
-size_t nj_ios_search_take_press(char *buf, size_t cap) {
-    (void)buf;
-    (void)cap;
-    return 0;
-}
-#else
 static NSString *const kNJSearchDomain = @"games";
 // Which list is the newest: deleting the one of before ends later, on a queue of the system's.
 static _Atomic uint64_t g_search_turn = 0;
@@ -1724,7 +1713,6 @@ __attribute__((constructor)) static void nj_ios_follow_search(void) {
         }
     }
 }
-#endif
 
 // ---------------------------------------------------------------------------
 // Apple Pencil Double-Tap Interaction
@@ -1784,6 +1772,16 @@ bool nj_ios_share_file(void *ui_window, const char *path) {
     (void)ui_window;
     (void)path;
     return false;
+}
+
+void nj_ios_search_show(const char *games) {
+    (void)games;
+}
+
+size_t nj_ios_search_take_press(char *buf, size_t cap) {
+    (void)buf;
+    (void)cap;
+    return 0;
 }
 
 void nj_ios_install_pencil_interaction(void *ui_window) {
