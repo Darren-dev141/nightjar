@@ -50,9 +50,11 @@ struct Entry {
 static TUNNELS: LazyLock<Mutex<HashMap<String, Entry>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// When the path to each host was last started beside a round, however that ended.
-static STARTED_BESIDE: LazyLock<Mutex<HashMap<String, Instant>>> =
+/// The path to each host that was last started beside a round, and when.
+static STARTED_BESIDE: LazyLock<Mutex<HashMap<String, (Instant, ClientTunnel)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
+const HEAD_START: Duration = Duration::from_millis(PATH_HEAD_START_MS);
 
 /// This device's "Play over the internet" setting; off until the app says otherwise.
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -118,11 +120,13 @@ fn tunnel_with(
 /// once: nobody waits for it, and the addresses get [`PATH_HEAD_START_MS`] before it sends
 /// anything. Does nothing without this device's key, while a path is up or on its way, or for
 /// [`RETRY_AFTER`] after the last one failed or was started here: opening and closing the app over
-/// and over asks no server more often than waiting for the path does.
+/// and over asks no server more often than waiting for the path does. One that ended within its head
+/// start asked nobody and does not count: Android names the network once more right after a start,
+/// which ends every path.
 pub fn start_beside(host_id: &str, info: &InternetPlay, poll: &PollCancel) {
     if info.enabled {
         let _ = reserve_tunnel(host_id, info, Some(poll), true, |config| ClientConfig {
-            head_start: Duration::from_millis(PATH_HEAD_START_MS),
+            head_start: HEAD_START,
             ..config
         });
     }
@@ -197,17 +201,18 @@ fn reserve_tunnel(
                 });
             }
         }
-        if beside {
-            let mut started = STARTED_BESIDE.lock().unwrap();
-            if started
-                .get(host_id)
-                .is_some_and(|at| at.elapsed() < RETRY_AFTER)
-            {
-                return Err(NOT_TRIED_YET.into());
-            }
-            started.insert(host_id.to_owned(), Instant::now());
+        let mut started = STARTED_BESIDE.lock().unwrap();
+        let asked_lately = |(at, last): &(Instant, ClientTunnel)| {
+            let sent = |ended: Instant| ended.duration_since(*at) >= HEAD_START;
+            at.elapsed() < RETRY_AFTER && last.ended_at().is_none_or(sent)
+        };
+        if beside && started.get(host_id).is_some_and(asked_lately) {
+            return Err(NOT_TRIED_YET.into());
         }
         let (tunnel, launch) = ClientTunnel::prepare();
+        if beside {
+            started.insert(host_id.to_owned(), (Instant::now(), tunnel.clone()));
+        }
         let expired = tunnels.insert(
             host_id.to_owned(),
             Entry {
@@ -968,8 +973,7 @@ mod tests {
     fn a_path_beside_a_round_gives_the_addresses_a_head_start_and_ends_with_them() {
         let _enabled = test_lock_enabled(true);
         let pc = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-        let head_start = Duration::from_millis(PATH_HEAD_START_MS);
-        pc.set_read_timeout(Some(head_start * 2)).unwrap();
+        pc.set_read_timeout(Some(HEAD_START * 2)).unwrap();
         let heard = || pc.recv_from(&mut [0; 2048]).is_ok();
         let poll = PollCancel::new();
 
@@ -981,7 +985,15 @@ mod tests {
         assert_eq!(so_far(id).as_deref(), Some(STILL_LOOKING));
         end_beside(id);
         assert!(!active(id) && !heard());
-        // Opened and closed over and over, the app starts no more of them than before.
+        // It asked nobody, so the next round starts one again. That one did ask: opened and closed
+        // over and over, the app starts no more of them than before.
+        start_beside(id, &info, &poll);
+        assert!(active(id));
+        let began = Instant::now();
+        while !heard() {
+            assert!(began.elapsed() < Duration::from_secs(20), "no punch");
+        }
+        end_beside(id);
         start_beside(id, &info, &poll);
         assert!(!active(id));
         // A round that waits still may, and ending what runs beside leaves that one alone.
@@ -992,7 +1004,7 @@ mod tests {
 
         let id = "beside-waited";
         let pc = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-        pc.set_read_timeout(Some(head_start * 2)).unwrap();
+        pc.set_read_timeout(Some(HEAD_START * 2)).unwrap();
         let info = loopback_info(id, &pc);
         let began = Instant::now();
         start_beside(id, &info, &poll);

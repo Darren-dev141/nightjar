@@ -76,6 +76,23 @@ fn away_no_round_waits_for_the_path_and_the_third_reads_offline() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Android names the network it is on right after the app starts, which ends every path.
+#[test]
+fn a_network_named_again_right_after_the_start_costs_no_more_than_a_round() {
+    let _enabled = internet::test_lock_enabled(true);
+    let id = "away-network-named";
+    let pc = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let (dir, mgr) = away(id, reply(pc.local_addr().unwrap(), [1; 16], closed_port()));
+    mgr.poll_host(id, true);
+    assert!(internet::active(id));
+    mgr.reset_network_state(true, 0);
+    assert!(!internet::active(id));
+    mgr.poll_host(id, true);
+    assert!(internet::active(id));
+    mgr.stop_polling();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A single check has no rounds after it, so nothing runs beside it.
 #[test]
 fn a_check_without_polling_starts_no_path_beside_it() {
