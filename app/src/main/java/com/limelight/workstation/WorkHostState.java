@@ -784,6 +784,7 @@ public final class WorkHostState {
     private long requestId;
     private long latestAttachRequest;
     private long latestStatusRequest;
+    private boolean statusAsked;
 
     private long displaysRevision;
     private List<Display> displays = Collections.emptyList();
@@ -3005,12 +3006,23 @@ public final class WorkHostState {
     public void refreshStatusThen(@Nullable Runnable onFreshStatus) {
         final long call = ++latestStatusRequest;
         final long expectedEpoch = attachmentEpoch;
-        run("status", client::workstationStatusJson, json -> {
-            if (call != latestStatusRequest || attachmentEpoch != expectedEpoch) return;
-            applyStatus(json);
+        statusAsked = true;
+        runForAttachment("status", null, client::workstationStatusJson, json -> {
+            if (call != latestStatusRequest) return;
+            statusAsked = false;
+            // An answer from before the attachment changed says nothing, but nobody waits for it now.
+            boolean current = attachmentEpoch == expectedEpoch;
+            if (current) applyStatus(json);
             notifyChanged();
-            if (onFreshStatus != null) onFreshStatus.run();
+            if (current && onFreshStatus != null) onFreshStatus.run();
+        }, () -> {
+            if (call == latestStatusRequest) statusAsked = false;
         });
+    }
+
+    /** The newest question for the status has neither an answer nor failed yet. */
+    boolean isStatusAsked() {
+        return statusAsked;
     }
 
     /** POST /workstation/session start. Explicit user action only. */
@@ -3883,7 +3895,8 @@ public final class WorkHostState {
 
     private void reportError(String action, NativeApiException error) {
         // No answer is part of the lost connection, and that message already says what to do.
-        if (!("status".equals(action) && error.isUnreachable() && isLossOpen())) {
+        if (!("status".equals(action) && isLossOpen()
+                && error.getKind() == NativeApiException.Kind.NETWORK)) {
             lastError = error.getMessage() == null
                     ? text("ws_err_action_failed", "Workstation action failed.")
                     : error.getMessage();
