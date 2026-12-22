@@ -209,8 +209,9 @@ connect a local MCP client, that MCP client receives screen captures and
 clipboard contents from your session and may forward them to the external AI
 provider you configure. **AI troubleshooting** (disabled by default, separate
 from MCP Computer Use) lets an AI assistant on this computer read stream
-measurements, settings and the log without names or addresses, for one hour
-each time you allow it; it may pass those to its provider too. Apart from your PCs, the desktop client contacts:
+measurements, settings and the log, with the names and addresses Nightjar knows
+removed, for one hour each time you allow it; it usually passes those to its
+provider too. Apart from your PCs, the desktop client contacts:
 
 - `api.github.com` on Windows, on a Mac and in the AppImage, once per launch, to check
   for a newer Nightjar release when **Check for updates automatically** is on,
