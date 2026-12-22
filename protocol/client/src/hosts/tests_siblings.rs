@@ -1269,6 +1269,50 @@ fn a_poll_ends_a_pairing_for_a_refusal_but_not_for_the_web_uis_401() {
     }
 }
 
+#[test]
+fn a_poll_that_finds_the_pc_while_a_refusal_is_checked_keeps_the_pairing() {
+    let dir = temp_dir("found-meanwhile");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (a, copy) = service();
+    let mut saved = copy.clone();
+    saved.shared.unique_id = "pc".into();
+    saved.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+    saved.local_endpoint = EndpointSlot::new("localhost", copy.shared.http_port);
+    saved.sync_shared_from_slots();
+    mgr.upsert_tuple(saved);
+    // The copy refuses first. The PC then accepts the poll.
+    let (port, tls) = tls_bodies(
+        fixture_other(),
+        [Some("refused"), Some("pc")],
+        "200 OK",
+        |id, port| {
+            if id == "pc" {
+                xml(id, "PC", port)
+            } else {
+                REFUSAL.into()
+            }
+        },
+    );
+    let discovery = serve(&a, xml("pc", "Copy", port));
+    let adding = {
+        let mgr = mgr.clone();
+        std::thread::spawn(move || mgr.add_computer_blocking(copy))
+    };
+    discovery.join().unwrap();
+    // The refused add now waits for its HTTP fallback. It gets it after the poll.
+    let (mut fallback, _) = a.accept().unwrap();
+    let ports = serve(&a, xml("pc", "PC", port));
+    mgr.poll_host("pc", true);
+    ports.join().unwrap();
+    let found = mgr.get_snapshot("pc").unwrap();
+    assert!(found.paired && found.state == HostReachState::Online);
+    reply_http_xml(&mut fallback, &xml("pc", "Copy", port));
+    assert_eq!(adding.join().unwrap(), None);
+    tls.join().unwrap();
+    assert_eq!(mgr.get_snapshot("pc").unwrap(), found);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// What Nightjar 8.0.1 saved: a paired PC, one added by address and never paired, and one whose
 /// own ID looks like a key 8.0.2 makes for a second service. `PORT` and `CERT` are the live service's.
 const HOSTS_8_0_1: &str = r#"[

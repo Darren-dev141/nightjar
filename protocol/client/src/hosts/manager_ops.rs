@@ -79,6 +79,7 @@ impl HostManager {
         link_cert_sha256: Option<[u8; 32]>,
         announced: bool,
     ) -> Result<HostSnapshot, LinkAddOutcome> {
+        let began = self.now_ms();
         let (_discovery, generation) = self
             .inner
             .removal_lock
@@ -197,6 +198,17 @@ impl HostManager {
                         .keep_alternative(&uuid, win.candidate.address)
                         .unwrap_or(saved));
                 }
+                // The PC did not answer while the refusal was checked, but a poll found it
+                // since. Then the refusal came from a copy of it.
+                if win.should_clear_cert
+                    && link_cert_sha256.is_none()
+                    && saved.active_endpoint.as_ref().is_some_and(|active| {
+                        active.address != win.candidate.address || active.port != win.candidate.port
+                    })
+                    && self.found_paired_since(&uuid, began)
+                {
+                    return Err(LinkAddOutcome::CertificateMismatch);
+                }
                 candidate.pinned_endpoint = saved.pinned_endpoint;
             }
             let mut snap = self.upsert_tuple(candidate);
@@ -252,6 +264,16 @@ impl HostManager {
         internet::stop_taken(taken_tunnel);
         self.emit(&snap);
         Ok(snap)
+    }
+
+    /// Whether the PC last accepted this device at or after `since`.
+    fn found_paired_since(&self, uuid: &str, since: u64) -> bool {
+        self.get_tuple(uuid).is_some_and(|arc| {
+            let t = arc.lock().unwrap_or_else(|e| e.into_inner());
+            t.snapshot.paired
+                && t.poll_state.has_polled_successfully
+                && t.poll_state.last_successful_poll_ms >= since
+        })
     }
 
     /// Remembers another verified address of a tracked PC. Called under `removal_lock`.

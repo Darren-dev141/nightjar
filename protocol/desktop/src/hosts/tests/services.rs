@@ -270,6 +270,112 @@ fn a_sibling_key_is_not_a_wire_id_and_a_copied_pin_cannot_revoke_from_an_alterna
     }
 }
 
+/// A copy of the PC holds one of the PC's former addresses and answers a poll before the PC does.
+/// The pairing ends only when the PC's own address no longer accepts this device.
+#[test]
+fn a_copy_at_a_former_address_cannot_end_the_pairing_of_a_pc_that_answers() {
+    for path in [InfoPath::Refused, InfoPath::Pinned] {
+        for accepts in [true, false] {
+            let mut pc = saved("pc", FIRST);
+            pc.other_addresses.push(NEW.into());
+            let mut hosts = Hosts::without_discovery(vec![pc], Arc::new(|| {}));
+            let id = hosts.list[0].id;
+            let event = Event::Info {
+                id,
+                seq: 1,
+                address: NEW.into(),
+                path,
+                result: Ok(Box::new(native_info_of("pc", false))),
+            };
+            let checked =
+                hosts
+                    .selection(hosts.get(id), "pc")
+                    .finish(event, false, |server, probe, cert| {
+                        assert_eq!((probe.address.as_str(), probe.port), (OLD, FIRST));
+                        assert_eq!(cert, Some([1, 2, 3].as_slice()));
+                        if !accepts {
+                            return Err(PollIpError {
+                                candidate: probe.clone(),
+                                kind: PollErrorKind::Unreachable,
+                                message: None,
+                            });
+                        }
+                        Ok(PollIpSuccess {
+                            candidate: probe.clone(),
+                            info: native_info_of(server, true),
+                            path: InfoPath::Pinned,
+                            should_clear_cert: false,
+                        })
+                    });
+            send(&mut hosts, checked);
+            let host = hosts.get(id).unwrap();
+            assert_eq!(host.reach, Reach::Online);
+            assert_eq!(host.paired(), accepts);
+            assert_eq!(host.record.server_certificate.is_some(), accepts);
+            assert_eq!(host.record.address, if accepts { OLD } else { NEW });
+        }
+    }
+}
+
+/// The PC did not answer while a copy's refusal was checked, but a poll found it before the
+/// refusal was taken in: the sighting is checked again instead of ending the pairing.
+#[test]
+fn a_refusal_is_dropped_when_a_poll_found_the_pc_meanwhile() {
+    for found in [false, true] {
+        let mut hosts = Hosts::without_discovery(vec![saved("pc", FIRST)], Arc::new(|| {}));
+        let known = hosts.list[0].id;
+        let answers = |hosts: &mut Hosts| {
+            let event = Event::Info {
+                id: known,
+                seq: hosts.get(known).unwrap().info_seq + 1,
+                address: OLD.into(),
+                path: InfoPath::Pinned,
+                result: Ok(Box::new(native_info_of("pc", true))),
+            };
+            send(hosts, event);
+        };
+        // The later answer changes nothing saved, so only its arrival can matter.
+        answers(&mut hosts);
+        sight(&mut hosts, "Copy", NEW, FIRST);
+        let sighted = hosts.list[1].id;
+        let event = Event::Info {
+            id: sighted,
+            seq: 1,
+            address: NEW.into(),
+            path: InfoPath::Plain,
+            result: Ok(Box::new(native_info_of("pc", false))),
+        };
+        let checked =
+            hosts
+                .selection(hosts.get(sighted), "")
+                .finish(event, false, |server, probe, _| {
+                    if probe.address == OLD {
+                        return Err(PollIpError {
+                            candidate: probe.clone(),
+                            kind: PollErrorKind::Unreachable,
+                            message: None,
+                        });
+                    }
+                    Ok(PollIpSuccess {
+                        candidate: probe.clone(),
+                        info: native_info_of(server, false),
+                        path: InfoPath::Refused,
+                        should_clear_cert: true,
+                    })
+                });
+        if found {
+            let before = hosts.get(known).unwrap().record.clone();
+            answers(&mut hosts);
+            assert_eq!(hosts.get(known).unwrap().record, before);
+            assert!(hosts.get(known).unwrap().paired());
+        }
+        send(&mut hosts, checked);
+        let host = hosts.get(known).unwrap();
+        assert_eq!(host.paired(), found);
+        assert_eq!(host.record.address, if found { OLD } else { NEW });
+    }
+}
+
 #[test]
 fn former_ports_are_rechecked_for_both_manual_and_mdns_adds() {
     for manual in [true, false] {

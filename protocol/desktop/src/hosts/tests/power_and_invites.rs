@@ -955,6 +955,12 @@ fn another_certificate_at_the_address_keeps_the_pairing_and_the_unique_id() {
     info_lands(&mut hosts, id, native_info());
     let error = poll_error(&nightjar_core::http::Error::CertificateMismatch);
     assert_eq!(error, ANOTHER_PC_ANSWERS);
+    // The PC's own web console, whose 401 says nothing about the pairing either.
+    let console = nightjar_core::http::Error::Status {
+        code: 401,
+        message: "Unauthorized".into(),
+    };
+    assert_eq!(poll_error(&console), ANOTHER_PC_ANSWERS);
     let seq = hosts.list[0].info_seq + 1;
     send(
         &mut hosts,

@@ -235,12 +235,13 @@ pub fn client_for(
     .map_err(|e| e.to_string())
 }
 
-/// A poll's failure at one address. Another certificate there is another PC or program
-/// answering in this one's place (a new DHCP lease, a second streaming app on the same ports):
+/// A poll's failure at one address. Another certificate there, or a bare 401 (a web console with
+/// the PC's certificate, `HostClient::server_info_polled`), is another PC or program answering in this one's place (a new DHCP lease, a second streaming app on the same ports):
 /// the pairing is kept, and the PC reads as away until it answers again.
 fn poll_error(error: &nightjar_core::http::Error) -> String {
     match error {
-        nightjar_core::http::Error::CertificateMismatch => ANOTHER_PC_ANSWERS.into(),
+        nightjar_core::http::Error::CertificateMismatch
+        | nightjar_core::http::Error::Status { code: 401, .. } => ANOTHER_PC_ANSWERS.into(),
         other => describe(other),
     }
 }

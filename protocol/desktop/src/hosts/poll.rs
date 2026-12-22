@@ -32,6 +32,8 @@ pub struct Selection {
     pub(super) migrate: bool,
     /// Who answered a check of an announced address in this PC's place.
     pub(super) strangers: Vec<Stranger>,
+    /// The newest answer each PC had when the worker began.
+    answers: Vec<(u64, u64)>,
 }
 
 /// Another PC at an address where this one was thought to have announced itself.
@@ -62,6 +64,7 @@ impl Hosts {
             key: None,
             migrate: false,
             strangers: Vec::new(),
+            answers: self.list.iter().map(|h| (h.id, h.info_seq)).collect(),
         }
     }
 }
@@ -84,7 +87,21 @@ impl Selection {
                 }
             }
         }
-        self.identity.as_ref().map(Arc::as_ptr) == current.identity.as_ref().map(Arc::as_ptr)
+        // A poll can find the PC while another address that refuses this device is checked.
+        let refused = self.link.is_none()
+            && matches!(event, Event::Info { path, result: Ok(info), .. }
+                if *path != InfoPath::Plain && !info.paired);
+        let found_meanwhile = refused
+            && self.key.as_ref().is_some_and(|key| {
+                hosts.list.iter().any(|h| {
+                    h.record.unique_id == *key
+                        && h.reach == Reach::Online
+                        && h.paired()
+                        && !self.answers.contains(&(h.id, h.info_seq))
+                })
+            });
+        !found_meanwhile
+            && self.identity.as_ref().map(Arc::as_ptr) == current.identity.as_ref().map(Arc::as_ptr)
             && self.source == current.source
             && self.link == current.link
             && self.peers == current.peers
@@ -283,6 +300,28 @@ impl Selection {
                     && !source.owns(address, port))
             {
                 *result = Err(ANOTHER_PC_ANSWERS.into());
+            } else if *path != InfoPath::Plain
+                && !info.paired
+                && !source.owns(address, port)
+                && let Some(cert) = source.entry.server_certificate_der()
+                && let Some(own) = source.primary()
+            {
+                // A copy of the PC can hold one of its former addresses. It ends the
+                // pairing only once the PC's own address no longer accepts this device.
+                let own = ProbeCandidate {
+                    slot: CandidateSlot::Local,
+                    address: own.address,
+                    port: own.port,
+                    https_port: 0,
+                };
+                if let Ok(win) = check(&self.server, &own, Some(&cert))
+                    && win.path == InfoPath::Pinned
+                    && win.info.paired
+                {
+                    *address = win.candidate.address;
+                    *path = win.path;
+                    **info = win.info;
+                }
             }
         }
         self.checked(event)
