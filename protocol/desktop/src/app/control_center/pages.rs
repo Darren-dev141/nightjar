@@ -686,6 +686,11 @@ impl Host<'_> {
                     s.settings.flip_screen = !s.settings.flip_screen;
                     s.needs_redraw = true;
                 }
+                "video_output" => {
+                    // `follow_monitor` moves the picture on the next pass.
+                    s.settings.external_display = !s.on_monitor();
+                    s.needs_redraw = true;
+                }
                 "audio_haptics" => {
                     s.settings.audio_haptics = !s.settings.audio_haptics;
                     s.needs_redraw = true;

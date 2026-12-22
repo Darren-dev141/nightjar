@@ -373,7 +373,11 @@ mod ios_main {
                 unsafe {
                     *appstate = Box::into_raw(state).cast();
                     #[cfg(target_os = "ios")]
-                    SDL_AddEventWatch(Some(ios_bridge::watch_events), std::ptr::null_mut());
+                    {
+                        SDL_AddEventWatch(Some(ios_bridge::watch_events), std::ptr::null_mut());
+                        // A connected monitor with the picture has refreshes of its own.
+                        ios_bridge::monitor::set_tick(Some(monitor_tick), *appstate);
+                    }
                 }
                 SDL_APP_CONTINUE
             }
@@ -493,7 +497,10 @@ mod ios_main {
         }
         app.step();
         #[cfg(target_os = "ios")]
-        app.pace_display();
+        {
+            app.pace_display();
+            app.follow_monitor_want();
+        }
         let keep_running = app.running;
         drop(app);
         // Drain any background suspend deferred while `app.step()` held the `RefCell` borrow,
@@ -517,8 +524,22 @@ mod ios_main {
         }
     }
 
+    /// A refresh of the connected monitor: one more turn of the loop, unless one is under way.
+    #[cfg(target_os = "ios")]
+    unsafe extern "C" fn monitor_tick(appstate: *mut c_void) {
+        // SAFETY: the state `app_init` made; `app_quit` stops these calls before it frees it. SDL's
+        // next own turn reads whether the app goes on running.
+        unsafe { app_iterate(appstate) };
+    }
+
     unsafe extern "C" fn app_quit(appstate: *mut c_void, _result: SDL_AppResult) {
         if !appstate.is_null() {
+            #[cfg(target_os = "ios")]
+            // SAFETY: on the main thread, before the state goes.
+            unsafe {
+                ios_bridge::monitor::set_tick(None, std::ptr::null_mut());
+                ios_bridge::monitor::hide();
+            }
             // SAFETY: `appstate` was created with `Box::into_raw` in `app_init` and is freed once here.
             let state = unsafe { Box::from_raw(appstate as *mut IosState) };
             let mut app = state.app.into_inner();

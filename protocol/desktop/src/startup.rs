@@ -81,8 +81,12 @@ pub(crate) fn display_of_with_info(
     }
 }
 
-/// The screen a stream starts at: the window's own, and on an iPhone Duo always its inner one.
+/// The screen a stream starts at: the window's own, and on an iPhone Duo always its inner one. With
+/// a monitor connected to an iPhone or iPad that the start may use, that monitor.
 pub(crate) fn stream_display_of(window: *mut SDL_Window) -> Display {
+    if let Some(scene) = ios_bridge::monitor::for_next_stream(ios_bridge::uikit_window(window)) {
+        return stream::display_of_monitor(&scene.monitor());
+    }
     duo_inner(display_of(window))
 }
 

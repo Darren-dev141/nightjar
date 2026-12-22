@@ -980,7 +980,12 @@ impl App {
         #[cfg(not(unix))]
         let (packed_without_gpu, kms_planes) = (false, false);
         self.hdr_note = None;
+        // An iPhone or iPad without HDR of its own can still have a monitor with it.
+        let monitor = ios_bridge::monitor::for_next_stream(ios_bridge::uikit_window(self.window));
+        let monitor_hdr = monitor.is_some_and(|scene| scene.headroom() > 1.0)
+            && sdl::swapchain_takes_hdr(self.renderer);
         let hdr_output = sdl::hdr_available(self.renderer)
+            || monitor_hdr
             || (settings.hdr && kms_planes && kms_display_hdr(self.window));
         // The window's HDR report can come a moment after it is shown. The start waits for it
         // over the next frames and comes back here (`network_launch`), so the launcher keeps
@@ -993,6 +998,14 @@ impl App {
                 Instant::now(),
                 sdl::window_hdr_may_come(self.renderer),
             )
+        {
+            self.network_launch = Some((host_id, app_id, resume, kind));
+            return;
+        }
+        // A connected monitor's scene comes a moment after it is asked for (iOS 27): the start waits
+        // for it the same way, to ask the PC for that monitor's size at once.
+        if ios_bridge::monitor::may_come()
+            && hdr_wait_goes_on(&mut self.hdr_wait, Instant::now(), true)
         {
             self.network_launch = Some((host_id, app_id, resume, kind));
             return;

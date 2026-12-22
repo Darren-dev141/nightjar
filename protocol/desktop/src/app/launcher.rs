@@ -297,6 +297,22 @@ impl App {
         ios_bridge::hold_full_rate(streaming || moving);
     }
 
+    /// Asks iOS for a connected monitor while a stream runs or starts, and gives it back after: iOS
+    /// mirrors the device then, launcher and all.
+    #[cfg(target_os = "ios")]
+    pub(crate) fn follow_monitor_want(&mut self) {
+        let want = match &self.streaming {
+            Some((streaming, _)) => streaming.wants_monitor(),
+            None => self.launcher.settings.external_display && self.launch_pending(),
+        };
+        ios_bridge::monitor::want(ios_bridge::uikit_window(self.window), want);
+        if self.streaming.is_none() && !want && !ios_bridge::monitor::window().is_null() {
+            ios_bridge::monitor::hide();
+            // Settings shows the device's own size again.
+            self.launcher.display = stream_display_of(self.window);
+        }
+    }
+
     /// Refreshes `launcher.hdr_display` from the single-source-of-truth display HDR probe.
     pub(crate) fn refresh_hdr_display(&mut self) {
         let capable = sdl::display_hdr_capable(self.window, self.renderer);

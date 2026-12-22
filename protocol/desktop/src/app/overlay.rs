@@ -1507,7 +1507,8 @@ pub(crate) fn draw_overlay(
         && !overlay.pc_keyboard.visible
         && ui::stream_hud::floating_button_visible_for(
             cfg!(target_os = "ios"),
-            s.floating_button_enabled(),
+            // The way to the Control Center on a touchpad that shows nothing else.
+            s.floating_button_enabled() || s.on_monitor(),
             s.is_captured_relative(),
             s.is_focused(),
             s.menu_visible,
@@ -1533,6 +1534,15 @@ pub(crate) fn draw_overlay(
         overlay.pc_keyboard.visible || radial_visible,
         agent_banner_shown,
     );
+    // The picture is on a connected monitor: this screen says what it is for.
+    let touchpad_text = s.on_monitor()
+        && !s.menu_visible
+        && curtain.is_none()
+        && !osc_visible
+        && !overlay.osc_editor.active
+        && !overlay.pc_keyboard.visible
+        && !mic_only
+        && !input_only;
     let has_sw_fallback = s.decoder_fallback_notice().is_some();
     if !s.overlay_visible
         && toast.is_none()
@@ -1548,6 +1558,7 @@ pub(crate) fn draw_overlay(
         && !agent_banner_shown
         && !radial_visible
         && !audio_muted_badge
+        && !touchpad_text
     {
         if std::mem::take(&mut overlay.menu_was_visible) {
             gui.platform(window, &egui::PlatformOutput::default());
@@ -1659,6 +1670,7 @@ pub(crate) fn draw_overlay(
         overlay.agent_hud.as_ref(),
         overlay.agent_feed_open,
         audio_muted_badge,
+        touchpad_text,
     );
     if !gui::overlay_must_run(
         gui.overlay_shown(),
@@ -1755,6 +1767,16 @@ pub(crate) fn draw_overlay(
                         ),
                     );
                 }
+            });
+        }
+        if touchpad_text {
+            ui::stream_hud::prompt(&ctx, "on-monitor", |ui| {
+                ui::stream_hud::line(
+                    ui,
+                    tr(
+                        "Video is on your external display. Use this screen as a touchpad. Keyboard, game buttons and the Control Center remain available here.",
+                    ),
+                );
             });
         }
         if s.menu_visible && overlay.session_page.is_some() {
@@ -2068,11 +2090,13 @@ fn overlay_digest(
     agent_hud: Option<&nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
     agent_feed_open: bool,
     audio_muted_badge: bool,
+    touchpad_text: bool,
 ) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     live.hash(&mut hasher);
     audio_muted_badge.hash(&mut hasher);
+    touchpad_text.hash(&mut hasher);
     s.mobile.controls_pane.is_some().hash(&mut hasher);
     osc_visible.hash(&mut hasher);
     if osc_visible {
