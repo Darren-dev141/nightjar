@@ -7,6 +7,7 @@
 //! targets, or OS input commands. No network socket, capability, or logging runs
 //! here.
 
+use crate::work_consent::{challenge, pin};
 use nightjar_policy::workstation::{
     InputId,
     windows::{
@@ -14,7 +15,6 @@ use nightjar_policy::workstation::{
         SurfaceKey, WindowController,
     },
 };
-use rand_core::{OsRng, RngCore};
 use rubylight_wire::work_input::Channel;
 pub use rubylight_wire::work_input::{
     Error, Event, Invitation, PEN_BUTTON_BARREL, PEN_BUTTON_ERASER, PEN_BUTTON_MASK,
@@ -91,13 +91,7 @@ pub struct Pending {
 impl Pending {
     /// Request a fresh input route for the currently focused, presented window.
     pub fn new(controller: &mut WindowController, surface: SurfaceKey) -> Result<Self, Error> {
-        let mut challenge = [0u8; 16];
-        OsRng
-            .try_fill_bytes(&mut challenge)
-            .map_err(|_| Error::Unavailable)?;
-        if challenge == [0u8; 16] {
-            return Err(Error::Unavailable);
-        }
+        let challenge = challenge().ok_or(Error::Unavailable)?;
         let binding = controller.begin_input(surface).map_err(policy_error)?;
         Ok(Self {
             request: Request {
@@ -131,18 +125,12 @@ impl Pending {
         tls: &rubylight_wire::work_bind::Client,
     ) -> Result<(), Error> {
         let bound = self.binding.check_clean(controller).map_err(policy_error)?;
-        if bound.stamp.generation != tls.generation()
-            || self.request.first_picture != self.binding.first_picture()
+        if self.request.first_picture != self.binding.first_picture()
             || bound.picture < self.request.first_picture
+            || !pin(controller.session(), bound.stamp, tls)
         {
             return Err(Error::Stale);
         }
-        controller
-            .session()
-            .pin_controller(bound.stamp, tls.connection_id(), |owner| {
-                tls.pin_owner(owner).is_ok()
-            })
-            .map_err(|_| Error::Stale)?;
         Ok(())
     }
 

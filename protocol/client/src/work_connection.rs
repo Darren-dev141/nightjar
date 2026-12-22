@@ -1544,8 +1544,9 @@ pub mod loopback {
 mod tests {
     use super::loopback::LoopbackWorkServer;
     use super::*;
+    use crate::work_consent::fixtures::{attach_windows, attached_windows, show_window};
     use nightjar_policy::workstation::{
-        AttachmentResponse, AttachmentResult, Phase, PresentationId, Scope, WorkOffer,
+        Phase,
         windows::{
             Incarnation, Rect, Surface, SurfaceFrame, SurfaceKind, SurfaceSnapshot, WindowId,
         },
@@ -1557,59 +1558,9 @@ mod tests {
         role: Role,
         present: bool,
     ) -> (WindowController, FrameStamp) {
-        let mut windows = WindowController::new();
-        windows.negotiate(WorkOffer::Compatible);
-        let scope = Scope {
-            presentation: PresentationId::new(1),
-            role,
-        };
-        let req = windows.begin_attach(scope).unwrap().request;
-        windows
-            .receive_attachment(AttachmentResponse {
-                request: req.request,
-                selection_revision: req.selection_revision,
-                result: AttachmentResult::Affirmative {
-                    generation,
-                    isolation_verified: true,
-                    scope,
-                },
-            })
-            .unwrap();
-        let stamp = FrameStamp {
-            generation,
-            selection_revision: req.selection_revision,
-            presentation: scope.presentation,
-        };
+        let (mut windows, stamp) = attached_windows(1, role, generation);
         if present {
-            let key = SurfaceKey::new(WindowId::new(10), Incarnation::new(1));
-            windows
-                .apply_snapshot(SurfaceSnapshot {
-                    stamp,
-                    revision: 1,
-                    surfaces: vec![Surface {
-                        key,
-                        kind: SurfaceKind::Application,
-                        parent: None,
-                        modal: false,
-                        bounds: Rect {
-                            x: 0,
-                            y: 0,
-                            width: 1280,
-                            height: 720,
-                        },
-                        scale_pct: 100,
-                    }],
-                    focused: Some(key),
-                })
-                .unwrap();
-            windows
-                .accept_surface_frame(SurfaceFrame {
-                    stamp,
-                    snapshot_revision: 1,
-                    surface: key,
-                    revision: 1,
-                })
-                .unwrap();
+            show_window(&mut windows, stamp, 10, 1);
         }
         (windows, stamp)
     }
@@ -2685,56 +2636,8 @@ mod tests {
         // Disconnect and reattach on generation2 -> resume paired Transfer via RWBN kind 8!
         ch1.close(&mut windows);
         let _ = windows.disconnect();
-        let scope = Scope {
-            presentation: PresentationId::new(1),
-            role: Role::Control,
-        };
-        let attach_req = windows.begin_attach(scope).unwrap().request;
-        windows
-            .receive_attachment(AttachmentResponse {
-                request: attach_req.request,
-                selection_revision: attach_req.selection_revision,
-                result: AttachmentResult::Affirmative {
-                    generation: generation2,
-                    isolation_verified: true,
-                    scope,
-                },
-            })
-            .unwrap();
-        let stamp2 = FrameStamp {
-            generation: generation2,
-            selection_revision: attach_req.selection_revision,
-            presentation: scope.presentation,
-        };
-        let key = SurfaceKey::new(WindowId::new(10), Incarnation::new(1));
-        windows
-            .apply_snapshot(SurfaceSnapshot {
-                stamp: stamp2,
-                revision: 2,
-                surfaces: vec![Surface {
-                    key,
-                    kind: SurfaceKind::Application,
-                    parent: None,
-                    modal: false,
-                    bounds: Rect {
-                        x: 0,
-                        y: 0,
-                        width: 1280,
-                        height: 720,
-                    },
-                    scale_pct: 100,
-                }],
-                focused: Some(key),
-            })
-            .unwrap();
-        windows
-            .accept_surface_frame(SurfaceFrame {
-                stamp: stamp2,
-                snapshot_revision: 2,
-                surface: key,
-                revision: 2,
-            })
-            .unwrap();
+        let stamp2 = attach_windows(&mut windows, 1, Role::Control, generation2);
+        show_window(&mut windows, stamp2, 10, 2);
 
         let config2 = WorkTlsConfig::new(
             "127.0.0.1",

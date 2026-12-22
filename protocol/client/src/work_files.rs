@@ -2,8 +2,8 @@
 //! A download stays in a caller-supplied exclusive staging handle until the
 //! host authorizes publication. No path is derived from a clipboard name.
 
+use crate::work_consent::{challenge, pin};
 use nightjar_policy::workstation::{FrameStamp, Refusal, WorkSession, files::FileBinding};
-use rand_core::{OsRng, RngCore};
 use ring::digest::{Context, SHA256};
 use rubylight_wire::work_clipboard::FileEntry;
 use rubylight_wire::work_files::Channel;
@@ -313,11 +313,10 @@ impl Pending {
             return Err(Error::Stale);
         }
         self.transfer.check_object(session)?;
-        session
-            .pin_controller(stamp, tls.connection_id(), |owner| {
-                tls.pin_owner(owner).is_ok()
-            })
-            .map_err(|_| Error::Stale)
+        if !pin(session, stamp, tls) {
+            return Err(Error::Stale);
+        }
+        Ok(())
     }
 
     /// Bind this local consent to the exact authenticated Work generation and
@@ -568,10 +567,7 @@ impl Transfer {
     }
 
     fn finish_negotiate(self, resume: bool) -> Result<Pending, Error> {
-        let mut challenge = [0; 16];
-        OsRng
-            .try_fill_bytes(&mut challenge)
-            .map_err(|_| Error::Unavailable)?;
+        let challenge = challenge().ok_or(Error::Unavailable)?;
         let request = Request {
             challenge,
             file: self.file,
@@ -822,38 +818,9 @@ impl Transfer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nightjar_policy::workstation::{
-        AttachmentResponse, AttachmentResult, PresentationId, Role, Scope, WorkOffer,
-    };
+    use crate::work_consent::fixtures::{attach, presented};
+    use nightjar_policy::workstation::Role;
     use ring::digest::digest;
-
-    fn attached() -> (WorkSession, FrameStamp) {
-        let mut session = WorkSession::new();
-        session.negotiate(WorkOffer::Compatible);
-        let scope = Scope {
-            presentation: PresentationId::new(1),
-            role: Role::Control,
-        };
-        let req = session.begin_attach(scope).unwrap().request;
-        session
-            .receive_attachment(AttachmentResponse {
-                request: req.request,
-                selection_revision: req.selection_revision,
-                result: AttachmentResult::Affirmative {
-                    generation: 1,
-                    isolation_verified: true,
-                    scope,
-                },
-            })
-            .unwrap();
-        let stamp = FrameStamp {
-            generation: 1,
-            selection_revision: req.selection_revision,
-            presentation: scope.presentation,
-        };
-        session.accept_frame(stamp).unwrap();
-        (session, stamp)
-    }
 
     #[test]
     fn verified_upload_validates_digest_and_detects_post_prepare_mutation() {
@@ -897,7 +864,7 @@ mod tests {
         let handle = Handle::open(&path).unwrap();
         let verified = VerifiedUpload::prepare(file, handle).expect("prepare matching upload");
         assert!(verified.file() == file);
-        let (session, stamp) = attached();
+        let (session, stamp) = presented(1, Role::Control, 1);
         let pending = Pending::new_verified_upload(&session, stamp, verified)
             .expect("new_verified_upload accepts intact verified handle");
         assert!(pending.request().file == file);
@@ -909,7 +876,7 @@ mod tests {
         let handle2 = Handle::open(&path2).unwrap();
         let verified2 = VerifiedUpload::prepare(file, handle2).expect("prepare before mutation");
         std::fs::write(&path2, b"changed-length-after-prepare!").unwrap();
-        let (session2, stamp2) = attached();
+        let (session2, stamp2) = presented(1, Role::Control, 1);
         assert_eq!(
             Pending::new_verified_upload(&session2, stamp2, verified2).err(),
             Some(Error::Conflict)
@@ -940,7 +907,7 @@ mod tests {
             sha256: sha,
         };
 
-        let (mut session, stamp) = attached();
+        let (mut session, stamp) = presented(1, Role::Control, 1);
         let verified = VerifiedUpload::prepare(file, Handle::open(&path).unwrap()).unwrap();
         let pending = Pending::new_verified_upload(&session, stamp, verified).unwrap();
         let req = pending.request();
@@ -966,27 +933,7 @@ mod tests {
 
         // Clean disconnect pauses the file binding; reattach on generation 2.
         session.disconnect();
-        let scope = Scope {
-            presentation: PresentationId::new(1),
-            role: Role::Control,
-        };
-        let attach_req2 = session.begin_attach(scope).unwrap().request;
-        session
-            .receive_attachment(AttachmentResponse {
-                request: attach_req2.request,
-                selection_revision: attach_req2.selection_revision,
-                result: AttachmentResult::Affirmative {
-                    generation: 2,
-                    isolation_verified: true,
-                    scope,
-                },
-            })
-            .unwrap();
-        let stamp2 = FrameStamp {
-            generation: 2,
-            selection_revision: attach_req2.selection_revision,
-            presentation: scope.presentation,
-        };
+        let stamp2 = attach(&mut session, 1, Role::Control, 2);
         session.accept_frame(stamp2).unwrap();
 
         // Prepare resume probe under lock while paused, verify full digest & prefix hash OFF lock!

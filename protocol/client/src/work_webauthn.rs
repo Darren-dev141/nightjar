@@ -5,10 +5,10 @@
 //! I/O runs here; callers poll authenticated records and seal explicit
 //! responses or cancellations only after confirming the RP ID with the user.
 
+use crate::work_consent::{challenge, pin};
 use nightjar_policy::workstation::{
     FrameStamp, Refusal, WebAuthnBinding, WorkSession, windows::WindowController,
 };
-use rand_core::{OsRng, RngCore};
 use rubylight_wire::work_webauthn::Channel;
 pub use rubylight_wire::work_webauthn::{
     CancelReason, Error, Invitation, MAX_RP_ID_LEN, MAX_TIMEOUT_MS, MAX_WEBAUTHN_PAYLOAD,
@@ -51,13 +51,7 @@ impl Pending {
     }
 
     fn begin(bind: impl FnOnce() -> Result<WebAuthnBinding, Refusal>) -> Result<Self, Error> {
-        let mut challenge = [0u8; 16];
-        OsRng
-            .try_fill_bytes(&mut challenge)
-            .map_err(|_| Error::Unavailable)?;
-        if challenge == [0u8; 16] {
-            return Err(Error::Unavailable);
-        }
+        let challenge = challenge().ok_or(Error::Unavailable)?;
         let binding = bind().map_err(refusal_error)?;
         Ok(Self {
             binding,
@@ -77,17 +71,12 @@ impl Pending {
         &self,
         session: &WorkSession,
         tls: &rubylight_wire::work_bind::Client,
-    ) -> Result<FrameStamp, Error> {
+    ) -> Result<(), Error> {
         let stamp = self.binding.check(session).map_err(refusal_error)?;
-        if stamp.generation != tls.generation() {
+        if !pin(session, stamp, tls) {
             return Err(Error::Stale);
         }
-        session
-            .pin_controller(stamp, tls.connection_id(), |owner| {
-                tls.pin_owner(owner).is_ok()
-            })
-            .map_err(|_| Error::Stale)?;
-        Ok(stamp)
+        Ok(())
     }
 
     /// Bind this local consent to the exact authenticated Work generation and
@@ -98,7 +87,8 @@ impl Pending {
         tls: &mut rubylight_wire::work_bind::Client,
     ) -> Result<(Negotiation, [u8; rubylight_wire::work_bind::REQUEST_LEN]), Error> {
         self.check_tls(session, tls)?;
-        let (wire, bytes) = tls.begin(rubylight_wire::work_bind::Request::WebAuthn(self.request))?;
+        let (wire, bytes) =
+            tls.begin(rubylight_wire::work_bind::Request::WebAuthn(self.request))?;
         Ok((
             Negotiation {
                 pending: self,
@@ -263,42 +253,13 @@ impl WebAuthn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nightjar_policy::workstation::{
-        AttachmentResponse, AttachmentResult, PresentationId, Role, Scope, WorkOffer,
-    };
+    use crate::work_consent::fixtures::presented;
+    use nightjar_policy::workstation::Role;
     use rubylight_wire::work_webauthn::Channel as WireChannel;
-
-    fn attached_session(role: Role, generation: u64) -> (WorkSession, FrameStamp) {
-        let mut session = WorkSession::new();
-        session.negotiate(WorkOffer::Compatible);
-        let scope = Scope {
-            role,
-            presentation: PresentationId::new(1),
-        };
-        let req = session.begin_attach(scope).unwrap().request;
-        session
-            .receive_attachment(AttachmentResponse {
-                request: req.request,
-                selection_revision: req.selection_revision,
-                result: AttachmentResult::Affirmative {
-                    generation,
-                    scope: req.scope,
-                    isolation_verified: true,
-                },
-            })
-            .unwrap();
-        let stamp = FrameStamp {
-            generation,
-            selection_revision: req.selection_revision,
-            presentation: req.scope.presentation,
-        };
-        session.accept_frame(stamp).unwrap();
-        (session, stamp)
-    }
 
     #[test]
     fn adapter_enforces_owner_consent_and_round_trips_records() {
-        let (mut session, stamp) = attached_session(Role::Control, 11);
+        let (mut session, stamp) = presented(1, Role::Control, 11);
         let pending = Pending::new(&mut session, stamp).unwrap();
         let mut secret = [0x3c; 32];
         let (mut host, invite) = WireChannel::pair(
@@ -344,7 +305,7 @@ mod tests {
 
     #[test]
     fn viewer_cannot_create_pending_webauthn_binding() {
-        let (mut session, stamp) = attached_session(Role::Viewer, 3);
+        let (mut session, stamp) = presented(1, Role::Viewer, 3);
         assert_eq!(Pending::new(&mut session, stamp).err(), Some(Error::Denied));
     }
 }
