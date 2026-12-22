@@ -42,7 +42,14 @@ impl App {
     /// changed the current selection. The PC may have disappeared while connecting.
     fn attempt_failed(&mut self, connecting: &Connecting, body: String) {
         let plan = connecting.plan();
-        let kind = LaunchKind::of_plan(plan.join, plan.small_stream_input_only, plan.mic_only);
+        let kind = LaunchKind::of_plan(plan.joined, plan.small_stream_input_only, plan.mic_only);
+        // An automatic reconnect doesn't join, so the PC says that no game of this device runs. The
+        // game may well run: Reconnect joins it, and finds out.
+        let body = if plan.joined && !plan.join && body == nightjar_policy::continue_here::APP_GONE {
+            tr("The connection to the PC was lost.").to_owned()
+        } else {
+            body
+        };
         let mode = stream::stream_mode(&connecting.settings, plan.display);
         let view = ConnectingView {
             host_id: plan.host_id,
@@ -53,6 +60,7 @@ impl App {
             notice: None,
         };
         self.failed_launch = Some((plan.host_id, plan.app.id, plan.resume, kind));
+        self.muted_again = plan.microphone_muted;
         self.launcher.connection_failed(
             view,
             body,
@@ -1249,6 +1257,10 @@ impl App {
             state_changed = true;
         }
         self.save_host_caches();
+        // The poll after a stream can merge the PC its card names into another entry.
+        if let Dialog::ConnectFailed { launch, .. } = &mut self.launcher.dialog {
+            launch.host_id = self.hosts.canonical_id(launch.host_id);
+        }
         for event in events {
             match event {
                 HostEvent::Invited { result, id } => {

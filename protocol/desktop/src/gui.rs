@@ -1118,13 +1118,17 @@ impl Gui {
                                 self.events.push(Event::Copy);
                             }
                         }
-                        self.events.push(Event::Key {
-                            key,
-                            physical_key: None,
-                            pressed: k.down,
-                            repeat: k.repeat,
-                            modifiers: self.modifiers,
-                        });
+                        // A key held since the game presses nothing that comes up under it.
+                        // Typed spaces arrive as text.
+                        if !(k.repeat && matches!(key, Key::Enter | Key::Space)) {
+                            self.events.push(Event::Key {
+                                key,
+                                physical_key: None,
+                                pressed: k.down,
+                                repeat: k.repeat,
+                                modifiers: self.modifiers,
+                            });
+                        }
                     }
                 }
                 SDL_EVENT_TEXT_EDITING => {

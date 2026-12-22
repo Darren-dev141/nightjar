@@ -298,7 +298,7 @@ impl<'a> App<'a> {
             logf!("went to the background: stopping the stream, the game keeps running");
             self.end_stream(
                 false,
-                Some("The stream stopped when you left Nightjar. The game is still running on the PC.".into()),
+                Some(nightjar_desktop_config::failure_text::left_app_text().into()),
             );
         }
         if let Some(connecting) = self.connecting.take() {

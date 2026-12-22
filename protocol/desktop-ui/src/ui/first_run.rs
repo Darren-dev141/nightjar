@@ -410,7 +410,11 @@ impl Launcher {
         let head_h = head.size().y;
         // A live browse can keep running indefinitely. Keep Add PC and local
         // help available, but reserve Search again for a stopped browse.
-        let hint = (self.identity_ready && self.identity_error.is_none()).then(|| {
+        // On iOS the heading of an empty search says it all.
+        let hint = (self.identity_ready
+            && self.identity_error.is_none()
+            && (searching || !cfg!(target_os = "ios")))
+        .then(|| {
             let mut job = egui::text::LayoutJob::simple(
                 if searching {
                     tr(PAIRING_STEPS[0].1)

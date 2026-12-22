@@ -61,6 +61,18 @@ pub fn unreachable_text() -> &'static str {
     )
 }
 
+/// Nothing answered where a PC was just added by its address.
+pub fn no_pc_there_text() -> &'static str {
+    tr(
+        "No PC answered at this address. Check it, and that the PC is on and its streaming app is running.",
+    )
+}
+
+/// The app went to the background and took the stream with it.
+pub fn left_app_text() -> &'static str {
+    tr("The stream stopped when you left Nightjar. The game is still running on the PC.")
+}
+
 pub fn app_did_not_start_text() -> &'static str {
     tr("Could not start the app. Check that it opens on the PC, then try again.")
 }

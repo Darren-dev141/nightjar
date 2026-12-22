@@ -23,6 +23,7 @@ pub(super) fn launch_plan() -> LaunchPlan {
         reconnecting: false,
         negotiated_packet_size: 0,
         join: false,
+        joined: false,
         small_stream_input_only: false,
         mic_only: false,
         settings: Settings::default(),
@@ -477,8 +478,12 @@ fn a_reconnect_of_a_join_never_joins() {
     let mut plan = launch_plan();
     plan.resume = true;
     plan.join = true;
+    plan.joined = true;
     plan.app.control = nightjar_core::http::AppControl::None;
-    assert!(!rejoin(plan.clone(), AppRole::Stream).expect("a plan").join);
+    let again = rejoin(plan.clone(), AppRole::Stream).expect("a plan");
+    assert!(!again.join);
+    // The card of a reconnect that failed still knows that only joining leads back.
+    assert!(again.joined);
     assert!(
         !automatic_rejoin(&plan, AppRole::Stream, true, false, 0, false, true)
             .expect("a plan")
