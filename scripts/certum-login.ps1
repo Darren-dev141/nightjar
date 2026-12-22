@@ -10,9 +10,9 @@
 #
 # SimplySign Desktop has no command-line login, so this starts it and types the e-mail address
 # and the current six-digit code (TOTP, HMAC-SHA-256, 30 s) into its login window, as Certum's
-# own app would be used by hand. It makes at most two attempts (-Attempts), each with a code
-# that has at least 15 seconds left, so a slow runner cannot lock the account with wrong codes. An
-# attempt that brings no certificate prints which windows are open and what SimplySign's say.
+# own app would be used by hand. It logs in once, with a code that has at least 15 seconds left:
+# wrong codes lock the account. A login that brings no certificate prints which windows are open and
+# what SimplySign's say. Don't run the job again then; the maintainer looks at the account first.
 # Neither the secret nor a code is ever printed. The certificate's SHA-1 thumbprint goes to the step output
 # `thumbprint` and to $env:GITHUB_ENV as CERTUM_THUMBPRINT.
 param(
@@ -20,7 +20,6 @@ param(
     [string]$MsiSha256 = '8ec420fc27798b86078b7bd02fe7152097e1b3005bab51820eaca8e57df84da3',
     [string]$Subject = 'CN=Open Source Developer Ramazan Kara',
     [int]$TimeoutSeconds = 120,
-    [ValidateRange(1, 2)][int]$Attempts = 2,
     [switch]$SelfTest
 )
 $ErrorActionPreference = 'Stop'
@@ -135,30 +134,21 @@ for ($start = 1; $start -le 6 -and !(Get-LoginWindow); $start++) {
 }
 if (!(Get-LoginWindow)) { Write-Screen; throw 'The SimplySign Desktop login window did not open' }
 
-$certificate = $null
-for ($attempt = 1; $attempt -le $Attempts -and !$certificate; $attempt++) {
-    # A login that worked late closes the window; wait for its certificate rather than log in again.
-    if ($attempt -gt 1 -and !(Get-LoginWindow)) {
-        $deadline = (Get-Date).AddSeconds($TimeoutSeconds / 2)
-        while ((Get-Date) -lt $deadline -and !($certificate = Get-Certificate)) { Start-Sleep -Seconds 3 }
-        break
-    }
-    if (!(Show-LoginWindow)) { throw 'The SimplySign Desktop login window is gone' }
-    # A code with at least 15 seconds left, made just before it is typed.
-    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    if (30 - $now % 30 -lt 15) { Start-Sleep -Seconds (30 - $now % 30 + 1) }
-    [void](Show-LoginWindow)
-    $shell.SendKeys('^a'); Send-Text $env:CERTUM_USERNAME
-    $shell.SendKeys('{TAB}'); $shell.SendKeys('^a')
-    Send-Text (Get-Totp $key ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()))
-    $shell.SendKeys('{ENTER}')
-    Write-Host "Login attempt $attempt sent"
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds / $Attempts)
-    while ((Get-Date) -lt $deadline -and !($certificate = Get-Certificate)) { Start-Sleep -Seconds 3 }
-    if (!$certificate) { Write-Screen }
-}
+if (!(Show-LoginWindow)) { throw 'The SimplySign Desktop login window is gone' }
+# A code with at least 15 seconds left, made just before it is typed.
+$now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+if (30 - $now % 30 -lt 15) { Start-Sleep -Seconds (30 - $now % 30 + 1) }
+[void](Show-LoginWindow)
+$shell.SendKeys('^a'); Send-Text $env:CERTUM_USERNAME
+$shell.SendKeys('{TAB}'); $shell.SendKeys('^a')
+Send-Text (Get-Totp $key ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()))
+$shell.SendKeys('{ENTER}')
 [Array]::Clear($key, 0, $key.Length)
-if (!$certificate) { throw "No certificate '$Subject' with a key appeared after logging in to SimplySign" }
+Write-Host 'Login sent'
+$certificate = $null
+$deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+while ((Get-Date) -lt $deadline -and !($certificate = Get-Certificate)) { Start-Sleep -Seconds 3 }
+if (!$certificate) { Write-Screen; throw "No certificate '$Subject' with a key appeared after logging in to SimplySign" }
 Write-Host "SimplySign connected: $($certificate.Subject.Split(',')[0]) ($($certificate.Thumbprint)), valid until $($certificate.NotAfter.ToString('yyyy-MM-dd'))"
 if ($env:GITHUB_OUTPUT) { "thumbprint=$($certificate.Thumbprint)" >> $env:GITHUB_OUTPUT }
 if ($env:GITHUB_ENV) { "CERTUM_THUMBPRINT=$($certificate.Thumbprint)" >> $env:GITHUB_ENV }

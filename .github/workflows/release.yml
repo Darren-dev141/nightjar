@@ -778,9 +778,7 @@ jobs:
         env:
           CERTUM_USERNAME: ${{ secrets.CERTUM_USERNAME }}
           CERTUM_TOTP_SECRET: ${{ secrets.CERTUM_TOTP_SECRET }}
-        # Release candidates and dry runs start by themselves after a push, so they try once: Certum can
-        # lock the account.
-        run: ./scripts/certum-login.ps1 -Attempts ${{ (contains(env.VERSION, '-rc.') || inputs.dry_run) && 1 || 2 }}
+        run: ./scripts/certum-login.ps1
       - name: Sign
         if: ${{ env.SIGN == 'true' }}
         run: |
@@ -1180,6 +1178,9 @@ jobs:
             scripts/gen_flatpak_repo_meta.py
             scripts/apple_release.py
             scripts/gen_webos_repo.py
+            scripts/gen_packages.py
+            scripts/gen_homebrew_cask.py
+            packaging
           sparse-checkout-cone-mode: false
       - name: Fetch the desktop packages
         if: needs.preflight.outputs.promote_run == ''

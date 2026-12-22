@@ -208,18 +208,22 @@ def nightjar(release: Release, released: str) -> dict[str, str]:
             "SHA256_ARM64": release.sha256(setups["arm64"]),
         },
     )
-    files |= folder(
-        PACKAGING / "nix",
-        "nixpkgs/pkgs/by-name/ni/nightjar-desktop",
-        {
-            "VERSION": version,
-            **{
-                f"HASH_{arch.upper()}": "sha256-"
-                + base64.b64encode(bytes.fromhex(release.sha256(name))).decode()
-                for arch, name in archives.items()
+    # A release may go out without its ARM64 Linux packages (release.yml). Only nixpkgs waits then.
+    if archives["aarch64"] in release.digests:
+        files |= folder(
+            PACKAGING / "nix",
+            "nixpkgs/pkgs/by-name/ni/nightjar-desktop",
+            {
+                "VERSION": version,
+                **{
+                    f"HASH_{arch.upper()}": "sha256-"
+                    + base64.b64encode(bytes.fromhex(release.sha256(name))).decode()
+                    for arch, name in archives.items()
+                },
             },
-        },
-    )
+        )
+    else:
+        print(f"::warning::no nixpkgs file: the release has no {archives['aarch64']}")
     # A release carries the same APK under two names; without the filter Obtainium asks for one.
     release.sha256("nightjar.apk")
     app = {
