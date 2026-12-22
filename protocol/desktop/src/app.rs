@@ -612,6 +612,9 @@ impl App {
             AddedStep::Wait => return false,
             AddedStep::Pair => self.command(Command::Pair(id)),
             AddedStep::NoAnswer => {
+                // Another listed PC can stand for the new card by now.
+                self.pair_again
+                    .take_if(|(_, new)| self.hosts.canonical_id(*new) == id);
                 let answered = self
                     .hosts
                     .list
@@ -621,9 +624,12 @@ impl App {
                 self.launcher
                     .toast(no_answer_text(error, cfg!(target_os = "ios"), answered));
             }
-            // It may be a PC that was paired all along, now found at another address.
+            // It may be a PC that was paired all along and only now found at this address.
             AddedStep::Done => {
-                if self.hosts.get(id).is_some_and(hosts::Host::paired) {
+                if let Some((old, _)) = self.pair_again
+                    && self.hosts.answers_at_address_of(id, old)
+                {
+                    self.hosts.refresh_native(id, true);
                     self.paired_again(id);
                 }
             }

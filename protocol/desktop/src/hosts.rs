@@ -862,6 +862,19 @@ impl Hosts {
         known(old) && !known(new) && offered
     }
 
+    /// Whether the paired PC `id` answers right now where `old` was. A card added there that nobody
+    /// answered for can stand for a PC that only used the address once.
+    pub fn answers_at_address_of(&self, id: u64, old: u64) -> bool {
+        let (Some(pc), Some(old)) = (self.get(id), self.get(old)) else {
+            return false;
+        };
+        pc.paired()
+            && pc.reach == Reach::Online
+            && pc
+                .connect_address()
+                .eq_ignore_ascii_case(&old.record.address)
+    }
+
     /// Gives PC `new` what the user chose for `old`, when both have one name and something else
     /// answers where `old` was: it is that PC, set up again. Their keys in the saved lists, or None
     /// when it may be another PC, as one with other network adapters is.

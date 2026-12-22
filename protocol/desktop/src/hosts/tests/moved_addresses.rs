@@ -476,3 +476,20 @@ fn a_pc_paired_again_is_compared_once_its_network_adapters_are_read() {
     hosts.list[1].native.capabilities = Some(without);
     assert!(!hosts.adapters_unread(old, new), "it never lists them");
 }
+
+#[test]
+fn a_pc_that_only_used_the_address_once_does_not_take_the_place_of_its_card() {
+    // Two PCs that swapped addresses: `old` is off, and the other one answers where it is now.
+    let mut other = pc("other", ELSEWHERE);
+    other.other_addresses = vec![HERE.into()];
+    let mut hosts = away(vec![other, pc("old", HERE)]);
+    let (other, old) = (hosts.list[0].id, hosts.list[1].id);
+    assert!(!hosts.answers_at_address_of(other, old), "it is away");
+    hosts.list[0].reach = Reach::Online;
+    assert!(!hosts.answers_at_address_of(other, old), "it is elsewhere");
+
+    hosts.list[0].record.address = HERE.into();
+    assert!(hosts.answers_at_address_of(other, old));
+    hosts.list[0].record.server_certificate = None;
+    assert!(!hosts.answers_at_address_of(other, old), "not paired");
+}
