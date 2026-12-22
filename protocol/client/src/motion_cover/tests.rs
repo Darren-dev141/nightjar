@@ -135,7 +135,8 @@ fn a_gap_goes_on_moving_and_ends_without_a_jump() {
         cover.status(),
         Status {
             gaps: 1,
-            pictures: 6
+            pictures: 6,
+            heard: 140,
         }
     );
     assert!(shown.last().unwrap().placed.is_none(), "back to normal");
