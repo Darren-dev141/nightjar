@@ -136,7 +136,7 @@ pub(crate) const HEADROOM_ONLY: i32 = 0x4844;
 /// once, when the app starts and no HDR is on the screen yet (1.2 of a possible 8), and maps every
 /// HDR picture into that: white at little more than half its brightness, and flat highlights.
 #[cfg(target_os = "ios")]
-pub(crate) fn follow_headroom(window: *mut SDL_Window, edr_current: f32) {
+pub(crate) fn follow_headroom(window: *mut SDL_Window, info: &ios_bridge::DisplayInfo) {
     thread_local!(static LOOKED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) });
     if !ios_bridge::known_foldable()
         || LOOKED
@@ -151,7 +151,8 @@ pub(crate) fn follow_headroom(window: *mut SDL_Window, edr_current: f32) {
     unsafe {
         let props = SDL_GetWindowProperties(window);
         let drawn = SDL_GetFloatProperty(props, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0);
-        let Some(headroom) = nightjar_policy::panel_follow::headroom_to_draw(drawn, edr_current)
+        let Some(headroom) =
+            nightjar_policy::panel_follow::headroom_to_draw(drawn, info.edr_current)
         else {
             return;
         };

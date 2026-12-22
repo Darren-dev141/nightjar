@@ -863,7 +863,7 @@ impl App {
             };
             #[cfg(target_os = "ios")]
             if streaming.settings.hdr {
-                startup::follow_headroom(window, info.edr_current);
+                startup::follow_headroom(window, &info);
             }
             // iPhone Duo half open with the fold lying across the window (a stream in portrait):
             // the picture stands above the fold and the on-screen controls below it. With the
