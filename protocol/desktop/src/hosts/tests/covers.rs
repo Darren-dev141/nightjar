@@ -1111,7 +1111,7 @@ fn covers_load_a_few_at_a_time_and_all_of_them() {
     let asked = ART_WORKERS * 3;
     for cover in 0..asked {
         let (gate, started, done) = (gate.clone(), started.clone(), done.clone());
-        pool.run(move || {
+        pool.run(0, move || {
             started.fetch_add(1, Ordering::SeqCst);
             let (open, opened) = &*gate;
             drop(
@@ -1149,7 +1149,7 @@ fn covers_load_a_few_at_a_time_and_all_of_them() {
 
     // An idle pool starts again for the next cover.
     let (again, landed) = (done.clone(), done.clone());
-    pool.run(move || {
+    pool.run(0, move || {
         again.fetch_add(1, Ordering::SeqCst);
     });
     wait_for("a cover asked for later loads", &|| {
