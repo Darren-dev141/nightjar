@@ -2,10 +2,13 @@ package com.limelight.grid;
 
 import android.content.Context;
 import android.graphics.drawable.Drawable;
+import android.util.SparseIntArray;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AbsListView;
 import android.widget.AdapterView;
+import android.widget.GridView;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -26,6 +29,7 @@ import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.AppTheme;
 import com.limelight.ui.GlassButton;
 import com.limelight.ui.GlassForm;
+import com.limelight.ui.PcRow;
 import com.limelight.ui.TouchTargets;
 import com.limelight.update.HostUpdateChecker;
 
@@ -79,7 +83,38 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
         if (position >= 0) list.setSelection(position);
         held = null;
         rowsMoved = false;
+        rowHeights.clear();
         super.notifyDataSetChanged();
+    }
+
+    @Override
+    public View getView(int position, View convertView, ViewGroup parent) {
+        View card = super.getView(position, convertView, parent);
+        ((PcRow) card).setRowHeight(parent instanceof GridView ? width -> rowHeight((GridView) parent, position, width) : null);
+        return card;
+    }
+
+    /** What the tallest of the cards beside {@code position} needs at this width; measured once until the PCs change. */
+    private int rowHeight(GridView grid, int position, int width) {
+        int columns = grid.getNumColumns();
+        if (columns < 2) return 0;
+        if (width != measuredWidth || columns != measuredColumns) {
+            measuredWidth = width;
+            measuredColumns = columns;
+            rowHeights.clear();
+        }
+        int row = position / columns, known = rowHeights.get(row, -1);
+        if (known >= 0) return known;
+        if (measured == null) measured = LayoutInflater.from(context).inflate(R.layout.pc_grid_item, grid, false);
+        int tallest = 0;
+        for (int i = row * columns; i < Math.min(itemList.size(), (row + 1) * columns); i++) {
+            bindWords(measured, itemList.get(i));
+            measured.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            tallest = Math.max(tallest, measured.getMeasuredHeight());
+        }
+        rowHeights.put(row, tallest);
+        return tallest;
     }
 
     /** The grid that shows these rows; a refresh keeps its selection on the same PC. */
@@ -147,7 +182,8 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
             case WAKING:
                 return context.getString(R.string.pc_status_waking);
             case OFFLINE:
-                return offlineReason(context, computer.details, context.getString(R.string.pc_offline));
+                return computer.checking ? context.getString(R.string.pc_checking)
+                        : offlineReason(context, computer.details, context.getString(R.string.pc_offline));
             default:
                 return context.getString(R.string.pc_checking);
         }
@@ -179,12 +215,17 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
             case NOT_PAIRED:
                 return R.string.pcview_menu_pair_pc;
             case WAKING:
+                return wakes(context, computer) ? R.string.pcview_menu_send_wol : R.string.pc_accessibility_actions;
             case OFFLINE:
-                return WakeOnLanSender.isEnabled(context) && WakeTargets.hasMac(context, computer.details)
-                        ? R.string.pcview_menu_send_wol : R.string.pc_accessibility_actions;
+                return wakes(context, computer) ? R.string.pcview_menu_send_wol : R.string.files_refresh;
             default:
                 return R.string.pc_accessibility_actions;
         }
+    }
+
+    /** Whether this device can wake the PC. */
+    public static boolean wakes(Context context, PcView.ComputerObject computer) {
+        return WakeOnLanSender.isEnabled(context) && WakeTargets.hasMac(context, computer.details);
     }
 
     /** What a PC's visible action does. */
@@ -192,7 +233,7 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
         /** The running PC's Resume. */
         void onResume(PcView.ComputerObject computer);
 
-        /** What a tap on the row does: Open, Wake or Pair. */
+        /** What a tap on the row does: Open, Wake, Check again or Pair. */
         void onMain(PcView.ComputerObject computer);
 
         /** The settings kept for this PC. */
@@ -235,13 +276,13 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
             case WAKING:
                 return context.getString(R.string.pc_status_waking);
             case OFFLINE:
-                return context.getString(R.string.pc_offline);
+                return context.getString(computer.checking ? R.string.pc_checking : R.string.pc_offline);
             default:
                 return context.getString(R.string.pc_checking);
         }
     }
 
-    /** The word on a PC's action, or 0 for none (a PC being checked, or away with nothing saved to wake it with). */
+    /** The word on a PC's action, or 0 for none (a PC being checked or waking). */
     public static int actionWord(Context context, PcView.ComputerObject computer) {
         switch (computer.rowState()) {
             case RUNNING:
@@ -251,8 +292,7 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
             case NOT_PAIRED:
                 return R.string.pcview_menu_pair_pc;
             case OFFLINE:
-                return WakeOnLanSender.isEnabled(context) && WakeTargets.hasMac(context, computer.details)
-                        ? R.string.pc_action_wake : 0;
+                return wakes(context, computer) ? R.string.pc_action_wake : R.string.files_refresh;
             default:
                 return 0;
         }
@@ -267,8 +307,25 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
         prgView.setVisibility(checking ? View.VISIBLE : View.GONE);
         if (tiles == null) tiles = new TileBackdrops(context);
         tiles.show(parentView.findViewById(R.id.grid_backdrop), obj.details.uuid, obj.runningGame, state);
+        String status = bindWords(parentView, obj);
 
-        txtView.setText(obj.details.displayName());
+        parentView.setContentDescription(context.getString(R.string.library_item_description, obj.details.displayName(), status));
+        // The grid owns taps and long presses; name both for screen readers and route them back to it.
+        ViewCompat.replaceAccessibilityAction(parentView, AccessibilityActionCompat.ACTION_CLICK,
+                context.getString(mainActionLabel(context, obj)), (view, arguments) -> {
+                    AdapterView<?> grid = grid(view);
+                    int position = grid == null ? AdapterView.INVALID_POSITION : grid.getPositionForView(view);
+                    return position != AdapterView.INVALID_POSITION &&
+                            grid.performItemClick(view, position, grid.getItemIdAtPosition(position));
+                });
+        ViewCompat.replaceAccessibilityAction(parentView, AccessibilityActionCompat.ACTION_LONG_CLICK,
+                context.getString(R.string.pc_accessibility_actions), (view, arguments) -> openOptions(view));
+    }
+
+    /** Everything on the card that has words, and so its height. Returns its state as a screen reader says it. */
+    private String bindWords(View parentView, PcView.ComputerObject obj) {
+        RowState state = obj.rowState();
+        ((TextView) parentView.findViewById(R.id.grid_text)).setText(obj.details.displayName());
         TextView statusView = parentView.findViewById(R.id.grid_status);
         statusView.setText(shortStatus(context, obj));
         mark(statusView, state == RowState.NOT_PAIRED ? R.drawable.ic_glass_lock : statusDot(state),
@@ -300,18 +357,7 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
             mark(updateView, touch ? R.drawable.ic_download : 0, R.dimen.pc_state_lock, true);
             status += ". " + updateView.getText();
         }
-
-        parentView.setContentDescription(context.getString(R.string.library_item_description, obj.details.displayName(), status));
-        // The grid owns taps and long presses; name both for screen readers and route them back to it.
-        ViewCompat.replaceAccessibilityAction(parentView, AccessibilityActionCompat.ACTION_CLICK,
-                context.getString(mainActionLabel(context, obj)), (view, arguments) -> {
-                    AdapterView<?> grid = grid(view);
-                    int position = grid == null ? AdapterView.INVALID_POSITION : grid.getPositionForView(view);
-                    return position != AdapterView.INVALID_POSITION &&
-                            grid.performItemClick(view, position, grid.getItemIdAtPosition(position));
-                });
-        ViewCompat.replaceAccessibilityAction(parentView, AccessibilityActionCompat.ACTION_LONG_CLICK,
-                context.getString(R.string.pc_accessibility_actions), (view, arguments) -> openOptions(view));
+        return status;
     }
 
     /** The dot or the glyph before a line, as large as it is drawn beside words, in the line's own ink when {@code tinted}. */
@@ -328,7 +374,7 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
 
     /**
      * Whether a PC's action is the page's one ruby control. The list is sorted with the PCs that are up first, so it is the
-     * first PC's while that PC is up: Resume, Open or Pair. Every other action is quiet, and so is Wake.
+     * first PC's while that PC is up: Resume, Open or Pair. Every other action is quiet, and so are Wake and Check again.
      */
     static boolean leads(int position, RowState state) {
         return position == 0 && (state == RowState.RUNNING || state == RowState.READY || state == RowState.NOT_PAIRED);
@@ -359,7 +405,8 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
         boolean resumes = state == RowState.RUNNING;
         GlassButton shown = leading ? primary : quiet;
         shown.setText(word);
-        shown.setIconResource(resumes ? R.drawable.ic_glass_play : state == RowState.OFFLINE ? R.drawable.ic_glass_power : 0);
+        shown.setIconResource(resumes ? R.drawable.ic_glass_play : word == R.string.pc_action_wake ? R.drawable.ic_glass_power
+                : word == R.string.files_refresh ? R.drawable.ic_refresh : 0);
         shown.setOnClickListener(v -> {
             if (actions == null) return;
             if (resumes) actions.onResume(obj);
@@ -379,6 +426,10 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
     private PcView.ComputerObject held;
     /** The rows changed since the grid last heard of them. */
     private boolean rowsMoved;
+    /** A card that is never shown, to measure what each PC's words need, and what each row came to. */
+    private View measured;
+    private final SparseIntArray rowHeights = new SparseIntArray();
+    private int measuredWidth, measuredColumns;
 
     /** The PC sheet's status dot: the theme's ok colour for a PC that is up, the neutral dots otherwise. */
     public static int phoneDot(RowState state) {

@@ -171,6 +171,47 @@ public class PcViewLifecycleTest {
     }
 
     @Test
+    public void tappingAnOfflinePcNothingCanWakeAsksItAgain() throws Exception {
+        ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
+        try {
+            Library screen = controller.get();
+            ComputerDetails lost = pc("lost", "Loft", ComputerDetails.State.OFFLINE, PairingManager.PairState.PAIRED);
+            support.report(lost);
+            GridView grid = screen.findViewById(R.id.fragmentView);
+            PcView.ComputerObject computer = rowOf(grid, "lost");
+            assertEquals(R.string.files_refresh, com.limelight.grid.PcGridAdapter.mainActionLabel(screen, computer));
+            support.answers.put("lost", lost);
+            int row = grid.getCount() - 1;
+            grid.performItemClick(null, row, row);
+            assertTrue(computer.checking);
+            grid.performItemClick(null, row, row);
+            awaitAnswer(computer);
+            assertEquals("one press at a time", java.util.List.of("lost"), support.asked);
+            assertTrue(screen.woken.isEmpty());
+            assertNull("the options are Menu's and a long press's", ShadowDialog.getLatestDialog());
+            assertEquals(screen.getString(R.string.pc_offline), com.limelight.grid.PcGridAdapter.shortStatus(screen, computer));
+
+            ComputerDetails back = new ComputerDetails(lost);
+            back.state = ComputerDetails.State.ONLINE;
+            support.answers.put("lost", back);
+            row = grid.getCount() - 1;
+            grid.performItemClick(null, row, row);
+            awaitAnswer(computer);
+            assertEquals(com.limelight.grid.PcGridAdapter.RowState.READY, rowOf(grid, "lost").rowState());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    private static void awaitAnswer(PcView.ComputerObject computer) throws InterruptedException {
+        for (int i = 0; i < 200 && computer.checking; i++) {
+            Thread.sleep(10);
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        }
+        assertFalse(computer.checking);
+    }
+
+    @Test
     public void tappingAnOfflinePcWithAMacWakesItAndTheRowSaysSo() {
         ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
         try {

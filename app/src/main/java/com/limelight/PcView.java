@@ -21,7 +21,6 @@ import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.ActionSheet;
 import com.limelight.ui.AdapterFragment;
 import com.limelight.ui.AdapterFragmentCallbacks;
-import com.limelight.ui.GlassForm;
 import com.limelight.ui.NightjarActivity;
 import com.limelight.ui.ShellBar;
 import com.limelight.ui.TopAppBar;
@@ -563,6 +562,10 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         return null;
     }
 
+    boolean isInForeground() {
+        return inForeground;
+    }
+
     HostActions hostActions() {
         return hostActions;
     }
@@ -620,7 +623,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         com.limelight.console.PcPicker.publish(this, pcs, games);
     }
 
-    private void updateComputer(ComputerDetails details) {
+    void updateComputer(ComputerDetails details) {
         ComputerObject existingEntry = null;
 
         for (int i = 0; i < pcGridAdapter.getCount(); i++) {
@@ -669,7 +672,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
 
     @Override
     public int getAdapterFragmentLayoutId() {
-        return GlassForm.of(this) == GlassForm.PHONE ? R.layout.pc_grid_view : R.layout.pc_grid_cards;
+        return R.layout.pc_grid_view;
     }
 
     @Override
@@ -685,6 +688,8 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         String runningGameList;
         /** When this device last sent the PC a wake signal, in elapsed realtime; 0 for never. */
         public long wakeSentAt;
+        /** Check again has asked it and waits for the answer. */
+        public boolean checking;
         /** What a poll last had the grid draw this row from: every field of the PC, and whether it was waking. */
         private Object[] drawnFields;
         private boolean drawnWaking;

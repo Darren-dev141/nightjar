@@ -135,10 +135,13 @@ public class TvPcTilesTest {
         PcView.ComputerObject locked = pc("c", ComputerDetails.State.ONLINE, PairingManager.PairState.NOT_PAIRED, null);
         assertEquals(screen.getString(R.string.pc_status_not_paired), PcGridAdapter.shortStatus(screen, locked));
         assertEquals(R.string.pcview_menu_pair_pc, PcGridAdapter.actionWord(screen, locked));
-        // Away with no address saved: no Wake to promise.
+        // Away with no address saved: no Wake to promise, but it can be asked again.
         PcView.ComputerObject away = pc("d", ComputerDetails.State.OFFLINE, PairingManager.PairState.PAIRED, null);
         assertEquals(screen.getString(R.string.pc_offline), PcGridAdapter.shortStatus(screen, away));
-        assertEquals(0, PcGridAdapter.actionWord(screen, away));
+        assertEquals(R.string.files_refresh, PcGridAdapter.actionWord(screen, away));
+        away.checking = true;
+        assertEquals(screen.getString(R.string.pc_checking), PcGridAdapter.shortStatus(screen, away));
+        assertEquals("the action stays in its place meanwhile", R.string.files_refresh, PcGridAdapter.actionWord(screen, away));
     }
 
     private static View bind(MotionTest.Screen screen, PcGridAdapter adapter, int position) {

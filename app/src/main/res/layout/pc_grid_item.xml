@@ -5,7 +5,8 @@
 <com.limelight.ui.PcRow xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/grid_card" android:layout_width="match_parent" android:layout_height="wrap_content"
     android:padding="@dimen/pc_card_padding" android:descendantFocusability="blocksDescendants">
-    <LinearLayout android:id="@+id/grid_row" android:layout_width="match_parent" android:layout_height="wrap_content"
+    <!-- In a row with a taller card it takes what is left, so the actions of all stand on one line. -->
+    <LinearLayout android:id="@+id/grid_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_weight="1"
         android:orientation="horizontal" android:gravity="center_vertical" android:minHeight="@dimen/pc_card_square">
         <com.limelight.ui.RoundFrame android:id="@+id/grid_cover_frame" android:layout_width="@dimen/pc_card_square" android:layout_height="@dimen/pc_card_square"
             android:layout_marginEnd="@dimen/nj_space_l" android:background="@drawable/pc_square" android:importantForAccessibility="noHideDescendants">

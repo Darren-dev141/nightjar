@@ -34,6 +34,9 @@ final class PcViewTestSupport {
     final java.util.List<String> invalidated = new java.util.concurrent.CopyOnWriteArrayList<>();
     /** What the manager holds for a PC by now, when a test says so. */
     final java.util.Map<String, ComputerDetails> saved = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The PCs asked at once, and what each then answers. */
+    final java.util.List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+    final java.util.Map<String, ComputerDetails> answers = new java.util.concurrent.ConcurrentHashMap<>();
     long wakeClock;
 
     enum Input { TOUCH_MORE, LONG_PRESS, MOUSE_RIGHT_CLICK, DPAD_RIGHT_THEN_CENTER, MENU_KEY, SHIFT_F10, BUTTON_X }
@@ -68,6 +71,10 @@ final class PcViewTestSupport {
             @Override public void renameComputer(String uuid, String alias) { renamed.put(uuid, alias); }
             @Override public void removeComputer(ComputerDetails computer) { removed.add(computer); }
             @Override public void invalidateStateForComputer(String uuid) { invalidated.add(uuid); }
+            @Override public ComputerDetails pollComputerNow(String uuid) {
+                asked.add(uuid);
+                return answers.get(uuid);
+            }
             @Override public String getUniqueId() { return "client"; }
             @Override public ComputerDetails getComputer(String uuid) {
                 ComputerDetails live = saved.get(uuid);

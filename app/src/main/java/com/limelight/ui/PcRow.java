@@ -26,6 +26,13 @@ public class PcRow extends LinearLayout {
     private final float controlRadius;
     private final int hover;
     private final int press;
+    private RowHeight rowHeight;
+
+    /** What the tallest card of a row needs. */
+    public interface RowHeight {
+        /** In pixels, for cards {@code width} pixels wide. */
+        int at(int width);
+    }
 
     public PcRow(Context context) {
         this(context, null);
@@ -59,6 +66,20 @@ public class PcRow extends LinearLayout {
         cover.setClipToOutline(true);
         // A picture drawn without the GPU knows no outline: the frame rounds itself there.
         if (cover instanceof RoundFrame) ((RoundFrame) cover).setRadius(controlRadius);
+    }
+
+    /** The cards beside this one are as high as it is: the grid itself would let a taller one cover the row under it. */
+    public void setRowHeight(RowHeight rowHeight) {
+        this.rowHeight = rowHeight;
+        // The grid measures a recycled card again only when it asks, and its neighbours' words may have changed.
+        forceLayout();
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        super.onMeasure(widthSpec, heightSpec);
+        int row = rowHeight == null ? 0 : rowHeight.at(getMeasuredWidth());
+        if (row > getMeasuredHeight()) super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(row, MeasureSpec.EXACTLY));
     }
 
     /** The grid keeps a selection while focus is elsewhere; the ring is only for what the keys would act on now. */

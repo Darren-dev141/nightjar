@@ -26,11 +26,14 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The running game's cover, decoded on a worker; the card's square shows its middle. A refresh of the grid costs a cache lookup.
+ * The running game's picture, decoded on a worker: its wide art where a page has fetched some, else its cover. A refresh of the grid
+ * costs a cache lookup.
  */
 final class TileBackdrops {
     /** Large enough for the card's square on any screen, and small enough to keep a few. */
     private static final int WIDTH = 320, HEIGHT = 480;
+    /** Where a cover is cut, as a share of what is cut off: most have their title at the top. */
+    private static final float DOWN = .85f;
     private static final Executor WORKER = worker();
     /** A few PCs, under a megabyte each. */
     private static final LruCache<String, Bitmap> CACHE = new LruCache<>(8);
@@ -100,8 +103,9 @@ final class TileBackdrops {
         cover(view, key, null);
         File file = new DiskAssetLoader(context).getFile(hostUuid, running.getAssetCacheKey());
         executor.execute(() -> {
-            boolean isPlaceholder = file.isFile() && PlaceholderArt.matches(file);
-            Bitmap tile = isPlaceholder ? null : decode(file);
+            Bitmap wide = decodeWide(hostUuid, running.getAssetCacheKey());
+            boolean isPlaceholder = wide == null && file.isFile() && PlaceholderArt.matches(file);
+            Bitmap tile = wide != null ? wide : isPlaceholder ? null : decode(file);
             main.post(() -> {
                 if (tile == null) {
                     if (isPlaceholder || wasRetry) {
@@ -139,14 +143,38 @@ final class TileBackdrops {
 
     private static Bitmap decode(File file) {
         // The host's grey stand-in is no cover: the PC keeps its glyph.
-        if (!PlaceholderArt.isCover(file)) return null;
+        return PlaceholderArt.isCover(file) ? square(file) : null;
+    }
+
+    /** The game's wide art, when Home or the game's page has put some on disk (HeroArtLoader names the files); nothing is fetched here. */
+    private Bitmap decodeWide(String hostUuid, String game) {
+        File folder = new File(new File(context.getCacheDir(), DiskAssetLoader.WIDE_ART_DIRECTORY), fileName(hostUuid));
+        String start = fileName(game) + "_";
+        File[] versions = folder.listFiles((at, name) -> name.startsWith(start) && name.substring(start.length()).matches("[0-9a-f]+\\.img"));
+        File newest = null;
+        for (File version : versions == null ? new File[0] : versions) {
+            if (newest == null || version.lastModified() > newest.lastModified()) newest = version;
+        }
+        return newest == null ? null : square(newest);
+    }
+
+    private static String fileName(String raw) {
+        return raw.replaceAll("[^a-zA-Z0-9._-]", "_");
+    }
+
+    /** What the card's square shows of a picture: the middle of a wide one, and of a cover the part under its title. */
+    private static Bitmap square(File file) {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(file.getPath(), bounds);
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inSampleSize = DiskAssetLoader.calculateInSampleSize(bounds, WIDTH, HEIGHT);
-        return BitmapFactory.decodeFile(file.getPath(), options);
+        Bitmap art = BitmapFactory.decodeFile(file.getPath(), options);
+        if (art == null) return null;
+        int side = Math.min(art.getWidth(), art.getHeight());
+        Bitmap square = Bitmap.createBitmap(art, (art.getWidth() - side) / 2, Math.round((art.getHeight() - side) * DOWN), side, side);
+        return side <= WIDTH ? square : Bitmap.createScaledBitmap(square, WIDTH, WIDTH, true);
     }
 
     private static Executor worker() {

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The PCs on a phone, in as many columns as fit (PcGrid). The cards draw their own focus ring (PcRow), so the grid's selector is
+<!-- The PCs, in as many columns as fit (PcGrid). The cards draw their own focus ring (PcRow), so the grid's selector is
      empty. PcViewChrome gives the grid the page's margins, and the room for the head that scrolls with it, as its padding. -->
 <com.limelight.ui.PcGrid xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/fragmentView" android:layout_width="match_parent" android:layout_height="match_parent"
