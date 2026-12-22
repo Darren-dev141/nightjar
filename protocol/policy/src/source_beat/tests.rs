@@ -258,10 +258,10 @@ fn replay(arrivals: &str, hz: f64, hold: Option<Hold>, lead_ns: i64) -> (f64, f6
         let mut slots = RefreshSlots::new();
         let (mut source_ns, mut ready_ns, mut taken) = (0, 0, 0);
         let mut shown = Vec::<(i64, i64, i64)>::new();
-        for picture in numbers.chunks_exact(2) {
-            source_ns += picture[0] * 10_000;
+        for &[step, ready] in numbers.as_chunks::<2>().0 {
+            source_ns += step * 10_000;
             ready_ns =
-                (START + phase * iv / 8 + source_ns + picture[1] * 10_000).max(ready_ns + 300_000);
+                (START + phase * iv / 8 + source_ns + ready * 10_000).max(ready_ns + 300_000);
             let screen = BeatScreen {
                 vsync_ns: ready_ns / iv * iv,
                 interval_ns: iv,
