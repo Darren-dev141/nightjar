@@ -1752,7 +1752,7 @@ impl WorkCoordinator {
                         });
                     if !still_allowed {
                         launcher.toast(en(
-                            "Download cancelled because Files read grant or capability is no longer active.",
+                            "Download cancelled because “Read files” or the feature is no longer on.",
                         ));
                         continue;
                     }
@@ -1882,7 +1882,7 @@ impl WorkCoordinator {
                     if !still_allowed {
                         drop(local_file);
                         launcher.toast(en(
-                            "Upload cancelled because Files write grant is no longer active.",
+                            "Upload cancelled because “Write files” is no longer on.",
                         ));
                         continue;
                     }
@@ -1960,9 +1960,9 @@ impl WorkCoordinator {
                             .and_then(|h| h.native.work.as_ref())
                             .is_some_and(|w| !w.grants.can_clipboard_write())
                         {
-                            en("Requires Clipboard write grant on the PC.")
+                            en("Requires “Write clipboard” on the PC.")
                         } else {
-                            en("Uploading files requires the Files write grant on this PC.")
+                            en("Uploading files requires “Write files” on this PC.")
                         };
                         if let Some(work) = hosts
                             .get_mut(identity.host_id)
@@ -2562,9 +2562,7 @@ impl WorkCoordinator {
             return;
         };
         if !work.grants.can_files_write() {
-            launcher.toast(en(
-                "Uploading files requires the Files write grant on this PC.",
-            ));
+            launcher.toast(en("Uploading files requires “Write files” on this PC."));
             return;
         }
         // H7: Never silently redirect a dropped file to a different share if the active
@@ -3232,10 +3230,10 @@ impl WorkCoordinator {
                     .and_then(|h| h.native.work.as_ref())
                     .map(|w| (w.grants.can_clipboard_write(), w.grants.can_files_write()));
                 let msg = match grants {
-                    Some((false, _)) => Some(en("Requires Clipboard write grant on the PC.")),
-                    Some((_, false)) => Some(en(
-                        "Uploading files requires the Files write grant on this PC.",
-                    )),
+                    Some((false, _)) => Some(en("Requires “Write clipboard” on the PC.")),
+                    Some((_, false)) => {
+                        Some(en("Uploading files requires “Write files” on this PC."))
+                    }
                     None => Some(en("This PC does not currently offer Work control.")),
                     Some((true, true)) => None,
                 };

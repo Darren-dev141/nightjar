@@ -683,7 +683,8 @@ impl Streaming {
                                 (logical_w, logical_h),
                                 safe,
                             );
-                            let scale = (self.settings.osc_scale as f32 / 100.0).clamp(0.6, 1.6);
+                            let scale =
+                                nightjar_policy::onscreen_pad::pad_scale(self.settings.osc_scale);
                             let fid = f.fingerID.0;
                             let deadzone = self.settings.deadzone.max(8);
                             let swap_face = self.settings.swap_face_buttons;

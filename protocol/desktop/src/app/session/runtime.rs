@@ -215,6 +215,9 @@ impl App {
         if allowed {
             // SAFETY: union member read by event type.
             let b = unsafe { event.gbutton };
+            if b.down && self.pads.finishes_menu_chord(b.which, b.button) {
+                return true;
+            }
             if b.button < 32 {
                 match self
                     .overlay

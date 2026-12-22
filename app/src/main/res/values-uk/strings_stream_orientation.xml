@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_stream_orientation">Орієнтація</string>
-    <string name="summary_stream_orientation">Керує поворотом екрана під час потоку. Автоматично фіксує телефони горизонтально й дозволяє поворот на планшетах.</string>
+    <string name="summary_stream_orientation">Керує поворотом екрана під час трансляції. «Автоматично» фіксує телефони в альбомній орієнтації, а планшетам дозволяє повертатися.</string>
     <string-array name="stream_orientation_names">
         <item>Автоматично</item>
         <item>Альбомна</item>

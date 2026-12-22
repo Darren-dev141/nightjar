@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="touch_layout_title">Điều khiển cho trò chơi này</string>
+    <string name="touch_layout_title">Nút điều khiển cho trò chơi này</string>
     <string name="touch_layout_show">Hiện nút trò chơi</string>
     <string name="touch_layout_hide">Ẩn nút trò chơi</string>
     <string name="touch_layout_add">Thêm điều khiển</string>
@@ -28,8 +28,8 @@
     <string name="desktop_zoom_enable">Bật thu phóng và kéo bằng hai ngón tay</string>
     <string name="desktop_zoom_disable">Tắt thu phóng và kéo bằng hai ngón tay</string>
     <string name="desktop_zoom_reset">Đặt lại thu phóng</string>
-    <string name="desktop_zoom_help">Chụm hai ngón tay để thu phóng từ 0,5× đến 4×; kéo hai ngón tay để di chuyển khung hình tự do, kể cả qua các viền đen. Một ngón tay vẫn dùng chế độ cảm ứng đã chọn. Cuộn bằng hai ngón tay bị thay thế khi bật điều khiển thu phóng.</string>
-    <string name="desktop_output">Đầu ra video (kết nối lại stream)</string>
+    <string name="desktop_zoom_help">Chụm hai ngón tay để thu phóng từ 0,5× đến 4×; kéo hai ngón tay để di chuyển hình ảnh tự do, kể cả ra vùng viền đen. Một ngón tay vẫn dùng chế độ cảm ứng đã chọn. Khi bật thu phóng, không cuộn được bằng hai ngón tay.</string>
+    <string name="desktop_output">Đầu ra video (stream sẽ kết nối lại)</string>
     <string name="desktop_output_device">Thiết bị này</string>
     <string name="desktop_touchpad_help">Video đang hiển thị trên màn hình ngoài. Hãy dùng màn hình này làm bàn di chuột. Bàn phím, nút trò chơi và Trung tâm điều khiển vẫn có ở đây.</string>
     <string name="desktop_pacing_fallback">Màn hình ngoài: khung hình được hiển thị ngay khi nhận được.</string>

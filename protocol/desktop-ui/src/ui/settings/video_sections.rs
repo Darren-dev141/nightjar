@@ -1132,11 +1132,11 @@ pub(super) fn draw_video_sections(
         "Frame pacing",
         if cfg!(windows) {
             en(
-                "Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.",
+                "Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest video queues frames in order for steadier motion with extra delay.",
             )
         } else {
             en(
-                "Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Balanced paces to the stream’s frame rate using the newest frame. Smoothest queues frames in order for steadier motion with extra delay.",
+                "Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Balanced paces to the stream’s frame rate using the newest frame. Smoothest video queues frames in order for steadier motion with extra delay.",
             )
         },
         |ui, s| {

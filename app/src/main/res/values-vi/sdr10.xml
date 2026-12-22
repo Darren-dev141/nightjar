@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_enable_sdr10">Màu SDR 10-bit</string>
-    <string name="summary_enable_sdr10">Truyền video SDR ở 10-bit để giảm sọc màu ở bầu trời và vùng chuyển màu. Cần HEVC hoặc AV1 và PC hỗ trợ.</string>
-    <string name="startup_sdr10_not_accepted">PC này không chấp nhận 10 bit nên luồng là 8 bit.</string>
+    <string name="summary_enable_sdr10">Stream video SDR ở 10-bit để giảm hiện tượng vệt màu ở bầu trời và vùng chuyển màu. Cần HEVC hoặc AV1 và PC hỗ trợ.</string>
+    <string name="startup_sdr10_not_accepted">PC này không chấp nhận 10-bit nên stream dùng 8-bit.</string>
     <string name="stream_sdr10_host_hdr">PC đang gửi HDR. Hãy chuyển màn hình của PC sang SDR để dùng SDR 10 bit.</string>
     <string name="stream_sdr10_unavailable">SDR 10 bit không được dùng nên luồng là 8 bit: %1$s</string>
     <string name="stream_sdr10_reason_decoder">không có bộ giải mã Main10 cho HEVC hoặc AV1 với thiết lập codec hiện tại.</string>

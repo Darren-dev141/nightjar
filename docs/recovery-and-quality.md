@@ -6,7 +6,7 @@ Nightjar keeps a stream running through transient failures and adapts its qualit
 
 ## Recovering a connection
 
-**Settings → Streaming → Recover interrupted streams** is on by default. After a temporary transport failure, a game stream reconnects to the same running game:
+**Settings → Streaming → Auto-reconnect** is on by default. After a temporary transport failure, a game stream reconnects to the same running game:
 
 | Rule | Value |
 | --- | --- |
@@ -29,9 +29,9 @@ When the network disappears (Wi-Fi turned off or dropped), the stream shows "Net
 
 When a network returns, the stream continues in place where it can: after a [client roam](protocol/client-roaming.md), on the same address, or while there is no route yet, in which case the connection's own timeout decides. If the route to the PC now leaves from a different address that the connection cannot continue on, Nightjar reconnects to the same game immediately rather than waiting for the timeout; the immediate attempt still counts toward the budget. A network whose address arrives late, such as IPv6 before DHCP, is checked again each time its addresses change, up to the 10-second timeout.
 
-Immediate reconnects do not happen on mobile data unless **Keep streaming when the network changes** is on **Any network**, or when **Wait through network dropouts** is set above the 10-second timeout, since the tolerance then decides. Every attempt first waits while the PC has no route, checking every half second, instead of failing and backing off. The link can also be up and pass nothing. If the PC answered such a check when the stream started, or at a reconnect since, on the network the device is on now, the attempt waits until the PC answers again. It therefore starts within half a second of the link's return, instead of failing and leaving the next one to its delay. A PC that blocks its HTTP port is asked at its HTTPS port. Meanwhile the screen says **Waiting for the PC…**, or **Waiting for the network…** without a route, and **Stop reconnecting** (**Cancel** on Android) ends it. One that never answered is not waited for. Nightjar forgets this when you start a stream yourself and when it closes. While the PC's line says **Internet (direct path)**, attempts start at once too: the check there reaches only Nightjar's own end of that path, which always answers. If the minute ends without a route, the reconnect dialog says so.
+Immediate reconnects do not happen on mobile data unless **Seamless network roaming** is on **Any network**, or when **Network dropout timeout** is set above the 10-second timeout, since the tolerance then decides. Every attempt first waits while the PC has no route, checking every half second, instead of failing and backing off. The link can also be up and pass nothing. If the PC answered such a check when the stream started, or at a reconnect since, on the network the device is on now, the attempt waits until the PC answers again. It therefore starts within half a second of the link's return, instead of failing and leaving the next one to its delay. A PC that blocks its HTTP port is asked at its HTTPS port. Meanwhile the screen says **Waiting for the PC…**, or **Waiting for the network…** without a route, and **Stop reconnecting** (**Cancel** on Android) ends it. One that never answered is not waited for. Nightjar forgets this when you start a stream yourself and when it closes. While the PC's line says **Internet (direct path)**, attempts start at once too: the check there reaches only Nightjar's own end of that path, which always answers. If the minute ends without a route, the reconnect dialog says so.
 
-Nightjar for Windows and Linux follows the same rules, checking the route to the PC once a second. With **Wait through network dropouts** at its default, Off, it also reconnects immediately, while its window is not minimized.
+Nightjar for Windows and Linux follows the same rules, checking the route to the PC once a second. With **Network dropout timeout** at its default, Off, it also reconnects immediately, while its window is not minimized.
 
 ### Leaving and returning
 
@@ -40,7 +40,7 @@ When the screen locks or Nightjar leaves the foreground, the stream stops; retur
 - A return after your own trip away (Home, another app, a task switch, a lock, or unplugging an external display while away) is not a retry: it uses no attempt, starts after one second and has its own minute to connect.
 - A connection lost while away, or a failure while resuming, counts as a retry and uses the budget.
 - Time away does not count toward the 30 seconds that earn a fresh budget, and does not refresh an exhausted one.
-- With **Recover interrupted streams** off, leaving the stream ends it.
+- With **Auto-reconnect** off, leaving the stream ends it.
 
 The microphone's mute state carries over automatic recovery, screen-lock resume, manual **Reconnect** and [video output changes](controls.md#tablet-zoom-and-external-displays) within a session, including a USB controller microphone muted by the host. It does not change the microphone setting and is not kept for a new session.
 

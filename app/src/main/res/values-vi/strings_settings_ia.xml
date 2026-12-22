@@ -2,7 +2,7 @@
 <resources>
     <string name="settings_section_display">Hiển thị &amp; hình ảnh</string>
     <string name="settings_display_adaptive">Tần số quét biến thiên</string>
-    <string name="settings_display_no_upscaling">Không nâng cấp độ phân giải</string>
+    <string name="settings_display_no_upscaling">Không nâng độ phân giải</string>
     <string name="settings_section_audio">Âm thanh</string>
     <string name="settings_section_streaming">Stream</string>
     <string name="settings_section_streaming_summary">Lớp phủ, hình trong hình và khôi phục mạng</string>

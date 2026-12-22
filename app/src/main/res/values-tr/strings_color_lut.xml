@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="color_lut_title">Renk kalibrasyonu (3D LUT)</string>
-    <string name="color_lut_summary">SDR ve HDR10 renk kalibrasyonu için ekran başına Adobe .cube 3D LUT içe aktar</string>
+    <string name="color_lut_summary">SDR ve HDR10 renk kalibrasyonu için her ekrana ayrı Adobe .cube 3D LUT içe aktarın</string>
     <string name="color_lut_off">Kapalı</string>
     <string name="color_lut_disabled">Devre dışı</string>
     <string name="color_lut_display_header">Ekran: %1$s</string>
-    <string name="color_lut_explanation">Bu ekran için SDR ve HDR10 adına ayrı Adobe .cube 3D LUT dosyaları (en fazla 65×65×65) içe aktarın. Ton eşleme, ölçekleme ve Frame Warp sonrasında uygulanır; katmanlar etkilenmez.</string>
+    <string name="color_lut_explanation">Bu ekranda SDR ve HDR10 için ayrı Adobe .cube 3D LUT dosyaları (en fazla 65×65×65) içe aktarın. Ton eşleme, ölçeklendirme ve Frame Warp sonrasında uygulanır; katmanlar etkilenmez.</string>
     <string name="color_lut_inherited_note">Bu ekran için bir LUT içe aktarana kadar genel dahili ekran kalibrasyonu kullanılır.</string>
     <string name="color_lut_sdr_title">SDR renk LUT\'u</string>
     <string name="color_lut_hdr_title">HDR10 renk LUT\'u</string>

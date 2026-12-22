@@ -465,7 +465,7 @@ fn show_terminal_card(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut
             grant_locked_banner(
                 ui,
                 tr(
-                    "Integrated Terminal is hidden until the PC owner enables the separate Terminal grant for this device.",
+                    "Integrated Terminal is hidden until the PC owner turns on “Integrated terminal” for this device.",
                 ),
             );
             return;

@@ -87,11 +87,13 @@ pub enum AnalogScrolling {
     Left,
 }
 
-/// The controller chord that leaves the stream (V+ PC's gamepad quit combo, ported as is). The
-/// alternatives are for controllers or games where Start+Select+LB+RB is taken.
+/// The controller chord that leaves the stream (V+ PC's gamepad quit combo). Off by default, as on
+/// Android: Start+Select+LB+RB opens the Control Center on every client unless it is chosen here
+/// ([`crate::gamepad_types::menu_also_mask`]). Settings saved before 8.0.3 keep it as their choice.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GamepadQuitCombo {
     #[default]
+    Off,
     StartSelectLbRb,
     SelectLbRbY,
     StartLbRbA,
@@ -101,7 +103,8 @@ pub enum GamepadQuitCombo {
 }
 
 impl GamepadQuitCombo {
-    /// Their names follow the connected controller (`glyphs::Style::quit_combo`).
+    /// Every combination, without Off. Their names follow the connected controller
+    /// (`glyphs::Style::quit_combo`).
     pub const ALL: [Self; 6] = [
         Self::StartSelectLbRb,
         Self::SelectLbRbY,
