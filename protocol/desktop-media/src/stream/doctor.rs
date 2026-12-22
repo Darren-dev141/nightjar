@@ -810,7 +810,7 @@ mod tests {
         assert!(text.contains("Bildverlust: 2,5 %"), "{text}");
         assert!(text.contains("Host bis Netzwerk p95: 30,0 ms"), "{text}");
         assert!(
-            text.contains("PC: die langsameren Bilder des PCs"),
+            text.contains("PC: Die langsameren Bilder des PCs"),
             "{text}"
         );
         assert_eq!(period(150_000), "2,5 min");

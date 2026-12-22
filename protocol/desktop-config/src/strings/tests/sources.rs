@@ -1,7 +1,7 @@
 //! Source inventories for the desktop localization table tests (`SOURCES` and `MARKED_ONLY`).
 
 /// The UI sources, up to their test modules.
-pub(super) const SOURCES: [(&str, &str); 135] = [
+pub(super) const SOURCES: [(&str, &str); 138] = [
     ("strings.rs", include_str!("../../strings.rs")),
     ("app_types.rs", include_str!("../../app_types.rs")),
     ("clips.rs", include_str!("../../clips.rs")),
@@ -137,6 +137,10 @@ pub(super) const SOURCES: [(&str, &str); 135] = [
         include_str!("../../../../desktop-ui/src/ui/settings/controls_sections.rs"),
     ),
     (
+        "ui/settings/finger_tap_rows.rs",
+        include_str!("../../../../desktop-ui/src/ui/settings/finger_tap_rows.rs"),
+    ),
+    (
         "ui/settings/essentials.rs",
         include_str!("../../../../desktop-ui/src/ui/settings/essentials.rs"),
     ),
@@ -237,6 +241,14 @@ pub(super) const SOURCES: [(&str, &str); 135] = [
     (
         "app/launcher.rs",
         include_str!("../../../../desktop/src/app/launcher.rs"),
+    ),
+    (
+        "app/magnifier.rs",
+        include_str!("../../../../desktop/src/app/magnifier.rs"),
+    ),
+    (
+        "metered_notice.rs",
+        include_str!("../../../../desktop/src/metered_notice.rs"),
     ),
     (
         "app/command.rs",
