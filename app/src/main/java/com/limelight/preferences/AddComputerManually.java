@@ -21,6 +21,8 @@ import java.util.function.Predicate;
 import com.limelight.binding.PlatformBinding;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.computers.HostActions;
+import com.limelight.console.HomeSettings;
+import com.limelight.AppView;
 import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvHTTP;
@@ -37,6 +39,7 @@ import com.limelight.ui.TopAppBar;
 
 import com.limelight.PcView;
 import com.limelight.ui.NightjarActivity;
+import com.limelight.ui.ShellBar;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Service;
@@ -188,7 +191,7 @@ public class AddComputerManually extends NightjarActivity {
     private final HostActions hostActions = new HostActions(this, new HostActions.Callbacks() {
         @Override public ComputerManagerService.ComputerManagerBinder binder() { return managerBinder; }
         @Override public boolean isForeground() { return foreground; }
-        @Override public void onPaired(ComputerDetails computer) { finish(); }
+        @Override public void onPaired(ComputerDetails computer) { openGames(computer); }
         // The PC is added already: its card offers Pair again.
         @Override public void onPairingCancelled() { finish(); }
         @Override public void onRemoved(ComputerDetails computer) { }
@@ -608,6 +611,24 @@ public class AddComputerManually extends NightjarActivity {
             return;
         }
         hostActions.pair(computer);
+    }
+
+    /**
+     * The PC just paired opens on its games, as it does from the list of PCs. A screen a link opened on its own leaves to
+     * that list, which first has to look at this device's graphics once.
+     */
+    private void openGames(ComputerDetails computer) {
+        if (!isTaskRoot()) {
+            if (HomeSettings.landsOnHome(this, computer)) {
+                ShellBar.open(this, ShellBar.Destination.PCS, ShellBar.Destination.HOME);
+            } else {
+                startActivity(new Intent(this, AppView.class)
+                        .putExtra(AppView.NAME_EXTRA, computer.displayName())
+                        .putExtra(AppView.UUID_EXTRA, computer.uuid)
+                        .putExtra(AppView.NEW_PAIR_EXTRA, true));
+            }
+        }
+        finish();
     }
 
     private void startAddThread() {

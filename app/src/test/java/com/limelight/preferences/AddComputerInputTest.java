@@ -40,6 +40,36 @@ public class AddComputerInputTest {
         }
     }
 
+    /** Paired from here, a PC opens on its games as it does from the list of PCs; a link's own screen leaves to that list. */
+    @Test public void aPcPairedFromHereOpensOnItsGames() {
+        com.limelight.nvstream.http.ComputerDetails classic =
+                addedPc(com.limelight.nvstream.http.PairingManager.PairState.PAIRED);
+        com.limelight.nvstream.http.ComputerDetails home =
+                com.limelight.nativeapi.NativeApiFixtures.nativeHost("tower", "Tower", true);
+        for (com.limelight.nvstream.http.ComputerDetails pc : java.util.List.of(classic, home)) {
+            for (boolean alone : new boolean[]{false, true}) {
+                try (var controller = Robolectric.buildActivity(Screen.class).setup().visible()) {
+                    Screen activity = controller.get();
+                    org.robolectric.shadows.ShadowActivity screen = org.robolectric.Shadows.shadowOf(activity);
+                    screen.setIsTaskRoot(alone);
+                    com.limelight.computers.HostActions.Callbacks callbacks = ReflectionHelpers.getField(
+                            ReflectionHelpers.getField(activity, "hostActions"), "callbacks");
+                    callbacks.onPaired(pc);
+                    assertTrue(activity.isFinishing());
+                    android.content.Intent next = screen.getNextStartedActivity();
+                    if (alone) {
+                        assertNull(next);
+                        continue;
+                    }
+                    assertEquals((pc == home ? com.limelight.console.ConsoleHomeActivity.class : com.limelight.AppView.class)
+                            .getName(), next.getComponent().getClassName());
+                    if (pc == classic) assertEquals("added", next.getStringExtra(com.limelight.AppView.UUID_EXTRA));
+                    assertNull(screen.getNextStartedActivity());
+                }
+            }
+        }
+    }
+
     @Test public void invalidInputStaysInlineAndEditingClearsTheError() {
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
             Screen activity = controller.get();
