@@ -3,6 +3,7 @@ package com.limelight.preferences;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -85,6 +86,20 @@ public final class GroupedListView extends ListView {
     @Override
     public int getMaxScrollAmount() {
         return Math.max(super.getMaxScrollAmount(), getHeight() - 2 * getVerticalFadingEdgeLength());
+    }
+
+    /** The same for a button inside the first row, which the platform brings in without its ring. */
+    @Override
+    public void requestChildFocus(View child, View focused) {
+        super.requestChildFocus(child, focused);
+        if (isInTouchMode()) return;
+        post(() -> {
+            if (findFocus() != focused || focused == this) return;
+            Rect at = new Rect(0, 0, focused.getWidth(), focused.getHeight());
+            offsetDescendantRectToMyCoords(focused, at);
+            int over = at.top - getListPaddingTop() - getVerticalFadingEdgeLength();
+            if (over < 0 && canScrollList(-1)) scrollListBy(over);
+        });
     }
 
     /** The group draws its own hairlines; PreferenceFragment sets the theme's full-width divider after onCreateView. */
