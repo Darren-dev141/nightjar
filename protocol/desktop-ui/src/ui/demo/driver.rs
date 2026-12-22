@@ -403,6 +403,7 @@ impl Launcher {
     /// cards and footer, with what a stream offers as a literal.
     pub fn demo_stream_menu(&mut self, ui: &mut egui::Ui, menu: DemoMenu) {
         use crate::glyphs::Icon as Glyph;
+        use crate::menu_style;
         use crate::session_page::HostExit;
         use crate::stream_menu;
         use crate::strings::tr;
@@ -429,6 +430,11 @@ impl Launcher {
             host_audio: true,
             commands: true,
             session: true,
+            usb: true,
+            controller_settings: true,
+            guests: true,
+            suspend: Some(false),
+            dvr: Some(false),
             // Disconnect and Quit game in the footer; End session is More's last row.
             exits: vec![HostExit::End, HostExit::QuitApp],
             ..Default::default()
@@ -437,7 +443,10 @@ impl Launcher {
             &available,
             self.shortcuts.data.len(),
             &Default::default(),
-            &Gates::default(),
+            &Gates {
+                stream_dvr: true,
+                ..Gates::default()
+            },
         );
         let tab = match menu {
             DemoMenu::Quality => Module::Picture,
@@ -475,18 +484,57 @@ impl Launcher {
                     stream_menu::confirm(ui, HostExit::QuitApp, focus_first);
                     return;
                 }
-                stream_menu::tab_cards(ui, &dock, tab, saved, None, focus_first);
+                let screenshot = stream_menu::AppTile {
+                    id: "screenshot",
+                    icon: Glyph::Image,
+                    label: tr("Screenshot"),
+                    state: None,
+                    on: None,
+                    enabled: true,
+                };
+                let own = if tab == Module::Quick {
+                    std::slice::from_ref(&screenshot)
+                } else {
+                    &[]
+                };
+                stream_menu::tab_cards_for_platform(
+                    ui,
+                    &dock,
+                    tab,
+                    saved,
+                    None,
+                    focus_first,
+                    nightjar_policy::http::HostPlatform::Windows,
+                    own,
+                );
                 if tab == Module::Picture {
-                    ui.add_space(cards::GAP);
                     let mut kbps = 80_000;
                     cards::wide(ui, Glyph::Gauge, tr("Bitrate"), None, |ui| {
                         crate::stream_overlay_widgets::bitrate_slider_bar(ui, &mut kbps, true)
                     });
+                    let mut adaptive = true;
+                    menu_style::switch(ui, Glyph::Gauge, tr("Adaptive bitrate"), &mut adaptive);
+                    let rate = tr("Change bitrate / frame rate");
+                    menu_style::fold(ui, "rate-change", rate, |_| {});
+                    let stutter = tr("Why did my stream stutter?");
+                    menu_style::fold(ui, "stream-health", stutter, |_| {});
+                    menu_style::caption(ui, tr("Active monitor"));
+                    for (n, size) in ["2560×1440", "3840×2160"].into_iter().enumerate() {
+                        let state = (n == 0).then(|| tr("Active"));
+                        let id = egui::Id::unique(("demo-monitor", n));
+                        cards::option(
+                            ui,
+                            id,
+                            &format!("Monitor {} · {size}", n + 1),
+                            state,
+                            n == 0,
+                        );
+                    }
                 }
             },
             |ui| {
                 if question {
-                    crate::menu_style::primary(ui, tr("Return to stream"), None);
+                    menu_style::primary(ui, tr("Return to stream"), None);
                 } else {
                     stream_menu::dock_footer(
                         ui,
