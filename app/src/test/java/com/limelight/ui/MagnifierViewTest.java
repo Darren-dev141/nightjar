@@ -17,6 +17,10 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
+import org.robolectric.annotation.RealObject;
+import org.robolectric.shadows.ShadowMotionEvent;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.util.ArrayList;
@@ -26,10 +30,27 @@ import java.util.List;
 
 import static org.junit.Assert.*;
 
-/** The lens over a stream of 1600 x 720 pixels: what is done on it stays on it, and everything else reaches the stream. */
+/**
+ * The lens over a stream of 1600 x 720 pixels: what is done on it stays on it, and everything else reaches the
+ * stream. On Android 14, which looks for the view under a wheel or a button in the wrong place, and on 15.
+ */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 34, qualifiers = "en-w800dp-h360dp-land-xhdpi", application = Application.class)
+@Config(sdk = {34, 35}, qualifiers = "en-w800dp-h360dp-land-xhdpi", application = Application.class,
+        shadows = MagnifierViewTest.CursorEvent.class)
 public class MagnifierViewTest implements MagnifierView.Host {
+    /**
+     * Android finds the view under a mouse by the event's cursor, which is where its pointer is. Robolectric
+     * has no cursor: every mouse event would be at 0, 0.
+     */
+    @Implements(MotionEvent.class)
+    public static class CursorEvent extends ShadowMotionEvent {
+        @RealObject private MotionEvent event;
+
+        @Implementation protected float getXCursorPosition() { return event.getX(); }
+
+        @Implementation protected float getYCursorPosition() { return event.getY(); }
+    }
+
     private static final float[] SCREEN = {0, 0, 1600, 720};
     /** Beside the lens, which starts at the top right. */
     private static final float GAME_X = 200, GAME_Y = 600;
@@ -104,7 +125,9 @@ public class MagnifierViewTest implements MagnifierView.Host {
         try {
             boolean pointer = action == MotionEvent.ACTION_SCROLL || action == MotionEvent.ACTION_HOVER_MOVE ||
                     action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE;
-            return pointer ? frame.dispatchGenericMotionEvent(event) : frame.dispatchTouchEvent(event);
+            if (!pointer) return frame.dispatchTouchEvent(event);
+            // What no view takes comes to the activity, which gives it to the stream (Game.onGenericMotionEvent).
+            return frame.dispatchGenericMotionEvent(event) || view.takes(event) || stream.add(name(event));
         } finally {
             event.recycle();
         }
