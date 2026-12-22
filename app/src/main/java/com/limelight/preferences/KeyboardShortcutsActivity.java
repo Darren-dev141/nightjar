@@ -346,13 +346,13 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
         name.setHint(R.string.keyboard_shortcuts_name);
         name.setSingleLine(true);
         name.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(80)});
-        fields.addView(name, com.limelight.ui.FieldLook.row(this));
+        com.limelight.ui.FieldLook.add(fields, name);
         EditText chord = new EditText(this);
         chord.setHint(R.string.keyboard_shortcuts_chord);
         chord.setSingleLine(true);
         chord.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         chord.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(256)});
-        fields.addView(chord, com.limelight.ui.FieldLook.row(this));
+        com.limelight.ui.FieldLook.add(fields, chord);
         if (existing != null) {
             name.setText(existing.name);
             chord.setText(KeyboardShortcuts.format(existing.keys()));

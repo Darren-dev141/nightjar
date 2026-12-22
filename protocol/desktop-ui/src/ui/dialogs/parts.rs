@@ -62,6 +62,9 @@ pub(super) fn asking_line(ui: &mut Ui, waiting: bool) {
 const RING: f32 = 8.0;
 const RING_LINE: f32 = 2.0;
 const RING_GAP: f32 = space::S;
+/// How often the ring moves. It never asks for the very next frame: an LG TV has nothing else that
+/// holds the launcher back, and the ring turns over the start of a stream.
+const RING_FRAME: std::time::Duration = std::time::Duration::from_nanos(1_000_000_000 / 60);
 
 /// How wide [`waiting_line`] is with `words`.
 pub(super) fn waiting_width(ui: &Ui, words: &str) -> f32 {
@@ -115,7 +118,7 @@ pub(in crate::ui) fn ring_shapes(
     let track = Stroke::new(RING_LINE, shade::TINT_TRACK_FILL.get());
     out.push(Shape::circle_stroke(center, r, track));
     let start = if spring::motion(ctx) {
-        ctx.request_repaint();
+        ctx.request_repaint_after(RING_FRAME);
         (ctx.input(|i| i.time) * TURNS_PER_SECOND).fract() as f32
     } else {
         0.0

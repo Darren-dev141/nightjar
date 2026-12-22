@@ -220,7 +220,7 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
             @Override public View onInterceptFocusSearch(View focused, int direction) {
                 View card = direction == View.FOCUS_UP ? findContainingItemView(focused) : null;
                 boolean first = card != null && getPosition(card) >= 0 && getPosition(card) < getSpanCount();
-                return first && head.getVisibility() == View.VISIBLE ? platformTrigger : super.onInterceptFocusSearch(focused, direction);
+                return first && !isSearching() ? platformTrigger : super.onInterceptFocusSearch(focused, direction);
             }
         };
         list.setLayoutManager(grid);
@@ -703,10 +703,11 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
         });
     }
 
-    /** A TV's covers have no names: the head has the one of the game the keys are on. */
+    /** A TV's covers have no names: the head has the one of the game the keys are on, and what is worth knowing about it. */
     private void showFocused(HomeModel.GameCard card) {
         if (!isTelevision()) return;
         head.setName(card == null ? null : card.title);
+        head.setAbout(card == null ? null : ShelfAdapter.CardHolder.metaOf(this, card));
         head.setNamed(card != null);
     }
 

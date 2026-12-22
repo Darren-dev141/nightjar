@@ -217,8 +217,6 @@ pub struct Host {
     /// The cover worker can check this PC's disk cache without a network request.
     pub offline_covers: bool,
     pub hero_art: Arc<HashMap<i32, Art>>,
-    pub ambient: Arc<HashMap<i32, egui::TextureHandle>>,
-    pub ambient_glow: Arc<HashMap<i32, egui::Color32>>,
     pub art_versions: Arc<HashMap<i32, String>>,
     pub hero_art_versions: Arc<HashMap<i32, String>>,
     pub art_sized: Arc<HashMap<i32, f32>>,
@@ -248,8 +246,6 @@ impl Host {
             art: Arc::new(HashMap::new()),
             offline_covers: false,
             hero_art: Arc::new(HashMap::new()),
-            ambient: Arc::new(HashMap::new()),
-            ambient_glow: Arc::new(HashMap::new()),
             art_versions: Arc::new(HashMap::new()),
             hero_art_versions: Arc::new(HashMap::new()),
             art_sized: Arc::new(HashMap::new()),
@@ -330,8 +326,6 @@ impl Host {
         let known = self.art_versions.get(&app);
         if known.is_some_and(|known| !version.is_empty() && known != version) {
             Arc::make_mut(&mut self.art).remove(&app);
-            Arc::make_mut(&mut self.ambient).remove(&app);
-            Arc::make_mut(&mut self.ambient_glow).remove(&app);
             Arc::make_mut(&mut self.art_sized).remove(&app);
         }
         if self.has_art(app) {

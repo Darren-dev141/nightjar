@@ -151,29 +151,6 @@ public class SeekBarPreference extends DialogPreference
         notifyChanged();
     }
 
-    /**
-     * A key on the focused row: Left and Right, minus and plus step the slider, and letting go stores the value. True when the slider
-     * took it; at the end it moves away from, Left goes on to the page and Right stays.
-     */
-    boolean onRowKey(View row, android.view.KeyEvent event) {
-        int key = event.getKeyCode();
-        boolean steps = event.hasNoModifiers() && (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT || key == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
-                || key == android.view.KeyEvent.KEYCODE_MINUS || key == android.view.KeyEvent.KEYCODE_PLUS || key == android.view.KeyEvent.KEYCODE_EQUALS);
-        StepSlider slider = row.findViewById(R.id.settings_slider);
-        if (!steps || slider == null) return false;
-        if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
-            boolean stepped = moved != null;
-            storeMoved();
-            return stepped || towardEnd(row, key);
-        }
-        return event.getAction() == android.view.KeyEvent.ACTION_DOWN && (slider.onKeyDown(key, event) || moved != null || towardEnd(row, key));
-    }
-
-    private static boolean towardEnd(View row, int key) {
-        return key == (row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? android.view.KeyEvent.KEYCODE_DPAD_LEFT
-                : android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
-    }
-
     private void setUpScale(StepSlider slider) {
         slider.setMax(logScale ? LOG_POSITIONS : maxValue - minValue);
         if (logScale) slider.setKeyStep(LOG_POSITIONS / 100);

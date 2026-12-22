@@ -16,8 +16,8 @@ import com.limelight.R;
 /**
  * The head of a page of games: its title and how many there are at the start, its tools (the one child from the layout) at the end, in
  * one line. Tools that would leave the words too little room get a line of their own under them, from edge to edge so a long one
- * scrolls out past the page's margin. Where the covers have no names the head has the one of the game the keys are on, and the title
- * becomes a small line over it.
+ * scrolls out past the page's margin. Where the covers have no names the head has the one of the game the keys are on, and over it a
+ * small line about that game, which stands in the title's place.
  */
 public final class PageHead extends ViewGroup {
     private static final float TOOLS_ON_PHONE = .4f, TOOLS = .62f;
@@ -26,6 +26,7 @@ public final class PageHead extends ViewGroup {
     /** What the small line and a name under it take. A TV's covers have no names, so its head keeps that room from the start. */
     private final int leastWords;
     private final TextView title, count, name;
+    private CharSequence heading, number, about;
     private boolean stacked;
     private int left, right;
 
@@ -62,12 +63,35 @@ public final class PageHead extends ViewGroup {
     }
 
     public void setTitle(CharSequence text) {
-        if (!TextUtils.equals(text, title.getText())) title.setText(text);
+        heading = text;
+        write();
     }
 
     /** A number, or null while it is not known. */
     public void setCount(CharSequence text) {
-        if (!TextUtils.equals(text == null ? "" : text, count.getText())) count.setText(text);
+        number = text;
+        write();
+    }
+
+    /** What the small line says of the game the keys are on (store, running, PC), or null to keep the page's title and number there. */
+    public void setAbout(CharSequence text) {
+        about = text;
+        write();
+    }
+
+    private void write() {
+        boolean game = about != null && name.getVisibility() == VISIBLE;
+        put(title, game ? about : heading);
+        put(count, game ? null : number);
+        // A screen reader hears the page's name here in any case; the card in focus says what the line says.
+        title.setContentDescription(game ? heading : null);
+        title.setMaxLines(game ? 1 : 2);
+    }
+
+    private void put(TextView view, CharSequence text) {
+        if (TextUtils.equals(text == null ? "" : text, view.getText())) return;
+        view.setText(text);
+        if (isInLayout()) post(view::requestLayout);
     }
 
     /** The line for the focused game's name, for a page that writes it itself; {@link #setNamed} shows it. */
@@ -79,6 +103,7 @@ public final class PageHead extends ViewGroup {
     public void setNamed(boolean named) {
         if ((name.getVisibility() == VISIBLE) == named) return;
         name.setVisibility(named ? VISIBLE : GONE);
+        write();
         look(title, named ? R.style.TextAppearance_Nightjar_Supporting : R.style.TextAppearance_Nightjar_PageTitle,
                 named ? com.google.android.material.R.attr.colorOnSurfaceVariant : com.google.android.material.R.attr.colorOnSurface);
         look(count, named ? R.style.TextAppearance_Nightjar_Supporting : R.style.TextAppearance_Nightjar_PageCount,
@@ -95,9 +120,13 @@ public final class PageHead extends ViewGroup {
 
     /** The name of the game the keys are on. */
     public void setName(CharSequence text) {
-        if (TextUtils.equals(text, name.getText())) return;
-        name.setText(text);
-        if (isInLayout()) post(name::requestLayout);
+        put(name, text);
+    }
+
+    /** Whether the tools show: a page that is being searched has no use for its filters. */
+    public void setToolsShown(boolean shown) {
+        View last = getChildAt(getChildCount() - 1);
+        if (last != name) last.setVisibility(shown ? VISIBLE : GONE);
     }
 
     /** What the window takes from each side; the page's margin comes on top. */

@@ -206,8 +206,14 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
         return false;
     }
 
+    /** On a TV no key reaches the Resume on a PC's card: OK on a PC that runs a game opens its menu, which starts with Resume. */
+    public static boolean opensMenu(Context context, RowState state) {
+        return state == RowState.RUNNING && GlassForm.of(context) == GlassForm.TELEVISION;
+    }
+
     /** What tapping the row does, named for screen readers. */
     public static int mainActionLabel(Context context, PcView.ComputerObject computer) {
+        if (opensMenu(context, computer.rowState())) return R.string.pc_accessibility_actions;
         switch (computer.rowState()) {
             case RUNNING:
             case READY:
@@ -391,7 +397,9 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
         View settings = parent.findViewById(R.id.grid_settings);
         // Touch is the only way into the update line, which is lower than a finger: it gets a 48dp touch area in its place.
         TouchTargets.apply((ViewGroup) parent, primary, quiet, settings, parent.findViewById(R.id.grid_more), parent.findViewById(R.id.grid_update));
-        settings.setVisibility(obj.details.pairState == PairingManager.PairState.PAIRED ? View.VISIBLE : View.GONE);
+        // No key of a remote reaches the gear; the PC's menu has the same settings.
+        settings.setVisibility(obj.details.pairState == PairingManager.PairState.PAIRED
+                && GlassForm.of(context) != GlassForm.TELEVISION ? View.VISIBLE : View.GONE);
         settings.setContentDescription(context.getString(R.string.library_item_description,
                 context.getString(R.string.pc_menu_settings), obj.details.displayName()));
         settings.setOnClickListener(v -> {

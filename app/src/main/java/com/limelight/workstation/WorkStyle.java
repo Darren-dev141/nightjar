@@ -313,17 +313,43 @@ final class WorkStyle {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) field.setDefaultFocusHighlightEnabled(false);
     }
 
+    /** Marks a control that acts on one thing for good (ends a program, takes a file): {@link #keepFocus} never puts the focus on another one's. */
+    static <V extends View> V actsOn(V control, String thing) {
+        control.setTag(R.id.focus_key, thing);
+        return control;
+    }
+
     /**
      * Rebuilds {@code list} without taking the focus off it: the control in the place of the focused one gets it, so a remote
-     * goes on from where it pressed.
+     * goes on from where it pressed. One that {@link #actsOn} a thing keeps the focus while that thing is listed; after it, the
+     * nearest control that acts on none has it, or else {@code otherwise}: a second press must not reach the next thing.
      */
-    static void keepFocus(ViewGroup list, Runnable rebuild) {
+    static void keepFocus(ViewGroup list, View otherwise, Runnable rebuild) {
         View focused = list.findFocus();
         int place = focused == null || focused == list ? -1 : list.getFocusables(View.FOCUS_FORWARD).indexOf(focused);
+        Object thing = focused == null ? null : focused.getTag(R.id.focus_key);
         rebuild.run();
         if (place < 0) return;
+        View next = null;
+        int away = Integer.MAX_VALUE;
         ArrayList<View> now = list.getFocusables(View.FOCUS_FORWARD);
-        if (!now.isEmpty()) now.get(Math.min(place, now.size() - 1)).requestFocus();
+        for (int i = 0; i < now.size(); i++) {
+            Object other = now.get(i).getTag(R.id.focus_key);
+            if (other != null && other.equals(thing)) {
+                next = now.get(i);
+                break;
+            }
+            if (other == null && Math.abs(i - place) < away) {
+                away = Math.abs(i - place);
+                next = now.get(i);
+            }
+        }
+        if (next == null) next = otherwise;
+        if (next != null) next.requestFocus();
+    }
+
+    static void keepFocus(ViewGroup list, Runnable rebuild) {
+        keepFocus(list, null, rebuild);
     }
 
     /** Lets a row of segments scroll sideways, with room around it for the focus ring. */

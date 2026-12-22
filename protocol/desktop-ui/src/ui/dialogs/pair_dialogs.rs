@@ -49,7 +49,7 @@ impl Launcher {
                         } else {
                             POWER_BUTTON
                         };
-                        ui.label(RichText::new(tr(notice)).color(ON_SURFACE));
+                        ui.label(RichText::new(tr(notice)).color(ERROR));
                     }
                     // The asking line sits left of the buttons, and Sleep PC is there from the
                     // start, only off: nothing moves under the pointer or the focus, so a press
@@ -120,12 +120,12 @@ impl Launcher {
                             || matches!(offer, Some((_, _, false)));
                         ui.add_space(space::M);
                         if wake == Some(WakeAvailability::Disabled) {
-                            ui.label(RichText::new(tr(WAKE_DISABLED)).color(ON_SURFACE));
+                            ui.label(RichText::new(tr(WAKE_DISABLED)).color(ERROR));
                         }
                         // Reserve the host's warning before its answer so Cancel stays put.
                         ui.add_visible(
                             no_wake,
-                            egui::Label::new(RichText::new(tr(POWER_BUTTON)).color(ON_SURFACE)),
+                            egui::Label::new(RichText::new(tr(POWER_BUTTON)).color(ERROR)),
                         );
                     }
                     dialog_buttons(ui, |ui| {

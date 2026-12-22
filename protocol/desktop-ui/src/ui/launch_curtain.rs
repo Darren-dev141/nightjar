@@ -217,6 +217,8 @@ mod tests {
 
     struct Drawn {
         texts: Vec<String>,
+        /// When the last frame wants the next one.
+        next: std::time::Duration,
         pressed: Option<Pressed>,
         canvas: crate::shot::Canvas,
     }
@@ -249,6 +251,7 @@ mod tests {
             cancel_hint,
         };
         let (mut target, mut pressed) = (None, None);
+        let mut next = std::time::Duration::ZERO;
         let (mut shapes, mut textures) = (Vec::new(), egui::TexturesDelta::default());
         for frame in 0..6 {
             let button = |down| Event::PointerButton {
@@ -279,6 +282,7 @@ mod tests {
             {
                 target = ctx.read_response(Id::unique(id)).map(|r| r.rect.center());
             }
+            next = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
             textures.append(output.textures_delta);
             shapes = output.shapes;
         }
@@ -301,6 +305,7 @@ mod tests {
         theme::own_palette();
         Drawn {
             texts,
+            next,
             pressed,
             canvas,
         }
@@ -308,6 +313,18 @@ mod tests {
 
     fn has(drawn: &Drawn, text: &str) -> bool {
         drawn.texts.iter().any(|t| t == text)
+    }
+
+    /// The curtain covers the start of a stream, and an LG TV draws as often as it is asked to.
+    #[test]
+    fn the_turning_ring_asks_for_sixty_frames_a_second_and_no_more() {
+        let view = View {
+            stage: Some(OPENING),
+            attention: None,
+            dismissible: true,
+        };
+        let next = draw(&view, None).next.as_secs_f64();
+        assert!((next - 1.0 / 60.0).abs() < 1e-6, "{next}");
     }
 
     #[test]

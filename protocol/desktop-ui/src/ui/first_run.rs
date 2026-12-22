@@ -70,7 +70,8 @@ struct Plan {
 }
 
 impl Plan {
-    fn new(ui: &Ui) -> Self {
+    /// `card`: Moonlight's PCs are offered under the words, which takes the scan's place in a small window.
+    fn new(ui: &Ui, card: bool) -> Self {
         let ctx = ui.ctx();
         let screen = ctx.content_rect();
         let page = ui.max_rect();
@@ -80,7 +81,7 @@ impl Plan {
             // Over the words, in the middle. A window too low for that has the words alone, and the
             // scan behind them at the end.
             let step = (height * 0.083).min(width * 0.18).clamp(36.0, 96.0);
-            let low = height < 560.0;
+            let low = height < if card { 760.0 } else { 560.0 };
             let center = if low {
                 pos2(page.right() - step, top + step)
             } else {
@@ -295,7 +296,8 @@ impl Launcher {
         ) {
             ctx.request_repaint_after(delay);
         }
-        let plan = Plan::new(ui);
+        let card = from_moonlight::Card::of(ui, self);
+        let plan = Plan::new(ui, card.is_some());
         let scroll = vec2(0.0, -self.page_scrolled);
         let (words, searching) = self.search_words(view, elapsed);
         let words = words.to_owned();
@@ -316,7 +318,7 @@ impl Launcher {
         ui.painter().with_clip_rect(ctx.content_rect()).extend(out);
         let mut y = self.first_run_words(ui, view, &plan, &words, searching, commands);
         // Over the PCs found: it can save them the PIN.
-        if let Some(card) = from_moonlight::Card::of(ui, self) {
+        if let Some(card) = card {
             let at = pos2(plan.left, y + TO_FOUND);
             y = self.moonlight_card(ui, card, at, commands);
         }

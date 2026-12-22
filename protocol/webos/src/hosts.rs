@@ -28,7 +28,8 @@ use crate::app::{AddedPc, Event, send_event};
 use crate::logf;
 use crate::pairing::Attempts;
 
-/// Disk budget for cached box-art thumbnails under `<data_dir>/covers/` (40 MiB).
+/// Disk budget for cached covers and wide art under `<data_dir>/covers/` (40 MiB). Covers come first:
+/// wide art, many times a cover's size, only has what they leave ([`prune_cover_disk_cache`]).
 const COVER_DISK_BUDGET: u64 = 40 * 1024 * 1024;
 /// High-water mark above [`COVER_DISK_BUDGET`] before scanning the disk cache to prune.
 const COVER_DISK_HIGH_WATER: u64 = COVER_DISK_BUDGET + 4 * 1024 * 1024;
@@ -901,9 +902,6 @@ fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
                     }
                     CoverOutcome::Ready(cover) => {
                         let image = colour(&cover);
-                        // Both the ambient backdrop and the 97-tap Gaussian hero wash are baked here
-                        // off the ARM UI thread.
-                        let ambient = nightjar_desktop_ui::ambient::bake(&image);
                         let prepared =
                             nightjar_desktop_ui::ambient::PreparedCover::from_cover(&image);
                         Event::Cover {
@@ -911,7 +909,6 @@ fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
                             app_id: job.app_id,
                             version: job.version,
                             image,
-                            ambient,
                             prepared,
                         }
                     }
@@ -934,9 +931,12 @@ fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
     tx
 }
 
+/// What sets the files of wide art apart from those of covers, which start with the app's number.
+const WIDE_PREFIX: &str = "w";
+
 /// What the files of an app's cover, or of its wide art, start with.
 fn picture_prefix(app_id: i32, wide: bool) -> String {
-    let kind = if wide { "w" } else { "" };
+    let kind = if wide { WIDE_PREFIX } else { "" };
     format!("{kind}{app_id}-")
 }
 
@@ -965,20 +965,23 @@ fn remove_stale_cover_versions(dir: &Path, prefix: &str, keep: &Path) -> u64 {
     freed
 }
 
-/// Prunes cached cover files under `root` oldest-mtime-first until total disk usage fits within
-/// `budget` bytes, returning the remaining bytes on disk.
+/// Prunes cached pictures under `root` until total disk usage fits within `budget` bytes, returning the
+/// remaining bytes on disk: wide art first, then covers, each oldest mtime first.
 fn prune_cover_disk_cache(root: &Path, budget: u64) -> u64 {
     let Ok(hosts) = std::fs::read_dir(root) else {
         return 0;
     };
-    let mut files: Vec<(SystemTime, u64, std::path::PathBuf)> = Vec::new();
+    let mut files: Vec<(bool, SystemTime, u64, std::path::PathBuf)> = Vec::new();
     let mut total: u64 = 0;
     let mut collect_file = |path: std::path::PathBuf, meta: std::fs::Metadata| {
         if meta.is_file() {
             let size = meta.len();
             let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
             total = total.saturating_add(size);
-            files.push((modified, size, path));
+            let cover = !path
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(WIDE_PREFIX));
+            files.push((cover, modified, size, path));
         }
     };
     for entry in hosts.flatten() {
@@ -1001,8 +1004,8 @@ fn prune_cover_disk_cache(root: &Path, budget: u64) -> u64 {
     if total <= budget {
         return total;
     }
-    files.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
-    for (_, size, path) in files {
+    files.sort_unstable();
+    for (.., size, path) in files {
         if total <= budget {
             break;
         }
@@ -1557,6 +1560,38 @@ mod tests {
         assert!(f2.exists(), "newer cover f2 should stay");
         assert!(f3.exists(), "newest cover f3 should stay");
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Wide art is many times a cover's size: however new it is, it never costs the library a cover.
+    #[test]
+    fn wide_art_goes_before_any_cover() {
+        let root =
+            std::env::temp_dir().join(format!("nightjar-webos-prune-wide-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let host = root.join("host");
+        std::fs::create_dir_all(&host).expect("host");
+        // Oldest first: two covers, then three wide pictures.
+        let names = [
+            (1, false, 10),
+            (2, false, 10),
+            (1, true, 40),
+            (2, true, 40),
+            (3, true, 40),
+        ];
+        let files = names.map(|(app, wide, size)| {
+            let file = host.join(format!("{}v1.png", picture_prefix(app, wide)));
+            std::fs::write(&file, vec![0u8; size]).expect("write a picture");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            file
+        });
+        let left = |files: &[std::path::PathBuf]| -> Vec<bool> {
+            files.iter().map(|file| file.exists()).collect()
+        };
+        assert_eq!(prune_cover_disk_cache(&root, 70), 60);
+        assert_eq!(left(&files), [true, true, false, false, true]);
+        assert_eq!(prune_cover_disk_cache(&root, 20), 20);
+        assert_eq!(left(&files), [true, true, false, false, false]);
         let _ = std::fs::remove_dir_all(&root);
     }
 

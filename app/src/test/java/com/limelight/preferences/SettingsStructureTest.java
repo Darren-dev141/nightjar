@@ -593,7 +593,13 @@ public class SettingsStructureTest {
             assertEquals(View.VISIBLE, line.getVisibility());
             assertEquals(HelpLine.of(screen, screen.getString(R.string.summary_enable_sdr10)).toString(), line.getText().toString());
             assertNotNull(row.getTag(R.id.preference_help));
-            assertEquals(View.GONE, row.findViewById(R.id.preference_info).getVisibility());
+            // Two sentences: the line has the first, and a button beside the switch says there is more.
+            View more = row.findViewById(R.id.preference_info);
+            assertEquals(View.VISIBLE, more.getVisibility());
+            more.performClick();
+            AlertDialog whole = (AlertDialog) ShadowDialog.getLatestDialog();
+            assertTrue(whole.isShowing());
+            whole.dismiss();
             int enabledTitle = ((TextView) row.findViewById(android.R.id.title)).getCurrentTextColor();
 
             // Rows that do not apply are hidden now; a row greyed for another reason (old SHIELD HDR) looks disabled.
@@ -699,5 +705,39 @@ public class SettingsStructureTest {
             help.dismiss();
             picker.dismiss();
         }
+    }
+
+    /** A button only where it has something to add: a row whose line is the whole explanation stays plain. */
+    @Test
+    public void aSwitchHasTheButtonExactlyWhereItsLineLeavesSomethingOut() {
+        touchscreen();
+        try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            StreamSettings screen = controller.get();
+            FrameLayout parent = new FrameLayout(screen);
+            int plain = 0, more = 0;
+            for (String section : new String[] {"video", "display", "audio", "controller", "app"}) {
+                android.preference.PreferenceScreen page = open(screen, section).getPreferenceScreen();
+                for (MaterialSwitchPreference row : switches(page, new java.util.ArrayList<>())) {
+                    if (!row.isEnabled() || row.getExplanation() == null) continue;
+                    View view = row.getView(null, parent);
+                    String line = ((TextView) view.findViewById(android.R.id.summary)).getText().toString();
+                    String said = row.getExplanation().toString().trim();
+                    boolean whole = said.equals(line) || said.equals(line + ".");
+                    assertEquals(row.getKey() + ": " + line, whole ? View.GONE : View.VISIBLE, view.findViewById(R.id.preference_info).getVisibility());
+                    if (whole) plain++;
+                    else more++;
+                }
+            }
+            assertTrue("both kinds: " + plain + " and " + more, plain > 0 && more > 0);
+        }
+    }
+
+    private static java.util.List<MaterialSwitchPreference> switches(android.preference.PreferenceGroup group, java.util.List<MaterialSwitchPreference> into) {
+        for (int i = 0; i < group.getPreferenceCount(); i++) {
+            Preference row = group.getPreference(i);
+            if (row instanceof MaterialSwitchPreference) into.add((MaterialSwitchPreference) row);
+            else if (row instanceof android.preference.PreferenceGroup) switches((android.preference.PreferenceGroup) row, into);
+        }
+        return into;
     }
 }

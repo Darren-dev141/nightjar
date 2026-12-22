@@ -762,7 +762,7 @@ pub enum Dialog {
 }
 
 /// The launch scene's content: the game, its PC and the stage the start is at. The PC's id and the
-/// app's id in its list find the cover and its ambient.
+/// app's id in its list find the cover.
 #[derive(Clone)]
 pub struct ConnectingView {
     pub app: String,

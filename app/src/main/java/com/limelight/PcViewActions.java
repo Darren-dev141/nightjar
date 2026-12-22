@@ -219,6 +219,13 @@ final class PcViewActions {
         }
         switch (state) {
             case RUNNING:
+                // The keys stop at a PC as a whole, so its Resume is the first row of what OK opens.
+                if (PcGridAdapter.opensMenu(view, state)) {
+                    view.showComputerMenu(computer);
+                    break;
+                }
+                doAppList(computer.details, false, false);
+                break;
             case READY:
                 doAppList(computer.details, false, false);
                 break;

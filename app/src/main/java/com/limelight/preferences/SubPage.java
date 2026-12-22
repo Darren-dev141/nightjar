@@ -57,6 +57,7 @@ public final class SubPage {
 
     private static FrameLayout show(AppCompatActivity activity, @LayoutRes int layout, @StringRes int title, Runnable up) {
         activity.setContentView(layout);
+        activity.setTitle(title);
         MaterialToolbar head = TopAppBar.configure(activity, R.id.page_toolbar, activity.getString(title), 0);
         TopAppBar.setUpNavigation(head, R.id.page_navigate_up, view -> up.run());
         place(activity, head, Runnable::run);
