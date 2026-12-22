@@ -475,4 +475,35 @@ public class PresetPcTransferTest {
         drainIo();
         assertTrue(((TextView) dialog().findViewById(android.R.id.message)).getText().toString().contains("Alpha"));
     }
+
+    private static boolean scrolls(View view) {
+        for (android.view.ViewParent at = view.getParent(); at != null; at = at.getParent()) {
+            if (at instanceof android.widget.ScrollView) return true;
+        }
+        return false;
+    }
+
+    /** Held sideways or with a large font the backup dialogs are taller than the screen. */
+    @Test public void theLastRowOfABackupDialogCanBeReached() throws Exception {
+        ReflectionHelpers.callInstanceMethod(activity, "promptExportPassword",
+                ReflectionHelpers.ClassParameter.from(Uri.class, Uri.parse("content://example/backup")));
+        idle();
+        assertTrue(scrolls(password(dialog().getWindow().getDecorView())));
+        dialog().cancel();
+
+        ClientBackupManager manager = new ClientBackupManager(activity);
+        java.nio.file.Files.write(new File(activity.getFilesDir(), "identity.json").toPath(), "{}".getBytes());
+        ClientBackupManager.PreparedRestore restore = manager.prepareRestore(
+                manager.exportEncrypted("password".toCharArray(), true), "password".toCharArray());
+        ReflectionHelpers.callInstanceMethod(activity, "showPreApplyPreviewDialog",
+                ReflectionHelpers.ClassParameter.from(ClientBackupManager.PreparedRestore.class, restore));
+        idle();
+        var keys = new java.util.ArrayList<View>();
+        dialog().getWindow().getDecorView().findViewsWithText(keys,
+                activity.getString(R.string.backup_restore_include_keys_opt_in), View.FIND_VIEWS_WITH_TEXT);
+        assertEquals(1, keys.size());
+        assertTrue(scrolls(keys.get(0)));
+        dialog().cancel();
+        idle();
+    }
 }

@@ -653,7 +653,7 @@ public class BackupSyncActivity extends NightjarActivity {
         final boolean[] startedRestore = {false};
         androidx.appcompat.app.AlertDialog dialog = new NavigationDialogBuilder(this)
                 .setTitle(R.string.backup_preview_title)
-                .setView(container)
+                .setView(scrolling(container))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.backup_apply_restore_button, (d, w) -> {
                     startedRestore[0] = true;
@@ -719,7 +719,7 @@ public class BackupSyncActivity extends NightjarActivity {
     private Dialog showPasswordDialog(int title, LinearLayout box, Consumer<Dialog> confirm) {
         androidx.appcompat.app.AlertDialog dialog = new NavigationDialogBuilder(this)
                 .setTitle(title)
-                .setView(box)
+                .setView(scrolling(box))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, null)
                 .create();
@@ -727,6 +727,13 @@ public class BackupSyncActivity extends NightjarActivity {
             if (dialog.isShowing()) confirm.accept(dialog);
         });
         return showBackupDialog(dialog);
+    }
+
+    /** A dialog cuts what does not fit: held sideways or with a large font, its last checkbox could not be reached. */
+    private ScrollView scrolling(LinearLayout content) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        return scroll;
     }
 
     private void refuse(EditText field, int message) {
