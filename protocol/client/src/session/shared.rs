@@ -15,6 +15,9 @@ use crate::input::microphone;
 use crate::priority;
 use crate::rtsp::{RtspError, RtspOutcome};
 
+/// An audio thread, which hands its renderer back.
+type AudioThread = JoinHandle<Option<Box<dyn AudioRenderer>>>;
+
 /// State every session thread shares.
 pub(crate) struct Shared {
     pub(super) listener: Arc<dyn Listener>,
@@ -42,7 +45,7 @@ pub(crate) struct Shared {
     pub(super) video_abandoned: AtomicBool,
     /// Audio threads still running at the teardown deadline with a renderer that must not be
     /// [left behind](AudioRenderer::can_be_left_behind), for [`Parts::outlast_audio`].
-    pub(super) stuck_audio: Mutex<Vec<JoinHandle<Option<Box<dyn AudioRenderer>>>>>,
+    pub(super) stuck_audio: Mutex<Vec<AudioThread>>,
 }
 
 /// Where [`super::Session::watch_host`] looks for the PC.
