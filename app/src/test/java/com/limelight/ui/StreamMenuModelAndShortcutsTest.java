@@ -37,7 +37,7 @@ import static org.junit.Assert.*;
 @Config(sdk = 29, application = Application.class)
 public class StreamMenuModelAndShortcutsTest {
     /** A remote has no face buttons: the ways out and the status rows show and say their caps only with a controller there. */
-    @Test
+    @Test @Config(qualifiers = "w853dp-h480dp-land")
     public void theWaysOutAndStatusRowsShowTheirCapsOnlyWithAController() {
         try (var controller = Robolectric.buildActivity(Activity.class).setup()) {
             Activity activity = controller.get();
