@@ -526,6 +526,7 @@ pub(in crate::ui) fn setting_row(
             .x
             + 2.0 * size.pad
     };
+    let essentials = rows.essentials();
     let response = match (rows.layer.as_mut(), first) {
         (Some((inherited, overrides)), Some(key)) => {
             let inherited = *inherited;
@@ -649,7 +650,7 @@ pub(in crate::ui) fn setting_row(
                 },
             )
         }
-        (None, Some(_)) if rows.essentials() => {
+        (None, Some(_)) if essentials => {
             let text = row::RowText {
                 label,
                 hint: description,

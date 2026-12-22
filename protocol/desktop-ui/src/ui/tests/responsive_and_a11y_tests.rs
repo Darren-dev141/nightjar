@@ -313,11 +313,22 @@ fn no_page_draws_a_cover_larger_than_covers_are_kept_for() {
         stage::COVER_MOST <= h,
         "a stage's cover, the largest there is"
     );
-    // The largest card, at the largest size the settings have and grown under the focus.
-    let card = super::covers::POSTER_MAX_W
-        * crate::config::CardSize::Large.scale()
-        * design_tokens::FOCUS_SCALE_COVER_TV.max(design_tokens::FOCUS_SCALE_COVER);
-    assert!(card <= w, "{card}");
+    // A grid's covers fill their row: at the largest size the settings have, in every window, and grown
+    // under the focus.
+    let mut f = home_with_games(1);
+    f.l.settings.home_card_size = crate::config::CardSize::Large;
+    let grown = design_tokens::FOCUS_SCALE_COVER_TV.max(design_tokens::FOCUS_SCALE_COVER);
+    for height in [480.0, 800.0, 1440.0, 2160.0] {
+        for width in (320..3840).step_by(40) {
+            f.size = vec2(width as f32, height);
+            f.settle();
+            let (left, right) = frame::margins(&f.ctx);
+            let form = frame::Form::of(&f.ctx);
+            let least = f.l.grid_cover(&f.ctx);
+            let grid = super::covers::CoverGrid::of(form, f.size.x - left - right, least);
+            assert!(grid.width * grown <= w, "{width} by {height}: {grid:?}");
+        }
+    }
 }
 
 /// From Play until the stream takes over, the scene covers the launcher: the game, its PC, the

@@ -322,6 +322,7 @@ fn quitting_from_the_library_requires_the_same_game_and_pc_at_confirmation() {
         offer(pc, true);
         f.l.go(Screen::Game { host, app: 1000 });
         f.settle();
+        open_options(&mut f, "game-options");
         let first = click_in_dialog(&mut f, "Quit game");
         assert!(!first.iter().any(|c| matches!(c, Command::CloseGame(_))));
         assert!(

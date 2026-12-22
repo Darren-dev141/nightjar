@@ -1191,6 +1191,8 @@ mod tests {
                 section: "Advanced",
                 group: "",
                 heading: None,
+                only: &[],
+                actions: Vec::new(),
                 shown: true,
                 more: [false; SECTION_COUNT],
                 mains: 0,

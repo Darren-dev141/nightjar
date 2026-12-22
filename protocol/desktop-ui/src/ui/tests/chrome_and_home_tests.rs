@@ -14,7 +14,7 @@ fn a_games_page_on_an_asleep_or_unpaired_pc_offers_the_way_back() {
     f.settle();
     f.hosts.list[0].reach = Reach::Offline;
     f.settle();
-    assert!(shows(&f, "Desk  \u{b7}  Offline"), "{:?}", f.drawn);
+    assert!(shows(&f, "Desk \u{b7} Offline"), "{:?}", f.drawn);
     assert!(!shows(&f, "Play"), "{:?}", f.drawn);
     let commands = f.press(Key::Enter);
     assert!(
@@ -62,7 +62,7 @@ fn a_game_the_pc_has_not_installed_cannot_be_played_from_its_page() {
         app: 1000,
     });
     f.settle();
-    assert!(shows(&f, "Desk  \u{b7}  Not installed"), "{:?}", f.drawn);
+    assert!(shows(&f, "Not installed \u{b7} Desk"), "{:?}", f.drawn);
     assert!(
         shows(&f, "Den, not installed"),
         "Also on marks it: {:?}",
@@ -88,7 +88,7 @@ fn a_game_the_pc_has_not_installed_cannot_be_played_from_its_page() {
     // Installed, the same page plays it.
     Arc::make_mut(f.hosts.list[0].native.library.as_mut().unwrap()).games[0].installed = Some(true);
     f.settle();
-    assert!(!shows(&f, "Not installed on Desk"), "{:?}", f.drawn);
+    assert!(!shows(&f, "Not installed \u{b7} Desk"), "{:?}", f.drawn);
     assert!(shows(&f, closes), "{:?}", f.drawn);
     Arc::make_mut(f.hosts.list[0].native.library.as_mut().unwrap()).games[1].running = false;
     f.settle();

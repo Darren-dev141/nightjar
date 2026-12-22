@@ -3,7 +3,7 @@
 //! Plain rows on the panel, no backdrop blur while video decodes and presents. Every slider takes a
 //! drag and steps of 5 % from the arrow keys or the D-pad.
 
-use egui::{Key, Sense, Ui, vec2};
+use egui::{Sense, Ui, vec2};
 use nightjar_policy::party_audio::{enablement, pan_short_label, slot_controls_editable};
 use rubylight_native_api::party_audio::{DuckingLevel, HostOutputMode, PartyAudioState, SlotMix};
 
@@ -357,6 +357,7 @@ fn row_slider(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::Key;
     use rubylight_native_api::party_audio::{HostOutputState, OwnMix};
 
     #[test]

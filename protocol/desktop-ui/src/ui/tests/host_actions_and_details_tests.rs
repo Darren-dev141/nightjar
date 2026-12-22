@@ -1752,54 +1752,43 @@ fn a_pc_that_never_reported_a_name_starts_the_rename_empty() {
     assert_eq!(f.hosts.list[0].record.alias, None);
 }
 
+/// The bar is the same on every page: the destinations beside the brand, then Search, the PC and the tools
+/// at the right edge, each one stop for Tab, in the order they are read.
 #[test]
-fn tab_walks_the_header_left_to_right_and_the_actions_sit_at_the_right_edge() {
-    // PCs: Home stays though no library is in yet, so the bar does not change under the pointer;
-    // the destinations sit together beside the brand, and Add PC at the right edge, where the
-    // search and the PC capsule are elsewhere.
-    let mut f = Frames::new(record("Paired", true, false), Reach::Online);
-    let stops = header_stops(&mut f);
-    assert_eq!(
-        stops.len(),
-        6,
-        "Home, PCs, Settings, Help, Add PC and Power: {stops:?}"
-    );
-    assert!(
-        stops.windows(2).all(|w| w[0].right() <= w[1].left()),
-        "in reading order: {stops:?}"
-    );
-    assert!(
-        stops[3].right() < 640.0,
-        "the destinations sit at the left: {stops:?}"
-    );
-    assert!(
-        1280.0 - stops[5].right() < 80.0,
-        "Power is at the right edge: {:?}",
-        stops[5]
-    );
-    assert!(shows(&f, "Add PC") && !shows(&f, "Ctrl K"), "{:?}", f.drawn);
-    // Hit targets a finger or a pointer finds: no destination is shorter than 36 points.
-    assert!(stops.iter().all(|r| r.height() >= 36.0), "{stops:?}");
-
-    // Home keeps a single set of tools. Help is available from Settings.
-    let mut f = Frames::new(record("Paired", true, false), Reach::Online);
-    f.l.go(Screen::Home);
-    f.settle();
-    let stops = header_stops(&mut f);
-    let tools = [
-        Id::unique("top-search-button"),
+fn tab_walks_the_same_bar_on_every_page() {
+    let bar = [
+        Id::unique(("nav", "Games")),
         Id::unique(("nav", "PCs")),
-        Id::unique("top-pc"),
         Id::unique(("nav", "Settings")),
+        Id::unique("top-search-button"),
+        Id::unique("top-pc"),
+        Id::unique(("nav", "Help")),
         Id::unique("top-power"),
     ];
-    assert_eq!(
-        stops,
-        tools.map(|id| f.ctx.read_response(id).unwrap().rect),
-        "one stop per tool, in reading order"
-    );
-    assert!(stops.windows(2).all(|w| w[0].right() < w[1].left()));
-    assert!(stops.iter().all(|r| r.height() >= 48.0));
+    for screen in [Screen::Hosts, Screen::Home] {
+        let mut f = Frames::new(record("Paired", true, false), Reach::Online);
+        f.l.go(screen);
+        f.settle();
+        let stops = header_stops(&mut f);
+        assert_eq!(
+            stops,
+            bar.map(|id| f.ctx.read_response(id).expect("in the bar").rect),
+            "{screen:?}: one stop per tool, in reading order"
+        );
+        assert!(
+            stops.windows(2).all(|w| w[0].right() <= w[1].left()),
+            "{screen:?}: {stops:?}"
+        );
+        assert!(
+            stops[2].right() < 640.0,
+            "the destinations sit at the left: {stops:?}"
+        );
+        assert!(
+            1280.0 - stops[6].right() < 80.0,
+            "Power is at the right edge: {stops:?}"
+        );
+        assert!(stops.iter().all(|r| r.height() >= 48.0), "{stops:?}");
+    }
 }
 
 /// The page shown marks its destination in the top bar, below the top level too: a PC's library
@@ -1815,7 +1804,7 @@ fn the_top_bar_marks_the_destination_of_the_page_shown() {
     for screen in [Screen::Home, Screen::Hosts, Screen::Settings, Screen::Help] {
         assert_eq!(screen.destination(), screen, "a destination marks itself");
     }
-    // Drawn: the marked tab is filled, the others are not.
+    // Drawn: the marked destination is filled, the others are not.
     let mut f = Frames::new(record("Desk", true, true), Reach::Online);
     let id = f.hosts.list[0].id;
     f.l.open(Screen::HostDetails(id));
@@ -1830,7 +1819,7 @@ fn the_top_bar_marks_the_destination_of_the_page_shown() {
     let pcs = tab(&f, "PCs");
     let settings = tab(&f, "Settings");
     let filled = |f: &Frames, at: Rect| {
-        rects_filled(f, *SURFACE_HIGH)
+        rects_filled(f, shade::TINT_SELECTED_FILL.get())
             .iter()
             .any(|r| r.contains_rect(at))
     };

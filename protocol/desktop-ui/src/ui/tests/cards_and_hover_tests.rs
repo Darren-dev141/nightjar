@@ -631,14 +631,18 @@ fn the_hero_opens_its_games_menu_and_gives_focus_back() {
     f.press(Key::Escape);
     let focused = f.ctx.memory(|m| m.focused()).expect("focus");
     assert_eq!(focused, egui::Id::unique("hero-cover"));
-    let star = egui::Id::unique("hero-star");
-    f.ctx.memory_mut(|m| m.request_focus(star));
-    f.settle();
-    f.press(Key::F2);
-    assert!(
-        matches!(f.l.dialog, Dialog::GameMenu { .. }),
-        "F2 opens the game's menu"
-    );
+    for button in ["hero-play", "hero-options"] {
+        let id = egui::Id::unique(button);
+        f.ctx.memory_mut(|m| m.request_focus(id));
+        f.settle();
+        f.press(Key::F2);
+        assert!(
+            matches!(f.l.dialog, Dialog::GameMenu { .. }),
+            "F2 on {button} opens the game's menu"
+        );
+        f.press(Key::Escape);
+        assert_eq!(f.ctx.memory(|m| m.focused()), Some(id));
+    }
 }
 
 /// Every no-art pair clears the night canvas by a visible step, gradient direction kept:

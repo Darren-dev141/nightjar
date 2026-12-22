@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn opening_search_hides_top_bar_pill_and_focuses_single_stage_input() {
+fn opening_search_turns_the_bars_button_into_the_one_field() {
     let mut f = store_mix();
     f.settle();
     assert!(
@@ -18,13 +18,14 @@ fn opening_search_hides_top_bar_pill_and_focuses_single_stage_input() {
         f.ctx
             .read_response(Id::unique("top-search-button"))
             .is_none()
-            && !f
-                .placed
+            && f.placed
                 .iter()
-                .any(|(t, r, _)| t == "Search" && r.top() < 68.0),
-        "top-bar search pill hides while the full-screen Search stage is open so there is no duplicate search bar"
+                .filter(|(t, r, _)| t == "Search" && r.top() < 68.0)
+                .count()
+                <= 1,
+        "the search has one field: the button that opened it is gone while it is typed in"
     );
-    let stage_id = egui::Id::unique(crate::ui::search::STAGE_SEARCH_ID);
+    let stage_id = egui::Id::unique(crate::ui::search::FIELD);
     assert_eq!(
         f.ctx.memory(|m| m.focused()),
         Some(stage_id),
@@ -50,7 +51,7 @@ fn empty_search_allows_keyboard_and_pointer_recovery_without_losing_filters() {
     f.l.open_search();
     f.l.library_filter = console::LibraryFilter::Installed;
     f.settle();
-    let stage_id = Id::unique(crate::ui::search::STAGE_SEARCH_ID);
+    let stage_id = Id::unique(crate::ui::search::FIELD);
     for keyboard in [true, false] {
         f.frame(vec![egui::Event::Text("zzzz".into())]);
         f.settle();
@@ -58,7 +59,7 @@ fn empty_search_allows_keyboard_and_pointer_recovery_without_losing_filters() {
         assert!(read_out(&f).iter().any(|(s, _)| s == "Clear search"));
         let clear = f
             .ctx
-            .read_response(Id::unique("stage-search-clear"))
+            .read_response(Id::unique(crate::ui::search::FIELD).with("clear"))
             .unwrap();
         assert!(clear.rect.width() >= 44. && clear.rect.height() >= 44.);
         if keyboard {

@@ -719,6 +719,14 @@ pub(super) fn click_in_dialog(f: &mut Frames, text: &str) -> Vec<Command> {
     f.click_at(at, egui::PointerButton::Primary)
 }
 
+/// Opens the menu under a stage's More, where what is done seldom is: the game page's or Home's.
+pub(super) fn open_options(f: &mut Frames, id: &str) {
+    let more = f.ctx.read_response(Id::unique(id)).expect(id).rect;
+    f.click_at(more.center(), egui::PointerButton::Primary);
+    f.settle();
+    assert!(matches!(f.l.dialog, Dialog::GameMenu { .. }), "{id}");
+}
+
 pub(super) fn game_facts(
     genres: &[&str],
     themes: &[&str],

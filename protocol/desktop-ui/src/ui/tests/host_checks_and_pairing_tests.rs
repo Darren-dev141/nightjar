@@ -668,9 +668,10 @@ fn controller_mappings_scroll_beside_their_column() {
     );
 }
 
-/// Home's PC card says a PC's state once: an offline PC reads "Offline", never "Offline · Offline".
+/// Home says a PC's state once: an offline PC reads "Offline", never "Offline · Offline". The PCs are a
+/// destination of the bar, not a shelf of their own.
 #[test]
-fn the_home_pc_card_says_the_state_once() {
+fn home_says_an_offline_pcs_state_once() {
     let mut f = home_with_games(1);
     f.hosts.list[0].reach = Reach::Offline;
     f.settle();
@@ -683,16 +684,16 @@ fn the_home_pc_card_says_the_state_once() {
     assert!(
         f.placed
             .iter()
-            .any(|(t, r, _)| t == "PCs" && r.center().y > 80.0),
-        "the shelf is Android's \"PCs\": {:?}",
+            .all(|(t, r, _)| t != "PCs" || r.bottom() < frame::bar_end(&f.ctx)),
+        "{:?}",
         f.drawn
     );
 }
 
-/// As Android's game page: the state in a chip over the title and the PC on its own line, not a
-/// "Running on …" sentence; a game that isn't running has no chip.
+/// One line over the title says that the game runs and where, once. A game that isn't running has no such
+/// line: the bar names the PC.
 #[test]
-fn the_game_page_says_its_state_in_a_chip_and_the_pc_on_its_own_line() {
+fn the_game_page_says_where_its_game_runs_over_the_title() {
     let mut f = home_with_games(2);
     let pc = f.hosts.list[0].id;
     f.hosts.list[0].info = Some(answer(true, 1000));
@@ -723,13 +724,14 @@ fn the_game_page_says_its_state_in_a_chip_and_the_pc_on_its_own_line() {
             .map(|p| p.1)
             .unwrap_or_else(|| panic!("{text} in {:?}", f.drawn))
     };
-    let (chip, title, line) = (at(&f, "Running"), at(&f, "Game 00"), at(&f, "Desk"));
+    let (line, title) = (at(&f, "Running on Desk"), at(&f, "Game 00"));
     assert!(
-        chip.bottom() <= title.top() && title.bottom() <= line.top(),
-        "chip, title, PC: {chip:?} {title:?} {line:?}"
+        line.bottom() <= title.top() && line.left() == title.left(),
+        "over the title: {line:?} {title:?}"
     );
-    assert!(
-        !f.drawn.iter().any(|t| t.starts_with("Running on")),
+    assert_eq!(
+        f.drawn.iter().filter(|t| t.contains("Running")).count(),
+        1,
         "{:?}",
         f.drawn
     );
@@ -739,14 +741,18 @@ fn the_game_page_says_its_state_in_a_chip_and_the_pc_on_its_own_line() {
     });
     f.settle();
     assert!(
-        shows(&f, "Desk") && !shows(&f, "Running") && !shows(&f, "Suspended"),
+        shows(&f, "Desk")
+            && !f
+                .drawn
+                .iter()
+                .any(|t| t.contains("Running on") || t.contains("Suspended")),
         "{:?}",
         f.drawn
     );
 }
 
-/// A game's page: the title over one Play with Add to favourites on its line, its rows under them,
-/// and no sentence with nothing to know. Quit game only for a game that runs.
+/// A game's page: the title over one Play with Favourite on its line, its rows under them, and no sentence
+/// with nothing to know. Quit game is under Options, and only for a game that runs.
 #[test]
 fn a_games_page_is_one_play_beside_favourite_over_its_rows() {
     let mut f = home_with_games(2);
@@ -776,7 +782,7 @@ fn a_games_page_is_one_play_beside_favourite_over_its_rows() {
     let (title, play, star, settings) = (
         at(&f, "Game 00"),
         at(&f, "Play"),
-        at(&f, "Add to favourites"),
+        at(&f, "Favourite"),
         at(&f, "Stream settings"),
     );
     assert!(
@@ -822,7 +828,10 @@ fn a_games_page_is_one_play_beside_favourite_over_its_rows() {
             .iter()
             .any(|c| matches!(c, Command::AppSettings { .. }))
     );
-    // Running, the hero's words change in place and Quit game joins them.
+    open_options(&mut f, "game-options");
+    assert!(!shows(&f, "Quit game"), "{:?}", f.drawn);
+    f.press(Key::Escape);
+    // Running, the stage's words change in place and Quit game joins its options.
     f.settle();
     f.hosts.list[0].info = Some(answer(true, 1000));
     Arc::make_mut(
@@ -835,16 +844,19 @@ fn a_games_page_is_one_play_beside_favourite_over_its_rows() {
     .games[0]
         .running = true;
     f.settle();
-    let (resume, quit) = (at(&f, "Resume"), at(&f, "Quit game"));
+    let resume = at(&f, "Resume");
     assert!(
-        (resume.center().y - quit.center().y).abs() < 2.0,
-        "{resume:?} {quit:?}"
+        (resume.center().y - play.center().y).abs() < 2.0,
+        "{resume:?}"
     );
+    assert!(!shows(&f, "Quit game"), "{:?}", f.drawn);
     assert_eq!(
         at(&f, "Stream settings").top(),
         settings.top(),
-        "no jump for a chip that was not there"
+        "no jump for a line that was not there"
     );
+    open_options(&mut f, "game-options");
+    assert!(shows(&f, "Quit game"), "{:?}", f.drawn);
 }
 
 /// nightjar#61: the game's page switches the profile before the stream starts.

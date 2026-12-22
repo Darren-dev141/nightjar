@@ -750,7 +750,7 @@ fn the_search_field_takes_nothing_under_a_dialog() {
     f.settle();
     f.l.open_search();
     f.settle();
-    let stage_id = egui::Id::unique(crate::ui::search::STAGE_SEARCH_ID);
+    let stage_id = egui::Id::unique(crate::ui::search::FIELD);
     let field = f
         .ctx
         .read_response(stage_id)

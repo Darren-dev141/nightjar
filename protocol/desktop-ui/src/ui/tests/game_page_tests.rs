@@ -456,8 +456,8 @@ fn an_app_grid_fills_its_rows_and_names_its_covers() {
     f.settle();
     let (margin, right) = frame::margins(&f.ctx);
     let room = f.size.x - margin - right;
-    let widest = crate::ui::covers::POSTER_MAX_W;
-    let grid = crate::ui::covers::CoverGrid::of(frame::Form::Desktop, room, widest);
+    let least = f.l.grid_cover(&f.ctx);
+    let grid = crate::ui::covers::CoverGrid::of(frame::Form::Desktop, room, least);
     assert_eq!(grid.columns, 7);
     // Every cover has its name under it, one with art as much as one without.
     for name in ["App 1", "App 2"] {
