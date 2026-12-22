@@ -25,6 +25,82 @@ fn fec_reports_ride_with_the_ping_and_are_bounded() {
     assert_eq!(sent.last().unwrap().2, 0x0200);
 }
 
+/// The connection statuses of a stream that sends a frame every `interval`. Those `lost` names
+/// never arrive, and the one after them, which needs them, never completes.
+fn statuses(
+    interval: Duration,
+    frames: u32,
+    lost: impl Fn(u32) -> bool,
+) -> Vec<(u32, ConnectionStatus)> {
+    let mut s = session(SessionOptions::default());
+    let start = Instant::now();
+    let mut statuses = Vec::new();
+    for frame in (1..=frames).filter(|&frame| !lost(frame)) {
+        s.frame_seen(frame, start + interval * frame);
+        if !lost(frame - 1) {
+            s.frame_complete(frame, false);
+        }
+        statuses.extend(s.take_events().into_iter().filter_map(|event| match event {
+            ControlEvent::ConnectionStatus(status) => Some((frame, status)),
+            _ => None,
+        }));
+    }
+    statuses
+}
+
+/// A host may send a picture that stands still only twice a second, six frames in an interval.
+#[test]
+fn two_frames_missing_from_a_still_picture_are_no_slow_connection() {
+    let half = Duration::from_millis(500);
+    // Anywhere in an interval.
+    for first in 10..20 {
+        for gap in 1..=3 {
+            let lost = |frame| (first..first + gap).contains(&frame);
+            assert!(
+                statuses(half, 60, lost).is_empty(),
+                "{gap} lost from frame {first}"
+            );
+        }
+        // Two seconds without a frame and the one that needs them: five.
+        let lost = |frame| (first..first + 4).contains(&frame);
+        let got: Vec<_> = statuses(half, 60, lost)
+            .into_iter()
+            .map(|(_, s)| s)
+            .collect();
+        assert_eq!(
+            got,
+            [ConnectionStatus::Poor, ConnectionStatus::Okay],
+            "four lost from frame {first}"
+        );
+    }
+    // A 30 fps stream that misses a third is judged at the end of its first interval, after the
+    // three seconds it settles in.
+    let (frame, status) = statuses(Duration::from_secs(1) / 30, 300, |frame| frame % 6 == 0)[0];
+    assert_eq!(status, ConnectionStatus::Poor);
+    assert!((181..=184).contains(&frame), "judged at frame {frame}");
+}
+
+/// From 30 frames an interval on (10 fps) no verdict changes: a poor share of them is always at
+/// least `CONN_POOR_MIN_LOST_FRAMES`.
+#[test]
+fn the_least_number_of_lost_frames_never_changes_a_running_games_verdict() {
+    let mut s = session(SessionOptions::default());
+    for total in 1..=1000 {
+        for good in 0..=total + 1 {
+            (s.interval_total_frames, s.interval_good_frames) = (total, good);
+            let share = 100 - good.min(total) * 100 / total;
+            let judged = s.interval_loss();
+            if total >= 30 || share < 15 || total.saturating_sub(good) >= 5 {
+                assert_eq!(judged, Some(share), "{good} of {total}");
+            } else {
+                assert_eq!(judged, None, "{good} of {total}");
+            }
+        }
+    }
+    (s.interval_total_frames, s.interval_good_frames) = (0, 0);
+    assert_eq!(s.interval_loss(), None);
+}
+
 fn loss_status(frame: u32, failed: bool) -> FrameFecStatus {
     FrameFecStatus {
         total_parity_packets: 2,
