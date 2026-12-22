@@ -8,7 +8,7 @@ use crate::http::ClientIdentity;
 use crate::http::identity::tests::{fixture, fixture_other};
 use crate::internet;
 use nightjar_policy::away::PathFailure;
-use nightjar_policy::hosts::{HostReachState, Whereabouts, is_tunnel_address};
+use nightjar_policy::hosts::{HostReachState, Whereabouts};
 use std::net::{TcpListener, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -239,7 +239,8 @@ fn a_path_that_came_through_beside_the_rounds_brings_the_pc_online() {
     let snap = mgr.get_snapshot(id).unwrap();
     assert_eq!(snap.state, HostReachState::Online);
     assert_eq!(snap.internet_path.as_deref(), Some("punched"));
-    assert!(is_tunnel_address(&snap.active_endpoint.unwrap().address));
+    let used = snap.active_endpoint.unwrap().address;
+    assert!(nightjar_policy::hosts::is_tunnel_address(&used));
     // The PC is reached through it now: it is no longer one that runs beside.
     internet::end_beside(id);
     assert!(internet::waited_for(id));
