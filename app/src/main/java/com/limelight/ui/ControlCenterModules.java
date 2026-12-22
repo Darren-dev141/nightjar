@@ -8,6 +8,7 @@ package com.limelight.ui;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
+import android.graphics.Canvas;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -66,14 +67,21 @@ final class ControlCenterModules {
         scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroller.setFocusable(false);
         scroller.setClipToPadding(false);
-        int room = Math.round(RING_ROOM_DP * density);
-        scroller.setPadding(room, room, room, room);
         grid = new Grid(context);
         scroller.addView(grid, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
-        FrameLayout.LayoutParams inside = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-        int out = res.getDimensionPixelSize(R.dimen.control_center_module_pad) - room;
-        inside.setMargins(out, out, out, out);
-        surface.addView(scroller, inside);
+        surface.addView(scroller, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        place();
+    }
+
+    /** One row fades at the surface's own edges; two reach a little past them, for the ring around an outer cell. */
+    private void place() {
+        int pad = context.getResources().getDimensionPixelSize(R.dimen.control_center_module_pad);
+        int room = Math.round(RING_ROOM_DP * context.getResources().getDisplayMetrics().density);
+        int beside = grid.oneRow ? 0 : room;
+        scroller.setPadding(beside, room, beside, room);
+        FrameLayout.LayoutParams inside = (FrameLayout.LayoutParams) scroller.getLayoutParams();
+        inside.setMargins(grid.oneRow ? 0 : pad - room, pad - room, grid.oneRow ? 0 : pad - room, pad - room);
+        scroller.setLayoutParams(inside);
     }
 
     View view() {
@@ -86,6 +94,7 @@ final class ControlCenterModules {
         grid.oneRow = oneRow;
         scroller.setHorizontalFadingEdgeEnabled(oneRow);
         scroller.setFadingEdgeLength(oneRow ? Math.round(24 * context.getResources().getDisplayMetrics().density) : 0);
+        place();
         grid.requestLayout();
         scroller.post(this::reveal);
     }
@@ -224,6 +233,20 @@ final class ControlCenterModules {
             int width = Math.max(0, MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight());
             child.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         }
+
+        /** Nothing around it clips, for the rings: without this the names further on would stand over the game. */
+        @Override
+        public void draw(Canvas canvas) {
+            int saved = canvas.save();
+            if (((Grid) getChildAt(0)).oneRow) {
+                int ring = getPaddingTop();
+                int left = getScrollX() - (canScrollHorizontally(-1) ? 0 : ring);
+                int right = getScrollX() + getWidth() + (canScrollHorizontally(1) ? 0 : ring);
+                canvas.clipRect(left, 0, right, getHeight());
+            }
+            super.draw(canvas);
+            canvas.restoreToCount(saved);
+        }
     }
 
     /**
@@ -234,7 +257,7 @@ final class ControlCenterModules {
         private static final int COLUMNS = 4;
         /** The smallest a name gets, as a part of its own size; on a TV none does. */
         private static final float LEAST = .86f;
-        private final int gap, cellHeight, side, rowSide;
+        private final int gap, cellHeight, side, rowSide, pad;
         private final float textSize, least;
         private boolean oneRow;
         private int columns = 1, high;
@@ -248,6 +271,7 @@ final class ControlCenterModules {
             cellHeight = res.getDimensionPixelSize(R.dimen.control_center_module);
             side = Math.round(4 * density);
             rowSide = Math.round(14 * density);
+            pad = res.getDimensionPixelSize(R.dimen.control_center_module_pad);
             textSize = res.getDimension(R.dimen.nj_type_sub_size);
             least = ControlCenterCards.television(context) ? textSize : textSize * LEAST;
             setClipChildren(false);
@@ -309,7 +333,7 @@ final class ControlCenterModules {
             if (oneRow) {
                 columns = count;
                 widths = new int[count];
-                int all = gap * (count - 1);
+                int all = 2 * pad + gap * (count - 1);
                 for (int i = 0; i < count; i++) all += widths[i] = Math.max(high, Math.round(name(i)) + 2 * rowSide);
                 if (bounded && all < room) for (int i = 0; i < count; i++) widths[i] += (room - all) / count;
                 room = Math.max(all, bounded ? room : 0);
@@ -342,7 +366,7 @@ final class ControlCenterModules {
             boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
             int x = 0;
             for (int i = 0; i < getChildCount(); i++) {
-                if (i % columns == 0) x = 0;
+                if (i % columns == 0) x = oneRow ? pad : 0;
                 View cell = getChildAt(i);
                 int y = i / columns * (high + gap);
                 int at = rtl ? right - left - x - cell.getMeasuredWidth() : x;
