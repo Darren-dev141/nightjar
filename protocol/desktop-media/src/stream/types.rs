@@ -238,6 +238,8 @@ pub struct Facts {
     pub party_audio: bool,
     /// The host listed `0x554C` in DESCRIBE for live Party Audio control sync.
     pub party_audio_control: bool,
+    /// Who places this stream's sound around the player (Spatial sound).
+    pub spatial_sound: super::spatial_sound::Start,
     /// Whether the PC forwards USB devices and lets this device attach them; asked only while
     /// the setting is on.
     pub usb: Availability,

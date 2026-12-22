@@ -1428,6 +1428,7 @@ impl Streaming {
             }
             pads.stop_rumble();
             self.refresh_host_audio();
+            self.look_at_output();
         } else {
             self.flush_party_audio();
             self.session_page_open = false;

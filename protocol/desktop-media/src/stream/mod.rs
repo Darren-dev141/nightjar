@@ -70,6 +70,7 @@ pub mod macos_vt;
 mod metalfx;
 pub mod session_lock;
 mod shader;
+pub mod spatial_sound;
 mod upscale;
 pub fn metalfx_supported() -> bool {
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
@@ -593,6 +594,8 @@ pub struct Streaming {
     guide_waiting: bool,
     /// The PC's night mode and headphone surround switches in the stream controls.
     pub host_audio: menu_extras::HostAudio,
+    /// The output this device plays on now, for Spatial sound.
+    spatial_sound: spatial_sound::Live,
     /// Join requests and guests of this device's game, on a PC that offers them.
     pub guests: guests::Guests,
     /// Suspend game and Resume game, on a PC that announced Quick Suspend (0x554B).

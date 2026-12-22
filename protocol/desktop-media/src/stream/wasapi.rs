@@ -4,6 +4,11 @@
 //! backend does: event driven, one device period written per wake into a buffer of the same size,
 //! at the same thread priority, so it adds no latency over SDL. What runs dry between packets is
 //! concealed from the playout, as SDL's request callback does.
+//!
+//! With Spatial sound on, 7.1 and 7.1.4 go through Windows' own rendering instead ([`spatial`]),
+//! and come back here while that is switched off or refused.
+
+mod spatial;
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -37,6 +42,7 @@ use windows::core::{GUID, Interface, PCWSTR, implement};
 
 use super::pipeline::lock;
 use super::pull_queue::{Queue, fill};
+pub use spatial::probe;
 
 /// 7.1.4's channels, in the stream's order FL FR FC LFE BL BR SL SR TFL TFR TBL TBR. Windows
 /// interleaves by mask bit, so `CHANNEL_MASK_714` puts them where they belong as they are.
@@ -61,13 +67,13 @@ fn select_low_period(min_period: u32, default_period: u32) -> Option<u32> {
     (min_period > 0 && min_period < default_period).then_some(min_period)
 }
 
-/// Returns true when `mix` matches our 48 kHz 12-channel 7.1.4 float format directly, so
+/// Returns true when `mix` matches our 48 kHz float format of `channels` directly, so
 /// `IAudioClient3::InitializeSharedAudioStream` can open without `AUTOCONVERTPCM`.
 ///
 /// # Safety
 /// `mix` must be null or point to a readable `WAVEFORMATEX` (and full `WAVEFORMATEXTENSIBLE`
 /// when `wFormatTag == WAVE_FORMAT_EXTENSIBLE` and `cbSize >= 22`).
-unsafe fn mix_matches_714(mix: *const WAVEFORMATEX) -> bool {
+unsafe fn mix_matches(mix: *const WAVEFORMATEX, channels: usize) -> bool {
     if mix.is_null() {
         return false;
     }
@@ -75,10 +81,10 @@ unsafe fn mix_matches_714(mix: *const WAVEFORMATEX) -> bool {
     let header = unsafe { std::ptr::read_unaligned(mix) };
     if header.wFormatTag != WAVE_FORMAT_EXTENSIBLE
         || header.cbSize < 22
-        || header.nChannels != CHANNELS as u16
+        || header.nChannels != channels as u16
         || header.nSamplesPerSec != RATE
         || header.wBitsPerSample != 32
-        || header.nBlockAlign != (CHANNELS * 4) as u16
+        || header.nBlockAlign != (channels * 4) as u16
     {
         return false;
     }
@@ -88,17 +94,26 @@ unsafe fn mix_matches_714(mix: *const WAVEFORMATEX) -> bool {
     let valid_bits = unsafe { ext.Samples.wValidBitsPerSample };
     let mask = ext.dwChannelMask;
     let subformat = ext.SubFormat;
-    valid_bits == 32 && mask == CHANNEL_MASK_714 && subformat == SUBTYPE_IEEE_FLOAT
+    valid_bits == 32 && mask == channel_mask(channels) && subformat == SUBTYPE_IEEE_FLOAT
 }
 
-/// The stream's format: 12 float channels at 48 kHz in 7.1.4's mask. Windows converts it to the
-/// output's own format (`AUTOCONVERTPCM`), as it converts SDL's rate.
-pub(super) fn format() -> WAVEFORMATEXTENSIBLE {
-    let block = (CHANNELS * 4) as u16;
+/// Where Windows puts the channels: 7.1.4, or its first eight, 7.1 (`KSAUDIO_SPEAKER_7POINT1_SURROUND`).
+fn channel_mask(channels: usize) -> u32 {
+    if channels == CHANNELS {
+        CHANNEL_MASK_714
+    } else {
+        0x63F
+    }
+}
+
+/// The stream's format: float channels at 48 kHz in 7.1.4's or 7.1's mask. Windows converts it to
+/// the output's own format (`AUTOCONVERTPCM`), as it converts SDL's rate.
+pub(super) fn format(channels: usize) -> WAVEFORMATEXTENSIBLE {
+    let block = (channels * 4) as u16;
     WAVEFORMATEXTENSIBLE {
         Format: WAVEFORMATEX {
             wFormatTag: WAVE_FORMAT_EXTENSIBLE,
-            nChannels: CHANNELS as u16,
+            nChannels: channels as u16,
             nSamplesPerSec: RATE,
             nAvgBytesPerSec: RATE * u32::from(block),
             nBlockAlign: block,
@@ -108,7 +123,7 @@ pub(super) fn format() -> WAVEFORMATEXTENSIBLE {
         Samples: WAVEFORMATEXTENSIBLE_0 {
             wValidBitsPerSample: 32,
         },
-        dwChannelMask: CHANNEL_MASK_714,
+        dwChannelMask: channel_mask(channels),
         SubFormat: SUBTYPE_IEEE_FLOAT,
     }
 }
@@ -291,10 +306,15 @@ fn friendly_name(device: &IMMDevice) -> String {
     }
 }
 
-/// The client and optional endpoint ID of the render endpoint named `wanted` (the picker's
-/// device name), or of the default output when `wanted` is empty or no active endpoint has that
-/// name (said in the log).
 fn client_for(wanted: &str) -> windows::core::Result<(IAudioClient, Option<String>)> {
+    let (device, id) = endpoint(wanted)?;
+    // SAFETY: COM is initialised on the calling thread.
+    Ok((unsafe { device.Activate(CLSCTX_ALL, None) }?, id))
+}
+
+/// The render endpoint named `wanted` (the picker's device name) and its ID, or the default
+/// output when `wanted` is empty or no active endpoint has that name (said in the log).
+fn endpoint(wanted: &str) -> windows::core::Result<(IMMDevice, Option<String>)> {
     // SAFETY: COM is initialised on the calling thread.
     unsafe {
         let enumerator: IMMDeviceEnumerator =
@@ -310,19 +330,14 @@ fn client_for(wanted: &str) -> windows::core::Result<(IAudioClient, Option<Strin
                         CoTaskMemFree(Some(ptr.0.cast_const().cast()));
                         s
                     });
-                    return Ok((device.Activate(CLSCTX_ALL, None)?, id));
+                    return Ok((device, id));
                 }
             }
             eprintln!(
                 "nightjar: audio: output device {wanted:?} not found through WASAPI; using the default output"
             );
         }
-        Ok((
-            enumerator
-                .GetDefaultAudioEndpoint(eRender, eConsole)?
-                .Activate(CLSCTX_ALL, None)?,
-            None,
-        ))
+        Ok((enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?, None))
     }
 }
 
@@ -460,27 +475,28 @@ struct Device {
     /// Frames written per wake: the device period, as SDL's WASAPI backend writes.
     period: u32,
     buffer: u32,
+    channels: usize,
     target_id: Option<String>,
 }
 
 impl Device {
-    fn open(wanted: &str) -> windows::core::Result<Self> {
+    fn open(wanted: &str, channels: usize) -> windows::core::Result<Self> {
         // Declared before `client` so any `?` after `SetEventHandle` drops `client` first.
         let event = Event::new(false)?;
         let (mut client, mut target_id) = client_for(wanted)?;
-        let format = format();
+        let format = format(channels);
         let format_ptr = (&raw const format).cast::<WAVEFORMATEX>();
         // SAFETY: COM is initialised on this thread; `format` outlives the calls and `GetMixFormat`
         // allocations are freed once.
         unsafe {
             let mut low_period = None;
             if low_period_enabled() {
-                let matches_714 = client.GetMixFormat().ok().is_some_and(|mix| {
-                    let ok = mix_matches_714(mix);
+                let matches = client.GetMixFormat().ok().is_some_and(|mix| {
+                    let ok = mix_matches(mix, channels);
                     CoTaskMemFree(Some(mix.cast_const().cast()));
                     ok
                 });
-                if matches_714 && let Ok(client3) = client.cast::<IAudioClient3>() {
+                if matches && let Ok(client3) = client.cast::<IAudioClient3>() {
                     let (
                         mut default_period,
                         mut fundamental_period,
@@ -546,6 +562,7 @@ impl Device {
                 event,
                 period,
                 buffer,
+                channels,
                 target_id,
             })
         }
@@ -601,7 +618,7 @@ impl Device {
                     }
                     let out = std::slice::from_raw_parts_mut(
                         data.cast::<f32>(),
-                        frames as usize * CHANNELS,
+                        frames as usize * self.channels,
                     );
                     fill(&mut lock(queue), out);
                     self.render.ReleaseBuffer(frames, 0)?;
@@ -610,6 +627,58 @@ impl Device {
             })();
             let _ = self.client.Stop();
             played
+        }
+    }
+}
+
+/// An open output: the plain one, or Windows' spatial sound.
+enum Opened {
+    Plain(Device),
+    Placed(spatial::Bed),
+}
+
+impl Opened {
+    /// Windows' spatial sound where `place` asks for it and it is on, else the plain output.
+    fn open(wanted: &str, channels: usize, place: bool) -> windows::core::Result<Self> {
+        if place {
+            match spatial::Bed::open(wanted, channels) {
+                Ok(Some(bed)) => return Ok(Self::Placed(bed)),
+                Ok(None) => eprintln!(
+                    "nightjar: audio: Windows' spatial sound is off for this output; playing the channels as they are"
+                ),
+                Err(e) => eprintln!(
+                    "nightjar: audio: Windows' spatial sound did not open ({e}); playing the channels as they are"
+                ),
+            }
+        }
+        Device::open(wanted, channels).map(Self::Plain)
+    }
+
+    fn period(&self) -> u32 {
+        match self {
+            Self::Plain(device) => device.period,
+            Self::Placed(bed) => bed.period,
+        }
+    }
+
+    fn target_id(&self) -> Option<String> {
+        match self {
+            Self::Plain(device) => device.target_id.clone(),
+            Self::Placed(bed) => bed.target_id.clone(),
+        }
+    }
+
+    fn render(
+        &self,
+        queue: &Mutex<Queue>,
+        stop: &AtomicBool,
+        reopen: &AtomicBool,
+        wake: &Mutex<WakeHandle>,
+        stop_event: &Event,
+    ) -> windows::core::Result<bool> {
+        match self {
+            Self::Plain(device) => device.render(queue, stop, reopen, wake, stop_event),
+            Self::Placed(bed) => bed.render(queue, stop, reopen, wake, stop_event),
         }
     }
 }
@@ -644,13 +713,18 @@ impl Output {
     /// Test-only: production opens through [`Output::open_named`].
     #[cfg(test)]
     pub fn open() -> Result<Self, String> {
-        Self::open_named("")
+        Self::open_named("", CHANNELS, None)
     }
 
-    /// Opens the output named `device` (the picker's name; empty is the default output) and
-    /// starts playing silence until the queue has some.
-    pub fn open_named(device: &str) -> Result<Self, String> {
-        let queue = Arc::new(Mutex::new(Queue::new(CHANNELS)));
+    /// Opens the output named `device` (the picker's name; empty is the default output) for 7.1
+    /// or 7.1.4 and starts playing silence until the queue has some. With `placed`, Windows'
+    /// spatial sound places the channels where it can, and the flag says whether it does.
+    pub fn open_named(
+        device: &str,
+        channels: usize,
+        placed: Option<Arc<AtomicBool>>,
+    ) -> Result<Self, String> {
+        let queue = Arc::new(Mutex::new(Queue::new(channels)));
         let stop = Arc::new(AtomicBool::new(false));
         let stop_event = Arc::new(Event::new(true).map_err(|e| e.to_string())?);
         let period_frames = Arc::new(AtomicUsize::new(0));
@@ -662,10 +736,14 @@ impl Output {
                 stop_event.clone(),
                 period_frames.clone(),
             );
-            let device = device.trim().to_owned();
+            let wanted = Wanted {
+                device: device.trim().to_owned(),
+                channels,
+                placed,
+            };
             std::thread::Builder::new()
                 .name("nightjar-wasapi".into())
-                .spawn(move || run(&queue, &stop, &stop_event, &period_frames, opened, device))
+                .spawn(move || run(&queue, &stop, &stop_event, &period_frames, opened, wanted))
                 .map_err(|e| e.to_string())?
         };
         match first.recv_timeout(Duration::from_secs(10)) {
@@ -716,6 +794,13 @@ impl Drop for Output {
     }
 }
 
+/// What the render thread opens, each time.
+struct Wanted {
+    device: String,
+    channels: usize,
+    placed: Option<Arc<AtomicBool>>,
+}
+
 /// The render thread: opens the default output, and opens it again immediately when the default
 /// endpoint changes or mid-stream errors occur, updating `period_frames` and the playout cushion.
 fn run(
@@ -724,8 +809,15 @@ fn run(
     stop_event: &Event,
     period_frames: &AtomicUsize,
     opened: mpsc::Sender<Result<u32, String>>,
-    wanted: String,
+    wanted: Wanted,
 ) {
+    let mut place = wanted.placed.is_some();
+    let mut patience = spatial::Patience::default();
+    let says_placed = |on: bool| {
+        if let Some(placed) = &wanted.placed {
+            placed.store(on, Ordering::Release);
+        }
+    };
     let _com = Com::init();
     let reopen = Arc::new(AtomicBool::new(false));
     let wake = Arc::new(Mutex::new(WakeHandle(None)));
@@ -733,7 +825,7 @@ fn run(
     let _watch = NotificationRegistration::install(
         reopen.clone(),
         wake.clone(),
-        !wanted.trim().is_empty(),
+        !wanted.device.is_empty(),
         target_id.clone(),
     );
     // As SDL's audio threads: the Pro Audio task, or time-critical priority without it.
@@ -750,43 +842,63 @@ fn run(
     while !stop.load(Ordering::Acquire) {
         let mut switch_now = false;
         reopen.store(false, Ordering::Release);
-        match Device::open(&wanted) {
+        match Opened::open(&wanted.device, wanted.channels, place) {
             Ok(device) => {
-                *lock(&target_id) = device.target_id.clone();
-                period_frames.store(device.period as usize, Ordering::Release);
+                let period = device.period();
+                let placed = matches!(device, Opened::Placed(_));
+                let since = Instant::now();
+                says_placed(placed);
+                if placed {
+                    eprintln!(
+                        "nightjar: audio: Windows' spatial sound places {} channels, up to {period} frames a wake",
+                        wanted.channels
+                    );
+                }
+                *lock(&target_id) = device.target_id();
+                period_frames.store(period as usize, Ordering::Release);
                 if let Some(playout) = lock(queue).playout.clone() {
-                    lock(&playout).set_device_frames(device.period as usize);
+                    lock(&playout).set_device_frames(period as usize);
                 }
                 match opened.take() {
                     Some(tx) => {
-                        let _ = tx.send(Ok(device.period));
+                        let _ = tx.send(Ok(period));
                     }
                     None => eprintln!(
-                        "nightjar: audio: 7.1.4 output open again ({} frames a period)",
-                        device.period
+                        "nightjar: audio: surround output open again ({period} frames a period)"
                     ),
                 }
                 failing = false;
                 match device.render(queue, stop, &reopen, &wake, stop_event) {
                     Ok(true) => {
-                        eprintln!("nightjar: audio: default 7.1.4 output changed; switching");
+                        eprintln!("nightjar: audio: default surround output changed; switching");
                         switch_now = true;
                     }
                     Ok(false) => {}
                     Err(e) => {
                         eprintln!(
-                            "nightjar: audio: the 7.1.4 output failed ({e}); opening the output again"
+                            "nightjar: audio: the surround output failed ({e}); opening the output again"
                         );
+                        if placed {
+                            place = patience.failed_after(since.elapsed());
+                            if !place {
+                                eprintln!(
+                                    "nightjar: audio: Windows' spatial sound keeps ending; this stream goes on without it"
+                                );
+                            }
+                            // The output is most likely there: no gap longer than it has to be.
+                            switch_now = true;
+                        }
                     }
                 }
             }
             Err(e) => {
+                says_placed(false);
                 if let Some(tx) = opened.take() {
                     let _ = tx.send(Err(e.to_string()));
                     break;
                 }
                 if !failing {
-                    eprintln!("nightjar: audio: no 7.1.4 output ({e}); trying again");
+                    eprintln!("nightjar: audio: no surround output ({e}); trying again");
                     failing = true;
                 }
             }
@@ -804,6 +916,7 @@ fn run(
             }
         }
     }
+    says_placed(false);
     if let Ok(task) = task {
         // SAFETY: set above on this thread.
         let _ = unsafe { AvRevertMmThreadCharacteristics(task) };
@@ -816,7 +929,7 @@ mod tests {
 
     #[test]
     fn the_format_is_twelve_float_channels_in_7_1_4_order() {
-        let format = format();
+        let format = format(CHANNELS);
         let header = format.Format;
         assert_eq!({ header.wFormatTag }, WAVE_FORMAT_EXTENSIBLE);
         assert_eq!(usize::from(header.nChannels), CHANNELS);
@@ -835,6 +948,14 @@ mod tests {
             .filter(|bit| mask & bit != 0)
             .collect();
         assert_eq!(bits, order);
+        // 7.1 is the first eight of them.
+        let surround = super::format(8);
+        assert_eq!({ surround.Format.nBlockAlign }, 32);
+        assert_eq!(
+            { surround.dwChannelMask },
+            order[..8].iter().sum::<u32>(),
+            "KSAUDIO_SPEAKER_7POINT1_SURROUND"
+        );
     }
 
     #[test]
@@ -908,34 +1029,35 @@ mod tests {
 
     #[test]
     fn low_period_compatibility_and_period_selection() {
-        let exact = format();
-        assert!(unsafe { mix_matches_714((&raw const exact).cast()) });
-        assert!(unsafe { !mix_matches_714(std::ptr::null()) });
+        let exact = format(CHANNELS);
+        assert!(unsafe { mix_matches((&raw const exact).cast(), CHANNELS) });
+        assert!(unsafe { !mix_matches((&raw const exact).cast(), 8) });
+        assert!(unsafe { !mix_matches(std::ptr::null(), CHANNELS) });
 
         let mut wrong_channels = exact;
         wrong_channels.Format.nChannels = 8;
-        assert!(unsafe { !mix_matches_714((&raw const wrong_channels).cast()) });
+        assert!(unsafe { !mix_matches((&raw const wrong_channels).cast(), CHANNELS) });
 
         let mut wrong_rate = exact;
         wrong_rate.Format.nSamplesPerSec = 44_100;
-        assert!(unsafe { !mix_matches_714((&raw const wrong_rate).cast()) });
+        assert!(unsafe { !mix_matches((&raw const wrong_rate).cast(), CHANNELS) });
 
         let mut wrong_mask = exact;
         wrong_mask.dwChannelMask = 0x3F;
-        assert!(unsafe { !mix_matches_714((&raw const wrong_mask).cast()) });
+        assert!(unsafe { !mix_matches((&raw const wrong_mask).cast(), CHANNELS) });
 
         let mut wrong_subtype = exact;
         wrong_subtype.SubFormat = GUID::from_u128(0x00000001_0000_0010_8000_00aa00389b71);
-        assert!(unsafe { !mix_matches_714((&raw const wrong_subtype).cast()) });
+        assert!(unsafe { !mix_matches((&raw const wrong_subtype).cast(), CHANNELS) });
 
         let mut wrong_bits = exact;
         wrong_bits.Samples.wValidBitsPerSample = 24;
-        assert!(unsafe { !mix_matches_714((&raw const wrong_bits).cast()) });
+        assert!(unsafe { !mix_matches((&raw const wrong_bits).cast(), CHANNELS) });
 
         let mut plain_tag = exact;
         plain_tag.Format.wFormatTag = 3;
         plain_tag.Format.cbSize = 0;
-        assert!(unsafe { !mix_matches_714((&raw const plain_tag).cast()) });
+        assert!(unsafe { !mix_matches((&raw const plain_tag).cast(), CHANNELS) });
 
         assert_eq!(select_low_period(0, 480), None);
         assert_eq!(select_low_period(480, 480), None);

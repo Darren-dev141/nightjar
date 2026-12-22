@@ -280,6 +280,13 @@ impl Streaming {
             });
         let reconnect_recovery = connecting.plan.recovery.is_some();
         let dvr = facts.stream_dvr.then(dvr::Dvr::default);
+        let spatial_sound = spatial_sound::Live::new(
+            &facts.spatial_sound,
+            connecting
+                .shared
+                .audio_devices_changed
+                .load(Ordering::Acquire),
+        );
         let party_audio =
             party_audio::PartyAudio::new(facts.party_audio, facts.party_audio_control);
         // A launch asks for the curtain on a stream with a picture from a PC that follows a game's start.
@@ -466,6 +473,7 @@ impl Streaming {
             guide_menu: false,
             guide_waiting: false,
             host_audio: Default::default(),
+            spatial_sound,
             guests: Default::default(),
             quick_suspend,
             curtain,

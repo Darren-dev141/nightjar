@@ -86,6 +86,8 @@ pub enum Notice {
     HostMenu(Result<(), String>),
     /// The PC's night mode and headphone surround, read or changed from the stream controls.
     HostAudio(super::super::menu_extras::AudioAnswer),
+    /// What this device's output is now, for Spatial sound.
+    SpatialSound(super::super::spatial_sound::Look),
     /// Couch Party Audio state read or written over the native API.
     PartyAudio(super::super::party_audio::PartyAudioAnswer),
     /// The guests of this device's game, read or changed.
@@ -234,6 +236,8 @@ pub struct Shared {
     /// Monotonic counter incremented on `SDL_EVENT_AUDIO_DEVICE_ADDED`/`REMOVED` so the audio
     /// thread reopens hotplugged or recovered output streams without waiting for restart.
     pub audio_devices_changed: AtomicU64,
+    /// The output places the stream's surround around the player right now (Spatial sound).
+    pub sound_placed: Arc<std::sync::atomic::AtomicBool>,
     /// SDL opened a microphone in this stream. On iOS SDL then owns the audio session and gives it
     /// the category its own open devices need, so the sound has to play through SDL as well.
     pub sdl_microphone: std::sync::atomic::AtomicBool,
@@ -293,6 +297,7 @@ impl Shared {
             present_refused: AtomicU64::new(0),
             render_device_lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             audio_devices_changed: AtomicU64::new(0),
+            sound_placed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             sdl_microphone: std::sync::atomic::AtomicBool::new(false),
             keep_decoder: std::sync::atomic::AtomicBool::new(false),
             background_muted: std::sync::atomic::AtomicBool::new(false),

@@ -107,6 +107,11 @@ pub fn audio_label(id: &str) -> &'static str {
     }
 }
 
+/// The switch that has the PC place the sound around the player.
+pub fn places_sound(id: &str) -> bool {
+    id == HEADPHONE_SURROUND
+}
+
 /// The request that turns one switch on or off.
 pub fn audio_write(id: &str, on: bool) -> AudioWrite {
     AudioWrite {
@@ -139,6 +144,24 @@ impl HostAudio {
                 })
             })
             .collect()
+    }
+
+    /// The PC's word on its headphone surround: on, and applied to this stream. None before it
+    /// answered.
+    pub(super) fn headphone_surround(&self) -> Option<bool> {
+        let setting = self
+            .audio
+            .as_ref()?
+            .settings
+            .iter()
+            .find(|s| s.id == HEADPHONE_SURROUND)?;
+        Some(setting.value == Some(Value::Bool(true)) && setting.reason.is_none())
+    }
+
+    /// The PC's state, read or changed by [`super::spatial_sound`].
+    pub(super) fn now(&mut self, audio: Audio) {
+        self.audio = Some(audio);
+        self.unread = false;
     }
 
     /// The line the menu shows when the PC offers switches but their state couldn't be read.
@@ -208,7 +231,7 @@ fn read_host_audio(client: &HostClient, offered: Option<Vec<&'static str>>) -> A
 
 impl Streaming {
     /// The PC's client for the native API, on a stream that may use it.
-    fn audio_client(&self) -> Option<Arc<HostClient>> {
+    pub(super) fn audio_client(&self) -> Option<Arc<HostClient>> {
         if self.facts.role != AppRole::Stream
             || !self.plan.info.capabilities.has(Feature::NativeApi)
         {
