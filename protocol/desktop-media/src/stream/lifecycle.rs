@@ -12,9 +12,12 @@ impl Streaming {
         let min_interval = display.refresh_interval_us().unwrap_or(0);
         crate::sdl::alt_f4_to_host(true);
         crate::sdl::keep_screen_awake(true);
+        let slower_games =
+            render::slower_games(connecting.pacing, connecting.settings.frame_pacing);
         if facts.host_timing {
             let _ = session.send(ClientMessage::HostTimingRequest(HostTimingRequest {
                 enabled: true,
+                slower_games,
             }));
         }
         if facts.link_notice {
@@ -381,6 +384,7 @@ impl Streaming {
             phase_first_miss_us: None,
             phase: phase::Phase::default(),
             phase_reported: false,
+            slower_games,
             race_probe: None,
             // The sync interval as `App::begin_stream` set it.
             vrr: vrr_pacing,

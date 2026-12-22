@@ -1,5 +1,6 @@
 //! Desktop settings choice enums and localized label helpers.
 
+use nightjar_policy::video_pacing::FramePacingMode;
 use serde::{Deserialize, Serialize};
 
 use super::labels;
@@ -313,6 +314,17 @@ pub enum FramePacing {
     /// V-Sync, every picture in turn, one a refresh: a picture is skipped only once it is more
     /// than a frame old and a newer one is due.
     Smoothness,
+}
+
+impl From<FramePacing> for FramePacingMode {
+    fn from(pacing: FramePacing) -> Self {
+        match pacing {
+            FramePacing::Latency => Self::MinLatency,
+            FramePacing::Balanced => Self::Balanced,
+            FramePacing::CapFps => Self::CapFps,
+            FramePacing::Smoothness => Self::MaxSmoothness,
+        }
+    }
 }
 
 impl Default for FramePacing {

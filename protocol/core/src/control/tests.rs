@@ -225,11 +225,22 @@ fn clock_sync_round_trips_and_rejects_nonsense() {
 #[test]
 fn host_timing_request_round_trips() {
     for enabled in [true, false] {
-        let request = HostTimingRequest { enabled };
-        let bytes = request.encode();
-        assert_eq!(bytes, [1, u8::from(enabled), 0, 0]);
-        assert_eq!(HostTimingRequest::decode(&bytes), Some(request));
+        for (value, slower_games) in [SlowerGames::Unsaid, SlowerGames::Even, SlowerGames::Repeat]
+            .into_iter()
+            .enumerate()
+        {
+            let request = HostTimingRequest {
+                enabled,
+                slower_games,
+            };
+            let bytes = request.encode();
+            assert_eq!(bytes, [1, u8::from(enabled), value as u8, 0]);
+            assert_eq!(HostTimingRequest::decode(&bytes), Some(request));
+        }
     }
+    // What a newer client may say means nothing to this host.
+    let newer = HostTimingRequest::decode(&[1, 1, 3, 0]).unwrap();
+    assert_eq!(newer.slower_games, SlowerGames::Unsaid);
     assert_eq!(HostTimingRequest::decode(&[1, 1, 0]), None);
     assert_eq!(HostTimingRequest::decode(&[2, 1, 0, 0]), None);
 }

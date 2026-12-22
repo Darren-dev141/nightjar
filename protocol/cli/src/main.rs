@@ -403,6 +403,7 @@ fn run() -> i32 {
     if announced(HOST_TIMING_MESSAGE_TYPE) {
         let _ = session.send(ClientMessage::HostTimingRequest(HostTimingRequest {
             enabled: true,
+            ..Default::default()
         }));
     }
     // The host's notice that it lowered the bitrate for the network is printed, with or without a CSV.

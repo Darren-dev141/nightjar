@@ -177,7 +177,15 @@ round_trip!(
 );
 round_trip!(
     host_timing_request,
-    any::<bool>().prop_map(|enabled| control::HostTimingRequest { enabled }.encode().to_vec()),
+    (any::<bool>(), any::<u8>()).prop_map(|(enabled, said)| {
+        let slower_games = control::SlowerGames::from_wire(said);
+        control::HostTimingRequest {
+            enabled,
+            slower_games,
+        }
+        .encode()
+        .to_vec()
+    }),
     |b| control::HostTimingRequest::decode(b),
     |v| Some(v.encode().to_vec())
 );
