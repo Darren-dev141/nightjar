@@ -36,7 +36,7 @@
     <string name="pair_fail">PIN을 제시간에 입력하지 않는 등의 이유로 PC가 페어링을 끝냈습니다. 페어링을 다시 시작하고 새 PIN을 PC에 입력하세요.</string>
     <string name="pair_already_in_progress">다른 페어링 요청이 대기 중입니다. PC에서 완료하거나 요청이 만료될 때까지 기다린 후 다시 시도하세요.</string>
     <string name="wol_pc_online">컴퓨터가 온라인 상태입니다</string>
-    <string name="wol_no_mac">먼저 PC가 켜져 있을 때 연결하세요.\nPC 메뉴의 Wake-on-LAN 설정을 참고하세요.</string>
+    <string name="wol_no_mac">Nightjar가 아직 이 PC를 깨울 수 없습니다. PC를 직접 켜고 Nightjar를 한 번 연결하세요. 그다음부터는 Nightjar가 PC를 깨워 볼 수 있습니다.</string>
     <string name="wol_waking_pc">PC 절전 해제 중…</string>
     <string name="wol_fail">Wake-on-LAN 패킷을 보내지 못했습니다</string>
     <string name="unpair_success">페어링을 해제했습니다</string>
@@ -107,7 +107,7 @@
     <string name="addpc_success">PC를 추가했습니다</string>
     <string name="addpc_unknown_host">PC를 찾을 수 없습니다. 주소를 확인하세요.</string>
     <string name="addpc_enter_ip">IP 주소 또는 PC 이름 입력</string>
-    <string name="addpc_wrong_sitelocal">인터넷 스트리밍에는 공유기의 공인 IP 주소를 사용하세요.</string>
+    <string name="addpc_wrong_sitelocal">이 주소는 다른 홈 네트워크의 주소입니다. 이 기기를 PC의 네트워크에 연결하거나 VPN 또는 공유기의 공인 주소를 사용하세요.</string>
     <string name="title_resolution_list">해상도</string>
     <string name="summary_resolution_list">PC에서 전송하는 영상 해상도입니다. 높을수록 선명하지만 더 많은 대역폭과 디코딩 성능이 필요합니다.</string>
     <string name="title_fps_list">프레임 속도</string>
@@ -1116,4 +1116,5 @@
     <string name="low_latency_release_immediate">즉시</string>
     <string name="tag_unused_fast_vsync_rate">스트림과 화면 주사율 일치 필요</string>
     <string name="stream_ended_by_pc_error">PC가 오류로 스트림을 종료했습니다(%1$s). PC 화면과 스트리밍 앱을 확인한 후 다시 연결하세요.</string>
+    <string name="library_unpaired">%1$s에서 이 기기를 더 이상 인식하지 않습니다. 게임을 보려면 다시 페어링하세요.</string>
 </resources>

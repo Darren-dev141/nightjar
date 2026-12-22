@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="host_update_available">Aggiornamento a Rubylight %1$s disponibile</string>
-    <string name="host_update_stream_notice">Rubylight %1$s è disponibile. Aggiornalo nella scheda Manutenzione di Rubylight.</string>
+    <string name="host_update_stream_notice">Rubylight %1$s è disponibile. Aggiornalo nell’interfaccia web del PC, in «Settings».</string>
     <string name="update_stream_notice">Nightjar %1$s è disponibile. Apri le impostazioni di Nightjar per aggiornare.</string>
     <string name="title_check_updates">Controlla gli aggiornamenti automaticamente</string>
     <string name="summary_check_updates">Controlla automaticamente gli aggiornamenti all’avvio senza installare nulla da solo.</string>

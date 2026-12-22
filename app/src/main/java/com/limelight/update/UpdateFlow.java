@@ -231,8 +231,11 @@ public final class UpdateFlow {
                             activity.startActivity(UpdateInstaller.installPermissionSettings(app));
                         } catch (android.content.ActivityNotFoundException | SecurityException e) {
                             LimeLog.warning("Install permission settings unavailable: " + e);
-                            showError(activity, R.string.update_error_install_blocked);
+                            showError(activity, R.string.update_error_install_blocked, null);
+                            return;
                         }
+                        // The offer waits behind Android's settings: going back finds the Update button again.
+                        showOffer(activity, release);
                     })
                     .setNegativeButton(android.R.string.cancel, null)
                     .create());
@@ -276,12 +279,12 @@ public final class UpdateFlow {
                 dismissProgressSafely(activity, progress);
                 if (e.reason != UpdateException.Reason.CANCELLED) {
                     LimeLog.warning("Update failed: " + e);
-                    activity.runOnUiThread(() -> showError(activity, errorMessage(e.reason)));
+                    activity.runOnUiThread(() -> showError(activity, errorMessage(e.reason), retryable(e.reason) ? release : null));
                 }
             } catch (Exception e) {
                 LimeLog.warning("Update failed: " + e);
                 dismissProgressSafely(activity, progress);
-                activity.runOnUiThread(() -> showError(activity, R.string.update_error_install_start));
+                activity.runOnUiThread(() -> showError(activity, R.string.update_error_install_start, release));
             } finally {
                 updating.set(false);
             }
@@ -348,15 +351,25 @@ public final class UpdateFlow {
         }
     }
 
-    private static void showError(Activity activity, int message) {
+    /** A new download can fix these. The others need another release. */
+    static boolean retryable(UpdateException.Reason reason) {
+        return reason == UpdateException.Reason.DOWNLOAD_FAILED || reason == UpdateException.Reason.CHECKSUM_MISMATCH;
+    }
+
+    /** Says why the update stopped. With a release to retry, the dialog starts it again. */
+    static void showError(Activity activity, int message, ReleaseInfo retry) {
         if (activity.isFinishing() || activity.isDestroyed()) {
             Toast.makeText(activity.getApplicationContext(), message, Toast.LENGTH_LONG).show();
             return;
         }
-        UiHelper.showDialog(activity, new NavigationDialogBuilder(activity)
-                .setTitle(R.string.update_error_title)
-                .setMessage(message)
-                .setPositiveButton(android.R.string.ok, null)
-                .create());
+        NavigationDialogBuilder builder = new NavigationDialogBuilder(activity);
+        builder.setTitle(R.string.update_error_title).setMessage(message);
+        if (retry == null) {
+            builder.setPositiveButton(android.R.string.ok, null);
+        } else {
+            builder.setPositiveButton(R.string.pair_try_again, (dialog, which) -> startUpdate(activity, retry))
+                    .setNegativeButton(android.R.string.cancel, null);
+        }
+        UiHelper.showDialog(activity, builder.create());
     }
 }

@@ -36,7 +36,7 @@
     <string name="pair_fail">Bilgisayar eşleştirmeyi sonlandırdı; örneğin PIN zamanında girilmedi. Eşleştirmeyi yeniden başlatın ve yeni PIN’i bilgisayara girin.</string>
     <string name="pair_already_in_progress">Başka bir eşleştirme isteği bekliyor. Bilgisayarda işlemi tamamlayın veya isteğin süresinin dolmasını bekleyip tekrar deneyin.</string>
     <string name="wol_pc_online">Bilgisayar çevrimiçi</string>
-    <string name="wol_no_mac">Önce bilgisayar uyanıkken bağlanın.\nBilgisayar menüsündeki Wake-on-LAN kurulumuna bakın.</string>
+    <string name="wol_no_mac">Nightjar bu bilgisayarı henüz uyandıramıyor. Bilgisayarı kendiniz açın ve Nightjar’ın bir kez bağlanmasını sağlayın. Sonrasında Nightjar bilgisayarı uyandırmayı deneyebilir.</string>
     <string name="wol_waking_pc">Bilgisayar uyandırılıyor…</string>
     <string name="wol_fail">Wake-on-LAN paketleri gönderilemedi</string>
     <string name="unpair_success">Eşleştirme başarıyla kaldırıldı</string>
@@ -107,7 +107,7 @@
     <string name="addpc_success">Bilgisayar eklendi</string>
     <string name="addpc_unknown_host">Bilgisayar bulunamadı. Adresi kontrol edin.</string>
     <string name="addpc_enter_ip">Bir IP adresi veya bilgisayar adı girin</string>
-    <string name="addpc_wrong_sitelocal">İnternet üzerinden yayın için yönlendiricinizin genel IP adresini kullanın.</string>
+    <string name="addpc_wrong_sitelocal">Bu adres başka bir ev ağına ait. Bu cihazı bilgisayarın ağına bağlayın veya VPN ya da yönlendiricinin genel adresini kullanın.</string>
     <string name="title_resolution_list">Çözünürlük</string>
     <string name="summary_resolution_list">Bilgisayardan gönderilen video çözünürlüğü. Yüksek değerler daha keskin görünür ancak daha fazla bant genişliği ve kod çözme gücü gerektirir.</string>
     <string name="title_fps_list">Kare hızı</string>
@@ -1118,4 +1118,5 @@
     <string name="low_latency_release_immediate">Anında</string>
     <string name="tag_unused_fast_vsync_rate">Eşleşen akış ve ekran yenileme hızı gerekir</string>
     <string name="stream_ended_by_pc_error">Bilgisayar yayını bir hatayla bitirdi (%1$s). Bilgisayarın ekranını ve yayın uygulamasını kontrol edip yeniden bağlanın.</string>
+    <string name="library_unpaired">%1$s artık bu cihazı tanımıyor. Oyunlarını görmek için yeniden eşleştirin.</string>
 </resources>

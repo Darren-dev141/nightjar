@@ -36,7 +36,7 @@
     <string name="pair_fail">电脑结束了配对，例如因为没有及时输入 PIN 码。请重新开始配对，并在电脑上输入新的 PIN 码。</string>
     <string name="pair_already_in_progress">另一个配对请求正在等待处理。请在电脑上完成配对，或等待请求过期后再试。</string>
     <string name="wol_pc_online">电脑在线</string>
-    <string name="wol_no_mac">请先在电脑处于唤醒状态时连接。\n请参阅电脑菜单中的 Wake-on-LAN 设置。</string>
+    <string name="wol_no_mac">Nightjar 目前还无法唤醒这台电脑。请先手动开机，让 Nightjar 连接一次，之后 Nightjar 就可以尝试唤醒它。</string>
     <string name="wol_waking_pc">正在唤醒电脑…</string>
     <string name="wol_fail">无法发送 Wake-on-LAN 数据包</string>
     <string name="unpair_success">已成功取消配对</string>
@@ -107,7 +107,7 @@
     <string name="addpc_success">已添加电脑</string>
     <string name="addpc_unknown_host">未找到电脑。请检查地址。</string>
     <string name="addpc_enter_ip">请输入 IP 地址或电脑名称</string>
-    <string name="addpc_wrong_sitelocal">如需通过互联网串流，请使用路由器的公网 IP 地址。</string>
+    <string name="addpc_wrong_sitelocal">此地址属于另一个家庭网络。请将此设备连接到电脑所在的网络，或使用 VPN 或路由器的公网地址。</string>
     <string name="title_resolution_list">分辨率</string>
     <string name="summary_resolution_list">电脑发送的视频分辨率。越高越清晰，但需要更多带宽和解码性能。</string>
     <string name="title_fps_list">帧率</string>
@@ -1116,4 +1116,5 @@
     <string name="low_latency_release_immediate">即时输出</string>
     <string name="tag_unused_fast_vsync_rate">需要串流帧率与屏幕刷新率一致</string>
     <string name="stream_ended_by_pc_error">电脑因错误结束了串流（%1$s）。请检查电脑屏幕及其串流应用，然后重新连接。</string>
+    <string name="library_unpaired">%1$s 不再识别此设备。请重新配对以查看其游戏。</string>
 </resources>

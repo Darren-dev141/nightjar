@@ -36,7 +36,7 @@
     <string name="pair_fail">Der PC hat das Koppeln beendet, zum Beispiel weil die PIN nicht rechtzeitig eingegeben wurde. Starte das Koppeln erneut und gib die neue PIN am PC ein.</string>
     <string name="pair_already_in_progress">Eine andere Kopplungsanfrage ist offen. Schließe sie am PC ab oder warte, bis sie abläuft. Versuche es dann erneut.</string>
     <string name="wol_pc_online">PC ist online</string>
-    <string name="wol_no_mac">Verbinde dich mit dem wachen PC.\nWake-on-LAN-Hilfe: im PC-Menü.</string>
+    <string name="wol_no_mac">Nightjar kann diesen PC noch nicht wecken. Schalte ihn selbst ein und verbinde Nightjar einmal mit ihm. Danach kann Nightjar versuchen, ihn zu wecken.</string>
     <string name="wol_waking_pc">PC wird aufgeweckt…</string>
     <string name="wol_fail">Aufwecken fehlgeschlagen</string>
     <string name="unpair_success">Kopplung aufgehoben</string>
@@ -107,7 +107,7 @@
     <string name="addpc_success">PC hinzugefügt</string>
     <string name="addpc_unknown_host">PC nicht gefunden. Prüfe die Adresse.</string>
     <string name="addpc_enter_ip">Gib eine IP-Adresse oder einen PC-Namen ein</string>
-    <string name="addpc_wrong_sitelocal">Nutze für Internet-Streaming die öffentliche IP deines Routers.</string>
+    <string name="addpc_wrong_sitelocal">Diese Adresse gehört zu einem anderen Heimnetz. Verbinde dieses Gerät mit dem Netzwerk des PCs oder nutze ein VPN oder die öffentliche Adresse des Routers.</string>
     <string name="title_resolution_list">Auflösung</string>
     <string name="summary_resolution_list">Vom PC gesendete Videoauflösung. Höher wirkt schärfer, benötigt aber mehr Bandbreite und Decodierleistung.</string>
     <string name="title_fps_list">Bildrate</string>
@@ -1118,4 +1118,5 @@
     <string name="low_latency_release_immediate">Sofort</string>
     <string name="tag_unused_fast_vsync_rate">Erfordert übereinstimmende Stream- und Displayrate</string>
     <string name="stream_ended_by_pc_error">Der PC hat den Stream mit einem Fehler beendet (%1$s). Sieh auf dem Bildschirm des PCs und in seiner Streaming-App nach und verbinde dich dann erneut.</string>
+    <string name="library_unpaired">%1$s kennt dieses Gerät nicht mehr. Kopple es erneut, um die Spiele zu sehen.</string>
 </resources>

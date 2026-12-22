@@ -36,7 +36,7 @@
     <string name="pair_fail">Komputer zakończył parowanie, na przykład dlatego, że kod PIN nie został wpisany na czas. Rozpocznij parowanie ponownie i wpisz nowy kod PIN na komputerze.</string>
     <string name="pair_already_in_progress">Inna prośba o sparowanie oczekuje na zatwierdzenie. Dokończ parowanie na komputerze lub poczekaj, aż prośba wygaśnie, i spróbuj ponownie.</string>
     <string name="wol_pc_online">Komputer jest online</string>
-    <string name="wol_no_mac">Najpierw połącz się, gdy komputer jest włączony.\nZobacz Konfigurację Wake-on-LAN w menu komputera.</string>
+    <string name="wol_no_mac">Nightjar nie może jeszcze wybudzić tego komputera. Włącz go samodzielnie i pozwól Nightjar raz się z nim połączyć. Potem Nightjar może spróbować go wybudzić.</string>
     <string name="wol_waking_pc">Wybudzanie komputera…</string>
     <string name="wol_fail">Nie udało się wysłać pakietów Wake-on-LAN</string>
     <string name="unpair_success">Parowanie usunięte</string>
@@ -107,7 +107,7 @@
     <string name="addpc_success">Komputer dodany</string>
     <string name="addpc_unknown_host">Nie znaleziono komputera. Sprawdź adres.</string>
     <string name="addpc_enter_ip">Wpisz adres IP lub nazwę komputera</string>
-    <string name="addpc_wrong_sitelocal">Do strumieniowania przez internet użyj publicznego adresu IP routera.</string>
+    <string name="addpc_wrong_sitelocal">Ten adres należy do innej sieci domowej. Połącz to urządzenie z siecią komputera albo użyj VPN lub publicznego adresu routera.</string>
     <string name="title_resolution_list">Rozdzielczość</string>
     <string name="summary_resolution_list">Rozdzielczość obrazu wysyłana przez komputer. Wyższa daje ostrzejszy obraz, ale wymaga więcej pasma i mocy dekodowania.</string>
     <string name="title_fps_list">Liczba klatek</string>
@@ -1122,4 +1122,5 @@
     <string name="low_latency_release_immediate">Natychmiastowo</string>
     <string name="tag_unused_fast_vsync_rate">Wymaga zgodnej częstotliwości strumienia i ekranu</string>
     <string name="stream_ended_by_pc_error">Komputer zakończył strumień z błędem (%1$s). Sprawdź ekran komputera i jego aplikację do strumieniowania, a potem połącz się ponownie.</string>
+    <string name="library_unpaired">%1$s nie rozpoznaje już tego urządzenia. Sparuj je ponownie, aby zobaczyć gry.</string>
 </resources>

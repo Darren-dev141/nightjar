@@ -65,6 +65,74 @@ public class UpdateFlowSafetyTest {
         }
     }
 
+    public static final class SettingsScreen extends AppCompatActivity {
+        @Override
+        protected void onCreate(android.os.Bundle savedInstanceState) {
+            setTheme(R.style.AppTheme);
+            super.onCreate(savedInstanceState);
+        }
+    }
+
+    private static final ReleaseInfo RELEASE = new ReleaseInfo(
+            "v7.0.2", "notes", false, false, java.util.Collections.emptyList());
+
+    private static AlertDialog latestDialog() {
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        return (AlertDialog) ShadowDialog.getLatestDialog();
+    }
+
+    /** "Turn it on, go back and tap Update again": the offer with its Update button waits behind the settings. */
+    @Test
+    public void theOfferWaitsBehindTheInstallPermissionSettings() {
+        try (ActivityController<SettingsScreen> controller =
+                     Robolectric.buildActivity(SettingsScreen.class).setup()) {
+            SettingsScreen activity = controller.get();
+            Shadows.shadowOf(activity.getPackageManager()).setCanRequestPackageInstalls(false);
+            UpdateFlow.showOffer(activity, RELEASE);
+            latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            AlertDialog permission = latestDialog();
+            assertEquals(activity.getString(R.string.update_allow_open),
+                    permission.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            permission.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            AlertDialog offer = latestDialog();
+            assertNotNull(Shadows.shadowOf(activity).getNextStartedActivity());
+            assertTrue(offer.isShowing());
+            assertEquals(activity.getString(R.string.update_action_update),
+                    offer.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+        }
+    }
+
+    /** A new download can fix a broken one. A release that lacks this device's file or its checksum stays as it is. */
+    @Test
+    public void onlyABrokenDownloadIsWorthAnotherTry() {
+        for (UpdateException.Reason reason : UpdateException.Reason.values()) {
+            assertEquals(reason.name(), reason == UpdateException.Reason.DOWNLOAD_FAILED
+                    || reason == UpdateException.Reason.CHECKSUM_MISMATCH, UpdateFlow.retryable(reason));
+        }
+    }
+
+    /** A failure worth another try offers it in its message; the others only close. */
+    @Test
+    public void theMessageOfAFailedUpdateStartsItAgain() {
+        try (ActivityController<SettingsScreen> controller =
+                     Robolectric.buildActivity(SettingsScreen.class).setup()) {
+            SettingsScreen activity = controller.get();
+            Shadows.shadowOf(activity.getPackageManager()).setCanRequestPackageInstalls(false);
+            UpdateFlow.showError(activity, R.string.update_error_no_apk, null);
+            AlertDialog failed = latestDialog();
+            assertEquals(activity.getString(android.R.string.ok),
+                    failed.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            assertFalse(failed.getButton(DialogInterface.BUTTON_NEGATIVE).isShown());
+
+            UpdateFlow.showError(activity, R.string.update_error_download, RELEASE);
+            failed = latestDialog();
+            assertEquals(activity.getString(R.string.pair_try_again),
+                    failed.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            failed.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            assertNotSame("the update starts again", failed, latestDialog());
+        }
+    }
+
     @Test
     public void unknownSourcesPromptShowsErrorInsteadOfCrashingWhenSettingsUnavailable() {
         try (ActivityController<MissingSettingsScreen> controller =

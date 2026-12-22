@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="host_update_available">Có bản cập nhật Rubylight %1$s</string>
-    <string name="host_update_stream_notice">Đã có Rubylight %1$s. Hãy cập nhật trong thẻ Bảo trì của Rubylight.</string>
+    <string name="host_update_stream_notice">Đã có Rubylight %1$s. Hãy cập nhật trong giao diện web của PC, mục “Settings”.</string>
     <string name="update_stream_notice">Đã có Nightjar %1$s. Mở phần cài đặt Nightjar để cập nhật.</string>
     <string name="title_check_updates">Tự động kiểm tra bản cập nhật</string>
     <string name="summary_check_updates">Tự động kiểm tra bản cập nhật khi khởi động mà không tự cài đặt.</string>

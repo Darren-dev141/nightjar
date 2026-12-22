@@ -36,7 +36,7 @@
     <string name="pair_fail">PIN が時間内に入力されなかったなどの理由で、PC がペアリングを終了しました。もう一度ペアリングを始め、新しい PIN を PC に入力してください。</string>
     <string name="pair_already_in_progress">別のペアリング要求が保留中です。PC で完了するか、有効期限が切れるのを待ってから、もう一度お試しください。</string>
     <string name="wol_pc_online">PC はオンラインです</string>
-    <string name="wol_no_mac">先に PC の電源が入っているときに接続してください。\nPC のメニューにある Wake-on-LAN の設定をご覧ください。</string>
+    <string name="wol_no_mac">Nightjar はまだこの PC をウェイクできません。一度ご自身で PC の電源を入れ、Nightjar を接続してください。その後は Nightjar からウェイクを試せるようになります。</string>
     <string name="wol_waking_pc">PC をウェイクしています…</string>
     <string name="wol_fail">Wake-on-LAN パケットを送信できませんでした</string>
     <string name="unpair_success">ペアリングを解除しました</string>
@@ -107,7 +107,7 @@
     <string name="addpc_success">PC を追加しました</string>
     <string name="addpc_unknown_host">PC が見つかりません。アドレスを確認してください。</string>
     <string name="addpc_enter_ip">IP アドレスまたは PC 名を入力してください</string>
-    <string name="addpc_wrong_sitelocal">インターネット経由でストリーミングするには、ルーターのパブリック IP アドレスを使用してください。</string>
+    <string name="addpc_wrong_sitelocal">このアドレスは別のホームネットワークのものです。このデバイスを PC と同じネットワークに接続するか、VPN またはルーターのパブリックアドレスを使用してください。</string>
     <string name="title_resolution_list">解像度</string>
     <string name="summary_resolution_list">PC から送信する映像の解像度です。高いほど鮮明ですが、より多くの帯域とデコード性能が必要です。</string>
     <string name="title_fps_list">フレームレート</string>
@@ -1116,4 +1116,5 @@
     <string name="low_latency_release_immediate">即時</string>
     <string name="tag_unused_fast_vsync_rate">ストリームと画面のレート一致が必要</string>
     <string name="stream_ended_by_pc_error">PC がエラーでストリームを終了しました（%1$s）。PC の画面とストリーミングアプリを確認してから、もう一度接続してください。</string>
+    <string name="library_unpaired">%1$s はこのデバイスを認識しなくなりました。ゲームを表示するには、もう一度ペアリングしてください。</string>
 </resources>
