@@ -355,7 +355,7 @@ fn notice_of_problem(problem: Problem) -> Notice {
 
 impl App {
     /// Starts reading Moonlight's settings: the ones on this computer, or the chosen `file`.
-    pub(crate) fn from_moonlight(&mut self, file: Option<PathBuf>) {
+    pub(crate) fn read_moonlight(&mut self, file: Option<PathBuf>) {
         if self.moonlight_read.is_some() || self.launcher.from_moonlight.is_none() {
             return;
         }
@@ -396,7 +396,7 @@ impl App {
             changed = true;
             self.moonlight_file = None;
             match result {
-                Ok(Some(path)) => self.from_moonlight(Some(path)),
+                Ok(Some(path)) => self.read_moonlight(Some(path)),
                 Ok(None) => {}
                 Err(e) => self.launcher.message(tr("File dialog unavailable"), e),
             }

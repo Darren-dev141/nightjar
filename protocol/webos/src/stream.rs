@@ -29,7 +29,7 @@ use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_policy::connect_text::StageKey;
 use nightjar_policy::continue_here::APP_GONE;
 use nightjar_policy::controller::resolve_emulated_controller;
-use nightjar_policy::http::{App, AppControl, AppRole, Feature, PlayingOn, ServerInfo};
+use nightjar_policy::http::{App, AppRole, Feature, PlayingOn, ServerInfo};
 use nightjar_policy::recovery::{self, Backoff, OpenStreamRefusal};
 
 use crate::app::{Event, send_event};
@@ -1315,6 +1315,7 @@ pub fn stop(running: Running, quit: Option<(HostClient, Sender<Event>, String)>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nightjar_policy::http::AppControl;
     use nightjar_policy::http::MovedTo;
     use std::sync::atomic::AtomicBool;
 
