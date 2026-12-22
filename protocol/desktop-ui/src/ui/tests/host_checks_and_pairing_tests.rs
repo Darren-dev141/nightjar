@@ -226,7 +226,7 @@ fn home_scrolls_to_the_game_the_arrow_keys_focus() {
         }
         seen.push(id);
         assert!(
-            rect.top() >= chrome::PAGE_TOP - 8.0 && rect.bottom() <= 720.0,
+            rect.top() >= frame::bar_end(&f.ctx) - 8.0 && rect.bottom() <= 720.0,
             "row {step}: the focused game is clear of the chrome: {rect:?}"
         );
     }
@@ -247,7 +247,7 @@ fn home_scrolls_to_the_game_the_arrow_keys_focus() {
     // Up from the top reaches the chrome; the page is back at its start under it.
     for _ in 0..6 {
         let (_, rect) = focused(&f);
-        if rect.top() < chrome::PAGE_TOP - 8.0 {
+        if rect.top() < frame::bar_end(&f.ctx) - 8.0 {
             break;
         }
         f.press(Key::ArrowUp);
@@ -255,7 +255,7 @@ fn home_scrolls_to_the_game_the_arrow_keys_focus() {
     }
     let play = f.ctx.read_response(start).expect("Play is drawn").rect;
     assert!(
-        play.top() >= chrome::PAGE_TOP,
+        play.top() >= frame::bar_end(&f.ctx),
         "back at the top: {play:?}, focus on {:?}",
         focused(&f)
     );
@@ -712,7 +712,7 @@ fn the_game_page_says_its_state_in_a_chip_and_the_pc_on_its_own_line() {
     let at = |f: &Frames, text: &str| {
         f.placed
             .iter()
-            .rfind(|(t, r, _)| t == text && r.top() > chrome::PAGE_TOP)
+            .rfind(|(t, r, _)| t == text && r.top() > frame::bar_end(&f.ctx))
             .map(|p| p.1)
             .unwrap_or_else(|| panic!("{text} in {:?}", f.drawn))
     };
@@ -757,7 +757,7 @@ fn a_games_page_is_one_play_beside_favourite_over_its_rows() {
     let at = |f: &Frames, text: &str| {
         f.placed
             .iter()
-            .rfind(|(t, r, _)| t == text && r.top() > chrome::PAGE_TOP)
+            .rfind(|(t, r, _)| t == text && r.top() > frame::bar_end(&f.ctx))
             .map(|p| p.1)
             .unwrap_or_else(|| panic!("{text} in {:?}", f.drawn))
     };
@@ -1074,38 +1074,7 @@ fn down_from_the_search_field_reaches_the_games() {
         .expect("something has focus")
         .rect;
     assert!(
-        focused.top() > chrome::PAGE_TOP,
+        focused.top() > frame::bar_end(&f.ctx),
         "a game below the bar: {focused:?}"
-    );
-}
-
-/// Home's PC card's halo may leave the scroll area, whose edge would cut it: it is deferred, in a clip
-/// wider than the area's.
-#[test]
-fn a_host_cards_halo_is_deferred_past_the_scroll_edge() {
-    crate::theme::own_palette();
-    let ctx = egui::Context::default();
-    crate::theme::apply(&ctx);
-    let hosts = Hosts::without_discovery(vec![record("Den", true, true)], Arc::new(|| {}));
-    let mut deferred = None;
-    for pass in 0..2 {
-        let output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let area = ui.clip_rect();
-            let card = host_card(ui, &hosts.list[0], "Online", 300.0);
-            if pass == 0 {
-                card.request_focus();
-            } else {
-                deferred = Some((area, glass::take_deferred(ui)));
-            }
-        });
-        let mut delta = output.textures_delta;
-        delta.clear();
-    }
-    let (area, deferred) = deferred.expect("two passes");
-    assert_eq!(deferred.len(), 1, "the halo");
-    assert!(
-        deferred[0].0.width() > area.width() && !deferred[0].1.is_empty(),
-        "{:?}",
-        deferred[0].0
     );
 }

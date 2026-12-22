@@ -421,11 +421,11 @@ pub(super) fn push_pinned_row(pinned: &mut Vec<usize>, row: Option<usize>) {
     }
 }
 
-/// A line of Home's List layout.
+/// The height of a line of Home's List layout.
 pub(super) const LIST_ROW_H: f32 = 88.0;
 
-/// A game as a line of Home's List layout: a small cover, the title, and under it `line` (its
-/// store and when it was last played).
+/// A game as a line of Home's List layout: a small cover, the title, and under it `line` (its store and
+/// when it was last played) or how it stands on its PC. Lines that follow each other share one surface.
 pub(super) fn list_row(
     ui: &mut Ui,
     cover_id: Id,
@@ -433,70 +433,75 @@ pub(super) fn list_row(
     line: &str,
     art: Option<&Art>,
     badge: Badge,
-    width: f32,
 ) -> Response {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, LIST_ROW_H), Sense::hover());
-    let response = ui.interact(
-        rect,
-        ui.scope_id().with(("list-slot", cover_id)),
-        Sense::click(),
-    );
-    let said = match badge {
-        Badge::Running => trf("{}, running", &[&name]),
-        Badge::NotInstalled => trf("{}, not installed", &[&name]),
-        Badge::None => name.to_owned(),
+    const PAD: f32 = 12.0;
+    const DOT: f32 = 8.0;
+    let cover = {
+        let height = LIST_ROW_H - 2.0 * PAD;
+        vec2((height * t::COVER_ASPECT).round(), height)
     };
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{said}, {line}"))
-    });
-    if !ui.is_rect_visible(rect.expand(6.0)) {
+    let left = PAD + cover.x + space::L;
+    let rect = surface_row(ui, LIST_ROW_H, left);
+    let id = ui.scope_id().with(("list-slot", cover_id));
+    let response = ui
+        .interact(rect, id, Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let said = format!("{}, {line}", badge.said(name));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said.clone()));
+    if !ui.is_rect_visible(rect) {
         return response;
     }
-    let painter = ui.painter_at(rect.expand(6.0));
-    card_fill(&painter, rect, &response);
-    let cover_h = LIST_ROW_H - 2.0 * space::S;
-    let image = Rect::from_min_size(
-        rect.min + vec2(space::S, space::S),
-        vec2((cover_h * t::COVER_ASPECT).round(), cover_h),
-    );
-    paint_cover(ui, image, cover_id, name, art, badge == Badge::Running);
+    let ctx = ui.ctx().clone();
+    let feel = glass::feel(&ctx, &response, 1.0, 1.0);
+    let r = f32::from(radius::CONTROL);
+    let inner = rect.shrink(4.0);
+    let mut out = Vec::new();
+    paint_lift(&mut out, &ctx, inner, r, feel.lift);
+    ui.painter().extend(out);
+    let image = Rect::from_min_size(rect.min + Vec2::splat(PAD), cover);
+    paint_cover(ui, image, cover_id, name, art, false);
     if badge == Badge::NotInstalled {
-        ui.painter_at(image).rect_filled(
-            image,
-            CornerRadius::same(t::RADIUS_TILE as u8),
-            Color32::from_black_alpha(120),
-        );
+        let mut veil = Vec::new();
+        let r = t::RADIUS_COVER.min(image.width() / 5.0);
+        glass::solid(&mut veil, &ctx, image, r, NIGHT.gamma_multiply(0.55));
+        ui.painter().extend(veil);
     }
-    let words = Rect::from_min_max(
-        Pos2::new(image.right() + space::M - CARD_PAD, rect.top()),
-        rect.max,
-    );
-    let inside = ui.painter_at(rect);
-    card_line(
-        &inside,
-        words,
-        LIST_ROW_H / 2.0 - 12.0,
-        name,
-        semibold(text::CARD_TITLE),
-        *ON_SURFACE,
-    );
-    let below = if badge == Badge::NotInstalled {
-        format!("{line} · {}", tr("Not installed"))
-    } else {
-        line.to_owned()
+    let end = rect.right() - PAD;
+    let left = rect.left() + left;
+    let set = |words: String, font: egui::FontId, ink: Color32, room: f32| {
+        let mut job = egui::text::LayoutJob::simple_singleline(words, font, ink);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(24.0));
+        ui.painter().layout_job(job)
     };
-    card_line(
-        &inside,
-        words,
-        LIST_ROW_H / 2.0 + 14.0,
-        &below,
-        regular(text::LABEL),
-        *ON_SURFACE_VARIANT,
+    let upper = set(
+        name.to_owned(),
+        semibold(text::BODY),
+        *ON_SURFACE,
+        end - left,
     );
-    if response.has_focus() {
-        let mut halo = Vec::new();
-        glass::focus(&mut halo, ui.ctx(), rect, f32::from(radius::PANEL), false);
-        glass::defer_focused(ui, halo);
+    let dot = badge.dot();
+    let below = match badge.words() {
+        Some(word) => format!("{word} \u{b7} {line}"),
+        None => line.to_owned(),
+    };
+    let indent = if dot.is_some() { DOT + 6.0 } else { 0.0 };
+    let quiet = *ON_SURFACE_VARIANT;
+    let lower = set(below, regular(text::LABEL), quiet, end - left - indent);
+    let top = rect.center().y - (t::TYPE_BODY_LINE + t::TYPE_SUB_LINE) / 2.0;
+    let line = top + t::TYPE_BODY_LINE;
+    if let Some(dot) = dot {
+        let center = pos2(left + DOT / 2.0, line + t::TYPE_SUB_LINE / 2.0);
+        ui.painter().circle_filled(center, DOT / 2.0, dot);
+    }
+    let y = |at: f32, height: f32, line: f32| at + (line - height) / 2.0;
+    let at = pos2(left, y(top, upper.size().y, t::TYPE_BODY_LINE));
+    ui.painter().galley(at, upper, *ON_SURFACE);
+    let at = pos2(left + indent, y(line, lower.size().y, t::TYPE_SUB_LINE));
+    ui.painter().galley(at, lower, quiet);
+    if let Some(bounds) = focus_bounds(&ctx, inner, &response) {
+        let mut ring = Vec::new();
+        glass::focus(&mut ring, &ctx, bounds, r, false);
+        glass::defer_focused(ui, ring);
     }
     response
 }

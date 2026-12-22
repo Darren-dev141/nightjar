@@ -55,7 +55,7 @@ fn rings(f: &Frames) -> Vec<(f32, f32, f32, Color32)> {
             egui::Shape::Circle(c)
                 if c.fill == Color32::TRANSPARENT
                     && (c.center.x - middle).abs() < 0.5
-                    && c.center.y > chrome::PAGE_TOP =>
+                    && c.center.y > 72.0 =>
             {
                 out.push((c.center.y, c.radius, c.stroke.width, c.stroke.color));
             }
@@ -233,7 +233,7 @@ fn the_scan_and_its_words_fit_every_window() {
             at(&f, "How to connect"),
         );
         assert!(
-            outer.0 - outer.1 >= chrome::PAGE_TOP - 0.5,
+            outer.0 - outer.1 >= frame::bar_end(&f.ctx) - 0.5,
             "{size:?}: under the chrome, {outer:?}"
         );
         assert!(

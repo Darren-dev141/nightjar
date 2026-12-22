@@ -16,6 +16,7 @@ pub mod files;
 pub mod head;
 pub mod model;
 pub mod overview;
+mod page;
 pub mod performance;
 pub(crate) mod rows;
 pub mod toolbar;
