@@ -564,7 +564,7 @@ public class AddComputerManually extends NightjarActivity {
             forAttempt(attempt, () -> addFailed(getString(R.string.pair_pairing_title), getString(R.string.pair_qr_cert_mismatch)));
         }
         else if (anotherAnswers) {
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getResources().getString(R.string.conn_error_title), getResources().getString(R.string.pc_another_answers), false));
+            forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), getString(R.string.pc_another_answers)));
         }
         else if (invalidInput) {
             forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), getString(R.string.addpc_unknown_host)));

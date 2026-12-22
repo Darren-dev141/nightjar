@@ -521,19 +521,14 @@ public class AddComputerInputTest {
             activity.<TextView>findViewById(R.id.hostTextView).setText("pc.local");
             activity.findViewById(R.id.addPcButton).performClick();
             assertTrue(asked.await(5, java.util.concurrent.TimeUnit.SECONDS));
-            TextView message = null;
-            for (int i = 0; i < 100 && message == null; i++) {
-                org.robolectric.shadows.ShadowLooper.idleMainLooper();
-                android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
-                TextView shown = dialog == null || !dialog.isShowing() ? null : dialog.findViewById(android.R.id.message);
-                if (shown != null && activity.getString(R.string.pc_another_answers).contentEquals(shown.getText())) {
-                    message = shown;
-                } else {
-                    Thread.sleep(20);
-                }
-            }
-            assertNotNull("says what answered", message);
+            String words = activity.getString(R.string.pc_another_answers);
+            awaitMessage(words);
             assertFalse(activity.isFinishing());
+            // Turned before it was read: the screen in its place says it again.
+            android.app.Dialog first = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            controller.recreate();
+            awaitMessage(words);
+            assertNotSame(first, org.robolectric.shadows.ShadowDialog.getLatestDialog());
         }
     }
 
