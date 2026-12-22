@@ -271,6 +271,9 @@ final class GameTouchInput {
     /** UI thread: the PC's cursor state for automatic mouse mode (MoonBridge.bridgeClCursorState). */
     void onCursorState(int flags, int xNorm, int yNorm, int clipLeft, int clipTop, int clipRight, int clipBottom) {
         if (game.automaticMouse == null || game.trackpadPointer == null) return;
+        if (game.controllerHandler != null && game.controllerHandler.isMouseEmulationActive()) {
+            game.trackpadPointer.noteOtherPointer();
+        }
         game.trackpadPointer.onCursorState(flags, xNorm, yNorm, clipLeft, clipTop, clipRight, clipBottom);
     }
 
@@ -647,6 +650,8 @@ final class GameTouchInput {
             if ((eventSource & InputDevice.SOURCE_TOUCHPAD) == InputDevice.SOURCE_TOUCHPAD) {
                 return physicalTouchpad.handleFingerEvent(event);
             }
+            // The trackpad gestures send their moves themselves, past TrackpadPointer.
+            if (usesTrackpadGestures() && game.trackpadPointer != null) game.trackpadPointer.noteOtherPointer();
             return fingerTouch.handleFingerEvent(view, event, touchMode(), usesTrackpadGestures(),
                     transformed, coordScale, coordOffsetX, coordOffsetY);
         }

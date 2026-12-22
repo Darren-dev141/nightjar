@@ -185,6 +185,24 @@ public class TrackpadPointerAutomaticMouseTest {
         assertEquals(AutomaticMouse.MODE_ABSOLUTE, mode());
     }
 
+    /** nightjar#262, nightjar#278: slow finger and controller moves left the drawn pointer behind the PC's cursor. */
+    @Test
+    public void slowFingerAndControllerStepsAreFollowedPixelByPixel() {
+        state(VISIBLE, TrackpadPointer.normalized(960, W), TrackpadPointer.normalized(540, H));
+        for (int x = 961; x <= 972; x++) {
+            if (x <= 966) pointer.moveBy(1, 0);
+            else pointer.noteOtherPointer();
+            state(VISIBLE, TrackpadPointer.normalized(x, W), TrackpadPointer.normalized(540, H));
+            assertEquals(x, pointer.cursorX(), 0.1f);
+        }
+        assertEquals(AutomaticMouse.MODE_ABSOLUTE, mode());
+        assertTrue("following sends nothing", conn.positions.isEmpty());
+        // No game took the cursor: the mouse still moves the desktop pointer.
+        pointer.moveMouseBy(10, 0);
+        assertEquals(AutomaticMouse.MODE_ABSOLUTE, mode());
+        assertEquals(1, conn.positions.size());
+    }
+
     @Test
     public void theShapesHideDoesNotDecideWhatIsDrawn() {
         state(VISIBLE, 32768, 32768);
