@@ -190,6 +190,7 @@ mod microphone_watch;
 mod notices;
 mod power_watch;
 mod render;
+pub use render::LensSupport;
 mod stats;
 use microphone_watch::{MICROPHONE_BUSY_EVERY, MicrophoneBusyWatch};
 
@@ -735,6 +736,8 @@ pub struct Streaming {
     frame_warp: Option<frame_warp::Presenter>,
     /// Client-side 3D LUT color calibration state, GPU texture, and session A/B toggle.
     lut: lut::StreamLut,
+    /// The magnifier's lens over the picture, while the player has it open.
+    lens: render::Lens,
 }
 
 impl Streaming {
@@ -787,8 +790,10 @@ impl Streaming {
                 };
             }
             if allow_packed_mode_change {
-                self.texture
-                    .set_direct_packed(self.settings.upscaling == config::Upscaling::Bilinear);
+                self.texture.set_direct_packed(
+                    self.settings.upscaling == config::Upscaling::Bilinear
+                        && !self.lens_reads_texture(),
+                );
             }
             return;
         }
@@ -817,7 +822,8 @@ impl Streaming {
         if allow_packed_mode_change {
             self.texture.set_direct_packed(
                 self.settings.upscaling == config::Upscaling::Bilinear
-                    && !lut::gates_direct_paths(outcome.active),
+                    && !lut::gates_direct_paths(outcome.active)
+                    && !self.lens_reads_texture(),
             );
         }
     }

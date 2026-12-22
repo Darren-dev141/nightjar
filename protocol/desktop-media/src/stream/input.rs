@@ -275,7 +275,8 @@ impl Streaming {
         let ours_under_it = self.curtain_down()
             || self.interactive_hud_visible()
             || self.radial_wheel_visible
-            || self.floating_button_enabled();
+            || self.floating_button_enabled()
+            || self.lens_reads_texture();
         let auto_acts = self.mouse_auto.as_ref().is_some_and(|auto| {
             auto.warp_echo.is_some() || auto.policy.awaiting_relative(recovery::now_ms())
         });

@@ -37,6 +37,7 @@ pub(super) struct Host<'a> {
     pub(super) osc_editor: &'a mut ui::onscreen_pad::EditorState,
     /// Translucent On-Screen PC Keyboard overlay state.
     pub(super) pc_keyboard: &'a mut ui::pc_keyboard::PcKeyboardState,
+    pub(super) magnifier: &'a mut magnifier::StreamMagnifier,
     /// Deferred request to open the system soft keyboard after closing Control Center.
     pub(super) open_soft_keyboard: &'a mut bool,
     /// Async in-stream Privacy Curtain control (`Feature::PrivacyCurtain`).
@@ -671,6 +672,12 @@ impl Host<'_> {
                     s.mobile.pan_x = 0.0;
                     s.mobile.pan_y = 0.0;
                     s.needs_redraw = true;
+                }
+                // Open, it is there to be moved: the panel would cover part of it.
+                "magnifier" => {
+                    if self.magnifier.toggle(s, window) {
+                        s.toggle_menu(window, pads);
+                    }
                 }
                 "onscreen_controls" => {
                     s.toggle_onscreen_controls(pads);

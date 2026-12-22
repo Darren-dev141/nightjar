@@ -576,6 +576,8 @@ Defaults are those of a fresh installation. **Main** rows show when a section op
 
 | Setting | Tier | Default | Choices | Notes |
 | --- | --- | --- | --- | --- |
+| Three-finger tap | Main | Control Center | Control Center, Keyboard, PC keyboard, Right-click, Escape, Off | Shown when the computer has a touch screen. The touches go to the PC as they happen and are taken back when the tap is complete, so nothing under them is clicked. |
+| Four-finger tap | Main | Keyboard | As Three-finger tap | As Three-finger tap. Windows 11 keeps both for its own gestures by default; a note on the row says how to change that. |
 | Mouse mode | Main | Captured | Captured, Desktop pointer | Captured keeps the pointer in the stream and suits games; Desktop pointer moves like an ordinary mouse and suits remote work. Ctrl+Alt+Shift+M switches during a stream by default. |
 | Controllers | Main | A player each | Off, One player, A player each | A player each: every connected controller is a player of its own on the PC. One player: every controller is player 1. Off sends no controller to the PC. |
 | Controller buttons | Main | | Controller buttons | Main settings only. Opens each controller's button mapping, **Connect as** (Automatic, Xbox, PlayStation, Nintendo; Xbox sends no motion or touchpad), its own stick and trigger dead zones and axes. |
@@ -596,7 +598,7 @@ Defaults are those of a fresh installation. **Main** rows show when a section op
 | Input in the background | More | Off | On, Off | Keeps controllers working while Nightjar is not focused. |
 | *Control Center:* Hold Guide to open the Control Center | More | 1 s | Off, 0.5, 1, 1.5, 2 s | A short press still goes to the PC. |
 | Back button | More | Back | Back; Control Center; Guide | Control Center: the controller's or handheld's Back or Select button opens the Control Center. Guide: Back sends Guide (Home or PS) to the PC. Stored as `back_opens_menu` and `back_as_guide`; with both on, Control Center applies. |
-| Y / X / LB / RB in the Control Center | More | Default | Default, Off, Mouse, Overlay, Shortcuts, Microphone, Quality, Send clipboard, Get clipboard, PC commands, Session and graphics, Disconnect, End session, Quit game | What each button runs while the Control Center is open. Default keeps the tile the button marks in the menu. |
+| Y / X / LB / RB in the Control Center | More | Default | Default, Off, Mouse, Overlay, Shortcuts, Magnifier, Microphone, Quality, Send clipboard, Get clipboard, PC commands, Session and graphics, Disconnect, End session, Quit game | What each button runs while the Control Center is open. Default keeps the tile the button marks in the menu. |
 | Keyboard shortcuts | More | | Change | Main settings only. Key combinations shown as tiles in the Control Center and sent to the PC with one press. |
 | *Touch & mouse:* Mouse speed | More | 100 % | 25–400 % | Speed of the captured pointer. |
 | Mouse back/forward buttons | More | On | On, Off | Sends the mouse's Back and Forward buttons. |

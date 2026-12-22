@@ -64,6 +64,13 @@ impl VideoTexture {
             && !self.direct_planes_failed
     }
 
+    /// Whether `draw_direct` draws the current picture at any size, not one texel to one pixel only.
+    // Unix (Linux and macOS): `draw_direct` is the plane pass alone.
+    #[cfg(unix)]
+    pub fn scales_direct(&self) -> bool {
+        false
+    }
+
     /// Whether SDL settled this frame as video only: `draw_direct` then writes PQ (`VideoOnly`).
     #[cfg(target_os = "linux")]
     pub fn set_pq_target(&mut self, pq_target: bool) {
@@ -438,7 +445,25 @@ impl VideoTexture {
         if self.direct_planes.is_some() {
             return self.draw_planes_direct(renderer, destination, texture);
         }
-        self.try_draw_direct(renderer, destination, texture)
+        self.try_draw_direct(renderer, destination, texture, None)
+    }
+
+    /// Whether `draw_direct` draws the current picture at any size, not one texel to one pixel only.
+    #[cfg(windows)]
+    pub fn scales_direct(&self) -> bool {
+        self.direct_planes.is_none()
+    }
+
+    /// The picture `draw_direct` drew once more at `destination`, only inside `clip` (pixels).
+    #[cfg(windows)]
+    pub fn draw_direct_cut(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        destination: &SDL_FRect,
+        texture: *mut SDL_Texture,
+        clip: SDL_Rect,
+    ) -> bool {
+        self.scales_direct() && self.try_draw_direct(renderer, destination, texture, Some(clip))
     }
 
     #[cfg(windows)]
@@ -447,6 +472,7 @@ impl VideoTexture {
         renderer: *mut SDL_Renderer,
         destination: &SDL_FRect,
         texture: *mut SDL_Texture,
+        clip: Option<SDL_Rect>,
     ) -> bool {
         if self.direct_failed || texture.is_null() || !super::super::direct::enabled() {
             return false;
@@ -504,6 +530,7 @@ impl VideoTexture {
                     &picture,
                     tone,
                     &self.warp,
+                    clip,
                     |submit| lock_for(held, picture.texture, submit),
                 )
             }

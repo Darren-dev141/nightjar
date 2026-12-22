@@ -91,7 +91,10 @@ impl App {
         self.ui_feedback.suspend_for_stream();
         self.work.set_stream_audio_suppressed(true);
         ui::feedback_hook::set_stream_active(&self.gui.ctx, true);
-        self.overlay = StreamOverlay::default();
+        self.overlay = StreamOverlay {
+            magnifier: std::mem::take(&mut self.overlay.magnifier),
+            ..Default::default()
+        };
         // Connection can finish before the next launcher frame. A queued
         // Back press must not escape to the overlay or the returning launcher.
         self.gui.cancel_launcher_nav();
@@ -242,6 +245,9 @@ impl App {
         {
             streaming.mobile.pad_layout_portrait = layout;
         }
+        self.overlay
+            .magnifier
+            .begin(streaming.plan.reconnecting, || self.store.magnifier());
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         {
             let ui_win = ios_bridge::uikit_window(self.window);
@@ -781,6 +787,11 @@ impl App {
         let stopped_host = streaming.host_id;
         let closes_app = streaming.closes_app;
         self.overlay.floating_orb_finger = None;
+        if let Some(saved) = self.overlay.magnifier.unsaved()
+            && let Err(e) = self.store.save_magnifier(&saved)
+        {
+            eprintln!("nightjar: the magnifier's place not saved: {e}");
+        }
         let mut released_pc_mods = Vec::new();
         self.overlay.pc_keyboard.close(&mut released_pc_mods);
         Self::send_pc_keyboard_events(&mut streaming, &released_pc_mods);
@@ -1588,6 +1599,7 @@ impl App {
             overlay.pc_keyboard.visible || overlay.radial_wheel.is_overlay_visible(),
             overlay.agent_banner_visible(),
         );
+        overlay.magnifier.follow(streaming, window);
         let before_present = Instant::now();
         streaming.capture_wanted = screenshot || agent_capture;
         streaming.present(renderer, |s, renderer| {
@@ -1643,6 +1655,8 @@ impl App {
         });
         if screenshot || agent_capture {
             sdl::read_back_frames(main_renderer, false);
+            // It was left out of that picture.
+            streaming.needs_redraw |= overlay.magnifier.is_shown();
         }
         let kms_engaged_now = streaming.kms_overlay_engaged();
         if agent_capture && !agent_capture_done {
@@ -2195,6 +2209,7 @@ impl App {
                 Self::send_pc_keyboard_events(streaming, &released);
             }
             self.gui.clear_touch_state();
+            self.overlay.magnifier.let_go();
             self.overlay.floating_orb_finger = None;
             self.overlay.floating_orb.last_rect = None;
             if self.overlay.floating_orb.reset_interaction() {
@@ -2255,6 +2270,9 @@ impl App {
                     streaming.release_agent_held(&held);
                 }
             }
+            return;
+        }
+        if self.lens_takes_beside_menu(event, kind) {
             return;
         }
         if self
@@ -2488,6 +2506,13 @@ impl App {
                 ui::stream_hud::OrbPointerRouting::PassToStream => {}
             }
         }
+        if self
+            .overlay
+            .magnifier
+            .takes(event, kind, scale, streaming.is_captured_relative())
+        {
+            return;
+        }
         // Microphone only's window has its own buttons; its chords still reach the stream. The
         // launch curtain's buttons take the pointer while it is down.
         let curtain = streaming.curtain_takes_pointer()
@@ -2525,6 +2550,27 @@ impl App {
         {
             self.overlay.input = source;
         }
+    }
+
+    /// With the Control Center open the lens beside its panel is still the player's to move: the
+    /// only way to reach it for a mouse the game holds otherwise. A press there that is not on the
+    /// lens closes the Control Center, as ever.
+    fn lens_takes_beside_menu(&mut self, event: &SDL_Event, kind: SDL_EventType) -> bool {
+        let Some((streaming, _)) = self.streaming.as_ref() else {
+            return false;
+        };
+        if !streaming.menu_visible
+            || !self.overlay.magnifier.is_shown()
+            || streaming.shortcut_sheet.is_some()
+            || egui::Popup::is_any_open(&self.gui.ctx)
+        {
+            return false;
+        }
+        let points = self.gui.ctx.pixels_per_point();
+        let panel = ui::control_center::panel(&self.gui.ctx) * points;
+        self.overlay
+            .magnifier
+            .takes_beside(event, kind, Scale::of(self.window), panel)
     }
 
     fn send_pc_keyboard_events(streaming: &mut Streaming, events: &[ui::pc_keyboard::PcKeyEvent]) {
@@ -3009,6 +3055,9 @@ impl App {
             Some("clipboard_send") => s.clipboard(true),
             Some("clipboard_receive") => s.clipboard(false),
             Some("onscreen_controls") => s.toggle_onscreen_controls(&self.pads),
+            Some("magnifier") => {
+                self.overlay.magnifier.toggle(s, self.window);
+            }
             Some("touch_mode") => {
                 s.settings.touch_mode = s.settings.touch_mode.next();
                 let label = ui::touch_mode_name(s.settings.touch_mode);

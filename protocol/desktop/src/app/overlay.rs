@@ -525,6 +525,8 @@ pub(crate) struct StreamOverlay {
     pub(crate) control_center_scale: u32,
     /// Optional draggable translucent ruby orb that opens the Control Center on click.
     pub(crate) floating_orb: ui::stream_hud::FloatingOrbState,
+    /// The magnifier's lens. It stays from stream to stream: a reconnect finds it open.
+    pub(crate) magnifier: magnifier::StreamMagnifier,
     /// Touch finger currently owning a floating orb press/drag so secondary fingers do not steal it.
     pub(crate) floating_orb_finger: Option<SDL_FingerID>,
     /// Per-frame cached iOS display metrics populated in `App::stream_frame`.
@@ -1586,6 +1588,7 @@ pub(crate) fn draw_overlay(
         && !agent_banner_shown
         && !radial_visible
         && !audio_muted_badge
+        && !overlay.magnifier.is_shown()
     {
         if std::mem::take(&mut overlay.menu_was_visible) {
             gui.platform(window, &egui::PlatformOutput::default());
@@ -1697,6 +1700,7 @@ pub(crate) fn draw_overlay(
         overlay.agent_hud.as_ref(),
         overlay.agent_feed_open,
         audio_muted_badge,
+        overlay.magnifier.drawn_at().filter(|_| !s.capture_wanted),
     );
     if !gui::overlay_must_run(
         gui.overlay_shown(),
@@ -1723,6 +1727,10 @@ pub(crate) fn draw_overlay(
     let title = overlay.cached_title_str().to_owned();
     let output = gui.run(window, renderer, |ui| {
         let ctx = ui.ctx().clone();
+        // A screenshot leaves the lens out, as the picture does (`render::lens`).
+        if !s.capture_wanted {
+            overlay.magnifier.draw(&ctx);
+        }
         // The curtain in the root layer, opaque over the picture; the menu and the toasts draw over it.
         if let Some(view) = &curtain {
             let go_hint = overlay.input.go(pads.swap_face_buttons);
@@ -2111,11 +2119,13 @@ fn overlay_digest(
     agent_hud: Option<&nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
     agent_feed_open: bool,
     audio_muted_badge: bool,
+    lens: Option<[u32; 4]>,
 ) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     live.hash(&mut hasher);
     audio_muted_badge.hash(&mut hasher);
+    lens.hash(&mut hasher);
     s.mobile.controls_pane.is_some().hash(&mut hasher);
     osc_visible.hash(&mut hasher);
     if osc_visible {

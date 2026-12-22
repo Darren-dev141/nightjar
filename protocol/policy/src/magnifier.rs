@@ -68,7 +68,7 @@ impl Rect {
 }
 
 /// What a device keeps for the next stream.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Saved {
     /// The spot in the picture the lens stays with, 0 to 1 from its left and top.
     pub spot: (f32, f32),
