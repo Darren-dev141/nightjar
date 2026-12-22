@@ -515,6 +515,28 @@ fn a_burst_after_a_stall_is_not_queued_up() {
 }
 
 #[test]
+fn a_stall_moves_the_rhythm_there_and_back_once() {
+    let iv = SCREEN_60.interval_ns;
+    for (stall_ms, hold) in [(200, Hold::Firm), (300, Hold::Firm), (300, Hold::Gentle)] {
+        let (mut beat, mut source, mut on_time) = following();
+        let (until, mut ready, mut changes) = (on_time + stall_ms * MS, 0, Vec::new());
+        for _ in 0..90 {
+            // What the stall held up comes at once, then all is as before.
+            ready = on_time.max(until).max(ready + 300_000);
+            let before = beat.beat_ns;
+            beat.plan(at_30(source, ready), SCREEN_60, hold).unwrap();
+            let refreshes = (beat.beat_ns - before + iv / 2) / iv;
+            if refreshes != 2 {
+                changes.push(refreshes - 2);
+            }
+            source += 2 * iv;
+            on_time += 2 * iv;
+        }
+        assert_eq!(changes, [1, -1], "{stall_ms} ms, {hold:?}");
+    }
+}
+
+#[test]
 fn a_new_screen_mode_or_nonsense_starts_over() {
     let (mut beat, source, ready) = following();
     assert!(beat.follows() && beat.planned() == 25);

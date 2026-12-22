@@ -341,7 +341,9 @@ impl SourceBeat {
         if self.ahead.len() == LAST {
             self.ahead.pop_front();
         }
-        self.ahead.push_back(beat - lead - ready_ns);
+        // A later one than that cannot be made up by one refresh. Counted in full, a stall would move the rhythm again
+        // with each of its pictures.
+        self.ahead.push_back((beat - lead - ready_ns).max(1 - iv));
         let missing = |within: i64| self.ahead.iter().filter(|&&ahead| ahead <= within).count();
         let settled = self.ahead.len() == LAST && missing(iv + SPARE_NS) <= limits.earlier;
         if missing(0) >= limits.later && !self.spent {
