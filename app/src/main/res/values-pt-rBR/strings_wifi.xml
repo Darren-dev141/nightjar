@@ -35,6 +35,6 @@
     <string name="wifi_line_rhythm">Ritmo dos travamentos: a cada %1$s, aproximadamente</string>
     <string name="wifi_period_seconds">%1$d s</string>
     <string name="wifi_period_minutes">%1$s min</string>
-    <string name="stream_wifi_direct_stopped">Esta TV ficava sempre à espera de compartilhamentos de tela, e isso interrompia o Wi-Fi dela. O Nightjar interrompe essa espera durante o streaming.</string>
-    <string name="stream_wifi_direct_miracast">Até a TV voltar a esperar, celulares podem não encontrá-la para o Miracast.</string>
+    <string name="stream_wifi_direct_stopped">Esta TV ficava sempre à espera de compartilhamentos de tela e alto-falantes sem fio, e isso interrompia o Wi-Fi dela. O Nightjar parou isso.</string>
+    <string name="stream_wifi_direct_miracast">Até a TV voltar a esperar, celulares (Miracast) e novos alto-falantes sem fio podem não encontrá-la.</string>
 </resources>
