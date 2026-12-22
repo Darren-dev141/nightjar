@@ -35,4 +35,6 @@
     <string name="wifi_line_rhythm">卡頓節奏：約每 %1$s 一次</string>
     <string name="wifi_period_seconds">%1$d 秒</string>
     <string name="wifi_period_minutes">%1$s 分鐘</string>
+    <string name="stream_wifi_direct_stopped">這台電視一直在等待螢幕分享，因此中斷了自己的 Wi-Fi。串流時 Nightjar 會停止這項動作。</string>
+    <string name="stream_wifi_direct_miracast">在電視重新開始等待之前，手機可能無法透過 Miracast 找到它。</string>
 </resources>

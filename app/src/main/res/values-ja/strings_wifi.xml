@@ -35,4 +35,6 @@
     <string name="wifi_line_rhythm">カクつきの周期: 約 %1$s ごと</string>
     <string name="wifi_period_seconds">%1$d 秒</string>
     <string name="wifi_period_minutes">%1$s 分</string>
+    <string name="stream_wifi_direct_stopped">このテレビは画面共有を常に待ち受けており、そのたびに Wi-Fi が途切れていました。ストリーミング中は Nightjar がこれを止めます。</string>
+    <string name="stream_wifi_direct_miracast">テレビが待ち受けを再開するまで、スマートフォンから Miracast で見つからないことがあります。</string>
 </resources>

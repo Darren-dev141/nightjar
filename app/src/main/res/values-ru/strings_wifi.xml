@@ -35,4 +35,6 @@
     <string name="wifi_line_rhythm">Ритм рывков: примерно каждые %1$s</string>
     <string name="wifi_period_seconds">%1$d с</string>
     <string name="wifi_period_minutes">%1$s мин</string>
+    <string name="stream_wifi_direct_stopped">Этот телевизор постоянно ждал демонстрации экрана, и это прерывало его Wi-Fi. Nightjar останавливает это во время трансляции.</string>
+    <string name="stream_wifi_direct_miracast">Пока телевизор не начнёт ждать снова, телефоны могут не находить его для Miracast.</string>
 </resources>

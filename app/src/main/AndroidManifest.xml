@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Only to stop a TV listening for Wi-Fi Direct devices while a stream runs (WifiDirectListening). No question. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <!-- Only to read the Wi-Fi name for home Wi-Fi profiles, asked for when the player adds one. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />

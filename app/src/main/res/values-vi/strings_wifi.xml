@@ -35,4 +35,6 @@
     <string name="wifi_line_rhythm">Nhịp khựng: khoảng %1$s một lần</string>
     <string name="wifi_period_seconds">%1$d giây</string>
     <string name="wifi_period_minutes">%1$s phút</string>
+    <string name="stream_wifi_direct_stopped">TV này liên tục chờ chia sẻ màn hình, khiến Wi-Fi của nó bị ngắt quãng. Nightjar dừng việc đó trong khi bạn stream.</string>
+    <string name="stream_wifi_direct_miracast">Cho đến khi TV chờ trở lại, điện thoại có thể không tìm thấy TV để dùng Miracast.</string>
 </resources>

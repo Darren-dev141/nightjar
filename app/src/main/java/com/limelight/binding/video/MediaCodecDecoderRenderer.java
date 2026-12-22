@@ -243,6 +243,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public float getDecodeTimeMs() { return telemetry.getDecodeTimeMs(); }
     public com.limelight.utils.StreamHealth.Sample healthSample(long nowMs, int fps, float jitterMs) { return telemetry.healthSample(nowMs, fps, jitterMs); }
     public void skipHealthSample() { telemetry.skipHealthSample(); }
+    /** How late the latest frame of the last sample came, in milliseconds. */
+    public long worstLateMs() { return lateFrames.worstMs(); }
     public LatencyProbe getLatencyProbe() { return frameLatencyStats.latencyProbe; }
     public int getThermalLevel() { return thermalLevel; }
     /** True once after heat began to slow this device down. */

@@ -52,6 +52,8 @@ import com.limelight.utils.ClipboardSync;
 import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.UiHelper;
 import com.limelight.utils.WifiDiagnostics;
+import com.limelight.utils.WifiDirectListening;
+import com.limelight.utils.WifiFacts;
 
 import java.net.InetAddress;
 import java.util.Collections;
@@ -184,6 +186,17 @@ final class GameConnection {
             androidTv = tv;
         }
         return tv;
+    }
+
+    private boolean streamsOverWifi() {
+        WifiFacts facts = game.wifiDiagnostics.latest();
+        return facts != null && facts.onWifi();
+    }
+
+    private void tellWifiDirectStopped() {
+        if (!game.connected) return;
+        game.messages.follow(game.getString(R.string.stream_wifi_direct_stopped));
+        game.messages.follow(game.getString(R.string.stream_wifi_direct_miracast));
     }
 
     boolean streamEnding() { return game.streamTerminated || game.exiting || game.connectionStopThread != null; }
@@ -628,6 +641,8 @@ final class GameConnection {
             game.videoOutput.startRefreshSwitchPolling();
             if (game.wifiDiagnostics == null) game.wifiDiagnostics = new WifiDiagnostics(game);
             game.wifiDiagnostics.start();
+            game.wifiDirect = WifiDirectListening.create(game, isAndroidTv(), this::streamsOverWifi,
+                    () -> game.runOnUiThread(this::tellWifiDirectStopped));
             game.streamRecovery.onStreamConnected(SystemClock.elapsedRealtime());
             game.recoveryAppId = game.app.getControl() == NvApp.Control.NONE
                     ? game.app.getAppId() : game.conn.getHostDetails().runningGameId;

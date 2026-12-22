@@ -94,10 +94,13 @@ final class GameAdaptation {
                 // A hanging decoder holds the locks this sample reads for seconds: never on the main thread.
                 MediaCodecDecoderRenderer renderer = game.decoderRenderer;
                 int fps = game.streamFps;
+                com.limelight.utils.WifiDirectListening wifiDirect = game.wifiDirect;
                 if (!streamHealthSampler().sample(() -> {
                     long rtt = MoonBridge.getEstimatedRttInfo();
-                    return renderer.healthSample(SystemClock.uptimeMillis(), fps,
-                            rtt == -1 ? -1 : (float) (rtt & 0xffffffffL));
+                    com.limelight.utils.StreamHealth.Sample taken = renderer.healthSample(SystemClock.uptimeMillis(),
+                            fps, rtt == -1 ? -1 : (float) (rtt & 0xffffffffL));
+                    if (wifiDirect != null) wifiDirect.second(taken.receivedFps, renderer.worstLateMs());
+                    return taken;
                 }, sample -> {
                     game.streamHealth.add(sample);
                     game.streamTips.sample(sample);

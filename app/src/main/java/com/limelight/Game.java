@@ -275,6 +275,7 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     final Handler bitrateHandler = new Handler(Looper.getMainLooper());
     final com.limelight.utils.StreamHealth streamHealth = new com.limelight.utils.StreamHealth();
     com.limelight.utils.WifiDiagnostics wifiDiagnostics;
+    com.limelight.utils.WifiDirectListening wifiDirect;
     int healthOriginalBitrate, healthTrialBitrate;
     // 0x553C rate changes, for a Rust stream whose host offered them; null otherwise.
     StreamRateChanges rateChanges;

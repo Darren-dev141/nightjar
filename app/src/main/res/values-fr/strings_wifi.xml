@@ -35,4 +35,6 @@
     <string name="wifi_line_rhythm">Rythme des saccades : environ toutes les %1$s</string>
     <string name="wifi_period_seconds">%1$d s</string>
     <string name="wifi_period_minutes">%1$s min</string>
+    <string name="stream_wifi_direct_stopped">Ce téléviseur guettait sans cesse les partages d’écran, ce qui interrompait son Wi-Fi. Nightjar arrête cela pendant que vous streamez.</string>
+    <string name="stream_wifi_direct_miracast">Tant que le téléviseur n’a pas repris, les téléphones peuvent ne pas le trouver pour Miracast.</string>
 </resources>

@@ -104,6 +104,14 @@ Nightjar recognises this from two distances that stay the same for minutes: from
 
 What helps: choose a fixed Wi-Fi channel in the router's settings instead of an automatic one, or use a cable. No setting on this device stops it, so the doctor does not offer **Keep Wi-Fi awake** then.
 
+## A TV that listens for other devices
+
+Some TVs listen for Wi-Fi Direct devices, such as a phone that shares its screen or a wireless speaker, from the moment they wake. Each time their Wi-Fi leaves the stream for about a tenth of a second. A TCL TV with Android 14, measured on 22 December 2026 with a 4K stream at 60 fps and 40 Mbit/s, had 55 pauses of more than 60 ms a minute, and 1.5 once it no longer listened.
+
+On a TV with Android 13 or later, Nightjar watches for this while a stream runs over Wi-Fi. When at least 5 of 10 seconds bring such a pause, it asks Android once to stop listening. If the pauses end, it says so once, remembers it for this TV and asks at the start of every later stream. If they stay, it changes nothing more in that stream. Android asks no question for this, and nothing happens outside a stream.
+
+Until the TV starts listening again by itself, phones may not find it for Miracast, also after the stream. Google Cast does not need Wi-Fi Direct. On an older TV, or to avoid all of this, connect the TV with a network cable.
+
 ## Frames in bursts
 
 Some Wi-Fi links hold video back for a few tens of milliseconds and then deliver several frames at once. The picture then hitches once per burst. Nightjar compares each frame's arrival with the host's timestamps: a frame that comes at least three quarters of a frame interval (8 ms at the least) later than its timestamp says, after the frame before it, is late. Frames whose timestamps step as far as their arrivals, such as a still desktop, a game that slows down or a capture stall, do not count. The timestamps are taken at capture, so a frame the host itself sent later than the frame before (a slower encode, a wait for its turn, slower sending after a loss) also arrives late. When the host sends timing reports, Nightjar matches each frame with its report and takes off how much later after its capture the host sent its first packet than the frame before's; a frame counts only if it is still late after that. A frame whose report is missing, or a host without timing reports, takes off the change in the frame header's host processing time instead. A sample with late frames is a vote; a run of up to 10 such samples in a row counts as 2 votes, because a launch or a switch to fullscreen holds frames back for a few seconds once and is not reported. When the votes reach 6 and a third of the samples, the report adds **Bursts**.
