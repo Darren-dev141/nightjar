@@ -1,6 +1,7 @@
 package com.limelight.binding.input;
 
 import android.app.Application;
+import android.content.ComponentName;
 import android.content.Context;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -15,10 +16,12 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
 
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
@@ -51,6 +54,14 @@ import static org.junit.Assert.*;
 public class MotionSensorThreadTest {
     private static final long WAIT_MS = 5000;
     private static final float DEGREES = 57.2957795f;
+
+    /** Robolectric answers a binding without a binder, which Android never does: no SHIELD controller service runs here. */
+    @Before
+    public void withoutControllerServices() {
+        Application app = RuntimeEnvironment.getApplication();
+        org.robolectric.Shadows.shadowOf(app).declareComponentUnbindable(
+                new ComponentName("com.nvidia.blakepairing", "com.nvidia.blakepairing.AccessoryService"));
+    }
 
     /** A sensor manager that remembers the handler and the sampling period of each registration. */
     @Implements(SensorManager.class)
