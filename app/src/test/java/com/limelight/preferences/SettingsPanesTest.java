@@ -817,6 +817,41 @@ public class SettingsPanesTest {
         }
     }
 
+    /** The results were the same page as the list of sections, so the way back from them left the focus on Back. */
+    @Test @Config(qualifiers = "w832dp-h468dp-land-xhdpi")
+    public void withKeysOnePaneGoesFromAResultBackThroughTheResultsToTheSections() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false);
+        try {
+            ActivityController<StreamSettings> controller = open();
+            try {
+                StreamSettings screen = controller.get();
+                settle(screen);
+                screen.openSearch();
+                SearchView view = screen.findViewById(R.id.settings_search);
+                view.setQuery("bitrate", false);
+                settle(screen);
+                assertTrue("typing keeps the field", view.hasFocus());
+                assertTrue(content(screen).requestFocus());
+                Preference result = firstLeaf(((StreamSettings.SettingsFragment) screen.getFragmentManager()
+                        .findFragmentById(R.id.stream_settings)).getPreferenceScreen());
+                result.getOnPreferenceClickListener().onPreferenceClick(result);
+                settle(screen);
+                assertEquals("video", shownSection(screen));
+                assertTrue("the section's rows have the keys, not " + screen.findViewById(android.R.id.content).findFocus(), content(screen).hasFocus());
+                screen.getOnBackPressedDispatcher().onBackPressed();
+                settle(screen);
+                assertEquals("bitrate", view.getQuery().toString());
+                assertTrue("the results, not " + screen.findViewById(android.R.id.content).findFocus(), content(screen).hasFocus());
+                screen.getOnBackPressedDispatcher().onBackPressed();
+                settle(screen);
+                assertShowsTheList(screen);
+                assertTrue("the sections, not " + screen.findViewById(android.R.id.content).findFocus(), content(screen).hasFocus());
+            } finally { controller.pause().stop().destroy(); }
+        } finally {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
+        }
+    }
+
     /** What the window does itself with the first touch or key. */
     private static void touchMode(StreamSettings screen, boolean touch) {
         Object window = org.robolectric.util.ReflectionHelpers.callInstanceMethod(screen.getWindow().getDecorView(), "getViewRootImpl");
