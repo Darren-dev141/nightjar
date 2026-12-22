@@ -212,6 +212,11 @@ pub struct ClientTunnel {
 impl ClientTunnel {
     /// Starts connecting in the background; [`ClientTunnel::status`] tells how it goes.
     pub fn start(config: ClientConfig) -> Self {
+        Self::start_replacing(config, None)
+    }
+
+    /// Retire the previous path on the connecting worker before binding its ports.
+    pub fn start_replacing(config: ClientConfig, previous: Option<Self>) -> Self {
         let shared = Arc::new(Shared {
             status: Mutex::new(Status::LookingUp),
             tunnel: Mutex::new(None),
@@ -221,9 +226,13 @@ impl ClientTunnel {
         });
         let tunnel = Self { shared };
         let working = tunnel.clone();
+        let retiring = previous.clone();
         let spawned = thread::Builder::new()
             .name("internet play connect".into())
             .spawn(move || {
+                if let Some(old) = retiring {
+                    old.stop();
+                }
                 let outcome = working.connect(config);
                 if let Err(reason) = outcome {
                     working.set(Status::Failed(reason));
@@ -234,6 +243,9 @@ impl ClientTunnel {
                 }
             });
         if let Err(error) = spawned {
+            if let Some(old) = previous {
+                old.stop();
+            }
             tunnel.set(Status::Failed(format!("could not start: {error}")));
         }
         tunnel
@@ -520,10 +532,15 @@ impl ClientTunnel {
             },
         )
         .map_err(|error| {
-            (
-                error.kind() == std::io::ErrorKind::AddrInUse,
-                format!("the PC's ports could not be opened on this device ({local}): {error}"),
-            )
+            let busy = error.kind() == std::io::ErrorKind::AddrInUse;
+            let message = if busy {
+                format!(
+                    "the PC's ports are already in use on {local}. Two connections cannot share the same local address and ports. Close the other connection and try again"
+                )
+            } else {
+                format!("the PC's ports could not be opened on this device ({local}): {error}")
+            };
+            (busy, message)
         })?;
         let receiving = tunnel.clone();
         node.set_handler(Box::new(move |datagram, from| {

@@ -119,19 +119,7 @@ fn tunnel_with(
     if let Some(entry) = expired {
         entry.tunnel.stop();
     }
-    let tunnel = start(ClientConfig {
-        host_id: host_id.to_owned(),
-        secret,
-        known: Some(info.host_info()),
-        stun_servers: rubylight_traverse::STUN_SERVERS
-            .iter()
-            .map(|server| (*server).to_owned())
-            .collect(),
-        bootstrap: rubylight_traverse::DHT_BOOTSTRAP
-            .iter()
-            .map(|node| (*node).to_owned())
-            .collect(),
-    });
+    let tunnel = start(config(host_id, info, secret));
     let mut tunnels = TUNNELS.lock().unwrap();
     if !enabled() {
         drop(tunnels);
@@ -154,6 +142,51 @@ fn tunnel_with(
         },
     );
     Ok(tunnel)
+}
+
+fn config(host_id: &str, info: &InternetPlay, secret: [u8; 32]) -> ClientConfig {
+    ClientConfig {
+        host_id: host_id.to_owned(),
+        secret,
+        known: Some(info.host_info()),
+        stun_servers: rubylight_traverse::STUN_SERVERS
+            .iter()
+            .map(|server| (*server).to_owned())
+            .collect(),
+        bootstrap: rubylight_traverse::DHT_BOOTSTRAP
+            .iter()
+            .map(|node| (*node).to_owned())
+            .collect(),
+    }
+}
+
+/// Publish the accepted device path before polling. A poll already in flight
+/// must neither reinstall an old tunnel nor carry its failure cooldown over.
+pub fn activate_invite(host_id: &str, info: &InternetPlay) {
+    activate_invite_with(host_id, info, ClientTunnel::start_replacing);
+}
+
+fn activate_invite_with(
+    host_id: &str,
+    info: &InternetPlay,
+    start: impl FnOnce(ClientConfig, Option<ClientTunnel>) -> ClientTunnel,
+) {
+    let Some(secret) = info.secret.filter(|_| info.enabled) else {
+        return;
+    };
+    let mut tunnels = TUNNELS.lock().unwrap();
+    if !enabled() {
+        return;
+    }
+    let previous = tunnels.remove(host_id).map(|entry| entry.tunnel);
+    let tunnel = start(config(host_id, info, secret), previous);
+    tunnels.insert(
+        host_id.to_owned(),
+        Entry {
+            tunnel,
+            started: Instant::now(),
+        },
+    );
 }
 
 /// Whether a tunnel to `host_id` is up or on its way: [`tunnel`] hands that one out instead of
@@ -264,7 +297,8 @@ pub(crate) fn with_invite_slot<T>(device: &str, redeem: impl FnOnce(&str) -> T) 
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     // ':' is not legal in a serverinfo ID.
     // The local address is derived from only two bytes of the name.
-    // Skip a slot that would bind the device's own ports.
+    // Avoid a hash collision. Where only localhost binds, the actual
+    // socket bind decides whether the requested ports are available.
     let slot = loop {
         let slot = format!(":invite:{}", NEXT.fetch_add(1, Ordering::Relaxed));
         if ClientConfig::loopback_for(&slot) != ClientConfig::loopback_for(device) {
@@ -712,65 +746,108 @@ mod tests {
         );
     }
 
+    fn offline(mut cfg: ClientConfig) -> ClientConfig {
+        cfg.stun_servers.clear();
+        cfg.bootstrap.clear();
+        cfg
+    }
+
+    fn loopback_info(id: &str, peer: &std::net::UdpSocket) -> InternetPlay {
+        let local = rubylight_traverse::tunnel::bindable_loopback(ClientConfig::loopback_for(id));
+        let http = std::net::TcpListener::bind((local, 0)).unwrap();
+        let https = std::net::TcpListener::bind((local, 0)).unwrap();
+        let mut info = InternetPlay {
+            enabled: true,
+            secret: Some([0x77; 32]),
+            session: Some([1; 16]),
+            endpoints: vec![peer.local_addr().unwrap()],
+            ..Default::default()
+        };
+        info.ports.http = http.local_addr().unwrap().port();
+        info.ports.https = https.local_addr().unwrap().port();
+        info
+    }
+
+    fn assert_bound(tunnel: &ClientTunnel) {
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while tunnel.status() == Status::LookingUp && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(tunnel.status(), Status::Punching);
+    }
+
     #[test]
     fn pending_invite_cleanup_leaves_the_readded_device_tunnel_alone() {
         let _restore = test_lock_enabled(true);
         let id = "pending-readded";
         let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-        let http = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let https = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut info = InternetPlay {
-            enabled: true,
-            secret: Some([0x77; 32]),
-            ..Default::default()
-        };
-        info.ports.http = http.local_addr().unwrap().port();
-        info.ports.https = https.local_addr().unwrap().port();
-        let start = |mut cfg: ClientConfig| {
-            cfg.stun_servers.clear();
-            cfg.bootstrap.clear();
-            ClientTunnel::start(cfg)
-        };
-        let (attempt, replacement) = with_invite_slot(id, |slot| {
-            let device = ClientConfig::loopback_for(id);
-            let pending = ClientConfig::loopback_for(slot);
-            assert_ne!(device, pending);
-            // Platforms restricted to 127.0.0.1 can only test registry cleanup.
-            let can_bind_both = [device, pending]
-                .into_iter()
-                .all(|ip| rubylight_traverse::tunnel::bindable_loopback(ip) == ip);
-            if can_bind_both {
-                info.session = Some([1; 16]);
-                info.endpoints.push(peer.local_addr().unwrap());
-            }
-            // Run the pending invite's punched path without waiting for a peer.
-            reach_with(
+        let info = loopback_info(id, &peer);
+        let start = |cfg| ClientTunnel::start(offline(cfg));
+        let (attempt, device) = with_invite_slot(id, |slot| {
+            let local = |name| {
+                rubylight_traverse::tunnel::bindable_loopback(ClientConfig::loopback_for(name))
+            };
+            assert_ne!(
+                ClientConfig::loopback_for(slot),
+                ClientConfig::loopback_for(id)
+            );
+            let attempt = (local(slot) != local(id)).then(|| {
+                let pending = tunnel_with(slot, &info, start).unwrap();
+                assert_bound(&pending);
+                pending
+            });
+            let device = tunnel_with(id, &info, start).unwrap();
+            assert_bound(&device);
+            (attempt, device)
+        });
+        assert!(attempt.is_none_or(|t| !t.is_active()));
+        // Force both slots onto the same real address even on platforms
+        // with multiple loopback addresses. Pairing must never be reached.
+        with_invite_slot(id, |slot| {
+            let err = reach_with(
                 slot,
                 &[],
                 Some(&info),
                 true,
-                |_| false,
-                start,
-                Duration::ZERO,
+                |_| panic!("a failed bind must not probe or spend the invite"),
+                |mut cfg| {
+                    cfg.host_id = id.into();
+                    start(cfg)
+                },
+                Duration::from_secs(5),
             )
             .unwrap_err();
-            let attempt = tunnel_with(slot, &info, |_| panic!("missing pending tunnel")).unwrap();
-            let replacement = tunnel_with(id, &info, start).unwrap();
-            if can_bind_both {
-                // Both paths publish Punching only after binding the same TCP
-                // ports. A registry-only test would miss a local bind collision.
-                let deadline = Instant::now() + Duration::from_secs(3);
-                for tunnel in [&attempt, &replacement] {
-                    while tunnel.status() == Status::LookingUp && Instant::now() < deadline {
-                        std::thread::sleep(Duration::from_millis(10));
-                    }
-                    assert_eq!(tunnel.status(), Status::Punching);
-                }
-            }
-            (attempt, replacement)
+            assert!(err.contains("same local address and ports"), "{err}");
         });
-        assert!(!attempt.is_active());
-        assert!(replacement.is_active() && active(id));
+        assert_eq!(device.status(), Status::Punching);
+        assert!(active(id));
+        stop(id);
+    }
+
+    #[test]
+    fn accepted_invite_supersedes_a_device_tunnel_and_its_cooldown() {
+        let _restore = test_lock_enabled(true);
+        let id = "accepted-invite";
+        let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut info = loopback_info(id, &peer);
+        let mut current = tunnel_with(id, &info, |cfg| ClientTunnel::start(offline(cfg))).unwrap();
+        assert_bound(&current);
+        for cooldown in [false, true] {
+            if cooldown {
+                current.stop();
+                assert!(tunnel_with(id, &info, |_| panic!("expected cooldown")).is_err());
+            }
+            info.secret = Some([if cooldown { 2 } else { 1 }; 32]);
+            activate_invite_with(id, &info, |cfg, previous| {
+                assert!(Some(cfg.secret) == info.secret);
+                assert_eq!(cfg.known, Some(info.host_info()));
+                ClientTunnel::start_replacing(offline(cfg), previous)
+            });
+            let next = tunnel_with(id, &info, |_| panic!("missing accepted path")).unwrap();
+            assert_bound(&next);
+            assert_eq!(current.status(), Status::Stopped);
+            current = next;
+        }
         stop(id);
     }
 
