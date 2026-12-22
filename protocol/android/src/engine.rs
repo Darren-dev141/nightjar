@@ -15,7 +15,7 @@ use nightjar_core::rtsp::MicrophoneState;
 use nightjar_core::sdp::{self, StreamConfig};
 use nightjar_core::session::{
     AudioGauges, HostInfo, InputHandle, Interrupt, NetworkChange, NetworkHint, Session,
-    SessionConfig, VideoGauges,
+    SessionConfig, Timeline, VideoGauges,
 };
 use rubylight_protocol::capture_latency::{
     CaptureClockReply, CaptureClockTracker, CaptureLatencyStats, CaptureLatencyTracker,
@@ -192,6 +192,8 @@ struct Engine {
     host_packed444_modes: AtomicI32,
     /// The HDR format this stream's ANNOUNCE asked for, 0 until the handshake has it.
     announced_hdr_format: AtomicI32,
+    /// The launch in progress, from the app's first request to its first frame.
+    launch: Mutex<Arc<Timeline>>,
     /// Clipboard sync (0x5508) from `clipboardSyncStart` until the stream stops. Locked before
     /// `session` when both are.
     clipboard: Mutex<Option<ClipboardSync>>,
@@ -227,6 +229,7 @@ static ENGINE: LazyLock<Engine> = LazyLock::new(|| Engine {
     phase_lock_supported: AtomicBool::new(false),
     host_packed444_modes: AtomicI32::new(-1),
     announced_hdr_format: AtomicI32::new(0),
+    launch: Mutex::default(),
     clipboard: Mutex::new(None),
 });
 
@@ -236,6 +239,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn now_ms() -> u64 {
     platform::monotonic_us() / 1000
+}
+
+/// A launch begins: its steps go to one line when its first frame is decoded.
+pub fn begin_launch() {
+    *lock(&ENGINE.launch) = Arc::default();
+}
+
+/// The launch in progress.
+pub fn launch() -> Arc<Timeline> {
+    lock(&ENGINE.launch).clone()
 }
 
 /// Runs `f` on the running session, or returns `default` without one.

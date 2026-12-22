@@ -4,6 +4,7 @@
 
 use std::cell::RefCell;
 use std::net::{IpAddr, Ipv4Addr};
+use std::time::Instant;
 
 use jni::JNIEnv;
 use jni::objects::{JClass, JObject, JString, JValue};
@@ -632,6 +633,14 @@ pub(crate) fn resolve_packet_size_values(
     }
 }
 
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarSessionJni_beginLaunchTiming(
+    _: JNIEnv,
+    _: JClass,
+) {
+    crate::engine::begin_launch();
+}
+
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarSessionJni_resolvePacketSizePreflight(
@@ -648,6 +657,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarSessionJni_resolv
     negotiated_packet_size: jint,
     host_callback: JObject,
 ) -> jintArray {
+    let began = Instant::now();
     let out = resolve_packet_size_values(
         location_ordinal,
         is_private_addr != 0,
@@ -681,6 +691,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarSessionJni_resolv
             parse_pace_envelope(&text)
         },
     );
+    crate::engine::launch().took("packet size", began, began.elapsed());
     int_array(&env, &out)
 }
 

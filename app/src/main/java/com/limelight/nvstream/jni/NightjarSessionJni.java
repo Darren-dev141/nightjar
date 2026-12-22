@@ -187,6 +187,9 @@ public final class NightjarSessionJni {
             int configuredKbps,
             boolean automaticBitrate);
 
+    /** A launch begins: the engine logs one line with its steps once the first frame is decoded. */
+    public static native void beginLaunchTiming();
+
     public static native int[] resolvePacketSizePreflight(
             int locationOrdinal,
             boolean isPrivateAddr,

@@ -418,6 +418,8 @@ pub(super) fn session_config(
         // Set by the caller from the host's CursorShapeVersion once serverinfo is known.
         cursor_shape_large: false,
         cursor_state: false,
+        // Set by the caller as it connects.
+        timeline: Default::default(),
     }
 }
 

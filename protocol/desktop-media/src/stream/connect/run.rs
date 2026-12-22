@@ -22,6 +22,7 @@ pub(crate) fn connect(
     shared: Arc<Shared>,
     interrupt: &Interrupt,
 ) -> Result<(Session, Facts), ConnectError> {
+    let timeline = Arc::new(nightjar_core::session::Timeline::default());
     plan.record.check_server_id(&plan.info.unique_id)?;
     if let Some(native) = &plan.native {
         plan.record
@@ -113,17 +114,19 @@ pub(crate) fn connect(
     }
     // Input-only and monitor recovery can reconnect without resuming an app.
     if plan.resume || plan.reconnecting {
-        let info = client.server_info_https().map_err(|e| ConnectError {
-            retryable: recovery::transient_http(&e),
-            cause: http_cause(&e),
-            message: {
-                eprintln!("nightjar: the request to the PC failed: {e}");
-                failure_text::request_text(&e)
-            },
-            asks_replace: false,
-            moved_to: None,
-            packed_refused: false,
-        })?;
+        let info = timeline
+            .step("serverinfo", || client.server_info_https())
+            .map_err(|e| ConnectError {
+                retryable: recovery::transient_http(&e),
+                cause: http_cause(&e),
+                message: {
+                    eprintln!("nightjar: the request to the PC failed: {e}");
+                    failure_text::request_text(&e)
+                },
+                asks_replace: false,
+                moved_to: None,
+                packed_refused: false,
+            })?;
         plan.record.check_server_id(&info.unique_id)?;
         plan.info = info;
         crate::hosts_types::merge_native(&mut plan.info, plan.native.as_ref());
@@ -248,13 +251,15 @@ pub(crate) fn connect(
     let launched = preflight_then_launch(
         || match preflight {
             JumboPreflight::Probe { candidate } => {
-                let outcome = core_preflight::run_jumbo_probe_with_client(
-                    &client,
-                    candidate,
-                    route_packet_size,
-                    settings.packet_size,
-                    settings.jumbo_frames,
-                );
+                let outcome = timeline.step("jumbo test", || {
+                    core_preflight::run_jumbo_probe_with_client(
+                        &client,
+                        candidate,
+                        route_packet_size,
+                        settings.packet_size,
+                        settings.jumbo_frames,
+                    )
+                });
                 packet_size = outcome.packet_size;
                 jumbo_passed = outcome.passed;
                 if outcome.fallback_notice {
@@ -283,18 +288,20 @@ pub(crate) fn connect(
                 return Err(HttpError::Cancelled);
             }
             let told = shared.clone();
-            nightjar_core::connect::join_wait::saying_a_join_wait(
-                &client,
-                &plan.info.capabilities,
-                move || told.notify(Notice::JoinWaits),
-                || {
-                    if plan.resume {
-                        client.resume(&request, &plan.info)
-                    } else {
-                        client.launch(&request, &plan.info)
-                    }
-                },
-            )
+            timeline.step("launch request", || {
+                nightjar_core::connect::join_wait::saying_a_join_wait(
+                    &client,
+                    &plan.info.capabilities,
+                    move || told.notify(Notice::JoinWaits),
+                    || {
+                        if plan.resume {
+                            client.resume(&request, &plan.info)
+                        } else {
+                            client.launch(&request, &plan.info)
+                        }
+                    },
+                )
+            })
         },
     );
     if interrupt.is_interrupted() {
@@ -490,6 +497,7 @@ pub(crate) fn connect(
     config.frame_warp = frame_warp.clone();
     config.cursor_shape_large = plan.info.capabilities.cursor_shape_large();
     config.cursor_state = plan.info.capabilities.cursor_state();
+    config.timeline = timeline;
     let session = Session::start(
         &host,
         config,

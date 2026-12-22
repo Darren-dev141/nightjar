@@ -40,6 +40,7 @@ use shared::{lost_code, HostWatch, Microphone, Parts};
 use start::start;
 
 use crate::audio::AudioStats;
+pub use rubylight_wire::launch_timeline::Timeline;
 use crate::control::driver::ControlHandle;
 use crate::control::{
     ClientMessage, ConnectionStatus, ControlEvent, HdrMetadata, SendError,
@@ -189,6 +190,8 @@ pub struct SessionConfig {
     /// The host advertised `CursorShapeVersion` 3: automatic mouse mode may ask for cursor
     /// state (visibility, clip, composited) on `0x5542`.
     pub cursor_state: bool,
+    /// The launch this session belongs to, begun by the app; logged with the first frame.
+    pub timeline: Arc<Timeline>,
 }
 
 /// The decoder's answer for a frame (`DR_OK`, `DR_NEED_IDR`).

@@ -366,6 +366,7 @@ final class NvConnectionPreflight {
             throws XmlPullParserException, IOException {
         Context appContext = conn.appContext;
         ConnectionContext context = conn.context;
+        NightjarSessionJni.beginLaunchTiming();
         NvHTTP h = new NvHTTP(context.serverAddress, context.httpsPort, conn.uniqueId,
                 context.serverCert, conn.cryptoProvider);
         h.expectPairedHost(context.streamConfig.hostKey, context.streamConfig.serverId);
