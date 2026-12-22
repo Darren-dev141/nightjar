@@ -18,6 +18,7 @@
 
 #include "../frame_warp_api.h"
 #include "../frame_warp_mask.h"
+#include "../lens_draw.h"
 #include "../window-dataspace/window_dataspace.h"
 #include "decoder_fence.h"
 #include "fixed_rings.h"
@@ -183,6 +184,10 @@ public:
     bool hdrToneMapped() const { return hdrToneMapped_; }
     // Frame Warp is drawn: the stream asked for it and its pass was set up (init())
     bool drawsFrameWarp() const { return warpApi_ != nullptr; }
+
+    // The magnifier (lens_draw.h), a zoom of 0 to close it: drawn with every picture from the next
+    // on, and with the one on screen again when none is coming. Never into a front buffer.
+    void setLens(const LensDraw& lens);
 
     // Client-side 3D color LUT (RGBA16F, R-fastest). Uploads happen on the render thread.
     static constexpr int kLutStatusNone = 0;
@@ -589,6 +594,17 @@ private:
     // Presents still unreported this long after the last one are left to the next report
     static constexpr int64_t kParkAfterPresentNs = 100'000'000;
     void keepAlive();
+
+    // The magnifier: what to draw, the version the picture on screen was drawn with (under
+    // renderMutex_), and the largest viewport side the device takes.
+    LensState lens_;
+    uint32_t lensDrawn_ = 0;
+    float maxViewport_ = 4096.0f;
+    // The picture on screen shows the lens as it was
+    bool lensPending() const;
+    // Between pictures, at a vsync: presents the one on screen again if its lens changed and no
+    // new picture has come for kLensStillNs; true if it did
+    bool lensRefresh();
 
     // Frame Warp (docs/frame-warp.md): each picture is drawn by video_warp.frag, shifted by the
     // turn the host has not drawn yet, with the host's HUD mask left in place. Null without it,

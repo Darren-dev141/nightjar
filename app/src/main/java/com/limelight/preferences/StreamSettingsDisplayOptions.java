@@ -313,6 +313,10 @@ final class StreamSettingsDisplayOptions {
         }
         if (resPref != null) {
             resPref.ensureSelectedResolutionEntry();
+            if (SettingDevices.of(activity).folds()) {
+                resPref.setDialogMessage(activity.getString(R.string.summary_resolution_list) + "\n\n"
+                        + activity.getString(R.string.resolution_foldable_help));
+            }
         }
         sortResolutionEntries(fragment, !television, panel);
 

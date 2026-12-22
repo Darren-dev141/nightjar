@@ -351,6 +351,8 @@ public final class NightjarJni {
 
     public static native boolean sendRateChange(int serial, int bitrateKbps, int fpsMillihz);
 
+    public static native boolean sendScreenChange(int sequence, int panel, int width, int height);
+
     public static native boolean sendStreamDvr(int requestId, int op, int durationSecs);
 
     public static native boolean sendPartyAudioOwnMix(

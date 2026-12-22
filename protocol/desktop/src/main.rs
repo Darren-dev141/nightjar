@@ -958,6 +958,8 @@ fn init_app_inner(
     launcher.system_light = sdl::system_light();
     // SAFETY: a query without arguments, on the main thread after SDL_Init.
     launcher.screen_keyboard = unsafe { SDL_HasScreenKeyboardSupport() };
+    launcher.touch_screen = stream::finger_taps::OFFERED && startup::has_touch_screen();
+    launcher.taps_kept = stream::finger_taps::system_keeps_taps();
     #[cfg(target_os = "linux")]
     {
         launcher.wayland = sdl::video_driver() == "wayland";

@@ -51,6 +51,7 @@ pub mod policy_power;
 pub mod policy_quality;
 pub mod policy_recovery;
 pub mod policy_roaming;
+pub mod policy_screen;
 pub mod policy_ui_70;
 pub mod policy_video_codec;
 pub mod policy_video_pacing;

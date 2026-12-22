@@ -120,6 +120,7 @@ impl Evidence {
             gamepad_override_version: -1,
             pairing_guide_version: -1,
             wifi_keepawake_version: -1,
+            screen_change_version: -1,
             ..Default::default()
         };
         let (mut encoder, mut initial_encoder) = (false, false);
@@ -240,6 +241,9 @@ impl Evidence {
                 }
                 rubylight_protocol::wifi_keepawake::SERVERINFO_FIELD => {
                     e.wifi_keepawake_version = unsigned(&text, 0xFFFF) as i32
+                }
+                rubylight_protocol::screen_change::SERVERINFO_FIELD => {
+                    e.screen_change_version = unsigned(&text, 0xFFFF) as i32
                 }
                 "NativeApiVersion" => e.native_api_version = unsigned(&text, 0xFFFF) as i32,
                 "PowerActionVersion" => e.power_action_version = unsigned(&text, 0xFFFF) as i32,

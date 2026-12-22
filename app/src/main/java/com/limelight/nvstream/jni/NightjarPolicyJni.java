@@ -508,6 +508,26 @@ public final class NightjarPolicyJni {
     public static native long videoRecordFrameGap(int gap, long newDecoderDrops);
     public static native int videoThermalState(int level, boolean holdsBitrate, boolean easesLoad);
 
+    // A foldable's screens during a stream (protocol/android/src/policy_screen.rs, nightjar_policy::screen_change).
+    // Bounds and mode are the display's real size and its active mode. The calls that return int[] answer what to do
+    // now, five values each: kind (SCREEN_*), sequence, panel, width, height.
+    public static final int SCREEN_ACTION_VALUES = 5;
+    public static final int SCREEN_CANCEL = 1, SCREEN_PICTURE = 2, SCREEN_SELECT = 3, SCREEN_NOTICE = 4;
+    /** {width, height} of the screen in use and of the other one, null without exactly two certain screens. */
+    public static native int[] screenPair(int[] modeSizes, int boundsWidth, int boundsHeight,
+                                          int modeWidth, int modeHeight, boolean landscape);
+    public static native long screenFollowCreate(int firstWidth, int firstHeight, int otherWidth, int otherHeight);
+    public static native void screenFollowDestroy(long handle);
+    public static native int[] screenFollowSample(long handle, long nowMs, int boundsWidth, int boundsHeight,
+                                                  int modeWidth, int modeHeight, boolean inFront);
+    public static native int[] screenFollowShown(long handle, long nowMs, int boundsWidth, int boundsHeight,
+                                                 int modeWidth, int modeHeight, boolean inFront,
+                                                 int width, int height);
+    public static native int[] screenFollowResult(long handle, int sequence, int reason, int panel);
+    public static native int[] screenFollowNotSent(long handle);
+    public static native long screenFollowHeldMs(long handle, long nowMs);
+    public static native long screenFollowWaitMs(long handle, long nowMs);
+
     /**
      * The profile kept for a screen (`protocol/android/src/display_profile.rs`): {@code {"rules":[{"profile":"3",
      * "display":{"id":"builtin","name":""}}],"screen":{"id":"builtin","name":""}}} answers {@code {"profile":"3"}},

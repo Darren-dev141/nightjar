@@ -72,6 +72,13 @@
     <string name="stream_tile_quality">Jakość</string>
     <string name="stream_tile_video_output">Wyjście wideo</string>
     <string name="stream_tile_zoom">Powiększenie</string>
+    <string name="stream_tile_magnifier">Lupa</string>
+    <string name="stream_magnifier_help">Przeciągnij lupę, aby ją przesunąć, i użyj na niej dwóch palców, aby powiększyć. Przeciągnij jej dolny róg, aby zmienić rozmiar.</string>
+    <string name="stream_magnifier_direct">Obrazu tego strumienia nie można jeszcze powiększyć. Włącz „%1$s” w ustawieniach i uruchom strumień ponownie.</string>
+    <string name="stream_magnifier_front_buffer">Lupa nie działa z opcją „%1$s”. Wyłącz ją w ustawieniach i uruchom strumień ponownie.</string>
+    <string name="stream_magnifier_unavailable">To urządzenie nie może powiększyć obrazu tego strumienia.</string>
+    <string name="stream_magnifier_starting">Obraz nie jest jeszcze gotowy. Spróbuj ponownie za chwilę.</string>
+    <string name="stream_magnifier_no_room">Obraz jest tu za mały na lupę.</string>
     <string name="stream_tile_send_clipboard">Wyślij schowek</string>
     <string name="stream_tile_get_clipboard">Pobierz schowek</string>
     <string name="stream_tile_pc_commands">Polecenia PC</string>

@@ -303,6 +303,83 @@ fn party_audio_is_asked_when_serverinfo_advertises_version_even_without_native_c
 }
 
 #[test]
+fn a_foldables_other_screen_is_named_only_to_a_host_that_offers_it() {
+    let offering = |version: &str| {
+        let field = format!("<ScreenChangeVersion>{version}</ScreenChangeVersion></root>");
+        let xml = RUBYLIGHT.replace("</root>", &field);
+        ServerInfo::parse(&xml, 47989).unwrap().capabilities
+    };
+    let offered = offering("1");
+    let plain = LaunchRequest {
+        width: 1972,
+        height: 1248,
+        virtual_display: false,
+        virtual_display_scale: 100,
+        host_display: HostDisplay::HostDefault,
+        ..request()
+    };
+    let asked = LaunchRequest {
+        other_screen: Some((2448, 1848)),
+        ..plain.clone()
+    };
+    assert_eq!(
+        asked.query(&offered, false),
+        plain.query(&offered, false).replace(
+            "&corever=1",
+            "&rlScreenChange=1&rlOtherScreen=2448x1848&corever=1"
+        )
+    );
+    // Started on the inner screen, the cover is the other one.
+    let inside = LaunchRequest {
+        width: 2448,
+        height: 1848,
+        other_screen: Some((1972, 1248)),
+        ..plain.clone()
+    };
+    assert!(
+        inside
+            .query(&offered, false)
+            .contains("&rlScreenChange=1&rlOtherScreen=1972x1248&")
+    );
+
+    // Byte for byte today's query: a host without the offer, one with a version this client does
+    // not speak, any other host, and an offer without a second screen.
+    let hosts = [
+        rubylight(),
+        offering("0"),
+        offering("2"),
+        offering("yes"),
+        HostCapabilities::UNKNOWN,
+    ];
+    for caps in &hosts {
+        assert_eq!(asked.query(caps, false), plain.query(caps, false));
+    }
+    assert!(!plain.query(&offered, false).contains("rlScreenChange"));
+    assert!(!plain.query(&offered, false).contains("rlOtherScreen"));
+
+    // And with the offer, whatever keeps the PC's display from having the stream's size, and
+    // sizes that are no pair.
+    let same = |change: &dyn Fn(&mut LaunchRequest)| {
+        let (mut with, mut without) = (asked.clone(), plain.clone());
+        change(&mut with);
+        change(&mut without);
+        without.other_screen = None;
+        assert_eq!(with.query(&offered, false), without.query(&offered, false));
+    };
+    same(&|r| r.role = AppRole::InputOnly);
+    same(&|r| r.role = AppRole::RemoteMonitor);
+    same(&|r| {
+        r.virtual_display = true;
+        r.virtual_display_scale = 150;
+    });
+    same(&|r| (r.width, r.height) = (1248, 1972));
+    same(&|r| (r.width, r.height) = (2448, 1848));
+    same(&|r| (r.width, r.height) = (70_000, 1248));
+    same(&|r| r.other_screen = Some((2447, 1848)));
+    same(&|r| r.other_screen = Some((0, 0)));
+}
+
+#[test]
 fn image_enhancement_choices_go_only_for_what_the_host_offers() {
     let hdr_request = LaunchRequest {
         hdr: true,

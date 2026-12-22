@@ -112,6 +112,7 @@ fn feature_key(feature: Feature) -> &'static str {
         Feature::DvrDownload => "dvr_download",
         Feature::WorkstationAgent => "workstation_agent",
         Feature::GameUpdates => "game_updates",
+        Feature::ScreenChange => "screen_change",
     }
 }
 

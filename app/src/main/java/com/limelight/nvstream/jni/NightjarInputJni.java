@@ -425,6 +425,38 @@ public final class NightjarInputJni {
 
     public static native long cursorModeEchoTolerance(int width, int height, float streamPixelsPerViewPixel);
 
+    // --- 7b. The magnifier over the stream (policy_input/magnifier.rs, nightjar_policy::magnifier) ---
+    // Pixels of the stream's parent view, x right and y down. binding/input/touch/Magnifier.java has the handle.
+
+    public static native long magnifierCreate(float spotX, float spotY, float width, float height, float zoom);
+
+    public static native void magnifierDestroy(long handle);
+
+    public static native void magnifierSetOpen(long handle, boolean open);
+
+    public static native void magnifierSetView(long handle, float pictureX, float pictureY, float pictureWidth,
+            float pictureHeight, float screenX, float screenY, float screenWidth, float screenHeight, float density);
+
+    /** @param out 19 floats: lens, close button and handle (x, y, width, height each), then the draw's 7 */
+    public static native boolean magnifierPlacement(long handle, float surfaceX, float surfaceY, float surfaceWidth,
+            float surfaceHeight, float[] out);
+
+    public static native boolean magnifierDown(long handle, int id, float x, float y);
+
+    public static native boolean magnifierMoved(long handle, int id, float x, float y);
+
+    /** 0 for a pointer that was not the lens's, 1 for one that was, 2 when lifting it closed the lens. */
+    public static native int magnifierUp(long handle, int id, float x, float y);
+
+    public static native void magnifierCancel(long handle);
+
+    public static native boolean magnifierHoldsPointers(long handle);
+
+    public static native boolean magnifierWheel(long handle, float x, float y, float steps);
+
+    /** @param out 5 floats, as magnifierCreate takes them */
+    public static native void magnifierSaved(long handle, float[] out);
+
     // --- 8. Client-side audio-to-haptics DSP & lock-free PCM tap (audio_haptics.rs) ---
 
     public static native void audioHapticsConfigure(

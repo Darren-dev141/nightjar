@@ -93,6 +93,8 @@ pub mod ptype {
     pub const PARTY_AUDIO: u16 = rubylight_protocol::party_audio::PARTY_AUDIO_CONTROL_MESSAGE_TYPE;
     /// Rubylight's numbered input (client to host) and its confirmation (host to client).
     pub const INPUT_REPEAT: u16 = rubylight_protocol::input_repeat::INPUT_REPEAT_MESSAGE_TYPE;
+    /// A foldable's screen in use, for the size of the host's virtual display (both ways).
+    pub const SCREEN_CHANGE: u16 = rubylight_protocol::screen_change::SCREEN_CHANGE_MESSAGE_TYPE;
 }
 
 /// ENet channels of the control stream (`CTRL_CHANNEL_*`).

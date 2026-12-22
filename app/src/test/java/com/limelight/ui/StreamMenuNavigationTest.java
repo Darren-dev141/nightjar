@@ -191,7 +191,7 @@ public class StreamMenuNavigationTest {
             List<StreamMenu.Item> chosen = new ArrayList<>();
             StreamMenu menu = new StreamMenu(activity, () -> state, chosen::add);
             menu.show();
-            for (StreamMenu.Item item : new StreamMenu.Item[]{TOUCH_MODE, ONSCREEN_CONTROLS, CONTROLS_LAYOUT, GAME_CONTROLS, ZOOM}) {
+            for (StreamMenu.Item item : new StreamMenu.Item[]{TOUCH_MODE, ONSCREEN_CONTROLS, CONTROLS_LAYOUT, GAME_CONTROLS, ZOOM, MAGNIFIER}) {
                 assertNull(item.name(), menu.reveal(item));
                 assertFalse(items(menu.entries()).contains(item));
             }
