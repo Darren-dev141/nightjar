@@ -122,6 +122,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     final ControllerSnapshotMaps.IntMap<InputDeviceContext> inputDeviceContexts =
             new ControllerSnapshotMaps.IntMap<>(InputDeviceContext[]::new);
     final android.util.SparseArray<android.util.SparseBooleanArray> heldRemoteKeys = new android.util.SparseArray<>();
+    /** Whether {@link #heldRemoteKeys} has any, readable without the lock. */
+    private volatile boolean remoteKeyHeld;
     final ControllerSnapshotMaps.IntMap<UsbDeviceContext> usbDeviceContexts =
             new ControllerSnapshotMaps.IntMap<>(UsbDeviceContext[]::new);
     final ControllerSnapshotMaps.SlotMap<AbstractController> waveformControllers =
@@ -312,6 +314,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     @Override public synchronized void onInputDeviceAdded(int deviceId) { slots.onInputDeviceAdded(deviceId); }
     @Override public synchronized void onInputDeviceRemoved(int deviceId) {
         heldRemoteKeys.remove(deviceId);
+        remoteKeyHeld = heldRemoteKeys.size() != 0;
         slots.onInputDeviceRemoved(deviceId);
     }
     @Override public synchronized void onInputDeviceChanged(int deviceId) { slots.onInputDeviceChanged(deviceId); }
@@ -653,9 +656,19 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     static boolean isController(InputDevice device) { return ControllerDeviceClassifier.isController(device); }
     public static boolean isRemoteControlDevice(InputDevice device) { return ControllerDeviceClassifier.isRemoteControlDevice(device); }
     public static boolean isRemoteControlEvent(KeyEvent event) { return ControllerDeviceClassifier.isRemoteControlEvent(event); }
-    public synchronized boolean routeAsRemoteKey(KeyEvent event) {
+    public boolean routeAsRemoteKey(KeyEvent event) {
         if (isRemoteControlEvent(event)) return true;
         if (KeyEvent.isGamepadButton(event.getKeyCode())) return false;
+        // Every key press asks. Other threads hold the lock across sensor and USB calls, so only a
+        // remote's own keys may wait for it.
+        if (!remoteKeyHeld && !mayBeRemoteKey(event)) return false;
+        return routeRemoteKeyLocked(event);
+    }
+    private boolean mayBeRemoteKey(KeyEvent event) {
+        return !inputDeviceContexts.containsKeyInt(event.getDeviceId())
+                && classifier.awaitingGamepadButton(event.getDevice());
+    }
+    private synchronized boolean routeRemoteKeyLocked(KeyEvent event) {
         // A D-pad press and the gamepad button confirming this device can share a timestamp.
         // Keep each held key on its original route until its own release.
         int device = event.getDeviceId(), key = event.getKeyCode();
@@ -664,18 +677,18 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             if (event.getAction() == KeyEvent.ACTION_UP) {
                 held.delete(key);
                 if (held.size() == 0) heldRemoteKeys.remove(device);
+                remoteKeyHeld = heldRemoteKeys.size() != 0;
             }
             return true;
         }
-        if (inputDeviceContexts.containsKeyInt(device) || !classifier.awaitingGamepadButton(event.getDevice())) {
-            return false;
-        }
+        if (!mayBeRemoteKey(event)) return false;
         if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
             if (held == null) {
                 held = new android.util.SparseBooleanArray();
                 heldRemoteKeys.put(device, held);
             }
             held.put(key, true);
+            remoteKeyHeld = true;
         }
         return true;
     }
