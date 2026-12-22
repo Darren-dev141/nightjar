@@ -369,12 +369,12 @@ pub fn show(ctx: &Context) {
                 let rt_label = format!("RT +{coarse_label}");
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    if crate::ui::button(ui, None, &lt_label, Tone::Chip, crate::ui::Size::CHIP)
+                    if crate::ui::button(ui, None, &lt_label, Tone::Quiet, crate::ui::Size::COMPACT)
                         .clicked()
                     {
                         state.apply_coarse_step(-1);
                     }
-                    if crate::ui::button(ui, None, &rt_label, Tone::Chip, crate::ui::Size::CHIP)
+                    if crate::ui::button(ui, None, &rt_label, Tone::Quiet, crate::ui::Size::COMPACT)
                         .clicked()
                     {
                         state.apply_coarse_step(1);
@@ -384,8 +384,8 @@ pub fn show(ctx: &Context) {
                             ui,
                             None,
                             tr("Clear"),
-                            Tone::Chip,
-                            crate::ui::Size::CHIP,
+                            Tone::Quiet,
+                            crate::ui::Size::COMPACT,
                         )
                         .clicked()
                     {
