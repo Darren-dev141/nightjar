@@ -12,4 +12,14 @@
     <string name="pc_problem_games_on_monitor">Gry otwierają się na monitorze komputera zamiast w tej transmisji. Na komputerze otwórz konsolę aplikacji do strumieniowania, wybierz to urządzenie w „Devices” i ustaw „Monitor layout while streaming” na „Exclusive”. Potem połącz ponownie.</string>
     <string name="stream_problem_sound_off">Dźwięk transmisji jest wyłączony na tym urządzeniu. Włącz go ponownie w „Dźwięk”.</string>
     <string name="stream_problem_device_volume">Głośność tego urządzenia jest ustawiona na zero. Zwiększ ją, aby słyszeć transmisję.</string>
+    <string name="pc_problem_hdr_picture_unlabelled">Obraz tej gry wygląda na HDR10, ale Windows tego nie zgłasza. Jeśli kolory są wyblakłe, wyłącz HDR w grze.</string>
+    <string name="pc_problem_hdr_needs_real_display">Ta gra oferuje HDR tylko na prawdziwym ekranie HDR. Podłącz do karty graficznej komputera monitor lub telewizor HDR albo zaślepkę, która zgłasza HDR.</string>
+    <string name="pc_colour_looks_like_hdr10">Obraz tej gry wygląda na HDR10, ale Windows tego nie zgłasza. Jeśli kolory są wyblakłe, odczytaj go jako HDR10. Jeśli potem będą złe, cofnij to.</string>
+    <string name="pc_colour_read_as_hdr10">Komputer odczytuje obraz tej gry jako HDR10 w tej transmisji. Jeśli kolory są teraz złe, cofnij to.</string>
+    <string name="pc_colour_can_play_on">Ta gra oferuje HDR tylko na prawdziwym ekranie HDR, a nie na wirtualnym, który teraz widzisz. Od następnego uruchomienia komputer może wyświetlać ją na ekranie %1$s.</string>
+    <string name="pc_colour_play_on_needs_host_control">Ta gra oferuje HDR tylko na prawdziwym ekranie HDR, a nie na wirtualnym, który teraz widzisz. Aby grać na ekranie %1$s, włącz w interfejsie WWW komputera sterowanie hostem dla tego urządzenia.</string>
+    <string name="pc_colour_play_on_is_the_owners">Ta gra oferuje HDR tylko na prawdziwym ekranie HDR, a nie na wirtualnym, który teraz widzisz. Urządzenie, które rozpoczęło transmisję, może ustawić, by od następnego uruchomienia komputer wyświetlał ją na ekranie %1$s.</string>
+    <string name="pc_colour_plays_on_hdr_display">Od następnego uruchomienia komputer wyświetla tę grę na swoim ekranie HDR. Ten wybór jest zapisany dla tej gry.</string>
+    <string name="pc_colour_button_read_as_hdr10">Odczytaj jako HDR10</string>
+    <string name="pc_colour_button_play_on">Następnym razem graj na %1$s</string>
 </resources>

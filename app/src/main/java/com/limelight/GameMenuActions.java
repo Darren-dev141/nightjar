@@ -417,6 +417,8 @@ final class GameMenuActions {
                 game.getString(R.string.launch_warning_virtual_display_disabled_by_client));
         options.problems = doctor.problemsText();
         options.problemsReconnect = doctor.reconnectHelps();
+        options.colours = doctor.colours();
+        options.colourPress = doctor::press;
         options.encoderLoad = game.overlays.encoderLoad();
         options.dvr = game.streamDvr;
         options.callPaused = game.callNotice.paused();

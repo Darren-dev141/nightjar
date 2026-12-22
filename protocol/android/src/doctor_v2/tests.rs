@@ -225,13 +225,48 @@ fn the_pcs_problems_keep_to_the_parts_this_device_uses() {
     };
     assert_eq!(
         answer(&snapshot, uses),
-        json!({"problems": ["sound_unavailable"], "reconnect": true})
+        json!({"problems": ["sound_unavailable"], "reconnect": true, "colour": []})
     );
-    let none = json!({"problems": [], "reconnect": false});
+    let none = json!({"problems": [], "reconnect": false, "colour": []});
     let muted = stream_problems::Uses {
         sound: false,
         ..uses
     };
     assert_eq!(answer(&snapshot, muted), none);
     assert_eq!(answer("", uses), none, "no answer from the PC");
+}
+
+#[test]
+fn a_colour_line_brings_what_its_button_sends() {
+    let picture = stream_problems::Uses {
+        picture: true,
+        ..Default::default()
+    };
+    let answer = |snapshot: &Value| -> Value {
+        serde_json::from_str(&problems(&snapshot.to_string(), picture)).unwrap()
+    };
+    let mut snapshot: Value = serde_json::from_str(SNAPSHOT).unwrap();
+    snapshot["problems"] = json!(["hdr_needs_real_display"]);
+    snapshot["eligible_remedies"] =
+        json!([{"id": "hdr_display", "configurable": true, "display": "Living room TV"}]);
+    assert_eq!(
+        answer(&snapshot),
+        json!({"problems": [], "reconnect": false, "colour": [{"name": "can_play_on",
+            "display": "Living room TV", "remedy": "hdr_display", "undo": false,
+            "trial_id": null}]})
+    );
+    snapshot["eligible_remedies"] = json!([]);
+    snapshot["active_trials"] = json!([{"trial_id": "t-9", "remedy": "hdr_display",
+        "applied_value": 1, "previous_value": 0, "can_undo": true}]);
+    assert_eq!(
+        answer(&snapshot)["colour"],
+        json!([{"name": "plays_on_hdr_display", "display": null, "remedy": "hdr_display",
+            "undo": true, "trial_id": "t-9"}])
+    );
+    snapshot["active_trials"] = json!([]);
+    assert_eq!(
+        answer(&snapshot)["colour"],
+        json!([{"name": "hdr_needs_real_display", "display": null, "remedy": null,
+            "undo": false, "trial_id": null}])
+    );
 }

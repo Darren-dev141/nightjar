@@ -12,4 +12,14 @@
     <string name="pc_problem_games_on_monitor">Spiele öffnen sich auf dem Monitor des PCs statt in diesem Stream. Öffne am PC die Konsole der Streaming-App, wähle dieses Gerät unter „Devices“ aus und stelle „Monitor layout while streaming“ auf „Exclusive“. Verbinde dich dann neu.</string>
     <string name="stream_problem_sound_off">Der Ton des Streams ist auf diesem Gerät ausgeschaltet. Schalte ihn unter „Audio“ wieder ein.</string>
     <string name="stream_problem_device_volume">Die Lautstärke dieses Geräts steht auf null. Stelle sie höher, um den Stream zu hören.</string>
+    <string name="pc_problem_hdr_picture_unlabelled">Das Bild dieses Spiels sieht nach HDR10 aus, aber Windows sagt das nicht. Wirken die Farben ausgewaschen, schalte HDR im Spiel aus.</string>
+    <string name="pc_problem_hdr_needs_real_display">Dieses Spiel bietet HDR nur auf einem echten HDR-Bildschirm an. Schließe einen HDR-Monitor oder -Fernseher oder einen Dummy-Stecker, der HDR meldet, an die Grafikkarte des PCs an.</string>
+    <string name="pc_colour_looks_like_hdr10">Das Bild dieses Spiels sieht nach HDR10 aus, aber Windows sagt das nicht. Wirken die Farben ausgewaschen, lies es als HDR10. Sehen sie danach falsch aus, mach es rückgängig.</string>
+    <string name="pc_colour_read_as_hdr10">Der PC liest das Bild dieses Spiels in diesem Stream als HDR10. Sehen die Farben jetzt falsch aus, mach es rückgängig.</string>
+    <string name="pc_colour_can_play_on">Dieses Spiel bietet HDR nur auf einem echten HDR-Bildschirm an, nicht auf dem virtuellen, den du gerade siehst. Der PC kann es ab dem nächsten Start auf %1$s spielen.</string>
+    <string name="pc_colour_play_on_needs_host_control">Dieses Spiel bietet HDR nur auf einem echten HDR-Bildschirm an, nicht auf dem virtuellen, den du gerade siehst. Um es auf %1$s zu spielen, aktiviere in der Web-UI des PCs die Host-Steuerung für dieses Gerät.</string>
+    <string name="pc_colour_play_on_is_the_owners">Dieses Spiel bietet HDR nur auf einem echten HDR-Bildschirm an, nicht auf dem virtuellen, den du gerade siehst. Das Gerät, das den Stream gestartet hat, kann es ab dem nächsten Start auf %1$s spielen lassen.</string>
+    <string name="pc_colour_plays_on_hdr_display">Ab dem nächsten Start spielt der PC dieses Spiel auf seinem HDR-Bildschirm. Das ist für das Spiel gespeichert.</string>
+    <string name="pc_colour_button_read_as_hdr10">Als HDR10 lesen</string>
+    <string name="pc_colour_button_play_on">Nächstes Mal auf %1$s spielen</string>
 </resources>

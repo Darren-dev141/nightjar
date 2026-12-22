@@ -639,8 +639,7 @@ public final class NativeApiClient {
     }
 
     /**
-     * Applies a host Stream Doctor remedy ({@link NativeStreamDoctor#BITRATE_STEPDOWN} or
-     * {@link NativeStreamDoctor#WIFI_KEEP_AWAKE}), or undoes the trial {@code trialId}.
+     * Applies a host Stream Doctor remedy, by its name in {@link NativeStreamDoctor}, or undoes the trial {@code trialId}.
      */
     public NativeStreamDoctor streamDoctorApply(String remedy, boolean undo, String trialId) throws NativeApiException {
         return streamDoctor("stream_doctor.apply", NativeStreamDoctor.applyJson(remedy, undo, trialId));
