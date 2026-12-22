@@ -10,6 +10,8 @@ use crate::ui::doctor_card::copy::decimal;
 
 /// The card's width at most; its left edge is the page's.
 const CARD_W: f32 = 560.0;
+/// Its buttons, as the focus knows them.
+pub(super) const KEYS: [&str; 3] = ["tip-main", "tip-other", "tip-why"];
 /// What to do about a router that keeps leaving its channel.
 const FIXED_CHANNEL: &str = en("A fixed Wi-Fi channel in the router’s settings may stop this.");
 
@@ -191,18 +193,19 @@ impl Launcher {
     }
 
     /// The tip between the stage and the first shelf, where the setup card stands after a pairing. It
-    /// takes no focus: whoever comes back to play goes on as before.
+    /// takes no focus: whoever comes back to play goes on as before. True while the focus is on a button
+    /// with another line of them below, as a narrow window has.
     pub(in crate::ui) fn tip_card(
         &mut self,
         ui: &mut Ui,
         view: &View<'_>,
         commands: &mut Vec<Command>,
-    ) {
+    ) -> bool {
         if !self.tip_shows(view) {
-            return;
+            return false;
         }
         let Some(tip) = self.tip.as_mut() else {
-            return;
+            return false;
         };
         if !std::mem::replace(&mut tip.seen, true) {
             commands.push(Command::Tip(TipAction::Seen));
@@ -215,7 +218,7 @@ impl Launcher {
             }
             TipSays::Done(change) => {
                 let Some((_, to)) = change.values() else {
-                    return;
+                    return false;
                 };
                 (
                     trf("{} is now set for {}.", &[&words(to), &tip.pc]),
@@ -229,7 +232,8 @@ impl Launcher {
         let heading = format!("{} · {}", tr("Stream tip"), tip.pc);
         let width = CARD_W.min(ui.available_width()).max(200.0);
         let place = ui.painter().add(egui::Shape::Noop);
-        let mut entry = None;
+        let [main_key, other_key, why_key] = KEYS;
+        let mut buttons: Vec<Response> = Vec::new();
         let mut answered = false;
         let shown = Frame::new()
             .inner_margin(Margin::symmetric(18, 14))
@@ -253,18 +257,19 @@ impl Launcher {
                             commands.push(Command::Tip(action));
                             answered |= button.has_focus();
                         }
-                        button
+                        buttons.push(button);
                     };
-                    entry = Some(answer(ui, main, Tone::Quiet, "tip-main"));
+                    answer(ui, main, Tone::Quiet, main_key);
                     if let Some(other) = other {
-                        answer(ui, other, Tone::Plain, "tip-other");
+                        answer(ui, other, Tone::Plain, other_key);
                     }
                     if why {
                         let why = button(ui, None, tr("Why?"), Tone::Plain, Size::CONTROL);
-                        self.focus_item(&why, "tip-why", false);
+                        self.focus_item(&why, why_key, false);
                         if why.clicked() {
                             self.ask(Dialog::TipReason);
                         }
+                        buttons.push(why);
                     }
                 });
             });
@@ -278,21 +283,20 @@ impl Launcher {
             glass::Material::Menu,
         );
         ui.painter().set(place, egui::Shape::Vec(shapes));
-        if let Some(entry) = &entry {
+        if let Some(entry) = buttons.first() {
             self.stop_on_card(ui, rect, entry);
         }
         ui.add_space(space::M);
         // Its buttons go or say something else: a controller goes on at the page's first item.
         self.focus_screen |= answered;
+        let last_line = buttons.last().map_or(rect.top(), |b| b.rect.top());
+        buttons
+            .iter()
+            .any(|b| b.has_focus() && b.rect.bottom() <= last_line)
     }
 
     /// "Why?": both sides in numbers and where they come from. True when it is done with.
-    pub(in crate::ui) fn tip_reason(
-        &self,
-        ctx: &egui::Context,
-        commands: &mut Vec<Command>,
-        focus: bool,
-    ) -> bool {
+    pub(in crate::ui) fn tip_reason(&self, ctx: &egui::Context, focus: bool) -> bool {
         let Some(TipView {
             pc,
             says: TipSays::Finding(finding),

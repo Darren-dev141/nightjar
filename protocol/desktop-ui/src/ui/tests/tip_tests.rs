@@ -235,8 +235,8 @@ fn the_arrow_keys_pass_the_tip_between_play_and_the_games() {
     assert_eq!(f.l.focused_key.as_deref(), Some("tip-main"));
     f.press(Key::ArrowDown);
     f.settle();
-    let below = at(&f, focused(&f).expect("focus"));
-    assert!(below.top() > sentence.bottom(), "the shelf: {below:?}");
+    let first = f.l.focused_key.clone().unwrap_or_default();
+    assert!(first.contains(":game:"), "the first game, not {first:?}");
     let mut passed = false;
     for _ in 0..4 {
         f.press(Key::ArrowUp);
@@ -247,6 +247,56 @@ fn the_arrow_keys_pass_the_tip_between_play_and_the_games() {
         }
     }
     assert!(passed, "Up from the shelf stops on the tip");
+}
+
+/// The other two cards in that place let the keys go on to the first game too, not to its shelf's heading.
+#[test]
+fn down_from_the_pairing_banner_and_the_setup_card_goes_to_the_first_game() {
+    for card in ["pairing-banner", "setup-card-dismiss"] {
+        let mut f = approving_frames(true);
+        let games = home_with_games(3);
+        f.hosts.list[0].native.library = games.hosts.list[0].native.library.clone();
+        if card == "pairing-banner" {
+            f.hosts.list[0].native.pairing_requests = vec![tv_request("1")];
+        } else {
+            f.l.settings.setup_card_host = Some(f.hosts.list[0].id);
+        }
+        f.l.go(Screen::Home);
+        f.settle();
+        f.ctx
+            .memory_mut(|m| m.request_focus(Id::unique("hero-play")));
+        f.settle();
+        f.press(Key::ArrowDown);
+        f.settle();
+        assert_eq!(f.l.focused_key.as_deref(), Some(card));
+        f.press(Key::ArrowDown);
+        f.settle();
+        let first = f.l.focused_key.clone().unwrap_or_default();
+        assert!(first.contains(":game:"), "{card}: {first:?}");
+    }
+}
+
+/// In a narrow window the buttons stand in two lines: Down goes through both before it leaves the card.
+#[test]
+fn down_goes_through_the_tips_own_lines_first() {
+    let mut f = home_with_tip();
+    f.size = vec2(320.0, 900.0);
+    f.settle();
+    let top = |f: &Frames, words: &str| {
+        let at = f.placed.iter().find(|(t, ..)| t == words);
+        at.expect("a button of the tip").1.top()
+    };
+    assert!(top(&f, "No thanks") > top(&f, "Switch to HEVC") + 20.0);
+    f.l.restore_key = Some("tip-main".into());
+    f.settle();
+    let mut keys = Vec::new();
+    for _ in 0..3 {
+        keys.extend(f.l.focused_key.clone());
+        f.press(Key::ArrowDown);
+        f.settle();
+    }
+    assert_eq!(keys[..2], ["tip-main", "tip-other"]);
+    assert!(keys[2].contains(":game:"), "{keys:?}");
 }
 
 /// One card at a time: after the first pairing Home first says that everything is ready.
