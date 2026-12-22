@@ -3626,7 +3626,7 @@ public final class WorkHostState {
     public void openTerminal() {
         if (!grants.terminal) {
             failLocal("terminal", text("ws_err_terminal_grant_required",
-                    "The terminal grant is required for the integrated terminal."));
+                    "“Integrated terminal” must be on for this device to use the terminal."));
             return;
         }
         final String attachment = attachmentToken;

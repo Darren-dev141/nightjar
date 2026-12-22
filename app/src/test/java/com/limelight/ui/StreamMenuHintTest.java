@@ -66,7 +66,7 @@ public class StreamMenuHintTest {
 
     @Test
     public void germanReadsAsOneNaturalSentence() {
-        assertEquals("Zum Öffnen des Kontrollzentrums wische vom Bildschirmrand zurück oder drücke am Controller " +
+        assertEquals("Zum Öffnen des Kontrollzentrums wische vom Bildschirmrand nach innen oder drücke am Controller " +
                         "Start + Select + LB + RB.",
                 StreamMenuHint.text(context(Locale.GERMANY), StreamMenuHint.Back.GESTURE, true, null));
     }

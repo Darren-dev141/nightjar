@@ -14,7 +14,17 @@ pub(super) fn mobile_bitrate_name(kbps: u32) -> String {
     if kbps == 0 {
         tr("Off").to_owned()
     } else {
-        format!("{} Mbps", f64::from(kbps) / 1000.0)
+        megabits(kbps)
+    }
+}
+
+/// A bitrate in the player's language: 12.5 Mbps, in German 12,5 Mbit/s.
+fn megabits(kbps: u32) -> String {
+    let number = (f64::from(kbps) / 1000.0).to_string();
+    if crate::strings::current().decimal_comma() {
+        trf("{} Mbps", &[&number.replace('.', ",")])
+    } else {
+        trf("{} Mbps", &[&number])
     }
 }
 
@@ -174,7 +184,7 @@ pub(in crate::ui) fn value_text_for(
         "fps" if s.fps == 0 => trf("Display ({} Hz)", &[&(display.refresh_hz.round() as u32)]),
         "fps" => trf("{} fps", &[&s.fps]),
         "bitrate_kbps" if s.bitrate_kbps == 0 => tr("Automatic").to_owned(),
-        "bitrate_kbps" => format!("{} Mbps", f64::from(s.bitrate_kbps) / 1000.0),
+        "bitrate_kbps" => megabits(s.bitrate_kbps),
         "adaptive_quality" => tr(s.adaptive_quality.label()).to_owned(),
         "quality_min_short_edge" => short_edge_name(s.quality_min_short_edge),
         "quality_min_fps" => trf("{} fps", &[&s.quality_min_fps]),

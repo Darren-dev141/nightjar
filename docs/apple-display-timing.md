@@ -23,7 +23,7 @@ Apple documents no such time, and [some systems show each picture a whole refres
 - A picture that comes a refresh late with nothing shown just before it needed more time. Two of them make the time longer.
 - One that comes late right behind another waited in a queue. Three in a row correct what Nightjar knows of the queue, and it drains.
 - Six that come earlier than expected make the time shorter.
-- Near a whole refresh, a refresh more is supposed once.
+- Near a whole refresh (above 80 % of one), a refresh more is supposed once. Phase lock cannot ask for pictures earlier than that, but it can for a display that needs 6 ms at 120 Hz.
 
 In the model, displays that need a picture 0.5 to 9 ms before a refresh, and 0 to 2 refreshes more, all settle within two seconds.
 
@@ -32,7 +32,7 @@ In the model, displays that need a picture 0.5 to 9 ms before a refresh, and 0 t
 The queue also hid uneven arrival. When pictures give way in three of ten seconds, the reserve grows a step (`Depth`):
 
 1. The phase lock asks a Rubylight PC for pictures a quarter of a refresh earlier: 4 ms at 60 Hz, 2 ms at 120 Hz.
-2. Two pictures may wait, as with Balanced.
+2. Two pictures may wait, as with Balanced. In the model of very uneven Wi-Fi at 60 Hz this takes 9 jumps a minute down to 4, for 4 ms more delay.
 
 After 30 even seconds it shrinks a step. If that was too early, it waits twice as long the next time.
 
