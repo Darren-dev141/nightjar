@@ -229,6 +229,11 @@ public class AndroidAudioRenderer implements AudioRenderer {
         return audioTrack.build();
     }
 
+    /** AAudio's stream, 0 when it doesn't open. Package-visible so the choice of the output is testable without one. */
+    long openNativeStream(int preferredId) {
+        return nativeOpenAudio(sampleRate, channels, channelConfig >>> 2, MoonBridge.audioConcealer(), preferredId, isPlacedByPc());
+    }
+
     // AAudio at the stream's rate where useAAudio allows it, with fresh buffer policies; false leaves none open.
     private boolean openAAudio() {
         // Android's rendering takes only a normal track: a low-latency stream goes past it.
@@ -249,8 +254,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
             LimeLog.info("Audio output: preference (" + audioOutputDevice + ") requesting device id " +
                     preferredId + " (" + preferred.getProductName() + ", type " + preferred.getType() + ")");
         }
-        long opened = nativeOpenAudio(sampleRate, channels, channelConfig >>> 2, MoonBridge.audioConcealer(), preferredId,
-                isPlacedByPc());
+        long opened = openNativeStream(preferredId);
         float initialGain;
         synchronized (nativeLock) {
             nativeAudio = opened;
