@@ -149,10 +149,14 @@ impl AgentGuard {
     ///
     /// Disabling immediately revokes any active lease, clears the rate-limit
     /// window, increments `preempt_epoch`, and returns all held keys/buttons to release.
+    /// Turning `require_session_approval` on ends an active lease the same way: it may have
+    /// started without a human's approval, so the agent has to ask for one.
     pub fn update_config(&mut self, config: AgentGuardConfig) -> HeldRelease {
         let config = config.normalized();
         let was_enabled = self.config.enabled;
         let now_enabled = config.enabled;
+        let approval_added =
+            config.require_session_approval && !self.config.require_session_approval;
         self.config = config;
 
         if !now_enabled {
@@ -166,6 +170,12 @@ impl AgentGuard {
         if !was_enabled && self.state == AgentState::Disabled {
             self.state = AgentState::Idle;
             self.resume_after_ms = None;
+        }
+        if approval_added && self.state == AgentState::Active {
+            self.state = AgentState::Idle;
+            self.action_timestamps_ms.clear();
+            self.preempt_epoch = self.preempt_epoch.saturating_add(1);
+            return self.release_all_held();
         }
         HeldRelease::default()
     }
@@ -1037,6 +1047,37 @@ mod tests {
         assert!(guard.preempt_epoch() > epoch_before);
         assert_eq!(guard.held_keys_count(), 0);
         assert_eq!(guard.held_buttons_count(), 0);
+    }
+
+    #[test]
+    fn requiring_approval_ends_a_lease_that_started_without_one() {
+        let mut guard = AgentGuard::new(enabled_config(false));
+        assert_eq!(guard.request_control(0, None).unwrap(), AgentState::Active);
+        guard.note_button_down(MouseButton::Left, 5);
+        let epoch_before = guard.preempt_epoch();
+
+        let held = guard.update_config(enabled_config(true));
+        assert_eq!(held.buttons, vec![MouseButton::Left]);
+        assert!(guard.preempt_epoch() > epoch_before);
+        assert_eq!(
+            guard
+                .authorize_action(10, "mouse_action", "Click")
+                .unwrap_err()
+                .code,
+            McpErrorCode::AwaitingApproval
+        );
+        assert_eq!(
+            guard.request_control(20, None).unwrap(),
+            AgentState::AwaitingApproval
+        );
+
+        // Saving other settings keeps an approved lease.
+        guard.approve_session(30).unwrap();
+        let _ = guard.update_config(AgentGuardConfig {
+            max_actions_per_sec: 5,
+            ..enabled_config(true)
+        });
+        assert_eq!(guard.state(40), AgentState::Active);
     }
 
     #[test]
