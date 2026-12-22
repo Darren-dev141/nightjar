@@ -304,6 +304,28 @@ public class ClientBackupTest {
         assertEquals(R.string.backup_restore_failed_generic, BackupSyncActivity.applyError(new IOException()));
     }
 
+    @Test
+    public void restoreReportsPairingKeysThatCouldNotBeSaved() throws Exception {
+        char[] password = "correct horse".toCharArray();
+        File identityFile = new File(context.getFilesDir(), "identity.json");
+        Files.write(identityFile.toPath(), "{\"uid\":\"abc\",\"key\":\"secret\"}".getBytes(StandardCharsets.UTF_8));
+        String backup = new ClientBackupManager(context).exportEncrypted(password, true, BackupCrypto.MIN_ITERATIONS);
+        Context fullDisk = new ContextWrapper(context) {
+            @Override
+            public Context getApplicationContext() {
+                return this;
+            }
+
+            @Override
+            public File getFilesDir() {
+                return new File(identityFile, "a file is no folder");
+            }
+        };
+        Exception error = assertThrows(ClientBackupManager.SettingsNotSavedException.class,
+                () -> new ClientBackupManager(fullDisk).restoreEncrypted(backup, password, true));
+        assertEquals(R.string.backup_restore_not_saved, BackupSyncActivity.applyError(error));
+    }
+
     private SharedPreferences.Editor failingEditor() {
         return (SharedPreferences.Editor) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{SharedPreferences.Editor.class},

@@ -28,6 +28,8 @@ public final class ControllerMotionBridge {
     // Device motion fallback listeners for the on-screen pad in slot 0 (#235).
     private short onscreenAccelReportRateHz;
     private short onscreenGyroReportRateHz;
+    // Another pad took player one from it, and the host's virtual pad with motion went as well.
+    private boolean onscreenPadReplaced;
     private MotionListener onscreenAccelListener;
     private MotionListener onscreenGyroListener;
 
@@ -197,8 +199,14 @@ public final class ControllerMotionBridge {
             // A host that builds its virtual pads from what is announced replaces this one on the
             // new pad's arrival, then asks again if the new one uses motion. Sunshine and Apollo
             // keep theirs and never ask again, so their rates have to outlast the pad.
+            onscreenPadReplaced |= onscreenAccelReportRateHz != 0 || onscreenGyroReportRateHz != 0;
             onscreenAccelReportRateHz = onscreenGyroReportRateHz = 0;
         }
+    }
+
+    /** What a host that never asks again wanted of player one is the new pad's to answer. */
+    void passOnOnscreenMotion() {
+        handler.slots.reapplyMotionRates((short) 0, onscreenGyroReportRateHz, onscreenAccelReportRateHz);
     }
 
     private boolean stopOnscreenSensors() {
@@ -235,9 +243,14 @@ public final class ControllerMotionBridge {
 
     void resumeOnscreenMotion() {
         synchronized (handler) {
-            if (handler.stopped || !handler.sensorsEnabled ||
-                    (onscreenAccelReportRateHz == 0 && onscreenGyroReportRateHz == 0) ||
-                    deviceSensorsInUse()) return;
+            if (handler.stopped || !handler.sensorsEnabled || deviceSensorsInUse()) return;
+            if (onscreenAccelReportRateHz == 0 && onscreenGyroReportRateHz == 0) {
+                // The pad that left had no motion, and neither has the virtual pad it leaves
+                // behind. The on-screen pad's own arrival brings one with motion back.
+                if (onscreenPadReplaced && handler.slots.announceOnscreenPadAgain()) onscreenPadReplaced = false;
+                return;
+            }
+            onscreenPadReplaced = false;
             if (onscreenAccelReportRateHz != 0 && onscreenAccelListener == null) {
                 updateOnscreenMotion(MoonBridge.LI_MOTION_TYPE_ACCEL, onscreenAccelReportRateHz);
             }
