@@ -512,7 +512,7 @@ fn an_upgraded_connection_carries_writes_larger_than_the_tls_buffer() {
         },
         body_limit: 1024,
     };
-    let Ok(Ok(upgraded)) = upgrade(&request, &Cancel::default(), "test/1", &[]) else {
+    let Ok(Ok(upgraded)) = upgrade(&request, &[&Cancel::default()], "test/1", &[]) else {
         panic!("no upgrade")
     };
     upgraded.write_all(&sent).unwrap();
@@ -564,7 +564,7 @@ fn an_upgraded_connection_reads_while_a_write_waits_for_the_host() {
         },
         body_limit: 1024,
     };
-    let Ok(Ok(upgraded)) = upgrade(&request, &Cancel::default(), "test/1", &[]) else {
+    let Ok(Ok(upgraded)) = upgrade(&request, &[&Cancel::default()], "test/1", &[]) else {
         panic!("no upgrade")
     };
     let upgraded = Arc::new(upgraded);
@@ -619,7 +619,7 @@ fn closing_an_upgraded_connection_ends_its_tls_cleanly_and_wakes_a_read() {
         },
         body_limit: 1024,
     };
-    let Ok(Ok(upgraded)) = upgrade(&request, &Cancel::default(), "test/1", &[]) else {
+    let Ok(Ok(upgraded)) = upgrade(&request, &[&Cancel::default()], "test/1", &[]) else {
         panic!("no upgrade")
     };
     let upgraded = Arc::new(upgraded);
@@ -672,7 +672,7 @@ fn an_upgraded_connection_handles_small_reads_across_multi_record_chunks() {
         },
         body_limit: 1024,
     };
-    let Ok(Ok(upgraded)) = upgrade(&request, &Cancel::default(), "test/1", &[]) else {
+    let Ok(Ok(upgraded)) = upgrade(&request, &[&Cancel::default()], "test/1", &[]) else {
         panic!("no upgrade")
     };
     let mut got = Vec::with_capacity(expected.len());

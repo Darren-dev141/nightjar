@@ -72,17 +72,8 @@ impl Write for UpgradeSocket {
 
 /// Asks the host to switch `request`, over TLS, to `protocol`, with `fields` in the head.
 /// Any answer but `101 Switching Protocols` comes back as the response it is, for its error.
+/// Aborted when any scope in `cancels` cancels.
 pub(crate) fn upgrade(
-    request: &Request<'_>,
-    cancel: &Cancel,
-    protocol: &str,
-    fields: &[(&str, &str)],
-) -> Result<Result<Upgraded, super::transport::Response>, Error> {
-    upgrade_with_cancels(request, &[cancel], protocol, fields)
-}
-
-/// Like [`upgrade`], aborted when any scope in `cancels` cancels.
-pub(crate) fn upgrade_with_cancels(
     request: &Request<'_>,
     cancels: &[&Cancel],
     protocol: &str,

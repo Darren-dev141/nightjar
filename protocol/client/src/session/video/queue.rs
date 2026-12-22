@@ -632,28 +632,6 @@ impl FrameQueue {
         }
     }
 
-    /// Takes the consecutive early-chunk batches already queued into `out`, up to [`POP_BATCH`]
-    /// in all, under one lock that also hands `returned` back, and returns how many frames are
-    /// queued behind them; `None` when the front item is a frame or nothing is queued. Never
-    /// waits, so a decoder thread between frames only takes what is there.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn pop_batch(
-        &self,
-        returned: &mut Vec<ChunkBatch>,
-        out: &mut Vec<ChunkBatch>,
-    ) -> Option<usize> {
-        let mut state = lock(&self.state);
-        if state.shutdown {
-            return None;
-        }
-        if returned.len() >= RETURN_BATCH {
-            state.take_spares(returned);
-        }
-        let before = out.len();
-        let behind = self.take_chunks(&mut state, out, before + POP_BATCH);
-        (out.len() > before).then_some(behind)
-    }
-
     /// Moves the consecutive early-chunk batches at the front of `state` into `out`, up to `max`
     /// in all, and returns the number of frames queued behind them. A frame at the front stays
     /// queued.

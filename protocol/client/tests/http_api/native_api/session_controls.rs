@@ -233,7 +233,7 @@ fn workstation_agent_reads_status_and_dispatches_actions() {
     assert_eq!(initial.pending_request_id.as_deref(), Some("req-2"));
 
     // Stale request_id surfaces HTTP 409 Conflict distinctly.
-    match client.workstation_agent_approve("req-1") {
+    match client.workstation_agent_action(WorkstationAgentAction::Approve, Some("req-1")) {
         Err(Error::Api { status: 409, error }) => {
             assert_eq!(error.code, ErrorCode::RevisionConflict);
         }
@@ -241,7 +241,9 @@ fn workstation_agent_reads_status_and_dispatches_actions() {
     }
 
     // Matching request_id succeeds and clears pending_request_id.
-    let approved = client.workstation_agent_approve(" req-2 ").unwrap();
+    let approved = client
+        .workstation_agent_action(WorkstationAgentAction::Approve, Some(" req-2 "))
+        .unwrap();
     assert_eq!(approved.state, WorkstationAgentState::Active);
     assert!(approved.active && !approved.awaiting_approval);
     assert_eq!(approved.pending_request_id, None);
@@ -253,7 +255,7 @@ fn workstation_agent_reads_status_and_dispatches_actions() {
     assert!(killed.killed && !killed.active);
 
     // 403 and 503 propagate distinctly.
-    match client.workstation_agent_approve("req-forbidden") {
+    match client.workstation_agent_action(WorkstationAgentAction::Approve, Some("req-forbidden")) {
         Err(Error::Api { status: 403, error }) => {
             assert_eq!(error.code, ErrorCode::HostControlRequired);
         }

@@ -354,16 +354,6 @@ impl LaunchRequest {
         }
     }
 
-    /// The exact stream cadence in mHz, without overriding a deliberately lower capped rate.
-    pub fn stream_frame_rate_millihz(&self, caps: &HostCapabilities, stream_fps: u32) -> u32 {
-        let fractional = self.fractional_rate_x100(caps, self.fps);
-        if fractional > 0 && (fractional + 50) / 100 == stream_fps {
-            fractional * 10
-        } else {
-            stream_fps * 1000
-        }
-    }
-
     /// The query for `/launch` or `/resume`, including [`CORE_LAUNCH_PARAMETERS`].
     /// `nvidia` is GameStream (ServerInfo::nvidia_server).
     pub fn query(&self, caps: &HostCapabilities, nvidia: bool) -> String {
