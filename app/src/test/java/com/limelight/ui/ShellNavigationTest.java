@@ -701,7 +701,7 @@ public class ShellNavigationTest {
             com.google.android.material.appbar.MaterialToolbar toolbar = screen.findViewById(R.id.settings_toolbar);
             assertNull("the selected tab names the page, no heading over it", toolbar.getTitle());
             assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
-            int tab = contentLeft(root, screen.findViewById(R.id.shell_mark));
+            int tab = contentLeft(root, screen.findViewById(R.id.shell_bar));
             // The rail's focus ring is drawn on the row's pill, which starts on the tabs' edge.
             android.widget.ListView rail = screen.getFragmentManager().findFragmentById(R.id.settings_sections).getView()
                     .findViewById(android.R.id.list);
