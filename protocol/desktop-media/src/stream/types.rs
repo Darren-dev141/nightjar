@@ -19,7 +19,7 @@ use super::{
 };
 use crate::config::{HostRecord, OverlayCorner, OverlayMode, QualityMode, Settings, VideoScaling};
 use crate::media::Hardware;
-use crate::strings::{tr, trf};
+use crate::strings::{notice_shown, tr, trf};
 
 pub use nightjar_desktop_config::stream_types::Display;
 
@@ -645,15 +645,12 @@ impl MenuSettings {
     }
 }
 
-/// How long a stream's notice shows (the lost-network notice stays until a network returns).
-pub const TOAST_SHOWN: Duration = Duration::from_secs(4);
-
 /// The notice `text` makes beside `showing` (its text and age): below it while it still shows,
 /// once only, else alone.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(super) fn joined_toast(showing: Option<(&str, Duration)>, text: &str) -> String {
     match showing {
-        Some((shown, age)) if age <= TOAST_SHOWN && !shown.is_empty() => {
+        Some((shown, age)) if age <= notice_shown(shown) && !shown.is_empty() => {
             if shown.lines().any(|line| line == text) {
                 shown.to_owned()
             } else {

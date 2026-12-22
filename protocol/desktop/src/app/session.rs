@@ -1369,9 +1369,9 @@ impl App {
                 }
             }
         }
-        if let Some((_, at)) = &streaming.toast {
+        if let Some((text, at)) = &streaming.toast {
             // The lost-network notice stays until a network returns.
-            if at.elapsed() > stream::TOAST_SHOWN && !streaming.network_lost {
+            if at.elapsed() > strings::notice_shown(text) && !streaming.network_lost {
                 streaming.toast = None;
                 streaming.needs_redraw = true;
             }

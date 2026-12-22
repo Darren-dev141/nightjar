@@ -16,7 +16,10 @@ fn a_notice_joins_the_one_still_showing_once_and_replaces_one_that_went() {
     );
     assert_eq!(
         joined_toast(
-            Some((start, TOAST_SHOWN + Duration::from_millis(1))),
+            Some((
+                start,
+                crate::strings::notice_shown(start) + Duration::from_millis(1)
+            )),
             planes
         ),
         planes,
