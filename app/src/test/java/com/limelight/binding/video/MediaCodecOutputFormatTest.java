@@ -3,6 +3,7 @@ package com.limelight.binding.video;
 import android.app.Activity;
 import android.app.Application;
 import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
 
 import com.limelight.preferences.PreferenceConfiguration;
@@ -15,6 +16,7 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
+import org.robolectric.shadows.MediaCodecInfoBuilder;
 import org.robolectric.shadows.ShadowMediaCodec;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -146,6 +148,47 @@ public class MediaCodecOutputFormatTest {
             renderer.preparePacked444Modes(hevc10 | com.limelight.nvstream.jni.MoonBridge.VIDEO_FORMAT_AV1_MAIN8,
                     2560, 1440, 60);
             assertEquals(4, probes.get());
+        }
+    }
+
+    /**
+     * nightjar#253: a Snapdragon 8 Gen 2 declares less than 3200x2880 at 120 fps and decodes it at 144. A declared
+     * rate below the packed stream's leaves the answer to the sampling check; only a size it cannot take refuses.
+     */
+    @Test
+    public void aDeclaredRateBelowThePackedStreamStillRunsTheSamplingCheck() {
+        String name = "c2.acme.packed-rate.decoder";
+        MediaCodecInfo.CodecProfileLevel level = new MediaCodecInfo.CodecProfileLevel();
+        level.profile = MediaCodecInfo.CodecProfileLevel.HEVCProfileMain;
+        level.level = MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel5;
+        MediaCodecInfo decoder = MediaCodecInfoBuilder.newBuilder().setName(name).setIsHardwareAccelerated(true)
+                .setCapabilities(MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder()
+                        .setMediaFormat(MediaFormat.createVideoFormat("video/hevc", 3840, 2160))
+                        .setProfileLevels(new MediaCodecInfo.CodecProfileLevel[] {level})
+                        .setColorFormats(new int[] {MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible})
+                        .build()).build();
+        MediaCodecInfo.VideoCapabilities caps = decoder.getCapabilitiesForType("video/hevc").getVideoCapabilities();
+        assertTrue(caps.isSizeSupported(1920, 2160));
+        assertFalse(caps.areSizeAndRateSupported(1920, 2160, 120));
+        assertFalse(caps.isSizeSupported(3840, 4320));
+
+        // The check itself needs a GPU: stand in for its answer.
+        java.util.Map<String, Boolean> answers = ReflectionHelpers.getStaticField(Packed444.class, "VERIFY_CACHE");
+        answers.put(name + "|hevc|8", true);
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
+            PreferenceConfiguration prefs = new PreferenceConfiguration();
+            prefs.videoFormat = PreferenceConfiguration.FormatOption.AUTO;
+            prefs.packed444 = true;
+            MediaCodecDecoderRenderer renderer = new MediaCodecDecoderRenderer(activity.get(), prefs,
+                    null, 0, false, false, "", null);
+            renderer.hevcDecoder = decoder;
+            renderer.av1Decoder = null;
+            int hevc = com.limelight.nvstream.jni.MoonBridge.VIDEO_FORMAT_H265;
+            assertEquals(0b0001, renderer.preparePacked444Modes(hevc, 1920, 1080, 120));
+            assertEquals(0, renderer.preparePacked444Modes(hevc, 3840, 2160, 60));
+        } finally {
+            answers.remove(name + "|hevc|8");
         }
     }
 
