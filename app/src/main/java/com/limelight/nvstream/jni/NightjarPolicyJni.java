@@ -63,6 +63,11 @@ public final class NightjarPolicyJni {
     public static native void pyroAbrApplied(long handle, int requestedKbps, int appliedKbps, long nowMs);
     public static native void pyroAbrSuspend(long handle);
 
+    // LossWindow
+    public static native long lossWindowCreate();
+    public static native void lossWindowDestroy(long handle);
+    public static native float lossWindowJudge(long handle, int sent, int lost, float percent);
+
     // AdaptiveQualityController
     public static native double qualityDecodeBudgetMs(int fps);
     public static native long qualityCreate(int modeOrdinal, int width, int height, int fps,

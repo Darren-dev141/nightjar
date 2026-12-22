@@ -1,4 +1,5 @@
-//! JNI bridge for `com.limelight.nvstream.jni.NightjarPolicyJni` (ABR, ClientHint, PyroWave).
+//! JNI bridge for `com.limelight.nvstream.jni.NightjarPolicyJni` (ABR, ClientHint, PyroWave and
+//! the loss they judge).
 //!
 //! Quality, Foundation ABR, and PyroWave PaceSearch live in `policy_quality.rs`.
 
@@ -8,7 +9,7 @@ use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jfloat, jint, jintArray, jlong, js
 use nightjar_policy::bitrate::{AdaptiveBitrateController, Codec, built_in_floor_kbps};
 use nightjar_policy::client_hint::{self, Bitrate as ClientHintBitrate};
 use nightjar_policy::pyrowave::{self, BitrateController as PyroWaveBitrateController};
-use nightjar_policy::stats::Stats;
+use nightjar_policy::stats::{LossWindow, Stats};
 
 use crate::slab::MutexSlab;
 
@@ -21,6 +22,7 @@ struct AbrState {
 static ABR_SLAB: MutexSlab<AbrState> = MutexSlab::new();
 static CLIENT_HINT_SLAB: MutexSlab<ClientHintBitrate> = MutexSlab::new();
 static PYROWAVE_SLAB: MutexSlab<PyroWaveBitrateController> = MutexSlab::new();
+static LOSS_WINDOW_SLAB: MutexSlab<LossWindow> = MutexSlab::new();
 
 pub(crate) fn jbool(v: bool) -> jboolean {
     if v { JNI_TRUE } else { JNI_FALSE }
@@ -571,4 +573,45 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_pyroAbr
     handle: jlong,
 ) {
     PYROWAVE_SLAB.with(handle, |c| c.suspend());
+}
+
+// --- LossWindow ---
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_lossWindowCreate(
+    _: JNIEnv,
+    _: JClass,
+) -> jlong {
+    LOSS_WINDOW_SLAB.insert(LossWindow::default())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_lossWindowDestroy(
+    _: JNIEnv,
+    _: JClass,
+    handle: jlong,
+) {
+    LOSS_WINDOW_SLAB.remove(handle);
+}
+
+/// [`LossWindow::judge_frames`] for one stats window, -1 for a loss that may not be judged.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_lossWindowJudge(
+    _: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    sent: jint,
+    lost: jint,
+    percent: jfloat,
+) -> jfloat {
+    LOSS_WINDOW_SLAB
+        .with(handle, |window| {
+            window.judge_frames(
+                non_neg_u32(sent).into(),
+                non_neg_u32(lost).into(),
+                Some(percent),
+            )
+        })
+        .flatten()
+        .unwrap_or(-1.0)
 }

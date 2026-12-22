@@ -1,6 +1,7 @@
 //! The loss readers against the real receiver, for a host that sends each frame of a game once and
 //! a picture that stands still ever less often, down to twice a second. A frame lost from the still
-//! picture must not read as a bad network. A running game's loss counts as it always has.
+//! picture must not read as a bad network, but loss that goes on must. A running game's loss counts
+//! as it always has.
 
 use nightjar_policy::client_hint::Bitrate;
 use nightjar_policy::health::StreamHealth;
@@ -153,8 +154,8 @@ fn a_frame_lost_from_a_still_picture_is_no_sign_of_a_bad_network() {
             let ticks = ticks(&counters, phase);
             let case = format!("repeat {} lost, read from {phase} µs", lost - stop);
             if lost < still {
-                // The game's last frames count along: at worst one frame lost of thirty.
-                assert!(ticks.iter().all(|tick| tick.judged < Some(7.0)), "{case}");
+                // The game's last frames count along: at worst one frame lost of 24.
+                assert!(ticks.iter().all(|tick| tick.judged < Some(8.4)), "{case}");
                 continue;
             }
             let judged = verdicts(ticks.iter().map(|tick| tick.judged));
@@ -174,7 +175,7 @@ fn a_running_games_loss_is_judged_as_before() {
         ("a stall of 48 frames", |i| (300..348).contains(&i)),
         ("one in five", |i| i % 5 == 4),
     ];
-    for fps in [30, 60, 120] {
+    for fps in [24, 30, 60, 120] {
         for (name, lost) in losses {
             let counters = run(&game(fps, 16), lost);
             for phase in (SECOND..2 * SECOND).step_by(100_000) {
@@ -194,20 +195,45 @@ fn a_running_games_loss_is_judged_as_before() {
 
 #[test]
 fn a_slow_games_loss_is_still_judged() {
-    for fps in [12, 24] {
-        // One frame in ten, and the one after it, which needs it.
-        let counters = run(&game(fps, 20), |i| i % 10 == 9);
+    // One frame in ten or every other one, and the one after it, which needs it.
+    for (fps, one_in) in [(8, 2), (8, 10), (12, 2), (12, 10), (20, 10)] {
+        let counters = run(&game(fps, 20), |i| i as u64 % one_in == one_in - 1);
         let ticks = ticks(&counters, SECOND);
-        for (second, tick) in ticks.iter().enumerate().skip(2) {
+        let case = format!("one in {one_in} at {fps} fps");
+        for (second, tick) in ticks.iter().enumerate().skip(3) {
             if tick.percent > Some(0.0) {
-                assert!(tick.judged > Some(5.0), "{fps} fps, second {second}");
+                assert!(tick.judged > Some(5.0), "{case}, second {second}");
             }
         }
         let (marked, cuts, stalls) = verdicts(ticks.iter().map(|tick| tick.judged));
         assert!(
             marked > 10 && cuts >= 3 && stalls > 0,
-            "{fps} fps: {marked} marked, {cuts} cuts, {stalls} stalls"
+            "{case}: {marked} marked, {cuts} cuts, {stalls} stalls"
         );
+    }
+}
+
+#[test]
+fn a_still_picture_that_keeps_losing_frames_is_judged() {
+    // Every third frame and the one after it, which needs it, for half a minute.
+    let times = stopped(4, 60);
+    let still = game(60, 4).len() + 40;
+    let counters = run(&times, |i| (still..still + 60).contains(&i) && i % 3 == 0);
+    for phase in (0..SECOND).step_by(100_000) {
+        let ticks = ticks(&counters, phase);
+        let lossy: Vec<_> = ticks
+            .iter()
+            .filter(|tick| tick.percent > Some(0.0))
+            .collect();
+        assert!(lossy.len() >= 19, "{} from {phase} µs", lossy.len());
+        assert!(
+            lossy[2..].iter().all(|tick| tick.judged > Some(40.0)),
+            "read from {phase} µs"
+        );
+        // It is over with the first second that loses nothing.
+        let (marked, cuts, stalls) = verdicts(ticks.iter().map(|tick| tick.judged));
+        assert_eq!((marked, stalls), (lossy.len() - 2, 1), "from {phase} µs");
+        assert!(cuts >= 3, "{cuts} cuts from {phase} µs");
     }
 }
 
@@ -225,4 +251,10 @@ fn a_still_picture_that_loses_its_connection_is_judged() {
             "read from {phase} µs"
         );
     }
+    // One more frame lost half a minute later is a single one again.
+    let times = stopped(4, 60);
+    let gap = game(60, 4).len() + 40;
+    let counters = run(&times, |i| (gap..gap + 6).contains(&i) || i == gap + 76);
+    let ticks = ticks(&counters, 0);
+    assert_eq!(verdicts(ticks.iter().map(|tick| tick.judged)), (1, 1, 1));
 }
