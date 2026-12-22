@@ -71,9 +71,9 @@ final class PackedHdr10Plus implements AutoCloseable {
         return noted;
     }
 
-    /** The payload from the frame at {@code ptsUs} on, until another one is noted. */
+    /** The payload from the frame at {@code ptsUs} on, null for none, until another one is noted. */
     synchronized void note(long ptsUs, byte[] t35) {
-        if (noted == null) LimeLog.info("HDR10+ metadata in the packed 4:4:4 stream (" + t35.length + " bytes)");
+        if (noted == null && t35 != null) LimeLog.info("HDR10+ metadata in the packed 4:4:4 stream (" + t35.length + " bytes)");
         noted = t35;
         if (changes.size() == CAPACITY) changes.removeFirst();
         changes.addLast(new Change(ptsUs, t35));

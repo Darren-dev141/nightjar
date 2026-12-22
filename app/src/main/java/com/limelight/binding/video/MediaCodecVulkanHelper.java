@@ -791,8 +791,9 @@ final class MediaCodecVulkanHelper {
         PackedHdr10Plus hdr10Plus = presenter == null ? null : presenter.hdr10Plus();
         byte[] previous = hdr10Plus == null ? null : hdr10Plus.noted();
         byte[] t35 = hdr10PlusIfChanged(direct, data, length, previous);
-        if (t35 == null) return null;
+        // A frame without one ends the last one's: the PC stopped measuring and shows static HDR10.
         if (hdr10Plus != null && t35 != previous) hdr10Plus.note(timestampUs, t35);
+        if (t35 == null) return null;
         return hdr10PlusScratch.unit;
     }
 

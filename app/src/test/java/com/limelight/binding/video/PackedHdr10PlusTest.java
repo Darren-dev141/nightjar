@@ -64,6 +64,18 @@ public class PackedHdr10PlusTest {
     }
 
     @Test
+    public void aPcThatStopsMeasuringLeavesNoOldSceneBehind() {
+        hdr10Plus.note(1000, DIM);
+        hdr10Plus.note(2000, null);
+        assertNull(hdr10Plus.noted());
+        hdr10Plus.present(1000, true);
+        hdr10Plus.present(2000, true);
+        assertEquals(2, window.calls.size());
+        assertNull(window.calls.get(1));
+        assertEquals(State.NONE, hdr10Plus.state());
+    }
+
+    @Test
     public void aPictureTheMetadataDoesNotDescribeGoesOutWithoutIt() {
         hdr10Plus.note(1000, DIM);
         hdr10Plus.present(1000, false);
