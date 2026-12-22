@@ -1151,6 +1151,60 @@ mod tests {
     }
 
     #[test]
+    fn a_file_transfer_goes_on_through_new_layouts_until_the_video_is_lost() {
+        let (mut controller, request) = attached(Role::Control, 20);
+        let active_stamp = stamp(request, 20);
+        let show = |controller: &mut WindowController, revision: u64, windows: &[u64]| {
+            let surfaces: Vec<_> = windows
+                .iter()
+                .map(|&window| surface(key(window, revision), SurfaceKind::Application))
+                .collect();
+            let focused = surfaces.first().map(|surface| surface.key);
+            let layout = snapshot(active_stamp, revision, surfaces, focused);
+            let reserved = controller.reserve_video(active_stamp, revision).unwrap();
+            reserved.install(controller, layout, ()).unwrap().0
+        };
+        let present = |controller: &mut WindowController, video: &VideoBinding, revision| {
+            let shown = frame(active_stamp, revision, key(2, revision), 1);
+            video.present(controller, shown).unwrap();
+        };
+        let mut video = show(&mut controller, 1, &[2]);
+        // Nobody can agree to a transfer before there is something to see.
+        assert!(controller.session().begin_file(active_stamp, ()).is_err());
+        present(&mut controller, &video, 1);
+        let (file, object) = controller.session().begin_file(active_stamp, ()).unwrap();
+        let channel = file.retain_channel(controller.session(), ()).unwrap();
+
+        // A window opens, closes or changes its size.
+        for (revision, windows) in [(2, &[2, 3][..]), (3, &[2]), (4, &[2])] {
+            video = show(&mut controller, revision, windows);
+            assert_eq!(controller.session().presented_frame(), None);
+            assert_eq!(file.check(controller.session()), Ok(active_stamp));
+            assert!(controller.session().begin_file(active_stamp, ()).is_err());
+            present(&mut controller, &video, revision);
+            assert_eq!(file.check(controller.session()), Ok(active_stamp));
+            assert!(object.upgrade().is_some() && channel.upgrade().is_some());
+        }
+
+        // The decoder gave up: its consent ends, and no later layout brings it back.
+        drop(video);
+        assert!(file.check(controller.session()).is_err());
+        let video = show(&mut controller, 5, &[2]);
+        present(&mut controller, &video, 5);
+        assert!(file.check(controller.session()).is_err());
+        assert!(object.upgrade().is_none() && channel.upgrade().is_none());
+
+        // Another device takes over between a layout and its first picture.
+        let (file, object) = controller.session().begin_file(active_stamp, ()).unwrap();
+        let _video = show(&mut controller, 6, &[2]);
+        assert!(file.check(controller.session()).is_ok());
+        let selection = controller.session().selection_revision();
+        controller.handoff(20, selection).unwrap();
+        assert!(file.check(controller.session()).is_err());
+        assert!(object.upgrade().is_none());
+    }
+
+    #[test]
     fn viewer_can_subscribe_and_present_without_control_privileges() {
         let (mut viewer, request) = attached(Role::Viewer, 30);
         let active_stamp = stamp(request, 30);
