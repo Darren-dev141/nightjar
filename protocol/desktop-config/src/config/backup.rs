@@ -79,9 +79,14 @@ fn without_assistants(value: &mut Value) -> bool {
             }
             open
         }
-        Value::Array(list) => list
-            .iter_mut()
-            .fold(false, |open, value| without_assistants(value) || open),
+        Value::Array(list) => {
+            let mut open = false;
+            // Every one of them is cleaned: `any` would stop at the first.
+            for value in list {
+                open |= without_assistants(value);
+            }
+            open
+        }
         _ => false,
     }
 }
@@ -379,7 +384,7 @@ mod tests {
         );
         old.put(
             HOSTS,
-            r#"[{"name":"Den","settings":{"fps":120,"mcp_computer_use_enabled":true}}]"#,
+            r#"[{"name":"Den","settings":{"fps":120,"mcp_computer_use_enabled":true}},{"name":"Loft","settings":{"fps":60,"mcp_computer_use_enabled":true}}]"#,
         );
         let new = Folder::new("assistants-new");
         let contents = backup(&old, false);
@@ -393,6 +398,11 @@ mod tests {
         assert_eq!(
             new.json(HOSTS)[0]["settings"],
             serde_json::json!({"fps": 120})
+        );
+        // The first PC that let one in does not end the search.
+        assert_eq!(
+            new.json(HOSTS)[1]["settings"],
+            serde_json::json!({"fps": 60})
         );
         let settings: crate::config::Settings =
             serde_json::from_value(new.json("settings.json")).unwrap();
