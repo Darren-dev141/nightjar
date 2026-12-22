@@ -9,7 +9,8 @@
     <LinearLayout
         android:id="@+id/webui_toolbar"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="wrap_content"
+        android:minHeight="56dp"
         android:background="@color/surface_container"
         android:gravity="center_vertical"
         android:orientation="horizontal"

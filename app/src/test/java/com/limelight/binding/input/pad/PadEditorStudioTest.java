@@ -244,6 +244,21 @@ public class PadEditorStudioTest extends ModernControllerHarness {
         controller.finishEditing(false);
     }
 
+    /** Held upright with large text, "Nur für dieses Spiel" takes two lines: the switch grows with them. */
+    @Test
+    @Config(qualifiers = "de-w360dp-h740dp-port-xhdpi", fontScale = 2f)
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void theGameSwitchShowsItsWholeText() {
+        open();
+        assertTrue(editor.findViewById(com.limelight.R.id.pad_studio_more).performClick());
+        settle();
+        android.widget.TextView game = editor.findViewById(com.limelight.R.id.pad_editor_this_game);
+        assertTrue(game.isShown());
+        assertTrue(game.getLayout().getHeight() + " in " + game.getHeight(),
+                game.getLayout().getHeight() <= game.getHeight());
+        controller.finishEditing(false);
+    }
+
     /** Side by side "Umsehen (Maus)" and "Umsehen (Stick)" were both cut to "Umsehen (…". */
     @Test
     @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
