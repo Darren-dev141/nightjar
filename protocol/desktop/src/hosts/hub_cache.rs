@@ -89,10 +89,13 @@ pub(super) fn migrate_host_caches<'a>(
                 continue;
             }
             if pc.server_certificate.is_some()
-                && matches!(target.try_exists(), Ok(false))
                 && matches!(marker.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
                 && read_snapshot(&old).is_some_and(|s| s.host_unique_id == *key)
-                && std::fs::rename(&old, &target).is_err()
+                && match target.try_exists() {
+                    Ok(false) => std::fs::rename(&old, &target).is_err(),
+                    Ok(true) => take_over_outbox(&old, &target).is_err(),
+                    Err(_) => false,
+                }
             {
                 eprintln!(
                     "nightjar: could not move the old Hub cache. Queued changes remain in the old folder."
@@ -100,6 +103,37 @@ pub(super) fn migrate_host_caches<'a>(
             }
         }
     }
+}
+
+/// An older client ran again after the move and queued changes in its own folder. They are taken
+/// out of it before they are added here, so that no later start can queue them once more.
+fn take_over_outbox(old: &Path, target: &Path) -> std::io::Result<()> {
+    fn read(path: &Path) -> std::io::Result<Vec<OutboxOp>> {
+        match std::fs::read(path) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
+    }
+    let (from, to) = (old.join("outbox.json"), target.join("outbox.json"));
+    let queued = read(&from)?;
+    if queued.is_empty() {
+        return Ok(());
+    }
+    let mut ops = read(&to)?;
+    ops.extend(queued);
+    ops.sort_by_key(|op| match op {
+        OutboxOp::Put { queued_unix_ms, .. } | OutboxOp::Delete { queued_unix_ms, .. } => {
+            *queued_unix_ms
+        }
+    });
+    let taken = old.join("outbox.taken.json");
+    std::fs::rename(&from, &taken)?;
+    write_json(&to, &ops).inspect_err(|_| {
+        let _ = std::fs::rename(&taken, &from);
+    })?;
+    let _ = std::fs::remove_file(&taken);
+    Ok(())
 }
 
 fn read_snapshot(dir: &Path) -> Option<HubSnapshot> {
@@ -381,6 +415,56 @@ mod tests {
         clear_host_cache(&dir, "pc#123");
         migrate_host_caches(&store, [&mut pc]);
         assert!(load_host_cache(&dir, "pc#123").outbox.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn edits_queued_after_going_back_to_an_older_client_are_sent_once() {
+        let dir = std::env::temp_dir().join(format!("nightjar-hub-back-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::at(dir.clone()).unwrap();
+        let old = dir.join("hub/pc-1");
+        let edit = |id: &str, queued_unix_ms: u64| OutboxOp::Delete {
+            id: id.into(),
+            base_revision: 3,
+            base: None,
+            queued_unix_ms,
+        };
+        let mut pc = HostRecord {
+            unique_id: "pc-1".into(),
+            server_certificate: Some("pem".into()),
+            ..Default::default()
+        };
+        let snap = HubSnapshot {
+            host_unique_id: "pc-1".into(),
+            ..Default::default()
+        };
+        save_snapshot(&dir, "pc-1", Some(&snap)).unwrap();
+        save_outbox(&dir, "pc-1", &[edit("couch", 10), edit("desk", 30)]).unwrap();
+        write_json(&old.join("snapshot.json"), &snap).unwrap();
+        write_json(&old.join("outbox.json"), &[edit("couch", 20)]).unwrap();
+        migrate_host_caches(&store, [&mut pc]);
+        let all = [edit("couch", 10), edit("couch", 20), edit("desk", 30)];
+        assert_eq!(load_host_cache(&dir, "pc-1").outbox, all);
+        // Sent by now: the next start has nothing to add.
+        save_outbox(&dir, "pc-1", &[]).unwrap();
+        migrate_host_caches(&store, [&mut pc]);
+        assert!(load_host_cache(&dir, "pc-1").outbox.is_empty());
+        // Another PC's folder and an unreadable file stay as they are.
+        for (host, bytes) in [
+            ("pc-2", serde_json::to_vec(&all).unwrap()),
+            ("pc-1", b"[{".to_vec()),
+        ] {
+            let snap = HubSnapshot {
+                host_unique_id: host.into(),
+                ..Default::default()
+            };
+            write_json(&old.join("snapshot.json"), &snap).unwrap();
+            std::fs::write(old.join("outbox.json"), &bytes).unwrap();
+            migrate_host_caches(&store, [&mut pc]);
+            assert!(load_host_cache(&dir, "pc-1").outbox.is_empty());
+            assert_eq!(std::fs::read(old.join("outbox.json")).unwrap(), bytes);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
