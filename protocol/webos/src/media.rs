@@ -83,6 +83,9 @@ impl Timing {
     }
 }
 
+/// How long the TV may refuse every frame before the stream ends with a message.
+const REFUSED_LIMIT_US: u64 = 5_000_000;
+
 #[derive(Clone, Copy, Default)]
 struct PendingHdr {
     info: Option<HdrInfo>,
@@ -116,6 +119,9 @@ pub struct MediaShared {
     /// Instant Replay …).
     pub control_messages: Mutex<Vec<u16>>,
     pub video_errors: AtomicU64,
+    /// When the TV began to refuse every frame, in the session's microseconds; 0 while it takes
+    /// them.
+    refused_since_us: AtomicU64,
     pub audio_errors: AtomicU64,
     /// NDL's render buffer after the last frame, and the most since the statistics last read it;
     /// -1 while unknown.
@@ -141,6 +147,7 @@ impl MediaShared {
             frames: AtomicU64::new(0),
             control_messages: Mutex::new(Vec::new()),
             video_errors: AtomicU64::new(0),
+            refused_since_us: AtomicU64::new(0),
             audio_errors: AtomicU64::new(0),
             render_now: AtomicI32::new(-1),
             render_max: AtomicI32::new(-1),
@@ -195,6 +202,19 @@ impl MediaShared {
         t.bytes += bytes;
         t.bytes_max = t.bytes_max.max(bytes);
         frame_count
+    }
+
+    /// The TV refused a frame at `now_us`. One refusal recovers with a key frame; when the TV has
+    /// taken none for [`REFUSED_LIMIT_US`], its decoder is gone and the stream ends saying so.
+    fn frame_refused(&self, now_us: u64) {
+        let since = self.refused_since_us.load(Ordering::Relaxed);
+        if since == 0 {
+            self.refused_since_us
+                .store(now_us.max(1), Ordering::Relaxed);
+        } else if now_us.saturating_sub(since) >= REFUSED_LIMIT_US {
+            self.refused_since_us.store(0, Ordering::Relaxed);
+            self.fail("The TV's decoder stopped taking the picture.".into());
+        }
     }
 
     pub fn take_error(&self) -> String {
@@ -465,6 +485,7 @@ impl NdlVideo {
         }) {
             Ok(false) => DecodeStatus::NeedIdr,
             Ok(true) => {
+                self.shared.refused_since_us.store(0, Ordering::Relaxed);
                 let end = nightjar_core::session::now_us();
                 let frame_count = self
                     .shared
@@ -486,6 +507,7 @@ impl NdlVideo {
                 if self.shared.video_errors.fetch_add(1, Ordering::Relaxed) < 10 {
                     logf!("video: NDL refused frame {}: {e}", frame.number);
                 }
+                self.shared.frame_refused(start);
                 DecodeStatus::NeedIdr
             }
         }
@@ -1244,6 +1266,36 @@ mod tests {
         );
         assert_eq!(video.submit_with(&ndl, &p_frame), DecodeStatus::NeedIdr);
         assert_eq!(VIDEO_PLAY_CALLS.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn a_tv_that_takes_no_frame_for_five_seconds_ends_the_stream() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let ndl = fake_ndl();
+        let shared = MediaShared::new(AudioConfiguration::STEREO, false);
+        let generation = ndl.load(1920, 1080, ndl::VIDEO_H265, 2).expect("load");
+        shared.on_ndl_loaded(&ndl, generation);
+        let video = NdlVideo {
+            shared: Arc::clone(&shared),
+        };
+        let mut frame = Frame::default();
+        frame.frame_type = FrameType::Idr;
+
+        VIDEO_FAIL.store(true, Ordering::SeqCst);
+        assert_eq!(video.submit_with(&ndl, &frame), DecodeStatus::NeedIdr);
+        let since = shared.refused_since_us.load(Ordering::Relaxed);
+        assert_ne!(since, 0);
+        shared.frame_refused(since + REFUSED_LIMIT_US - 1);
+        assert!(shared.take_error().is_empty(), "a short refusal recovers");
+
+        // A frame the TV takes starts the count again.
+        VIDEO_FAIL.store(false, Ordering::SeqCst);
+        assert_eq!(video.submit_with(&ndl, &frame), DecodeStatus::Ok);
+        shared.frame_refused(since + REFUSED_LIMIT_US);
+        assert!(shared.take_error().is_empty());
+
+        shared.frame_refused(since + 2 * REFUSED_LIMIT_US);
+        assert!(shared.take_error().contains("decoder stopped"));
     }
 
     #[test]
